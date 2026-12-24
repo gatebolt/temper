@@ -284,8 +284,9 @@ and Matt's skills and switches the watcher back on. A paused or stopped watcher
 stays so. When temper is the newest already, the plugins are left as they are:
 temper status says what is wrong with them and how to put it right.
 
---now doesn't wait: the card is cut off and built again later. An update that
-was cut off is finished by the next one.`,
+--now doesn't wait: a card being built is cut off and goes to Blocked, and is not
+built again until you act on its NEEDS YOU comment. A pull request being opened is
+opened after the next start. An update that was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
     return (await recorded(vm, 'update', (v) => runUpdate(v, now))).code;

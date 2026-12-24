@@ -204,6 +204,25 @@ test('Tech lead: an answer with a plan and no points is refused', () => {
   });
 });
 
+for (const [role, name, workKeys] of [
+  ['architect', 'Architect', ['design: .scratch/csv/design.md', 'files: 4']],
+  ['tech-lead', 'Tech lead', ['points: 3', PLAN, 'tasks: 2']],
+] satisfies [Role, string, string[]][]) {
+  const committedCode = { ...facts, changedFiles: ['lib/csv.ts'] };
+  const refused = `${role} handoff: the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`;
+
+  test(`${name}: a report that comes with committed code is refused`, () => {
+    const text = handoff(...startLines(role), ...workKeys);
+    assert.deepEqual(readHandoff(`card.${role}.r1.s1.md`, text, committedCode), { refused });
+  });
+
+  test(`${name}: an answer that comes with committed code is refused`, () => {
+    const start = startLines(role, { to: 'engineer', about: 'engineer, task 2, round 1' });
+    const given = { ...committedCode, note: questionTo(role) };
+    assert.deepEqual(readHandoff(`card.${role}.r1.s1.md`, handoff(...start, ANSWER), given), { refused });
+  });
+}
+
 test('Researcher: asked a question, its recommendation is the answer and no answer key is asked for', () => {
   const text = research({})
     .replace('to: watcher', 'to: engineer')

@@ -2,13 +2,13 @@ import type { Card } from '../board.ts';
 import { prStore } from '../prs.ts';
 import type { PrStore } from '../prs.ts';
 import { landingEntry } from '../time-cost.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
-import type { Ctx, CycleOptions, Memo } from './types.ts';
+import type { PullRequestOptions } from './options.ts';
+import type { Ctx, Memo } from './types.ts';
 import { setCurrent } from './status.ts';
-import { loadCardState, markBlocked } from './card-state.ts';
-import { handBack } from './assignment.ts';
-import { watcherFixRound } from './block.ts';
+import { loadCardState } from './card-state.ts';
+import { cardSpeaker } from './card-speaker.ts';
 import { logTime, refreshTimeAndCost } from './time-entries.ts';
 import { baseOf } from './project-branch.ts';
 
@@ -19,11 +19,11 @@ function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean;
   return result.ok ? 'landed' : `failed: ${result.reason}`;
 }
 
-type LandResult = Awaited<ReturnType<CycleOptions['land']>>;
-
-export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
+export async function landAll(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   const prs = prStore(o.paths.prs);
-  for (const card of ctx.cards.filter((c) => c.type !== null && c.labels.includes(LABEL.readyToLand))) {
+  const isLeftToLanding = (card: Card) =>
+    card.type !== null && card.labels.includes(LABEL.readyToLand) && card.id !== m.build?.card.id;
+  for (const card of ctx.cards.filter(isLeftToLanding)) {
     if (o.signal?.aborted) return;
     const logged = await landOne(o, m, ctx, prs, card);
     if (logged && !o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
@@ -31,7 +31,7 @@ export async function landAll(o: CycleOptions, m: Memo, ctx: Ctx) {
 }
 
 // Lands one card; returns whether its time entry was logged.
-async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
+async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, card: Card) {
   let logged = false;
   const log = async (start: number, how: string) => {
     logged = true;
@@ -54,9 +54,11 @@ async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: C
         version: m.version,
         home: o.home,
         events: o.post,
+        secrets: o.secrets,
         signal: o.signal,
         env: o.env,
         killGraceMs: o.limits.killGraceMs,
+        ...cardSpeaker(o, ctx),
       })
       .catch(async (err) => {
         await log(landStart, `failed: ${firstLine(err)}`);
@@ -65,7 +67,6 @@ async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: C
     ctx.dirty = true;
     const how = landingOutcome(result);
     if (how) await log(landStart, how);
-    if (!o.signal?.aborted) await settleLandedCard(o, ctx, card, result);
   } catch (err) {
     ctx.dirty = true;
     o.post(`watch: note — landing ${card.ticket} failed: ${firstLine(err)}`);
@@ -73,17 +74,4 @@ async function landOne(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, card: C
     setCurrent(o, m, null);
   }
   return logged;
-}
-
-async function settleLandedCard(o: CycleOptions, ctx: Ctx, card: Card, result: LandResult) {
-  const after = await ctx.board.getCard(card.id);
-  // A land that went to Blocked (a Claude config change, say) spends no fix round; leaving Blocked resets it.
-  if (after.column === COLUMN.blocked) {
-    markBlocked(o, card);
-    await handBack(o, ctx, after);
-  }
-  const failed = result && !result.ok && !result.aborted && !result.skip;
-  if (failed && after.column === COLUMN.inProgress) {
-    await watcherFixRound(o, ctx, after, result.reason ? `land failed: ${result.reason}` : 'land failed');
-  }
 }

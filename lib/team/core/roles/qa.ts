@@ -1,6 +1,7 @@
+import { screenshotsDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-format.ts';
-import { fileName } from '../paths.ts';
+import { fileName, isPathInRepo } from '../paths.ts';
 import type {
   DoneHandoff,
   Fields,
@@ -10,6 +11,7 @@ import type {
   QaLevel,
   Refusal,
   RoleSpec,
+  SessionResult,
   TextFormat,
 } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
@@ -65,8 +67,27 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
   return `result: pass, but ${failedIds.length > 0 ? failedIds[0] : 'the docs'} failed`;
 }
 
-function screenshotsProblem(screenshots: Fields[string], failedIds: readonly string[]): string | null {
-  const fileNames = itemsOf(screenshots).map((path) => fileName(path).toLowerCase());
+export function screenshotsIn(result: SessionResult): string[] {
+  if (result.kind !== 'accepted' || result.handoff.kind !== 'done' || result.handoff.role !== 'qa') return [];
+  return pathsOf(result.handoff.fields.screenshots);
+}
+
+function pathsOf(screenshots: Fields[string]): string[] {
+  return Array.isArray(screenshots) ? screenshots : [];
+}
+
+function screenshotsProblem(
+  screenshots: Fields[string],
+  failedIds: readonly string[],
+  { slug }: HandoffFacts,
+): string | null {
+  const paths = pathsOf(screenshots);
+  const folder = screenshotsDir(slug);
+  const elsewhere = paths.find((path) => !isPathInRepo(path) || !path.startsWith(folder));
+  if (elsewhere !== undefined) {
+    return `screenshots: ${elsewhere} is not in ${folder}: save every screenshot there, and name it by its path from the top of the worktree`;
+  }
+  const fileNames = paths.map((path) => fileName(path).toLowerCase());
   const unshown = failedIds.find((id) => !fileNames.some((name) => name.startsWith(screenshotPrefix(id))));
   return unshown === undefined
     ? null
@@ -82,7 +103,7 @@ function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
     otherCommitProblem(handoff, facts) ??
     levelProblem(fields.level, facts) ??
     resultProblem(fields.result, failedIds, docsFailed) ??
-    screenshotsProblem(fields.screenshots, failedIds)
+    screenshotsProblem(fields.screenshots, failedIds, facts)
   );
 }
 

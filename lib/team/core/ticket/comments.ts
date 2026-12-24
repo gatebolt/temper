@@ -1,0 +1,214 @@
+import type { KeyRecord } from '../../../keys.ts';
+import type { Usage, Versions } from '../../../relay.ts';
+import { sessionFigures } from '../../../time-cost.ts';
+import type { ContextSize } from '../context-size.ts';
+import { partsThatFit, type Entry, type Passage } from './parts.ts';
+import type { CardStory, Link, StepCost } from './story.ts';
+
+export type TicketComment = { heading: string; text: string };
+export type EndedFacts = {
+  exit: { code: number | string | null; signal: string | null };
+  stoppedByWatcher: boolean;
+  reportedError: boolean | null;
+  errorText: string;
+  usage: Usage | null;
+  versions: Versions | null;
+  temperVersion: string | null;
+  context: ContextSize;
+  keys: readonly KeyRecord[];
+  startedAt: number;
+  endedAt: number;
+};
+
+type Section = { title: string; explanation: string; entries: Entry[] };
+
+const BLANK_LINE = '\n\n';
+const REPORTS_TITLE = '📄 **REPORTS**';
+const BUILD_STARTED = ' — build started ';
+const LATER_PART = ', part ';
+const HIGHEST_PART_NUMBER = 9_999;
+const UNKNOWN = 'unknown';
+const TIMES = 'Times are UTC; a time without a date is on the day the build started.';
+
+export function ticketComments(story: CardStory, room: number): TicketComment[] {
+  return [statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
+    sectionComments(section, story.startedAt, room),
+  );
+}
+
+export function isLaterPartOf(heading: string, line: string): boolean {
+  return line.startsWith(`${heading}${LATER_PART}`) && /^\d+$/.test(line.slice(heading.length + LATER_PART.length));
+}
+
+// `buildStarted` sorts as text in the order of time.
+export function reportsHeading(line: string): { buildStarted: string; part: number } | null {
+  const start = `${REPORTS_TITLE}${BUILD_STARTED}`;
+  if (!line.startsWith(start)) return null;
+  const [buildStarted, part] = line.slice(start.length).split(LATER_PART);
+  return { buildStarted, part: Number(part ?? 1) };
+}
+
+export function attachedLink(line: string): Link | null {
+  const [, name, url] = /^Attached: \[(.+)\]\((.+)\)$/.exec(line) ?? [];
+  return name === undefined ? null : { name, url };
+}
+
+export function sessionEnding(ended: EndedFacts): string[] {
+  const { usage, versions, temperVersion, keys, startedAt, endedAt } = ended;
+  const { tokens, cost } = sessionFigures(usage);
+  return [
+    `exit: ${exitText(ended)}`,
+    `error: ${errorOf(ended)}`,
+    `started: ${dateAndTime(startedAt)} UTC`,
+    `ended: ${dateAndTime(endedAt)} UTC`,
+    tokens,
+    `cost: ${cost}`,
+    ...contextLines(ended.context),
+    `versions: ${versionsText(versions, temperVersion)}`,
+    keysLine(keys),
+  ];
+}
+
+export function keysLine(keys: readonly KeyRecord[]): string {
+  return `keys: ${keys.map(({ name, id }) => `${name} (id ${id})`).join(', ') || 'none'}`;
+}
+
+function exitText({ exit: { code, signal }, stoppedByWatcher }: EndedFacts): string {
+  const how = signal === null ? `code ${code ?? UNKNOWN}` : `signal ${signal}`;
+  return stoppedByWatcher ? `${how}, stopped by temper` : how;
+}
+
+function errorOf({ reportedError, errorText }: EndedFacts): string {
+  if (errorText !== '') return errorText;
+  if (reportedError === null) return 'none given, but the session ended without its final result';
+  return reportedError ? 'the session reported an error, but gave no text' : 'none';
+}
+
+function contextLines({ peakTokens, windowTokens, compactions }: ContextSize): string[] {
+  const peak = peakTokens === 0 ? UNKNOWN : `${peakTokens} of ${windowTokens ?? UNKNOWN} tokens`;
+  const sizes = compactions.map(({ tokensBefore }) =>
+    tokensBefore === null ? 'at an unknown size' : `at ${tokensBefore} tokens`,
+  );
+  return [
+    `peak context: ${peak}`,
+    `compactions: ${sizes.length === 0 ? 'none' : `${sizes.length} (${sizes.join(', ')})`}`,
+  ];
+}
+
+function versionsText(versions: Versions | null, temperVersion: string | null): string {
+  return [
+    `temper ${temperVersion ?? UNKNOWN}`,
+    `Claude Code ${versions?.claude ?? UNKNOWN}`,
+    `superpowers ${versions?.superpowers ?? UNKNOWN}`,
+    `mattpocock-skills ${versions?.skills ?? UNKNOWN}`,
+  ].join(', ');
+}
+
+function statusSection(story: CardStory): Section {
+  const { startedAt, steps } = story;
+  const stepEntries = steps.map((step, index): Entry => {
+    const time = timeOf(step.at, startedAt);
+    const text = [`- ${time} ${step.text}`, ...stepCost(step.cost)].join(' ');
+    return plainEntry(index === 0 ? BLANK_LINE : '\n', time, text);
+  });
+  return {
+    title: '▶️ **STATUS**',
+    explanation: `What is happening now, and what each step came to. ${TIMES}`,
+    entries: [
+      plainEntry(BLANK_LINE, 'Now', nowText(story)),
+      ...stepEntries,
+      plainEntry(BLANK_LINE, 'Cost', `**Cost so far:** ${totalCost(steps)}`),
+    ],
+  };
+}
+
+function nowText({ now, next, prUrl }: CardStory): string {
+  const nowAndNext = `**Now:** ${now}. **Next:** ${next ?? 'nothing'}.`;
+  return prUrl === null ? nowAndNext : `${nowAndNext}\n**Pull request:** ${prUrl}`;
+}
+
+function stepCost(cost: StepCost): string[] {
+  if (cost === 'none') return [];
+  return [cost === 'unknown' ? 'cost unknown' : dollars(cost)];
+}
+
+function totalCost(steps: CardStory['steps']): string {
+  const total = dollars(steps.reduce((sum, { cost }) => sum + (typeof cost === 'number' ? cost : 0), 0));
+  return steps.some(({ cost }) => cost === 'unknown') ? `at least ${total}` : total;
+}
+
+function dollars(amount: number): string {
+  return sessionFigures({ cost_usd: amount }).cost;
+}
+
+function notesSection({ startedAt, notes }: CardStory): Section {
+  return {
+    title: '✉️ **NOTES**',
+    explanation: `What temper told each role, in full. ${TIMES}`,
+    entries: notes.map(({ at, to, text, links }) =>
+      messageEntry(`${timeOf(at, startedAt)}, to ${to}`, text, 'note', linkPassages(links)),
+    ),
+  };
+}
+
+function reportsSection({ startedAt, reports }: CardStory): Section {
+  return {
+    title: REPORTS_TITLE,
+    explanation: `What each role wrote back, in full, and how its session ended. ${TIMES}`,
+    entries: reports.map(({ at, from, text, ending, links }) =>
+      messageEntry(`${timeOf(at, startedAt)}, from ${from}`, text, 'report', [
+        ...endingPassages(ending),
+        ...linkPassages(links),
+      ]),
+    ),
+  };
+}
+
+function messageEntry(name: string, text: string | null, kind: 'note' | 'report', details: Passage[]): Entry {
+  const entry = { separator: BLANK_LINE, continued: continuedLine(name) };
+  if (text === null) return { ...entry, lead: `${name}: no ${kind}`, passages: details };
+  if (text.trim() === '') return { ...entry, lead: `${name}: empty ${kind}`, passages: details };
+  return { ...entry, lead: `${name}:`, passages: [{ text, isFenced: true }, ...details] };
+}
+
+function plainEntry(separator: string, name: string, text: string): Entry {
+  return { separator, lead: null, continued: continuedLine(name), passages: [{ text, isFenced: false }] };
+}
+
+function continuedLine(name: string): string {
+  return `${name}, continued:`;
+}
+
+function endingPassages(ending: readonly string[]): Passage[] {
+  if (ending.length === 0) return [];
+  return [
+    { text: 'How the session ended:', isFenced: false },
+    { text: ending.join('\n'), isFenced: true },
+  ];
+}
+
+function linkPassages(links: readonly Link[]): Passage[] {
+  return links.map(({ name, url }) => ({ text: `Attached: [${name}](${url})`, isFenced: false }));
+}
+
+function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {
+  const headingOf = (part: number) =>
+    `${title}${BUILD_STARTED}${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
+  const commentOf = (body: string, part: number): TicketComment => {
+    const heading = headingOf(part);
+    return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };
+  };
+  const roomForBody = room - commentOf('', HIGHEST_PART_NUMBER).text.length;
+  const bodies = entries.length === 0 ? ['None yet.'] : partsThatFit(entries, roomForBody);
+  return bodies.map((body, index) => commentOf(body, index + 1));
+}
+
+function timeOf(at: number, startedAt: number): string {
+  const [startDay] = dateAndTime(startedAt).split(' ');
+  const [day, time] = dateAndTime(at).split(' ');
+  return day === startDay ? time : `${day} ${time}`;
+}
+
+function dateAndTime(at: number): string {
+  return new Date(at).toISOString().slice(0, 'YYYY-MM-DDTHH:MM'.length).replace('T', ' ');
+}

@@ -38,7 +38,7 @@ test('marks, minutes, model and calls per line', () => {
       startedAt: NOW - 4 * MIN,
       model: 'claude-sonnet-5-5',
       calls: 20,
-      now: { call: 'docker pull node:24', since: NOW - 3 * MIN },
+      now: { call: 'docker pull node:24', sinceEpochMs: NOW - 3 * MIN },
     }),
     node({ name: 'Broke', status: 'failed', calls: 1 }),
     node({ name: 'Old reviewer', status: null, startedAt: NOW - 2 * MIN, endedAt: null, model: null, calls: 9 }),
@@ -59,7 +59,7 @@ test('nesting indents two spaces per depth', () => {
     depth: 2,
     status: 'running',
     endedAt: null,
-    now: { call: 'ls', since: NOW - MIN },
+    now: { call: 'ls', sinceEpochMs: NOW - MIN },
   });
   const t = tree([node({ name: 'Child', children: [grand] })]);
   assert.deepEqual(drawTree(t, { now: NOW }), [
@@ -72,8 +72,8 @@ test('nesting indents two spaces per depth', () => {
 test('now line is first line cut to 60', () => {
   const long = 'x'.repeat(100);
   const t = tree([
-    node({ name: 'A', status: 'running', now: { call: `cat <<EOF\nline2\nline3`, since: NOW } }),
-    node({ name: 'B', status: 'running', now: { call: long, since: NOW } }),
+    node({ name: 'A', status: 'running', now: { call: `cat <<EOF\nline2\nline3`, sinceEpochMs: NOW } }),
+    node({ name: 'B', status: 'running', now: { call: long, sinceEpochMs: NOW } }),
   ]);
   const lines = drawTree(t, { now: NOW });
   assert.equal(lines[1], '   now: cat <<EOF (0 min)');
@@ -81,14 +81,14 @@ test('now line is first line cut to 60', () => {
 });
 
 test('an Agent call is not drawn as a now line, for an agent or the root', () => {
-  const t = tree([node({ name: 'A', status: 'running', now: { call: 'Agent do it', since: NOW } })], {
-    now: { call: 'Agent go', since: NOW },
+  const t = tree([node({ name: 'A', status: 'running', now: { call: 'Agent do it', sinceEpochMs: NOW } })], {
+    now: { call: 'Agent go', sinceEpochMs: NOW },
   });
   assert.deepEqual(drawTree(t, { now: NOW, header: 'H' }), ['H', '⏳ A · 12 min · opus-5-5 · 48 calls']);
 });
 
 test("the root's now sits under the header at depth-1 indent", () => {
-  const t = tree([node({ name: 'A' })], { now: { call: 'Bash ls', since: NOW - 2 * MIN } });
+  const t = tree([node({ name: 'A' })], { now: { call: 'Bash ls', sinceEpochMs: NOW - 2 * MIN } });
   assert.deepEqual(drawTree(t, { now: NOW, header: 'H' }), [
     'H',
     '   now: Bash ls (2 min)',
@@ -104,21 +104,6 @@ test('missing fields show ?', () => {
 test('a running agent is ✗ once the build is finished', () => {
   const t = tree([node({ name: 'A', status: 'running', endedAt: null })]);
   assert.match(drawTree(t, { now: NOW, finished: true })[0]!, /^✗ A/);
-});
-
-test('cap keeps 99 lines and says how many agents are left', () => {
-  const t = tree(Array.from({ length: 150 }, (_, i) => node({ name: `a${i}` })));
-  const lines = drawTree(t, { now: NOW, maxLines: 100 });
-  assert.equal(lines.length, 100);
-  assert.equal(lines[98], '✓ a98 · 12 min · opus-5-5 · 48 calls');
-  assert.equal(lines[99], '… 51 more agents');
-});
-
-test('the cap excludes the header', () => {
-  const t = tree(Array.from({ length: 5 }, (_, i) => node({ name: `a${i}` })));
-  const lines = drawTree(t, { now: NOW, header: 'H', maxLines: 3 });
-  assert.deepEqual(lines.slice(0, 1).concat(lines.slice(-1)), ['H', '… 3 more agents']);
-  assert.equal(lines.length, 4);
 });
 
 test('the real nested fixture draws without ?', () => {
@@ -137,7 +122,7 @@ test('a finished tree ends open agents at its last write, not the clock', () => 
       status: 'running',
       endedAt: null,
       startedAt: NOW - 20 * MIN,
-      now: { call: 'ls', since: NOW - 5 * MIN },
+      now: { call: 'ls', sinceEpochMs: NOW - 5 * MIN },
     }),
   ]);
   assert.deepEqual(drawTree(t, { now: NOW + 3 * 24 * 60 * MIN, finished: true }), [

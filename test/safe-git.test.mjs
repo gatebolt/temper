@@ -5,8 +5,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeBare, makeRepo } from './helpers/git-fixture.mjs';
+import { plantNestedRepo, plantedProgram, recurseIntoNestedRepos } from './helpers/card-repo.mjs';
 import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
-import { distrustedConfig, globalGitConfig, requireRepoArgs, runGit, runGitAsync, safeGit, safeGitEnv, ticketBranches,
+import { cloneProblem, distrustedConfig, globalGitConfig, requireRepoArgs, runGit, safeGit, safeGitEnv, ticketBranches,
   withoutSecrets, worktreesDirProblem } from '../lib/safe-git.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
@@ -40,7 +41,6 @@ test('every git the watcher runs ignores global and system config, whatever env 
   const get = (key) => { try { return runGit(['-C', repo, 'config', '--get', key], { env }).trim(); } catch { return ''; } };
   assert.equal(get('user.name'), '');
   assert.equal(get('http.proxy'), '');
-  await assert.rejects(runGitAsync(['-C', repo, 'config', '--get', 'user.name'], { env }));
   process.env.GIT_CONFIG_GLOBAL = global;
   try {
     assert.throws(() => safeGit(repo, ['config', '--get', 'user.name']));
@@ -185,7 +185,7 @@ test('the runner refuses an undefined or blank repo path instead of running git 
   assert.deepEqual(requireRepoArgs(['-C', repo, 'status']), ['-C', repo, 'status']);
 });
 
-test('a card\'s branches are named <kind>/<ticket>-<slug>, as the card skill names them', () => {
+test('a card\'s branches are named <kind>/<ticket>-<slug>', () => {
   for (const b of ['feat/kan-12-thing', 'fix/KAN-12-other', 'KAN-12', 'kan-12-x', 'feat/kan-12', 'feat/kan-123-x',
     'a/b/kan-12-x']) {
     git('-C', repo, 'branch', b);
@@ -213,4 +213,41 @@ test('the runner\'s git env drops an inherited GIT_DIR', () => {
 test('card sessions and gates get no GitHub token and no ssh agent', () => {
   const env = withoutSecrets({ PATH: '/bin', GH_TOKEN: 'x', SSH_AUTH_SOCK: '/tmp/agent.sock', SSH_AGENT_PID: '42' });
   assert.deepEqual(env, { PATH: '/bin' });
+});
+
+test('looking for uncommitted changes in a clone runs no program that a nested repo names', () => {
+  const { program, ran } = plantedProgram(tmp);
+  plantNestedRepo(repo, 'nested', program);
+  git('-C', repo, 'commit', '-q', '-m', 'add a nested repo');
+  const problem = cloneProblem(repo, 'main');
+  assert.equal(ran(), false);
+  assert.equal(problem, null);
+});
+
+test('a git the watcher runs stays out of nested repos, although the config says to go into them', () => {
+  const { program, ran } = plantedProgram(tmp);
+  writeFileSync(join(repo, '.gitmodules'), '[submodule "nested"]\n path=nested\n url=x\n');
+  git('-C', repo, 'add', '.gitmodules');
+  const nested = plantNestedRepo(repo, 'nested', program, { gitFolder: join(repo, '.git', 'modules', 'nested') });
+  git('-C', repo, 'commit', '-q', '-m', 'add a nested repo');
+  git('-C', repo, 'update-index', '--cacheinfo', `160000,${'1'.repeat(40)},nested`);
+  git('-C', repo, 'commit', '-q', '-m', 'move the nested repo');
+  recurseIntoNestedRepos(repo, 'nested');
+  safeGit(repo, ['reset', '-q', '--hard', 'HEAD~1']);
+  assert.equal(ran(), false);
+  assert.equal(readFileSync(join(nested, 'a.txt'), 'utf8'), 'new\n');
+});
+
+test('distrustedConfig refuses a hook named in config, which newer git runs whatever core.hooksPath says', () => {
+  git('-C', repo, 'config', 'hook.planted.command', 'touch ran');
+  assert.equal(distrustedConfig(repo, origin), 'git config has hook.planted.command');
+});
+
+test('distrustedConfig refuses config that decides how a merge comes out', () => {
+  for (const [key, value] of [['branch.feat/KAN-1-x.mergeOptions', '-s ours'], ['pull.twohead', 'ours'], ['merge.default', 'union']]) {
+    git('-C', repo, 'config', key, value);
+    assert.match(distrustedConfig(repo, origin), /^git config has (branch\..*mergeoptions|pull\.twohead|merge\.default)$/);
+    git('-C', repo, 'config', '--unset', key);
+  }
+  assert.equal(distrustedConfig(repo, origin), null);
 });

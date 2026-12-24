@@ -4,18 +4,17 @@ import { chmodSync, existsSync, readdirSync, realpathSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { mirrorDir } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { BOT_PASSWORD, ID, count, done, fake, git, setup } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, ID, buildNextCard, count, fake, git, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 test('each repo gets its own clone under ~/.local/share/temper-watch/repos and the user\'s folders are untouched',
   async () => {
-  const t = await setup({
-    cards: [{ key: 'a', type: 'story' }], other: [{ key: 'b', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [story({ key: 'a' })], other: [story({ key: 'b' })] });
   const before = readdirSync(t.base).sort();
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await runCycle(t.opts), 'ran');
+  await buildNextCard(t.opts);
+  await buildNextCard(t.opts);
   for (const repo of ['o/app', 'o/other']) {
     assert.equal(git(['-C', t.clone(repo), 'config', '--get', 'remote.origin.url']), t.repos[repo].remote);
   }
-  assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(t.clone('o/other')));
+  assert.equal(realpathSync(t.calls()[1].cwd), realpathSync(join(t.clone('o/other'), '.claude', 'worktrees', 'app-1-export-csv')));
   assert.deepEqual(readdirSync(t.base).sort(), [...before, 'claude.jsonl'].sort());
   // ~/.claude is the (fake) claude's own, where it keeps its transcripts.
   assert.deepEqual(readdirSync(t.home).sort(), ['.claude', '.config', '.local']);
@@ -25,21 +24,22 @@ test('each repo gets its own clone under ~/.local/share/temper-watch/repos and t
 });
 
 test('a dirty clone waits for that board only, said once', async () => {
-  const t = await setup({
-    cards: [{ key: 'a', type: 'story' }], other: [{ key: 'b', type: 'story' }], script: { '*': done } });
-  assert.equal(await runCycle(t.opts), 'ran');
+  const t = await setup({ cards: [story({ key: 'a', column: 'Backlog' })], other: [story({ key: 'b' })] });
+  await buildNextCard(t.opts);
   writeFileSync(join(t.clone(), 'notes.txt'), 'mine\n');
   await t.move('a', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'idle');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card APP-1 base=main']);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('a'), 'Ready');
+  assert.deepEqual(sessionTickets(t), ['APP-1']);
   assert.equal(count(t.events(), 'watch: waiting — KAN (o/app): clone has uncommitted changes\n'), 1);
   rmSync(join(t.clone(), 'notes.txt'));
-  assert.equal(await runCycle(t.opts), 'ran');
+  await buildNextCard(t.opts);
+  assert.deepEqual(sessionTickets(t), ['APP-1', 'KAN-1']);
 });
 
 test('a clone off main, or with a command in its git config, waits; the command never runs', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }] });
   assert.equal(await runCycle(t.opts), 'idle');
   const marker = join(t.base, 'fsmonitor-ran');
   const hook = join(t.base, 'fsmonitor.sh');
@@ -48,7 +48,7 @@ test('a clone off main, or with a command in its git config, waits; the command 
   git(['-C', t.clone(), 'config', 'core.fsmonitor', hook]);
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(existsSync(marker), false);
-  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone git config has core\.fsmonitor; remove it$/m);
+  assert.match(t.events(), /^watch: waiting — KAN \(o\/app\): clone git config has core\.fsmonitor; remove that from it, but keep the clone, which can hold unpushed commits$/m);
   git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
   git(['-C', t.clone(), 'checkout', '-q', '-b', 'side']);
   assert.equal(await runCycle(t.opts), 'idle');
@@ -57,7 +57,7 @@ test('a clone off main, or with a command in its git config, waits; the command 
 });
 
 test('a mirror with config the watcher didn\'t write waits with what to do, and is rebuilt once removed', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }] });
   assert.equal(await runCycle(t.opts), 'idle');
   const mirror = mirrorDir(t.home, 'o/app');
   git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
@@ -72,7 +72,7 @@ test('a mirror with config the watcher didn\'t write waits with what to do, and 
 });
 
 test('status.json names each board whose clone or mirror can not be opened, with why and how to put it right', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story', column: 'Backlog' }] });
   const skipped = async () => {
     assert.equal(await runCycle(t.opts), 'idle');
     return t.status().skipped;
@@ -88,7 +88,7 @@ test('status.json names each board whose clone or mirror can not be opened, with
   assert.deepEqual(await skipped(), kan('clone is not on main', `git -C "${t.clone()}" switch main`));
   git(['-C', t.clone(), 'checkout', '-q', 'main']);
   git(['-C', t.clone(), 'config', 'core.fsmonitor', '/nonexistent/hook']);
-  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove it', null));
+  assert.deepEqual(await skipped(), kan('clone git config has core.fsmonitor; remove that from it, but keep the clone, which can hold unpushed commits', null));
   git(['-C', t.clone(), 'config', '--unset', 'core.fsmonitor']);
   const mirror = mirrorDir(t.home, 'o/app');
   git(['--git-dir', mirror, 'config', 'http.proxy', 'http://127.0.0.1:9']);
@@ -124,7 +124,7 @@ test('a clone whose main has commits of its own is in status.json with how to pu
 });
 
 test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
-  const t = await setup({ cards: [{ key: 'a', type: 'story' }], script: { '*': done } });
+  const t = await setup({ cards: [{ key: 'a', type: 'story' }] });
   assert.equal(await runCycle(t.opts), 'ran');
   const seed = t.repos['o/app'].seed;
   writeFileSync(join(seed, 'new.txt'), 'new\n');
@@ -136,9 +136,9 @@ test('the clone fast-forwards its main to GitHub\'s each cycle', async () => {
 });
 
 test('a GitHub: line that is not owner/repo is noted, and other boards still build', async () => {
-  const t = await setup({ other: [{ key: 'b', type: 'story' }], script: { '*': done } });
+  const t = await setup({ other: [story({ key: 'b' })] });
   fake.state.projects[0].description = 'GitHub: ../../etc';
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
+  await buildNextCard(t.opts);
+  assert.deepEqual(sessionTickets(t), ['APP-1']);
   assert.match(t.events(), /^watch: waiting — KAN \(\.\.\/\.\.\/etc\): \.\.\/\.\.\/etc is not owner\/repo$/m);
 });

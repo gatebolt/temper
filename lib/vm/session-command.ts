@@ -8,6 +8,7 @@ import { createClient } from '../kaneo.ts';
 import { readKaneoKey } from '../keyfile.ts';
 import { buildRecord, recordText, redactRecord } from '../session-record.ts';
 import type { SessionRecord } from '../session-record.ts';
+import { attachedSessions, type AttachedSession } from '../team/core/ticket/attached-sessions.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { readWatchSettings } from '../watch/settings.ts';
 import { resolveWatchList } from '../watch-list.ts';
@@ -23,7 +24,7 @@ import {
   ticketBuilds,
 } from './builds.ts';
 import type { Ask, Build } from './builds.ts';
-import { kaneoCheck, printChecks } from './checks.ts';
+import { inWords, kaneoCheck, printChecks } from './checks.ts';
 import type { Vm } from './context.ts';
 import type { Command } from './main.ts';
 import { SECRETS } from './secrets.ts';
@@ -170,38 +171,22 @@ function otherSessions(vm: Vm, all: Build[], ticket: string) {
   vm.out('temper session <number> opens one.');
 }
 
-// `links`: the readable record's, in part order; `why`: why it is not attached, when it is not.
-type Attached = { id: string; links: { name: string; url: string }[]; why: string | null };
-
-const NOT_YET = 'it ended before temper attached readable records';
 const CUT_NOTE = /^\(lines \d+–\d+ were cut /;
+const WHY_NO_RECORD = 'STATUS on the card says why';
 
-// Oldest first.
-function cardSessions(comments: Comment[]): Attached[] {
-  return comments
-    .filter((c) => isTemperComment(c.content))
-    .map((c) => ({ text: c.content.slice(MARKER.length).trimStart(), at: Date.parse(c.createdAt ?? '') }))
-    .map((c) => ({ ...c, id: /^Session (\S+) — /.exec(c.text)?.[1] }))
-    .filter((c): c is typeof c & { id: string } => c.id !== undefined)
-    .sort((a, b) => (a.at || 0) - (b.at || 0))
-    .map(({ id, text }) => {
-      const line = text.split('\n').findLast((l) => l.startsWith('Transcript: ')) ?? '';
-      const links = [...line.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)]
-        .map(([, name, url]) => ({ name, url, part: partOf(id, name) }))
-        .filter((link) => link.part !== null)
-        .sort((a, b) => a.part! - b.part!);
-      const why = links.length ? null : (/; readable record not attached — (.+)$/.exec(line)?.[1] ?? NOT_YET);
-      return { id, links, why };
-    });
-}
+const cardSessions = (comments: Comment[]): AttachedSession[] =>
+  attachedSessions(
+    comments
+      .filter(({ content }) => isTemperComment(content))
+      .map(({ content }) => content.slice(MARKER.length).trimStart()),
+  );
 
-// 0 for `<id>.log.md`, i for `<id>.log.part<i>of<n>.md`, else null.
-function partOf(id: string, name: string): number | null {
-  if (!name.startsWith(`${id}.log.`)) return null;
-  const rest = name.slice(`${id}.log.`.length);
-  if (rest === 'md') return 0;
-  const part = /^part(\d+)of\d+\.md$/.exec(rest);
-  return part ? Number(part[1]) : null;
+const hasRecord = ({ readableRecord }: AttachedSession) => readableRecord.length > 0;
+
+function incompleteNote({ id, parts, missingParts }: AttachedSession): string {
+  const [noun, verb] = missingParts.length === 1 ? ['part', 'is'] : ['parts', 'are'];
+  const missing = `${noun} ${inWords(missingParts.map(String))} of ${parts} ${verb} missing`;
+  return `${id}'s record on the card is incomplete: ${missing} (${WHY_NO_RECORD})`;
 }
 
 // Agent n's `## ` section of the record's file: n 0 is the main session.
@@ -233,23 +218,24 @@ async function fromCard(vm: Vm, ticket: string, agentN: number | null, clean: Cl
     const card = await kaneo.getCard(ticket).catch(() => null);
     const sessions = card ? cardSessions(await kaneo.comments(card)) : [];
     if (!sessions.length) return void none();
-    const attached = sessions.findLast((s) => s.why === null);
+    const attached = sessions.findLast(hasRecord);
     const listed = sessions.map(
-      (s) => `${s.id} (${s.why === null ? 'readable record' : `no readable record: ${s.why}`})`,
+      (s) => `${s.id} (${hasRecord(s) ? 'readable record' : `no readable record: ${WHY_NO_RECORD}`})`,
     );
     if (sessions.length > 1) vm.out(clean(`sessions on the card, oldest first: ${listed.join(', ')}`));
     if (!attached) {
       const [only] = sessions;
       vm.err(
         sessions.length === 1
-          ? `${only.id} has no readable record on the card (${only.why})`
+          ? `${only.id} has no readable record on the card (${WHY_NO_RECORD})`
           : `no session of ${ticket} has a readable record on the card`,
       );
       return;
     }
     if (sessions.length > 1) vm.out(`showing ${attached.id}, the latest with a readable record`);
+    if (attached.missingParts.length > 0) vm.err(incompleteNote(attached));
     const parts: Buffer[] = [];
-    for (const link of attached.links) parts.push(await kaneo.download(link.url));
+    for (const link of attached.readableRecord) parts.push(await kaneo.download(link.url));
     let lines = Buffer.concat(parts).toString('utf8').split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
     if (agentN !== null && lines.some((line) => CUT_NOTE.test(line))) {
@@ -298,11 +284,11 @@ A finished build comes with its summary first, then each agent's lines.
 
 On the VM, the watcher's secrets are redacted from every line: AI Snr Dev's
 password, the Kaneo key in ~/.config/temper/kaneo and the GitHub token. The keys
-the watcher makes for each card live only in its memory and are deleted when the
-card's session ends, so they can't be redacted here. When a card's session files
-are gone from the VM, it prints the readable record the watcher attached to the
-card instead: the latest session's that has one, after listing every session on
-the card and saying which have none.
+the watcher makes for each session live only in its memory and are deleted when
+the session ends, so they can't be redacted here. When a card's session files are
+gone from the VM, it prints the readable record the watcher attached to the card
+instead: the latest session's that has one, after listing every session with a
+log on the card and saying which have none.
 
 A session over the watcher's size limit (200 MB of logs) is not read.
 

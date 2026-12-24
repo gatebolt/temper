@@ -1,6 +1,6 @@
 import type { CurrentCard, StatusFile } from '../watch/types.ts';
 import type { Vm } from './context.ts';
-import { atWork } from './control.ts';
+import { afterCutOff, atWork } from './control.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
@@ -31,7 +31,7 @@ function hold(vm: Vm, by: Pause['by']): Pause {
 }
 
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
-async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCard: boolean } | null> {
+async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; card: CurrentCard | null } | null> {
   const active = await activity(limited(vm));
   // Between two restarts nothing runs, and a watcher that starts again finds the pause.
   if (stateOf(active) !== 'running' || active === 'activating') return null;
@@ -39,10 +39,10 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; isCar
   const card = report?.current;
   if (card) {
     const text = card.phase === 'land' ? `Waiting: ${atWork(card)}.` : `Waiting for ${card.ticket} to finish.`;
-    return { text, isCard: true };
+    return { text, card };
   }
   if (report?.watcherPaused?.since === since) return null;
-  return { text: 'Waiting for the watcher to finish its round (up to a minute).', isCard: false };
+  return { text: 'Waiting for the watcher to finish its round (up to a minute).', card: null };
 }
 
 // Runs `fn` while no card is being built and none can start. The caller holds the lock. This command's
@@ -60,19 +60,17 @@ export async function whileIdle<T>(
 ): Promise<T> {
   try {
     const said = new Set<string>();
-    let isHinted = false;
     for (;;) {
       const pause = hold(vm, by);
       const found = now ? null : await busyWith(vm, pause);
-      const busy = besideCard && found?.isCard ? null : found;
+      const busy = besideCard && found?.card ? null : found;
       // Once more: the user may have ended the pause and begun another meanwhile.
       if (busy === null && hold(vm, by).since === pause.since) break;
       // The round that ends after a card is not worth a line of its own.
-      if (busy && !said.has(busy.text) && (busy.isCard || !said.size)) {
+      if (busy && !said.has(busy.text) && (busy.card || !said.size)) {
         vm.out(`${busy.text} Ctrl-C to cancel.`);
-        if (busy.isCard && !isHinted) {
-          vm.out('To not wait, run it again with --now: the card is cut off and built again later.');
-          isHinted = true;
+        if (busy.card) {
+          vm.out(`To not wait, run it again with --now. The card is cut off: ${afterCutOff(busy.card)}.`);
         }
         said.add(busy.text);
       }

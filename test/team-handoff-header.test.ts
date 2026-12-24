@@ -119,7 +119,11 @@ const questionNote: Note = {
 };
 
 function architect(lines: string[]): Read {
-  return readHandoff('card.architect.r3.s1.md', [...lines, 'done'].join('\n'), { ...facts, note: questionNote });
+  return readHandoff('card.architect.r3.s1.md', [...lines, 'done'].join('\n'), {
+    ...facts,
+    changedFiles: [],
+    note: questionNote,
+  });
 }
 
 const ASKED_ABOUT = 'engineer, task 2, round 1';

@@ -19,16 +19,33 @@ const runsOf = (r) => (r === undefined ? [] : [].concat(r).map((x) => ({ conclus
 const pr = () => state.prs.find((p) => p.number === Number(argv[2]));
 if (a === 'repo' && b === 'view') out(state.defaultBranch + '\\n');
 else if (a === 'pr' && b === 'list') {
-  const found = state.prs.filter((p) => p.head === opt('--head')).slice(0, 1);
-  out(found.map(({ number, url, state: s }) => ({ number, url, state: s })));
+  const found = state.prs.filter((p) => p.head === opt('--head')).slice(0, Number(opt('--limit')));
+  const fields = opt('--json').split(',');
+  out(found.map((p) => ({ isCrossRepository: false, ...p }))
+    .map((p) => Object.fromEntries(fields.map((field) => [field, p[field]]))));
 } else if (a === 'pr' && b === 'create') {
+  const draft = argv.includes('--draft');
+  // state.draftsUnavailable: a repo whose plan has no drafts.
+  if (draft && state.draftsUnavailable) {
+    process.stderr.write('Warning: 1 uncommitted change\\n\\npull request create failed: GraphQL: '
+      + 'Draft pull requests are not supported in this repository. (createPullRequest)\\n');
+    process.exit(1);
+  }
   const body = fs.readFileSync(0, 'utf8');
   const number = state.prs.reduce((n, p) => Math.max(n, p.number), 0) + 1;
   const url = 'https://github.com/' + opt('--repo') + '/pull/' + number;
   state.prs.push({ number, head: opt('--head'), base: opt('--base'), url, state: 'OPEN', checks: [],
-    title: opt('--title'), body });
+    title: opt('--title'), body, draft });
   save();
-  out(url + '\\n');
+  if (!state.answerLost) out(url + '\\n');
+} else if (a === 'pr' && b === 'ready') {
+  if (pr().state !== 'OPEN') {
+    process.stderr.write('X Pull request ' + opt('--repo') + '#' + argv[2] + ' is closed. '
+      + 'Only draft pull requests can be marked as "ready for review"\\n');
+    process.exit(1);
+  }
+  pr().draft = false;
+  save();
 } else if (a === 'pr' && b === 'view') out({ state: pr().state });
 else if (a === 'api') {
   // CI as GitHub's REST API gives it: a pr's checks (buckets) become one Actions run each, its statuses as given.
@@ -39,7 +56,10 @@ else if (a === 'api') {
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
   if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
-    out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
+    if (opt('--method') === 'PATCH') {
+      Object.assign(p, JSON.parse(fs.readFileSync(0, 'utf8')));
+      save();
+    } else out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
   } else if (route[0] === 'actions') {
     const p = bySha(new URLSearchParams(b.split('?')[1]).get('head_sha'));
     out({ workflow_runs: (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, event: 'pull_request',

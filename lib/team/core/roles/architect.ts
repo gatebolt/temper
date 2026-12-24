@@ -2,7 +2,7 @@ import { designPath } from '../card-files.ts';
 import type { Fields, HandoffFacts, KeyRule, Note, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { COUNT } from './field-checks.ts';
+import { COUNT, otherCommitProblem } from './field-checks.ts';
 
 const KEYS: readonly KeyRule[] = [
   { key: 'design', shape: 'value', required: true },
@@ -55,7 +55,7 @@ export const architect: RoleSpec = {
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys: ({ note }) => withAnswer(KEYS, note),
-  validate: ({ fields }) => halfDesignProblem(fields),
+  validate: (handoff, facts) => otherCommitProblem(handoff, facts) ?? halfDesignProblem(handoff.fields),
   examples: [
     { text: designHandoff, facts: designFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...designFacts, note: designQuestion }, task: 'card', round: 1 },

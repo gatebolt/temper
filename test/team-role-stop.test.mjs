@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import {
+  existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { reapLeftover } from '../lib/session.ts';
 import { notePathFor } from '../lib/team/core/card-files.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertKeyAndNoteGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, HANG, NOTE, openRoleRigs,
+  assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -21,9 +23,15 @@ const refuseForKaneo = async () => {
 
 function assertNothingLeft(t, order) {
   const { sessionId } = order.invocation;
-  assertKeyAndNoteGone(t, order);
+  assertKeyGone(t, order);
   assert.deepEqual(temporaryFoldersOf(sessionId), []);
   assert.deepEqual(existsSync(t.options.paths.cards) ? cardsFilesOf(t, sessionId) : [], []);
+}
+
+async function failedStart(t, order, actions = []) {
+  const failure = await t.start(actions, order).then(() => assert.fail('it started'), (err) => err);
+  assert.equal(failure.name, 'RoleNotStarted', failure.stack);
+  return failure;
 }
 
 before(openRoleRigs);
@@ -104,12 +112,14 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
       t.options.claude = join(t.base, 'no-claude');
       breakKeys(t);
       const order = t.orderFor({ note: NOTE });
-      const { sessionId, notePath } = order.invocation;
-      await assert.rejects(t.start([], order), { name: 'ClaudeMissing', detail: `${t.options.claude}: ENOENT` });
+      const { sessionId } = order.invocation;
+      const failure = await failedStart(t, order);
+      assert.equal(failure.message, 'claude not found');
+      assert.equal(failure.cause.name, 'ClaudeMissing');
+      assert.equal(failure.cause.detail, `${t.options.claude}: ENOENT`);
       assert.deepEqual(temporaryFoldersOf(sessionId), []);
-      assert.equal(existsSync(join(t.worktree, notePath)), false);
       assert.deepEqual(cardsFilesOf(t, sessionId), []);
-      if (!what) return assertKeyAndNoteGone(t, order);
+      if (!what) return assertKeyGone(t, order);
       const said = 'KAN-12 engineer: note — could not end its key: Kaneo is down';
       assert.ok(t.posts.includes(said), t.posts.join('\n'));
     });
@@ -119,21 +129,34 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     const t = rig();
     t.options.keys.sessionKey = refuseForKaneo;
     const order = t.orderFor({ note: NOTE });
-    await assert.rejects(t.start([], order), { message: 'Kaneo is down' });
+    const { message, keys } = await failedStart(t, order);
+    assert.equal(message, 'Kaneo is down');
+    assert.deepEqual(keys, []);
     assertNothingLeft(t, order);
+  });
+
+  test('a failed start hands over the record of the key it had', async () => {
+    const t = rig();
+    t.options.claude = join(t.base, 'no-claude');
+    const order = t.orderFor();
+    const { keys } = await failedStart(t, order);
+    assert.equal(keys.length, 1);
+    assert.ok(keys[0].name.endsWith(`KAN-12 ${order.invocation.sessionId.slice(0, 8)}`), keys[0].name);
+    assert.ok(keys[0].deletedAt);
   });
 
   test('a start whose key file can not be written leaves no key in Kaneo', async () => {
     const t = rig();
     const order = t.orderFor({ note: NOTE });
-    const { sessionId, notePath } = order.invocation;
+    const { sessionId } = order.invocation;
     // A folder in the key file's place makes the rename fail.
     const keyFile = join(t.options.paths.state, 'keys', sessionId);
     mkdirSync(keyFile, { recursive: true });
-    await assert.rejects(t.start([], order), { syscall: 'rename' });
+    const { cause, keys } = await failedStart(t, order);
+    assert.equal(cause.syscall, 'rename');
+    assert.equal(keys.length, 1);
     assert.equal(t.hasKeyInKaneo(sessionId), false);
     assert.equal(existsSync(`${keyFile}.tmp`), false);
-    assert.equal(existsSync(join(t.worktree, notePath)), false);
     assert.deepEqual(temporaryFoldersOf(sessionId), []);
   });
 
@@ -146,29 +169,39 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     testContext.after(() => {
       spawnSync('pkill', ['-KILL', '-f', sessionId]);
     });
-    await assert.rejects(t.start([HANG], order), { code: 'EISDIR' });
+    assert.equal((await failedStart(t, order, [HANG])).cause.code, 'EISDIR');
     await waitFor(() => processesNaming(sessionId).length === 0, 'claude to die');
     // The folder this test put in the pid file's place is all that is left.
     rmdirSync(pidFile);
     assertNothingLeft(t, order);
   });
 
-  test('a start whose note can not be written gives that error and leaves nothing', async () => {
-    const t = rig();
-    const order = t.orderFor({ note: NOTE });
-    const notes = join(t.worktree, dirname(order.invocation.notePath));
-    mkdirSync(dirname(notes), { recursive: true });
-    writeFileSync(notes, '');
-    await assert.rejects(t.start([], order), { code: 'EEXIST', syscall: 'mkdir' });
-    assertNothingLeft(t, order);
-  });
+  for (const [what, spoil] of [
+    ['is not on disk', (file) => rmSync(file)],
+    ['is a link', (file) => {
+      renameSync(file, `${file}.elsewhere`);
+      symlinkSync(`${file}.elsewhere`, file);
+    }],
+    ['holds other text', (file) => writeFileSync(file, 'Something else')],
+  ]) {
+    test(`a note that ${what} is refused before anything is made`, async () => {
+      const t = rig();
+      const order = t.orderFor({ note: NOTE });
+      const { notePath } = order.invocation;
+      spoil(join(t.worktree, notePath));
+      const { message, keys } = await failedStart(t, order);
+      assert.equal(message, `the note at ${notePath} is not on disk as temper wrote it: commit it before starting the engineer`);
+      assert.deepEqual(keys, []);
+      assertNothingLeft(t, order);
+    });
+  }
 
   test('a worktree that is not there is refused, not made', async () => {
     const t = rig();
     const order = { ...t.orderFor({ note: NOTE }), worktree: join(t.base, 'gone') };
-    await assert.rejects(t.start([], order), {
-      message: `the worktree ${order.worktree} is not a folder: make it before starting the engineer`,
-    });
+    const { message, keys } = await failedStart(t, order);
+    assert.equal(message, `the worktree ${order.worktree} is not a folder: make it before starting the engineer`);
+    assert.deepEqual(keys, []);
     assert.equal(existsSync(order.worktree), false);
     assertNothingLeft(t, order);
   });
@@ -179,10 +212,9 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     const expected = notePathFor(order.invocation);
     const given = '.scratch/export-csv/notes/other.md';
     order.invocation.notePath = given;
-    await assert.rejects(t.start([], order), {
-      message: `the note path is ${given}, but this session's note belongs at ${expected}`,
-    });
-    assert.equal(existsSync(join(t.worktree, '.scratch')), false);
+    const { message } = await failedStart(t, order);
+    assert.equal(message, `the note path is ${given}, but this session's note belongs at ${expected}`);
+    assert.equal(existsSync(join(t.worktree, given)), false);
     assert.equal(existsSync(t.options.paths.cards), false);
     assertNothingLeft(t, order);
   });

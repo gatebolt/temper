@@ -55,11 +55,12 @@ function qa(changes: Qa, note: Note | null = null): Read {
   return read('qa', qaLines(changes), { note });
 }
 
+const SHOTS = '.scratch/export-csv/qa/';
 const C2_FAILED = ['C1 pass — ok', 'C2 fail — empty file'];
 
 for (const fileName of ['C2-empty.png', 'c2-empty.png']) {
   test(`QA: the id in the screenshot name ${fileName} matches whatever its case`, () => {
-    const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: [`.scratch/x/qa/${fileName}`] });
+    const result = qa({ result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}${fileName}`] });
     assert.equal('kind' in result, true);
   });
 }
@@ -105,9 +106,16 @@ for (const [what, changes, reason] of [
   ],
   [
     "a failed criterion with another's screenshot",
-    { result: 'fail', criteria: C2_FAILED, screenshots: ['c2-x/c1-empty.png'] },
+    { result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}c2-x/c1-empty.png`] },
     'screenshots: C2 failed and no file name starts c2-',
   ],
+  ...['/tmp/c2-empty.png', 'c2-empty.png', `${SHOTS}../design/c2-empty.png`, '.scratch/other-card/qa/c2-empty.png'].map(
+    (elsewhere): [string, Qa, string] => [
+      `a screenshot at ${elsewhere}`,
+      { result: 'fail', criteria: C2_FAILED, screenshots: [`${SHOTS}c2-first.png`, elsewhere] },
+      `screenshots: ${elsewhere} is not in ${SHOTS}: save every screenshot there, and name it by its path from the top of the worktree`,
+    ],
+  ),
 ] satisfies [string, Qa, string][]) {
   test(`QA: ${what} is refused`, () => {
     assertRefused(qa(changes), 'qa', reason);
@@ -175,6 +183,17 @@ for (const [what, gates, reason] of [
     assertRefused(check(gates), 'check', reason);
   });
 }
+
+test('Check: in a repo without gates the report has no gates list, and is accepted', () => {
+  const result = read('check', [...CLEAN, 'findings: none'], { gates: [] });
+  assert.ok('kind' in result && result.kind === 'done', JSON.stringify(result));
+  assert.deepEqual(result.proof, []);
+});
+
+test('Check: in a repo without gates a gate it lists anyway is refused', () => {
+  const result = read('check', [...CLEAN, 'gates:', `- ${GATES[0]}`, 'findings: none'], { gates: [] });
+  assertRefused(result, 'check', 'unknown key gates; the keys are verdict, ask, findings');
+});
 
 test('Check: clean with a blocking finding is refused', () => {
   const result = check(GATES, CLEAN, A_BLOCKING_FINDING);
@@ -371,7 +390,7 @@ for (const [role, name, lines, note] of [
     assertRefused(
       read(role, lines, { note, changedFiles: ['lib/csv.ts'] }),
       role,
-      `the ${name} commits nothing but its handoff: undo your commit that changed lib/csv.ts`,
+      `the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`,
     );
   });
 }

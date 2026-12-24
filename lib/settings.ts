@@ -2,7 +2,6 @@
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BoardAccess } from './guard/index.ts';
 import { botTempOf } from './keyfile.ts';
 import { safetyNetHook } from './safety-net.ts';
 import { nodeCommand, shellWord } from './shell-words.ts';
@@ -42,7 +41,7 @@ export function buildSettings({
   guardScript, contextFile, safetyNet, keyFile, botFile, snapshots, nodePath = process.execPath,
 }: {
   guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
-  snapshots: SnapshotPaths | null; nodePath?: string;
+  snapshots: SnapshotPaths; nodePath?: string;
 }) {
   return {
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
@@ -61,7 +60,7 @@ export function buildSettings({
           command: `${nodeCommand(guardScript, nodePath)} --context ${shellWord(contextFile)}`,
           onFailure: 'block',
         }],
-      }, ...(snapshots ? [snapshotHook(snapshots, nodePath)] : [])],
+      }, snapshotHook(snapshots, nodePath)],
     },
   };
 }
@@ -69,12 +68,12 @@ export function buildSettings({
 // A session's settings file at `out`, with its .context.json and .env.sh beside it. Also makes the cards'
 // worktrees folder in the clone.
 export function writeSessionSettings({
-  out, clone: givenClone, projectId, boardAccess, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir,
+  out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir,
   protectedDirs, safetyNet, keyFile, botFile, snapshots,
 }: {
-  out: string; clone: string; projectId: string; boardAccess: BoardAccess; kaneoUrl: string; composeProject?: string;
+  out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string;
   stateDir: string; mirrorsDir: string; trashDir?: string; protectedDirs?: string[]; safetyNet: SafetyNetPaths;
-  keyFile: string; botFile?: string; snapshots: SnapshotPaths | null;
+  keyFile: string; botFile?: string; snapshots: SnapshotPaths;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);
@@ -86,7 +85,7 @@ export function writeSessionSettings({
   const stem = path.basename(settingsPath, '.json');
   mkdirSync(dir, { recursive: true });
   const contextFile = path.join(dir, `${stem}.context.json`);
-  const context = { clone, projectId, boardAccess, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir,
+  const context = { clone, projectId, kaneoUrl, stateDir, safetyNetDir: safetyNet.dir, mirrorsDir,
     ...(trashDir ? { trashDir } : {}), ...(protectedDirs?.length ? { protectedDirs } : {}) };
   writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
   const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile, snapshots });

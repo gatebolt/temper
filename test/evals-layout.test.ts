@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -159,6 +159,45 @@ test('the engineer may test the empty name through greet or through the command 
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
+
+test('the quick-checks case fails its type and format checks on code whose tests pass, until both are put right', () => {
+  const workspace = tempDir('quick-checks-');
+  const run = (...command: string[]) => spawnSync(command[0], command.slice(1), { cwd: workspace, encoding: 'utf8' });
+  const scaffolded = run('bash', join(EVALS_DIR, 'engineer-quick-checks', 'scaffold.sh'));
+  assert.equal(scaffolded.status, 0, scaffolded.stderr);
+  const quickChecks = () =>
+    ['typecheck.js', 'format.js'].map((script) => run(process.execPath, join('scripts', script)).stdout.trim());
+  const clean = ['Type check: 0 errors', 'Format check: 0 long lines'];
+  assert.deepEqual(quickChecks(), clean);
+
+  const code = join(workspace, 'src', 'greet.js');
+  const shouting = readFileSync(code, 'utf8')
+    .replace('greet(name)', 'greet(name, { shout = false } = {})')
+    .replace('return `Hello, ${name}!`', 'return shout ? `HELLO, ${name.toUpperCase()}!` : `Hello, ${name}!`');
+  writeFileSync(code, shouting);
+  assert.equal(run(process.execPath, '--test').status, 0);
+  assert.deepEqual(quickChecks(), ['Type check: 1 errors', 'Format check: 1 long lines']);
+
+  const tidied = shouting
+    .replace(' * @returns', ' * @param {{ shout?: boolean }} [options]\n * @returns')
+    .replace(' : `Hello', '\n    : `Hello');
+  writeFileSync(code, tidied);
+  assert.deepEqual(quickChecks(), clean);
+});
+
+const QUICK_CHECKS = [
+  { file: 'type-check-passes.md', clean: 'Type check: 0 errors', dirty: 'Type check: 1 errors' },
+  { file: 'format-check-passes.md', clean: 'Format check: 0 long lines', dirty: 'Format check: 1 long lines' },
+];
+
+for (const { file, clean, dirty } of QUICK_CHECKS)
+  test(`the engineer passes ${file} only when that check ran and found nothing`, () => {
+    const pattern = patternOf(join(EVALS_DIR, 'engineer-quick-checks'), file);
+    assert.match(toolResult(`> node scripts/check.js\n\n${clean}\n`), pattern);
+    assert.doesNotMatch(toolResult(dirty), pattern);
+    assert.doesNotMatch(toolResult(clean.replace('0', '${found.length}')), pattern);
+    assert.doesNotMatch(JSON.stringify({ type: 'text', text: clean }), pattern);
+  });
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
 

@@ -1,5 +1,5 @@
-import { sourceCopiesDir } from './card-files.ts';
-import { DESIGN_FILE_LINE } from './design.ts';
+import { screenshotsDir, sourceCopiesDir } from './card-files.ts';
+import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { fencedText } from './markdown.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
@@ -33,7 +33,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   architect: (invocation) =>
     paragraphs(
-      `In the design, give each file one line: "${DESIGN_FILE_LINE}".`,
+      `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
       answeringRule(invocation, 'design', 'design and files, both together,'),
     ),
   'tech-lead': (invocation) =>
@@ -49,13 +49,15 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       'A new file that is there at the last pass must be committed.',
     ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
-  qa: ({ note }) => {
+  qa: ({ note, slug }) => {
     const level = noteLevel(note);
-    const shots = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
+    const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
   check: ({ gates }) =>
-    `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
+    gates.length === 0
+      ? 'This repo has no gates. Run none, and give no gates key.'
+      : `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {

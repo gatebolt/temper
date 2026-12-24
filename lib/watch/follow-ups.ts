@@ -4,7 +4,7 @@ import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
 import { loadBoardState, saveBoardState } from './card-state.ts';
 
-export const sortByCreated = (comments: Comment[]) =>
+const sortByCreated = (comments: Comment[]) =>
   [...comments].sort((a, b) => (Date.parse(a.createdAt as string) || 0) - (Date.parse(b.createdAt as string) || 0));
 const quoted = (text: string) =>
   text

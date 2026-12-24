@@ -37,6 +37,12 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
     uploadFails: false,
     pendingUploads: new Map(),
     uploads: [],
+    // A status S3 answers every presigned PUT with, keeping nothing.
+    storageRefusal: null,
+    // A status every comment request is answered with, changing nothing.
+    commentRefusal: null,
+    // The method of the next comment write that is stored but whose connection drops before its answer.
+    loseCommentAnswerTo: null,
     timeEntries: [],
     refuseTimeEntries: false,
     refuseTimeEntryReads: false,
@@ -108,8 +114,12 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
   const labelsOf = (taskId) =>
     state.taskLabels.filter((l) => l.taskId === taskId).map(({ id, name, color }) => ({ id, name, color }));
 
+  const badContent = (body) => (!body?.content || body.content.length > 10_000
+    ? [400, { message: 'content must be 1 to 10000 characters', code: 'VALIDATION_ERROR' }] : null);
+
   function route(method, segments, query, body) {
     const [head, a, b] = segments;
+    if (head === 'comment' && state.commentRefusal) return [state.commentRefusal, { message: 'comments are refused' }];
     if (head === 'column') {
       const projectId = a === 'reorder' ? b : method === 'GET' || method === 'POST' ? a
         : state.columns.find((c) => c.id === a)?.projectId;
@@ -227,12 +237,23 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
       case 'GET activity': return [200, state.activity.filter((x) => x.taskId === a)];
       case 'GET comment': return [200, state.comments.filter((c) => c.taskId === a)];
       case 'POST comment': {
-        if (!body.content || body.content.length > 10_000) return [400, { message: 'content must be 1 to 10000 characters', code: 'VALIDATION_ERROR' }];
+        const refused = badContent(body);
+        if (refused) return refused;
         const at = new Date().toISOString();
         const author = state.users.find((u) => u.id === currentUserId);
         const comment = { id: nextId('m'), taskId: a, userId: currentUserId, content: body.content, createdAt: at,
           updatedAt: at, user: { name: author?.name ?? '', image: null } };
         state.comments.push(comment);
+        return [200, comment];
+      }
+      // Only its author may edit a comment; it keeps its creation time.
+      case 'PUT comment': {
+        const refused = badContent(body);
+        if (refused) return refused;
+        const comment = state.comments.find((c) => c.id === a);
+        if (!comment) return [404, { message: 'Comment not found', code: 'NOT_FOUND' }];
+        if (comment.userId !== currentUserId) return [403, { message: 'You can only edit your own comments', code: 'FORBIDDEN' }];
+        Object.assign(comment, { content: body.content, updatedAt: new Date().toISOString() });
         return [200, comment];
       }
       case 'POST time-entry': {
@@ -549,6 +570,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
     const key = decodeURIComponent(url.pathname.slice('/s3/'.length));
     const pending = state.pendingUploads.get(key);
     if (req.method !== 'PUT' || !pending) { res.writeHead(403); res.end(); return; }
+    if (state.storageRefusal) { res.writeHead(state.storageRefusal); res.end(); return; }
     Object.assign(pending, { bytes, headers: req.headers });
     res.writeHead(200);
     res.end();
@@ -583,6 +605,11 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
         return send(429, { message: 'Too many requests', code: 'RATE_LIMITED' }, { 'retry-after': '1' });
       }
       const [status, payload] = route(req.method, segments, url.searchParams, body);
+      if (segments[0] === 'comment' && req.method === state.loseCommentAnswerTo) {
+        state.loseCommentAnswerTo = null;
+        req.socket.destroy();
+        return;
+      }
       send(status, payload);
     });
   });

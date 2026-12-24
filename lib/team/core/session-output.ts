@@ -91,8 +91,7 @@ const EVENT_READERS = new Map<unknown, (soFar: ReadSoFar, event: ClaudeEvent) =>
 ]);
 
 function readLine(soFar: ReadSoFar, text: string): { isActivity: boolean } {
-  // Only the relayed progress lines carry the ticket, and they are not read here.
-  const { activity, usage, versions } = parseStreamLine(text, '');
+  const { activity, usage, versions } = parseStreamLine(text);
   if (activity) {
     const event: ClaudeEvent = JSON.parse(text);
     soFar.usage = usage ?? soFar.usage;

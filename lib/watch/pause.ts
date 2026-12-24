@@ -3,7 +3,7 @@ import type { Memo, Options } from './types.ts';
 import { writeStatus } from './status.ts';
 
 // Whether the user or a command has paused the watcher. A waiting command takes `watcherPaused` as the word that no
-// card session runs or will start, so it is written only here, and this is called only between card sessions.
+// card is being built or will start, so it is written only here, and this is called only while no build is held.
 export function pausedNow(o: Options, m: Memo) {
   const pause = readPause(o.home);
   if (pause && pause.since !== m.watcherPaused?.since) {

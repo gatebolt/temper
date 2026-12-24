@@ -1,55 +1,27 @@
 import type { Board, Card } from '../board.ts';
 import type { GitHost } from '../githost/github.ts';
 import type { Client } from '../kaneo.ts';
-import type { KeyManager, KeyRecord } from '../keys.ts';
+import type { KeyManager } from '../keys.ts';
 import type { readBotLogin } from '../keyfile.ts';
-import type { landCard } from '../land.ts';
 import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
-import type { Usage, Versions } from '../relay.ts';
 import type { RightsResult } from '../rights.ts';
-import type { Session } from '../session.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
-import type { upkeepPr } from '../upkeep.ts';
 import type { WatchList } from '../watch-list.ts';
+import type { WatchSettings } from './settings.ts';
 
 export type Limits = {
   stallMs: number | null;
-  fixRounds: number;
   killGraceMs: number;
-  endGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;
-  tickMs: number;
   cardCostLimitUsd: number | null;
   refusalWaitMs: number;
   uploadLimitBytes: number;
   stopMs: number;
   treeLimitBytes: number;
-  quietMs: number;
 };
 export type CurrentCard = { ticket: string; phase: string; startedAt: string };
-
-export type WatchOptions = {
-  hostFor?: (repo: string) => GitHost;
-  pluginDir?: string;
-  // The version of the code that runs, null when it couldn't be read; left out, it is read from pluginDir.
-  version?: string | null;
-  claude?: string;
-  signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-  limits?: Partial<Limits>;
-  pollMs?: () => number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  land?: typeof landCard;
-  upkeep?: typeof upkeepPr;
-  platform?: string;
-  npm?: string;
-  fetch?: typeof globalThis.fetch;
-  perMinute?: number;
-};
 
 export type Options = {
   watch: WatchList;
@@ -65,8 +37,6 @@ export type Options = {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   hostFor: (repo: string) => GitHost;
-  land: typeof landCard;
-  upkeep: typeof upkeepPr;
   signal?: AbortSignal;
   npm?: string;
   limits: Limits;
@@ -96,16 +66,32 @@ export type Ctx = {
   refused?: boolean;
 };
 
+export type CardBuild = {
+  readonly card: Card;
+  readonly claimedOn: Ctx;
+  backUp(): Promise<void>;
+  tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
+  stop(ctx: Ctx, happened: string): Promise<void>;
+  // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
+  letGo(ctx: Ctx, why: string): Promise<void>;
+  // Whether a role or an install, or anything one of them started, is still there.
+  isRunning(): boolean;
+  isFinished(): boolean;
+  // Whether the card is finished and nothing that it started is left.
+  isOver(): boolean;
+  current(): CurrentCard;
+};
+
 export type Memo = {
   waiting: Map<string, string>;
   idle: boolean;
-  untyped: Set<string>;
   noted: Set<string>;
   lastBoard: string | undefined;
   safetyNet: string | null;
   safetyNetProblem: string | null;
   current: CurrentCard | null;
-  session: Session | null;
+  build: CardBuild | null;
+  settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null;
@@ -121,9 +107,7 @@ export type Memo = {
 };
 
 export type CardState = {
-  fixRounds: number;
   startedAt: string;
-  elapsedMs: number;
   tokens: { input: number; output: number };
   costUsd?: number;
   blocked?: boolean;
@@ -135,26 +119,6 @@ export type BoardState = {
   doneCards?: string[];
   scanCursor?: number;
 };
-
-export type CardRun = {
-  started: number | null;
-  lastProgress: number | null;
-  lastLine: string | null;
-  usage: Usage | null;
-  lastLineAt: number | null;
-  quietPostedAt: number | null;
-  versions: Versions | null;
-  result: { exitOk: boolean } | null;
-  endedAt: number | null;
-  endStopped: boolean;
-  over: string | null;
-  sessionId: string;
-  keys: KeyRecord[] | null;
-  startHead: string | null;
-  verdictLine: string | null;
-};
-export type Moves = { over: string | null; checkResult(): Promise<string | null>; read(): Promise<boolean> };
-export type Job = { card: Card; session: Session; run: CardRun; moves: Moves };
 
 export type StatusFile = {
   updatedAt: string;

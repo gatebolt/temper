@@ -42,6 +42,9 @@ question, alone. Then go by the kind:
 - **research**: say *Research is a Spike card: use /temper:project.* and stop.
 - **new app**: say *A new app is a project: use /temper:project.* and stop.
 
+Whenever you name `/temper:project`, add that temper builds only a single Story
+today: it can plan this work as cards, but the watcher will not build them yet.
+
 The loaded skill asks the kind's own questions and does not ask the kind again.
 When its grill shows another kind, it stops and the user runs
 `/temper:work <ask>` again.

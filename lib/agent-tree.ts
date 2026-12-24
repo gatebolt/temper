@@ -2,7 +2,7 @@ import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, ty
 import path from 'node:path';
 
 export type AgentStatus = 'done' | 'running' | 'failed' | null; // null: the files don't say
-export type NowCall = { call: string; since: number }; // since: ms epoch of the waiting tool call
+type NowCall = { call: string; sinceEpochMs: number };
 export type AgentNode = {
   id: string; // 'session' for the root, else the agent file id
   name: string; // meta.description; the root's name is the session id
@@ -569,7 +569,7 @@ function blocks(line: Line): Block[] {
 function openCall(summary: Summary): NowCall | null {
   for (let i = summary.toolUses.length - 1; i >= 0; i--) {
     const { id, call, at } = summary.toolUses[i];
-    if (!summary.answered.has(id)) return { call, since: at };
+    if (!summary.answered.has(id)) return { call, sinceEpochMs: at };
   }
   return null;
 }
@@ -622,7 +622,7 @@ function nowLine(now: NowCall, at: number, pad: string): string | null {
   if (now.call.startsWith('Agent ')) return null; // the running child agent already shows below
   let call = now.call.split('\n')[0] ?? '';
   if (call.length > CALL_WIDTH) call = `${call.slice(0, CALL_WIDTH - 1)}…`;
-  return `${pad}   now: ${call} (${minutesBetween(now.since, at)} min)`;
+  return `${pad}   now: ${call} (${minutesBetween(now.sinceEpochMs, at)} min)`;
 }
 
 // A running agent in a finished build failed.
@@ -636,29 +636,17 @@ export function agentLine(node: AgentNode, opts: { now: number; finished?: boole
 }
 
 // The root has no line of its own: only the header and its `now:` line.
-export function drawTree(
-  tree: Tree,
-  opts: { now: number; header?: string; finished?: boolean; maxLines?: number },
-): string[] {
-  const lines: { text: string; agent: boolean }[] = [];
+export function drawTree(tree: Tree, opts: { now: number; header?: string; finished?: boolean }): string[] {
+  const lines: string[] = [];
   const end = opts.finished ? tree.lastWrite : opts.now; // a finished build stopped at its last write
   const rootNow = tree.root.now && nowLine(tree.root.now, end, '');
-  if (rootNow) lines.push({ text: rootNow, agent: false });
+  if (rootNow) lines.push(rootNow);
   const walk = (n: AgentNode): void => {
-    lines.push({ text: agentLine(n, { now: end, finished: opts.finished }), agent: true });
+    lines.push(agentLine(n, { now: end, finished: opts.finished }));
     const now = n.now && nowLine(n.now, end, '  '.repeat(n.depth - 1));
-    if (now) lines.push({ text: now, agent: false });
+    if (now) lines.push(now);
     n.children.forEach(walk);
   };
   tree.root.children.forEach(walk);
-
-  let shown = lines;
-  const max = opts.maxLines;
-  if (max !== undefined && lines.length > max) {
-    shown = lines.slice(0, max - 1);
-    const hidden = lines.slice(max - 1).filter((l) => l.agent).length;
-    shown.push({ text: `… ${hidden} more agents`, agent: false });
-  }
-  const out = shown.map((l) => l.text);
-  return opts.header === undefined ? out : [opts.header, ...out];
+  return opts.header === undefined ? lines : [opts.header, ...lines];
 }

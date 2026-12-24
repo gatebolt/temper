@@ -3,9 +3,11 @@ start_branch
 commit_design 3 <<'TEXT'
 # Design: rename greet to greeting
 
-src/greet.js — change — exports greeting in place of greet
-src/cli.js — change — calls greeting
-test/greet.test.js — change — tests greeting
+## Files
+
+- src/greet.js — change — exports greeting in place of greet
+- src/cli.js — change — calls greeting
+- test/greet.test.js — change — tests greeting
 
 ```text
 src/cli.js → src/greet.js

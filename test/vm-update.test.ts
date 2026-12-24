@@ -119,7 +119,7 @@ describe('temper update', { concurrency: 4 }, () => {
       t.output(),
       `temper 0.18.0 is out, and this is 0.17.0.
 Waiting for LINK-20 to finish. Ctrl-C to cancel.
-To not wait, run it again with --now: the card is cut off and built again later.
+To not wait, run it again with --now. The card is cut off: LINK-20 goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment.
 The watcher is off.
 Installing temper 0.18.0…
 If this is cut off and temper is gone: ${repair(t)}

@@ -1,5 +1,6 @@
 # temper
 
+- Install: pnpm install --frozen-lockfile
 - Gates: pnpm install --frozen-lockfile; pnpm typecheck; pnpm lint; claude plugin validate .; pnpm test
 - Risky paths: .claude-plugin/** (none)
 - Verify: none

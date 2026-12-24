@@ -19,7 +19,7 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 // ---- the GitHub host, against a bare repo as its remote and a fake gh ----
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'];
 const git = (...args) => hermeticGit(args).trim();
-const { githubHost } = await import('../lib/githost/github.ts');
+const { DraftsUnavailable, HostError, githubHost } = await import('../lib/githost/github.ts');
 const { distrustedConfig } = await import('../lib/safe-git.ts');
 const { fakeGh, fakeGhEnv } = await import('./helpers/fake-gh.mjs');
 const { fakeBin } = await import('./helpers/fake-bin.mjs');
@@ -286,10 +286,50 @@ test('github host: openPr sends the body on stdin and returns the number and url
   assert.equal(saved.base, 'main');
 });
 
+test('github host: openPr asks for a draft only when told to', () => {
+  const { host, stateFile } = ghFixture();
+  host.openPr({ head: 'feat/x', base: 'main', title: 't', body: '', draft: true });
+  host.openPr({ head: 'feat/y', base: 'main', title: 't', body: '' });
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs.map((p) => p.draft), [true, false]);
+});
+
+test('github host: only GitHub saying a repo has no drafts is DraftsUnavailable', () => {
+  const { host, setState } = ghFixture({ draftsUnavailable: true });
+  const open = (draft) => host.openPr({ head: 'feat/x', base: 'main', title: 't', body: '', draft });
+  assert.throws(() => open(true), DraftsUnavailable);
+  assert.equal(open(false).number, 1);
+  setState({ fail: { 'pr create': 'pull request create failed: draft: HTTP 502' } });
+  assert.throws(() => open(true), (err) => err instanceof HostError && !(err instanceof DraftsUnavailable));
+});
+
+test('github host: describePr and markReady turn a draft into the finished pull request', () => {
+  const { host, stateFile } = ghFixture({ prs: [pr({ draft: true }), pr({ number: 8, draft: true })] });
+  host.describePr(7, { title: 'New "title"', body: '@file\nline two' });
+  host.markReady(7);
+  const [finished, other] = JSON.parse(readFileSync(stateFile, 'utf8')).prs;
+  assert.deepEqual(finished, pr({ draft: false, title: 'New "title"', body: '@file\nline two' }));
+  assert.deepEqual(other, pr({ number: 8, draft: true }));
+});
+
 test('github host: findPr finds an existing PR for the head, any state', () => {
   const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
   assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
   assert.equal(host.findPr('nope'), null);
+});
+
+test('github host: findPr leaves out pull requests from forks, whose branch can have the same name', () => {
+  const fork = (number) => pr({ number, isCrossRepository: true });
+  const { host, setState } = ghFixture({ prs: [fork(9), fork(8), pr()] });
+  assert.equal(host.findPr('feat/x').number, 7);
+  setState({ prs: [fork(9)] });
+  assert.equal(host.findPr('feat/x'), null);
+});
+
+test('github host: findPr prefers an open pull request to a newer closed one, and else takes the newest', () => {
+  const { host, setState } = ghFixture({ prs: [pr({ number: 9, state: 'CLOSED' }), pr({ number: 8, state: 'MERGED' }), pr()] });
+  assert.equal(host.findPr('feat/x').number, 7);
+  setState({ prs: [pr({ number: 9, state: 'CLOSED' }), pr({ number: 8, state: 'MERGED' })] });
+  assert.equal(host.findPr('feat/x').number, 9);
 });
 
 test('github host: prState maps OPEN, MERGED, CLOSED', () => {
@@ -305,29 +345,34 @@ test('github host: checks reads the buckets', () => {
   for (const [checks, want] of [[['pass'], 'green'], [['pass', 'pending'], 'pending'], [['pass', 'fail'], 'red'],
     [['cancel'], 'red'], [['skipping'], 'none'], [['pass', 'skipping'], 'green'], [[], 'none']]) {
     setState({ prs: [pr({ checks })] });
-    assert.equal(host.checks(7), want, JSON.stringify(checks));
+    assert.equal(host.checks(host.headSha(7)), want, JSON.stringify(checks));
   }
+});
+
+test('github host: headSha is the head commit of the pull request', () => {
+  const { host } = ghFixture({ prs: [pr({ headSha: 'a'.repeat(40) })] });
+  assert.equal(host.headSha(7), 'a'.repeat(40));
 });
 
 test('github host: failedLog returns the last failed run log tail', () => {
   const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log } } });
-  const tail = host.failedLog('feat/x').split('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log, headSha: 'aaa' } } });
+  const tail = host.failedLog('feat/x', 'aaa').split('\n');
   assert.equal(tail.length, 200);
   assert.equal(tail.at(-1), 'line 300');
-  assert.match(host.failedLog('none'), /no failed run log found on none/);
+  assert.match(host.failedLog('none', 'aaa'), /no failed run log found on none/);
 });
 
-test('github host: failedLog skips newer runs that passed and prefers the PR head', () => {
+test('github host: failedLog skips runs that passed, and runs of any other commit', () => {
   const { host, calls } = ghFixture({ runs: { 'feat/x': [
     { id: 3, log: 'lint passed', conclusion: 'success', headSha: 'bbb' },
     { id: 2, log: 'FAIL: new test', conclusion: 'failure', headSha: 'bbb' },
     { id: 1, log: 'FAIL: old test', conclusion: 'failure', headSha: 'aaa' },
   ], 'feat/y': [{ id: 9, log: 'ok', conclusion: 'success' }] } });
-  assert.equal(host.failedLog('feat/x'), 'FAIL: new test');
+  assert.equal(host.failedLog('feat/x', 'bbb'), 'FAIL: new test');
   assert.equal(host.failedLog('feat/x', 'aaa'), 'FAIL: old test');
-  assert.equal(host.failedLog('feat/x', 'ccc'), 'FAIL: new test');
-  assert.match(host.failedLog('feat/y'), /no failed run log found on feat\/y/);
+  assert.match(host.failedLog('feat/x', 'ccc'), /no failed run log found on feat\/x at ccc/);
+  assert.match(host.failedLog('feat/y', 'aaa'), /no failed run log found on feat\/y/);
   const list = calls().find((c) => c[0] === 'run' && c[1] === 'list');
   assert.ok(list.includes('databaseId,conclusion,headSha'), JSON.stringify(list));
 });
@@ -346,6 +391,77 @@ test('github host: gh and network git failures are HostErrors; a non-fast-forwar
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'rejected' });
 });
 
+test('github host: a push declined by a rule is told from one GitHub could not take', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  fakeBin(join(remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "error: GH013: a rule" >&2\nexit 1\n');
+  assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'declined', message: /declined/ });
+  rmSync(join(remote, 'hooks', 'pre-receive'));
+  writeFileSync(join(remote, 'refs', 'heads', 'main.lock'), '');
+  assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'transient' });
+});
+
+test('github host: a branch name that reads like a refusal does not make a failed push one', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  for (const branch of ['feat/KAN-12-declined-payments', 'feat/KAN-13-non-fast-forward']) {
+    git('-C', w, 'branch', branch);
+    mkdirSync(join(remote, 'refs', 'heads', 'feat'), { recursive: true });
+    writeFileSync(join(remote, 'refs', 'heads', `${branch}.lock`), '');
+    assert.throws(() => host.pushBranch(w, branch), { kind: 'transient', message: /remote rejected/ });
+  }
+});
+
+test('github host: a declined push says what GitHub said of it, by whole lines and not at any length', () => {
+  const { host, remote, clone } = ghFixture();
+  const w = clone();
+  hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
+  fakeBin(join(remote, 'hooks'), 'pre-receive', `#!/bin/sh
+printf 'error: GH013: a rule\\n\\n    path: README.md:4\\n' >&2
+for i in $(seq 1000); do echo "line-$i-end" >&2; done
+exit 1
+`);
+  assert.throws(() => host.pushBranch(w, 'main'), ({ message }) => {
+    assert.match(message, /^! \[remote rejected\] .*declined\): error: GH013: a rule path: README\.md:4 line-1-end /);
+    assert.match(message, /line-\d+-end$/);
+    assert.ok(message.length < 2500, String(message.length));
+    return true;
+  });
+});
+
+function hostAnsweringPush({ host, remote }, line) {
+  const refusing = fakeBin(join(tmp, 'refusing'), 'git', `#!/bin/sh
+case "$*" in
+  *" push "*) cat >&2 <<'END'
+To https://github.com/o/r.git
+${line}
+END
+  exit 1 ;;
+  *) PATH="${process.env.PATH}" exec git "$@" ;;
+esac
+`);
+  return githubHost({ repo: 'o/r', remote, mirror: host.mirror,
+    env: { ...process.env, PATH: `${dirname(refusing)}:${process.env.PATH}` } });
+}
+
+test('github host: a push the token may not make, as it changes a workflow, is declined', () => {
+  const fixture = ghFixture();
+  fixture.clone();
+  const refusing = hostAnsweringPush(fixture, ' ! [remote rejected] main -> main (refusing to allow a Personal Access '
+    + 'Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)');
+  assert.throws(() => refusing.push('main', 'main'), { kind: 'declined', message: /without `workflow` scope/ });
+});
+
+test('github host: a reason that quotes a branch named like a refusal does not make the push declined', () => {
+  const fixture = ghFixture();
+  fixture.clone();
+  const branch = 'feat/KAN-12-declined-payments';
+  const locked = hostAnsweringPush(fixture, ` ! [remote rejected] main -> ${branch} (cannot lock ref `
+    + `'refs/heads/${branch}': is at aaa but expected bbb)`);
+  assert.throws(() => locked.push('main', branch), { kind: 'transient', message: /cannot lock ref/ });
+});
+
 test('github host: checks reads actions runs and commit statuses on the head commit, never gh pr checks', () => {
   const { host, setState, calls } = ghFixture();
   const sha = 'c'.repeat(40);
@@ -353,34 +469,34 @@ test('github host: checks reads actions runs and commit statuses on the head com
   for (const [statuses, want] of [[[status('success')], 'green'], [[status('pending')], 'pending'],
     [[status('failure')], 'red'], [[status('error')], 'red']]) {
     setState({ prs: [pr({ headSha: sha, statuses })] });
-    assert.equal(host.checks(7), want, JSON.stringify(statuses));
+    assert.equal(host.checks(host.headSha(7)), want, JSON.stringify(statuses));
   }
   setState({ prs: [pr({ headSha: sha, checks: ['pass'], statuses: [status('failure')] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   for (const argv of calls()) assert.equal(argv[0], 'api', JSON.stringify(argv));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/actions/runs?head_sha=${sha}&per_page=100`));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status`));
 });
 
-test('github host: checks reads only the newest run of each workflow, and refuses a pr with no head commit', () => {
+test('github host: checks reads only the newest run of each workflow, and headSha refuses a pr with no head commit', () => {
   const { host, setState } = ghFixture();
   const run = (id, conclusion, workflow = 1) => ({ id, workflow_id: workflow, event: 'pull_request', status: 'completed',
     conclusion });
   setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure')] })] });
-  assert.equal(host.checks(7), 'green');
+  assert.equal(host.checks(host.headSha(7)), 'green');
   setState({ prs: [pr({ runs: [run(5, 'success'), run(4, 'failure', 2)] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   setState({ prs: [pr({ runs: [run(5, 'timed_out')] })] });
-  assert.equal(host.checks(7), 'red');
+  assert.equal(host.checks(host.headSha(7)), 'red');
   setState({ prs: [pr({ headSha: 'nope' })] });
-  assert.throws(() => host.checks(7), { name: 'HostError', message: /no head commit/ });
+  assert.throws(() => host.headSha(7), { name: 'HostError', message: /no head commit/ });
 });
 
 test('github host: failedLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log } } });
-  const tail = host.failedLog('feat/x').split('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log, headSha: 'aaa' } } });
+  const tail = host.failedLog('feat/x', 'aaa').split('\n');
   assert.equal(tail.length, 200);
   assert.match(tail.at(-1), /^line 40000 /);
 });
@@ -391,5 +507,5 @@ test('github host: openPr and prState refuse output they cannot read', () => {
   setState({ prs: [] });
   const noUrl = fakeBin(join(tmp, 'nourl'), 'gh', '#!/bin/sh\necho created\n');
   assert.throws(() => githubHost({ repo: 'o/r', gh: noUrl }).openPr({ head: 'h', base: 'b', title: 't', body: '' }),
-    /no pull request url/);
+    { name: 'HostError', kind: 'transient', message: /no pull request url/ });
 });

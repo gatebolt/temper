@@ -2,6 +2,7 @@
 import { KaneoError } from './kaneo.ts';
 import type { KeyManager } from './keys.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
+import { withDetails } from './team/core/decisions/stops.ts';
 import { versionText } from './version.ts';
 import {
   ClaudeMissing,
@@ -11,10 +12,10 @@ import {
   WatchRefused,
   resolveClaude,
 } from './watch/refusals.ts';
-import type { Memo, Options, WatchOptions } from './watch/types.ts';
-import { sessionGone } from './watch/status.ts';
+import type { Memo, Options } from './watch/types.ts';
+import { dropBuildIfOver, stopBuild } from './watch/building.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
-import { memoOf, resolveOptions } from './watch/options.ts';
+import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
@@ -25,10 +26,12 @@ import { runCycle } from './watch/cycle.ts';
 // Sleeps a back-off a poll at a time, so a pause or a new version is seen about as soon as when Kaneo answers.
 async function backOff(o: Options, m: Memo, ms: number) {
   for (let left = ms; left > 0 && !o.signal?.aborted;) {
-    if (sessionGone(m)) {
+    dropBuildIfOver(m);
+    if (m.build === null) {
       stopIfUpdated(o, m);
       pausedNow(o, m);
     }
+    await m.build?.backUp();
     const nap = Math.min(left, o.pollMs());
     await o.sleep(nap);
     left -= nap;
@@ -39,12 +42,14 @@ async function backOff(o: Options, m: Memo, ms: number) {
 async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
   o.post(`watch: refused — ${err.message}`);
   await backOff(o, m, o.limits.refusalWaitMs);
-  if (!o.signal?.aborted) stopFor(o, m, err);
+  if (!o.signal?.aborted) await stopFor(o, m, err);
 }
 
-// The last word on a pause written or cleared since the last cycle that got this far.
-function stopFor(o: Options, m: Memo, err: Error): never {
-  if (sessionGone(m)) pausedNow(o, m);
+// Before the watcher dies: the card must say it stopped, and a new pause must be acknowledged.
+async function stopFor(o: Options, m: Memo, err: Error): Promise<never> {
+  await stopBuild(o, m, withDetails('temper stopped while it was building this card', [err.message]));
+  dropBuildIfOver(m);
+  if (m.build === null) pausedNow(o, m);
   throw err;
 }
 
@@ -56,7 +61,7 @@ async function renewWatcherKey(o: Options, m: Memo) {
     await (m.keys as KeyManager).renewWatcherKey();
   } catch (err) {
     if (o.signal?.aborted) return;
-    stopFor(
+    await stopFor(
       o,
       m,
       new Error(`Kaneo rejected the watcher's key, and a new one could not be made: ${(err as Error).message}`),
@@ -78,6 +83,7 @@ export async function runWatcher(given: WatchOptions) {
     await startUp(o, m);
     await cycleUntilStopped(opts, o, m);
   } finally {
+    await stopBuild(o, m, 'The watcher was stopped while temper was building this card.');
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }
@@ -110,7 +116,6 @@ async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
       if ((await recoverFromFailedCycle(o, m, err, streak)) === 'stop') return;
       continue;
     }
-    // A cycle that ran a card goes straight on to the next.
     if (status !== 'ran') await o.sleep(o.pollMs());
   }
 }
@@ -129,12 +134,13 @@ async function recoverFromFailedCycle(
     return 'stop';
   }
   if ((err as KaneoError).status === 401) {
-    if (streak.renewed) stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
+    if (streak.renewed)
+      await stopFor(o, m, new Error("Kaneo rejected the watcher's key, and the new one made for it too"));
     streak.renewed = true;
     await renewWatcherKey(o, m);
     return 'retry';
   }
-  if (err instanceof ClaudeMissing) stopFor(o, m, err);
+  if (err instanceof ClaudeMissing) await stopFor(o, m, err);
   const reason = waitingReason(err);
   if (!streak.backoff) o.post(`watch: waiting — ${reason}`);
   streak.backoff = streak.backoff ? Math.min(streak.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;

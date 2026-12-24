@@ -72,7 +72,7 @@ async function main() {
     'card-get': () => boardFor().getCard(args.ref),
     'card-update': () => boardFor().updateCard(args.ref, args),
     'card-move': () => boardFor().moveCard(args.ref, args.column, args.note),
-    'card-comment': () => boardFor().comment(args.ref, args.markdown),
+    'card-comment': async () => { await boardFor().comment(args.ref, args.markdown); },
     'card-comments': () => boardFor().comments(args.ref),
     'card-label': () => boardFor().label(args.ref, args.name),
     'card-unlabel': () => boardFor().unlabel(args.ref, args.name),

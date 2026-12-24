@@ -219,7 +219,7 @@ test('running: an agent with no result is running, with now from its last open c
   const node = nodes.get(open.id)!.node;
   assert.equal(node.status, 'running');
   assert.equal(node.endedAt, null);
-  assert.deepEqual(node.now, { call: open.now!.call, since: Date.parse(open.now!.since) });
+  assert.deepEqual(node.now, { call: open.now!.call, sinceEpochMs: Date.parse(open.now!.since) });
   assert.equal(tree.waiting, true);
   for (const agent of facts.agents) assert.equal(nodes.get(agent.id)!.node.status, agent.status, agent.id);
 });
@@ -243,7 +243,7 @@ test('a call other than Bash shows its tool name and first string input', () => 
     })}\n`,
   );
   const node = byId(readTree(sessionFile)).get(id)!.node;
-  assert.deepEqual(node.now, { call: 'Read /x/y.ts', since: Date.parse('2026-12-16T12:10:00.000Z') });
+  assert.deepEqual(node.now, { call: 'Read /x/y.ts', sinceEpochMs: Date.parse('2026-12-16T12:10:00.000Z') });
 });
 
 test('calls count each tool call once', () => {
@@ -307,7 +307,7 @@ test('a half-written last line is ignored and read whole once complete', () => {
   const after = readTree(sessionFile);
   assert.equal(after.root.calls, before.root.calls + 1);
   assert.equal(after.root.model, 'claude-made-up');
-  assert.deepEqual(after.root.now, { call: 'echo hi', since: Date.parse('2026-12-16T12:09:00.000Z') });
+  assert.deepEqual(after.root.now, { call: 'echo hi', sinceEpochMs: Date.parse('2026-12-16T12:09:00.000Z') });
   assert.equal(after.waiting, true);
 });
 
@@ -437,7 +437,7 @@ test('a second readTree after an append reads the new lines', () => {
   const warm = readTree(sessionFile);
   assert.equal(byId(warm).get(id)!.node.calls, byId(before).get(id)!.node.calls + 1);
   assert.equal(warm.root.calls, before.root.calls + 1);
-  assert.deepEqual(warm.root.now, { call: 'echo root', since: Date.parse('2026-12-16T12:10:01.000Z') });
+  assert.deepEqual(warm.root.now, { call: 'echo root', sinceEpochMs: Date.parse('2026-12-16T12:10:01.000Z') });
   assert.deepEqual(warm, coldRead(sessionFile));
 });
 

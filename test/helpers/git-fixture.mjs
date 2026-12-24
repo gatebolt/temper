@@ -12,6 +12,15 @@ export function makeBare(dir, { objectFormat = 'sha1' } = {}) {
   return dir;
 }
 
+// GitHub keeps each pull request's head under refs/pull, whatever becomes of its branch.
+export function keepPullHeads(remote, prs) {
+  for (const { number, head } of prs) {
+    try {
+      git(['--git-dir', remote, 'update-ref', `refs/pull/${number}/head`, `refs/heads/${head}`]);
+    } catch { /* the branch is gone, and its pull ref is as it was */ }
+  }
+}
+
 export function makeRepo(dir, { files = { 'README.md': '# fixture\n' }, remote, objectFormat = 'sha1' } = {}) {
   const root = tempRoot(dir);
   git(['init', '-q', '-b', 'main', `--object-format=${objectFormat}`, dir]);

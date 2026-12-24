@@ -376,7 +376,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   status       Show whether everything is OK, and how to fix what isn't.
   pause        Finish the current card, then start no new ones. Open PRs are still followed.
   resume       Undo pause: start taking cards again.
-  stop         Switch the watcher off now. A card being built is cut off and picked up again after start.
+  stop         Switch the watcher off now. A card being built is cut off and goes to Blocked.
   start        Undo stop: switch the watcher back on.
   update       Install the newest temper, and its plugins with it, after the current card.
   rotate       Replace the GitHub token or AI Snr Dev's Kaneo password.
@@ -414,6 +414,23 @@ test("a command's own help works on any platform and does nothing", async () => 
     assert.deepEqual(t.calls('systemctl'), []);
     assert.equal(existsSync(join(t.home, '.local')), false);
   }
+});
+
+test('the help that tells of a card being cut off says that it waits for the user', async () => {
+  for (const name of ['install', 'stop', 'update', 'rotate']) {
+    const t = fakeVm();
+    assert.equal(await main([name, '--help'], t.vm), 0);
+    const help = t.output().replace(/\s+/g, ' ');
+    assert.match(help, /cut off and goes to Blocked, and is not built again until you act on its NEEDS YOU comment\./);
+    assert.match(help, /A pull request being opened is opened after (temper|the next) start\./);
+    assert.doesNotMatch(help, /built again later|picked up again/);
+  }
+});
+
+test('the help of install says that a watcher that is switched off stays off', async () => {
+  const t = fakeVm();
+  assert.equal(await main(['install', '--help'], t.vm), 0);
+  assert.match(t.output().replace(/\s+/g, ' '), / A watcher that temper stop switched off stays off\. /);
 });
 
 test('a command is refused on macOS, on any other platform but Linux, and as root, and does nothing', async () => {

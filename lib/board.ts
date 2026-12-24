@@ -1,4 +1,4 @@
-import type { Client, KaneoError } from './kaneo.ts';
+import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
 import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
 
@@ -55,6 +55,17 @@ const LABEL_COLOR = '#6366f1';
 const PROJECT_ICON = 'Layout';
 const UPLOAD_TYPE = 'application/gzip';
 const UPLOAD_TIMEOUT_MS = 120_000;
+
+// Storage's answer to an upload, which is not Kaneo's own.
+export class UploadRefused extends Error {
+  status: number;
+
+  constructor(name: string, status: number) {
+    super(`the upload of ${name} was refused (${status})`);
+    this.name = 'UploadRefused';
+    this.status = status;
+  }
+}
 
 // Kaneo takes any slug, but the key starts every ticket, card branch and merge trailer: ASCII letters and
 // digits, in runs joined by single dashes.
@@ -279,12 +290,33 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
       const { id, number } = await getCard(text);
       return { id, number };
     }
-    const task = await client.request('GET', `/task/${encodeURIComponent(text)}`).catch((err) => {
+    const task = await taskOnBoard(text);
+    if (task === null) throw new Error(`no card matches ${text}`);
+    return { id: task.id, number: task.number };
+  }
+
+  async function taskOnBoard(id: string): Promise<{ id: string; number: number; status: string } | null> {
+    const task = await client.request('GET', `/task/${encodeURIComponent(id)}`).catch((err) => {
       if (err.status === 404) return null;
       throw err;
     });
-    if (task?.projectId !== projectId) throw new Error(`no card matches ${text}`);
-    return { id: task.id, number: task.number };
+    return task?.projectId === projectId ? task : null;
+  }
+
+  // Null is a card that was deleted, or that is on another board now.
+  async function columnOf(id: string): Promise<string | null> {
+    const task = await taskOnBoard(id);
+    if (task === null) return null;
+    const column = (await columns()).find((c) => c.slug === task.status);
+    return columnName(column?.name ?? task.status);
+  }
+
+  // Null as columnOf says it. The list alone can't: it comes in pages, and a card can fall between two of them.
+  async function findCard(id: string): Promise<Card | null> {
+    const card = (await listCards()).find((c) => c.id === id);
+    if (card) return card;
+    if ((await columnOf(id)) === null) return null;
+    throw new Error(`Kaneo's list of cards leaves out ${id}`);
   }
 
   // Kaneo wants ISO 8601 with a zone; start and end are Dates or epoch ms.
@@ -344,17 +376,26 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   // The event line names the card, never the comment's text: it can be long, and the log is tailed.
-  async function comment(ref: string, markdown: string) {
+  async function comment(ref: string, markdown: string): Promise<{ id: string }> {
     const card = await target(ref);
-    await postComment(card, markdown);
+    const { id } = await postComment(card, markdown);
     await log(card.number, 'commented');
+    return { id };
+  }
+
+  // Only its author may edit a comment. No event line: temper rewrites a card's status at every step.
+  async function editComment(id: string, markdown: string): Promise<void> {
+    await client.request('PUT', `/comment/${id}`, { content: commentContent(markdown) });
   }
 
   // Kaneo refuses a comment over 10,000 characters: a longer one keeps its start and says it was cut.
-  async function postComment(card: { id: string }, markdown: string, marker = MARKER) {
-    let content = `${marker} ${markdown}`;
-    if (content.length > COMMENT_MAX) content = `${content.slice(0, COMMENT_MAX - 20)}\n\n[… cut to fit]`;
-    await client.request('POST', `/comment/${card.id}`, { content });
+  function commentContent(markdown: string, marker = MARKER) {
+    const content = `${marker} ${markdown}`;
+    return content.length > COMMENT_MAX ? `${content.slice(0, COMMENT_MAX - 20)}\n\n[… cut to fit]` : content;
+  }
+
+  async function postComment(card: { id: string }, markdown: string, marker = MARKER): Promise<Comment> {
+    return client.request('POST', `/comment/${card.id}`, { content: commentContent(markdown, marker) });
   }
 
   async function moveCard(ref: string, column: string, note?: string) {
@@ -422,8 +463,10 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     const file = { filename: name, contentType, size: bytes.length, surface: 'comment' };
     const { key, uploadUrl, headers } = await client.request('PUT', `/task/image-upload/${card.id}`, file);
     const res = await fetch(uploadUrl, { method: 'PUT', headers: headers ?? {}, body: bytes as Uint8Array<ArrayBuffer>,
-      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`the upload of ${name} was refused (${res.status})`);
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }).catch((err: Error) => {
+      throw new KaneoError({ status: 0, code: 'NETWORK', message: `Kaneo's storage did not answer the upload of ${name}: ${err.message}` });
+    });
+    if (!res.ok) throw new UploadRefused(name, res.status);
     const { url } = await client.request('POST', `/task/image-upload/${card.id}/finalize`, { key, ...file });
     await log(card.number, `uploaded ${name}`);
     return { url };
@@ -467,7 +510,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, updateCard, moveCard, comment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }

@@ -351,6 +351,50 @@ test('card-comments lists a card\'s comments, ours and hand-written', async () =
   assert.deepEqual(listed.map((c) => c.content), ['by hand', '🔧 temper: ours']);
 });
 
+test('card-comment prints null', async () => {
+  await seedColumns();
+  const t = seed('Done');
+  const r = await run('card-comment', { ref: `#${t.number}`, markdown: 'ours' });
+  assert.equal(r.stdout, 'null\n');
+});
+
+function boardInProcess(events) {
+  const client = createClient({ url: fake.url, token });
+  return createBoard({ client, projectId: project.id, workspaceId: 'ws1', events: (line) => events.push(line) });
+}
+
+test('a comment can be edited by the id it was given, with its marker and no event line', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  const events = [];
+  const board = boardInProcess(events);
+  await board.comment(t.id, 'another');
+  const { id } = await board.comment(t.id, 'before');
+  await board.editComment(id, 'after');
+  assert.deepEqual(fake.state.comments.map((c) => c.content), ['🔧 temper: another', '🔧 temper: after']);
+  assert.deepEqual(events, ['KAN-1 board: commented', 'KAN-1 board: commented']);
+});
+
+test('an edit longer than Kaneo allows is cut to fit', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  const board = boardInProcess([]);
+  const { id } = await board.comment(t.id, 'short');
+  await board.editComment(id, 'x'.repeat(20_000));
+  const { content } = fake.state.comments[0];
+  assert.ok(content.length <= 10_000);
+  assert.match(content, /cut to fit\]$/);
+});
+
+test('an upload that storage refuses says so with its status', async () => {
+  await seedColumns();
+  const t = seed('Ready');
+  fake.state.storageRefusal = 413;
+  await assert.rejects(boardInProcess([]).upload(t.id, { name: 'log.gz', bytes: Buffer.from('log') }),
+    { message: 'the upload of log.gz was refused (413)', status: 413 });
+  assert.deepEqual(fake.state.uploads, []);
+});
+
 test('401 exits 1 without printing the token', async () => {
   await boot();
   const r = await run('workspaces', undefined, { env: { TEMPER_KANEO_TOKEN: 'wrong-token-999' } });
@@ -1161,4 +1205,27 @@ test('workspaceOwner and addBot read every page of list-members', async () => {
 test('list-members answered in an unexpected shape names the call', async () => {
   const client = { request: async () => [] };
   await assert.rejects(workspaceOwner(client, 'ws1'), { message: 'Kaneo answered GET organization/list-members with an unexpected shape' });
+});
+
+test('findCard is null only for a card that is not on this board any more', async () => {
+  await boot();
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });
+  const task = fake.state.addTask({ projectId: project.id, title: 'Found', column: 'In Review' });
+  assert.equal((await board.findCard(task.id)).title, 'Found');
+  task.status = 'archived';
+  await assert.rejects(board.findCard(task.id), /Kaneo's list of cards leaves out/);
+  fake.state.tasks = [];
+  assert.equal(await board.findCard(task.id), null);
+});
+
+test('columnOf reads the one card: its column, or null once it is not on this board', async () => {
+  await boot();
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });
+  const task = fake.state.addTask({ projectId: project.id, column: 'In Review' });
+  assert.equal(await board.columnOf(task.id), 'In Review');
+  assert.equal(fake.requests.some(({ path }) => path.includes('/task/tasks/')), false);
+  const other = fake.state.addProject({ slug: 'other' });
+  assert.equal(await board.columnOf(fake.state.addTask({ projectId: other.id, column: 'Done' }).id), null);
+  fake.state.tasks = [];
+  assert.equal(await board.columnOf(task.id), null);
 });

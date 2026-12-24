@@ -1126,7 +1126,7 @@ describe('a watcher whose unit runs another copy of temper', { concurrency: 4 },
   ✓ GitHub token: can read all 3 linked repos
   ✓ Superpowers, Matt's skills, Plain English, and Avoid AI writing installed
 Waiting for LINK-20 to finish. Ctrl-C to cancel.
-To not wait, run it again with --now: the card is cut off and built again later.
+To not wait, run it again with --now. The card is cut off: LINK-20 goes to Blocked in Kaneo, and is not built again until you act on its NEEDS YOU comment.
   ✓ Watcher restarted, on temper ${VERSION}
 
 Done. temper status shows how it's doing.`,

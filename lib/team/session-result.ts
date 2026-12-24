@@ -10,7 +10,15 @@ import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
-import type { CommandProof, DoneHandoff, Handoff, Invocation, Refusal, StuckHandoff } from './core/types.ts';
+import type {
+  CommandProof,
+  DoneHandoff,
+  Handoff,
+  Invocation,
+  Refusal,
+  SessionResult,
+  StuckHandoff,
+} from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -24,14 +32,8 @@ export type RoundFacts = {
   designFiles: string[] | null;
   testFiles: readonly string[];
 };
-export type SessionResult =
-  | { kind: 'accepted'; handoff: Handoff }
-  | { kind: 'refused'; refused: string }
-  | { kind: 'no-handoff' }
-  | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
 
-type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
+export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 
@@ -47,16 +49,20 @@ export function readSessionResult(
     const result = resultOf({ options, invocation: order.invocation, worktree, round });
     return result.kind === 'refused' ? { ...result, refused: redacted(result.refused, options) } : result;
   } catch (err) {
-    return { kind: 'broken-tool', reason: reasonOf(err, options) };
+    return brokenTool(err, options);
   }
 }
 
-function redacted(text: string, { secrets }: ResultOptions): string {
+export function brokenTool(err: unknown, options: ResultOptions): SessionResult {
+  return { kind: 'broken-tool', reason: reasonOf(err, options) };
+}
+
+export function redacted(text: string, { secrets }: ResultOptions): string {
   return redact(text, withJsonForms(secrets()));
 }
 
 // Redacted first: the first line of a secret with several lines is no longer that secret.
-function reasonOf(err: unknown, options: ResultOptions): string {
+export function reasonOf(err: unknown, options: ResultOptions): string {
   return firstLine(redacted(unredactedFailureText(err), options));
 }
 
@@ -65,7 +71,7 @@ function gitErrorIn(text: string): string {
   return /^(?:error|fatal): .+$/m.exec(text)?.[0] ?? firstLine(text);
 }
 
-function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
+export function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
   return !stoppedByWatcher && exit.code === 0 && reportedError === false;
 }
 

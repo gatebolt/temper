@@ -374,8 +374,10 @@ unless those that are stored work, and tests them. Last it adds a plugin that
 is missing and switches on one that is switched off. Then it saves what you gave
 and starts the watcher.
 
-A watcher that runs already finishes its card first. --now cuts the card off,
-and it is built again later. One that temper stop switched off stays off.
+A watcher that runs already finishes its card first. --now doesn't wait: a card
+being built is cut off and goes to Blocked, and is not built again until you act
+on its NEEDS YOU comment. A pull request being opened is opened after the next
+start. A watcher that temper stop switched off stays off.
 --paused keeps the watcher from starting cards until temper resume.`,
   async run(args, vm) {
     const flag = { type: 'boolean', default: false } as const;

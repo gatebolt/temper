@@ -122,7 +122,7 @@ refuses(
   },
 );
 refuses(
-  `${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 600000)`,
+  `${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 1200000)`,
   { what: 'a background run', runs: [run('background')] },
 );
 refuses(

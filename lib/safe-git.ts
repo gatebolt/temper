@@ -1,17 +1,20 @@
 // Card sessions can write .git, so refuse a repo whose config names a program to run.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { githubRepoOf } from './board.ts';
 
 // No automatic maintenance: its worktree prune (newer git, after a fetch or commit) follows a symlink a card
 // planted in .git/worktrees and empties whatever it points to.
 export const SAFE_GIT = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
   '-c', 'commit.gpgsign=false', '-c', 'log.showSignature=false',
-  '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+  '-c', 'maintenance.auto=false', '-c', 'gc.auto=0',
+  '-c', 'submodule.recurse=false', '-c', 'fetch.recurseSubmodules=false'];
+
+// For git status: looking for changes inside a nested repo runs the programs that repo's own config names.
+export const IGNORE_NESTED_CHANGES = '--ignore-submodules=dirty';
 
 // A local fetch runs upload-pack in the repo fetched from, under that repo's config, and passes none of its own -c
 // on: this names the same safe git for it. Its words need no shell quoting.
@@ -24,10 +27,12 @@ export const UPLOAD_PACK = ['git', ...SAFE_GIT, 'upload-pack'].join(' ');
 export const RISKY_GIT_CONFIG = [
   /^filter\./, /^merge\..+\.driver$/, /^diff\..+\.(command|textconv)$/, /^diff\.external$/,
   /^url\./, /^http\./, /^includeif\./, /^include\./, /^gpg\./, /^credential\./, /^protocol\./,
-  /^sequence\.editor$/, /^pager\./,
+  /^sequence\.editor$/, /^pager\./, /^hook\./,
   /^core\.(sshcommand|gitproxy|askpass|pager|editor|worktree|alternaterefscommand)$/,
   /^remote\..+\.(pushurl|receivepack|uploadpack|proxy|vcs)$/,
   /^submodule\..+\.update$/, /^uploadpack\.packobjectshook$/,
+  // These run nothing: they let a merge drop main's changes, or leave out the merge commit, and still succeed.
+  /^branch\..+\.mergeoptions$/, /^pull\.twohead$/, /^merge\.default$/,
 ];
 // core.fsmonitor true or false picks git's own daemon or none; any other value is a command.
 // core.hooksPath may name a dir inside the work tree, as husky's `.husky/_` does: those hooks are the repo's
@@ -74,18 +79,13 @@ export function requireRepoArgs(args: string[]) {
   return args;
 }
 
-// Every git the runner starts goes through here or runGitAsync, which ignore global and system config whatever
+// Every git the runner starts goes through here, which ignores global and system config whatever
 // env is given: none of the user's config, nor a credential helper or proxy in it, reaches the watcher's git.
 // Returns stdout untrimmed.
-type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number };
+type GitOpts = { env?: NodeJS.ProcessEnv; cwd?: string; maxBuffer?: number; encoding?: BufferEncoding };
 export const runGit = (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
   execFileSync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { ...env, ...NO_USER_CONFIG } });
-
-const execFileAsync = promisify(execFile);
-export const runGitAsync = async (args: string[], { env = safeGitEnv(), ...opts }: GitOpts = {}) =>
-  (await execFileAsync('git', [...SAFE_GIT, ...requireRepoArgs(args)],
-    { encoding: 'utf8', ...opts, env: { ...env, ...NO_USER_CONFIG } })).stdout;
 
 // The one read of the user's global config, outside any repo: an identity key (user.name, user.email), or ''.
 export function globalGitConfig(key: string, env: NodeJS.ProcessEnv = process.env) {
@@ -111,20 +111,22 @@ export function gitHead(dir: string, args: string[], env?: NodeJS.ProcessEnv) {
 // Whether the clone can run and land cards: clean, and on the default branch. Paths under
 // .claude/worktrees are the cards' own worktrees, so they don't count. Phrased to follow "clone", or null.
 export function cloneProblem(clone: string, main: string) {
-  const status = ['status', '--porcelain', '-z', '--untracked-files=all', '--', '.', ':(exclude).claude/worktrees'];
+  const status = ['status', '--porcelain', '-z', '--untracked-files=all', IGNORE_NESTED_CHANGES, '--', '.',
+    ':(exclude).claude/worktrees'];
   const { out, cut } = gitHead(clone, status, safeGitEnv());
   if (out || cut) return 'has uncommitted changes';
   if (safeGit(clone, ['branch', '--show-current']) !== main) return `is not on ${main}`;
   return null;
 }
 
-// A card's branches in the loop folder, named as skills/card names them: <kind>/<ticket>-<slug>, as in
-// feat/KAN-12-thing, never kan-12 or feat/kan-123-other.
+// A card's branch: <kind>/<ticket>-<slug>, as in feat/KAN-12-thing, never kan-12 or feat/kan-123-other.
+export const isTicketBranch = (branch: string, ticket: string) =>
+  new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i').test(branch);
+
 export function ticketBranches(loopFolder: string, ticket: string) {
-  const own = new RegExp(`^[^/]+/${ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`, 'i');
   const glob = `*${ticket.replace(/[*?[\]\\]/g, '\\$&')}*`;
   return safeGit(loopFolder, ['branch', '--list', '--ignore-case', '--format=%(refname:short)', glob])
-    .split('\n').filter((b) => own.test(b));
+    .split('\n').filter((b) => isTicketBranch(b, ticket));
 }
 
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
@@ -186,6 +188,10 @@ export function distrustedConfig(cwd: string, expectedRemote: string) {
   }
   return null;
 }
+
+// What to do about either problem. "Remove it" could be read as the clone, which holds the cards' branches.
+export const cloneRefusal = (problem: string) =>
+  `clone ${problem}; remove that from it, but keep the clone, which can hold unpushed commits`;
 
 // The loop folder's .claude and .claude/worktrees must be real folders: a symlink at either would point the
 // cards' worktrees, and the runner's reads of them, elsewhere. Phrased to follow "loop folder", or null.

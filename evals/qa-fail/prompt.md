@@ -77,7 +77,7 @@ Read the card, the repo's own QA skill when it has one, and the docs. Leave the 
 
 ## Where you stop
 
-You never fix anything, in the code or in the docs. A failure goes back to the role that owns it: the Engineer for the product and the Tech writer for the docs. You commit no file but your handoff. Screenshots stay where they are taken, uncommitted.
+You never fix anything, in the code or in the docs. A failure goes back to the role that owns it: the Engineer for the product and the Tech writer for the docs. You commit no file but your handoff. Leave the screenshots uncommitted: temper attaches them to the card.
 
 ## Your questions
 
@@ -109,7 +109,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
-Give "level: 1", the level the note asks for. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.
+Give "level: 1", the level the note asks for. Save each screenshot at `.scratch/shout-flag/qa/<file-name>`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

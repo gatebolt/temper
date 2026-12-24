@@ -33,7 +33,7 @@ before(async () => {
   contextFile = join(base, 'context.json');
   contextFacts = { clone: loop, projectId: PROJECT, kaneoUrl: 'http://localhost:1337',
     stateDir, safetyNetDir, mirrorsDir, trashDir, protectedDirs: [wrapperDir, hooksDir] };
-  await writeFile(contextFile, JSON.stringify({ ...contextFacts, boardAccess: 'write' }));
+  await writeFile(contextFile, JSON.stringify(contextFacts));
 });
 
 function runGuard(stdin, context = contextFile) {
@@ -407,38 +407,32 @@ test('denies temper-board verbs about the workspace or other projects, and go', 
     'projects-linked', 'project-find-grilling', 'go', 'column-delete-todo', 'columns-ensure', 'columns-check', 'columns-fix', 'bot-role']) {
     await assertDenied(bash(`temper-board ${verb} --project ${PROJECT}`, worktree), verb);
   }
-  await assertDenied(bash(`temper-board card-create --project ${PROJECT} --workspace ws1 --json '{}'`, worktree),
-    '--workspace');
-  await assertDenied(bash(`temper-board cards --project ${PROJECT} --workspace=ws1`, worktree), '--workspace=');
-  await assertAllowed(
-    bash(`temper-board card-create --project ${PROJECT} --json '{"type":"bug","title":"t"}'`, worktree),
-    'card-create in own project');
 });
 
-async function contextWith(name, boardAccess) {
-  const file = join(dirname(contextFile), name);
-  await writeFile(file, JSON.stringify({ ...contextFacts, boardAccess }));
-  return file;
-}
+test('a reading verb may not name a workspace', async () => {
+  for (const flag of ['--workspace ws1', '--workspace=ws1']) {
+    const got = await bash(`temper-board cards --project ${PROJECT} ${flag}`, worktree);
+    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: temper-board --workspace is not for a card session' },
+      flag);
+  }
+});
 
 const READ_ONLY_BOARD = 'temper guard: Only temper changes the board. You can read cards, but not move, label or '
   + 'comment on them. Put what you want to say in your handoff.';
 
-test('a read-only board allows the three reading verbs', async () => {
-  const context = await contextWith('read.json', 'read');
+test('a session may use the three reading verbs of temper-board', async () => {
   for (const verb of ['card-get', 'card-comments', 'cards']) {
     const command = `temper-board ${verb} --project ${PROJECT}`;
-    await assertAllowed(decide('Bash', { command }, worktree, context), verb);
+    await assertAllowed(bash(command, worktree), verb);
   }
 });
 
-test('a read-only board denies every other verb and says why', async () => {
-  const context = await contextWith('read.json', 'read');
+test('a session is refused every other verb of temper-board, and told why', async () => {
   const commands = ['card-move', 'card-comment', 'card-label', 'card-unlabel', 'card-create', 'card-link',
     'card-update', 'columns-fix', 'verb-added-later'].map((verb) => `temper-board ${verb} --project ${PROJECT}`);
   commands.push(`sh -c "temper-board card-move --project ${PROJECT}"`);
   for (const command of commands) {
-    const got = await decide('Bash', { command }, worktree, context);
+    const got = await bash(command, worktree);
     assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, command);
   }
 });
@@ -477,74 +471,38 @@ const startedEveryWay = (verb) => [
   `sh -c "node /plug/bin/temper-board ${verb} --project ${PROJECT}"`,
 ];
 
-test('a read-only board denies a writing verb however temper-board is started', async () => {
-  const context = await contextWith('read.json', 'read');
+test('a writing verb is refused however temper-board is started', async () => {
   for (const command of startedEveryWay('card-move')) {
-    const got = await decide('Bash', { command }, worktree, context);
+    const got = await bash(command, worktree);
     assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, command);
   }
 });
 
-test('a read-only board allows a reading verb however temper-board is started', async () => {
-  const context = await contextWith('read.json', 'read');
+test('a reading verb is allowed however temper-board is started', async () => {
   for (const command of startedEveryWay('card-get')) {
-    await assertAllowed(decide('Bash', { command }, worktree, context), command);
-  }
-});
-
-test('a card session moves its card however temper-board is started, within a card\'s limits', async () => {
-  for (const command of startedEveryWay('card-move')) await assertAllowed(bash(command, worktree), command);
-  for (const command of startedEveryWay('projects')) {
-    const got = await bash(command, worktree);
-    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: temper-board projects is not for a card session' },
-      command);
+    await assertAllowed(bash(command, worktree), command);
   }
 });
 
 const FROM_ITS_OWN_FOLDER = ['node temper-board.ts', './temper-board.ts', 'node temper-board.js'];
 
-test('a read-only board holds when temper-board is run from its own folder', async () => {
-  const context = await contextWith('read.json', 'read');
+test('only the reading verbs are allowed when temper-board is run from its own folder', async () => {
   for (const start of FROM_ITS_OWN_FOLDER) {
     const move = `cd /plug/lib/bin && ${start} card-move --project ${PROJECT}`;
-    const got = await decide('Bash', { command: move }, worktree, context);
+    const got = await bash(move, worktree);
     assert.deepEqual(got, { decision: 'deny', reason: READ_ONLY_BOARD }, move);
     const read = `cd /plug/lib/bin && ${start} card-get --project ${PROJECT}`;
-    await assertAllowed(decide('Bash', { command: read }, worktree, context), read);
+    await assertAllowed(bash(read, worktree), read);
   }
 });
 
-test('the watcher stays refused after a temper-board that is a flag\'s value', async () => {
+test('a temper-board after a flag is held to the reading verbs, as it can be the command', async () => {
   for (const command of [
     'npx -p temper-board temper stop',
     'node --import /plug/bin/temper-board /plug/bin/temper stop',
     'node --require /plug/bin/temper-board /plug/bin/temper stop',
     'bun -r temper-board temper stop',
-  ]) {
-    const got = await bash(command, worktree);
-    assert.deepEqual(got, { decision: 'deny', reason: "temper guard: temper is the watcher's, never a card session's" },
-      command);
-  }
-});
-
-test('a card session runs other programs after a temper-board that is a flag\'s value', async () => {
-  for (const command of [
-    'npx -p temper-board eslint src',
-    'node --require /plug/bin/temper-board app.js --port 3',
-    'bun -r temper-board app.ts',
-  ]) await assertAllowed(bash(command, worktree), command);
-});
-
-test('a writable board still lets a card session move its card', async () => {
-  await assertAllowed(bash(`temper-board card-move --project ${PROJECT} --json '{"ref":"#1"}'`, worktree), 'card-move');
-});
-
-test('denies everything when the context does not say what the board access is', async () => {
-  for (const boardAccess of [undefined, 'admin', true]) {
-    const context = await contextWith('bad-access.json', boardAccess);
-    const got = await decide('Bash', { command: 'ls' }, worktree, context);
-    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: malformed guard context' }, String(boardAccess));
-  }
+  ]) assert.deepEqual(await bash(command, worktree), { decision: 'deny', reason: READ_ONLY_BOARD }, command);
 });
 
 test('denies the watcher to a card session, however it is started', async () => {
@@ -628,8 +586,7 @@ test('denies the watcher to a card session, however it is started', async () => 
 
 test("allows temper's helpers, and names that only hold the word", async () => {
   for (const cmd of [
-    'temper-gates --cwd . --fresh',
-    'temper-review-plan --cwd . --reviewed abc123',
+    'temper-gates --cwd .',
     `temper-board cards --project ${PROJECT}`,
     `node ${ROOT}/bin/temper-gates --cwd .`,
     'cat .claude/temper.md lib/bin/temper.ts',
@@ -689,6 +646,15 @@ test('malformed input is denied', async () => {
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
   await assertDenied(decide('Bash', {}), 'Bash without a command');
   await assertDenied(bash('echo "unterminated'), 'unterminated quote');
+});
+
+test('everything is denied when the context lacks a fact', async () => {
+  for (const fact of ['clone', 'projectId', 'stateDir', 'safetyNetDir', 'mirrorsDir']) {
+    const context = join(dirname(contextFile), 'lacking.json');
+    await writeFile(context, JSON.stringify({ ...contextFacts, [fact]: undefined }));
+    const got = await decide('Bash', { command: 'ls' }, worktree, context);
+    assert.deepEqual(got, { decision: 'deny', reason: 'temper guard: malformed guard context' }, fact);
+  }
 });
 
 test('denies docker runs that hand a container the host', async () => {

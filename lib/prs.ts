@@ -1,9 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-// A record: { cardId, projectId, repo, number, url, branch, kind: 'ticket' | 'project', ciTries,
-// phase: 'ci' | 'review' | 'fixing' | 'blocked', noneSeen, failure }. `failure` is the upkeep failure repeating now:
-// { message, count, since, blocked }.
 export type PrRecord = {
   cardId: string;
   projectId: string;
@@ -12,9 +9,10 @@ export type PrRecord = {
   url: string;
   branch: string;
   kind: 'ticket' | 'project';
-  ciTries: number;
-  phase: 'ci' | 'review' | 'fixing' | 'blocked';
+  // 'building': a card build's draft that landing has not taken up yet, even once the build has ended.
+  phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
+  // The upkeep failure repeating now.
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
 
@@ -31,14 +29,14 @@ export function prStore(file: string) {
   return {
     all: read,
     get,
-    // A card pushed again goes back to waiting on CI, keeping the fix tries it has spent and forgetting any
-    // empty checks seen before the push.
+    // Without a phase, a card pushed again goes back to waiting on CI, forgetting any empty checks seen before the
+    // push.
     track(rec: Partial<PrRecord> & { cardId: string }): PrRecord {
       const records = read();
       const old = records.find((r) => r.cardId === rec.cardId);
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { noneSeen, ...kept } = old ?? ({} as Partial<PrRecord>);
-      const next = { ciTries: 0, ...kept, ...rec, phase: 'ci' } as PrRecord;
+      const next = { ...kept, ...rec, phase: rec.phase ?? 'ci' } as PrRecord;
       write([...records.filter((r) => r !== old), next]);
       return next;
     },

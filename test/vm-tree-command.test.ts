@@ -105,7 +105,7 @@ test('one running card build is drawn with the limits on the top line', async ()
   t.card('running', 'TEMPER-7', { current: true });
   assert.equal(await t.tree(), 0, t.output());
   const [first, ...rest] = t.stdout().split('\n');
-  assert.equal(first, 'TEMPER-7 · 11 min · 6 agents · stall 30 min · cost $40.00');
+  assert.equal(first, 'TEMPER-7 · 11 min · 6 agents · stall 30 min (no effect yet) · cost $40.00');
   assert.ok(
     rest.some((line) => line.startsWith('⏳ Quality review')),
     t.stdout(),

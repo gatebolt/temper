@@ -1,5 +1,5 @@
 ---
-description: "Grill an ask into one card or an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher to build into GitHub pull requests."
+description: "Grill an ask into one card or an Initiative tree on the repo's Kaneo board, then put it in Ready for the temper watcher."
 argument-hint: "[ask]"
 ---
 
@@ -10,9 +10,18 @@ The ask: $ARGUMENTS
 This command grills the ask into one card on the Kaneo board this repo is linked
 to, or into an Initiative tree (an Initiative, its Epics and their cards) when the
 work is bigger than one card. A tree's "go" moves it to Ready, and the command
-ends there. The temper watcher (an always-on service on the dev VM) builds every
-card and opens the pull requests on GitHub. This command never builds anything,
+ends there. The temper watcher (an always-on service on the dev VM) builds the
+cards and opens the pull requests on GitHub. This command never builds anything,
 and it runs anywhere, macOS included.
+
+**What temper builds today.** One kind of card: a Story that belongs to no Epic or
+Initiative. The watcher moves a Bug, Chore, Improvement or Spike to Blocked until
+TEMPER-129, and temper builds no Epic, Initiative or card in one until TEMPER-110:
+after a tree's "go", the watcher moves the first Ready card to Blocked, with a note
+saying why, and the Initiative with it. Those two numbers are cards on temper's own
+board, which the user can't open: TEMPER-129 is building the other card types, and
+TEMPER-110 is building Epics and Initiatives. Name the subject whenever you name a
+number. Grill and file these cards as below all the same.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -76,10 +85,12 @@ said so.
    1, says which questions that kind asks, and says whether the design step
    (step 4) runs. Once the user confirms the kind, label the Initiative with it:
    `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`, as in
-   `kind:feature`. If the record already holds a confirmed kind, label it and
-   don't ask again. Only the Initiative gets a `kind:<kind>` label; every other
-   card's type label says what it is. A switch of kind swaps the label: `card-unlabel`
-   the old one, then `card-label` the new.
+   `kind:feature`. In the same message, say that temper builds only a single
+   Story today, and what that means for this ask. If the record
+   already holds a confirmed kind, label it and don't ask again. Only the
+   Initiative gets a `kind:<kind>` label; every other card's type label says
+   what it is. A switch of kind swaps the label: `card-unlabel` the old one,
+   then `card-label` the new.
 
    **One card or a tree.** Settle which before any draft card is created.
    `temper:kinds`' one-card test decides it. A bug, an improvement or research is
@@ -133,8 +144,7 @@ said so.
    Initiative, so `Record the design` and every other blocker of that epic holds
    them back. They come in expand–contract order: add the new shape
    beside the old, move the callers across in batches, delete the old, each
-   green. Link each Chore as a blocker of the next. It ends in the one project
-   pull request every project gets.
+   green. Link each Chore as a blocker of the next.
 
    Done when every caller is in a batch and every uncovered move has its Story,
    or the kind isn't a wide refactor.
@@ -174,6 +184,17 @@ said so.
    Every card carries exactly one type label, which `card-create` attaches from
    its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
    `type:spike`, `type:chore` or `type:improvement`.
+   Acceptance criteria are checkboxes under `## Acceptance criteria`, numbered
+   in order from C1, on every card that has them. On the card the heading starts
+   the line:
+
+   ```markdown
+   ## Acceptance criteria
+
+   - [ ] C1: `linkctl add <url>` prints the short code
+   - [ ] C2: adding the same url again prints the same code
+   ```
+
    Pick a card's type by what it does, since the type picks how it's built: new
    code or behaviour is a Story (an Improvement when it makes existing behaviour
    better), wrong behaviour is a Bug, and a Chore only reshapes code without
@@ -200,7 +221,8 @@ said so.
 
    For a new app, the first epic is Foundations, and its first card is the gates
    Story. It brings the repo's `Gates:` line up to standard (type `story`, with the Story contents of step 5): the install step
-   first (such as `npm ci`), then build, lint, typecheck, committed test layers
+   first (such as `npm ci`), which the `- Install:` line names too (or says
+   `none`), then build, lint, typecheck, committed test layers
    (against `docker compose` when the app runs a service or needs one), and
    coverage. The gates run in a fresh clone of the branch, both in the card and at
    landing, so a line that relies on something installed or built by hand fails.
@@ -219,7 +241,9 @@ said so.
    Any card whose work changes `.claude/temper.md` says in its body that the
    `Gates:` line separates commands with `; ` (a semicolon and a space), never
    commas or `&&`, as in `- Gates: npm ci; npm run build; npm test`: temper splits
-   the line on exactly that.
+   the line on exactly that. When the work changes the install step, the body
+   says the `- Install:` line changes with it, as in `- Install: npm ci`, or
+   `- Install: none` when there is nothing to install.
 
    The grill can rule out any other temper standard the same way, as a Constraint
    with its reason. Test-first and the 90% changed-line coverage are never ruled out.
@@ -239,7 +263,8 @@ When the tree has a `Record the design` Chore, new app or existing repo, link it
 the same way as a blocker of every epic, so every card is built against the
 recorded design.
 
-Show the tree, then ask once: *Go?*
+Show the tree. Tell the user what the watcher will do with it after the go (*What
+temper builds today*, at the top). Then ask once: *Go?*
 
 On yes, run `go --json '{"initiative":"#1"}'`, with the Initiative's ref. It
 moves every Backlog card in the Initiative's tree to Ready, and every card of
@@ -253,13 +278,8 @@ Done when the tree is Ready and the Initiative is In Progress.
 
 The command ends here. Tell the user:
 
-- **Building:** the watcher picks the tree's Ready cards up on its next poll and
-  builds them one at a time, on a project branch started from the latest default
-  branch. Each finished card is squash-merged onto that branch and moves to Done.
-  After the Initiative's wrap-up, the watcher opens one pull request from the
-  project branch to the default branch, waits on its CI, and moves the Initiative
-  to In Review with the PR link. Merging it is the user's: a merged PR moves the
-  Initiative to Done, one closed unmerged moves it to Backlog.
+- **Building:** nothing in the tree is built yet, as you told them before the go. No
+  wrap-up is written and no pull request is opened.
 - **Following along:** `temper status` on the VM shows the current card and
   phase, the queue, open PRs, Blocked and Paused cards; `temper logs` follows the
   events as they come.
@@ -267,11 +287,10 @@ The command ends here. Tell the user:
   build nothing more of this project until the label is removed.
   `temper pause` on the VM pauses every project.
 - **Blocked cards:** a Blocked card pauses the whole project, with the Initiative
-  in Blocked and a note naming the card. Fix or answer on the card, then move it
-  to Ready: the project carries on.
+  in Blocked and a note naming the card. The card's own note says what to do.
 - **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog.
 - **Scope:** small edits go straight on the board; a scope change goes through a
   re-grill, recorded on the Initiative. Cards In Progress or later are never
   changed mid-build.
 
-Done when the user has been told how to follow, pause and unblock the build.
+Done when the user has been told what happens to the tree and how to follow it.

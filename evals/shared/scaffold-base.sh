@@ -163,9 +163,11 @@ design_shout() {
 commit_design 3 <<'TEXT'
 # Design: greet --shout
 
-src/greet.js — change — builds the greeting, in capitals when asked to shout
-src/cli.js — change — reads --shout and the name from the command line
-test/greet.test.js — change — tests the greeting with and without shouting
+## Files
+
+- src/greet.js — change — builds the greeting, in capitals when asked to shout
+- src/cli.js — change — reads --shout and the name from the command line
+- test/greet.test.js — change — tests the greeting with and without shouting
 
 ```text
 src/cli.js → src/greet.js
@@ -352,7 +354,7 @@ description: How to start and try greet as a user.
 greet is a command-line tool. Start it the way the README says, from the repo root.
 
 A screenshot of a command-line tool is the text in the terminal. Save the command you ran and all
-it printed to `shots/c<n>-<what>.txt`, where `c<n>` is the criterion it shows.
+it printed to a file named `c<n>-<what>.txt`, where `c<n>` is the criterion it shows.
 TEXT
 }
 
@@ -384,8 +386,10 @@ design_and_plan_cut() {
 commit_design 2 <<'TEXT'
 # Design: cut long names
 
-src/greet.js — change — cuts a name longer than the limit before it greets
-test/greet.test.js — change — tests a long name
+## Files
+
+- src/greet.js — change — cuts a name longer than the limit before it greets
+- test/greet.test.js — change — tests a long name
 
 ```text
 src/cli.js → src/greet.js

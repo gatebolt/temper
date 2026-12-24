@@ -6,3 +6,11 @@ export function sectionOf(description: string, heading: string) {
   const next = lines.findIndex((l: string, i: number) => i > start && /^#{1,2}\s/.test(l));
   return { lines, start, end: next < 0 ? lines.length : next };
 }
+
+export function withSection(description: string, heading: string, text: string): string {
+  const section = [`## ${heading}`, '', ...text.split('\n')];
+  const { lines, start, end } = sectionOf(description, heading);
+  if (start < 0) return [...(description.trim() ? [description.trimEnd(), ''] : []), ...section].join('\n');
+  const after = lines.slice(end);
+  return [...lines.slice(0, start), ...section, ...(after.length > 0 ? ['', ...after] : [])].join('\n');
+}

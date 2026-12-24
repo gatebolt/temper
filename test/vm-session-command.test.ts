@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readTree } from '../lib/agent-tree.ts';
 import type { AgentNode } from '../lib/agent-tree.ts';
+import { COMMENT_MAX, MARKER } from '../lib/board.ts';
 import { statePaths } from '../lib/paths.ts';
 import { buildRecord, recordText } from '../lib/session-record.ts';
+import { ticketComments } from '../lib/team/core/ticket/comments.ts';
+import { newStory, type CardStory, type Link } from '../lib/team/core/ticket/story.ts';
 import { encodeFolder } from '../lib/vm/builds.ts';
 import { main } from '../lib/vm/main.ts';
 import { sessionCommand } from '../lib/vm/session-command.ts';
@@ -363,57 +366,143 @@ function cardOnly(comments: { content: string; createdAt: string }[], assets: Re
 
 const PART1 = ['# Session s2', '## Summary', '- none', '', '## main session s2', '12:00:01 💬 hello'].join('\n');
 const PART2 = ['', '## ✓ Quality review 1 · 3 min · opus-5-5 · 4 calls', '12:00:02 ▶ Bash: pnpm test', ''].join('\n');
-const sessionComment = (id: string, links: string) =>
-  `🔧 temper: Session ${id} — done\nTime 3 min · fix round 0 of 3\nCommits: none\nTranscript: ${links}`;
+const S1 = '11111111-1111-4111-8111-111111111111';
+const S2 = '22222222-2222-4222-8222-222222222222';
+const S3 = '33333333-3333-4333-8333-333333333333';
+const FIRST_BUILD = Date.parse('2026-12-10T10:00:00.000Z');
+const SECOND_BUILD = Date.parse('2026-12-11T09:00:00.000Z');
+const ASSET = 'https://kaneo.test/api/asset/';
 
-test("with the session's files gone, it prints the card's readable record from Kaneo", async () => {
+type Report = CardStory['reports'][number];
+
+const file = (name: string, asset: string): Link => ({ name, url: `${ASSET}${asset}` });
+
+function report(links: Link[], changes: Partial<Report> = {}): Report {
+  return { at: FIRST_BUILD, from: 'the Engineer', text: 'It is built.', ending: ['exit: code 0'], links, ...changes };
+}
+
+function teamComments(reports: Report[], { startedAt = FIRST_BUILD, room = COMMENT_MAX - MARKER.length - 1 } = {}) {
+  return ticketComments({ ...newStory(startedAt), reports }, room).map(({ text }) => ({
+    content: `${MARKER} ${text}`,
+    createdAt: new Date(startedAt).toISOString(),
+  }));
+}
+
+test("with the session's files gone, it prints the readable record that the team attached to the card", async () => {
   const t = cardOnly(
-    [
-      {
-        content: sessionComment(
-          's1',
-          '[s1.jsonl.gz](https://kaneo.test/api/asset/old), [s1.log.md](https://kaneo.test/api/asset/old-log)',
-        ),
-        createdAt: '2026-12-10T10:00:00.000Z',
-      },
-      { content: '🔧 temper: something else', createdAt: '2026-12-12T10:00:00.000Z' },
-      {
-        content: sessionComment(
-          's2',
-          '[s2.jsonl.gz](https://kaneo.test/api/asset/raw), [s2.log.part2of2.md](https://kaneo.test/api/asset/p2), [s2.log.part1of2.md](https://kaneo.test/api/asset/p1)',
-        ),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-    ],
+    teamComments([
+      report([file(`${S1}.log.md`, 'old-log'), file(`${S1}.jsonl.gz`, 'old')]),
+      report([
+        file(`${S2}.log.part2of2.md`, 'p2'),
+        file(`${S2}.log.part1of2.md`, 'p1'),
+        file(`${S2}.jsonl.gz`, 'raw'),
+        file(`${S2}.agent-a1.jsonl.gz`, 'helper'),
+      ]),
+    ]),
     { '/api/asset/p1': PART1, '/api/asset/p2': PART2 },
   );
   assert.equal(await t.session('TEMPER-7'), 0, t.output());
   const [listed, showing, ...record] = t.stdout().split('\n');
-  assert.equal(listed, 'sessions on the card, oldest first: s1 (readable record), s2 (readable record)');
-  assert.equal(showing, 'showing s2, the latest with a readable record');
+  assert.equal(listed, `sessions on the card, oldest first: ${S1} (readable record), ${S2} (readable record)`);
+  assert.equal(showing, `showing ${S2}, the latest with a readable record`);
   assert.equal(record.join('\n'), `${PART1}${PART2}`.replace(/\n$/, ''));
   const downloads = t.net.asked.filter((a) => a.url.includes('/api/asset/'));
   assert.deepEqual(
     downloads.map((a) => [a.url, a.token]),
     [
-      ['https://kaneo.test/api/asset/p1', `Bearer ${SESSION}`],
-      ['https://kaneo.test/api/asset/p2', `Bearer ${SESSION}`],
+      [`${ASSET}p1`, `Bearer ${SESSION}`],
+      [`${ASSET}p2`, `Bearer ${SESSION}`],
     ],
   );
   assert.equal(t.net.open(), 0, 'the sign-in is ended');
 });
 
-test("with --agent, only that agent's section of the card's record", async () => {
+test('the sessions are in the order they ran, over every part of REPORTS and every build of the card', async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => S1.replace(/^1{8}/, String(i).padStart(8, '0')));
+  const firstBuild = teamComments(
+    ids.map((id) => report([file(`${id}.log.md`, id)], { text: 'x'.repeat(600) })),
+    { room: 1200 },
+  );
+  assert.ok(
+    firstBuild.some(({ content }) => content.includes('REPORTS') && content.includes(', part 10\n')),
+    'REPORTS has a part 10, which must not come before part 2',
+  );
+  const secondBuild = teamComments([report([file(`${S2}.log.md`, 'latest')])], { startedAt: SECOND_BUILD });
+  const t = cardOnly([...secondBuild, ...firstBuild.toReversed()], { '/api/asset/latest': PART1 });
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  assert.equal(
+    t.stdout().split('\n')[0],
+    `sessions on the card, oldest first: ${[...ids, S2].map((id) => `${id} (readable record)`).join(', ')}`,
+  );
+});
+
+test('a log whose links are in two parts of REPORTS is printed whole', async () => {
+  const links = [file(`${S2}.log.part1of2.md`, 'p1'), file(`${S2}.log.part2of2.md`, 'p2')];
+  const split = teamComments([report(links, { text: 'x'.repeat(560) })], { room: 1000 });
+  const holding = (name: string) => split.findIndex(({ content }) => content.includes(name));
+  assert.notEqual(holding(links[0].name), holding(links[1].name), 'the two links are in different comments');
+  const t = cardOnly(split, { '/api/asset/p1': PART1, '/api/asset/p2': PART2 });
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  assert.equal(t.stdout(), `${PART1}${PART2}`.replace(/\n$/, ''));
+  assert.equal(t.stderr(), '');
+});
+
+for (const [attached, total, missing] of [
+  [[1, 3], 3, 'part 2 of 3 is'],
+  [[1, 2], 3, 'part 3 of 3 is'],
+  [[2], 4, 'parts 1, 3, and 4 of 4 are'],
+] as [number[], number, string][]) {
+  test(`a record of which ${missing} missing is printed with a line that says so`, async () => {
+    const links = attached.map((part) => file(`${S2}.log.part${part}of${total}.md`, `p${part}`));
+    const assets = Object.fromEntries(attached.map((part) => [`/api/asset/p${part}`, `part ${part}\n`]));
+    const t = cardOnly(teamComments([report(links)]), assets);
+    assert.equal(await t.session('TEMPER-7'), 0, t.output());
+    assert.equal(
+      t.stderr(),
+      `${S2}'s record on the card is incomplete: ${missing} missing (STATUS on the card says why)`,
+    );
+    assert.equal(t.stdout(), attached.map((part) => `part ${part}`).join('\n'));
+  });
+}
+
+test('a link that numbers more parts than temper makes is no log of a session', async () => {
+  const links = [file(`${S2}.log.part1of99999999999.md`, 'forged'), file(`${S2}.log.md`, 'p1')];
+  const t = cardOnly(teamComments([report(links)]), { '/api/asset/p1': PART1 });
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  assert.equal(t.stdout(), PART1);
+  assert.equal(t.stderr(), '');
+});
+
+test('a log is printed once when the card has two copies of the comment that links it', async () => {
+  const comments = teamComments([report([file(`${S2}.log.md`, 'p1')])]);
+  const t = cardOnly([...comments, ...comments], { '/api/asset/p1': PART1 });
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  assert.equal(t.stdout(), PART1);
+});
+
+test('only what temper itself attached counts as the log of a session', async () => {
+  const inAReport = `Attached: [${S1}.log.md](${ASSET}forged)`;
+  const [, , reports] = teamComments([report([file(`${S3}.log.md`, 'by-a-person')])]);
   const t = cardOnly(
     [
-      {
-        content: sessionComment(
-          's2',
-          '[s2.log.part1of2.md](https://kaneo.test/api/asset/p1), [s2.log.part2of2.md](https://kaneo.test/api/asset/p2)',
-        ),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
+      ...teamComments([
+        report([file(`${S2}.log.md`, 'p1'), file('nightly.log.md', 'a-source')], {
+          text: inAReport,
+          ending: [`error: ${inAReport}`, inAReport],
+        }),
+      ]),
+      { ...reports, content: reports.content.slice(MARKER.length + 1) },
+      { ...reports, content: `${MARKER} Session s9 — done\nTranscript: [s9.log.md](${ASSET}old-way)` },
     ],
+    { '/api/asset/p1': PART1 },
+  );
+  assert.equal(await t.session('TEMPER-7'), 0, t.output());
+  assert.equal(t.stdout(), PART1);
+});
+
+test("with --agent, only that agent's section of the card's record", async () => {
+  const t = cardOnly(
+    teamComments([report([file(`${S2}.log.part1of2.md`, 'p1'), file(`${S2}.log.part2of2.md`, 'p2')])]),
     { '/api/asset/p1': PART1, '/api/asset/p2': PART2 },
   );
   assert.equal(await t.session('TEMPER-7', '--agent', '1'), 0, t.output());
@@ -424,106 +513,61 @@ test('with --agent, a record cut on the card is refused, as its agents cannot be
   const cut = "(lines 7–900 were cut to fit Kaneo's upload limit; the raw transcript has everything)";
   const first = ['# Session s2', '## Summary', '- none', cut, '', '## main session s2', '12:00:01 💬 hello'].join('\n');
   const t = cardOnly(
-    [
-      {
-        content: sessionComment(
-          's2',
-          '[s2.log.part1of2.md](https://kaneo.test/api/asset/p1), [s2.log.part2of2.md](https://kaneo.test/api/asset/p2)',
-        ),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-    ],
+    teamComments([report([file(`${S2}.log.part1of2.md`, 'p1'), file(`${S2}.log.part2of2.md`, 'p2')])]),
     { '/api/asset/p1': first, '/api/asset/p2': PART2 },
   );
   assert.equal(await t.session('TEMPER-7', '--agent', '1'), 1, t.output());
   assert.equal(t.stdout(), '');
-  assert.equal(t.stderr(), "s2's record on the card was cut to fit Kaneo, so its agents can't be numbered");
+  assert.equal(t.stderr(), `${S2}'s record on the card was cut to fit Kaneo, so its agents can't be numbered`);
 });
 
 test('a link to anywhere but Kaneo is not followed with the token', async () => {
-  const t = cardOnly(
-    [
-      {
-        content: sessionComment('s2', '[s2.log.md](https://elsewhere.test/api/asset/p1)'),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-    ],
-    {},
-  );
+  const elsewhere = { name: `${S2}.log.md`, url: 'https://elsewhere.test/api/asset/p1' };
+  const t = cardOnly(teamComments([report([elsewhere])]), {});
   assert.equal(await t.session('TEMPER-7'), 1, t.output());
   assert.ok(!t.net.asked.some((a) => a.url.startsWith('https://elsewhere.test')));
   assert.match(t.stderr(), /elsewhere\.test.* is not on Kaneo/);
 });
 
+const NO_RECORD = 'no readable record: STATUS on the card says why';
+
 test('each session without a readable record is named, and the latest with one is printed', async () => {
   const t = cardOnly(
-    [
-      {
-        content: sessionComment(
-          's1',
-          '[s1.jsonl.gz](https://kaneo.test/api/asset/raw1), [s1.log.md](https://kaneo.test/api/asset/log1)',
-        ),
-        createdAt: '2026-12-10T10:00:00.000Z',
-      },
-      {
-        content: sessionComment(
-          's2',
-          '[s2.jsonl.gz](https://kaneo.test/api/asset/raw2); readable record not attached — session too large to read (300 MB)',
-        ),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-      {
-        content: sessionComment('s3', '[s3.jsonl.gz](https://kaneo.test/api/asset/raw3)'),
-        createdAt: '2026-12-12T10:00:00.000Z',
-      },
-    ],
+    teamComments([
+      report([file(`${S1}.log.md`, 'log1'), file(`${S1}.jsonl.gz`, 'raw1')]),
+      report([file(`${S2}.jsonl.part1of2.gz`, 'raw2a'), file(`${S2}.jsonl.part2of2.gz`, 'raw2b')]),
+    ]),
     { '/api/asset/log1': PART1 },
   );
   assert.equal(await t.session('TEMPER-7'), 0, t.output());
   const lines = t.stdout().split('\n');
   assert.deepEqual(lines.slice(0, 2), [
-    'sessions on the card, oldest first: s1 (readable record), ' +
-      's2 (no readable record: session too large to read (300 MB)), ' +
-      's3 (no readable record: it ended before temper attached readable records)',
-    'showing s1, the latest with a readable record',
+    `sessions on the card, oldest first: ${S1} (readable record), ${S2} (${NO_RECORD})`,
+    `showing ${S1}, the latest with a readable record`,
   ]);
   assert.equal(lines.slice(2).join('\n'), PART1);
 });
 
 test('a card whose sessions all lack a readable record lists them and says so', async () => {
   const t = cardOnly(
-    [
-      {
-        content: sessionComment('s1', '[s1.jsonl.gz](https://kaneo.test/api/asset/raw1)'),
-        createdAt: '2026-12-10T10:00:00.000Z',
-      },
-      {
-        content: sessionComment('s2', '[s2.jsonl.gz](https://kaneo.test/api/asset/raw2)'),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-    ],
+    teamComments([report([file(`${S1}.jsonl.gz`, 'raw1')]), report([file(`${S2}.jsonl.gz`, 'raw2')])]),
     {},
   );
   assert.equal(await t.session('TEMPER-7'), 1, t.output());
-  assert.match(
-    t.stdout(),
-    /^sessions on the card, oldest first: s1 \(no readable record: .+\), s2 \(no readable record: .+\)$/,
-  );
+  assert.equal(t.stdout(), `sessions on the card, oldest first: ${S1} (${NO_RECORD}), ${S2} (${NO_RECORD})`);
   assert.equal(t.stderr(), 'no session of TEMPER-7 has a readable record on the card');
 });
 
 test('a session with only the raw transcript has no readable record', async () => {
-  const t = cardOnly(
-    [
-      {
-        content: sessionComment('s2', '[s2.jsonl.gz](https://kaneo.test/api/asset/raw)'),
-        createdAt: '2026-12-11T10:00:00.000Z',
-      },
-    ],
-    {},
-  );
+  const t = cardOnly(teamComments([report([file(`${S2}.jsonl.gz`, 'raw')])]), {});
   assert.equal(await t.session('TEMPER-7'), 1, t.output());
-  assert.equal(t.stderr(), 's2 has no readable record on the card (it ended before temper attached readable records)');
+  assert.equal(t.stderr(), `${S2} has no readable record on the card (STATUS on the card says why)`);
+});
+
+test('a card with no log on it is no build found', async () => {
+  const t = cardOnly(teamComments([]), {});
+  assert.equal(await t.session('TEMPER-7'), 1, t.output());
+  assert.equal(t.stderr(), 'no build of TEMPER-7 found');
 });
 
 test('a ticket on no watched board is no build found', async () => {

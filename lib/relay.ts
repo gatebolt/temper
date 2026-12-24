@@ -1,5 +1,3 @@
-const PROGRESS = /^[a-z][\w-]*: .+ — .+$/;
-
 // Null for a version the session didn't say.
 export type Versions = { claude: string | null; superpowers: string | null; skills: string | null };
 // Per model: input counts cached input too.
@@ -24,11 +22,9 @@ type StreamEvent = {
   subtype?: string;
   claude_code_version?: unknown;
   plugins?: unknown;
-  message?: { content?: { type?: string; text?: unknown }[] };
   modelUsage?: Record<string, ModelUsage | null>;
   usage?: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number };
   total_cost_usd?: number;
-  is_error?: boolean;
 };
 
 function resultUsage(event: StreamEvent): Usage {
@@ -57,24 +53,11 @@ function initVersions(event: StreamEvent): Versions {
   };
 }
 
-// `ticket` starts each relayed line, as in `KAN-3 build: task 1/3 — add the table`.
-export function parseStreamLine(jsonText: string, ticket: string): {
-  lines: string[]; activity: boolean; usage?: Usage; done?: { exitOk: boolean }; versions?: Versions;
-} {
+export function parseStreamLine(jsonText: string): { activity: boolean; usage?: Usage; versions?: Versions } {
   let event: StreamEvent | null;
-  try { event = JSON.parse(jsonText); } catch { return { lines: [], activity: false }; }
-  if (!event || typeof event !== 'object') return { lines: [], activity: false };
-
-  if (event.type === 'assistant') {
-    const content = Array.isArray(event.message?.content) ? event.message.content : [];
-    const texts = content.flatMap((c) => (c?.type === 'text' && typeof c.text === 'string' ? [c.text] : []));
-    const lines = texts.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter((l) => PROGRESS.test(l));
-    return { lines: lines.map((l) => `${ticket} ${l}`), activity: true };
-  }
-
-  if (event.type === 'system' && event.subtype === 'init') return { lines: [], activity: true, versions: initVersions(event) };
-
-  if (event.type === 'result') return { lines: [], activity: true, usage: resultUsage(event), done: { exitOk: !event.is_error } };
-
-  return { lines: [], activity: true };
+  try { event = JSON.parse(jsonText); } catch { return { activity: false }; }
+  if (!event || typeof event !== 'object') return { activity: false };
+  if (event.type === 'system' && event.subtype === 'init') return { activity: true, versions: initVersions(event) };
+  if (event.type === 'result') return { activity: true, usage: resultUsage(event) };
+  return { activity: true };
 }

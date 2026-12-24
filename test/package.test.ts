@@ -41,9 +41,10 @@ before(() => {
 });
 
 test('an internal helper runs from inside node_modules', () => {
-  const r = spawnSync(process.execPath, [join(dist, 'bin', 'temper-review-plan'), '--help'], { encoding: 'utf8' });
+  const gates = [join(dist, 'bin', 'temper-gates'), '--cwd', base, '--gates', 'true'];
+  const r = spawnSync(process.execPath, gates, { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^usage: temper-review-plan/);
+  assert.match(r.stdout, /^land: gates — true: pass/);
 });
 
 test('the package carries what a card session loads', () => {
@@ -72,7 +73,6 @@ test('the compiled guard itself allows and refuses', () => {
     JSON.stringify({
       clone,
       projectId: 'p',
-      boardAccess: 'write',
       kaneoUrl: 'http://localhost:1',
       stateDir: join(base, 'state'),
       safetyNetDir: join(base, 'state', 'safety-net'),
@@ -146,13 +146,12 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
     out,
     clone: base,
     projectId: 'p',
-    boardAccess: 'write',
     kaneoUrl: 'http://localhost:1',
     stateDir: join(base, 's'),
     mirrorsDir: join(base, 'm'),
     safetyNet: { dir: join(base, 'sn'), pkgDir: join(base, 'sp') },
     keyFile: join(base, 'key'),
-    snapshots: null,
+    snapshots: { worktree: base, file: join(base, 'session.snapshots.jsonl') },
   });
   assert.ok(readFileSync(out, 'utf8').includes(join(dist, 'bin', 'temper-guard')));
   const { readVersion } = await import(pathToFileURL(join(dist, 'lib', 'version.js')).href);

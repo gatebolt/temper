@@ -18,11 +18,12 @@ const BAD = {
 } as const;
 const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
+const NO_EFFECT_YET = '(no effect yet)';
 const LATER = 'A running watcher uses it from its next card.';
 
 export function said(which: Which, value: number | null): string {
   if (value === null) return 'off';
-  return which === 'stall' ? `${value} min` : `$${value.toFixed(2)}`;
+  return which === 'stall' ? `${value} min ${NO_EFFECT_YET}` : `$${value.toFixed(2)}`;
 }
 
 function readSettings(vm: Vm): Settings | Error {
@@ -74,8 +75,8 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
       now: () => new Date(own.now()),
     });
   });
-  if (value === null) vm.out(`${which === 'stall' ? 'Stall' : 'Cost'} limit off. ${LATER}`);
-  else vm.out(`${which === 'stall' ? 'Stall' : 'Cost per card'} set to ${said(which, value)}. ${LATER}`);
+  if (which === 'stall') vm.out(value === null ? 'Stall limit off.' : `Stall set to ${said(which, value)}.`);
+  else vm.out(`${value === null ? 'Cost limit off' : `Cost per card set to ${said(which, value)}`}. ${LATER}`);
   return 0;
 }
 
@@ -86,8 +87,8 @@ export const limits: Command = {
 
 Show the stall time and the cost limit per card, or set one.
 
-  stall <minutes>  Stops a session after that many minutes with no activity.
-                   With no stall time, a hung session holds the watcher until \`temper stop\`.
+  stall <minutes>  Has no effect yet: temper does not stop a quiet session.
+                   A hung session holds the watcher until \`temper stop\`.
   cost <dollars>   Stops building a card once its sessions have cost that much.
   off              Removes the limit. Both are off by default.
 
@@ -95,7 +96,7 @@ Type the dollars without a $: in a shell, $40 is read as 0.
 
 The other settings in ~/.config/temper/watch.json are kept.
 
-The watcher needs no restart. It uses a change from its next card.`,
+The watcher needs no restart. It uses a new cost limit from its next card.`,
   async run(args, vm) {
     if (args.length === 0) {
       const current = readSettings(vm);

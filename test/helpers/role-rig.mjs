@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { keyManager } from '../../lib/keys.ts';
 import { statePaths } from '../../lib/paths.ts';
 import { notePathFor } from '../../lib/team/core/card-files.ts';
+import { noteText } from '../../lib/team/core/note.ts';
 import { startRole } from '../../lib/team/role-session.ts';
 import { IDENTITY } from './board-fixture.mjs';
+import { write } from './card-repo.mjs';
 import { fakeClaude } from './fake-claude.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { makeRepo } from './git-fixture.mjs';
@@ -51,12 +53,17 @@ function fakeSafetyNet(base) {
   return join(base, 'safety-net');
 }
 
-export function rig({ files } = {}) {
-  const base = tempDir('temper-role-');
-  const home = join(base, 'home');
+function repoWithWorktree(base, files) {
   const clone = makeRepo(join(base, 'clone'), { files });
   const worktree = join(clone, '.claude', 'worktrees', 'export-csv');
   hermeticGit(['-C', clone, 'worktree', 'add', '-q', '-b', 'feat/KAN-12-export-csv', worktree]);
+  return { clone, worktree };
+}
+
+export function rig({ files, repo } = {}) {
+  const base = tempDir('temper-role-');
+  const home = join(base, 'home');
+  const { clone, worktree } = repo ?? repoWithWorktree(base, files);
   const log = join(base, 'claude.jsonl');
   const scriptFile = join(base, 'script.json');
   const env = hermeticEnv(base, {
@@ -87,6 +94,7 @@ export function rig({ files } = {}) {
       engineerHandoff: role === 'reviewer' ? engineerHandoff : null,
       note, notePath: note && notePathFor(named),
     };
+    if (note) write(worktree, { [invocation.notePath]: noteText(note) });
     return { invocation, model: 'Sonnet', worktree };
   };
   const scripts = {};
@@ -124,10 +132,9 @@ export const temporaryFoldersOf = (sessionId) => readdirSync(tmpdir()).filter((n
 export const cardsFilesOf = ({ options }, sessionId) => readdirSync(options.paths.cards)
   .filter((name) => name.startsWith(sessionId)).map((name) => name.slice(sessionId.length + 1)).sort();
 
-export function assertKeyAndNoteGone(t, { invocation, worktree }) {
+export function assertKeyGone(t, { invocation }) {
   assert.equal(t.hasKeyFile(invocation.sessionId), false, 'its key file');
   assert.equal(t.hasKeyInKaneo(invocation.sessionId), false, 'its key in Kaneo');
-  assert.equal(existsSync(join(worktree, invocation.notePath)), false, 'its note');
 }
 
 export function pauseCleanUp({ options: { keys } }) {

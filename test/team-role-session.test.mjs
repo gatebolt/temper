@@ -13,7 +13,7 @@ import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { changesBetween, readSnapshots } from '../lib/team/worktree-snapshots.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertKeyAndNoteGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
+  assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, ROOT, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -103,7 +103,7 @@ describe('a role session', { concurrency: 4 }, () => {
       const { sessionId } = session.order.invocation;
       const { cwd } = await t.callOf(session);
       const named = [...session.startMessage.matchAll(/`(\.scratch\/[^`]+)`/g)].map(([, path]) => path);
-      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff |copy )at `([^`]+)`/gi)]
+      const toWrite = [...session.startMessage.matchAll(/(?:write (?:it )?|notes |handoff |copy |screenshot )at `([^`]+)`/gi)]
         .map(([, path]) => path);
       const handoff = `.scratch/export-csv/handoffs/${handoffName({ task: 1, role, round: 1, sessionId })}`;
       assert.ok(toWrite.includes(handoff), `the ${role}'s handoff, in ${toWrite}`);
@@ -119,6 +119,26 @@ describe('a role session', { concurrency: 4 }, () => {
       }
       await ended(session);
     }
+  });
+
+  for (const [gates, limit] of [
+    [['pnpm typecheck', 'pnpm lint', 'pnpm test'], '3600000'],
+    [['pnpm test'], '1200000'],
+    [[], '1200000'],
+  ]) {
+    test(`with ${gates.length} gates one Bash call may take ${limit} ms`, async () => {
+      const t = rig();
+      const session = await t.start([RESULT], t.orderFor({ gates }));
+      assert.equal((await t.callOf(session)).env.BASH_MAX_TIMEOUT_MS, limit);
+      await ended(session);
+    });
+  }
+
+  test('the note is still there after the session', async () => {
+    const t = rig();
+    const session = await t.start([RESULT], t.orderFor({ note: NOTE }));
+    await ended(session);
+    assert.equal(readFileSync(join(t.worktree, session.order.invocation.notePath), 'utf8'), noteText(NOTE));
   });
 
   test('without a note there is no notes folder', async () => {
@@ -148,7 +168,7 @@ describe('a role session', { concurrency: 4 }, () => {
       open();
       await ended(session);
       assert.deepEqual(temporaryFoldersOf(sessionId), []);
-      assertKeyAndNoteGone(t, session.order);
+      assertKeyGone(t, session.order);
       assert.deepEqual(cardsFilesOf(t, sessionId), filesLeft);
     });
   }
@@ -233,6 +253,15 @@ describe('a role session', { concurrency: 4 }, () => {
     const t = rig();
     const end = await ended(await t.start([{ prompt: 400 }, { transcript: null }, { exit: 3 }]));
     assert.equal(end.usage, null);
+  });
+
+  test('a transcript that can not be read leaves the usage unknown, with a note', async () => {
+    const t = rig();
+    const aFolderInItsPlace = { sh: 'mkdir "$(ls -d "$HOME"/.claude/projects/*)/$TEMPER_SESSION_ID.jsonl"' };
+    const end = await ended(await t.start([{ transcript: null }, aFolderInItsPlace, { exit: 3 }]));
+    assert.deepEqual(end.exit, { code: 3, signal: null });
+    assert.equal(end.usage, null);
+    assert.ok(t.posts.some((line) => line.startsWith('KAN-12 engineer: note — could not read its tokens: ')), t.posts.join('\n'));
   });
 
   const EARLY_REPORT = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: 0.5 } };
@@ -339,7 +368,7 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
     const said = 'KAN-12 engineer: note — could not delete its temporary folder: ';
     assert.ok(t.posts.some((line) => line.startsWith(said) && line.length > said.length), t.posts.join('\n'));
-    assertKeyAndNoteGone(t, session.order);
+    assertKeyGone(t, session.order);
     assert.deepEqual(cardsFilesOf(t, session.order.invocation.sessionId), []);
   });
 
@@ -356,7 +385,7 @@ describe('a role session', { concurrency: 4 }, () => {
     assert.equal(end.reportedError, false);
     assert.equal(end.keys.length, 1);
     assert.ok(end.keys[0].deletedAt);
-    assertKeyAndNoteGone(t, session.order);
+    assertKeyGone(t, session.order);
     assert.deepEqual(temporaryFoldersOf(sessionId), []);
     assert.deepEqual(cardsFilesOf(t, sessionId), []);
   });

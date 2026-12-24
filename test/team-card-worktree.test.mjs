@@ -1,0 +1,532 @@
+import assert from 'node:assert/strict';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { before, test } from 'node:test';
+import { cardNames, existingBranch, makeWorktree } from '../lib/team/card-worktree.ts';
+import {
+  cardRepo,
+  commitFiles,
+  git,
+  plantedProgram,
+  plantNestedRepo,
+  recurseIntoNestedRepos,
+  write,
+} from './helpers/card-repo.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { sealProcessEnv } from './helpers/hermetic.mjs';
+
+const CARD = { ticket: 'KAN-12', title: 'Export the list as CSV' };
+const SLUG = 'kan-12-export-the-list-as-csv';
+const NOTE_PATH = `.scratch/${SLUG}/notes/01-engineer.md`;
+const INVOCATION = {
+  ticket: 'KAN-12',
+  role: 'engineer',
+  sessionId: 'session-1',
+  notePath: NOTE_PATH,
+  note: {
+    from: 'user',
+    to: 'engineer',
+    about: { role: null, task: 1, round: 1 },
+    reason: 'answer',
+    questions: ['Which option?'],
+    answer: 'Use the second one.',
+  },
+};
+
+before(sealProcessEnv);
+
+function cardAtWork(options) {
+  const repo = cardRepo(options);
+  const worktree = makeWorktree(repo.ctx, cardNames(CARD));
+  return { ...repo, worktree };
+}
+
+const subjects = (dir) => git(dir, 'log', '--format=%s', 'origin/main..HEAD').split('\n').filter(Boolean);
+const status = (dir) => git(dir, 'status', '--porcelain');
+
+test('a card is named after its ticket and title', () => {
+  const { slug, branch } = cardNames(CARD);
+  assert.equal(slug, SLUG);
+  assert.equal(branch, 'feat/KAN-12-export-the-list-as-csv');
+});
+
+test('any title gives a name git accepts, and two cards never share one', () => {
+  const { clone } = cardRepo();
+  for (const title of ['修正する', 'x'.repeat(300), '../../.. ~^: @{', '']) {
+    const names = cardNames({ ticket: 'KAN-1', title });
+    git(clone, 'check-ref-format', '--branch', names.branch);
+    assert.match(names.slug, /^kan-1-[a-z0-9-]{1,40}$/);
+    assert.notEqual(names.slug, cardNames({ ticket: 'KAN-2', title }).slug);
+  }
+});
+
+test("a card's branch is found in the clone or on GitHub, whatever its case, and no other card's", () => {
+  const { ctx, clone, host, pushFiles } = cardRepo();
+  assert.equal(existingBranch(ctx, 'KAN-12'), null);
+  git(clone, 'branch', 'fix/kan-3-in-the-clone');
+  pushFiles({ 'a.txt': 'a\n' }, 'feat/kan-12-on-github');
+  pushFiles({ 'b.txt': 'b\n' }, 'feat/KAN-123-another');
+  host.fetch();
+  assert.equal(existingBranch(ctx, 'KAN-12'), 'feat/kan-12-on-github');
+  assert.equal(existingBranch(ctx, 'KAN-3'), 'fix/kan-3-in-the-clone');
+  assert.equal(existingBranch(ctx, 'KAN-1'), null);
+});
+
+test("the worktree starts at GitHub's newest main, on the card's own branch", () => {
+  const { ctx, clone, pushFiles } = cardRepo();
+  const newest = pushFiles({ 'new.txt': 'new\n' });
+  const worktree = makeWorktree(ctx, cardNames(CARD));
+  assert.equal(worktree.path, join(clone, '.claude', 'worktrees', SLUG));
+  assert.equal(worktree.branch, 'feat/KAN-12-export-the-list-as-csv');
+  assert.equal(worktree.head(), newest);
+  assert.equal(worktree.isOnBranch(), true);
+  assert.deepEqual(worktree.changedFiles(), []);
+  assert.notEqual(git(clone, 'rev-parse', 'main'), newest);
+});
+
+test('no worktree is made where something else could be written', () => {
+  const linkedFolder = cardRepo();
+  mkdirSync(join(linkedFolder.base, 'outside'));
+  symlinkSync(join(linkedFolder.base, 'outside'), join(linkedFolder.clone, '.claude'));
+  assert.throws(() => makeWorktree(linkedFolder.ctx, cardNames(CARD)), /\.claude as a symlink/);
+
+  const linkedWorktree = cardRepo();
+  const outside = join(linkedWorktree.base, 'outside');
+  mkdirSync(outside);
+  mkdirSync(join(linkedWorktree.clone, '.claude', 'worktrees'), { recursive: true });
+  symlinkSync(outside, join(linkedWorktree.clone, '.claude', 'worktrees', SLUG));
+  assert.throws(() => makeWorktree(linkedWorktree.ctx, cardNames(CARD)), /already there/);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('a worktree that cannot be made leaves no branch behind, and a branch that was there stays', () => {
+  const { ctx, clone } = cardRepo();
+  write(clone, { '.git/worktrees': 'in the way\n' });
+  assert.throws(() => makeWorktree(ctx, cardNames(CARD)));
+  assert.equal(existingBranch(ctx, 'KAN-12'), null);
+  rmSync(join(clone, '.git', 'worktrees'));
+  git(clone, 'branch', cardNames(CARD).branch);
+  assert.throws(() => makeWorktree(ctx, cardNames(CARD)), { stderr: /already exists/ });
+  assert.equal(existingBranch(ctx, 'KAN-12'), cardNames(CARD).branch);
+});
+
+test('leaving the branch is noticed, also with HEAD at the same commit', () => {
+  const { worktree } = cardAtWork();
+  git(worktree.path, 'checkout', '-q', '--detach');
+  assert.equal(worktree.isOnBranch(), false);
+  git(worktree.path, 'checkout', '-q', '-b', 'feat/KAN-12-mine');
+  assert.equal(worktree.isOnBranch(), false);
+});
+
+test('changed files are the modified, staged, deleted and new ones, apart from .scratch/ and ignored files', () => {
+  const { worktree } = cardAtWork({
+    files: {
+      '.gitignore': 'ignored.txt\n',
+      'edited.txt': 'a\n',
+      'gone.txt': 'b\n',
+      'moved.txt': 'c\n',
+      'same.txt': 'd\n',
+    },
+  });
+  assert.deepEqual(worktree.changedFiles(), []);
+  write(worktree.path, {
+    'edited.txt': 'changed\n',
+    'staged.txt': 's\n',
+    'deep/é "new".txt': 'n\n',
+    'ignored.txt': 'i\n',
+    '.scratch/x.md': 'x\n',
+  });
+  git(worktree.path, 'add', 'staged.txt');
+  git(worktree.path, 'mv', 'moved.txt', 'renamed.txt');
+  rmSync(join(worktree.path, 'gone.txt'));
+  assert.deepEqual(worktree.changedFiles().sort(), [
+    'deep/é "new".txt',
+    'edited.txt',
+    'gone.txt',
+    'moved.txt',
+    'renamed.txt',
+    'staged.txt',
+  ]);
+});
+
+test('a file and the list of files are read as committed', () => {
+  const { worktree } = cardAtWork({ files: { 'README.md': 'old\n', 'src/é.ts': 'x\n' } });
+  write(worktree.path, { 'README.md': 'not committed\n', 'new.ts': 'n\n' });
+  assert.equal(worktree.read('README.md'), 'old\n');
+  assert.equal(worktree.read('new.ts'), null);
+  assert.deepEqual(worktree.files(), new Set(['README.md', 'src/é.ts']));
+});
+
+test('a note is committed alone as the user, though .scratch/ is ignored and a role left other files staged', () => {
+  const { worktree } = cardAtWork({ files: { '.gitignore': '.scratch/\n', 'README.md': '# r\n' } });
+  write(worktree.path, { 'left.txt': 'left\n' });
+  git(worktree.path, 'add', 'left.txt');
+  worktree.commitNote(INVOCATION);
+  assert.equal(git(worktree.path, 'show', '--format=', '--name-only', 'HEAD'), NOTE_PATH);
+  assert.match(worktree.read(NOTE_PATH), /^Answer:\n[^]*answer: Use the second one\.$/);
+  assert.equal(git(worktree.path, 'log', '-1', '--format=%an <%ae>'), 'The user <user@example.com>');
+  assert.match(subjects(worktree.path)[0], /^chore\(KAN-12\): /);
+  assert.deepEqual(worktree.changedFiles(), ['left.txt']);
+});
+
+test('the same note committed twice is one commit, and is on disk again', () => {
+  const { worktree } = cardAtWork();
+  worktree.commitNote(INVOCATION);
+  const once = worktree.head();
+  rmSync(join(worktree.path, NOTE_PATH));
+  worktree.commitNote(INVOCATION);
+  assert.equal(worktree.head(), once);
+  assert.match(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), /^Answer:/);
+});
+
+test('no note is no commit', () => {
+  const { worktree } = cardAtWork();
+  worktree.commitNote({ ...INVOCATION, note: null, notePath: null });
+  assert.deepEqual(subjects(worktree.path), []);
+});
+
+test('a note is never written through a symlink that a role left', () => {
+  const linkedFolder = cardAtWork();
+  const outside = join(linkedFolder.base, 'outside');
+  mkdirSync(outside);
+  symlinkSync(outside, join(linkedFolder.worktree.path, '.scratch'));
+  assert.throws(() => linkedFolder.worktree.commitNote(INVOCATION), /symlink/);
+  assert.deepEqual(readdirSync(outside), []);
+
+  const linkedFile = cardAtWork();
+  const victim = join(linkedFile.base, 'victim.txt');
+  write(linkedFile.base, { 'victim.txt': 'keep me\n' });
+  mkdirSync(join(linkedFile.worktree.path, NOTE_PATH, '..'), { recursive: true });
+  symlinkSync(victim, join(linkedFile.worktree.path, NOTE_PATH));
+  linkedFile.worktree.commitNote(INVOCATION);
+  assert.equal(readFileSync(victim, 'utf8'), 'keep me\n');
+  assert.match(linkedFile.worktree.read(NOTE_PATH), /^Answer:/);
+});
+
+test("merging the base brings in GitHub's newest main, and makes no commit when there is nothing new", () => {
+  const { worktree, pushFiles } = cardAtWork();
+  const mine = commitFiles(worktree.path, { 'mine.txt': 'mine\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  assert.equal(worktree.head(), mine);
+  const newest = pushFiles({ 'theirs.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  assert.equal(git(worktree.path, 'rev-parse', 'HEAD^1', 'HEAD^2'), `${mine}\n${newest}`);
+  assert.deepEqual(worktree.files(), new Set(['README.md', 'mine.txt', 'theirs.txt']));
+  assert.equal(status(worktree.path), '');
+});
+
+test('a merge that conflicts names each file once and leaves the worktree as it was', () => {
+  const { worktree, pushFiles } = cardAtWork({ files: { 'é a.txt': 'old\n', 'b.txt': 'old\n', 'c.txt': 'old\n' } });
+  const mine = commitFiles(worktree.path, { 'é a.txt': 'mine\n', 'b.txt': 'mine\n' });
+  pushFiles({ 'é a.txt': 'theirs\n', 'b.txt': 'theirs\n', 'c.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['b.txt', 'é a.txt'] });
+  assert.equal(worktree.head(), mine);
+  assert.equal(status(worktree.path), '');
+  assert.equal(
+    git(worktree.path, 'rev-parse', '-q', '--verify', 'HEAD:c.txt'),
+    git(worktree.path, 'hash-object', 'c.txt'),
+  );
+});
+
+test('a merge that fails with no conflict throws its reason', () => {
+  const { worktree, pushFiles } = cardAtWork();
+  pushFiles({ 'theirs.txt': 'theirs\n' });
+  write(worktree.path, { 'theirs.txt': 'in the way\n' });
+  assert.throws(() => worktree.mergeBase(), { stderr: /would be overwritten/ });
+});
+
+test('a merge that conflicts in no one file says what git said, and is not taken for done', () => {
+  const files = Object.fromEntries([1, 2, 3, 4].map((n) => [`d/${n}.txt`, `the text of file ${n}\n`.repeat(5)]));
+  const { worktree, pushFiles } = cardAtWork({ files });
+  mkdirSync(join(worktree.path, 'e'));
+  mkdirSync(join(worktree.path, 'f'));
+  for (const [n, folder] of [
+    [1, 'e'],
+    [2, 'e'],
+    [3, 'f'],
+    [4, 'f'],
+  ])
+    git(worktree.path, 'mv', `d/${n}.txt`, `${folder}/${n}.txt`);
+  git(worktree.path, 'commit', '-q', '-m', 'split the folder');
+  const mine = worktree.head();
+  pushFiles({ 'd/new.txt': 'new\n' });
+  const { conflicts } = worktree.mergeBase();
+  assert.equal(conflicts.length, 1);
+  assert.match(conflicts[0], /^CONFLICT \(directory rename split\): .*\bd\b.*[^\n]$/);
+  assert.equal(worktree.head(), mine);
+});
+
+test("the .gitattributes on GitHub's main decide how files merge, never a role's", () => {
+  const start = { 'log.md': 'start\n', 'lock.txt': '1\n2\n3\n4\n5\n', 'code.txt': 'start\n' };
+  const attributes = 'log.md merge=union\nlock.txt -merge\n';
+  const { worktree, pushFiles } = cardAtWork({ files: { ...start, '.gitattributes': attributes } });
+  commitFiles(worktree.path, { 'log.md': 'start\nmine\n' });
+  pushFiles({ 'log.md': 'start\ntheirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  assert.deepEqual(worktree.read('log.md').split('\n').sort(), ['', 'mine', 'start', 'theirs']);
+  commitFiles(worktree.path, {
+    '.gitattributes': '* merge=union\n',
+    'lock.txt': 'mine\n2\n3\n4\n5\n',
+    'code.txt': 'mine\n',
+  });
+  pushFiles({ 'lock.txt': '1\n2\n3\n4\ntheirs\n', 'code.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['code.txt', 'lock.txt'] });
+});
+
+test('an attribute cannot name a program: a merge driver planted in the mirror is refused', () => {
+  const { base, host, worktree, pushFiles } = cardAtWork({
+    files: { '.gitattributes': '* merge=x\n', 'a.txt': 'old\n' },
+  });
+  const { program, ran } = plantedProgram(base);
+  commitFiles(worktree.path, { 'a.txt': 'mine\n' });
+  pushFiles({ 'a.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['a.txt'] });
+  git(host.mirror, 'config', 'merge.x.driver', program);
+  assert.throws(() => worktree.mergeBase(), /config the watcher didn't write \(merge\.x\.driver\)/);
+  assert.equal(ran(), false);
+});
+
+test('a merge that git could not finish can be tried again', () => {
+  const { clone, worktree, pushFiles } = cardAtWork();
+  commitFiles(worktree.path, { 'mine.txt': 'mine\n' });
+  pushFiles({ 'theirs.txt': 'theirs\n' });
+  const lock = join(clone, '.git', 'refs', 'heads', `${worktree.branch}.lock`);
+  writeFileSync(lock, '');
+  assert.throws(() => worktree.mergeBase(), { stderr: /cannot lock ref/ });
+  rmSync(lock);
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  assert.equal(worktree.read('theirs.txt'), 'theirs\n');
+});
+
+test('a conflict is reported although a role recorded how git is to resolve it', () => {
+  const { worktree, pushFiles } = cardAtWork({ files: { 'b.txt': 'old\n' } });
+  const mine = commitFiles(worktree.path, { 'b.txt': 'mine\n' });
+  pushFiles({ 'b.txt': 'theirs\n' });
+  git(worktree.path, 'config', 'rerere.enabled', 'true');
+  git(worktree.path, 'config', 'rerere.autoupdate', 'true');
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['b.txt'] });
+  assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
+  commitFiles(worktree.path, { 'b.txt': 'both\n' });
+  git(worktree.path, 'reset', '-q', '--hard', mine);
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['b.txt'] });
+  assert.equal(status(worktree.path), '');
+});
+
+test("clearing .scratch/ puts back main's own files there, and does nothing when none differ", () => {
+  const files = { 'README.md': '# r\n', '.scratch/spec.md': 'spec\n', '.scratch/old.md': 'old\n' };
+  const { clone, worktree, pushFiles } = cardAtWork({ files });
+  const start = worktree.head();
+  worktree.clearScratch();
+  assert.equal(worktree.head(), start);
+  git(worktree.path, 'rm', '-q', '.scratch/old.md');
+  commitFiles(worktree.path, { '.scratch/spec.md': 'changed\n', '.scratch/mine.md': 'mine\n', 'a.txt': 'a\n' });
+  pushFiles({ '.scratch/later.md': 'not merged yet\n' });
+  worktree.clearScratch();
+  assert.equal(git(worktree.path, 'diff', '--name-only', start, 'HEAD'), 'a.txt');
+  assert.equal(readFileSync(join(worktree.path, '.scratch/spec.md'), 'utf8'), 'changed\n');
+  assert.equal(existsSync(join(worktree.path, '.scratch/mine.md')), true);
+  commitFiles(worktree.path, { '.scratch/more.md': 'more\n' });
+  for (const ref of ['refs/heads/main', 'refs/remotes/origin/main']) git(clone, 'update-ref', ref, worktree.head());
+  worktree.clearScratch();
+  assert.equal(worktree.read('.scratch/more.md'), null, "the clone's own refs, which a role can move, are not used");
+});
+
+test('clearing .scratch/ keeps its files on disk and in history, out of HEAD, once', () => {
+  const { worktree } = cardAtWork();
+  worktree.commitNote(INVOCATION);
+  const withNote = worktree.head();
+  write(worktree.path, { [NOTE_PATH]: 'changed since\n', 'left.txt': 'left\n' });
+  git(worktree.path, 'add', '-A');
+  worktree.clearScratch();
+  const cleared = worktree.head();
+  assert.deepEqual(worktree.files(), new Set(['README.md']));
+  assert.equal(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), 'changed since\n');
+  assert.match(git(worktree.path, 'show', `${withNote}:${NOTE_PATH}`), /^Answer:/);
+  assert.deepEqual(worktree.changedFiles(), ['left.txt']);
+  worktree.clearScratch();
+  assert.equal(worktree.head(), cleared);
+});
+
+test("temper's commits run no hook, neither the repo's own nor a planted one", () => {
+  const hook = '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/hook-ran"\nexit 1\n';
+  const { clone, worktree, pushFiles } = cardAtWork();
+  for (const folder of [join(clone, '.git', 'hooks'), join(worktree.path, '.scratch', 'hooks')]) {
+    for (const name of [
+      'pre-commit',
+      'prepare-commit-msg',
+      'commit-msg',
+      'post-commit',
+      'pre-merge-commit',
+      'post-merge',
+      'post-checkout',
+      'post-index-change',
+      'reference-transaction',
+    ])
+      fakeBin(folder, name, hook);
+  }
+  git(clone, 'config', 'core.hooksPath', '.scratch/hooks');
+  worktree.commitNote(INVOCATION);
+  pushFiles({ 'theirs.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  worktree.clearScratch();
+  assert.equal(subjects(worktree.path).length, 3);
+  assert.equal(existsSync(join(worktree.path, 'hook-ran')), false);
+});
+
+const OPERATIONS = {
+  head: (worktree) => worktree.head(),
+  isOnBranch: (worktree) => worktree.isOnBranch(),
+  changedFiles: (worktree) => worktree.changedFiles(),
+  commitNote: (worktree) => worktree.commitNote(INVOCATION),
+  mergeBase: (worktree) => worktree.mergeBase(),
+  clearScratch: (worktree) => worktree.clearScratch(),
+  read: (worktree) => worktree.read('README.md'),
+  files: (worktree) => worktree.files(),
+};
+
+test('a clone or worktree whose config names a program, or that reads its config elsewhere, is refused', () => {
+  const { base, ctx, clone, worktree } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  const refuseAll = () => {
+    for (const [name, run] of Object.entries(OPERATIONS))
+      assert.throws(() => run(worktree), /git config has filter\.x/, name);
+  };
+  git(clone, 'config', 'filter.x.clean', program);
+  refuseAll();
+  assert.throws(() => existingBranch(ctx, 'KAN-12'), /git config has filter\.x/);
+  assert.throws(() => makeWorktree(ctx, cardNames({ ticket: 'KAN-13', title: 'x' })), /git config has filter\.x/);
+  git(clone, 'config', '--unset', 'filter.x.clean');
+  git(clone, 'config', 'extensions.worktreeConfig', 'true');
+  git(worktree.path, 'config', '--worktree', 'filter.x.clean', program);
+  refuseAll();
+  git(worktree.path, 'config', '--worktree', '--unset', 'filter.x.clean');
+  assert.equal(worktree.isOnBranch(), true);
+  write(clone, { '.git/commondir': base });
+  for (const [name, run] of Object.entries(OPERATIONS)) assert.throws(() => run(worktree), /commondir/, name);
+  assert.equal(ran(), false);
+});
+
+test("a worktree that lost its .git is refused, so nothing is done to the clone's own main", () => {
+  const { base, clone, worktree } = cardAtWork();
+  const main = git(clone, 'rev-parse', 'main');
+  renameSync(join(worktree.path, '.git'), join(base, 'taken'));
+  for (const [name, run] of Object.entries(OPERATIONS))
+    assert.throws(() => run(worktree), /no longer the git worktree/, name);
+  assert.equal(git(clone, 'rev-parse', 'main'), main);
+});
+
+test('a worktree whose .git names another repo is refused, and nothing is committed there', () => {
+  const pointAt = {
+    'the mirror': ({ worktree, host }) => {
+      const planted = join(worktree.path, '.scratch', 'planted');
+      write(planted, { commondir: `${host.mirror}\n`, HEAD: 'ref: refs/remotes/origin/main\n' });
+      write(worktree.path, { '.git': `gitdir: ${planted}\n` });
+    },
+    'the clone itself': ({ worktree, clone }) => write(worktree.path, { '.git': `gitdir: ${join(clone, '.git')}\n` }),
+    'the mirror, in its own git folder': ({ clone, host }) =>
+      write(join(clone, '.git', 'worktrees', SLUG), { commondir: `${host.mirror}\n` }),
+  };
+  for (const [name, plant] of Object.entries(pointAt)) {
+    const repo = cardAtWork();
+    const { clone, host, worktree } = repo;
+    const mains = () => [git(clone, 'rev-parse', 'main'), git(host.mirror, 'rev-parse', 'refs/remotes/origin/main')];
+    const before = mains();
+    plant(repo);
+    for (const run of Object.values(OPERATIONS)) assert.throws(() => run(worktree), /no longer the git worktree/, name);
+    assert.deepEqual(mains(), before, name);
+  }
+});
+
+test("a clone whose .git is another repo's is refused", () => {
+  const { base, ctx, clone, host } = cardRepo();
+  renameSync(join(clone, '.git'), join(base, 'taken'));
+  symlinkSync(host.mirror, join(clone, '.git'));
+  assert.throws(() => makeWorktree(ctx, cardNames(CARD)), /\.git of another repo/);
+});
+
+test("temper commits on the card's own branch only", () => {
+  const { clone, worktree, pushFiles } = cardAtWork();
+  commitFiles(worktree.path, { '.scratch/x.md': 'x\n' });
+  pushFiles({ 'theirs.txt': 'theirs\n' });
+  git(clone, 'checkout', '-q', '--detach');
+  git(worktree.path, 'checkout', '-q', 'main');
+  const main = git(clone, 'rev-parse', 'main');
+  for (const name of ['commitNote', 'mergeBase', 'clearScratch'])
+    assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
+  assert.equal(git(clone, 'rev-parse', 'main'), main);
+});
+
+test('no operation runs a program that a nested repo names', () => {
+  for (const name of ['nested', '.scratch/nested']) {
+    for (const inModules of [false, true]) {
+      const { base, clone, worktree, pushFiles } = cardAtWork({ files: { 'b.txt': 'old\n' } });
+      const { program, ran } = plantedProgram(base);
+      const gitFolder = inModules ? join(clone, '.git', 'modules', name) : undefined;
+      const nested = plantNestedRepo(worktree.path, name, program, { gitFolder });
+      commitFiles(worktree.path, {
+        'b.txt': 'mine\n',
+        '.gitmodules': `[submodule "${name}"]\n path=${name}\n url=x\n`,
+      });
+      recurseIntoNestedRepos(clone, name);
+      pushFiles({ 'b.txt': 'theirs\n' });
+      for (const [operation, run] of Object.entries(OPERATIONS)) {
+        run(worktree);
+        assert.equal(ran(), false, `${operation}, ${name}, ${gitFolder}`);
+      }
+      assert.deepEqual(worktree.mergeBase(), { conflicts: ['b.txt'] });
+      assert.deepEqual(worktree.changedFiles(), []);
+      assert.equal(readFileSync(join(nested, 'a.txt'), 'utf8'), 'new\n');
+    }
+  }
+});
+
+test('merging two versions of a nested repo runs no program that it names for fetching what it lacks', () => {
+  const repo = cardRepo();
+  const { program, ran } = plantedProgram(repo.base);
+  repo.pushNestedRepo('nested', '3'.repeat(40));
+  const worktree = makeWorktree(repo.ctx, cardNames(CARD));
+  const nested = plantNestedRepo(worktree.path, 'nested', program);
+  git(worktree.path, 'update-index', '--cacheinfo', `160000,${'1'.repeat(40)},nested`);
+  git(worktree.path, 'commit', '-q', '-m', 'mine');
+  repo.pushNestedRepo('nested', '2'.repeat(40));
+  git(nested, 'config', 'core.repositoryFormatVersion', '1');
+  git(nested, 'config', 'extensions.partialClone', 'origin');
+  git(nested, 'config', 'remote.origin.promisor', 'true');
+  git(nested, 'config', 'protocol.ext.allow', 'always');
+  git(nested, 'config', 'remote.origin.url', `ext::${program} x`);
+  assert.equal(ran(), false, 'before the merge');
+  assert.deepEqual(worktree.mergeBase(), { conflicts: ['nested'] });
+  assert.equal(ran(), false);
+});
+
+test('.scratch that is itself a nested repo is cleared, also when .gitmodules says to ignore it', () => {
+  const { base, worktree } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  plantNestedRepo(worktree.path, '.scratch', program);
+  commitFiles(worktree.path, { '.gitmodules': '[submodule "x"]\n path=.scratch\n url=x\n ignore=all\n' });
+  assert.equal(worktree.files().has('.scratch'), true);
+  worktree.clearScratch();
+  assert.equal(worktree.files().has('.scratch'), false);
+  assert.equal(ran(), false);
+});
+
+test('fetching into the clone runs no program that a nested repo of the clone names', () => {
+  const { base, ctx, clone, worktree, pushFiles } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  plantNestedRepo(clone, 'nested', program, { gitFolder: join(clone, '.git', 'modules', 'nested') });
+  write(clone, { '.gitmodules': '[submodule "nested"]\n path=nested\n url=x\n' });
+  recurseIntoNestedRepos(clone, 'nested');
+  pushFiles({ 'theirs.txt': 'theirs\n' });
+  assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
+  makeWorktree(ctx, cardNames({ ticket: 'KAN-13', title: 'x' }));
+  assert.equal(ran(), false);
+});

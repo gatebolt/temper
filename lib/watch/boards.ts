@@ -1,8 +1,10 @@
 import { createBoard, listSeen } from '../board.ts';
 import type { Card, LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
+import { withoutKnownType } from '../team/core/decisions/stops.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
+import { block } from './block.ts';
 import { WatchRefused } from './refusals.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import { rightsProblem } from './bot-rights.ts';
@@ -10,16 +12,16 @@ import { forbidden, isForbidden, skip } from './forbidden.ts';
 import { openClone } from './clone.ts';
 import type { Cloned } from './clone.ts';
 
-export function noteUntyped(o: Options, m: Memo, cards: Card[]) {
-  for (const c of cards.filter((x) => x.type === null && x.column === COLUMN.ready && !m.untyped.has(x.id))) {
-    m.untyped.add(c.id);
-    o.post(`watch: note — card ${c.ticket} is in Ready without a type: label; it won't be built`);
+export async function blockUntyped(o: Options, ctx: Ctx): Promise<void> {
+  for (const card of ctx.cards.filter(({ type, column }) => type === null && column === COLUMN.ready)) {
+    await block(o, ctx, card, withoutKnownType(null));
+    card.column = COLUMN.blocked;
   }
 }
 
 // A board skipped for the bot's rights, or whose clone isn't ready, is said once and left out of this cycle.
 export async function openBoards(o: CycleOptions, m: Memo) {
-  const boards = await listedBoards(o);
+  const boards = await listedBoards(o, m);
   const ctxs: Ctx[] = [];
   for (const project of boards) {
     const ctx = await openBoard(o, m, project);
@@ -29,8 +31,10 @@ export async function openBoards(o: CycleOptions, m: Memo) {
   return ctxs;
 }
 
-async function listedBoards(o: CycleOptions) {
+async function listedBoards(o: CycleOptions, m: Memo) {
   const { boards, problems } = resolveWatchList(o.watch, await listSeen(o.client));
+  // A card being built is finished first.
+  if (m.build !== null) return boards;
   for (const problem of problems) o.post(`watch: bad entry — ${problem}`);
   if (problems.length) {
     const n = problems.length;

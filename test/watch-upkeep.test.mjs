@@ -2,31 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { blockedPr, done, fake, ready, setup } from './helpers/watch-setup.mjs';
-
-test('a red CI sent back by upkeep counts a fix round', async () => {
-  const t = await setup({
-    cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
-    upkeep: async ({ rec, board, prs }) => {
-      await board.moveCard(rec.cardId, 'In Progress', 'CI red: fix try 1 of 2');
-      prs.update(rec.cardId, { phase: 'fixing' });
-      return 'fix';
-    },
-  });
-  const prs = join(t.state, 'prs.json');
-  mkdirSync(t.state, { recursive: true });
-  writeFileSync(prs, JSON.stringify([{ cardId: t.tasks.s.id, projectId: t.tasks.s.projectId, repo: 'o/app', number: 1,
-    url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', ciTries: 0, phase: 'ci' }]));
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(t.cardState('KAN-1').fixRounds, 1);
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
-});
+import { memoOf } from '../lib/watch/options.ts';
+import { blockedPr, fake, landingCard, MIN, setup, story } from './helpers/watch-setup.mjs';
 
 test('an upkeep that throws is noted and the cycle goes on', async () => {
   const t = await setup({
-    cards: [{ key: 's', type: 'story' }], script: { '*': ready },
+    cards: [story()],
     upkeep: async () => { throw new Error('gh: HTTP 502'); },
   });
   mkdirSync(t.state, { recursive: true });
@@ -38,7 +20,7 @@ test('an upkeep that throws is noted and the cycle goes on', async () => {
 
 test('the same upkeep failure five times over 15 minutes Blocks the card once, then goes quiet', async () => {
   let message = 'gh: HTTP 403: Resource not accessible by personal access token';
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }], script: { '*': ready },
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }],
     upkeep: async () => { throw new Error(message); } });
   blockedPr(t, 's', 'ci');
   const rec = () => JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'))[0];
@@ -53,19 +35,19 @@ test('the same upkeep failure five times over 15 minutes Blocks the card once, t
   assert.equal(await t.column('s'), 'In Review');
   await at(21);
   assert.equal(await t.column('s'), 'Blocked');
-  assert.ok(t.comments('s').some((c) => c.includes('\n\nNeeds you: upkeep of https://github.com/o/app/pull/1 failed 6 '
-    + 'times in a row: gh: HTTP 502.')), t.comments('s').join('\n'));
+  assert.match(t.needsYou('s')[0],
+    /temper could not follow the pull request https:\/\/github\.com\/o\/app\/pull\/1: it failed 6 times in a row:\n```text\ngh: HTTP 502/);
   assert.equal(rec().phase, 'blocked');
   const noted = notes().length;
   await at(22);
   await at(23);
   assert.equal(notes().length, noted, 'no note every minute once Blocked');
-  assert.equal(t.comments('s').filter((c) => c.includes('Needs you: upkeep')).length, 1);
+  assert.equal(t.needsYou('s').length, 1);
 });
 
 test('a card Blocked for failing upkeep and moved out of Blocked is followed on CI again', async () => {
   const seen = [];
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready },
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }],
     upkeep: async ({ rec }) => { seen.push(rec.phase); return 'waiting'; } });
   blockedPr(t, 's');
   const file = join(t.state, 'prs.json');
@@ -81,50 +63,162 @@ test('a card Blocked for failing upkeep and moved out of Blocked is followed on 
   assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — moved out of Blocked to In Review/);
 });
 
-test('a card whose PR upkeep left to the user resumes once the user moves it out of Blocked to In Progress',
-  async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], script: { '*': ready },
-    upkeep: async () => 'skipped' });
-  blockedPr(t, 's');
-  mkdirSync(join(t.state, 'cards'), { recursive: true });
-  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 1, costUsd: 1, blocked: true,
-    tokens: { input: 0, output: 0 } }));
-  assert.equal(await runCycle(t.opts), 'idle');
-  await t.move('s', 'In Progress');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 resume base=main']);
-  assert.equal(JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'))[0].phase, 'fixing');
+// One watcher for 20 minutes, with the build that it holds.
+async function pollFor20Minutes(t, build = null) {
+  let minute = 0;
+  const opts = { ...t.opts, now: () => Date.UTC(2026, 0, 1) + minute * MIN };
+  memoOf(opts).build = build;
+  for (; minute <= 20; minute += 5) await runCycle(opts);
+}
+const buildOf = (t, over = {}) => ({
+  card: { id: t.tasks.s.id, ticket: 'KAN-1' }, claimedOn: { projectId: t.tasks.s.projectId }, letGo: async () => {},
+  backUp: async () => {}, tick: async () => 'working', isRunning: () => true, isFinished: () => false, isOver: () => false,
+  current: () => null, ...over,
 });
 
-test('a card whose PR was left to the user, answered to Ready and cut short by a restart, is resumed', async () => {
-  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }], upkeep: async () => 'skipped',
-    script: { 'KAN-1#1': [{ emit: 'build: task 1/1 — go' }, { sleep: 30_000 }], 'KAN-1#2': ready } });
-  blockedPr(t, 's');
-  mkdirSync(join(t.state, 'cards'), { recursive: true });
-  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ fixRounds: 0, blocked: true,
-    tokens: { input: 0, output: 0 } }));
-  await t.move('s', 'Ready');
-  const controller = new AbortController();
-  const first = runCycle({ ...t.opts, signal: controller.signal });
-  await waitFor(() => t.calls().length, 'the card session');
-  controller.abort();
-  await first;
+test('failing upkeep of a draft never Blocks its card while a build holds it', async () => {
+  const t = await setup({ cards: [story({ column: 'In Progress' })],
+    upkeep: async () => { throw new Error('gh: HTTP 502'); } });
+  blockedPr(t, 's', 'building');
+  await pollFor20Minutes(t, buildOf(t));
   assert.equal(await t.column('s'), 'In Progress');
-  assert.equal(await runCycle({ ...t.opts }), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card KAN-1 base=main', '/temper:card KAN-1 resume base=main']);
+  assert.deepEqual(t.needsYou('s'), []);
+  assert.match(t.events(), /upkeep of \S+ failed: gh: HTTP 502/);
 });
 
-test('a card gone from Kaneo right after its PR merged is noted, and the other board still builds', async () => {
-  const t = await setup({
-    cards: [{ key: 's', type: 'story', column: 'In Review' }], other: [{ key: 'o', type: 'story' }],
-    script: { '*': done },
-    upkeep: async ({ rec }) => {
-      fake.state.tasks = fake.state.tasks.filter((x) => x.id !== rec.cardId);
-      return 'blocked';
-    },
+test('failing upkeep Blocks the card of a build that has finished, though something it started still runs', async () => {
+  const t = await setup({ cards: [story({ column: 'In Progress' })],
+    upkeep: async () => { throw new Error('gh: HTTP 502'); } });
+  blockedPr(t, 's', 'building');
+  await pollFor20Minutes(t, buildOf(t, { tick: async () => 'finished', isFinished: () => true }));
+  assert.equal(await t.column('s'), 'Blocked');
+});
+
+test('failing upkeep never Blocks a card that waits to land', async () => {
+  for (const phase of ['building', 'ci']) {
+    const t = await setup({ cards: [landingCard], upkeep: async () => { throw new Error('gh: HTTP 502'); },
+      land: async () => ({ ok: false, skip: true, reason: 'HTTP 502' }) });
+    blockedPr(t, 's', phase);
+    await pollFor20Minutes(t);
+    assert.equal(await t.column('s'), 'In Progress', phase);
+    assert.ok(t.labelsNow('s').includes('ready-to-land'));
+    assert.deepEqual(t.needsYou('s'), []);
+    await fake.close();
+  }
+});
+
+test('failing upkeep of a draft leaves its card alone where the build or the user put it', async () => {
+  for (const column of ['Blocked', 'Backlog']) {
+    const t = await setup({ cards: [story({ column })], upkeep: async () => { throw new Error('gh: HTTP 502'); } });
+    blockedPr(t, 's', 'building');
+    await pollFor20Minutes(t);
+    assert.equal(await t.column('s'), column);
+    assert.deepEqual(t.needsYou('s'), []);
+    await fake.close();
+  }
+});
+
+test('a draft still being built stays one when its card leaves Blocked', async () => {
+  const seen = [];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'skipped'; } });
+  blockedPr(t, 's', 'building');
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ blocked: true,
+    tokens: { input: 0, output: 0 } }));
+  await t.move('s', 'In Review');
+  await runCycle(t.opts);
+  await runCycle(t.opts);
+  assert.match(t.events(), /KAN-1 watch: budget reset/);
+  assert.deepEqual(seen, ['building', 'building']);
+});
+
+for (const column of ['In Progress', 'In Review']) {
+  test(`a card Blocked for its pull request and moved to ${column} is followed again, not built`, async () => {
+    const seen = [];
+    const t = await setup({ cards: [story({ column: 'Blocked' })],
+      upkeep: async ({ rec }) => { seen.push(rec.phase); return 'waiting'; } });
+    blockedPr(t, 's');
+    assert.equal(await runCycle(t.opts), 'idle');
+    await t.move('s', column);
+    assert.equal(await runCycle(t.opts), 'idle');
+    assert.deepEqual(seen, ['blocked', 'ci']);
+    assert.equal(await t.column('s'), column);
+    assert.equal(t.calls().length, 0);
   });
+}
+
+test('a card moved back to In Progress while another card lands is followed at the next poll, not built', async () => {
+  const seen = [];
+  const t = await setup({ cards: [story({ column: 'Blocked' }), { ...landingCard, key: 'b' }],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'waiting'; },
+    land: async () => { await t.move('s', 'In Progress'); return { ok: false, skip: true, reason: 'not now' }; } });
+  blockedPr(t, 's');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'In Progress');
+  assert.deepEqual(t.needsYou('s'), []);
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['blocked', 'ci']);
+});
+
+test('a card whose draft upkeep could not settle is not claimed, and one that a killed watcher left is Blocked', async () => {
+  let isFailing = true;
+  const t = await setup({ cards: [story({ column: 'In Progress' })], upkeep: async () => {
+    if (isFailing) throw new Error('Kaneo request failed: socket hang up');
+    return 'skipped';
+  } });
+  blockedPr(t, 's', 'building');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.equal(await t.column('s'), 'In Progress');
+  isFailing = false;
+  await runCycle(t.opts);
+  assert.equal(await t.column('s'), 'Blocked');
+  assert.match(t.needsYou('s')[0], /already In Progress when temper came to it/);
+});
+
+test('upkeep goes no further while something the build started still runs', async () => {
+  let isRunning = true;
+  const seen = [];
+  const t = await setup({ cards: [story({ column: 'In Progress' })],
+    upkeep: async ({ stopBuild }) => { await stopBuild('its pull request was closed'); seen.push('stopped'); return 'backlog'; } });
+  blockedPr(t, 's', 'building');
+  memoOf(t.opts).build = buildOf(t, { tick: async () => 'finished', isFinished: () => true,
+    isRunning: () => isRunning, isOver: () => !isRunning });
+  await runCycle(t.opts);
+  assert.deepEqual(seen, []);
+  assert.match(t.events(), /upkeep of \S+ failed: what KAN-1 started is still running/);
+  isRunning = false;
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['stopped']);
+});
+
+test('a card Blocked for its pull request and put back in Backlog is left there', async () => {
+  const seen = [];
+  const t = await setup({ cards: [story({ column: 'Blocked' })],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'skipped'; } });
+  blockedPr(t, 's');
+  await t.move('s', 'Backlog');
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual(seen, ['blocked']);
+});
+
+test('a card gone from Kaneo while its PR is open is no failure, and the other board still builds', async () => {
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'In Review' }], other: [story({ key: 'o' })] });
   blockedPr(t, 's', 'ci');
+  t.setGh({ prs: [{ number: 1, head: 'feat/kan-1-x', state: 'OPEN' }] });
+  fake.state.tasks = fake.state.tasks.filter((x) => x.id !== t.tasks.s.id);
   assert.equal(await runCycle(t.opts), 'ran');
-  assert.deepEqual(t.prompts(), ['/temper:card APP-1 base=main']);
-  assert.match(t.events(), /^watch: note — upkeep of https:\/\/github\.com\/o\/app\/pull\/1 failed: no card matches/m);
+  assert.equal(await t.column('o'), 'In Progress');
+  assert.doesNotMatch(t.events(), /upkeep of \S+ failed/);
+});
+
+test('a Blocked pull request is still followed once its card is gone from Kaneo', async () => {
+  const seen = [];
+  const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Blocked' }],
+    upkeep: async ({ rec }) => { seen.push(rec.phase); return 'cardless'; } });
+  blockedPr(t, 's');
+  fake.state.tasks = [];
+  await runCycle(t.opts);
+  assert.deepEqual(seen, ['blocked']);
+  assert.doesNotMatch(t.events(), /upkeep of \S+ failed/);
 });

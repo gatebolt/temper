@@ -75,6 +75,7 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
     block,
     /A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`/,
   );
+  assert.match(block, /Save each screenshot at `\.scratch\/export-csv\/qa\/<file-name>`/);
 });
 
 test('QA is told the level its note asks for', () => {
@@ -183,7 +184,7 @@ test('the check is told its gates must pass unless its verdict is blocking', () 
 });
 
 const OWN_RESULT_RULE = [
-  'Run each proof command in a Bash call of its own, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Code finds it in the session log and reads its exit code. Only `2>&1` may come after it. Run it in the foreground, with a `timeout` long enough for it to finish (at most 600000). Run it yourself: a run by a helper agent may not count.',
+  'Run each proof command on its own, never joined to another command: one Bash call for each. Only a `cd <folder> &&` before it and a `2>&1` after it may go with it. Code reads the session log and counts only a command that ran alone, by its exit code. The command itself is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed). Run it in the foreground, with a `timeout` long enough for it to finish (at most 1200000). Run it yourself: a run by a helper agent may not count.',
   '',
   'When it needs a folder, run `cd <folder> && <command>` from the top of the worktree. `<folder>` is a plain path, not a variable. A call starts in the folder an earlier `cd` went to, so go back first: `cd <full path of the worktree> && <command>`.',
   '',
@@ -331,8 +332,11 @@ test("a session that matches no example closely gets the role's first", () => {
   assert.match(block, /^level: 2$/m);
 });
 
-test('the Architect is given the design file line that code reads', () => {
-  assert.match(rulesBlock(invocation('architect')), /"<path> — new\|change — <job>"/);
+test('the Architect is told where the design lists its files, and in what form', () => {
+  assert.match(
+    rulesBlock(invocation('architect')),
+    /^In the design, list the files under one `## Files` heading, .*: "- <path> — new\|change — <job>"\.$/m,
+  );
 });
 
 test('the Tech lead is given the plan lines that code reads', () => {
@@ -341,8 +345,8 @@ test('the Tech lead is given the plan lines that code reads', () => {
   for (const line of [
     '### Task N: <name>',
     '- Model: Haiku|Sonnet|Opus — <reason>',
-    '- Files: <path>, <path>',
-    '- Tests: <path>, <path>',
+    '- Files: <code file>, <code file>',
+    '- Tests: <test file>, <test file>',
     '- Criteria: C1, C2',
   ]) {
     assert.ok(block.includes(line), line);
@@ -498,6 +502,13 @@ test('the check lists every gate under gates once, a failing one too, explained 
     rulesBlock(invocation('check')),
     /The gates are `pnpm typecheck`, `pnpm test`\. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it\./,
   );
+});
+
+test('the check of a repo without gates is told so, and is shown no gates list', () => {
+  const block = rulesBlock(invocation('check', { gates: [] }));
+  assert.match(block, /This repo has no gates\. Run none, and give no gates key\./);
+  assert.doesNotMatch(block, /The gates are/);
+  assert.doesNotMatch(block, /^(- )?gates\b/m);
 });
 
 function questionNote(role: Role): Note {

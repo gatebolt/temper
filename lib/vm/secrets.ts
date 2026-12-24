@@ -153,6 +153,14 @@ async function askFor(vm: Vm, what: string, known: string, read: (answer: string
   }
 }
 
+// Each role signs in when it starts.
+const CHANGE_PASSWORD_IN_ORDER = `Change AI Snr Dev's password in this order, or the card being built stops and goes to Blocked:
+  1. temper pause
+  2. Wait until temper status says "Building: nothing".
+  3. Change the password in Kaneo.
+  4. Type it here.
+  5. temper resume`;
+
 const kaneo: Secret<BotLogin> = {
   id: 'kaneo',
   restart: true,
@@ -163,7 +171,7 @@ const kaneo: Secret<BotLogin> = {
     const stored = await storedKaneo(vm);
     if (!installing) {
       if (!stored) throw new Error("there is no sign-in to change AI Snr Dev's password in: run temper install");
-      vm.out("First change AI Snr Dev's password in Kaneo. The watcher's own keys change daily by themselves.");
+      vm.out(CHANGE_PASSWORD_IN_ORDER);
       return { ...stored, password: await askSecret(vm, "AI Snr Dev's new password:") };
     }
     if (!last) {

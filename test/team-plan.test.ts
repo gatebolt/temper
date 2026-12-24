@@ -74,6 +74,14 @@ test('readPlan: a card with no design takes any file', () => {
   assert.deepEqual(read[0].files, ['any/where.ts']);
 });
 
+test("readPlan: a test file named only under Tests is one of the task's files", () => {
+  const plan = task(1, MODEL, '- Files: src/cli.ts', '- Tests: test/cli.test.ts', CRITERIA);
+  const read = readPlan(plan, { ...AGAINST, designFiles: ['src/cli.ts', 'test/cli.test.ts'] });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual(read[0].files, ['src/cli.ts', 'test/cli.test.ts']);
+  assert.deepEqual(read[0].tests, ['test/cli.test.ts']);
+});
+
 test('readPlan: fenced lines and prose about a task are ignored', () => {
   const fenced = [
     '```md',
@@ -160,9 +168,9 @@ for (const [what, markdown, reason] of [
   ],
   ['no tests line', task(1, MODEL, FILES, CRITERIA), 'task 1 has no "- Tests:" line'],
   [
-    'a test file that is not among the files',
+    'a test file outside the design',
     task(1, MODEL, FILES, '- Tests: test/a.test.ts', CRITERIA),
-    'task 1: test/a.test.ts is under "- Tests:" but not under "- Files:"',
+    'task 1: test/a.test.ts is not in the design',
   ],
   [
     'no tests on a card that is not a chore',
@@ -201,8 +209,9 @@ test('readPlan: the lines the Tech lead is shown are read once filled in', () =>
   const filled = PLAN_TASK_LINES.join('\n')
     .replace('N: <name>', '1: write it')
     .replace('Haiku|Sonnet|Opus — <reason>', 'Sonnet — a new module')
-    .replaceAll('<path>, <path>', 'lib/csv.ts, test/csv.test.ts');
+    .replace('<code file>, <code file>', 'lib/csv.ts, lib/old.ts')
+    .replace('<test file>, <test file>', 'test/csv.test.ts');
   const read = readPlan(filled, AGAINST);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual(read[0].tests, ['lib/csv.ts', 'test/csv.test.ts']);
+  assert.deepEqual(read[0].files, ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts']);
 });

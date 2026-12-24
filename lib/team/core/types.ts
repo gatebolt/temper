@@ -65,9 +65,16 @@ export type DoneHandoff = HandoffStart & {
 export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
 export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
+export type SessionResult =
+  | { kind: 'accepted'; handoff: Handoff }
+  | { kind: 'refused'; refused: string }
+  | { kind: 'no-handoff' }
+  | { kind: 'broken-tool'; reason: string }
+  | { kind: 'died' };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
+  slug: string;
   cardType: CardType;
   criteria: string[];
   note: Note | null;
@@ -77,7 +84,7 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note'>;
+export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyRule = {
@@ -101,7 +108,7 @@ export type RoleSpec = {
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
 export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
-type ReviewInput =
+export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
 export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &

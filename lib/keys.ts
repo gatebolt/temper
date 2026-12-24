@@ -25,7 +25,8 @@ type SessionKeys = {
 export const SWAP_AFTER_MS = 22 * 3_600_000;
 
 // better-auth refuses a key name over 32 characters. The host is a 4-hex hash, the time to the minute, the ticket cut
-// to fit and the session id to its first 8: the card's session comment keeps the full id and the key's own id.
+// to fit and the session id to its first 8: REPORTS on the card has the key's own id, and links files named by the full
+// session id.
 export const KEY_NAME_MAX = 32;
 const TICKET_MAX = 11;
 const hostTag = (host: string) => `temper-${createHash('sha256').update(String(host)).digest('hex').slice(0, 4)}`;

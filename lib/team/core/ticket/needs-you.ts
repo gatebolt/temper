@@ -1,0 +1,39 @@
+export type NeedsYou = {
+  happened: string;
+  also?: readonly string[];
+  options: readonly [string, ...string[]];
+};
+
+const LONGEST_HAPPENED = 7_000;
+const LONGEST_ALSO = 2_000;
+const CUT_TO_FIT = '\n… cut to fit';
+const FIRST_LETTER = 'A'.charCodeAt(0);
+
+export function needsYouText({ happened, also = [], options }: NeedsYou): string {
+  return [
+    '✋ **NEEDS YOU**',
+    `**What happened:** ${cutToFit(happened, LONGEST_HAPPENED)}`,
+    ...(also.length === 0 ? [] : [`**Also:** ${cutToFit(also.join(' '), LONGEST_ALSO)}`]),
+    '**What you can do:**',
+    ...options.map((option, index) => `- ${optionName(index)}: ${option}`),
+  ].join('\n');
+}
+
+// The comment has to hold the options too. The last line of a text with details is the fence that closes them.
+function cutToFit(text: string, longest: number): string {
+  if (text.length <= longest) return text;
+  const lastLine = text.includes('\n') ? text.slice(text.lastIndexOf('\n')) : '';
+  return `${text.slice(0, longest)}${CUT_TO_FIT}${lastLine}`;
+}
+
+function optionName(index: number): string {
+  const letter = String.fromCharCode(FIRST_LETTER + index);
+  return index === 0 ? `${letter} (recommended)` : letter;
+}
+
+// For the log: `withDetails` puts the reason under the first line, in a code block.
+export function inOneLine(happened: string): string {
+  const [what, ...rest] = happened.split('\n');
+  const detail = rest.find((line) => line.trim() !== '' && !line.startsWith('```'));
+  return detail === undefined ? what : `${what} ${detail}`;
+}

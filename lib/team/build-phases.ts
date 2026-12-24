@@ -1,0 +1,139 @@
+import { assignBot } from '../watch/assignment.ts';
+import { costOver } from '../watch/card-state.ts';
+import type { Ctx } from '../watch/types.ts';
+import { COLUMN } from '../workflow.ts';
+import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
+import { folderInTheWay, makeWorktree } from './card-worktree.ts';
+import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
+import { nextStep, type Progress, type RoleStep } from './core/decisions/next-step.ts';
+import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { startInstall } from './install.ts';
+import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
+import { orderRound } from './round.ts';
+import { budgetOf } from './session-accounts.ts';
+import { handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
+
+// Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
+// changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
+export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLastChance: false }): Promise<Advance> {
+  const { phase } = build;
+  switch (phase.kind) {
+    case 'claiming':
+      return moveToInProgress(build, ctx);
+    case 'claimed':
+      return checkOut(build, ctx);
+    case 'checked-out':
+      return install(build);
+    case 'installing':
+      return lookAtInstall(build, phase);
+    case 'between':
+      return takeNextStep(build, phase);
+    case 'handing-over':
+      return handOver(build, ctx);
+    case 'closing':
+      return close(build, ctx);
+    case 'finished':
+      return { phase };
+    default:
+      return advanceRole(build, ctx, phase, isLastChance);
+  }
+}
+
+type RolePhase = PhaseOf<'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
+
+async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
+  switch (phase.kind) {
+    case 'ordered':
+      return announce(build, phase);
+    case 'announced':
+      return start(build, ctx, phase);
+    case 'not-started':
+      return tellNotStarted(build, phase);
+    case 'running':
+      return lookAtRole(build, ctx, phase);
+    case 'ended':
+      return sayRoleEnded(build, phase);
+    case 'saving':
+      return save(build, ctx, phase, { isLastChance });
+  }
+}
+
+async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> {
+  await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+  // The cards already read would say Ready until the next read.
+  ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
+  await assignBot(o, ctx, card);
+  return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress } };
+}
+
+async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
+  const taken = folderInTheWay(ctx, build.names);
+  if (taken !== null) return blocked(worktreeFolderTaken(taken));
+  const worktree = makeWorktree(ctx, build.names);
+  return { phase: { kind: 'checked-out' }, changes: { worktree, backup: build.startBackup(worktree) } };
+}
+
+async function install(build: Build): Promise<Advance> {
+  const { o, card, ticket, installCommand } = build;
+  const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
+  await ticket.write({ now, next: 'the Architect' });
+  if (installCommand === null) return { phase: { kind: 'between', lastAtWork: 'the checkout' } };
+  const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
+  const started = startInstall(o, order);
+  return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
+}
+
+async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'installing'>): Promise<Advance> {
+  const state = phase.install.poll();
+  if (state === 'running') return { phase };
+  if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
+  await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
+  return { phase: { kind: 'between', lastAtWork: 'the install' } };
+}
+
+async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
+  const { branch, progress, onTeam } = build;
+  const worktree = worktreeOf(build);
+  const problem = worktreeProblem(worktree, lastAtWork);
+  if (problem !== null) return blocked(stopped(problem, branch));
+  const step = nextStep(progress);
+  switch (step.kind) {
+    case 'run':
+      return orderRole(build, step);
+    case 'merge-base': {
+      const conflict = mergeNewestBase(worktree, onTeam.base);
+      if (conflict !== null) return blocked(stopped(conflict, branch));
+      const did = `temper merged ${onTeam.base} into the branch`;
+      return finishOwnStep(build, { ...progress, baseMerged: true }, did);
+    }
+    case 'clear-scratch':
+      worktree.clearScratch();
+      return finishOwnStep(build, { ...progress, scratchCleared: true }, 'temper took .scratch/ out of the branch');
+    case 'land':
+      return { phase: { kind: 'handing-over' } };
+  }
+}
+
+function orderRole(build: Build, step: RoleStep): Advance {
+  const { o, card, branch, onTeam } = build;
+  const cost = costOver(o, budgetOf(o, card));
+  if (cost !== null) return blocked(stopped(`The card has reached its cost limit: ${cost}.`, branch));
+  return { phase: { kind: 'ordered', round: orderRound(onTeam, step, worktreeOf(build)) } };
+}
+
+async function finishOwnStep({ o, ticket }: Build, progress: Progress, did: string): Promise<Advance> {
+  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes: { progress } };
+}
+
+async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
+  const { o, card, ticket, progress } = build;
+  worktreeOf(build).clearScratch();
+  // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
+  const lastPush = pushCommits(build);
+  const notOnGithub = whatIsNotOnGithub(lastPush);
+  if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
+  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, rounds: progress.rounds });
+  return { phase: { kind: 'finished' } };
+}
