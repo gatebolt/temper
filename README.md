@@ -1548,7 +1548,7 @@ pnpm evals engineer-build   # one eval
 
 Each eval runs 3 times, so a full run is 87 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
-log. Each eval then prints a `kept temp: <folder>` line, and the log is
+log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
 
 You need Node 26 (`fnm use`), temper's four plugins, and Claude Code logged in to a
