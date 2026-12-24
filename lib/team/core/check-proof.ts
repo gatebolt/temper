@@ -26,6 +26,7 @@ export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
   testFiles: readonly string[];
+  testFilesAtStart: readonly string[];
   cardType: CardType;
   isFixRound: boolean;
   worktree: string;
@@ -273,7 +274,18 @@ function codeChangedBefore({ changes }: RecordedRun, { testFiles }: Evidence): s
 
 // On a fix round a test that was already red counts, as long as it failed before the code changed.
 function mayBeTheFirstFailure(run: RecordedRun, evidence: Evidence): boolean {
-  return testHadChanged(run, evidence) || (evidence.isFixRound && codeChangedBefore(run, evidence).length === 0);
+  return testHadChanged(run, evidence) || wasAlreadyRed(run, evidence);
+}
+
+// A run of a test file that was not there yet fails too, and shows nothing.
+function wasAlreadyRed(run: RecordedRun, evidence: Evidence): boolean {
+  const { isFixRound, testFiles, testFilesAtStart, worktree } = evidence;
+  const named = testFilesIn(run.proof.command, testFiles, worktree);
+  return (
+    isFixRound &&
+    named.every((file) => testFilesAtStart.includes(file)) &&
+    codeChangedBefore(run, evidence).length === 0
+  );
 }
 
 function testHadChanged({ proof, changes }: RecordedRun, { testFiles, worktree }: Evidence): boolean {

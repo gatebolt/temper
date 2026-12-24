@@ -62,7 +62,7 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
     whySkillsWereLost: null,
     withoutSecrets: (text: string) => text,
   };
-  return { ...found, testFiles: [TEST_FILE], cardType: 'story', isFixRound: false, worktree: '/w', ...changes };
+  return { ...found, testFiles: [TEST_FILE], cardType: 'story', isFixRound: false, testFilesAtStart: [TEST_FILE], worktree: '/w', ...changes };
 }
 
 const NOTHING_SAVED: ProofProblem = {
@@ -328,6 +328,16 @@ refuses(
     runs: [run('failed', { changedBeforeRun: [CODE_FILE] })],
     proof: [TEST_FAILED],
     given: { isFixRound: true },
+  },
+);
+
+refuses(
+  `${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+  {
+    what: 'on a fix round, a run that failed because the test file was not there yet',
+    runs: [run('failed'), run('passed', { changedBeforeRun: [CODE_FILE, TEST_FILE] })],
+    proof: [TEST_FAILED],
+    given: { isFixRound: true, testFilesAtStart: [] },
   },
 );
 

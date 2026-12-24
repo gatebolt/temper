@@ -179,6 +179,16 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     });
   }
 
+  test('on a fix round, a run that failed because the test was not there yet is refused', async () => {
+    const t = rig({ files: FILES });
+    const order = t.orderFor({ note: CONFLICT });
+    const work = [bash(RUN_TEST), edit(WRITE_CODE), edit(WRITE_TEST), bash(RUN_TEST), bash(COMMIT_ALL)];
+    assert.deepEqual(await resultOf(t, order, engineerWork(order, work)), {
+      kind: 'refused',
+      refused: `test-failed-before-code: ${TEST} had not changed when ${RUN_TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+    });
+  });
+
   test('a skill that was not loaded is refused', async () => {
     const t = rig({ files: FILES });
     const order = t.orderFor();

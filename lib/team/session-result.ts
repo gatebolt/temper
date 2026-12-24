@@ -148,6 +148,7 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
+    testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
     isFixRound: isFixRound(invocation.note),
     worktree,
