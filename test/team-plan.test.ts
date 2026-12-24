@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PLAN_TASK_LINES, readPlan } from '../lib/team/core/plan.ts';
+import {
+  changedFinishedTask,
+  droppedStartedTask,
+  finishedTaskOutsideDesign,
+  PLAN_TASK_LINES,
+  readPlan,
+  type PlanTask,
+} from '../lib/team/core/plan.ts';
 
 const AGAINST = {
   cardType: 'story',
@@ -214,4 +221,41 @@ test('readPlan: the lines the Tech lead is shown are read once filled in', () =>
   const read = readPlan(filled, AGAINST);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual(read[0].files, ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts']);
+});
+
+function planned(n: number, changes: Partial<PlanTask> = {}): PlanTask {
+  const files = [`lib/part-${n}.ts`];
+  return { n, name: `Part ${n}`, model: 'Sonnet', reason: 'new', files, tests: [], criteria: ['C1'], ...changes };
+}
+
+const FINISHED_KEPT = 'task 1 is finished, so the plan must keep it as it is';
+
+for (const [what, after, problem] of [
+  ['the same tasks', [planned(1), planned(2)], null],
+  ['another second task and a third', [planned(1), planned(2, { name: 'Another' }), planned(3)], null],
+  ['another name', [planned(1, { name: 'Another' })], FINISHED_KEPT],
+  ['another file', [planned(1, { files: ['lib/part-1.ts', 'lib/more.ts'] })], FINISHED_KEPT],
+  ['no first task', [planned(2)], FINISHED_KEPT],
+] satisfies [string, PlanTask[], string | null][]) {
+  test(`changedFinishedTask: with task 1 finished, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    assert.equal(changedFinishedTask([planned(1)], after), problem);
+  });
+}
+
+test('droppedStartedTask: a started task may change, but its number stays', () => {
+  const started = [planned(1), planned(2)];
+  assert.equal(droppedStartedTask(started, [planned(1), planned(2, { name: 'Another' })]), null);
+  assert.equal(
+    droppedStartedTask(started, [planned(1)]),
+    'task 2 has been started, so the plan must still have a task 2',
+  );
+});
+
+test('finishedTaskOutsideDesign: names the finished task and the file that its design lost', () => {
+  const finished = [planned(1), planned(2)];
+  assert.equal(finishedTaskOutsideDesign(finished, ['./lib/part-1.ts', 'lib/part-2.ts']), null);
+  assert.equal(
+    finishedTaskOutsideDesign(finished, ['lib/part-1.ts']),
+    'task 2 is finished, so the design must keep lib/part-2.ts',
+  );
 });

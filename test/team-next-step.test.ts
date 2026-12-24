@@ -13,7 +13,7 @@ import type { DoneHandoff, Finding, Model, Role, TaskRef } from '../lib/team/cor
 import { startLines } from './helpers/handoff-text.ts';
 
 type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
-type Script = { rounds?: Record<string, Outcome>; landings?: LandingFailure[] };
+type Script = { rounds?: Record<string, Outcome>; landings?: LandingFailure[]; newPlans?: Record<string, PlanTask[]> };
 type AskUser = Extract<Step, { kind: 'ask-user' }>;
 type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]; asked: AskUser | null };
 
@@ -96,18 +96,21 @@ function eventAfter(
   }
 }
 
-// Works on the card until it is ready to merge or the user is asked. The script says what a round or a landing came to, if it did not pass.
+// Works on the card until it is ready to merge or the user is asked. The script says what a round or a landing came to, if it did not pass,
+// and which decision changed the plan.
 function follow(plan: PlanTask[], script: Script = {}): Walk {
   const landings = [...(script.landings ?? [])];
+  let newestPlan = plan;
   const walk: Walk = { order: [], roleSteps: [], events: [], asked: null };
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
     const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-    const step = nextStep({ plan: isPlanned ? plan : null, events: walk.events });
+    const step = nextStep({ plan: isPlanned ? newestPlan : null, events: walk.events });
     walk.order.push(nameOf(step));
     if (step.kind === 'ask-user') return { ...walk, asked: step };
     if (step.kind === 'run') walk.roleSteps.push(step);
     walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));
+    newestPlan = script.newPlans?.[nameOf(step)] ?? newestPlan;
   }
   return walk;
 }
@@ -660,6 +663,71 @@ test('the Engineer after a decision keeps its own note, with the decision on top
       '- blocking: R1 lib/a.ts:3 R1 is wrong',
     ].join('\n'),
   );
+});
+
+test('a decision that changes the model of the task being fixed counts for its next Engineer', () => {
+  const newPlans = { 'tech-lead card r2': [planned(1, 'Opus')] };
+  const walk = follow([planned(1, 'Haiku')], { ...SAME_FINDING_TWICE, newPlans });
+  assert.deepEqual(modelsOf('engineer', walk), ['Haiku', 'Sonnet', 'Opus']);
+  assert.match(stepNamed('engineer 1 r3', walk).reason, /^the Engineer of round 2 was on Opus/);
+});
+
+const FROM_THE_DECIDED_FIX_TO_LANDING = [
+  'engineer card r2',
+  'reviewer card r2',
+  'merge-base',
+  'qa card r3',
+  'clear-scratch',
+  'check card r3',
+  'land',
+];
+const WITH_ADDED_TASK = { 'tech-lead card r2': twoTasks };
+
+for (const [what, script] of [
+  [
+    'the Check blocked twice',
+    { rounds: { 'check card r1': asksFor('tech-lead', 'K1'), 'check card r2': asksFor('tech-lead', 'K2') } },
+  ],
+  ['landing failed twice', { landings: [GATE_FAILED, CONFLICT] }],
+] satisfies [string, Script][]) {
+  test(`a task that a decision adds after ${what} is built and reviewed, and then the fixer gets its round`, () => {
+    const walk = follow(oneTask, { ...script, newPlans: WITH_ADDED_TASK });
+    assert.deepEqual(orderAfter('tech-lead card r2', walk), [
+      'engineer 2 r1',
+      'reviewer 2 r1',
+      ...FROM_THE_DECIDED_FIX_TO_LANDING,
+    ]);
+    const added = stepNamed('engineer 2 r1', walk);
+    assert.deepEqual([added.note, added.decision, added.model], [null, null, 'Opus']);
+    const { note, decision } = stepNamed('engineer card r2', walk);
+    assert.deepEqual(decision?.about, { role: 'engineer', task: 'card', round: 2 });
+    assert.equal(decision.answer, ANSWER);
+    assert.deepEqual(note?.about, { role: null, task: 'card', round: 2 });
+  });
+}
+
+test('an added task has fix rounds of its own, and the decision still reaches the fix it was made for', () => {
+  const walk = follow(oneTask, {
+    rounds: {
+      'check card r1': asksFor('tech-lead', 'K1'),
+      'check card r2': asksFor('tech-lead', 'K2'),
+      'reviewer 2 r1': found(blockingFinding('R1')),
+      'reviewer 2 r2': STILL_R1,
+    },
+    newPlans: WITH_ADDED_TASK,
+  });
+  assert.deepEqual(orderAfter('tech-lead card r2', walk), [
+    'engineer 2 r1',
+    'reviewer 2 r1',
+    'engineer 2 r2',
+    'reviewer 2 r2',
+    'tech-lead card r3',
+    'engineer 2 r3',
+    'reviewer 2 r3',
+    ...FROM_THE_DECIDED_FIX_TO_LANDING,
+  ]);
+  assert.match(stepNamed('engineer 2 r3', walk).decision?.why ?? '', /^the Reviewer has blocked 2 times/);
+  assert.match(stepNamed('engineer card r2', walk).decision?.why ?? '', /^the Check has blocked 2 times/);
 });
 
 test('a fix without a decision before it has none', () => {

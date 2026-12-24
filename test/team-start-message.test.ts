@@ -537,20 +537,27 @@ function questionNote(role: Role): Note {
   };
 }
 
-for (const [role, work, workKeys, optionalKeys] of [
-  ['architect', 'design', 'design and files, both together,', [/^- design, optional: /m, /^- files, optional: /m]],
+for (const [role, work, workKeys, kept, optionalKeys] of [
+  [
+    'architect',
+    'design',
+    'design and files, both together,',
+    'Say new or change as the file was before this card: a file the card added is still new. Keep every file of a finished task.',
+    [/^- design, optional: /m, /^- files, optional: /m],
+  ],
   [
     'tech-lead',
     'plan',
     'points and the keys its value calls for',
+    'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
     [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m],
   ],
-] satisfies [Role, string, string, RegExp[]][]) {
+] satisfies [Role, string, string, string, RegExp[]][]) {
   test(`the ${role} asked a question is told to answer, and to give its ${work} keys only when that changes`, () => {
     const block = rulesBlock(invocation(role, { note: questionNote(role), notePath: 'n.md' }));
     assert.match(block, /^- answer, required: "answer: <value>"$/m);
     for (const line of optionalKeys) assert.match(block, line);
-    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer.`;
+    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer. ${kept}`;
     assert.ok(block.split('\n').includes(rule), block);
     assert.match(block, /^answer: /m);
     assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);

@@ -32,7 +32,7 @@ export type CardWorktree = {
   mergeBase(): { conflicts: string[] };
   clearScratch(): void;
   read(file: string): string | null;
-  files(): Set<string>;
+  filesAt(commit: string): Set<string>;
   // The newest main commit in the branch. The mirror says what main is, as a role can move the clone's refs.
   mainInBranch(): string;
 };
@@ -130,9 +130,9 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return committedFile(worktree.path, 'HEAD', file);
     },
-    files() {
+    filesAt(commit) {
       refuseUnsafe();
-      return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', 'HEAD')));
+      return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', commit)));
     },
     mainInBranch() {
       refuseUnsafe();

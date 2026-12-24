@@ -56,7 +56,7 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
 export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): Advance {
   const ended = session.poll();
   if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
-  const team = { card: build.onTeam, plan: build.progress.plan, worktree: worktreeOf(build), repo: ctx.host.repo };
+  const team = { card: build.onTeam, progress: build.progress, worktree: worktreeOf(build), repo: ctx.host.repo };
   const role = settleEndedRole(build, team, round, ended);
   const phase = { kind: 'ended', role } as const;
   if (build.ending !== null || role.problem === null) return { phase };

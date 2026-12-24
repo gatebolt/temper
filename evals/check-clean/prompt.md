@@ -73,7 +73,7 @@ You run after QA passes. After a blocking verdict, the Engineer fixes, and the R
 
 ## What you read
 
-Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you. When a role has two handoffs for one task and round, count only the second. Its namesake in `notes/` says on its first line that a handoff was refused. A first line about a decision does not mean that.
+Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you. When a role has two handoffs for one task and round, count only the second. Its namesake in `notes/` says on its first line that a handoff was refused. A first line about a decision does not mean that. A decision may have changed the design or the plan, so judge by what they say now.
 
 ## What you write
 

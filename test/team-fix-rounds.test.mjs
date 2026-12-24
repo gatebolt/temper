@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
-  TEST, writeFile,
+  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  TEST, TWO_TASKS, workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 
@@ -21,9 +21,9 @@ const session = (...actions) => [...SKILLS, ...actions, DONE];
 const BLOCKING = session(report());
 // The Reviewer's example of a second round says that R1 is fixed.
 const FIXED = session(report(1));
-const stillOpen = (id = 'R1') => session(report(1,
+const stillOpen = (id = 'R1', file = CODE) => session(report(1,
   ['verdict: clean', 'verdict: blocking'], ['- R1 fixed', `- ${id} still — ${COMMA}`],
-  ['findings:', `findings:\n- blocking: ${id} ${CODE}:1 ${COMMA}`]));
+  ['findings:', `findings:\n- blocking: ${id} ${file}:1 ${COMMA}`]));
 const STILL_OPEN = stillOpen();
 const OTHER_FINDING = session(report(1,
   ['verdict: clean', 'verdict: blocking'], ['findings:', `findings:\n- blocking: R3 ${CODE}:1 a quote is not doubled`]));
@@ -42,19 +42,24 @@ const fix = (version, ...edits) => session(
   report(2, ['no-failing-test:\n- R2 — a rename changes no behaviour\n', ''], ...edits),
 );
 
-const PLANS = session(
-  writeFile('.scratch/kan-1-export-csv/plan.md', `### Task 1: Write ${CODE}
+const PLAN = '.scratch/kan-1-export-csv/plan.md';
+const DESIGN = '.scratch/kan-1-export-csv/design.md';
+const taskText = (n, { code = CODE, tests = [TEST], criteria = 'C1, C2' } = {}) => `### Task ${n}: Write ${code}
 - Model: Sonnet — an ordinary change
-- Files: ${CODE}, ${TEST}
-- Tests: ${TEST}
-- Criteria: C1, C2`),
-  commit('.scratch/kan-1-export-csv/plan.md'), report(),
+- Files: ${code}, ${tests.join(', ')}
+- Tests: ${tests.join(', ')}
+- Criteria: ${criteria}`;
+const plans = (...tasks) => [writeFile(PLAN, tasks.join('\n\n')), commit(PLAN)];
+const PLANS = session(...plans(taskText(1)), report());
+const DECISION = 3;
+const CHANGED_WORK = 4;
+const decides = (answer) =>
+  session(report(DECISION, ['Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.', answer]));
+const build = (version) => session(
+  writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
+  report(),
 );
-const decides = (answer) => session(report(2, ['to: engineer', 'to: watcher'],
-  ['Task 1 writes it in lib/export/csv.ts, so task 2 only adds rows under it.', answer]));
-const firstBuild = session(
-  writeFile(TEST, testOf(1)), bash(RUN_TEST), writeFile(CODE, codeOf(1)), bash(RUN_TEST), commit(CODE, TEST), report(),
-);
+const firstBuild = build(1);
 const engineers = (rounds) => [firstBuild, ...Array.from({ length: rounds - 1 }, (_, i) => fix(i + 2))];
 
 const sessionsBy = (t, role, task) => sessionIds(t).filter((_, i) => rolesThatRan(t)[i] === `${role} ${task}`);
@@ -226,4 +231,76 @@ test('a conflict with main goes to the Engineer, who merges the newest main, and
   assert.match(solver.argv[1], /Run `git merge origin\/main`, solve the conflict/);
   assert.ok(t.comment('STATUS').includes(`temper could not merge main into the branch, as it conflicts: ${CODE}`), t.comment('STATUS'));
   assert.equal(git(t.worktree, 'merge-base', 'HEAD', newestMain), newestMain);
+});
+
+const REVIEWS_CLEAN = session(...cleanReview);
+const blockingCheck = (ask, example, id, passed, findings) => session(bash(GATE), report(example,
+  [`- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — ${passed} pass`, `- ${GATE} — it runs`],
+  ['verdict: clean', `verdict: blocking\nask: ${ask}`], [findings, `findings:\n- blocking: ${id} ${CODE}:1 ${COMMA}`]));
+const blocksTwice = (ask) => [
+  blockingCheck(ask, 0, 'K1', 42, 'findings:\n- minor: K1 the export button has no hover text'),
+  blockingCheck(ask, 1, 'K2', 44, 'findings: none'),
+];
+const TO_THE_DECISION = [
+  ...BUILT, 'tech-writer card', 'qa card', 'check card', 'engineer card', 'reviewer card', 'qa card', 'check card',
+];
+
+describe('a decision', { concurrency: 3 }, () => {
+  test('that changes the plan gives the next Engineer the new task', async () => {
+    const [first, second] = TWO_TASKS;
+    const taskOne = taskText(1, { code: first.code, criteria: 'C1' });
+    const changed = taskText(2, { code: second.code, tests: [TEST], criteria: 'C2' });
+    const t = await claimed({ work: {
+      ...workOnTwoTasks(),
+      'tech-lead card': [
+        session(...plans(taskOne, taskText(2, { code: second.code, tests: [second.test], criteria: 'C2' })), report()),
+        session(...plans(taskOne, changed), report(CHANGED_WORK)),
+      ],
+      'engineer 2': [workOnTwoTasks()['engineer 2'], session(
+        writeFile(second.test, '// checked\n'), commit(second.test),
+        bash(`node --test ${second.test}`), report(2,
+          [`test-failed-before-code:\n- ${RUN_TEST} — 1 fail, a field with a comma split into two columns\n`, ''], ['- R2 —', '- R1 —'], [TEST, second.test]),
+      ), fix(2)],
+      'reviewer 2': [session(report(0, [CODE, second.code])), stillOpen('R1', second.test), [HANG]],
+    } });
+    await t.pollUntil(() => sessionsBy(t, 'reviewer', 2).length === 3, 'the third review to start');
+    assert.deepEqual(rolesThatRan(t), [
+      ...BUILT, 'engineer 2', 'reviewer 2', 'engineer 2', 'reviewer 2', 'tech-lead card', 'engineer 2', 'reviewer 2',
+    ]);
+  });
+
+  test('that adds a task has it built and reviewed, and then the fixer gets its round', async () => {
+    const t = await claimed({ work: {
+      'tech-lead card': [PLANS, session(...plans(taskText(1), taskText(2)), report(CHANGED_WORK))],
+      'check card': blocksTwice('tech-lead'),
+      'engineer card': [fix(2), fix(4)],
+      'reviewer card': [REVIEWS_CLEAN, [HANG]],
+      'engineer 2': build(3),
+      'reviewer 2': REVIEWS_CLEAN,
+    } });
+    await t.pollUntil(() => sessionsBy(t, 'reviewer', 'card').length === 2, 'the review of the decided fix to start');
+    assert.deepEqual(rolesThatRan(t), [
+      ...TO_THE_DECISION, 'tech-lead card', 'engineer 2', 'reviewer 2', 'engineer card', 'reviewer card',
+    ]);
+    assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[1]), /^Decided:\n[^]*\n\nCheck blocking:\n/);
+  });
+
+  test('that adds a file to the design lets the Engineer change that file', async () => {
+    const ROWS = 'lib/export/rows.ts';
+    const design = ['## Files', '', ...[CODE, TEST, ROWS].map((file) => `- ${file} — new — its job`)].join('\n');
+    const t = await claimed({ work: {
+      'architect card': [
+        session(writeFile(DESIGN, design.replace(`\n- ${ROWS} — new — its job`, '')), commit(DESIGN), report()),
+        session(writeFile(DESIGN, design), commit(DESIGN), report(3)),
+      ],
+      'check card': blocksTwice('architect'),
+      'engineer card': [fix(2), session(
+        writeFile(TEST, testOf(3)), bash(RUN_TEST), writeFile(CODE, codeOf(3)), writeFile(ROWS, 'export const rows = [];'),
+        bash(RUN_TEST), commit(CODE, TEST, ROWS), report(2, ['no-failing-test:\n- R2 — a rename changes no behaviour\n', '']),
+      )],
+      'reviewer card': [REVIEWS_CLEAN, [HANG]],
+    } });
+    await t.pollUntil(() => sessionsBy(t, 'reviewer', 'card').length === 2, 'the review of the decided fix to start');
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_DECISION, 'architect card', 'engineer card', 'reviewer card']);
+  });
 });

@@ -61,6 +61,17 @@ export function decisionAfter(events: readonly CardEvent[], failedAt: number): P
   return null;
 }
 
+export function startedTasks({ plan, events }: Progress): PlanTask[] {
+  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null);
+}
+
+export function finishedTasks({ plan, events }: Progress): PlanTask[] {
+  return (plan ?? []).filter(({ n }) => {
+    const reviewed = lastRound(events, 'reviewer', n);
+    return reviewed !== null && !isFailing(reviewed.round.handoff);
+  });
+}
+
 export function changedNothing({ handoff }: AcceptedRound): boolean {
   return handoff.fields[NOTHING_TO_FIX.key] !== undefined;
 }

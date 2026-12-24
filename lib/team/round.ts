@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
+import { finishedTasks, startedTasks, type Progress } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
-import { readDesign } from './core/design.ts';
+import { readDesign, type DesignFile } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
-import { readPlan, type PlanTask } from './core/plan.ts';
+import {
+  changedFinishedTask,
+  droppedStartedTask,
+  finishedTaskOutsideDesign,
+  readPlan,
+  type PlanTask,
+} from './core/plan.ts';
 import type {
   CardType,
   DoneHandoff,
@@ -41,7 +48,6 @@ export type Round = {
   order: RoleOrder;
   startCommit: string;
   mainAtStart: string;
-  filesAtStart: ReadonlySet<string>;
   failedTries: readonly FailedTry[]; // oldest first
 };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
@@ -58,7 +64,6 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit: worktree.head(),
     mainAtStart: worktree.mainInBranch(),
-    filesAtStart: worktree.files(),
     failedTries: [],
   };
 }
@@ -90,16 +95,16 @@ export function resultOfRound(
   card: CardOnTeam,
   round: Round,
   ended: SessionEnded,
-  plan: readonly PlanTask[] | null,
+  progress: Progress,
   worktree: CardWorktree,
 ): RoundResult {
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const facts = factsOf(card, round, plan, worktree.mainInBranch());
+    const facts = factsOf(card, round, progress.plan, worktree.mainInBranch());
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
-    const planning = readPlanning(card, round, result.handoff, worktree);
+    const planning = readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
   } catch (err) {
@@ -181,23 +186,56 @@ function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
 }
 
 function readPlanning(
-  { slug, criteria, designFiles }: CardOnTeam,
-  { filesAtStart }: Round,
+  card: CardOnTeam,
+  { mainAtStart }: Round,
   { role, fields }: DoneHandoff,
+  progress: Progress,
   worktree: CardWorktree,
 ): PlanningRead | Refusal {
   // An Architect whose answer leaves the design as it is writes no design.
   if (role === 'architect' && fields.design !== undefined) {
-    const design = readCommitted(worktree, designPath(slug), (text) => readDesign(text, filesAtStart));
+    // Main has none of the card's own files, so a file that a task has made is still new.
+    const design = readCardDesign(card, worktree.filesAt(mainAtStart), progress, worktree);
     return 'refused' in design ? design : { designFiles: design.map(({ path }) => path) };
   }
   // A Tech lead who finds the card too big proposes a split and writes no plan.
   if (role === 'tech-lead' && fields.plan !== undefined) {
-    const against = { cardType: CARD_TYPE, designFiles, criteria };
-    const plan = readCommitted(worktree, planPath(slug), (text) => readPlan(text, against));
+    const plan = readCardPlan(card, progress, worktree);
     return 'refused' in plan ? plan : { plan };
   }
   return {};
+}
+
+function readCardDesign(
+  { slug }: CardOnTeam,
+  filesOnMain: ReadonlySet<string>,
+  progress: Progress,
+  worktree: CardWorktree,
+): DesignFile[] | Refusal {
+  return readCommitted(worktree, designPath(slug), (text) => {
+    const design = readDesign(text, filesOnMain);
+    if ('refused' in design) return design;
+    const paths = design.map(({ path }) => path);
+    return unlessProblem(design, finishedTaskOutsideDesign(finishedTasks(progress), paths));
+  });
+}
+
+function readCardPlan(
+  { slug, criteria, designFiles }: CardOnTeam,
+  progress: Progress,
+  worktree: CardWorktree,
+): PlanTask[] | Refusal {
+  return readCommitted(worktree, planPath(slug), (text) => {
+    const plan = readPlan(text, { cardType: CARD_TYPE, designFiles, criteria });
+    if ('refused' in plan) return plan;
+    const problem =
+      changedFinishedTask(finishedTasks(progress), plan) ?? droppedStartedTask(startedTasks(progress), plan);
+    return unlessProblem(plan, problem);
+  });
+}
+
+function unlessProblem<T>(read: T[], problem: string | null): T[] | Refusal {
+  return problem === null ? read : { refused: problem };
 }
 
 function readCommitted<T>(worktree: CardWorktree, file: string, parse: (text: string) => T[] | Refusal): T[] | Refusal {

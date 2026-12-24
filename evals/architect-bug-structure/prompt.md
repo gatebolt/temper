@@ -85,6 +85,10 @@ A question of fact, such as what a library supports or how a service behaves, go
 
 Answer in one line the asker can act on, and name the file or interface. The asker starts with no memory. Change the design only when the answer needs it.
 
+## When your note says a decision is needed
+
+The fixes so far did not help. Read what is still open, the diff and the last handoffs, and find out why. Then decide what the fixer does differently, and answer as you would a question. The fixer gets one more round with your answer, and after that the user is asked. A task is finished when its newest review is clean, and its files stay in the design.
+
 ## The rules for this session
 
 You are the Architect on card EVAL-6, the whole card, round 1. The card's branch lands on `main`.

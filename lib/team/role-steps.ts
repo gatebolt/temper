@@ -7,7 +7,7 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-worktree.ts';
 import { handoffPathFor } from './core/card-files.ts';
-import type { AcceptedRound } from './core/decisions/history.ts';
+import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { roleAtWork } from './core/parties.ts';
@@ -45,7 +45,7 @@ export type EndedRole = {
   designFiles?: string[];
   plan?: PlanTask[];
 };
-type OnTeam = { card: CardOnTeam; plan: readonly PlanTask[] | null; worktree: CardWorktree; repo: string };
+type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string };
 
 export async function announceRole(work: RoleWork, round: Round, next: string): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
@@ -72,7 +72,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
   removeCardComposeProject(card.ticket, o.env);
-  const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.plan, team.worktree);
+  const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.progress, team.worktree);
   accountFor(o, card, {
     sessionId: order.invocation.sessionId,
     repo: team.repo,

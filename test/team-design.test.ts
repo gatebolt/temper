@@ -79,7 +79,7 @@ for (const [what, markdown, reason] of [
   [
     'a change of a missing file',
     filesSection('- lib/csv.ts — change — x'),
-    'lib/csv.ts is marked change, but the repo has no such file',
+    'lib/csv.ts is marked change, but the repo had no such file before this card',
   ],
   [
     'a new file that exists',

@@ -164,6 +164,21 @@ test('every example is shown in the situation it was written for, unless an earl
   }
 });
 
+for (const role of ['architect', 'tech-lead'] as const) {
+  test(`the ${role} with a decision to make sees the report of one, and has one with changed work too`, () => {
+    const decisions = ROLE_SPECS[role].examples.filter(({ facts }) => facts.note?.reason === 'decision-needed');
+    assert.equal(decisions.length, 2);
+    const workKey = role === 'architect' ? /^design: /m : /^plan: /m;
+    assert.deepEqual(
+      decisions.map(({ text }) => workKey.test(text)),
+      [false, true],
+    );
+    for (const { text } of decisions) assert.match(text, /\nto: watcher\nabout: engineer, .*\n[^]*\nanswer: /);
+    assert.ok(messageFor(role, decisions[0].facts).includes(decisions[0].text.trimEnd()));
+    assert.match(brief(role), /^## When your note says a decision is needed$/m);
+  });
+}
+
 test('the Tech writer is told the nothing-to-change form, and that it takes no commit', () => {
   const message = messageFor('tech-writer', STORY_FACTS);
   assert.ok(message.includes('"docs: none — <why>", and no commit'));

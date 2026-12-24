@@ -51,6 +51,37 @@ const answerHandoff = [
   '',
 ].join('\n');
 
+const decisionNeeded: Note = {
+  from: 'watcher',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 3 },
+  reason: 'decision-needed',
+  why: 'the Reviewer has blocked 2 times in a row on task 2, with R1 still open',
+  open: ['blocking: R1 lib/export/csv.ts:12 a field that holds a quote is cut short'],
+};
+
+const decisionHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided where a quote is doubled; the design stays as it is.',
+  'answer: Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.',
+  'done',
+  '',
+].join('\n');
+
+const changedDesignHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided to move the quoting to a file of its own, and added that file to the design.',
+  'answer: Move quoteField to the new lib/export/quote.ts, and double each quote there.',
+  `design: ${designPath('export-csv')}`,
+  'files: 5',
+  'done',
+  '',
+].join('\n');
+
 export const architect: RoleSpec = {
   role: 'architect',
   skills: ['mattpocock-skills:codebase-design'],
@@ -60,5 +91,7 @@ export const architect: RoleSpec = {
   examples: [
     { text: designHandoff, facts: designFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...designFacts, note: designQuestion }, task: 'card', round: 1 },
+    { text: decisionHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
+    { text: changedDesignHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
   ],
 };

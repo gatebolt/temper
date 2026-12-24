@@ -13,9 +13,9 @@ import type { Invocation, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 
-function answeringRule({ note }: Invocation, work: string, workKeys: string): string {
+function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
-  return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}.`;
+  return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}. ${kept}`;
 }
 
 function paragraphs(...rules: string[]): string {
@@ -54,12 +54,22 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   architect: (invocation) =>
     paragraphs(
       `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
-      answeringRule(invocation, 'design', 'design and files, both together,'),
+      answeringRule(
+        invocation,
+        'design',
+        'design and files, both together,',
+        'Say new or change as the file was before this card: a file the card added is still new. Keep every file of a finished task.',
+      ),
     ),
   'tech-lead': (invocation) =>
     paragraphs(
       `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
-      answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
+      answeringRule(
+        invocation,
+        'plan',
+        'points and the keys its value calls for',
+        'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
+      ),
     ),
   engineer: (invocation) =>
     paragraphs(

@@ -170,7 +170,7 @@ test('a file and the list of files are read as committed', () => {
   write(worktree.path, { 'README.md': 'not committed\n', 'new.ts': 'n\n' });
   assert.equal(worktree.read('README.md'), 'old\n');
   assert.equal(worktree.read('new.ts'), null);
-  assert.deepEqual(worktree.files(), new Set(['README.md', 'src/é.ts']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'src/é.ts']));
 });
 
 test('a note is committed alone as the user, though .scratch/ is ignored and a role left other files staged', () => {
@@ -239,7 +239,8 @@ test("merging the base brings in GitHub's newest main, and makes no commit when 
   const newest = pushFiles({ 'theirs.txt': 'theirs\n' });
   assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
   assert.equal(git(worktree.path, 'rev-parse', 'HEAD^1', 'HEAD^2'), `${mine}\n${newest}`);
-  assert.deepEqual(worktree.files(), new Set(['README.md', 'mine.txt', 'theirs.txt']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'mine.txt', 'theirs.txt']));
+  assert.deepEqual(worktree.filesAt(newest), new Set(['README.md', 'theirs.txt']), "main's, without the card's own");
   assert.equal(status(worktree.path), '');
 });
 
@@ -367,7 +368,7 @@ test('clearing .scratch/ keeps its files on disk and in history, out of HEAD, on
   git(worktree.path, 'add', '-A');
   worktree.clearScratch();
   const cleared = worktree.head();
-  assert.deepEqual(worktree.files(), new Set(['README.md']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md']));
   assert.equal(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), 'changed since\n');
   assert.match(git(worktree.path, 'show', `${withNote}:${NOTE_PATH}`), /^Answer:/);
   assert.deepEqual(worktree.changedFiles(), ['left.txt']);
@@ -409,7 +410,7 @@ const OPERATIONS = {
   mergeBase: (worktree) => worktree.mergeBase(),
   clearScratch: (worktree) => worktree.clearScratch(),
   read: (worktree) => worktree.read('README.md'),
-  files: (worktree) => worktree.files(),
+  filesAt: (worktree) => worktree.filesAt('HEAD'),
   mainInBranch: (worktree) => worktree.mainInBranch(),
 };
 
@@ -533,9 +534,9 @@ test('.scratch that is itself a nested repo is cleared, also when .gitmodules sa
   const { program, ran } = plantedProgram(base);
   plantNestedRepo(worktree.path, '.scratch', program);
   commitFiles(worktree.path, { '.gitmodules': '[submodule "x"]\n path=.scratch\n url=x\n ignore=all\n' });
-  assert.equal(worktree.files().has('.scratch'), true);
+  assert.equal(worktree.filesAt('HEAD').has('.scratch'), true);
   worktree.clearScratch();
-  assert.equal(worktree.files().has('.scratch'), false);
+  assert.equal(worktree.filesAt('HEAD').has('.scratch'), false);
   assert.equal(ran(), false);
 });
 
