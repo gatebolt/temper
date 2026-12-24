@@ -14,6 +14,7 @@
       "about": { "role": null, "task": "card", "round": 1 },
       "reason": "root-cause"
     },
+    "retryNotes": [],
     "notePath": ".scratch/trim-name/notes/eval-investigator-root-cause.md",
     "reviewRange": null,
     "engineerHandoff": null,

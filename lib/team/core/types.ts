@@ -65,12 +65,11 @@ export type DoneHandoff = HandoffStart & {
 export type StuckHandoff = HandoffStart & { kind: 'stuck'; command: string; error: string; commit: string | null };
 export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; questions: string[] };
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
-export type SessionResult =
-  | { kind: 'accepted'; handoff: Handoff }
-  | { kind: 'refused'; refused: string }
-  | { kind: 'no-handoff' }
-  | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
+export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'no-handoff' };
+export type SettledResult =
+  { kind: 'accepted'; handoff: Handoff } | { kind: 'broken-tool'; reason: string } | { kind: 'died' };
+export type SessionResult = SettledResult | UnacceptedReport;
+export type FailedTry = { sessionId: string; why: string };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
@@ -81,6 +80,7 @@ export type HandoffFacts = {
   designFiles: string[] | null;
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
+  committedFiles: string[];
   reviewRange: ReviewRange | null;
   gates: string[];
 };
@@ -107,7 +107,11 @@ export type RoleSpec = {
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
-export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string };
+export type NoteFile =
+  | { note: null; retryNotes: readonly []; notePath: null }
+  | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }
+  | { note: Note | null; retryNotes: readonly [...RetryNote[], RetryNote]; notePath: string };
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { finishCard, setup, story } from './helpers/watch-setup.mjs';
 
@@ -29,7 +29,7 @@ test('writes status.json and timestamped events', async () => {
 test('status.json names the card being built, its phase and when it started, while it runs', async () => {
   const t = await setup({ cards: [story({ key: 'a' })] });
   const goOn = join(t.base, 'go-on');
-  const work = { 'architect card': [{ sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, DONE] };
+  const work = { 'architect card': [{ sh: `until [ -e '${goOn}' ]; do sleep 0.05; done` }, FAILS] };
   writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
   const before = Date.now();
   assert.equal(await runCycle(t.opts), 'ran');

@@ -1,11 +1,10 @@
 import {
   ROLE_NAMES,
   type BlockingFinding,
-  type DoneHandoff,
   type Fields,
   type Finding,
-  type HandoffFacts,
   type KeyRule,
+  type Role,
   type TextFormat,
 } from '../types.ts';
 
@@ -33,9 +32,22 @@ export const COMMIT: KeyRule = {
   itemFormat: SHA,
 };
 
-export function otherCommitProblem({ role }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
-  if (changedFiles.length === 0) return null;
-  return `the ${ROLE_NAMES[role]} commits nothing outside .scratch/: undo your commit that changed ${changedFiles[0]}`;
+type CommitRule = { mayCommit: string; allowedFile: RegExp | null };
+
+const NO_FILES: CommitRule = { mayCommit: 'nothing outside .scratch/', allowedFile: null };
+const DOC_FILES: CommitRule = {
+  mayCommit: 'only doc files, which are *.md or under docs/ or examples/',
+  allowedFile: /\.md$|^(?:docs|examples)\//,
+};
+
+export function strayCommitProblem(role: Role, committedFiles: readonly string[]): string | null {
+  if (role === 'engineer') return null;
+  const { mayCommit, allowedFile } = role === 'tech-writer' ? DOC_FILES : NO_FILES;
+  const strayFiles = committedFiles.filter((file) => !allowedFile?.test(file));
+  if (strayFiles.length === 0) return null;
+  const howToUndo =
+    'with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already';
+  return `the ${ROLE_NAMES[role]} commits ${mayCommit}: undo your changes to ${strayFiles.join(', ')} ${howToUndo}`;
 }
 
 export function blockingIn(findings: readonly Finding[]): BlockingFinding[] {

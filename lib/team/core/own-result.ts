@@ -24,6 +24,9 @@ const LEADING_CD =
 const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
 const NEGATED = /(?:^|&&|\()\s*!/;
 const WORD_BEFORE = /[^\s;&|()<>`"']$/;
+const QUOTED = /\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g;
+// A quote left over is still open, so what follows it is text.
+const COMMAND_COMES_NEXT = /^(?:[^"']*[;&|(\n])?[ \t]*(?:\w+=[^\s"']*[ \t]+)*$/;
 const WORD_AFTER = /^[^\s;&|()<>`"']/;
 
 function withoutRedirect(command: string): string {
@@ -60,6 +63,15 @@ export function showsOwnResult(written: string, call: CallInFolder, worktree: st
 export function mentions(written: string, logged: string): boolean {
   const around = logged.split(splitFolders(written).text);
   return around.slice(1).some((after, index) => !WORD_BEFORE.test(around[index]) && !WORD_AFTER.test(after));
+}
+
+export function runsAsCommand(written: string, logged: string): boolean {
+  const { text } = splitFolders(written);
+  const around = logged.split(text);
+  return around.slice(1).some((after, index) => {
+    const before = around.slice(0, index + 1).join(text);
+    return COMMAND_COMES_NEXT.test(before.replace(QUOTED, 'quoted')) && !WORD_AFTER.test(after);
+  });
 }
 
 export function hidesItsResult(written: string): boolean {

@@ -9,7 +9,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { runWatcher } from '../lib/watch.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
-import { BRANCH, COST, DONE, GATE, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, COST, DONE, FAILS, GATE, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
 import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
@@ -327,7 +327,7 @@ for (const [state, column, why] of [
 
 test('a second card waits for the first, and a pause is acknowledged only once no card is held', async () => {
   const t = await setup({ cards: [story({ position: 1 }), story({ key: 'b', position: 2 })], gates: GATE,
-    script: { ...teamScript('KAN-1', { work: { 'architect card': [{ sleep: 1500 }, DONE] } }), ...teamScript('KAN-2') } });
+    script: { ...teamScript('KAN-1', { work: { 'architect card': [{ sleep: 1500 }, FAILS] } }), ...teamScript('KAN-2') } });
   watch(t);
   await roleStarted(t, 'architect card');
   const pause = writePause(t.home, 'update');
@@ -344,8 +344,8 @@ test('a second card waits for the first, and a pause is acknowledged only once n
   await inColumn(t, 'In Progress', 'b');
 });
 
-const SHORT_BUILD = teamScript('KAN-1', { work: { 'architect card': [{ sleep: 1500 }, DONE] } });
-const stoppedByItself = (t) => assert.match(t.needsYou('s')[0], /The Architect .* ended without writing a report/);
+const SHORT_BUILD = teamScript('KAN-1', { work: { 'architect card': [{ sleep: 1500 }, FAILS] } });
+const stoppedByItself = (t) => assert.match(t.needsYou('s')[0], /The Architect .* stopped before it was done/);
 
 for (const [what, text] of [['names a board that is not there', '{"watch": ["Home/NOPE"]}'], ['cannot be read', '{"watch": [']]) {
   test(`a watch.json that ${what} from now on stops the watcher only after the current card`, async () => {
@@ -483,14 +483,14 @@ test('landing leaves a card alone while its build is held', async () => {
 });
 
 test('a role works on while its board sits the cycles out, and its card goes on', async () => {
-  const work = { 'architect card': [{ sleep: 1500 }, DONE] };
+  const work = { 'architect card': [{ sleep: 1500 }, FAILS] };
   const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work }) });
   watch(t);
   await roleStarted(t, 'architect card');
   writeFileSync(join(t.clone(), 'left-by-a-role.txt'), 'x');
   await waitFor(() => /watch: waiting — KAN .*uncommitted changes/.test(t.events()), 'the board to be skipped');
   await inColumn(t, 'Blocked');
-  assert.match(t.needsYou('s')[0], /The Architect .* ended without writing a report/);
+  assert.match(t.needsYou('s')[0], /The Architect .* stopped before it was done/);
 });
 
 describe('STATUS after the team is done', () => {

@@ -4,11 +4,13 @@ import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { partyInWords, roleAtWork } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
-import type { NeedsYou } from '../ticket/needs-you.ts';
-import type { DoneHandoff, Handoff, SessionResult } from '../types.ts';
+import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
+import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
 import { ONLY_ROUND, type RoleStep } from './next-step.ts';
 
 const MOST_POINTS = 5;
+// Two of these fit in what NEEDS YOU says has happened.
+const LONGEST_REASON = 3_000;
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
@@ -39,9 +41,17 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
-export function stopAfter(step: RoleStep, result: SessionResult, errorText: string, branch: string): NeedsYou | null {
+export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
   const happened = whatWentWrong(roleAtWork({ ...step, round: ONLY_ROUND }), result, errorText);
   return happened === null ? null : stopped(happened, branch);
+}
+
+export function refusedTwice(who: string, tries: readonly FailedTry[], branch: string): NeedsYou {
+  const reasons = tries.map(({ why }, index) => `try ${index + 1}: ${cutTo(LONGEST_REASON, why)}`);
+  return stopped(
+    withDetails(`${who} had two tries, and neither gave a report that temper can accept`, reasons),
+    branch,
+  );
 }
 
 export function stopped(happened: string, branch: string): NeedsYou {
@@ -163,14 +173,10 @@ function notYet(what: string, ticket: string): NeedsYou {
   };
 }
 
-function whatWentWrong(who: string, result: SessionResult, errorText: string): string | null {
+function whatWentWrong(who: string, result: SettledResult, errorText: string): string | null {
   switch (result.kind) {
     case 'accepted':
       return problemReported(who, result.handoff);
-    case 'refused':
-      return withDetails(`${who} wrote a report that temper cannot accept`, [result.refused]);
-    case 'no-handoff':
-      return `${who} ended without writing a report.`;
     case 'broken-tool':
       return withDetails(`${who} ended, but temper could not check its report`, [result.reason]);
     case 'died':

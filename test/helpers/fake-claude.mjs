@@ -7,7 +7,8 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 
 // A stand-in for `claude -p "<a role's start message>"`. It appends {pid, argv, cwd, env} as one JSON line to
 // $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the session: the key is its session
-// id, else "<ticket> <role> <task>", else "*".
+// id, else "<ticket> <role> <task>", else "*". A list of sessions in place of the actions has one for each start of that role on
+// that task.
 // Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
@@ -40,7 +41,7 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 // test/fixtures/team/session-log.jsonl.
 export function fakeClaude(dir) {
   return fakeBin(dir, 'claude', `#!/usr/bin/env node
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -48,11 +49,17 @@ import { pathToFileURL } from 'node:url';
 
 const argv = process.argv.slice(2);
 const sessionId = argv[argv.indexOf('--session-id') + 1];
-const ticket = process.env.TEMPER_CARD;
+const earlierCalls = existsSync(process.env.FAKE_CLAUDE_LOG) ? readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
 appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
-const { task, role } = /\\/handoffs\\/(?<task>[^./]+)\\.(?<role>[^./]+)\\.r/.exec(argv[1])?.groups ?? {};
-const actions = script[sessionId] ?? script[[ticket, role, task].join(' ')] ?? script['*'] ?? [];
+const workerOf = (call) => {
+  const { task, role } = /\\/handoffs\\/(?<task>[^./]+)\\.(?<role>[^./]+)\\.r/.exec(call.argv[1])?.groups ?? {};
+  return [call.env.TEMPER_CARD, role, task].join(' ');
+};
+const worker = workerOf({ argv, env: process.env });
+const scripted = script[sessionId] ?? script[worker] ?? script['*'] ?? [];
+const earlierStarts = earlierCalls.filter((call) => workerOf(call) === worker).length;
+const actions = Array.isArray(scripted[0]) ? scripted[earlierStarts] ?? [] : scripted;
 
 const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 const transcript = join(transcriptDir, sessionId + '.jsonl');

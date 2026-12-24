@@ -7,7 +7,7 @@ import { IGNORE_NESTED_CHANGES, isTicketBranch, runGit, safeGit, ticketBranches 
 import { slugOf } from '../watch/project-branch.ts';
 import type { Ctx } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
-import { noteText } from './core/note.ts';
+import { noteFileText } from './core/note.ts';
 import type { Invocation } from './core/types.ts';
 import { branchesOnGithub, fetchedMain, fetchNewestMain, mergeNewestMain, nulSeparated } from './mirror-git.ts';
 import {
@@ -100,10 +100,10 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return changesOutsideScratch(git);
     },
-    commitNote({ note, notePath, role, sessionId }) {
-      if (note === null) return;
+    commitNote({ note, retryNotes, notePath, role, sessionId }) {
+      const text = noteFileText(note, retryNotes);
+      if (text === null || notePath === null) return;
       refuseUnsafeCommit();
-      const text = noteText(note);
       writeInside(worktree.path, notePath, text);
       if (committedFile(worktree.path, 'HEAD', notePath) === text) return;
       git('add', '-f', '--', notePath);

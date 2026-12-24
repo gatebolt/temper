@@ -11,6 +11,7 @@ const facts: HandoffFacts = {
   criteria: ['C1'],
   designFiles: ['lib/csv.ts', 'test/csv.test.ts'],
   changedFiles: ['lib/csv.ts', 'test/csv.test.ts'],
+  committedFiles: ['lib/csv.ts', 'test/csv.test.ts'],
 };
 
 function handoff(...lines: string[]): string {
@@ -123,6 +124,7 @@ test('Engineer: a failing-test command with a pipe is refused', () => {
 test('Engineer: a changed file outside the design is refused', () => {
   const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
     changedFiles: ['test/csv.test.ts', 'lib/other.ts'],
+    committedFiles: ['test/csv.test.ts', 'lib/other.ts'],
   });
   assertEngineerRefused(read, 'lib/other.ts is outside the design: ask the Architect');
 });
@@ -131,6 +133,7 @@ test('Engineer: a card with no design allows any changed file', () => {
   const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
     designFiles: null,
     changedFiles: ['test/csv.test.ts', 'lib/other.ts'],
+    committedFiles: ['test/csv.test.ts', 'lib/other.ts'],
   });
   assert.equal('kind' in read, true);
 });
@@ -142,7 +145,8 @@ const BLOCKING = '- blocking: R1 lib/csv.ts:3 the separator is hard-coded';
 
 function review(lines: string[], note: Note | null = null): ReturnType<typeof readHandoff> {
   const start = startLines('reviewer', { about: 'task 1, round 1' });
-  return readHandoff('1.reviewer.r1.s1.md', handoff(...start, ...lines), { ...facts, reviewRange: RANGE, note });
+  const reviewFacts: HandoffFacts = { ...facts, committedFiles: [], reviewRange: RANGE, note };
+  return readHandoff('1.reviewer.r1.s1.md', handoff(...start, ...lines), reviewFacts);
 }
 
 function assertReviewRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -199,7 +203,7 @@ const NOTHING = 'docs: none — nothing user-facing changed';
 
 function writer(lines: string[], changedFiles: string[]): ReturnType<typeof readHandoff> {
   const text = handoff(...startLines('tech-writer'), ...lines);
-  return readHandoff('card.tech-writer.r1.s1.md', text, { ...facts, changedFiles });
+  return readHandoff('card.tech-writer.r1.s1.md', text, { ...facts, changedFiles, committedFiles: changedFiles });
 }
 
 function assertWriterRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -226,9 +230,12 @@ test('Tech writer: a docs path written with ./ matches the changed file', () => 
   assert.equal('kind' in writer([COMMIT, 'docs:', '- ./README.md'], ['README.md']), true);
 });
 
-test('Tech writer: a changed source file is refused', () => {
-  const read = writer([COMMIT, 'docs:', '- README.md'], ['README.md', 'src/cli.ts']);
-  assertWriterRefused(read, 'src/cli.ts is not a doc file: a doc is *.md, or under docs/ or examples/');
+test('Tech writer: changed source files are refused, without naming the docs beside them', () => {
+  const read = writer([COMMIT, 'docs:', '- README.md'], ['README.md', 'src/cli.ts', 'src/csv.ts']);
+  assertWriterRefused(
+    read,
+    'the Tech writer commits only doc files, which are *.md or under docs/ or examples/: undo your changes to src/cli.ts, src/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
+  );
 });
 
 test('Tech writer: a docs path that was not changed is refused', () => {

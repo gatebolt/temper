@@ -22,6 +22,7 @@ export type Phase =
   | { kind: 'running'; round: Round; session: RoleSession }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
+  | { kind: 'trying-again'; round: Round; why: string }
   | { kind: 'handing-over' }
   | { kind: 'closing' }
   | { kind: 'finished' };

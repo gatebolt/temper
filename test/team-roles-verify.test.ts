@@ -7,7 +7,7 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
-const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
+const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [], committedFiles: [] };
 
 type Read = ReturnType<typeof readHandoff>;
 
@@ -388,9 +388,9 @@ for (const [role, name, lines, note] of [
 ] as const) {
   test(`${name}: a commit of another file than its handoff is refused`, () => {
     assertRefused(
-      read(role, lines, { note, changedFiles: ['lib/csv.ts'] }),
+      read(role, lines, { note, committedFiles: ['lib/csv.ts'] }),
       role,
-      `the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`,
+      `the ${name} commits nothing outside .scratch/: undo your changes to lib/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`,
     );
   });
 }

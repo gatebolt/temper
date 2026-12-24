@@ -1,8 +1,11 @@
 import { TIMEOUT_LONG_ENOUGH } from './own-result.ts';
 import type { CommandProof } from './types.ts';
 
+const LONGEST_END = 200;
+const WITH_THE_CODE_UNDONE = 'with your code undone if you wrote any';
+
 const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
-  fail: 'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any',
+  fail: `never failed, but it must fail: list a command that fails and shows the problem, run ${WITH_THE_CODE_UNDONE}`,
   pass: 'never passed, but it must pass: if the fix is yours, make it and run it again; if not, hand over the failure as a blocking finding, or as stuck when your handoff has no findings',
 } as const;
 
@@ -18,15 +21,23 @@ export function anotherCommandMayHaveFailed(proof: CommandProof): string {
   return aboutProof(proof, 'runs several commands, so another one may have failed: list the one that fails, alone');
 }
 
-export function resultHidden({ key, command }: CommandProof, logged: string): string {
-  return `${key}: you ran "${logged}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
+function startAndEnd(text: string): string {
+  if (text.length <= 2 * LONGEST_END) return text;
+  return `${text.slice(0, LONGEST_END)} … cut to fit … ${text.slice(-LONGEST_END)}`;
 }
 
-export function ranInAnotherFolder(proof: CommandProof, found: string, given: string): string {
-  return aboutProof(
-    proof,
-    `ran in ${found}, not in ${given}: run it in ${given}, or, unless it is a gate, list it with the folder it ran in`,
-  );
+// Cut to size here, so `logged` must be redacted already: half a secret would not be recognised.
+export function resultHidden({ command, mustExit }: CommandProof, logged: string): string {
+  const problem = `you ran "${startAndEnd(logged)}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
+  return mustExit === 'fail' ? `${problem}, ${WITH_THE_CODE_UNDONE}` : problem;
+}
+
+export function ranInAnotherFolder({ command }: CommandProof, found: string, given: string): string {
+  return `${command} ran in ${found}, not in ${given}: run it in ${given}, or, unless it is a gate, list it with the folder it ran in`;
+}
+
+export function noRunCounts({ key }: CommandProof, whyNot: string): string {
+  return `${key}: ${whyNot}`;
 }
 
 export function ranInBackground(proof: CommandProof): string {
@@ -47,8 +58,13 @@ export function neverRan(proof: CommandProof): string {
   return aboutProof(proof, "is not in the session's log: run exactly that in a call of its own");
 }
 
-export function endedWrong(proof: CommandProof, mustExit: 'fail' | 'pass'): string {
-  return aboutProof(proof, WHEN_NO_RUN_ENDED_AS_IT_MUST[mustExit]);
+export function endedWrong(
+  proof: CommandProof,
+  mustExit: 'fail' | 'pass',
+  whyAnotherRunDoesNotCount: string | null,
+): string {
+  const problem = aboutProof(proof, WHEN_NO_RUN_ENDED_AS_IT_MUST[mustExit]);
+  return whyAnotherRunDoesNotCount === null ? problem : `${problem}; ${whyAnotherRunDoesNotCount}`;
 }
 
 export function namesNoTestFile(proof: CommandProof, testFiles: readonly string[]): string {

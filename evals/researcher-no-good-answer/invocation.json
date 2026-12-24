@@ -9,6 +9,7 @@
     "base": "main",
     "cardType": "spike",
     "note": null,
+    "retryNotes": [],
     "notePath": null,
     "reviewRange": null,
     "engineerHandoff": null,

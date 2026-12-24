@@ -37,6 +37,16 @@ const isAbout: Test = (value) =>
   isTaskRef(value.task) &&
   isWholeAboveZero(value.round);
 
+const isRetryNote: Test = (value) =>
+  isObject(value) &&
+  hasExactly(value, ['reason', 'to', 'about', 'why']) &&
+  value.reason === 'handoff-refused' &&
+  isOneOf(ROLES)(value.to) &&
+  isAbout(value.about) &&
+  isText(value.why);
+
+export const isRetryNoteList: Test = (value) => Array.isArray(value) && value.every(isRetryNote);
+
 const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
 const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {

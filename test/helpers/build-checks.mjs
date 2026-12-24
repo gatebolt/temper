@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { BRANCH, buildRig } from './build-rig.mjs';
+import { BRANCH, buildRig, FAILS, teamScript } from './build-rig.mjs';
+import { gate } from './role-rig.mjs';
 
 export const WHY = 'The watcher was told to stop.';
 
@@ -7,6 +8,15 @@ export async function claimed(options) {
   const t = await buildRig(options);
   assert.notEqual(await t.claim(), null);
   return t;
+}
+
+// The Architect waits for `letItFail`, so that a test can first change what its end meets.
+export async function architectAboutToFail() {
+  const t = await claimed();
+  const { closed, open: letItFail } = gate(t);
+  t.script(teamScript('KAN-1', { work: { 'architect card': [closed, FAILS] } }));
+  await t.untilRunning('architect card');
+  return { t, letItFail };
 }
 
 export const sessionIds = (t) => t.ran().map(({ argv }) => argv[argv.indexOf('--session-id') + 1]);

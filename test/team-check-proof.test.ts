@@ -55,7 +55,14 @@ function stuck(command: string): StuckHandoff {
 
 function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Evidence {
   const skills = ROLES.flatMap((role) => ROLE_SPECS[role].skills);
-  return { runs, skills, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', whyRunsWereLost: null, ...changes };
+  const found = {
+    runs,
+    skills,
+    whyRunsWereLost: null,
+    whySkillsWereLost: null,
+    withoutSecrets: (text: string) => text,
+  };
+  return { ...found, testFiles: [TEST_FILE], cardType: 'story', worktree: '/w', ...changes };
 }
 
 const NOTHING_SAVED: ProofProblem = {
@@ -134,6 +141,15 @@ refuses(`${PASSED_KEY}: ${TEST} is not in the session's log: run exactly that in
   runs: [run('passed', {}, 'npm run lint')],
 });
 
+const HEREDOC = `cat > notes.md <<'EOF'\n${'a line of notes\n'.repeat(2_000)}EOF\n${HIDDEN}`;
+refuses(
+  `${PASSED_KEY}: you ran "${HEREDOC.slice(0, 200)} … cut to fit … ${HEREDOC.slice(-200)}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  {
+    what: 'a hidden result in a very long command, of which only the start and end are quoted',
+    runs: [run('passed', {}, HEREDOC)],
+  },
+);
+
 const NEVER_FAILED =
   'never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any';
 refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}`, {
@@ -151,6 +167,85 @@ refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
   what: 'a test that failed once and was stopped once',
   runs: [FAILED_FIRST, run('no-result')],
 });
+
+const JOINED_TO_NPM_TEST = `npm test | tail -5; ${TEST}`;
+const HIDDEN_FAILURE = `you ran "${JOINED_TO_NPM_TEST}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own, with your code undone if you wrote any`;
+refuses(`${FAILED_KEY}: ${HIDDEN_FAILURE}`, {
+  what: 'a test that failed only when joined to another command',
+  runs: [run('failed', { changedBeforeRun: [TEST_FILE] }, JOINED_TO_NPM_TEST)],
+  proof: [TEST_FAILED],
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}; ${HIDDEN_FAILURE}`, {
+  what: 'a test that failed only when joined to another command, then passed alone and in a pipe',
+  runs: [
+    run('failed', { changedBeforeRun: [TEST_FILE] }, JOINED_TO_NPM_TEST),
+    PASSED_LAST,
+    run('passed', { changedBeforeRun: [CODE_FILE, TEST_FILE] }, HIDDEN),
+  ],
+  proof: [TEST_FAILED, TEST_PASSED],
+});
+refuses(
+  `${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  { what: 'a test that failed alone, then ran in a pipe', runs: [FAILED_FIRST, run('passed', {}, HIDDEN)] },
+);
+refuses(
+  `${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; ${TEST} ran in /w/a, not in /w: run it in /w, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a test that failed here and passed in another folder',
+    runs: [FAILED_FIRST, run('passed', {}, TEST, '/w/a')],
+  },
+);
+
+const ALSO_NAMES_THE_TEST = [
+  `git commit -m "fix: make ${TEST} pass"`,
+  `git commit -m "fix: a comma\n\n${TEST} passes"`,
+  `echo "- ${TEST} — 1 fail" >> h.md`,
+  `grep -nE "lint|${TEST}" .scratch/plan.md`,
+  `cat > handoff.md <<'EOF'\n${FAILED_KEY}:\n- ${TEST} — 1 fail\nEOF`,
+].map((command) => run('passed', {}, command));
+const HIDDEN_RUN = run('passed', {}, HIDDEN);
+const HIDDEN_PASS = `you ran "${HIDDEN}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`;
+for (const other of ALSO_NAMES_THE_TEST) {
+  const later = JSON.stringify(other.command);
+  refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}; ${HIDDEN_PASS}`, {
+    what: `a test that failed alone and ran in a pipe, then ${later}`,
+    runs: [FAILED_FIRST, HIDDEN_RUN, other],
+  });
+  refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
+    what: `a test that only failed, then ${later}`,
+    runs: [FAILED_FIRST, other],
+  });
+  refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}; ${HIDDEN_PASS}, with your code undone if you wrote any`, {
+    what: `a test that ran in a pipe and passed alone, then ${later}`,
+    runs: [HIDDEN_RUN, PASSED_LAST, other],
+    proof: [TEST_FAILED],
+  });
+  refuses(`${PASSED_KEY}: ${HIDDEN_PASS}`, {
+    what: `a test that ran only in a pipe, then ${later}`,
+    runs: [HIDDEN_RUN, other],
+  });
+}
+refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
+  what: 'a test that failed here and in another folder',
+  runs: [FAILED_FIRST, run('failed', {}, TEST, '/w/a')],
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}`, {
+  what: 'a test that passed here and in another folder',
+  runs: [PASSED_LAST, run('passed', {}, TEST, '/w/a')],
+  proof: [TEST_FAILED],
+});
+refuses(
+  `${PASSED_KEY}: ${TEST} ran in /w/a, not in /w: run it in /w, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a test that failed in another folder only, then a commit that names it',
+    runs: [run('failed', {}, TEST, '/w/a'), ALSO_NAMES_THE_TEST[0]],
+  },
+);
+const WRAPPED = `timeout 60 ${TEST}`;
+refuses(
+  `${PASSED_KEY}: you ran "${WRAPPED}", which does not show the result of ${TEST}: run exactly ${TEST} in a call of its own`,
+  { what: 'a test that ran only inside another command', runs: [run('passed', {}, WRAPPED)] },
+);
 
 for (const exit of ['passed', 'failed', 'no-result'] as const) {
   accepts({
@@ -358,16 +453,24 @@ test('isRunOf: a call is a run of the proof when it shows the result of one of i
 
 const LOST = 'earlier session s0 may hold the proof, but it has no log';
 accepts({
-  what: 'proof found though runs were lost',
+  what: 'proof found and every skill loaded, though runs and skills were lost',
   runs: [FAILED_FIRST, PASSED_LAST],
-  given: { whyRunsWereLost: LOST },
+  given: { whyRunsWereLost: LOST, whySkillsWereLost: LOST },
 });
 finds(
   { brokenTool: LOST },
   { what: 'a run that may be among the lost ones', runs: [], given: { whyRunsWereLost: LOST } },
 );
+finds(
+  { brokenTool: LOST },
+  {
+    what: 'a skill that may be among the lost ones',
+    runs: [PASSED_LAST],
+    given: { skills: ['superpowers:test-driven-development'], whySkillsWereLost: LOST },
+  },
+);
 refuses('the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again', {
-  what: 'a skill not loaded, whatever runs were lost',
+  what: 'a skill not loaded, when only runs were lost',
   runs: [PASSED_LAST],
   given: { skills: ['superpowers:test-driven-development'], whyRunsWereLost: LOST },
 });

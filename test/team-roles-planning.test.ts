@@ -6,7 +6,7 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
-const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [] };
+const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [], committedFiles: [] };
 
 function handoff(...lines: string[]): string {
   return [...lines, 'done'].join('\n');
@@ -208,8 +208,8 @@ for (const [role, name, workKeys] of [
   ['architect', 'Architect', ['design: .scratch/csv/design.md', 'files: 4']],
   ['tech-lead', 'Tech lead', ['points: 3', PLAN, 'tasks: 2']],
 ] satisfies [Role, string, string[]][]) {
-  const committedCode = { ...facts, changedFiles: ['lib/csv.ts'] };
-  const refused = `${role} handoff: the ${name} commits nothing outside .scratch/: undo your commit that changed lib/csv.ts`;
+  const committedCode = { ...facts, committedFiles: ['lib/csv.ts'] };
+  const refused = `${role} handoff: the ${name} commits nothing outside .scratch/: undo your changes to lib/csv.ts with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already`;
 
   test(`${name}: a report that comes with committed code is refused`, () => {
     const text = handoff(...startLines(role), ...workKeys);

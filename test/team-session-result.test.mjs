@@ -9,7 +9,7 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { repoFileOf, sourcesIn } from '../lib/team/core/sources.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { readSessionResult } from '../lib/team/session-result.ts';
+import { isUnaccepted, readSessionResult, whyTryAgain } from '../lib/team/session-result.ts';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { hermeticGit } from './helpers/hermetic.mjs';
@@ -148,7 +148,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       `test-passed-after-code: README.md is not the same in the commit as when ${RUN_TEST} ran: commit your work or undo that change, then run ${RUN_TEST} again`],
     ['a test whose result a pipe hides',
       [edit(WRITE_TEST), bash(`${RUN_TEST} | tail -3`), edit(WRITE_CODE), bash(`${RUN_TEST} | tail -3`)],
-      `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`],
+      `test-failed-before-code: you ran "${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`],
     ['a test that ran only in the background',
       [edit(WRITE_TEST), { background: RUN_TEST }],
       `test-failed-before-code: ${RUN_TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 1200000)`],
@@ -206,7 +206,7 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       ...loadSkills('check'), ...GATES.map(bash), deleteTracked, ...handOver(order, checkHandoff),
     ]), {
       kind: 'refused',
-      refused: 'check handoff: the Check commits nothing outside .scratch/: undo your commit that changed README.md',
+      refused: 'check handoff: the Check commits nothing outside .scratch/: undo your changes to README.md with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
@@ -218,8 +218,19 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     const result = await resultOf(t, order, engineerWork(order, [edit(WRITE_TEST), run, edit(WRITE_CODE), run]));
     assert.deepEqual(result, {
       kind: 'refused',
-      refused: `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own`,
+      refused: `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`,
     });
+  });
+
+  test('a secret that lies across the cut of a long logged command is redacted first', async () => {
+    const t = rig({ files: FILES });
+    t.secrets.push('hunter2');
+    const order = t.orderFor();
+    const upToSecret = `: ${'x'.repeat(195)}`;
+    const run = bash(`${upToSecret}hunter2${'x'.repeat(2_000)}; ${RUN_TEST} | tail -3`);
+    const { refused } = await resultOf(t, order, engineerWork(order, [edit(WRITE_TEST), run, edit(WRITE_CODE), run]));
+    assert.ok(refused.includes(`you ran "${upToSecret}*** … cut to fit … x`), refused);
+    assert.ok(refused.includes(`x; ${RUN_TEST} | tail -3", which does not show`), refused);
   });
 
   test('a note the role committed changes nothing', async () => {
@@ -229,6 +240,36 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
     assertAccepted(await resultOf(t, order, engineerWork(order, [commitNote, ...TEST_FIRST])));
     assert.equal(git(t, 'status', '--porcelain'), '');
   });
+});
+
+describe('why a role is tried again', { concurrency: 4 }, () => {
+  const resultAfter = async (actionsFor) => {
+    const t = rig({ files: FILES });
+    t.secrets.push('hunter2');
+    const order = t.orderFor();
+    return resultOf(t, order, actionsFor(order));
+  };
+
+  test('a refused report gives the refusal, with a secret in it redacted', async () => {
+    const run = bash(`KEY=hunter2 ${RUN_TEST} | tail -3`);
+    const work = [edit(WRITE_TEST), run, edit(WRITE_CODE), run];
+    assert.equal(whyTryAgain(await resultAfter((order) => engineerWork(order, work))),
+      `test-failed-before-code: you ran "KEY=*** ${RUN_TEST} | tail -3", which does not show the result of ${RUN_TEST}: run exactly ${RUN_TEST} in a call of its own, with your code undone if you wrote any`);
+  });
+
+  test('a missing report says that there was none', async () => {
+    assert.equal(whyTryAgain(await resultAfter(() => TEST_FIRST)), 'it ended without writing a report');
+  });
+
+  for (const [what, actionsFor] of [
+    ['an accepted report', engineerWork],
+    ['a crash', () => [{ exit: 3 }]],
+    ['a broken tool', (order) => [...engineerWork(order), { transcript: null }]],
+  ]) {
+    test(`${what} gives no reason to try again`, async () => {
+      assert.equal(isUnaccepted(await resultAfter(actionsFor)), false);
+    });
+  }
 });
 
 describe('the handoff that counts is the committed one', { concurrency: 4 }, () => {
@@ -429,12 +470,24 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
     assertAccepted((await retry(TEST_FIRST, onlyHandOver)).result);
   });
 
-  test('a skill loaded in the first session does not count for the second', async () => {
-    const { result } = await retry(
-      [...loadSkills('engineer'), ...TEST_FIRST], (order) => handOver(order, engineerHandoff),
-    );
-    assert.equal(result.kind, 'refused');
-    assert.match(result.refused, /^the skill superpowers:test-driven-development was not loaded/);
+  const [FIRST_SKILL, ...OTHER_SKILLS] = loadSkills('engineer');
+  const SKILL_NOT_LOADED = {
+    kind: 'refused',
+    refused: `the skill ${FIRST_SKILL.skill} was not loaded: load it, check your work against it, then hand over again`,
+  };
+  const withoutFirstSkill = (order) => [...OTHER_SKILLS, ...handOver(order, engineerHandoff)];
+
+  test('a skill loaded in the first session counts for the second', async () => {
+    assertAccepted((await retry([FIRST_SKILL, ...TEST_FIRST], withoutFirstSkill)).result);
+  });
+
+  test('a skill loaded in neither session is refused', async () => {
+    assert.deepEqual((await retry([...OTHER_SKILLS, ...TEST_FIRST], withoutFirstSkill)).result, SKILL_NOT_LOADED);
+  });
+
+  test("with the first one's saved states gone, a skill it loaded still counts", async () => {
+    const work = (order) => [...TEST_FIRST, ...withoutFirstSkill(order)];
+    assertAccepted((await retry([FIRST_SKILL, bash(RUN_TEST)], work, { beforeResult: loseTrees })).result);
   });
 
   test("with the first one's log gone it is a broken tool", async () => {
@@ -453,13 +506,15 @@ describe('a retry in the same round', { concurrency: 4 }, () => {
     assertAccepted((await retry(runWithoutTest, engineerWork, { beforeResult: loseTrees })).result);
   });
 
-  test("with the first one's log gone a skipped skill is still refused", async () => {
-    const withoutSkill = (order) => onlyHandOver(order).filter(({ skill }) => skill !== 'temper:stack-skills');
-    assert.deepEqual((await retry([...TEST_FIRST, NO_LOG], withoutSkill)).result, {
-      kind: 'refused',
-      refused: 'the skill temper:stack-skills was not loaded: load it, check your work against it, then hand over again',
+  for (const [what, firstWork] of [['', [bash('ls')]], [', and nothing run in it', []]]) {
+    test(`with the first one's log gone${what}, a skill the second one skipped is a broken tool`, async () => {
+      const work = (order) => [...TEST_FIRST, ...withoutFirstSkill(order)];
+      const { firstId, result } = await retry([FIRST_SKILL, ...firstWork, NO_LOG], work);
+      assert.deepEqual(result, {
+        kind: 'broken-tool', reason: `earlier session ${firstId} may hold the proof, but no log for session ${firstId}`,
+      });
     });
-  });
+  }
 
   for (const [what, log] of [['no log', NO_LOG], ['an empty log', { transcript: '' }]]) {
     test(`a first session that died with ${what} before it ran anything holds no proof`, async () => {
@@ -497,7 +552,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     assertAccepted(await writerResult('afterEngineer'), 'tech-writer');
     assert.deepEqual(await writerResult('beforeEngineer'), {
       kind: 'refused',
-      refused: 'tech-writer handoff: export.sh is not a doc file: a doc is *.md, or under docs/ or examples/',
+      refused: 'tech-writer handoff: the Tech writer commits only doc files, which are *.md or under docs/ or examples/: undo your changes to export.sh with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
@@ -513,11 +568,24 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     };
     assertAccepted(await resultWith([]), 'investigator');
     assert.deepEqual(await resultWith([edit('echo more >> README.md'), bash(COMMIT_ALL)]), {
-      kind: 'refused', refused: 'investigator handoff: the Investigator commits nothing outside .scratch/: undo your commit that changed README.md',
+      kind: 'refused', refused: 'investigator handoff: the Investigator commits nothing outside .scratch/: undo your changes to README.md with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
     });
   });
 
-  test('a Reviewer answers for the files of its range, not for those since the round started', async () => {
+  test('a Reviewer that committed a file of its range is refused, naming the file', async () => {
+    const t = rig({ files: FILES });
+    const from = startCommitOf(t);
+    const reviewRange = `${from}..${commitFile(t, 'export.sh')}`;
+    const order = t.orderFor({ role: 'reviewer', reviewRange });
+    const text = handoffText('reviewer', [`diff: ${reviewRange}`, 'verdict: clean', 'findings: none']);
+    const fixItself = [edit('echo fixed >> export.sh'), bash(COMMIT_ALL)];
+    assert.deepEqual(await resultOf(t, order, [...loadSkills('reviewer'), ...fixItself, ...handOver(order, text)]), {
+      kind: 'refused',
+      refused: 'reviewer handoff: the Reviewer commits nothing outside .scratch/: undo your changes to export.sh with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already',
+    });
+  });
+
+  test('a Reviewer answers for the files of its range, not for those committed after it', async () => {
     const resultFor = (file) => {
       const t = rig({ files: FILES });
       const from = startCommitOf(t);
@@ -528,7 +596,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
       const text = handoffText('reviewer', [
         `diff: ${reviewRange}`, 'verdict: blocking', 'findings:', `- blocking: R1 ${file}:1 it is wrong`,
       ]);
-      return resultOf(t, order, [...loadSkills('reviewer'), ...handOver(order, text)], { startCommit: from });
+      return resultOf(t, order, [...loadSkills('reviewer'), ...handOver(order, text)]);
     };
     assertAccepted(await resultFor('export.sh'), 'reviewer');
     assert.deepEqual(await resultFor('later.sh'), {
@@ -566,14 +634,15 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
     const work = [edit(`mkdir -p ${folder} && cp README.md ${fileCopy}`), commitCopies];
     const source = `README.md:1 — ${fileCopy}:1 — "# fixture"`;
     assertAccepted(await researcherResult(source, work), 'researcher');
-    assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), bash(COMMIT_ALL), ...work]), {
+    assert.deepEqual(await researcherResult(source, [edit('echo more >> README.md'), ...work]), {
       kind: 'refused', refused: `sources: ${fileCopy} is not the same as README.md in the repo: undo any change to README.md, copy it again, whole, and commit the copy`,
     });
   });
 
   for (const [what, copy, work] of [
     ['saved and not committed', page, [edit(savePage)]],
-    ['outside the folder', 'guide.html', [edit(write('guide.html', 'Export every row')), bash(COMMIT_ALL)]],
+    ['outside the folder', '.scratch/export-csv/guide.html',
+      [edit(write('.scratch/export-csv/guide.html', 'Export every row')), commitCopies]],
     ['that climbs out of the folder', `${folder}../../guide.html`,
       [edit(savePage), edit(write('.scratch/export-csv/guide.html', 'Export every row')), commitCopies]],
     ['at an absolute path', '/etc/hosts', []],
@@ -617,20 +686,19 @@ describe("every role's example handoff is accepted, with a log that matches it",
     };
   }
 
-  function workFor({ proof }, { cardType, changedFiles, reviewRange }, sources) {
+  function workFor({ proof }, { cardType, committedFiles }, sources) {
     const runs = (isWanted) => proof.filter(isWanted).map(({ command }) => bash(command));
     const others = runs(({ mustExit }) => mustExit !== 'fail');
-    const ownFiles = reviewRange === null ? changedFiles : [];
     const change = (files) => files.map((file) => edit(write(file, NEW_TEXT[file] ?? 'new')));
-    const committed = [...ownFiles, ...sources.map(({ copy }) => copy)];
+    const toCommit = [...committedFiles, ...sources.map(({ copy }) => copy)];
     return [
       ...(cardType === 'chore' ? others : []),
-      ...change(ownFiles.filter((file) => file === EXAMPLE_TEST)),
+      ...change(committedFiles.filter((file) => file === EXAMPLE_TEST)),
       ...runs(({ mustExit }) => mustExit === 'fail'),
-      ...change(ownFiles.filter((file) => file !== EXAMPLE_TEST)),
+      ...change(committedFiles.filter((file) => file !== EXAMPLE_TEST)),
       ...sources.map((source) => edit(write(source.copy, textOfSource(source)))),
       ...others,
-      ...(committed.length > 0 ? [bash(`git add -f ${committed.join(' ')} && ${COMMIT}`)] : []),
+      ...(toCommit.length > 0 ? [bash(`git add -f ${toCommit.join(' ')} && ${COMMIT}`)] : []),
     ];
   }
 

@@ -3,7 +3,7 @@ import { SPLIT_PIECE } from '../split.ts';
 import type { HandoffFacts, KeyCondition, KeyRule, Note, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
-import { COUNT, otherCommitProblem } from './field-checks.ts';
+import { COUNT } from './field-checks.ts';
 
 const POINTS: KeyRule = { key: 'points', shape: 'value', required: true, choices: ['1', '2', '3', '5', '8', '13'] };
 
@@ -17,7 +17,7 @@ const KEYS: readonly KeyRule[] = [
   { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE },
 ];
 
-const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [] };
+const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [], committedFiles: [] };
 
 const planHandoff = [
   'from: tech-lead',
@@ -67,7 +67,7 @@ export const techLead: RoleSpec = {
   skills: [],
   findingPrefix: null,
   keys: ({ note }) => withAnswer(KEYS, note),
-  validate: otherCommitProblem,
+  validate: () => null,
   examples: [
     { text: planHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: splitHandoff, facts: planFacts, task: 'card', round: 1 },

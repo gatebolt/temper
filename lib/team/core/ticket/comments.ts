@@ -1,6 +1,7 @@
 import type { KeyRecord } from '../../../keys.ts';
 import type { Usage, Versions } from '../../../relay.ts';
 import { sessionFigures } from '../../../time-cost.ts';
+import { oneLine } from '../../../watch/text.ts';
 import type { ContextSize } from '../context-size.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
@@ -71,6 +72,10 @@ export function sessionEnding(ended: EndedFacts): string[] {
 
 export function keysLine(keys: readonly KeyRecord[]): string {
   return `keys: ${keys.map(({ name, id }) => `${name} (id ${id})`).join(', ') || 'none'}`;
+}
+
+export function notAcceptedLine(why: string): string {
+  return `report not accepted: ${oneLine(why)}`;
 }
 
 function exitText({ exit: { code, signal }, stoppedByWatcher }: EndedFacts): string {

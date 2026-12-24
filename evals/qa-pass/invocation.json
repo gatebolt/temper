@@ -15,6 +15,7 @@
       "reason": "qa-level",
       "level": 1
     },
+    "retryNotes": [],
     "notePath": ".scratch/shout-flag/notes/eval-qa-pass.md",
     "reviewRange": null,
     "engineerHandoff": null,

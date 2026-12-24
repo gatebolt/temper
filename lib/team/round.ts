@@ -3,13 +3,16 @@ import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import { ONLY_ROUND, type RoleStep } from './core/decisions/next-step.ts';
 import { readDesign } from './core/design.ts';
+import { secondTryInWords, workerInWords } from './core/parties.ts';
 import { readPlan, type PlanTask } from './core/plan.ts';
 import type {
   CardType,
   DoneHandoff,
+  FailedTry,
   Invocation,
   NoteFile,
   Refusal,
+  RetryNote,
   ReviewInput,
   SessionResult,
   TaskRef,
@@ -33,7 +36,13 @@ export type CardOnTeam = {
   gates: string[];
   designFiles: string[] | null;
 };
-export type Round = { step: RoleStep; order: RoleOrder; startCommit: string; filesAtStart: ReadonlySet<string> };
+export type Round = {
+  step: RoleStep;
+  order: RoleOrder;
+  startCommit: string;
+  filesAtStart: ReadonlySet<string>;
+  failedTries: readonly FailedTry[]; // oldest first
+};
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
@@ -47,7 +56,24 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit: worktree.head(),
     filesAtStart: worktree.files(),
+    failedTries: [],
   };
+}
+
+// `why` is committed as it is, so it must be redacted already.
+export function secondTry(round: Round, why: string, worktree: CardWorktree): Round {
+  const { order, failedTries } = round;
+  const invocation = invocationToTryAgain(order.invocation, why);
+  worktree.commitNote(invocation);
+  return {
+    ...round,
+    order: { ...order, invocation },
+    failedTries: [...failedTries, { sessionId: order.invocation.sessionId, why }],
+  };
+}
+
+export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
+  return failedTries.length === 0 ? workerInWords(step) : secondTryInWords(step);
 }
 
 export function resultOfRound(
@@ -75,7 +101,8 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
   const { role, task, note } = step;
   const sessionId = randomUUID();
   const notePath = notePathFor({ slug, task, role, round: ONLY_ROUND, sessionId });
-  const noteFile: NoteFile = note === null ? { note, notePath: null } : { note, notePath };
+  const noteFile: NoteFile =
+    note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
   return {
     ...reviewInputFor(step, slug),
     ...noteFile,
@@ -90,6 +117,18 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
   };
 }
 
+function invocationToTryAgain(failed: Invocation, why: string): Invocation {
+  const { slug, role, task, round, retryNotes } = failed;
+  const sessionId = randomUUID();
+  const retryNote: RetryNote = { reason: 'handoff-refused', to: role, about: { role, task, round }, why };
+  return {
+    ...failed,
+    sessionId,
+    retryNotes: [...retryNotes, retryNote],
+    notePath: notePathFor({ slug, task, role, round, sessionId }),
+  };
+}
+
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {
   if (role !== 'reviewer') return { role, reviewRange: null, engineerHandoff: null };
   if (reviewed === null) throw new Error('the Reviewer has no round to review');
@@ -101,10 +140,14 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
   };
 }
 
-function factsOf(card: CardOnTeam, { step, startCommit }: Round, plan: readonly PlanTask[] | null): RoundFacts {
+function factsOf(
+  card: CardOnTeam,
+  { step, startCommit, failedTries }: Round,
+  plan: readonly PlanTask[] | null,
+): RoundFacts {
   return {
     startCommit,
-    earlierSessionIds: [],
+    earlierSessionIds: failedTries.map(({ sessionId }) => sessionId),
     criteria: card.criteria,
     designFiles: card.designFiles,
     testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],

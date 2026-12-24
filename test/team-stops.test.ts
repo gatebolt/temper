@@ -9,7 +9,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
-import type { Party, Role, SessionResult, TaskRef } from '../lib/team/core/types.ts';
+import type { Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -18,7 +18,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { stopAfter, stopped, whyNotBuildable } = stops;
+const { refusedTwice, stopAfter, stopped, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -34,21 +34,21 @@ function stepOf(role: Role): RoleStep {
   return { kind: 'run', role, task, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
 }
 
-function stopFor(role: Role, result: SessionResult, errorText = '') {
+function stopFor(role: Role, result: SettledResult, errorText = '') {
   return stopAfter(stepOf(role), result, errorText, BRANCH);
 }
 
-function example(role: Role, at: number, edit = (text: string) => text): SessionResult {
+function example(role: Role, at: number, edit = (text: string) => text): SettledResult {
   const { text, facts, task, round } = ROLE_SPECS[role].examples[at];
   return accepted(readHandoff(handoffName({ task, role, round, sessionId: 's1' }), edit(text), facts));
 }
 
-function accepted(handoff: ReturnType<typeof readHandoff>): SessionResult {
+function accepted(handoff: ReturnType<typeof readHandoff>): SettledResult {
   assert.ok(!('refused' in handoff), JSON.stringify(handoff));
   return { kind: 'accepted', handoff };
 }
 
-function report(role: Role, start: { to?: Party }, lines: string[]): SessionResult {
+function report(role: Role, start: { to?: Party }, lines: string[]): SettledResult {
   const { facts, task, round } = ROLE_SPECS[role].examples[0];
   const about = aboutText({ role: null, task, round });
   const text = [...startLines(role, { ...start, about }), ...lines, 'done'].join('\n');
@@ -69,7 +69,7 @@ for (const [role, result] of [
   ['tech-writer', example('tech-writer', 1)],
   ['qa', example('qa', 0, passedQa)],
   ['check', example('check', 0)],
-] satisfies [Role, SessionResult][]) {
+] satisfies [Role, SettledResult][]) {
   test(`the card goes on after a clean ${role}`, () => {
     assert.equal(stopFor(role, result), null);
   });
@@ -123,13 +123,6 @@ for (const [what, role, result, happened] of [
     `The Tech lead (the whole card, round 1) sized the card at 13 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
   ],
   [
-    'a refused report',
-    'reviewer',
-    { kind: 'refused', refused: 'reviewer handoff: no done line at the end' },
-    `The Reviewer (task 1, round 1) wrote a report that temper cannot accept:\n${fenced('reviewer handoff: no done line at the end')}`,
-  ],
-  ['no report', 'engineer', { kind: 'no-handoff' }, 'The Engineer (task 1, round 1) ended without writing a report.'],
-  [
     'a broken tool',
     'check',
     { kind: 'broken-tool', reason: 'fatal: bad object HEAD' },
@@ -147,11 +140,30 @@ for (const [what, role, result, happened] of [
     report('qa', {}, ['command: pnpm dev', 'stuck: port 3000 is taken', 'exit 1']),
     `QA (the whole card, round 1) got stuck. This is the command that failed, and its error:\n${fenced('command: pnpm dev', 'error:', 'port 3000 is taken', 'exit 1')}`,
   ],
-] satisfies [string, Role, SessionResult, string][]) {
+] satisfies [string, Role, SettledResult, string][]) {
   test(`the card stops after ${what}`, () => {
     assert.deepEqual(stopFor(role, result), { happened, options: OPTIONS });
   });
 }
+
+const tryOf = (sessionId: string, why: string) => ({ sessionId, why });
+
+test('the card stops after two refused tries, with both reasons in order', () => {
+  const tries = [tryOf('s1', 'colour: unknown key'), tryOf('s2', 'it ended without writing a report')];
+  assert.deepEqual(refusedTwice('The Architect (the whole card, round 1)', tries, BRANCH), {
+    happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced('try 1: colour: unknown key', 'try 2: it ended without writing a report')}`,
+    options: OPTIONS,
+  });
+});
+
+test('a very long first reason leaves room for the second one in NEEDS YOU', () => {
+  const tries = [tryOf('s1', 'a long line\n'.repeat(2_000)), tryOf('s2', 'the second reason')];
+  const text = needsYouText(refusedTwice('The Architect', tries, BRANCH));
+  assert.match(
+    text,
+    /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
+  );
+});
 
 test('the card stops after a session that died, with its error', () => {
   assert.deepEqual(stopFor('architect', { kind: 'died' }, 'API Error: 529 overloaded'), {
@@ -262,6 +274,7 @@ test('no NEEDS YOU advises deleting anything', () => {
   const card = { type: 'story', isAlone: true, column: 'Ready' };
   const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
     stopAfter: [stopFor('architect', { kind: 'died' })],
+    refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],

@@ -6,7 +6,7 @@ import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
 import { fencedText } from './markdown.ts';
 import { MAY_ASK } from './may-ask.ts';
-import { findingIdsOf, noteFirstLine } from './note.ts';
+import { findingIdsOf, noteFileText } from './note.ts';
 import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
 import { LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
@@ -48,9 +48,11 @@ function sessionSection({ role, ticket, task, round, base }: Invocation): string
   ].join('\n');
 }
 
-function noteSection({ note, notePath }: Invocation): string {
-  if (note === null) return '';
-  return `Read the note at \`${notePath}\` before anything else. Its first line is \`${noteFirstLine(note)}\`.`;
+function noteSection({ note, retryNotes, notePath }: Invocation): string {
+  const text = noteFileText(note, retryNotes);
+  if (text === null) return '';
+  const [firstLine] = text.split('\n', 1);
+  return `Read the note at \`${notePath}\` before anything else. Its first line is \`${firstLine}\`.`;
 }
 
 function keysSection(invocation: Invocation, rules: readonly KeyRule[]): string {

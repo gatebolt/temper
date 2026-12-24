@@ -11,7 +11,7 @@ import { missingClaude } from '../watch/refusals.ts';
 import { firstLine } from '../watch/text.ts';
 import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
-import { noteText } from './core/note.ts';
+import { noteFileText } from './core/note.ts';
 import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
 import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
 import type { RoleOrder, TeamContext } from './role-command.ts';
@@ -74,13 +74,14 @@ function refuseUnusable({ invocation, worktree }: RoleOrder): void {
   if (!statSync(worktree, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`the worktree ${worktree} is not a folder: make it before starting the ${invocation.role}`);
   }
-  if (invocation.note === null) return;
-  const { note, notePath, role } = invocation;
+  const { note, retryNotes, notePath, role } = invocation;
+  const text = noteFileText(note, retryNotes);
+  if (text === null) return;
   const expected = notePathFor(invocation);
   if (notePath !== expected) {
     throw new Error(`the note path is ${notePath}, but this session's note belongs at ${expected}`);
   }
-  if (!isPlainFileHolding(path.join(worktree, notePath), noteText(note))) {
+  if (!isPlainFileHolding(path.join(worktree, notePath), text)) {
     throw new Error(`the note at ${notePath} is not on disk as temper wrote it: commit it before starting the ${role}`);
   }
 }

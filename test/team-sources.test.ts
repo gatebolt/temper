@@ -27,7 +27,8 @@ function researcherHandoff(source: string) {
     'recommendation: pg-boss',
     'done',
   ].join('\n');
-  return readHandoff('card.researcher.r1.s1.md', text, { ...STORY_FACTS, designFiles: null, changedFiles: [] });
+  const facts = { ...STORY_FACTS, designFiles: null, changedFiles: [], committedFiles: [] };
+  return readHandoff('card.researcher.r1.s1.md', text, facts);
 }
 
 function sourcesOf(source: string): Source[] {

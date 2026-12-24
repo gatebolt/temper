@@ -6,7 +6,7 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
-import { isRunOf, proofProblem, type Changes, type ProofProblem, type Run } from './core/check-proof.ts';
+import { isRunOf, proofProblem, type Changes, type Evidence, type ProofProblem, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
@@ -14,10 +14,12 @@ import type {
   CommandProof,
   DoneHandoff,
   Handoff,
+  HandoffFacts,
   Invocation,
   Refusal,
   SessionResult,
   StuckHandoff,
+  UnacceptedReport,
 } from './core/types.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -36,6 +38,7 @@ export type RoundFacts = {
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
 type ProvenHandoff = DoneHandoff | StuckHandoff;
+type ProofOfTry = Pick<Evidence, 'runs' | 'skills' | 'whyRunsWereLost' | 'whySkillsWereLost'>;
 
 export function readSessionResult(
   options: ResultOptions,
@@ -51,6 +54,14 @@ export function readSessionResult(
   } catch (err) {
     return brokenTool(err, options);
   }
+}
+
+export function isUnaccepted(result: SessionResult): result is UnacceptedReport {
+  return result.kind === 'refused' || result.kind === 'no-handoff';
+}
+
+export function whyTryAgain(report: UnacceptedReport): string {
+  return report.kind === 'refused' ? report.refused : 'it ended without writing a report';
 }
 
 export function brokenTool(err: unknown, options: ResultOptions): SessionResult {
@@ -98,15 +109,17 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
   const { invocation, worktree, round } = session;
   const file = handoffPathFor(invocation);
   const text = committedFile(worktree, 'HEAD', file);
-  if (text !== null)
-    return readHandoff(file, text, { ...invocation, ...round, changedFiles: filesToAnswerFor(session) });
+  if (text !== null) return readHandoff(file, text, { ...invocation, ...round, ...filesOf(session) });
   if (!existsSync(path.join(worktree, file))) return null;
   return { refused: `the handoff at ${file} is not committed: commit it with git add -f` };
 }
 
-function filesToAnswerFor({ invocation, worktree, round }: Session): string[] {
-  const [from, to] = invocation.reviewRange?.split('..') ?? [round.startCommit, 'HEAD'];
-  return namesOf(changesBetween(worktree, from, to));
+function filesOf(session: Session): Pick<HandoffFacts, 'changedFiles' | 'committedFiles'> {
+  const { invocation, worktree, round } = session;
+  const committedFiles = namesOf(changesBetween(worktree, round.startCommit, 'HEAD'));
+  if (invocation.reviewRange === null) return { changedFiles: committedFiles, committedFiles };
+  const [from, to] = invocation.reviewRange.split('..');
+  return { changedFiles: namesOf(changesBetween(worktree, from, to)), committedFiles };
 }
 
 function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
@@ -127,32 +140,45 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
 }
 
 function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
-  const { invocation, worktree, round } = session;
+  const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
-  const earlier = readEarlierRuns(handoff, session);
+  const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
   return proofProblem(handoff, {
-    runs: [...earlier.runs, ...ownRuns],
-    skills: log.skills,
+    runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
+    skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
     cardType: invocation.cardType,
     worktree,
-    whyRunsWereLost: earlier.lost,
+    whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
+    whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
+    withoutSecrets: (text) => redacted(text, options),
   });
 }
 
-function readEarlierRuns(handoff: ProvenHandoff, session: Session): { runs: Run[]; lost: string | null } {
-  const runs: Run[] = [];
-  let lost: string | null = null;
-  for (const id of session.round.earlierSessionIds) {
-    try {
-      runs.push(...runsIn(readLog(session, id), id, handoff, session));
-    } catch (err) {
-      // The hook writes its file before each Bash call, so with no file and no log the session ran nothing.
-      if (err instanceof NothingLogged && !existsSync(snapshotsFile(session, id))) continue;
-      lost ??= `earlier session ${id} may hold the proof, but ${reasonOf(err, session.options)}`;
-    }
+function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {
+  const nothing: ProofOfTry = { runs: [], skills: [], whyRunsWereLost: null, whySkillsWereLost: null };
+  const whyLost = (err: unknown) =>
+    `earlier session ${sessionId} may hold the proof, but ${reasonOf(err, session.options)}`;
+  let log: SessionLog;
+  try {
+    log = readLog(session, sessionId);
+  } catch (err) {
+    const why = whyLost(err);
+    // The hook writes its file before each Bash call, so with no file and no log the session ran no command.
+    // It may still have loaded a skill.
+    const ranNoCommand = err instanceof NothingLogged && !existsSync(snapshotsFile(session, sessionId));
+    return { ...nothing, whyRunsWereLost: ranNoCommand ? null : why, whySkillsWereLost: why };
   }
-  return { runs, lost };
+  const { skills } = log;
+  try {
+    return { ...nothing, skills, runs: runsIn(log, sessionId, handoff, session) };
+  } catch (err) {
+    return { ...nothing, skills, whyRunsWereLost: whyLost(err) };
+  }
+}
+
+function firstReason(reasons: readonly (string | null)[]): string | null {
+  return reasons.find((reason) => reason !== null) ?? null;
 }
 
 function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {

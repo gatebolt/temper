@@ -2,13 +2,16 @@ import type { Ctx } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import { nextStep, type Progress } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
-import { atLineStart, workerInWords } from './core/parties.ts';
+import { atLineStart, secondTryInWords } from './core/parties.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
+import { workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf } from './session-result.ts';
+
+type AfterRole = { next: string; advance: Advance };
 
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const refused = await announceRole(build, round, turnAfterInWords(build.progress, round.step));
@@ -21,12 +24,12 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
   const team = { options: o, safetyNetDir: m.safetyNet as string, clone: ctx.clone, projectId: ctx.projectId };
   try {
     const session = await startRole(team, round.order);
-    o.post(`${card.ticket} watch: role started — ${workerInWords(round.step)}, on ${round.step.model}`);
+    o.post(`${card.ticket} watch: role started — ${workerOf(round)}, on ${round.step.model}`);
     return { phase: { kind: 'running', round, session }, changes: { atWork: session } };
   } catch (err) {
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;
     const reason = reasonOf(err, o);
-    const happened = withDetails(`${atLineStart(workerInWords(round.step))} could not be started`, [reason]);
+    const happened = withDetails(`${atLineStart(workerOf(round))} could not be started`, [reason]);
     const what = `could not be started: ${reason}`;
     const phase = { kind: 'not-started', round, what, keys: err.keys, at: o.now() } as const;
     return { phase, changes: { ending: { kind: 'block', needs: stopped(happened, branch) } } };
@@ -34,7 +37,7 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
 }
 
 export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-started'>): Promise<Advance> {
-  await ticket.write(roleNotStarted(ticket.story(), { ...phase, step: phase.round.step }));
+  await ticket.write(roleNotStarted(ticket.story(), { ...phase, worker: workerOf(phase.round) }));
   return { phase: { kind: 'closing' } };
 }
 
@@ -45,13 +48,13 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   await o.keys.maybeSwapSessionKey(round.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
-  await ticket.tryToWrite({ ...atWork(round.step), prUrl });
+  await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
   return { phase };
 }
 
 export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): Advance {
   const ended = session.poll();
-  if (ended.state === 'running') throw new Error(`${workerInWords(round.step)} is still at work`);
+  if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
   const team = { card: build.onTeam, plan: build.progress.plan, worktree: worktreeOf(build), repo: ctx.host.repo };
   const role = settleEndedRole(build, team, round, ended);
   const phase = { kind: 'ended', role } as const;
@@ -59,9 +62,11 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   return { phase, changes: { ending: { kind: 'block', needs: role.problem } } };
 }
 
-export async function sayRoleEnded({ ticket }: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
+export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
+  const { ticket } = build;
   await ticket.hideRole();
-  await ticket.tryToWrite(savingHistory(role.round.step));
+  const next = secondTryAfter(build, role)?.next ?? ticket.story().next;
+  await ticket.tryToWrite({ ...savingHistory(workerOf(role.round)), next });
   return { phase: { kind: 'saving', role } };
 }
 
@@ -71,20 +76,33 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
-  const { ending, onTeam } = build;
-  const progress = ending === null ? progressAfter(build.progress, role) : null;
-  const next = progress && turnInWords(nextStep(progress));
-  const refusedFiles = await saveRole(build, ctx, role, { next, isLastChance });
-  if (progress === null) return { phase: { kind: 'closing' } };
-  if (refusedFiles !== null) return blocked(refusedFiles);
+  const secondTry = secondTryAfter(build, role);
+  const after = secondTry ?? nextStepAfter(build, role);
+  const getsAnotherTry = secondTry !== null;
+  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, getsAnotherTry, isLastChance });
+  if (after === null) return { phase: { kind: 'closing' } };
+  return refusedFiles === null ? after.advance : blocked(refusedFiles);
+}
+
+function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): AfterRole | null {
+  if (ending !== null || retryReason === null) return null;
+  return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: retryReason } } };
+}
+
+function nextStepAfter({ ending, progress, onTeam }: Build, role: EndedRole): AfterRole | null {
+  if (ending !== null) return null;
+  const newProgress = progressAfter(progress, role);
   const designFiles = role.designFiles ?? onTeam.designFiles;
   return {
-    phase: { kind: 'between', lastAtWork: workerInWords(role.round.step) },
-    changes: { progress, onTeam: { ...onTeam, designFiles } },
+    next: turnInWords(nextStep(newProgress)),
+    advance: {
+      phase: { kind: 'between', lastAtWork: workerOf(role.round) },
+      changes: { progress: newProgress, onTeam: { ...onTeam, designFiles } },
+    },
   };
 }
 
 function progressAfter(progress: Progress, { round, accepted, plan }: EndedRole): Progress {
-  if (accepted === null) throw new Error(`${workerInWords(round.step)} ended well, but left no accepted report`);
+  if (accepted === null) throw new Error(`${workerOf(round)} ended well, but left no accepted report`);
   return { ...progress, plan: plan ?? progress.plan, rounds: [...progress.rounds, accepted] };
 }

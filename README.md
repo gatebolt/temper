@@ -790,15 +790,22 @@ Where the repo's plan has no drafts, the pull request opens at step 9 instead.
 
 While a role works, the card has its label, such as `role:architect`.
 
+When temper can't accept a role's report, or a role ends without one, temper starts that
+role once more in a new session. Its note says why, and the files of the first try are
+still there. If the second report isn't accepted either, the card goes to Blocked with
+both reasons.
+
 #### What the card tells you
 
 temper keeps three comments on the card and edits them in place:
 
 - **STATUS** says what is happening now and what comes next. It links the pull request,
-  and lists each step with its result and cost.
+  and lists each step with its result and cost. A role's second try is named there and in
+  NOTES, as in `The Architect (try 2 of 2)`.
 - **NOTES** holds what temper told each role, with each start message attached.
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
+  A report that temper can't accept has the line `report not accepted: <why>`.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
@@ -812,8 +819,8 @@ do. Every commit stays on its branch. These stop a card:
   branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it gets stuck, asks a question, ends without a report temper can accept,
-  or leaves changed files that aren't committed.
+- **A role:** it gets stuck, asks a question, crashes, ends two tries without a report
+  temper can accept, or leaves changed files that aren't committed.
 - **The work:** the Tech lead sizes the card above 5 points, QA fails, or a role finds
   something that must be fixed.
 - **Merging main:** it conflicts with the branch when temper merges it before QA.
@@ -1530,13 +1537,13 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 28 evals, at least three for each of the team's nine roles. They run on every
+`evals/` holds 29 evals, at least three for each of the team's nine roles. They run on every
 pull request and every push to `main`, and a failure blocks nothing. To run them by
 hand, choose **Actions > Evals > Run workflow**, with a case name or a pattern such as
 `engineer-*` if you don't want them all.
 
 Each role's evals run in their own job, which installs temper's four plugins fresh and
-loads them beside temper. Each eval runs 3 times, so a full run is 84 Claude sessions.
+loads them beside temper. Each eval runs 3 times, so a full run is 87 Claude sessions.
 A new role needs adding to the `role` list in `.github/workflows/evals.yml`.
 
 They need the `ANTHROPIC_API_KEY` secret, and are skipped on pull requests from forks.

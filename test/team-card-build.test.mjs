@@ -8,10 +8,10 @@ import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { ClaudeMissing } from '../lib/watch/refusals.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
 } from './helpers/build-checks.mjs';
 import {
-  BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, FAILS, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
   TWO_TASKS, workOnTwoTasks,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -131,7 +131,7 @@ test('a plan of two tasks: each has its own Engineer, and a Reviewer who gets on
 });
 
 test("each session keeps its time entry, its line in sessions.jsonl and its place in the card's sessions", async () => {
-  const t = await claimed({ work: { 'tech-lead card': [DONE] } });
+  const t = await claimed({ work: { 'tech-lead card': [FAILS] } });
   await t.finish();
   const ids = sessionIds(t);
   assert.equal(ids.length, 2);
@@ -149,14 +149,14 @@ test("each session keeps its time entry, its line in sessions.jsonl and its plac
 });
 
 test('events.log says when each role starts, how it ended and what it cost', async () => {
-  const t = await claimed({ work: { 'tech-lead card': [DONE] } });
+  const t = await claimed({ work: { 'tech-lead card': [FAILS] } });
   await t.finish();
   const said = t.posts.filter((line) => line.startsWith('KAN-1 watch: role '));
   assert.equal(said.length, 4, said.join('\n'));
   assert.match(said[0], /^KAN-1 watch: role started — the Architect, on \S+$/);
   assert.match(said[1], /^KAN-1 watch: role ended — the Architect: .+, \$0\.25$/);
   assert.match(said[2], /^KAN-1 watch: role started — the Tech lead, on \S+$/);
-  assert.equal(said[3], 'KAN-1 watch: role ended — the Tech lead: ended without a report, $0.25');
+  assert.equal(said[3], 'KAN-1 watch: role ended — the Tech lead: stopped before it was done, $0.25');
 });
 
 test('a role that crashes without a transcript ended at an unknown cost', async () => {
@@ -232,8 +232,7 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
   });
 
   test('while the card goes to Blocked: it is Blocked later, with one NEEDS YOU', async () => {
-    const t = await claimed({ work: { 'architect card': [DONE] } });
-    await t.untilRunning('architect card');
+    const { t, letItFail } = await architectAboutToFail();
     const { moveCard } = t.ctx.board;
     // The move itself goes through, and its comment does not.
     t.ctx.board.moveCard = async (...args) => {
@@ -245,10 +244,11 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
         t.fake.state.commentRefusal = null;
       }
     };
+    letItFail();
     await assert.rejects(t.finish(), { name: 'KaneoError' });
     assert.equal(await t.column(), 'Blocked');
     assert.deepEqual(t.needsYou(), []);
-    await assertStopped(t, /ended without writing a report/);
+    await assertStopped(t, /stopped before it was done/);
   });
 });
 
@@ -327,9 +327,6 @@ describe('Kaneo refuses a file for good', { concurrency: 2 }, () => {
 describe('a role that misbehaves stops the card with its reason', { concurrency: 4 }, () => {
   const architect = GOOD_WORK['architect card'];
   for (const [what, actions, reason] of [
-    ['writes nothing', [DONE], /The Architect \(the whole card, round 1\) ended without writing a report\./],
-    ['writes a bad report', [...architect.slice(0, 2), report(0, ['files: 4', 'colour: red']), DONE],
-      /wrote a report that temper cannot accept:\n```text\n.*colour/],
     ['commits on another branch', [...SKILLS, { sh: 'git checkout -q -b elsewhere' }, ...architect, DONE],
       /After the Architect, the worktree is no longer on the branch feat\/KAN-1-export-csv/],
     ['leaves files behind', [...SKILLS, ...architect, { sh: 'echo x > left.txt && echo y >> README.md' }, DONE],
@@ -345,6 +342,10 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
       report(0, ['to: watcher', 'to: user'], ['design: .scratch/export-csv/design.md\nfiles: 4', 'question: Which columns?']), DONE,
     ],
       /asked you a question.*:\n```text\nWhich columns\?/],
+    ['is stuck', [
+      { bash: 'false' }, report(0, ['design: .scratch/export-csv/design.md\nfiles: 4', 'command: false\nstuck: it exits 1']), DONE,
+    ],
+      /got stuck\. This is the command that failed, and its error:\n```text\ncommand: false/],
   ]) {
     test(what, async () => {
       const t = await claimed({ work: { 'architect card': actions } });
@@ -634,7 +635,7 @@ test("a role's key is swapped when it is due", async () => {
 });
 
 test('an older story of the same card is not written over the new build', async () => {
-  const t = await claimed({ work: { 'architect card': [DONE] } });
+  const t = await claimed({ work: { 'architect card': [FAILS] } });
   await t.finish();
   await t.usersBoard.moveCard(t.task.id, 'Ready');
   git(t.clone, 'worktree', 'remove', '--force', t.worktree);

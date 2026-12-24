@@ -51,6 +51,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     base: 'main',
     cardType,
     ...noteFile,
+    retryNotes: [],
     gates,
   };
 }

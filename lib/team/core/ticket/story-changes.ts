@@ -1,6 +1,5 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { turnAfter, type Progress, type RoleStep, type Turn } from '../decisions/next-step.ts';
-import { noteText } from '../note.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
@@ -8,9 +7,16 @@ import type { CardStory, Link, StepCost } from './story.ts';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
 type Attachments = { links: Link[]; missing: readonly Missing[] };
+type RoleStart = Attachments & {
+  at: number;
+  worker: string;
+  step: Pick<RoleStep, 'model' | 'reason'>;
+  note: string | null;
+  next: string;
+};
 type RoleEnd = Attachments & {
   at: number;
-  step: RoleStep;
+  worker: string;
   cameTo: string;
   cost: StepCost;
   report: string | null;
@@ -58,12 +64,12 @@ function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'acce
   return kind === 'question' ? `asked a question: ${summary}` : `got stuck: ${summary}`;
 }
 
-export function atWork(step: RoleStep): Pick<CardStory, 'now'> {
-  return { now: `${workerInWords(step)} is at work` };
+export function atWork(worker: string): Pick<CardStory, 'now'> {
+  return { now: `${worker} is at work` };
 }
 
-export function savingHistory(step: RoleStep): Pick<CardStory, 'now'> {
-  return { now: `${workerInWords(step)} has ended, and temper is saving its history` };
+export function savingHistory(worker: string): Pick<CardStory, 'now'> {
+  return { now: `${worker} has ended, and temper is saving its history` };
 }
 
 export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
@@ -93,23 +99,21 @@ export function waitsFor(what: string, reason: string): string {
 
 export function roleStarts(
   { steps, notes }: CardStory,
-  { at, step, links, missing, next }: Attachments & { at: number; step: RoleStep; next: string },
+  { at, worker, step, note, links, missing, next }: RoleStart,
 ): Partial<CardStory> {
-  const worker = workerInWords(step);
   const start = `${atLineStart(worker)} starts, on ${step.model}: ${step.reason}`;
   return {
-    ...atWork(step),
+    ...atWork(worker),
     next,
     steps: [...steps, plainStep(at, start), ...missingSteps(at, missing)],
-    notes: [...notes, { at, to: worker, text: step.note && noteText(step.note), links }],
+    notes: [...notes, { at, to: worker, text: note, links }],
   };
 }
 
 export function roleNotStarted(
   { steps, reports }: CardStory,
-  { at, step, what, keys }: { at: number; step: RoleStep; what: string; keys: readonly KeyRecord[] },
+  { at, worker, what, keys }: { at: number; worker: string; what: string; keys: readonly KeyRecord[] },
 ): Partial<CardStory> {
-  const worker = workerInWords(step);
   const ending = [`it ${what}`, keysLine(keys)];
   return {
     ...waitingFor(null),
@@ -120,9 +124,8 @@ export function roleNotStarted(
 
 export function roleEnded(
   { steps, reports }: CardStory,
-  { at, step, cameTo, cost, report, ending, links, missing, next }: RoleEnd,
+  { at, worker, cameTo, cost, report, ending, links, missing, next }: RoleEnd,
 ): Partial<CardStory> {
-  const worker = workerInWords(step);
   return {
     ...waitingFor(next),
     steps: [...steps, { at, text: `${atLineStart(worker)}: ${cameTo}`, cost }, ...missingSteps(at, missing)],

@@ -10,7 +10,7 @@ import { IDENTITY } from './board-fixture.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { gate } from './role-rig.mjs';
 import { makeBare, makeRepo, keepPullHeads } from './git-fixture.mjs';
-import { DESCRIPTION, DONE, REPO_FILES, TITLE } from './build-rig.mjs';
+import { DESCRIPTION, FAILS, REPO_FILES, TITLE } from './build-rig.mjs';
 import { fakeClaude } from './fake-claude.mjs';
 import { fakeGh, fakeGhEnv } from './fake-gh.mjs';
 import { unstamp } from './events.mjs';
@@ -307,7 +307,7 @@ export const everyRole = (t, actions) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT,
 export async function whileARoleWorks(t, { lastly = [], opts = t.opts }, check) {
   const { closed, open } = gate(t);
   const reached = join(t.base, 'role-at-work');
-  everyRole(t, [{ sh: `touch '${reached}'` }, closed, ...lastly, DONE]);
+  everyRole(t, [{ sh: `touch '${reached}'` }, closed, ...lastly, FAILS]);
   try {
     await waitFor(async () => (await runCycle(opts), existsSync(reached)), 'the role to be at work');
     await check(t.calls().at(-1));

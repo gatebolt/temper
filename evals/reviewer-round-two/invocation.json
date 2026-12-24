@@ -30,6 +30,7 @@
         }
       ]
     },
+    "retryNotes": [],
     "notePath": ".scratch/cut-names/notes/eval-reviewer-round-two.md",
     "reviewRange": "review-from..review-to",
     "engineerHandoff": ".scratch/cut-names/handoffs/1.engineer.r2.scaffold.md",

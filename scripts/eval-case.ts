@@ -4,6 +4,7 @@ import {
   isNote,
   isObject,
   isOneOf,
+  isRetryNoteList,
   isTaskRef,
   isText,
   isTextList,
@@ -13,6 +14,7 @@ import {
 } from './eval-shapes.ts';
 
 export type CaseFacts = Pick<HandoffFacts, 'criteria' | 'designFiles'>;
+export type CaseFiles = Pick<HandoffFacts, 'changedFiles' | 'committedFiles'>;
 export type EvalCase = { invocation: Invocation; facts: CaseFacts };
 
 type Check = { test: Test; is: string };
@@ -38,6 +40,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
+  retryNotes: { test: isRetryNoteList, is: 'a list of refused handoffs, each with to, about and why' },
   notePath: { test: orNull(isText), is: 'null or a path' },
   reviewRange: {
     test: orNull((value) => typeof value === 'string' && REVIEW_RANGE.test(value)),
@@ -59,9 +62,9 @@ export function readEvalCase(file: string): EvalCase {
   return parsed as EvalCase;
 }
 
-export function handoffFacts({ invocation, facts }: EvalCase, changedFiles: string[]): HandoffFacts {
+export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
   const { slug, cardType, note, reviewRange, gates } = invocation;
-  return { ...facts, slug, cardType, note, reviewRange, gates, changedFiles };
+  return { ...facts, slug, cardType, note, reviewRange, gates, ...files };
 }
 
 function caseProblem(value: unknown): string | null {
@@ -92,8 +95,11 @@ function fieldsProblem(where: string, value: JsonObject, checks: Record<string, 
   return wrong === undefined ? null : `${where}.${wrong[0]} is not ${wrong[1].is}`;
 }
 
-function notePathProblem({ note, notePath }: JsonObject): string | null {
-  return (note === null) === (notePath === null) ? null : 'invocation.notePath is set exactly when there is a note';
+function notePathProblem({ note, retryNotes, notePath }: JsonObject): string | null {
+  const hasNoteFile = note !== null || (retryNotes as unknown[]).length > 0;
+  return hasNoteFile === (notePath !== null)
+    ? null
+    : 'invocation.notePath is set exactly when there is a note or a retry note';
 }
 
 function reviewInputProblem({ role, reviewRange, engineerHandoff }: JsonObject): string | null {

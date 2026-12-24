@@ -2,7 +2,8 @@ import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
 import { headerLines } from './parties.ts';
-import type { Note, Questions } from './types.ts';
+import { retryNoteText } from './retry-note.ts';
+import type { Note, Questions, RetryNote } from './types.ts';
 
 type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
 
@@ -27,7 +28,13 @@ export function noteText(note: Note): string {
   return [noteFirstLine(note), ...headerLines(note), ...bodyLines(note)].join('\n');
 }
 
-export function noteFirstLine(note: Note): string {
+export function noteFileText(note: Note | null, retryNotes: readonly RetryNote[]): string | null {
+  const reasons = retryNotes.toReversed().map(retryNoteText);
+  const parts = note === null ? reasons : [...reasons, noteText(note)];
+  return parts.length === 0 ? null : parts.join('\n\n');
+}
+
+function noteFirstLine(note: Note): string {
   const prefix = NOTE_PREFIXES[note.reason];
   if ('round' in note) return prefix.replace('<n>', String(note.task)).replace('<r>', String(note.round));
   return 'level' in note ? prefix.replace('<n>', String(note.level)) : prefix;

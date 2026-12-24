@@ -27,7 +27,7 @@ function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
   );
 }
 
-const reviewFacts: HandoffFacts = { ...STORY_FACTS, reviewRange: '9b2e0d1..4f1c2ab' };
+const reviewFacts: HandoffFacts = { ...STORY_FACTS, committedFiles: [], reviewRange: '9b2e0d1..4f1c2ab' };
 
 const blockingReview = [
   'from: reviewer',
@@ -61,6 +61,7 @@ const secondRound = [
 
 const secondRoundFacts: HandoffFacts = {
   ...STORY_FACTS,
+  committedFiles: [],
   reviewRange: '4f1c2ab..7a3c9e2',
   note: {
     from: 'reviewer',

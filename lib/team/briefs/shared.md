@@ -34,7 +34,7 @@ Nobody can answer here. Where a loaded skill would ask the user, take its first 
 
 ## Finishing
 
-Write your handoff last, at the path your rules give, in exactly the format they show. The parser refuses any other shape and names the line it could not read. A refused handoff is a failed session.
+Write your handoff last, at the path your rules give, in exactly the format they show. The parser refuses any other shape and names the line it could not read. A refused handoff is tried once more, in a new session whose note starts with the reason. That session puts right what the note names. The first try's files are still in the worktree, and its proof still counts.
 
 The team lead reads the stage of the card from committed handoffs, so commit yours. First commit your work. Then commit the handoff alone, in a commit of its own. The handoff sits in a folder git ignores, so add it with `git add -f`. Any other file your role writes in that folder, such as research notes, a design or a plan, is added the same way.
 

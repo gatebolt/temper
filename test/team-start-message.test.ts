@@ -7,7 +7,7 @@ import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import { ROLES, type Invocation, type Note, type NoteFile, type Role } from '../lib/team/core/types.ts';
+import { ROLES, type Invocation, type Note, type NoteFile, type RetryNote, type Role } from '../lib/team/core/types.ts';
 import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
@@ -25,6 +25,7 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     cardType: 'story',
     note: null,
     notePath: null,
+    retryNotes: [],
     gates: ['pnpm typecheck', 'pnpm test'],
     ...changes,
   };
@@ -540,3 +541,28 @@ for (const [role, work, workKeys, optionalKeys] of [
     assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);
   });
 }
+
+function refusedReport(role: Role, task: Invocation['task'], round: number): RetryNote {
+  return { reason: 'handoff-refused', to: role, about: { role, task, round }, why: 'tests is missing' };
+}
+
+const withoutNoteLine = (block: string) => block.split('\n\n').filter((part) => !part.startsWith('Read the note at '));
+
+test('a second try asks for the same starting lines and keys as the first, under the refusal', () => {
+  for (const role of ROLES) {
+    for (const { facts, task, round } of ROLE_SPECS[role].examples) {
+      const { cardType, note, gates } = facts;
+      const noteFile: NoteFile =
+        note === null ? { note, notePath: null, retryNotes: [] } : { note, notePath: 'n.md', retryNotes: [] };
+      const first = rulesBlock(invocation(role, { task, round, cardType, gates, ...noteFile }));
+      const retryNotes: [RetryNote] = [refusedReport(role, task, round)];
+      const second = rulesBlock(invocation(role, { task, round, cardType, gates, note, notePath: 'n.md', retryNotes }));
+      assert.deepEqual(withoutNoteLine(second), withoutNoteLine(first), role);
+      assert.match(
+        second,
+        /^Read the note at `n\.md` before anything else\. Its first line is `Handoff refused:`\.$/m,
+        role,
+      );
+    }
+  }
+});

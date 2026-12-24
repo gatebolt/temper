@@ -8,14 +8,14 @@ import { keyNames } from '../lib/keys.ts';
 import { BOT_ROLE } from '../lib/rights.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { DONE, teamScript } from './helpers/build-rig.mjs';
+import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import { BOT_EMAIL, BOT_PASSWORD, HOST, NAMES, TAG, TOKEN, bearerOf, buildNextCard, esc, fake, keepKeys, sessionIdOf, setup, sleep, story, watcherKeys } from './helpers/watch-setup.mjs';
 
 const ownerToken = (r) => r.headers.authorization === `Bearer ${TOKEN}`;
 const KEY_LINE = /^watch: key — created (temper-\S+ watcher \S+) \(id (\S+), starts (\S+)\), expires (\S+)$/m;
 
 test('the watcher acts as AI Snr Dev: every request after start is made with a bot key', async () => {
-  const work = { 'architect card': [{ board: ['card-get', { ref: 'KAN-1' }] }, DONE] };
+  const work = { 'architect card': [{ board: ['card-get', { ref: 'KAN-1' }] }, FAILS] };
   const t = await setup({ cards: [story()], other: [story({ key: 'o' })], script: teamScript('KAN-1', { work }) });
   const made = keepKeys();
   const from = fake.requests.length;

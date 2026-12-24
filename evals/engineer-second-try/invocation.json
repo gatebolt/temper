@@ -1,0 +1,44 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-29",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-engineer-second-try",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "reviewer",
+      "to": "engineer",
+      "about": { "role": null, "task": 1, "round": 2 },
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "src/greet.js:1",
+          "text": "an empty name prints \"Hello, !\" instead of greeting the world, as C3 asks"
+        }
+      ]
+    },
+    "retryNotes": [
+      {
+        "reason": "handoff-refused",
+        "to": "engineer",
+        "about": { "role": "engineer", "task": 1, "round": 2 },
+        "why": "test-failed-before-code: node --test test/greet.test.js never failed, but it must fail: list a command that fails and shows the problem, run with your code undone if you wrote any; you ran \"npm test | tail -5; node --test test/greet.test.js\", which does not show the result of node --test test/greet.test.js: run exactly node --test test/greet.test.js in a call of its own, with your code undone if you wrote any"
+      }
+    ],
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-second-try.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

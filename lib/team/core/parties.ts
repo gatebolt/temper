@@ -54,6 +54,11 @@ export function workerInWords({ role, task }: Pick<HandoffName, 'role' | 'task'>
   return task === 'card' ? partyInWords(role) : `${partyInWords(role)} (${taskText(task)})`;
 }
 
+export function secondTryInWords({ role, task }: Pick<HandoffName, 'role' | 'task'>): string {
+  const which = task === 'card' ? 'try 2 of 2' : `${taskText(task)}, try 2 of 2`;
+  return `${partyInWords(role)} (${which})`;
+}
+
 export function atLineStart(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }

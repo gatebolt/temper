@@ -19,10 +19,16 @@ type FinishedCard = {
 
 // `lastAtWork` is whoever could have changed the worktree since the last look, as in "the install".
 export function worktreeProblem(worktree: CardWorktree, lastAtWork: string): string | null {
-  if (!worktree.isOnBranch()) return `After ${lastAtWork}, the worktree is no longer on the branch ${worktree.branch}.`;
+  const elsewhere = branchProblem(worktree, lastAtWork);
+  if (elsewhere !== null) return elsewhere;
   const changed = worktree.changedFiles();
   if (changed.length === 0) return null;
   return withDetails(`After ${lastAtWork}, these files are changed but not committed`, changed);
+}
+
+export function branchProblem(worktree: CardWorktree, lastAtWork: string): string | null {
+  if (worktree.isOnBranch()) return null;
+  return `After ${lastAtWork}, the worktree is no longer on the branch ${worktree.branch}.`;
 }
 
 export function mergeNewestBase(worktree: CardWorktree, base: string): string | null {
