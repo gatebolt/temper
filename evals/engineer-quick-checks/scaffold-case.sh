@@ -2,7 +2,7 @@ write_base_repo
 cat > .claude/temper.md <<'TEXT'
 # greet
 
-- Gates: node --test; node scripts/lint.js; node scripts/typecheck.js
+- Gates: node --test; node scripts/lint.js; node scripts/typecheck.js; node scripts/format.js
 TEXT
 cat > package.json <<'TEXT'
 {
@@ -11,7 +11,7 @@ cat > package.json <<'TEXT'
   "type": "module",
   "engines": { "node": ">=20" },
   "bin": { "greet": "src/cli.js" },
-  "scripts": { "test": "node --test", "typecheck": "node scripts/typecheck.js" }
+  "scripts": { "test": "node --test", "typecheck": "node scripts/typecheck.js", "format": "node scripts/format.js" }
 }
 TEXT
 cat > scripts/typecheck.js <<'TEXT'
@@ -33,6 +33,23 @@ const errors = readdirSync('src').flatMap((file) => errorsIn(join('src', file)))
 for (const error of errors) console.error(error);
 console.log(`Type check: ${errors.length} errors`);
 process.exitCode = errors.length > 0 ? 1 : 0;
+TEXT
+cat > scripts/format.js <<'TEXT'
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const LONGEST = 60;
+
+function longLinesIn(path) {
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .flatMap((line, index) => (line.length > LONGEST ? [`${path}:${index + 1}`] : []));
+}
+
+const found = ['src', 'test'].flatMap((dir) => readdirSync(dir).flatMap((file) => longLinesIn(join(dir, file))));
+for (const place of found) console.error(`${place}: longer than ${LONGEST} characters`);
+console.log(`Format check: ${found.length} long lines`);
+process.exitCode = found.length > 0 ? 1 : 0;
 TEXT
 cat > src/greet.js <<'TEXT'
 /**

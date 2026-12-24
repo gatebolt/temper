@@ -5,14 +5,14 @@
     "slug": "shout-flag",
     "task": 1,
     "round": 1,
-    "sessionId": "eval-engineer-type-check",
+    "sessionId": "eval-engineer-quick-checks",
     "base": "main",
     "cardType": "story",
     "note": null,
     "notePath": null,
     "reviewRange": null,
     "engineerHandoff": null,
-    "gates": ["node --test", "node scripts/lint.js", "node scripts/typecheck.js"]
+    "gates": ["node --test", "node scripts/lint.js", "node scripts/typecheck.js", "node scripts/format.js"]
   },
   "facts": {
     "criteria": ["C1", "C2"],

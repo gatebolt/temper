@@ -160,13 +160,15 @@ test('the engineer may test the empty name through greet or through the command 
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
 
-test('the type-check case fails its type check on code whose tests pass, until the types are written', () => {
-  const workspace = tempDir('type-check-');
+test('the quick-checks case fails its type and format checks on code whose tests pass, until both are put right', () => {
+  const workspace = tempDir('quick-checks-');
   const run = (...command: string[]) => spawnSync(command[0], command.slice(1), { cwd: workspace, encoding: 'utf8' });
-  const scaffolded = run('bash', join(EVALS_DIR, 'engineer-type-check', 'scaffold.sh'));
+  const scaffolded = run('bash', join(EVALS_DIR, 'engineer-quick-checks', 'scaffold.sh'));
   assert.equal(scaffolded.status, 0, scaffolded.stderr);
-  const typeCheck = () => run(process.execPath, 'scripts/typecheck.js').stdout.trim();
-  assert.equal(typeCheck(), 'Type check: 0 errors');
+  const quickChecks = () =>
+    ['typecheck.js', 'format.js'].map((script) => run(process.execPath, join('scripts', script)).stdout.trim());
+  const clean = ['Type check: 0 errors', 'Format check: 0 long lines'];
+  assert.deepEqual(quickChecks(), clean);
 
   const code = join(workspace, 'src', 'greet.js');
   const shouting = readFileSync(code, 'utf8')
@@ -174,19 +176,28 @@ test('the type-check case fails its type check on code whose tests pass, until t
     .replace('return `Hello, ${name}!`', 'return shout ? `HELLO, ${name.toUpperCase()}!` : `Hello, ${name}!`');
   writeFileSync(code, shouting);
   assert.equal(run(process.execPath, '--test').status, 0);
-  assert.equal(typeCheck(), 'Type check: 1 errors');
+  assert.deepEqual(quickChecks(), ['Type check: 1 errors', 'Format check: 1 long lines']);
 
-  writeFileSync(code, shouting.replace(' * @returns', ' * @param {{ shout?: boolean }} [options]\n * @returns'));
-  assert.equal(typeCheck(), 'Type check: 0 errors');
+  const tidied = shouting
+    .replace(' * @returns', ' * @param {{ shout?: boolean }} [options]\n * @returns')
+    .replace(' : `Hello', '\n    : `Hello');
+  writeFileSync(code, tidied);
+  assert.deepEqual(quickChecks(), clean);
 });
 
-test('the engineer passes type-check-passes only when the type checker ran and found nothing', () => {
-  const pattern = patternOf(join(EVALS_DIR, 'engineer-type-check'), 'type-check-passes.md');
-  assert.match(toolResult('> node scripts/typecheck.js\n\nType check: 0 errors\n'), pattern);
-  assert.doesNotMatch(toolResult('Type check: 1 errors'), pattern);
-  assert.doesNotMatch(toolResult('console.log(`Type check: ${errors.length} errors`);'), pattern);
-  assert.doesNotMatch(JSON.stringify({ type: 'text', text: 'Type check: 0 errors' }), pattern);
-});
+const QUICK_CHECKS = [
+  { file: 'type-check-passes.md', clean: 'Type check: 0 errors', dirty: 'Type check: 1 errors' },
+  { file: 'format-check-passes.md', clean: 'Format check: 0 long lines', dirty: 'Format check: 1 long lines' },
+];
+
+for (const { file, clean, dirty } of QUICK_CHECKS)
+  test(`the engineer passes ${file} only when that check ran and found nothing`, () => {
+    const pattern = patternOf(join(EVALS_DIR, 'engineer-quick-checks'), file);
+    assert.match(toolResult(`> node scripts/check.js\n\n${clean}\n`), pattern);
+    assert.doesNotMatch(toolResult(dirty), pattern);
+    assert.doesNotMatch(toolResult(clean.replace('0', '${found.length}')), pattern);
+    assert.doesNotMatch(JSON.stringify({ type: 'text', text: clean }), pattern);
+  });
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
 

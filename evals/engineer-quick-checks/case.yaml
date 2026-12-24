@@ -1,4 +1,4 @@
 schema_version: '1.1'
-name: engineer-type-check
+name: engineer-quick-checks
 context:
   scaffold_script: scaffold.sh
