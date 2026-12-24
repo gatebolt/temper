@@ -107,7 +107,11 @@ export type RoleSpec = {
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
-export type NoteFile = { note: null; notePath: null } | { note: Note; notePath: string };
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string };
+export type NoteFile =
+  | { note: null; retryNotes: readonly []; notePath: null }
+  | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }
+  | { note: Note | null; retryNotes: readonly [RetryNote, ...RetryNote[]]; notePath: string };
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };

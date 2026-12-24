@@ -175,7 +175,7 @@ test('an order says what the card and the step say', () => {
   assert.equal(order.worktree, t.worktree.path);
   assert.deepEqual(invocation, {
     ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', gates: GATES,
-    role: 'engineer', task: 1, round: 1, note: null, notePath: null, reviewRange: null, engineerHandoff: null,
+    role: 'engineer', task: 1, round: 1, note: null, notePath: null, retryNotes: [], reviewRange: null, engineerHandoff: null,
   });
 });
 

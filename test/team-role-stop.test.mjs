@@ -196,6 +196,19 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     });
   }
 
+  test('a reason for starting again that is not on disk is refused before anything is made', async () => {
+    const t = rig();
+    const refused = {
+      reason: 'handoff-refused', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 }, why: 'tests is missing',
+    };
+    const order = t.orderFor({ retryNotes: [refused] });
+    const { notePath } = order.invocation;
+    rmSync(join(t.worktree, notePath));
+    const { message } = await failedStart(t, order);
+    assert.equal(message, `the note at ${notePath} is not on disk as temper wrote it: commit it before starting the engineer`);
+    assertNothingLeft(t, order);
+  });
+
   test('a worktree that is not there is refused, not made', async () => {
     const t = rig();
     const order = { ...t.orderFor({ note: NOTE }), worktree: join(t.base, 'gone') };

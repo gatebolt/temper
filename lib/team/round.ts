@@ -75,7 +75,8 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
   const { role, task, note } = step;
   const sessionId = randomUUID();
   const notePath = notePathFor({ slug, task, role, round: ONLY_ROUND, sessionId });
-  const noteFile: NoteFile = note === null ? { note, notePath: null } : { note, notePath };
+  const noteFile: NoteFile =
+    note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
   return {
     ...reviewInputFor(step, slug),
     ...noteFile,

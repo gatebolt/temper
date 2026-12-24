@@ -15,6 +15,7 @@
       "reason": "investigate",
       "problem": "QA could not start greet: node src/cli.js --shout Ada failed. Its handoff is .scratch/shout-flag/handoffs/card.qa.r1.scaffold.md."
     },
+    "retryNotes": [],
     "notePath": ".scratch/shout-flag/notes/eval-investigator-product-fails.md",
     "reviewRange": null,
     "engineerHandoff": null,

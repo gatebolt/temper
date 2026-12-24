@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, noteText } from '../lib/team/core/note.ts';
+import { findingIdsOf, noteFileText, noteText } from '../lib/team/core/note.ts';
+import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Finding, HandoffFacts, Note, NoteHeader } from '../lib/team/core/types.ts';
+import type { Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const about = { role: null, task: 2, round: 1 } as const;
@@ -151,6 +152,43 @@ test('noteText: its finding lines read back as the findings they came from', () 
   const lines = noteText(reviewNote).split('\n');
   const items = lines.slice(lines.indexOf('findings:') + 1).map((line) => line.slice('- '.length));
   assert.deepEqual(readFindings(items, 'R'), [blocking, minor]);
+});
+
+const refused: RetryNote = {
+  reason: 'handoff-refused',
+  to: 'engineer',
+  about: { role: 'engineer', task: 2, round: 2 },
+  why: 'tests is missing',
+};
+const refusedLines = [
+  'Handoff refused:',
+  'from: watcher',
+  'to: engineer',
+  'about: engineer, task 2, round 2',
+  'attempt: 2 of 2',
+  'why: tests is missing',
+];
+
+test('a refused report stands above the job note, which stays as it was', () => {
+  assert.equal(noteFileText(reviewNote, [refused]), [...refusedLines, '', noteText(reviewNote)].join('\n'));
+});
+
+test('the newest reason stands on top of the older ones', () => {
+  const older = { ...refused, why: 'the first reason' };
+  const newer = { ...refused, why: 'the second reason' };
+  assert.equal(noteFileText(null, [older, newer]), `${retryNoteText(newer)}\n\n${retryNoteText(older)}`);
+});
+
+test('a first job without a note gives only the reason', () => {
+  assert.equal(noteFileText(null, [refused]), refusedLines.join('\n'));
+});
+
+test('neither a note nor a reason gives no file', () => {
+  assert.equal(noteFileText(null, []), null);
+});
+
+test('a reason over many lines stays in its own line', () => {
+  assert.match(retryNoteText({ ...refused, why: 'a\r\n\n  b\nc' }), /^why: a b c$/m);
 });
 
 const replyFacts: HandoffFacts = { ...STORY_FACTS, note: reviewNote, reviewRange: '9b2e0d1..4f1c2ab' };

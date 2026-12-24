@@ -15,6 +15,7 @@
       "reason": "investigate",
       "problem": "The Engineer got stuck on task 1: the gate node scripts/lint.js failed. Its handoff is .scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md."
     },
+    "retryNotes": [],
     "notePath": ".scratch/shout-flag/notes/eval-investigator-broken-tool.md",
     "reviewRange": null,
     "engineerHandoff": null,

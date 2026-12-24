@@ -4,8 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { noteText } from '../lib/team/core/note.ts';
-import type { Invocation, Note } from '../lib/team/core/types.ts';
+import { noteFileText, noteText } from '../lib/team/core/note.ts';
+import type { Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -26,6 +26,7 @@ const invocation: Invocation = {
   cardType: 'story',
   note: null,
   notePath: null,
+  retryNotes: [],
   reviewRange: null,
   engineerHandoff: null,
   gates: ['node --test'],
@@ -112,10 +113,35 @@ for (const [what, note] of [
   });
 }
 
+const refused: RetryNote = {
+  reason: 'handoff-refused',
+  to: 'architect',
+  about: { role: 'architect', task: 'card', round: 1 },
+  why: 'files is missing',
+};
+
+test('a case file takes a second try with no job note', () => {
+  const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes: [refused], notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
+for (const [what, retryNotes] of [
+  ['that is not a list', refused],
+  ['without why', [{ reason: refused.reason, to: refused.to, about: refused.about }]],
+  ['with another reason', [{ ...refused, reason: 'answer' }]],
+] as const) {
+  test(`a reason for starting again ${what} is refused`, () => {
+    const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
+    assert.throws(() => readEvalCase(file), {
+      message: `${file}: invocation.retryNotes is not a list of refused handoffs, each with to, about and why`,
+    });
+  });
+}
+
 test('a note path with no note is refused', () => {
   const file = caseFile({ ...architectCase, invocation: { ...invocation, notePath: 'n.md' } });
   assert.throws(() => readEvalCase(file), {
-    message: `${file}: invocation.notePath is set exactly when there is a note`,
+    message: `${file}: invocation.notePath is set exactly when there is a note or a retry note`,
   });
 });
 
@@ -173,6 +199,17 @@ test('the scaffold writes the note at its path and tags where the run starts', (
   assert.equal(run.status, 0, run.stderr);
   assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(answerNote)}\n`));
   assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
+});
+
+test('the scaffold writes a reason for starting again above the note', () => {
+  const notePath = '.scratch/greet-name/notes/eval-architect.md';
+  const run = { ...invocation, note: answerNote, notePath, retryNotes: [refused] };
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: run });
+  writeCaseFiles(evals);
+  const workspace = tempDir('workspace-');
+  assert.equal(spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace }).status, 0);
+  const written = readFileSync(join(workspace, notePath), 'utf8');
+  assert.ok(written.startsWith(`${noteFileText(answerNote, [refused])}\n`), written);
 });
 
 function git(repo: string, ...args: string[]): string {

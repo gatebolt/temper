@@ -52,7 +52,7 @@ function read(run: Invocation, text: string): Handoff {
 }
 
 test("an Engineer's two questions come back from the Architect with their answer", () => {
-  const engineer = invocation('engineer', { note: null, notePath: null });
+  const engineer = invocation('engineer', { note: null, notePath: null, retryNotes: [] });
   const engineerMessage = messageFor(engineer);
   const toArchitect = /`(to: architect)`/.exec(engineerMessage);
   assert.ok(toArchitect, engineerMessage);
@@ -68,7 +68,7 @@ test("an Engineer's two questions come back from the Architect with their answer
     reason: 'question',
     questions: [first, ...rest],
   };
-  const architect = invocation('architect', { note: question, notePath: 'n.md' });
+  const architect = invocation('architect', { note: question, notePath: 'n.md', retryNotes: [] });
   const reply = read(architect, written(startingLines(messageFor(architect)), `answer: ${ANSWER}`));
   assert.ok(reply.kind === 'done' && typeof reply.fields.answer === 'string');
 

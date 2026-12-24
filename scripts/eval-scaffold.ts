@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { noteText } from '../lib/team/core/note.ts';
+import { noteFileText } from '../lib/team/core/note.ts';
 import type { Invocation } from '../lib/team/core/types.ts';
 
 export const SCAFFOLD_BASE = 'shared/scaffold-base.sh';
@@ -26,9 +26,10 @@ export function scaffoldScript(evalsDir: string, caseDir: string, invocation: In
   ].join('\n');
 }
 
-function noteLines({ note, notePath }: Invocation): string[] {
-  if (note === null) return [];
-  const text = `${noteText(note)}\n\n${NOTE_NO_BOARD}`;
+function noteLines({ note, retryNotes, notePath }: Invocation): string[] {
+  const noteFile = noteFileText(note, retryNotes);
+  if (noteFile === null || notePath === null) return [];
+  const text = `${noteFile}\n\n${NOTE_NO_BOARD}`;
   if (text.split('\n').includes(NOTE_END)) throw new Error(`the note for ${notePath} has a line ${NOTE_END}`);
   const path = shellWord(notePath);
   return [`mkdir -p ${dirname(path)}`, `cat > ${path} <<'${NOTE_END}'`, text, NOTE_END];

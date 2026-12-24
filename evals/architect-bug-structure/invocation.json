@@ -9,6 +9,7 @@
     "base": "main",
     "cardType": "bug",
     "note": null,
+    "retryNotes": [],
     "notePath": null,
     "reviewRange": null,
     "engineerHandoff": null,

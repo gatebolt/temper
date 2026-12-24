@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { hooksDir } from '../lib/paths.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { noteText } from '../lib/team/core/note.ts';
+import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
@@ -133,6 +134,18 @@ describe('a role session', { concurrency: 4 }, () => {
       await ended(session);
     });
   }
+
+  test('a second try with no job note still has its reason on disk, at the path the message gives', async () => {
+    const t = rig();
+    const refused = {
+      reason: 'handoff-refused', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 }, why: 'tests is missing',
+    };
+    const session = await t.start([RESULT], t.orderFor({ retryNotes: [refused] }));
+    const { notePath } = session.order.invocation;
+    assert.ok(session.startMessage.includes(`Read the note at \`${notePath}\``), session.startMessage);
+    await ended(session);
+    assert.equal(readFileSync(join(t.worktree, notePath), 'utf8'), retryNoteText(refused));
+  });
 
   test('the note is still there after the session', async () => {
     const t = rig();

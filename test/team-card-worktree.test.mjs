@@ -40,6 +40,13 @@ const INVOCATION = {
     questions: ['Which option?'],
     answer: 'Use the second one.',
   },
+  retryNotes: [],
+};
+const REFUSED = {
+  reason: 'handoff-refused',
+  to: 'engineer',
+  about: { role: 'engineer', task: 1, round: 1 },
+  why: 'tests is missing',
 };
 
 before(sealProcessEnv);
@@ -186,6 +193,18 @@ test('the same note committed twice is one commit, and is on disk again', () => 
   worktree.commitNote(INVOCATION);
   assert.equal(worktree.head(), once);
   assert.match(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), /^Answer:/);
+});
+
+test('the reason for starting again is committed above the note', () => {
+  const { worktree } = cardAtWork();
+  worktree.commitNote({ ...INVOCATION, retryNotes: [REFUSED] });
+  assert.match(worktree.read(NOTE_PATH), /^Handoff refused:\n[^]*why: tests is missing\n\nAnswer:\n/);
+});
+
+test('the reason for starting again is committed when there is no note', () => {
+  const { worktree } = cardAtWork();
+  worktree.commitNote({ ...INVOCATION, note: null, retryNotes: [REFUSED] });
+  assert.match(worktree.read(NOTE_PATH), /^Handoff refused:\n[^]*why: tests is missing$/);
 });
 
 test('no note is no commit', () => {
