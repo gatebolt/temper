@@ -15,9 +15,7 @@ type Job = { if?: string | boolean; env?: Record<string, string>; steps: Step[] 
 const yaml = createRequire(import.meta.url)('js-yaml');
 const workflow = () =>
   yaml.load(read('.github', 'workflows', 'evals.yml')) as {
-    on: {
-      workflow_dispatch: { inputs: { case: { required: boolean } } };
-    };
+    on: { workflow_dispatch: unknown };
     concurrency: Record<string, string | boolean>;
     env?: Record<string, string>;
     jobs: { evals: Job };
