@@ -72,6 +72,26 @@ test("a file that the role changed before the merge was its own then, although i
   assert.deepEqual(own(), [{ file: 'a.ts', status: 'M' }]);
 });
 
+test("the card's earlier work that the role gave up for main's version is its own change", () => {
+  const { pushToMain, role, own } = roundAtWork({ earlierWork: { 'a.ts': textWith({ one: 'mine' }) } });
+  pushToMain({ 'a.ts': textWith({ one: 'theirs' }), 'b.ts': 'from main\n' });
+  role('merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main');
+  assert.deepEqual(own(), [{ file: 'a.ts', status: 'M' }]);
+});
+
+test("the card's earlier work that the role threw away by going back to an older main is its own change", () => {
+  const { worktree, atStart: olderMain, pushToMain, role } = roundAtWork();
+  pushToMain({ 'a.ts': textWith({ one: 'theirs' }) });
+  role('merge', '-q', 'origin/main');
+  const from = commitFiles(worktree.path, { 'a.ts': textWith({ one: 'theirs', five: 'mine' }) });
+  const atStart = worktree.mainInBranch();
+  role('reset', '-q', '--hard', olderMain);
+  commitFiles(worktree.path, { '.scratch/report.md': 'done\n' });
+  const main = { atStart, now: worktree.mainInBranch() };
+  assert.equal(main.now, olderMain);
+  assert.deepEqual(ownChanges(worktree.path, { from, to: 'HEAD' }, main), [{ file: 'a.ts', status: 'M' }]);
+});
+
 test('when main did not come in, every change is its own, although main moved on GitHub', () => {
   const { worktree, from, atStart, pushToMain, own } = roundAtWork();
   pushToMain({ 'b.ts': 'the same\n' });

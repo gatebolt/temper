@@ -6,10 +6,9 @@ export type MainInBranch = { atStart: string; now: string };
 export function ownChanges(worktree: string, range: { from: string; to: string }, main: MainInBranch): FileChange[] {
   const { from, to } = range;
   const changes = changesBetween(worktree, from, to);
-  if (main.atStart === main.now) return changes;
-  const changedInMain = filesChanged(worktree, main.atStart, main.now);
-  const unlikeMain = filesChanged(worktree, main.now, to);
-  return changes.filter(({ file }) => !changedInMain.has(file) || unlikeMain.has(file));
+  const unlikeMainAtStart = filesChanged(worktree, main.atStart, from);
+  const unlikeMainNow = filesChanged(worktree, main.now, to);
+  return changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
 }
 
 function filesChanged(worktree: string, from: string, to: string): Set<string> {

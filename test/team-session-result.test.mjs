@@ -74,13 +74,16 @@ const engineerWork = (order, work = TEST_FIRST) => [
 const git = (t, ...args) => hermeticGit(['-C', t.worktree, ...args]).trim();
 const startCommitOf = (t) => git(t, 'rev-parse', 'HEAD');
 
-function commitFile(t, file) {
+function commitFile(t, file, text = 'new\n') {
   mkdirSync(dirname(join(t.worktree, file)), { recursive: true });
-  writeFileSync(join(t.worktree, file), 'new\n');
+  writeFileSync(join(t.worktree, file), text);
   hermeticGit(['-C', t.worktree, 'add', file]);
   hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', t.worktree, 'commit', '-qm', 'one file']);
   return startCommitOf(t);
 }
+
+// The clone, which has main checked out, holds the worktree.
+const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, '..', '..', '..') }, file, text);
 
 function roundOf(startCommit, facts = {}) {
   return {
@@ -486,7 +489,7 @@ describe('an Engineer who merged main', { concurrency: 4 }, () => {
   function resultWithMain(work) {
     const t = rig({ files: FILES });
     const atStart = startCommitOf(t);
-    const now = commitFile({ worktree: join(t.worktree, '..', '..', '..') }, 'lib/from-main.sh');
+    const now = commitToMain(t, 'lib/from-main.sh');
     const order = t.orderFor();
     return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST] });
   }
@@ -513,6 +516,19 @@ describe('an Engineer who merged main', { concurrency: 4 }, () => {
     assert.equal(kind, 'refused');
     assert.match(refused, /from-main/);
   });
+});
+
+test("a Check that merges main and takes main's version of the card's code is refused, naming the file", async () => {
+  const t = rig({ files: FILES });
+  const atStart = startCommitOf(t);
+  commitFile(t, CODE, 'the work of the card\n');
+  const now = commitToMain(t, CODE, 'the work of main\n');
+  const order = t.orderFor({ role: 'check', gates: GATES });
+  const takeMain = bash('git -c core.hooksPath=/dev/null merge -q --no-edit -X theirs main');
+  const actions = [...loadSkills('check'), takeMain, ...GATES.map(bash), ...handOver(order, checkHandoff)];
+  const { kind, refused } = await resultOf(t, order, actions, { main: { atStart, now } });
+  assert.equal(kind, 'refused');
+  assert.match(refused, new RegExp(`the Check commits nothing outside \\.scratch/: undo your changes to ${CODE} `));
 });
 
 describe('a retry in the same round', { concurrency: 4 }, () => {
