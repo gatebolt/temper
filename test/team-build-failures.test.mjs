@@ -11,9 +11,9 @@ import { upkeepPr } from '../lib/upkeep.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
 } from './helpers/build-checks.mjs';
-import { BRANCH, closeBuildRigs, DONE, FAILS, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
+import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
@@ -227,14 +227,14 @@ describe('a tick that waits says on the ticket what for', { concurrency: 4 }, ()
   });
 
   test('while its history is being saved, a role that ended is not said to be at work', async () => {
-    const t = await claimed({ work: { 'architect card': [FAILS] } });
-    await t.untilRunning('architect card');
+    const { t, letItFail } = await architectAboutToFail();
     const { upload } = t.ctx.board;
     const seen = [];
     t.ctx.board.upload = async (...args) => {
       seen.push([now(t), ...(await t.labels())]);
       return upload(...args);
     };
+    letItFail();
     await t.finish();
     assert.deepEqual(seen[0], ['the Architect has ended, and temper is saving its history', 'type:story']);
   });
@@ -405,11 +405,11 @@ describe('a role that cannot be started', { concurrency: 2 }, () => {
 });
 
 test('a card that cannot be handed back is Blocked once, with a note', async () => {
-  const t = await claimed({ work: { 'architect card': [FAILS] } });
-  await t.untilRunning('architect card');
+  const { t, letItFail } = await architectAboutToFail();
   t.ctx.board.assign = async () => {
     throw FORBIDDEN;
   };
+  letItFail();
   await assertStopped(t, /stopped before it was done/);
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — could not hand the card back: You do not have permission/.test(line)));
 });
@@ -576,12 +576,12 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
 });
 
 test('a card let go of while it waits to be Blocked is not Blocked any more', async () => {
-  const t = await claimed({ work: { 'architect card': [FAILS] } });
-  await t.untilRunning('architect card');
+  const { t, letItFail } = await architectAboutToFail();
   const { moveCard } = t.ctx.board;
   t.ctx.board.moveCard = async () => {
     throw NO_ANSWER;
   };
+  letItFail();
   await assert.rejects(t.finish(), /socket hang up/);
   t.ctx.board.moveCard = moveCard;
   await t.build.letGo(t.ctx, 'its pull request was closed');
@@ -592,11 +592,11 @@ test('a card let go of while it waits to be Blocked is not Blocked any more', as
 });
 
 test('a role label that Kaneo refuses for good to take off does not keep the card from being Blocked', async () => {
-  const t = await claimed({ work: { 'architect card': [FAILS] } });
-  await t.untilRunning('architect card');
+  const { t, letItFail } = await architectAboutToFail();
   t.ctx.board.unlabel = async () => {
     throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such label' });
   };
+  letItFail();
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /stopped before it was done/);
@@ -618,13 +618,13 @@ test('a role label that Kaneo refused to take off is tried again when the next r
 });
 
 test('a card deleted while its history is uploaded ends the build with a note, and nobody is asked anything', async () => {
-  const t = await claimed({ work: { 'architect card': [FAILS] } });
-  await t.untilRunning('architect card');
+  const { t, letItFail } = await architectAboutToFail();
   const { upload } = t.ctx.board;
   t.ctx.board.upload = async (...args) => {
     t.fake.state.tasks = [];
     return upload(...args);
   };
+  letItFail();
   await t.finish();
   assert.ok(t.posts.some((line) => /KAN-1 watch: note — deleted from the board/.test(line)), t.posts.join('\n'));
   assert.deepEqual(t.needsYou(), []);

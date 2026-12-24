@@ -8,7 +8,7 @@ import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { ClaudeMissing } from '../lib/watch/refusals.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
 } from './helpers/build-checks.mjs';
 import {
   BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, FAILS, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
@@ -232,8 +232,7 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
   });
 
   test('while the card goes to Blocked: it is Blocked later, with one NEEDS YOU', async () => {
-    const t = await claimed({ work: { 'architect card': [FAILS] } });
-    await t.untilRunning('architect card');
+    const { t, letItFail } = await architectAboutToFail();
     const { moveCard } = t.ctx.board;
     // The move itself goes through, and its comment does not.
     t.ctx.board.moveCard = async (...args) => {
@@ -245,6 +244,7 @@ describe('Kaneo cannot be reached', { concurrency: 3 }, () => {
         t.fake.state.commentRefusal = null;
       }
     };
+    letItFail();
     await assert.rejects(t.finish(), { name: 'KaneoError' });
     assert.equal(await t.column(), 'Blocked');
     assert.deepEqual(t.needsYou(), []);
