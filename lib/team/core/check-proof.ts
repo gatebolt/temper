@@ -63,6 +63,19 @@ export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evid
   return problemUnder(RULES_WITHOUT_RUNS) ?? unlessRunsWereLost(problemUnder(RULES_ABOUT_RUNS), evidence);
 }
 
+// The gates in a blocking report that did not pass on the commit. One that never gave a result was cut short, as by its
+// timeout.
+export function failedGates({ proof }: DoneHandoff, evidence: Evidence): string[] {
+  return proofUnder(GATES.key, proof)
+    .filter((gate) => gate.mustExit === 'any' && !passedOnTheCommit(gate, evidence))
+    .map(({ command }) => command);
+}
+
+function passedOnTheCommit(gate: CommandProof, evidence: Evidence): boolean {
+  const onTheCommit = provingRuns(gate, evidence).filter((run) => isRecorded(run) && nothingChangedAfter(run));
+  return onTheCommit.findLast(gaveResult)?.exit === 'passed';
+}
+
 function unlessRunsWereLost(problem: ProofProblem | null, { whyRunsWereLost }: Evidence): ProofProblem | null {
   return problem !== null && 'refused' in problem && whyRunsWereLost !== null
     ? { brokenTool: whyRunsWereLost }

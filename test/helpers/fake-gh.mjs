@@ -59,16 +59,20 @@ else if (a === 'api') {
     skipping: ['completed', 'skipped'], pending: ['in_progress', null] };
   const shaOf = (p) => p.headSha ?? String(p.number).padStart(40, '0');
   const route = b.split('?')[0].split('/').slice(3);
-  const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha);
+  // state.commits[sha]: { checks, runs, statuses } of a commit that is no pull request's head, such as main's.
+  const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha) ?? state.commits?.[sha];
+  const everyRun = [...state.prs, ...Object.values(state.commits ?? {})].flatMap(({ runs = [] }) => runs);
   if (route[0] === 'pulls') {
     const p = state.prs.find((x) => x.number === Number(route[1]));
     if (opt('--method') === 'PATCH') {
       Object.assign(p, JSON.parse(fs.readFileSync(0, 'utf8')));
       save();
     } else out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
+  } else if (route[0] === 'actions' && route[3] === 'jobs') {
+    out({ jobs: everyRun.find(({ id }) => id === Number(route[2]))?.jobs ?? [] });
   } else if (route[0] === 'actions') {
     const p = bySha(new URLSearchParams(b.split('?')[1]).get('head_sha'));
-    out({ workflow_runs: (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, event: 'pull_request',
+    out({ workflow_runs: (p?.checks ?? []).map((bucket, i) => ({ id: i + 1, workflow_id: i + 1, name: 'CI ' + (i + 1), event: 'pull_request',
       status: RUN[bucket][0], conclusion: RUN[bucket][1] })).concat(p?.runs ?? []) });
   } else if (route[0] === 'commits') {
     out({ statuses: bySha(route[1])?.statuses ?? [] });

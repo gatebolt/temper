@@ -55,7 +55,7 @@ function example(role: Role, at: number, edit = (text: string) => text): Settled
 
 function accepted(handoff: ReturnType<typeof readHandoff>): SettledResult {
   assert.ok(!('refused' in handoff), JSON.stringify(handoff));
-  return { kind: 'accepted', handoff };
+  return { kind: 'accepted', handoff, failedGates: [] };
 }
 
 function report(role: Role, start: { to?: Party }, lines: string[]): SettledResult {
@@ -318,9 +318,11 @@ test('no NEEDS YOU advises deleting anything', () => {
     refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
     whatWasTried: [whatWasTried(ASKED, BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
+    stoppedUntilMainIsRight: [stops.stoppedUntilMainIsRight('It failed.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],
     pullRequestStopped: [stops.pullRequestStopped('It failed.', BRANCH)],
+    pullRequestStoppedUntilMainIsRight: [stops.pullRequestStoppedUntilMainIsRight('It failed.')],
     othersPushed: [null, '/clone/wt'].map((wt) => stops.othersPushed('It failed.', BRANCH, wt)),
     othersPushedWhileBuilding: [null, '/clone/wt'].map((wt) => stops.othersPushedWhileBuilding('No.', BRANCH, wt)),
     halfBuiltNotFollowed: [stops.halfBuiltNotFollowed('It failed.', BRANCH)],

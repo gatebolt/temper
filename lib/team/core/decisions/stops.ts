@@ -34,6 +34,7 @@ const SCRATCH_AS_ON_MAIN =
 const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
+const CLOSE_PULL_REQUEST = `close the pull request, and temper moves the card to ${COLUMN.backlog}`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened: `This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
   options: finishOrStartAgain("the card's branch"),
@@ -63,6 +64,18 @@ export function stopped(happened: string, branch: string): NeedsYou {
   return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
+// For a gate that fails on main too.
+export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
+  const mainFirst = 'put the gate right on main first';
+  return {
+    happened,
+    options: [
+      `${mainFirst}, and merge main into the branch. Then ${finishFrom(`the branch ${branch}`)}`,
+      `${mainFirst}, then ${START_AGAIN}`,
+    ],
+  };
+}
+
 export function notStarted(happened: string): NeedsYou {
   return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
 }
@@ -77,9 +90,17 @@ export function worktreeFolderTaken(folder: string): NeedsYou {
 export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   return {
     happened,
+    options: [`fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`, CLOSE_PULL_REQUEST],
+  };
+}
+
+// For a check that fails on main too.
+export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
+  return {
+    happened,
     options: [
-      `fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`,
-      `close the pull request, and temper moves the card to ${COLUMN.backlog}`,
+      `put it right on main first, then move the card to ${COLUMN.inProgress}: temper merges main into the branch and follows the pull request again`,
+      CLOSE_PULL_REQUEST,
     ],
   };
 }

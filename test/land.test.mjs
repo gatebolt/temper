@@ -1,4 +1,4 @@
-import { test, afterEach } from 'node:test';
+import { afterEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -10,7 +10,8 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost } from '../lib/githost/github.ts';
+import { waitFor } from './helpers/wait-for.mjs';
+import { githubHost, HostError } from '../lib/githost/github.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { prStore } from '../lib/prs.ts';
 import { landCard, openProjectPr } from '../lib/land.ts';
@@ -350,7 +351,7 @@ const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.p
 
 for (const [what, gates, over, detail] of [
   ['fails', CARD_ONLY, {}, `gate failed: ${CARD_ONLY}`],
-  ['times out', 'sleep 30', { gateTimeoutMs: 100 }, 'gate timed out: sleep 30'],
+  ['times out', `${CARD_ONLY} || sleep 30`, { gateTimeoutMs: 500 }, `gate timed out: ${CARD_ONLY} || sleep 30`],
 ]) {
   test(`a gate that ${what} sends a card that temper holds to its fix, and nobody is asked`, async () => {
     const t = await setup({ gates });
@@ -367,12 +368,120 @@ for (const [what, gates, over, detail] of [
 
 test('what a failed gate said reaches the fix without the secrets in it, those in its command too', async () => {
   const [inTheError, inTheCommand] = ['ghp-secret-token', 'key-in-the-gates-line'];
-  const t = await setup({ gates: `cat said.txt >&2 && false ${inTheCommand}` });
+  const t = await setup({ gates: `test ! -f said.txt || (cat said.txt >&2 && false ${inTheCommand})` });
   commitFile(t.worktree, 'said.txt', `error: ${'x'.repeat(186)} ${inTheError}\n`, 'what the gate says');
   const sent = [];
   await t.land({ secrets: () => [inTheError, inTheCommand], ...holdingTheCard(sent) });
   const [[, { detail }]] = sent;
-  assert.match(detail, /^gate failed: cat said\.txt >&2 && false \*\*\*: error: x+ \*\*\*$/);
+  assert.match(detail, /^gate failed: test ! -f said\.txt \|\| \(cat said\.txt >&2 && false \*\*\*\): error: x+ \*\*\*$/);
+});
+
+describe('a gate that is red on the card', () => {
+  const RED = 'echo "error: it is broken" >&2 && false';
+  const onMain = (t, lines) => t.lines.filter((line) => line.includes('on main: ')).length === lines;
+
+  async function assertBlocked(t, result, reason) {
+    assert.equal(result.ok, false);
+    assert.match(result.reason, reason);
+    const card = await t.getCard();
+    assert.equal(card.column, 'Blocked');
+    assert.ok(!card.labels.includes('ready-to-land'));
+    assert.deepEqual(t.askedToFix, [], 'no fix is asked for');
+    assert.deepEqual(t.pushes(), []);
+    assert.equal(t.scratchLeft(), false);
+  }
+  const needsYou = (t) => t.comments().find((text) => text.includes('NEEDS YOU'));
+
+  test('and on main too Blocks the card, with its error and how to go on once main is right', async () => {
+    const t = await setup({ gates: RED });
+    await assertBlocked(t, await t.land(), /^this gate fails on main too, so temper starts no fix: echo .*: error: it is broken$/);
+    assert.ok(needsYou(t).includes('temper could not land the card:\n```text\nthis gate fails on main too'), needsYou(t));
+    assert.match(needsYou(t), /A \(recommended\): put the gate right on main first, and merge main into the branch\. Then finish it yourself from the branch feat\/kan-1-add-thing/);
+    assert.match(needsYou(t), /B: put the gate right on main first, then start again: make a new card/);
+    assert.equal(t.told.at(-1), 'a gate failed, and temper runs the gates on main to see whether it fails there too');
+  });
+
+  test('and hangs on main too Blocks the card', async () => {
+    const t = await setup({ gates: 'sleep 30' });
+    await assertBlocked(t, await t.land({ gateTimeoutMs: 100 }), /^this gate fails on main too, .*: sleep 30: it timed out$/);
+  });
+
+  test('is judged by the newest commit of main, which the clone has not seen', async () => {
+    const t = await setup({ gates: 'test ! -f broken.txt && test ! -f thing.txt' });
+    commitFile(t.seed, 'broken.txt', 'broken\n', 'break main');
+    git(['-C', t.seed, 'push', '-q', 'origin', 'main']);
+    await assertBlocked(t, await t.land(), /fails on main too/);
+  });
+
+  test('stops nothing when only a later gate is red on main, and that one is not run there', async () => {
+    const t = await setup({ gates: `${CARD_ONLY}; ${RED}` });
+    await t.land();
+    assert.deepEqual(t.askedToFix, [{ reason: 'land-failed', detail: `gate failed: ${CARD_ONLY}` }]);
+    assert.ok(onMain(t, 1), t.lines.join('\n'));
+  });
+
+  test('Blocks the card when a gate before it fails on main, as nobody can tell', async () => {
+    const t = await setup({ gates: `test -f thing.txt; ${CARD_ONLY}` });
+    await assertBlocked(t, await t.land(),
+      /^gate failed: test ! -f thing\.txt\ntemper cannot tell whether it fails on main too, so it starts no fix: another gate before it fails there: test -f thing\.txt$/);
+    assert.match(needsYou(t), /put the gate right on main first/);
+  });
+
+  test('Blocks the card when the gates cannot run on main', async () => {
+    const t = await setup({ gates: CARD_ONLY });
+    const real = join(dirname(import.meta.dirname), 'bin', 'temper-gates');
+    const once = join(t.base, 'ran-once');
+    const program = fakeBin(join(t.base, 'gatebin'), 'gates',
+      `#!/bin/sh\nif [ -e "${once}" ]; then echo "temper-gates: no space left" >&2; exit 2; fi\ntouch "${once}"\nexec "${process.execPath}" "${real}" "$@"\n`);
+    await assertBlocked(t, await t.land({ gatesCommand: [program] }),
+      /cannot tell whether it fails on main too, so it starts no fix: the gates could not run there: temper-gates: no space left$/);
+    assert.match(needsYou(t), /A \(recommended\): finish it yourself from the branch/);
+  });
+
+  test('is a fix, with main\'s gates never run, when only the card\'s own Gates: line has it', async () => {
+    const t = await setup();
+    commitFile(t.worktree, '.claude/temper.md', `# temper\n\n- Gates: true; ${RED}\n`, 'add a gate');
+    await t.land();
+    assert.deepEqual(t.askedToFix.map(({ detail }) => detail),
+      [`gate failed (the card's Gates: line): ${RED}: error: it is broken`]);
+    assert.ok(onMain(t, 0), t.lines.join('\n'));
+    assert.equal(t.scratchLeft(), false);
+  });
+
+  test('waits for the next poll when GitHub is down as temper asks about main', async () => {
+    const t = await setup({ gates: CARD_ONLY });
+    let fetches = 0;
+    const fetch = () => {
+      fetches += 1;
+      if (fetches === 2) throw new HostError(new Error('HTTP 502'));
+      t.host.fetch();
+    };
+    const result = await t.land({ host: { ...t.host, fetch } });
+    assert.equal(result.skip, true);
+    assert.ok((await t.getCard()).labels.includes('ready-to-land'));
+    assert.deepEqual(t.askedToFix, []);
+    assert.equal(t.scratchLeft(), false);
+  });
+
+  test('has the secrets taken out of what it says on main, before that is cut to size', async () => {
+    const secret = 'ghp-secret-token';
+    const t = await setup({ gates: `echo "error: ${'x'.repeat(186)} ${secret}" >&2 && false` });
+    const result = await t.land({ secrets: () => [secret] });
+    assert.match(result.reason, /fails on main too.*x \*\*\*$/);
+    assert.doesNotMatch([result.reason, ...t.comments()].join('\n'), /ghp/);
+  });
+
+  test('leaves the card labelled when temper is stopped while the gates run on main', async () => {
+    const t = await setup({ gates: `${CARD_ONLY} || exit 1 && sleep 30 && false` });
+    const controller = new AbortController();
+    const landing = t.land({ signal: controller.signal, killGraceMs: 300 });
+    await waitFor(() => t.told.at(-1)?.includes('runs the gates on main'), 'the gates to run on main');
+    controller.abort();
+    assert.equal((await landing).aborted, true);
+    assert.ok((await t.getCard()).labels.includes('ready-to-land'));
+    assert.deepEqual(t.askedToFix, []);
+    assert.equal(t.scratchLeft(), false);
+  });
 });
 
 test('gates that could not run Block the land, and start no fix', async () => {
@@ -385,7 +494,7 @@ test('gates that could not run Block the land, and start no fix', async () => {
 
 test("a failed gate's error is redacted before it is cut to size", async () => {
   const secret = 'ghp-secret-token';
-  const t = await setup({ gates: 'cat said.txt >&2 && false' });
+  const t = await setup({ gates: 'test ! -f said.txt || (cat said.txt >&2 && false)' });
   commitFile(t.worktree, 'said.txt', `error: ${'x'.repeat(186)} ${secret}\n`, 'what the gate says');
   const result = await t.land({ secrets: () => [secret] });
   assert.match(result.reason, /gate failed: .*x \*\*\*$/);

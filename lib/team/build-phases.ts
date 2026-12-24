@@ -7,8 +7,9 @@ import { folderInTheWay, makeWorktree, type CardWorktree } from './card-worktree
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
+import { stopForMain } from './core/decisions/main-gates.ts';
 import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
-import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { startInstall } from './install.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
@@ -34,6 +35,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return lookAtInstall(build, phase);
     case 'between':
       return takeNextStep(build, phase);
+    case 'asking-main':
+      return lookAtMain(build, phase);
     case 'trying-again':
       return orderSecondTry(build, phase);
     case 'handing-over':
@@ -118,6 +121,21 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'ask-user':
       return askUser(build, step);
   }
+}
+
+async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
+  const { o, ticket, branch, onTeam, progress } = build;
+  const { base: main } = onTeam;
+  await ticket.tryToWrite(looksAtMain(main));
+  const answer = phase.question.poll();
+  if (answer === 'running') return { phase, changes: { atWork: phase.question } };
+  const stop = stopForMain(answer, { main, failed: `gate failed: ${phase.failed}` });
+  if (stop !== null) {
+    return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
+  }
+  const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
+  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork } };
 }
 
 async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {

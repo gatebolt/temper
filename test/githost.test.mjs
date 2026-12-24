@@ -541,6 +541,27 @@ test('github host: checks reads only the newest run of each workflow, and headSh
   assert.throws(() => host.headSha(7), { name: 'HostError', message: /no head commit/ });
 });
 
+test('github host: namedChecks reads the jobs of the runs that did not pass, on a commit without a pull request too', () => {
+  const sha = 'd'.repeat(40);
+  const run = (id, name, conclusion, jobs) => ({ id, workflow_id: id, name, event: 'push', status: 'completed', conclusion, jobs });
+  const job = (name, conclusion) => ({ name, status: 'completed', conclusion });
+  const { host, calls } = ghFixture({ commits: { [sha]: {
+    runs: [run(3, 'CI', 'failure', [job('test', 'failure'), job('build', 'success')]), run(4, 'Docs', 'success', [job('docs', 'success')])],
+    statuses: [{ context: 'ci/ext', state: 'success' }],
+  } } });
+  assert.deepEqual(host.namedChecks(sha).map(({ name, bucket }) => [name, bucket]),
+    [['CI / test', 'fail'], ['CI / build', 'pass'], ['Docs', 'pass'], ['ci/ext', 'pass']]);
+  assert.deepEqual(calls().filter(([, route]) => route.includes('/jobs')).map(([, route]) => route), ['repos/o/r/actions/runs/3/jobs?per_page=100']);
+  assert.deepEqual(host.namedChecks('e'.repeat(40)), []);
+});
+
+test('github host: runLog returns the end of the log of that run', () => {
+  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
+  const { host } = ghFixture({ runs: { 'feat/x': [{ id: 43, log: 'another' }, { id: 42, log }] } });
+  const tail = host.runLog(42).split('\n');
+  assert.deepEqual([tail.length, tail.at(-1)], [200, 'line 300']);
+});
+
 test('github host: failedLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);

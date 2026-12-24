@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  failedGates,
   isRunOf,
   proofProblem,
   type Changes,
@@ -541,4 +542,26 @@ for (const [what, whyRunsWereLost] of [
 }
 test('broken tool: a stuck command that may be among the lost runs', () => {
   assert.deepEqual(proofProblem(stuck('pnpm install'), evidence([], { whyRunsWereLost: LOST })), { brokenTool: LOST });
+});
+
+const GATE_IN_REPORT = proofOf('gates', 'any', 'npm test');
+const gateRun = (exit: LoggedExit, changes: Partial<Changes> = {}) => run(exit, changes, 'npm test');
+const failedIn = (runs: readonly Run[], ...proof: CommandProof[]) =>
+  failedGates(done('check', ...proof), evidence(runs));
+
+test('the gates that failed are read from the runs, by the last one that gave a result on the commit', () => {
+  assert.deepEqual(failedIn([gateRun('failed')], GATE_IN_REPORT), ['npm test']);
+  assert.deepEqual(failedIn([gateRun('passed')], GATE_IN_REPORT), []);
+  assert.deepEqual(failedIn([gateRun('failed'), gateRun('passed')], GATE_IN_REPORT), []);
+  assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed')], GATE_IN_REPORT), ['npm test']);
+  assert.deepEqual(failedIn([gateRun('passed'), gateRun('no-result')], GATE_IN_REPORT), []);
+  assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed', { differsInCommit: ['a.ts'] })], GATE_IN_REPORT), []);
+});
+
+test('a gate that was only ever cut short, as by its timeout, counts as failed', () => {
+  assert.deepEqual(failedIn([gateRun('no-result')], GATE_IN_REPORT), ['npm test']);
+});
+
+test('a gate that must pass, as in a clean report, is not a failed one', () => {
+  assert.deepEqual(failedIn([gateRun('failed')], proofOf('gates', 'pass', 'npm test')), []);
 });

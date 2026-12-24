@@ -10,6 +10,9 @@ import path from 'node:path';
 import { githubRepoOf } from '../board.ts';
 import { mirrorDir } from '../paths.ts';
 import { UPLOAD_PACK, runGit, safeGitEnv } from '../safe-git.ts';
+import {
+  checksOf, ciOutcome, newestRuns, runBucket, statusBucket, type Check, type Job, type Status, type WorkflowRun,
+} from './checks.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
 // GitHub's branches as the mirror last fetched them, and as a clone or scratch clone sees them.
@@ -32,31 +35,6 @@ const MIRROR_REDIRECTS = ['objects/info/alternates', 'commondir', 'gitdir', 'inf
 const MIRROR_CONFIG_MAX = 4096;
 const RUNS_SEARCHED = 20;
 const PRS_SEARCHED = 100;
-
-// A run's outcome as one of the buckets ciOutcome reads; a run superseded by a newer one on the same commit is left out.
-const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
-type Bucket = 'pending' | 'fail' | 'pass' | 'skipping';
-type Run = { id: number; workflow_id: number; event: string; status: string; conclusion: string | null };
-const runBucket = (r: Run): Bucket => {
-  if (r.status !== 'completed') return 'pending';
-  if (RUN_RED.includes(r.conclusion as string)) return 'fail';
-  return r.conclusion === 'success' || r.conclusion === 'neutral' ? 'pass' : 'skipping';
-};
-// The newest run of each workflow for each event: re-running a workflow from scratch makes a new run.
-const newestRuns = (runs: Run[]) => {
-  const newest = new Map<string, Run>();
-  for (const r of runs) {
-    const key = `${r.workflow_id}:${r.event}`;
-    if (!newest.has(key) || r.id > newest.get(key)!.id) newest.set(key, r);
-  }
-  return [...newest.values()];
-};
-const STATUS_BUCKET: Record<string, Bucket> = { success: 'pass', pending: 'pending', failure: 'fail', error: 'fail' };
-const ciOutcome = (buckets: Bucket[]) => {
-  if (buckets.includes('fail')) return 'red';
-  if (buckets.includes('pending')) return 'pending';
-  return buckets.includes('pass') ? 'green' : 'none';
-};
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 
@@ -184,8 +162,10 @@ export type GitHost = {
   markDraft(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
+  namedChecks(sha: string): Check[];
   headSha(number: number | string): string;
   failedLog(branch: string, headSha: string): string;
+  runLog(id: number): string;
 };
 
 export function githubHost({
@@ -282,6 +262,20 @@ export function githubHost({
     return sha;
   };
 
+  // CI on a commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read): a fine-grained
+  // token can't be given the Checks permission `gh pr checks` needs.
+  const ciOn = (sha: string) => {
+    const { workflow_runs: runs = [] } = json<{ workflow_runs?: WorkflowRun[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
+    const { statuses = [] } = json<{ statuses?: Status[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
+    return { runs: newestRuns(runs), statuses };
+  };
+  const jobsOf = ({ id }: WorkflowRun) =>
+    json<{ jobs: Job[] }>(['api', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`]).jobs;
+  const runLog = (id: number) => {
+    const log = run(['run', 'view', String(id), '--repo', repo, '--log-failed']);
+    return log.split('\n').slice(-LOG_LINES).join('\n');
+  };
+
   return {
     repo,
     remote,
@@ -354,12 +348,15 @@ export function githubHost({
       if (!mapped) throw new Error(`unknown pull request state ${state}`);
       return mapped as 'open' | 'merged' | 'closed';
     },
-    // CI on a PR's head commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read):
-    // a fine-grained token can't be given the Checks permission `gh pr checks` needs.
     checks(sha: string) {
-      const { workflow_runs: runs = [] } = json<{ workflow_runs?: Run[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
-      const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
-      return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);
+      const { runs, statuses } = ciOn(sha);
+      return ciOutcome([...runs.map(runBucket), ...statuses.map(statusBucket)]);
+    },
+    // Each check by its name. A run that passed is one check, as its jobs can't have failed.
+    namedChecks(sha: string) {
+      const { runs, statuses } = ciOn(sha);
+      const withJobs = runs.map((r) => ({ run: r, jobs: ['fail', 'pending'].includes(runBucket(r)) ? jobsOf(r) : [] }));
+      return checksOf(withJobs, statuses);
     },
     // The newest failed run of that commit: with several workflows the newest run is often one that passed.
     failedLog(branch: string, headSha: string) {
@@ -367,8 +364,8 @@ export function githubHost({
         '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
       const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
       if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
-      const log = run(['run', 'view', String(found.databaseId), '--repo', repo, '--log-failed']);
-      return log.split('\n').slice(-LOG_LINES).join('\n');
+      return runLog(found.databaseId);
     },
+    runLog,
   };
 }

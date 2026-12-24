@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync } from 'node:fs';
+import { after, before, describe, test } from 'node:test';
+import { assertStopped, claimed, WHY } from './helpers/build-checks.mjs';
+import {
+  bash, cleanReview, closeBuildRigs, CODE, GATE, openBuildRigs, report, rolesThatRan, SECRET,
+} from './helpers/build-rig.mjs';
+import { assertReadyToLand, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+
+before(openBuildRigs);
+after(closeBuildRigs);
+
+const TO_THE_CHECK = ['architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card'];
+const FIX = ['engineer card', 'reviewer card', 'qa card', 'check card'];
+const RED = 'node red.mjs';
+const RED_ON_BOTH = `console.error('error: ${SECRET} is wrong');\nprocess.exitCode = 1;\n`;
+const onTheCard = (then, otherwise = '') => `import { existsSync, readFileSync } from 'node:fs';
+const isCard = existsSync('${CODE}');
+if (isCard && !readFileSync('${CODE}', 'utf8').includes('version')) { ${then} } else if (!isCard) { ${otherwise} }
+`;
+const FAILS = "throw new Error('the card broke it')";
+// Stays at work on main until it is stopped.
+const HANGS_ON_MAIN = onTheCard(FAILS, 'setTimeout(() => {}, 600_000);');
+
+const gateLines = (gates) => gates.map((gate) => `- ${gate} — it ran`).join('\n');
+const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
+  ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines(gates)],
+  ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
+const cleanCheck = (...gates) => session(...gates.map(bash), report(1,
+  ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gateLines(gates)]));
+const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
+
+const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheck(...gates)], files = {}) => claimed({
+  files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
+  work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
+});
+
+const lookedAtMain = (t) => t.posts.some((line) => line.includes('on main: '));
+const scratchLeft = (t) => existsSync(t.o.paths.land) && readdirSync(t.o.paths.land).length > 0;
+const now = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))?.[1];
+const LOOKS_AT_MAIN = 'a gate failed, and temper runs the gates on main to see whether it fails there too';
+const NEEDS_MAIN_RIGHT = /A \(recommended\): put the gate right on main first, and merge main into the branch\. Then finish it yourself/;
+
+async function assertBlocked(t, ...reasons) {
+  await t.finish();
+  assert.equal(await t.column(), 'Blocked');
+  assert.equal(t.needsYou().length, 1);
+  for (const reason of reasons) assert.match(t.needsYou()[0], reason);
+  assert.deepEqual(rolesThatRan(t), TO_THE_CHECK);
+  assert.equal(scratchLeft(t), false);
+  assert.equal(t.build.isRunning(), false);
+}
+
+describe('a Check that blocks', { concurrency: 3 }, () => {
+  test('with a gate that fails on main too stops the card, though it has a finding: no fix, no decision', async () => {
+    const t = await withCheck(RED_ON_BOTH, [GATE, RED]);
+    await assertBlocked(t, /The Check found a gate that fails:\n```text\nthis gate fails on main too, so temper starts no fix: node red\.mjs: error: \*\*\* is wrong\n/, NEEDS_MAIN_RIGHT);
+  });
+
+  test('with a gate that fails on the card only gets a fix, and STATUS says that main was asked', async () => {
+    const t = await withCheck(onTheCard(FAILS), [RED]);
+    await assertReadyToLand(t);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, ...FIX]);
+    assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /^Check blocking:\n/);
+    assert.match(t.comment('STATUS'), /temper looked at main, and what failed in the Check does not fail there/);
+    assert.equal(scratchLeft(t), false);
+  });
+
+  test('with every gate green gets a fix, and main is never looked at', async () => {
+    const t = await withCheck('', [GATE]);
+    await assertReadyToLand(t);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, ...FIX]);
+    assert.equal(lookedAtMain(t), false);
+  });
+
+  test('with a gate that main no longer has gets a fix, and no gate runs on main', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED)]);
+    await t.untilRunning('engineer 1');
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+    await t.pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the fix');
+    assert.equal(lookedAtMain(t), false);
+  });
+
+  test('with a gate after one that fails on main stops the card, as nobody can tell', async () => {
+    const ONLY_MAIN = `test -f ${CODE}`;
+    const t = await withCheck(onTheCard(FAILS), [ONLY_MAIN, RED]);
+    await assertBlocked(t,
+      /gate failed: node red\.mjs\ntemper cannot tell whether it fails on main too, so it starts no fix: another gate before it fails there: test -f lib\/export\/csv\.ts\n/,
+      NEEDS_MAIN_RIGHT);
+  });
+
+  test('waits while GitHub is down, and then gives the right answer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED]);
+    await t.untilRunning('check card');
+    const back = t.takeGithubDown();
+    await t.pollUntil(() => t.poll().then(() => false, () => /^temper waits for GitHub/.test(now(t))), 'temper to wait');
+    assert.equal(scratchLeft(t), false);
+    back();
+    await assertBlocked(t, /this gate fails on main too/);
+  });
+});
+
+describe('while the gates run on main', { concurrency: 2 }, () => {
+  async function atMain() {
+    const t = await withCheck(HANGS_ON_MAIN, [RED]);
+    await t.pollUntil(() => now(t) === LOOKS_AT_MAIN, 'the gates to run on main');
+    assert.equal(await t.poll(), 'working', 'the watcher is not held up');
+    assert.equal(t.build.isRunning(), true);
+    assert.equal(t.build.current().phase, 'the gates on main');
+    return t;
+  }
+
+  test('the user moves the card: they are stopped, and it is left there', async () => {
+    const t = await atMain();
+    await t.usersBoard.moveCard(t.task.id, 'Backlog');
+    await t.finish();
+    assert.equal(await t.column(), 'Backlog');
+    assert.deepEqual(t.needsYou(), []);
+    assert.equal(t.build.isRunning(), false);
+    assert.equal(scratchLeft(t), false);
+  });
+
+  test('temper stops: they are stopped, and the card is Blocked', async () => {
+    const t = await atMain();
+    await t.build.stop(t.ctx, WHY);
+    await assertStopped(t, /The watcher was told to stop\./);
+    assert.equal(scratchLeft(t), false);
+  });
+});

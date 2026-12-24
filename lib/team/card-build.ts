@@ -270,6 +270,7 @@ function notStartedAfterAll({ o }: Build, { round }: PhaseOf<'announced'>): Phas
 
 async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
   if (phase.kind === 'installing') await phase.install.stop();
+  if (phase.kind === 'asking-main') await phase.question.stop();
   if (phase.kind === 'running') await phase.session.stop();
 }
 
@@ -308,6 +309,8 @@ function phaseInWords(phase: Phase): string {
   switch (phase.kind) {
     case 'installing':
       return 'the install';
+    case 'asking-main':
+      return 'the gates on main';
     case 'between':
       return 'between two steps';
     case 'handing-over':

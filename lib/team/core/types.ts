@@ -69,7 +69,9 @@ export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; ques
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'no-handoff' };
 export type SettledResult =
-  { kind: 'accepted'; handoff: Handoff } | { kind: 'broken-tool'; reason: string } | { kind: 'died' };
+  | { kind: 'accepted'; handoff: Handoff; failedGates: readonly string[] }
+  | { kind: 'broken-tool'; reason: string }
+  | { kind: 'died' };
 export type SessionResult = SettledResult | UnacceptedReport;
 export type FailedTry = { sessionId: string; why: string };
 export type Refusal = { refused: string };

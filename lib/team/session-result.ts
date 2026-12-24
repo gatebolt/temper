@@ -6,7 +6,7 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
-import { isRunOf, proofProblem, type Changes, type Evidence, type ProofProblem, type Run } from './core/check-proof.ts';
+import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { isFixRound } from './core/note.ts';
@@ -94,8 +94,14 @@ function resultOf(session: Session): SessionResult {
   const handoff = readCommittedHandoff(session);
   if (handoff === null) return { kind: 'no-handoff' };
   if ('refused' in handoff) return { kind: 'refused', ...handoff };
-  const problem = handoff.kind === 'question' ? null : problemWith(handoff, log, session);
-  if (problem === null) return { kind: 'accepted', handoff };
+  if (handoff.kind === 'question') return { kind: 'accepted', handoff, failedGates: [] };
+  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
+  if (refused !== null) return { kind: 'refused', refused };
+  const evidence = evidenceFor(handoff, log, session);
+  const problem = proofProblem(handoff, evidence);
+  if (problem === null) {
+    return { kind: 'accepted', handoff, failedGates: handoff.kind === 'done' ? failedGates(handoff, evidence) : [] };
+  }
   if ('brokenTool' in problem) throw new Error(problem.brokenTool);
   return { kind: 'refused', ...problem };
 }
@@ -125,11 +131,6 @@ function filesOf(session: Session): Pick<HandoffFacts, 'changedFiles' | 'committ
   return { changedFiles: namesOf(changesBetween(worktree, from, to)), committedFiles };
 }
 
-function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
-  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
-  return refused === null ? problemWithProof(handoff, log, session) : { refused };
-}
-
 function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {
   const folder = sourceCopiesDir(invocation.slug);
   for (const source of sourcesIn(handoff)) {
@@ -142,11 +143,11 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
   return null;
 }
 
-function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session): Evidence {
   const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
   const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
-  return proofProblem(handoff, {
+  return {
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
@@ -157,7 +158,7 @@ function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Sess
     whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
     withoutSecrets: (text) => redacted(text, options),
-  });
+  };
 }
 
 function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {

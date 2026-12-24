@@ -4,6 +4,7 @@ import type { CardNames, CardWorktree } from './card-worktree.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Install } from './install.ts';
+import type { MainQuestion } from './main-question.ts';
 import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { CardOnTeam, Round } from './round.ts';
@@ -24,6 +25,8 @@ export type Phase =
   | { kind: 'running'; round: Round; session: RoleSession }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
+  // Gates failed in the Check, and temper asks main whether they fail there too.
+  | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
   | { kind: 'trying-again'; round: Round; why: string }
   | { kind: 'handing-over' }
   | { kind: 'closing' }
@@ -41,7 +44,7 @@ type Changing = {
   worktree: CardWorktree | null;
   backup: Backup | null;
   prUrl: string | null;
-  // The last role or install, which may have left something running.
+  // The last role, install or question to main, which may have left something running.
   atWork: { running(): boolean } | null;
 };
 export type Build = RoleWork & {

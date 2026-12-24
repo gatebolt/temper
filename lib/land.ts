@@ -3,30 +3,32 @@
 // branch. A card session could have written the clone's git config and hooks, so every git command here turns hooks
 // and fsmonitor off, and a land refuses to start while the config names a command to run. The card's commits are
 // taken into the host's mirror and pushed from there, never from the clone. Pushes are never forced.
-import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Board, Card } from './board.ts';
 import { statePaths } from './paths.ts';
 import type { PrStore } from './prs.ts';
 import {
-  cloneProblem, distrustedConfig, gitHead, globalGitConfig, isolatedGitEnv, requireRepoPath, runGit, safeGit as git,
-  ticketBranches, withoutSecrets, worktreesDirProblem,
+  cloneProblem, distrustedConfig, gitHead, globalGitConfig, isolatedGitEnv, requireRepoPath, safeGit as git,
+  ticketBranches, worktreesDirProblem,
 } from './safe-git.ts';
-import { GATE_FAILED, GATE_TIMED_OUT, NAMES_NO_COMMAND, gateCommands, gatesValue } from './temper-md.ts';
+import {
+  Aborted, GATES_COMMAND, fillFromGithub, gatesOnMain, newScratchFolder, runGates, scratchGit,
+  type GateRunner, type RedGate,
+} from './scratch-gates.ts';
+import { askMain, withItsError } from './main-gates.ts';
+import { NAMES_NO_COMMAND, gateCommands, gatesValue } from './temper-md.ts';
 import { sectionOf } from './description.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
-import { firstErrorLine } from './error-line.ts';
-import { composeProjectFor } from './docker-cleanup.ts';
 import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
 import type { LandingFailure } from './team/core/decisions/history.ts';
+import { stopForMain } from './team/core/decisions/main-gates.ts';
 import { notStarted, othersPushed, stopped, withDetails } from './team/core/decisions/stops.ts';
 import {
-  pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
+  looksAtMain, pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
 } from './team/core/ticket/story-changes.ts';
 import type { CardStory } from './team/core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './team/failures.ts';
@@ -36,9 +38,6 @@ import { prTitle, withTrailers } from './conventional.ts';
 import { HostError, MirrorRefusal } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
 
-const GATES_BIN = path.join(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'bin', 'temper-gates');
-const STDERR_KEPT = 1024 * 1024;
-
 const TEMPER_MD_MAX = 64 * 1024;
 
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown };
@@ -47,12 +46,9 @@ type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
 // `main` is null until the card is to be landed.
-export type Land = Pick<CardSpeaker, 'tell' | 'block'> & {
+export type Land = GateRunner & Pick<CardSpeaker, 'tell' | 'block'> & {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
-  sessions: string[]; prs: PrStore; version: string | null; env: NodeJS.ProcessEnv; signal?: AbortSignal; gatesCommand: string[];
-  gateTimeoutMs?: number;
-  killGraceMs: number; landDir: string; scratches: string[]; sg: Sg; step: Step; say: (line: string) => void;
-  secrets: () => string[];
+  sessions: string[]; prs: PrStore; version: string | null; scratches: string[]; sg: Sg; step: Step;
 };
 
 // What a land came to: `pr` for a ticket, `merged` for a project card, `skip` to leave the card labelled for the next
@@ -117,20 +113,6 @@ function mergedOnTarget(scratch: string, { target, card }: Pick<Land, 'target' |
   return merges.find(([, tree, , merged]) => merged === tip || tree === tipTree)?.[0] ?? null;
 }
 
-// The Gates: value from the default branch on the host, never the card branch's own: a card can't weaken its gates.
-function gatesOnMain(scratch: string, main: string | null) {
-  let text;
-  try {
-    text = scratchGit(scratch, ['cat-file', 'blob', `refs/remotes/origin/${main}:.claude/temper.md`]);
-  } catch {
-    throw new Refusal(`no .claude/temper.md on ${main}`);
-  }
-  const gates = gatesValue(text);
-  if (gates === null) throw new Refusal(`no Gates: line on ${main}`);
-  if (gateCommands(gates) === null) throw new Refusal(`the Gates: line on ${main} ${NAMES_NO_COMMAND}`);
-  return gates;
-}
-
 function gatesOnCard(scratch: string) {
   let size;
   try { size = Number(scratchGit(scratch, ['cat-file', '-s', 'HEAD:.claude/temper.md'])); } catch { return null; }
@@ -149,10 +131,6 @@ function findBranch(clone: string, ticket: string) {
 
 function isAncestor(sg: Sg, dir: string, commit: string, of: string) {
   try { sg(dir, ['merge-base', '--is-ancestor', commit, of]); return true; } catch { return false; }
-}
-
-class Aborted extends Error {
-  constructor() { super(); this.name = 'Aborted'; }
 }
 
 // Claude Code config a card changes would alter the next session, so the user merges it. Only the root
@@ -196,10 +174,6 @@ function gitDirOf(scratch: string) {
   } catch { return null; }
 }
 
-// The scratch clone sees no global config, so the identity is read once per land and passed in.
-export const scratchGit = (dir: string, args: string[], identity: string[] = []) =>
-  runGit([...identity, '-C', requireRepoPath(dir), ...args], { env: isolatedGitEnv() }).trim();
-
 export function userIdentity(clone: string) {
   const local = (key: string) => { try { return git(clone, ['config', '--local', '--get', key]); } catch { return ''; } };
   const get = (key: string) => globalGitConfig(key) || local(key);
@@ -225,81 +199,28 @@ function appendToReview(description: string, added: string[]) {
   return lines.join('\n');
 }
 
-function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs }: {
-  env: NodeJS.ProcessEnv; signal?: AbortSignal; say: (line: string) => void; killGraceMs: number;
-}) {
-  return new Promise<{ status: number | null; stderr: string; error?: Error }>((resolve) => {
-    const child = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    let pending = '';
-    let grace: NodeJS.Timeout | undefined;
-    const kill = (sig: NodeJS.Signals) => { try { process.kill(-(child.pid as number), sig); } catch { /* gone */ } };
-    const onAbort = () => { kill('SIGTERM'); grace = setTimeout(() => kill('SIGKILL'), killGraceMs); };
-    if (signal?.aborted) onAbort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => {
-      pending += d;
-      const lines = pending.split('\n');
-      pending = lines.pop() as string;
-      for (const line of lines) if (line) say(line);
-    });
-    // Only the start of a failed gate's output is read for its error line.
-    child.stderr.on('data', (d) => { if (stderr.length < STDERR_KEPT) stderr += d; });
-    const end = (status: number | null, error?: Error) => {
-      clearTimeout(grace);
-      signal?.removeEventListener('abort', onAbort);
-      if (pending) say(pending);
-      resolve({ status, stderr, error });
-    };
-    child.on('error', (err) => end(null, err));
-    child.on('close', (code) => end(code));
-  });
+async function passGates(land: Land, scratch: string, gates: string, whose: string) {
+  const result = await runGates(land, scratch, gates);
+  if (result.kind === 'green') return;
+  if (result.kind === 'not-run') throw new Refusal(`gates could not run: ${result.reason}`);
+  throw await redGateRefusal(land, result.gate, whose);
 }
 
-// The exit code says how the gates went; the result file only names the gate, since a gate can write it too.
-async function runGates(land: Land, scratch: string, gates: string, whose: string) {
-  const { card, gatesCommand, say, env: given, signal, gateTimeoutMs, killGraceMs, secrets } = land;
-  const [cmd, ...args] = gatesCommand;
-  const env = withoutSecrets(given);
-  const composeProject = composeProjectFor(card.ticket, 'land');
-  const timeout = gateTimeoutMs === undefined ? [] : ['--timeout-ms', String(gateTimeoutMs)];
-  const resultFile = `${scratch}.gates.json`;
-  let r;
-  let command: unknown;
-  try {
-    const flags = ['--cwd', scratch, '--gates', gates, '--compose-project', composeProject, '--result-file', resultFile,
-      ...timeout];
-    r = await spawnGates(cmd, [...args, ...flags], { env, signal, say, killGraceMs });
-    try { command = JSON.parse(readFileSync(resultFile, 'utf8')).command; } catch { /* none written */ }
-  } finally {
-    rmSync(resultFile, { force: true });
-  }
-  if (signal?.aborted) throw new Aborted();
-  if (r.status === 0) return;
-  const named = typeof command === 'string';
-  const forms = withJsonForms(secrets());
-  const redGate = (said: string) => {
-    const detail = redact(said, forms);
-    return new Refusal(detail, stopped, { reason: 'land-failed', detail });
-  };
-  if (named && r.status === GATE_TIMED_OUT) throw redGate(`gate timed out${whose}: ${command}`);
-  // Redacted before it is cut: half a secret would not be recognised.
-  const why = firstErrorLine(redact(r.stderr, forms));
-  if (named && r.status === GATE_FAILED) throw redGate(`gate failed${whose}: ${command}${why ? `: ${why}` : ''}`);
-  const failure = firstLine({ stderr: r.stderr, message: r.error?.message ?? `exit ${r.status}` });
-  throw new Refusal(`gates could not run: ${failure}`);
+// A gate that fails on main too is not the card's to fix.
+async function redGateRefusal(land: Land, gate: RedGate, whose: string) {
+  const main = land.main as string;
+  const what = gate.hasTimedOut ? `timed out${whose}: ${gate.command}` : `failed${whose}: ${withItsError(gate)}`;
+  const failed = redact(`gate ${what}`, withJsonForms(land.secrets()));
+  await land.tell(land.card, looksAtMain(main));
+  const stop = stopForMain(await askMain(land, main, [gate.command]), { main, failed });
+  if (stop !== null) return new Refusal(stop.reason, stop.whatToDo);
+  return new Refusal(failed, stopped, { reason: 'land-failed', detail: failed });
 }
-// A scratch clone with a git dir of its own, so nothing a card left in the clone's .git reaches the git a land runs
-// there. Its origin/* is what GitHub has, fetched by the host into its mirror and from there into the scratch clone.
+
 function makeScratch(land: Land) {
-  mkdirSync(land.landDir, { recursive: true });
-  const scratch = mkdtempSync(path.join(land.landDir, `${land.card.ticket.replace(/[^\w-]/g, '-')}-`));
+  const scratch = newScratchFolder(land);
   land.scratches.push(scratch);
-  scratchGit(scratch, ['init', '-q']);
-  scratchGit(scratch, ['remote', 'add', 'origin', land.host.remote]);
-  land.host.fetch();
-  land.host.fetchInto(scratch);
+  fillFromGithub(scratch, land.host);
   return scratch;
 }
 
@@ -323,7 +244,9 @@ function remoteSha(land: Land, scratch: string, branch: string) {
 // pushed after is what was gated: a gate runs the card's code, which could commit or switch branches.
 async function gate(land: Land, scratch: string, branch: string) {
   const { main, sg } = land;
-  const gates = gatesOnMain(scratch, main);
+  const found = gatesOnMain(scratch, main);
+  if ('problem' in found) throw new Refusal(found.problem);
+  const { gates } = found;
   const checkedOut = () => {
     try { return sg(scratch, ['symbolic-ref', '-q', 'HEAD']); } catch { return null; }
   };
@@ -331,7 +254,7 @@ async function gate(land: Land, scratch: string, branch: string) {
   const gitDir = gitDirOf(scratch);
   const risky = configRefusal(scratch, land.host);
   if (risky) throw risky;
-  const run = (value: string, whose: string) => runGates(land, scratch, value, whose);
+  const run = (value: string, whose: string) => passGates(land, scratch, value, whose);
   // A card that changes the Gates: line lands only if both lines pass on it: the default branch's, which
   // the card can't weaken, and its own, which every later land will run.
   const own = gatesOnCard(scratch);
@@ -665,7 +588,7 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
   events = () => {}, secrets, tell, block, sendToFix,
-  gatesCommand = [process.execPath, GATES_BIN], env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
+  gatesCommand = GATES_COMMAND, env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
   sessions?: string[]; version: string | null; home?: string; events?: (line: string) => void;

@@ -26,6 +26,7 @@ type RoleEnd = Attachments & {
 };
 
 const THE_USER_MERGES = 'you merge the pull request';
+const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
   'land-failed': 'the gates failed',
   'ci-failed': 'CI failed on the pull request',
@@ -86,6 +87,16 @@ export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
 
 export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
+}
+
+export function looksAtMain(main: string): Pick<CardStory, 'now' | 'next'> {
+  const now = `a gate failed, and temper runs the gates on ${main} to see whether it fails there too`;
+  return { now, next: FIX_UNLESS_MAIN_FAILS };
+}
+
+export function waitsForMain(check: string, main: string): Pick<CardStory, 'now' | 'next'> {
+  const now = `the check ${check} failed on the pull request, and temper waits for the same check on ${main}`;
+  return { now, next: FIX_UNLESS_MAIN_FAILS };
 }
 
 export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl' | 'isTooEarlyToMerge'> {

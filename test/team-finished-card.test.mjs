@@ -52,8 +52,8 @@ const EVENTS = TEAM.map((worker) => {
 });
 
 // What temper holds of a card that its team has finished, and what is on GitHub and on the board, with no session run.
-async function brokenCardWithNoSessions({ work, failure } = {}) {
-  const t = await buildRig({ card: { column: 'In Progress' }, work });
+async function brokenCardWithNoSessions({ work, failure, files, gate = GATE } = {}) {
+  const t = await buildRig({ card: { column: 'In Progress' }, work, files });
   const { o, m, ctx, task } = t;
   const card = await ctx.board.getCard(task.id);
   const names = cardNames(card);
@@ -62,7 +62,7 @@ async function brokenCardWithNoSessions({ work, failure } = {}) {
   commitFiles(t.worktree, { [CODE]: 'export const done = 1;\n' }, 'feat: work');
   const { prUrl } = backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets).run();
   await cardTicket(o, ctx.board, card, newStory(o.now())).write({ prUrl });
-  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
+  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST] };
   m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false });
   noLongerDraft(t);
   await breaks(t, failure);
@@ -154,6 +154,25 @@ describe('a finished pull request with red CI', { concurrency: 3 }, () => {
     assert.match(t.needsYou()[0], /Landing has failed 3 times in a row on the whole card, the last time after a decision/);
     assert.equal(fixRoles(t).length, 3);
   });
+});
+
+test('a Check inside a fix with a gate that fails on main too Blocks the card, with no second fix and no mark left', async () => {
+  const gate = 'node red.mjs';
+  const t = await brokenCardWithNoSessions({
+    gate,
+    files: { '.claude/temper.md': `- Install: none\n- Gates: ${gate}\n`, 'red.mjs': "throw new Error('main is broken');\n" },
+    work: {
+      'engineer card': fix(2), 'reviewer card': session(...cleanReview),
+      'check card': session(bash(gate), report(0, [gatesRan(42)[0], `- ${gate} — 1 fail`],
+        ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`])),
+    },
+  });
+  await t.claim();
+  await t.finish();
+  assert.equal(await t.column(), 'Blocked');
+  assert.match(t.needsYou()[0], /this gate fails on main too, so temper starts no fix: node red\.mjs/);
+  assert.deepEqual(rolesThatRan(t), ['engineer card', 'reviewer card', 'qa card', 'check card']);
+  assert.equal(held(t).isToFix, false);
 });
 
 test('the files of a conflict are redacted in the note', async () => {
