@@ -430,6 +430,42 @@ Also: a Reviewer's second round has the range from the task's first start commit
 - [ ] **Step 4: Run and see them pass.**
 - [ ] **Step 5: Commit** — `feat(TEMPER-124): fix a finished pull request that broke`
 
+### Task 9b: A gate or a CI check that fails on main too goes straight to Blocked
+
+**The user's ruling (2026-12-24). It wins over grill-decision-3.md, the spec and the plan:** a gate that already fails on main sends the card straight to Blocked, saying it fails on main too, with no fix round and no decision.
+
+**Why two places:** the Check runs every gate before landing does, so it is the first to meet a gate that is red on main. A rule in landing alone would hardly ever apply.
+
+**What must be true:**
+- When a gate fails, or times out, at landing: temper runs the gates on main's newest commit, in a clean scratch clone. The same command fails there too: Blocked.
+- When the Check blocks and a gate in its report failed (code reads that from the proof in the session's log, not from the finding's words): the same question, asked by the same code. The same command fails on main too: Blocked, also when the Check has other findings.
+- The Blocked text names the gate, says that it fails on main too, gives the gate's error (redacted, then cut to size), and tells the user to put it right on main first and how the card goes on after that. Only options that work today.
+- The gate passes on main: a fix round, as now.
+- temper cannot tell (the gates could not run on main, or another gate before this one fails there): Blocked with exactly what happened. No default carries on.
+- A command that is only in the card's own `Gates:` line, and not in main's, is the card's own: a fix round, as now.
+- Main is looked at only after a gate failed on the card, never on a green run.
+- This adds no event that counts as a fix or a decision, and leaves no `isToFix` mark.
+- It holds for a first landing and for a landing or a Check inside a fix of a finished pull request.
+
+**Red CI on GitHub follows the same rule (user, 2026-12-24):** when a check that failed on the card's pull request also failed on main's newest commit, the card goes straight to Blocked, saying it fails on main too, with no fix round and no decision.
+- Checks are compared by name, as GitHub gives them, and by GitHub's answer for main's commit. temper runs nothing itself for this.
+- One failed check that is red on main too is enough, also when other checks failed.
+- Main's run of that check is still going: wait for the next poll, and STATUS says so. The wait must end like the waits for checks that exist today.
+- Main has no run of that check, as with a workflow that runs on pull requests only: it is the card's own, so a fix round, as now.
+- GitHub can't be reached: the next poll tries again, as now.
+- The Blocked text names the check and gives the log's end as the "CI failed" comment does today.
+
+**Files:** your choice, within the limits. `lib/land.ts` has 795 lines already: put new code in a file of its own where it can go, and reuse how landing makes a scratch clone and runs gates (safe git, no secrets in the environment, its timeout, its compose project, its clean-up). Nothing is copied.
+
+**Tests, each seen failing first:**
+- landing: red on both, Blocked with the text, no Engineer and no Tech lead; red on the card only, a fix round; the gates cannot run on main, Blocked with the reason;
+- the Check: red on both, Blocked with no fix round; red on the card only, a fix round; a blocking finding with every gate green, a fix round and main never looked at;
+- a gate only in the card's own `Gates:` line: a fix round;
+- CI: red on both, Blocked with the text and no Engineer; red on the card only, a fix round; main's run still going, a wait and then the right answer; no such check on main, a fix round; a different check red on main, a fix round;
+- the scratch clone is gone afterwards, also after a failure; a secret in the gate's output is redacted.
+
+**Commit:** `feat(TEMPER-124): block a card for what fails on main too`
+
 ### Task 10: The docs, the briefs and two evals
 
 **Files:**
