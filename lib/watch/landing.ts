@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import { prStore } from '../prs.ts';
 import type { PrStore } from '../prs.ts';
+import { dropFix } from '../team/finished-cards.ts';
 import { landingEntry } from '../time-cost.ts';
 import { LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
@@ -70,6 +71,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
         throw err;
       });
     ctx.dirty = true;
+    if (result.ok) dropFix(m.finishedCards, card.id);
     const how = landingOutcome(result);
     if (how) await log(landStart, how);
   } catch (err) {

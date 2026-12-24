@@ -6,7 +6,7 @@ import { nextStep } from '../team/core/decisions/next-step.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { temperStopped, waitsForFix, whatBroke } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
-import { failureToFix, markToFix, type FinishedCard } from '../team/finished-cards.ts';
+import { dropFix, failureToFix, markToFix, type FinishedCard } from '../team/finished-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -16,7 +16,7 @@ export type CardSpeaker = {
   tell(card: Card, changes: Partial<CardStory>): Promise<void>;
   block(card: Card, needs: NeedsYou): Promise<void>;
   // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
-  // moved it: the caller then Blocks it.
+  // moved it out of In Progress and In Review: the caller then Blocks it.
   sendToFix(card: Card, failure: LandingFailure): Promise<boolean>;
   // For a card that Kaneo kept from being sent. False when the card is not on its way to a fix.
   finishSending(card: Card): Promise<boolean>;
@@ -54,10 +54,11 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
       await block(o, ctx, card, needs);
-      const finished = m.finishedCards.get(card.id);
-      if (finished !== undefined) finished.isToFix = false;
+      dropFix(m.finishedCards, card.id);
     },
-    async sendToFix(card, failure) {
+    async sendToFix({ id }, failure) {
+      // The user may have moved it since the caller read it, as gates can run for long.
+      const card = await ctx.board.getCard(id);
       const finished = heldCard(card);
       if (finished === undefined) return false;
       if (!finished.isToFix) markToFix(finished, failure);

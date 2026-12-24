@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
+import { stopped } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { writePause } from '../lib/vm/pause.ts';
 import { blockedPr, fake, git, ID, landingCard, MIN, setup, story } from './helpers/watch-setup.mjs';
@@ -250,7 +251,7 @@ describe('a finished card that temper holds', () => {
   }
 
   // The watcher is paused, so it claims nothing. `setKaneo(refuses)` makes Kaneo answer 503 to the requests it picks.
-  async function finished({ card = { column: 'In Review' }, phase = 'review', checks = ['pass'], isHeld = true, ...rest } = {}) {
+  async function finished({ card = { column: 'In Review' }, phase = 'review', checks = ['pass'], isHeld = true, events = BUILT, ...rest } = {}) {
     const t = await setup({ cards: [story(card)], ...rest });
     commitTo(t, PR_BRANCH, 'thing.txt', 'ours\n');
     const pr = { number: 1, head: PR_BRANCH, base: 'main', url: 'https://github.com/o/app/pull/1', state: 'OPEN', checks };
@@ -266,7 +267,7 @@ describe('a finished card that temper holds', () => {
     const opts = { ...t.opts, fetch };
     const { finishedCards } = memoOf(opts);
     const { id } = t.tasks.s;
-    if (isHeld) finishedCards.set(id, { onTeam: {}, names: {}, worktree: {}, progress: { plan: PLAN, events: BUILT }, isToFix: false });
+    if (isHeld) finishedCards.set(id, { onTeam: {}, names: {}, worktree: {}, progress: { plan: PLAN, events }, isToFix: false });
     return {
       ...t, setPr, opts,
       setKaneo: (picks) => { refuses = picks; },
@@ -346,6 +347,73 @@ describe('a finished card that temper holds', () => {
     await t.poll();
     await assertSentToFix(t, 'land-failed');
     assert.equal(lands, 1);
+  });
+
+  const GATE_FAILED = { reason: 'land-failed', detail: 'gate failed: pnpm test' };
+
+  // The gates fail, once the user has moved the card to `column`.
+  async function landWhileTheUserMovesItTo(column) {
+    const land = async ({ card, sendToFix, block }) => {
+      await t.move('s', column);
+      if (!(await sendToFix(card, GATE_FAILED))) await block(card, stopped(GATE_FAILED.detail, PR_BRANCH));
+      return { ok: false, reason: GATE_FAILED.detail };
+    };
+    const t = await finished({ card: landingCard, phase: 'building', land });
+    await t.poll();
+    return t;
+  }
+
+  test('that the user moved to In Review while its gates ran is sent back all the same', async () => {
+    await assertSentToFix(await landWhileTheUserMovesItTo('In Review'), 'land-failed');
+  });
+
+  test('that the user moved to Backlog while its gates ran is Blocked with the reason, and waits for no fix', async () => {
+    const t = await landWhileTheUserMovesItTo('Backlog');
+    assert.equal(await t.column('s'), 'Blocked');
+    assert.match(t.needsYou('s')[0], /gate failed: pnpm test/);
+    assert.equal(t.said()[0], 'temper has stopped, and the card waits for you');
+    assert.deepEqual(t.newEvents(), []);
+    assert.equal(t.held().isToFix, false);
+  });
+
+  test('has no event yet when Kaneo cannot say where the card is', async () => {
+    const land = async ({ card, sendToFix }) => {
+      t.setKaneo(() => true);
+      await sendToFix(card, GATE_FAILED);
+    };
+    const t = await finished({ card: landingCard, phase: 'building', land });
+    await t.poll().catch(() => {});
+    assert.deepEqual(t.newEvents(), []);
+    assert.equal(t.held().isToFix, false);
+  });
+
+  test('that lands after all, half sent and moved to Testing, waits for no fix any more', async () => {
+    let lands = 0;
+    const land = async ({ card, sendToFix }) => {
+      lands += 1;
+      if (lands > 1) return { ok: true };
+      await sendToFix(card, GATE_FAILED);
+      return { ok: false, reason: GATE_FAILED.detail };
+    };
+    const t = await finished({ card: landingCard, phase: 'building', land });
+    t.setKaneo((method, url) => method === 'DELETE' && url.includes('/label/'));
+    await t.poll();
+    assert.equal(t.held().isToFix, true);
+    t.setKaneo(() => false);
+    await t.move('s', 'Testing');
+    await t.poll();
+    assert.equal(lands, 2);
+    assert.equal(t.held().isToFix, false);
+  });
+
+  test('says that the user is asked, and promises no fix, when the last fix came after a decision', async () => {
+    const failed = { kind: 'landing-failed', failure: GATE_FAILED };
+    const fix = roundBy('engineer', 'card');
+    const decision = roundBy('tech-lead', 'card');
+    decision.handoff.fields = { answer: 'Do it another way.' };
+    const t = await finished({ checks: ['fail'], events: [...BUILT, failed, fix, failed, decision, fix] });
+    await t.poll();
+    assert.deepEqual(t.said(), ['CI failed on the pull request', 'temper asks you how to go on.']);
   });
 
   for (const [what, breakIt, said] of [

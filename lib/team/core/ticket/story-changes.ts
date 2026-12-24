@@ -101,7 +101,8 @@ export function whatBroke({ reason }: LandingFailure): string {
 }
 
 export function waitsForFix(failure: LandingFailure, next: Step): Pick<CardStory, 'now' | 'next'> {
-  return { now: `${whatBroke(failure)}, and temper will fix it`, next: turnInWords(next) };
+  const promise = next.kind === 'ask-user' ? '' : ', and temper will fix it';
+  return { now: `${whatBroke(failure)}${promise}`, next: turnInWords(next) };
 }
 
 export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next'> {
