@@ -30,6 +30,7 @@ const noteFileOf = (t, sessionId) => {
   const [commit, file] = added.split('\n').filter(Boolean);
   return git(t.worktree, 'show', `${commit}:${file}`);
 };
+const notAccepted = (t) => t.comment('REPORTS').split('\n').filter((line) => line.startsWith('report not accepted: '));
 const localFilesOf = (t, sessionId) => readdirSync(t.o.paths.cards).filter((name) => name.startsWith(sessionId));
 
 async function untilBetweenTries(t) {
@@ -66,8 +67,18 @@ describe('two tries that both fail stop the card with both reasons', { concurren
       const t = await claimed(architects(...sessions, GOOD));
       await assertStopped(t, new RegExp(`${START}${reasons}\n\`\`\``));
       assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
+      assert.match(notAccepted(t).join('\n'), new RegExp(`^${reasons.replaceAll(/try \d/g, 'report not accepted')}$`));
     });
   }
+});
+
+test('a reason over many lines is one line under the report', async () => {
+  const [writeTest, runTest, ...rest] = GOOD_WORK['engineer 1'];
+  const hidesResult = { bash: `${runTest.bash}\necho over` };
+  const work = [writeTest, hidesResult, ...rest.map((action) => (action.bash === runTest.bash ? hidesResult : action))];
+  const t = await claimed({ work: { 'engineer 1': [[...SKILLS, ...work, DONE], [HANG]] } });
+  await t.pollUntil(() => rolesThatRan(t).length === 4, 'the second try to start');
+  assert.match(notAccepted(t).join('\n'), /^report not accepted: .*you ran "node --test \S+ echo over", .*in a call of its own/);
 });
 
 describe('the second try', { concurrency: 4 }, () => {
@@ -159,10 +170,13 @@ test('while the history of the first try is saved, STATUS says that the same rol
 });
 
 describe('there is no second try, and the first one is on the card', { concurrency: 3 }, () => {
-  const assertOnlyFirst = (t) => {
+  const assertOnlyFirst = (t, why = /colour/) => {
     assert.deepEqual(rolesThatRan(t), ['architect card']);
     assert.equal(count(t.comment('REPORTS'), ', from the Architect'), 1);
     assert.ok(t.uploads().includes(`${sessionIds(t)[0]}.log.md`));
+    const [reason, ...others] = notAccepted(t);
+    assert.match(reason, why);
+    assert.deepEqual(others, []);
   };
 
   test('when the first one left the branch', async () => {
@@ -175,6 +189,12 @@ describe('there is no second try, and the first one is on the card', { concurren
     const t = await claimed({ ...architects(REFUSED, GOOD), limits: { cardCostLimitUsd: COST } });
     await assertStopped(t, /The card has reached its cost limit: cost \$0\.25 of \$0\.25/);
     assertOnlyFirst(t);
+  });
+
+  test('when the card has reached its cost limit after no report', async () => {
+    const t = await claimed({ ...architects(NO_REPORT, GOOD), limits: { cardCostLimitUsd: COST } });
+    await assertStopped(t, /The card has reached its cost limit/);
+    assertOnlyFirst(t, /^report not accepted: it ended without writing a report$/);
   });
 
   test('when its note cannot be committed', async () => {
@@ -192,6 +212,15 @@ describe('there is no second try, and the first one is on the card', { concurren
     assert.equal(await t.column(), 'Backlog');
     assert.deepEqual(t.needsYou(), []);
     assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, as the card was moved to Backlog\. \*\*Next:\*\* nothing/);
+    assertOnlyFirst(t);
+  });
+
+  test('when the card is deleted between the tries', async () => {
+    const t = await claimed(architects(REFUSED, GOOD));
+    await untilBetweenTries(t);
+    t.fake.state.tasks = [];
+    assert.equal(await t.poll(), 'finished');
+    assert.ok(t.posts.some((line) => /KAN-1 watch: note — deleted from the board; what its last role did is in /.test(line)), t.posts.join('\n'));
     assertOnlyFirst(t);
   });
 
@@ -242,5 +271,6 @@ test('a secret in both refusals is in neither the note on the ticket nor NEEDS Y
   const t = await claimed(architects(withSecret('colour'), withSecret('shape')));
   await assertStopped(t, /try 1: .*colour \*\*\*.*\ntry 2: .*shape \*\*\*/);
   assert.match(t.comment('NOTES'), /why: .*colour \*\*\*/);
+  assert.match(notAccepted(t).join('\n'), /colour \*\*\*.*\n.*shape \*\*\*/);
   assert.equal(JSON.stringify(t.fake.requests.map(({ body }) => body)).includes('hunter'), false);
 });

@@ -11,6 +11,8 @@ import { workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf } from './session-result.ts';
 
+type AfterRole = { next: string; advance: Advance };
+
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const refused = await announceRole(build, round, turnAfterInWords(build.progress, round.step));
   return refused === null ? { phase: { kind: 'announced', round } } : blocked(refused);
@@ -60,10 +62,10 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   return { phase, changes: { ending: { kind: 'block', needs: role.problem } } };
 }
 
-export async function sayRoleEnded({ ticket, ending }: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
+export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
+  const { ticket } = build;
   await ticket.hideRole();
-  const getsAnotherTry = ending === null && role.tryAgain !== null;
-  const next = getsAnotherTry ? secondTryInWords(role.round.step) : ticket.story().next;
+  const next = secondTryAfter(build, role)?.next ?? ticket.story().next;
   await ticket.tryToWrite({ ...savingHistory(workerOf(role.round)), next });
   return { phase: { kind: 'saving', role } };
 }
@@ -74,23 +76,27 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
-  const after = build.ending === null ? afterRole(build, role) : null;
-  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, isLastChance });
+  const secondTry = secondTryAfter(build, role);
+  const after = secondTry ?? nextStepAfter(build, role);
+  const getsAnotherTry = secondTry !== null;
+  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, getsAnotherTry, isLastChance });
   if (after === null) return { phase: { kind: 'closing' } };
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
 }
 
-function afterRole({ progress, onTeam }: Build, role: EndedRole): { next: string; advance: Advance } {
-  const { round, tryAgain } = role;
-  if (tryAgain !== null) {
-    return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: tryAgain } } };
-  }
+function secondTryAfter({ ending }: Build, { round, tryAgain }: EndedRole): AfterRole | null {
+  if (ending !== null || tryAgain === null) return null;
+  return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: tryAgain } } };
+}
+
+function nextStepAfter({ ending, progress, onTeam }: Build, role: EndedRole): AfterRole | null {
+  if (ending !== null) return null;
   const newProgress = progressAfter(progress, role);
   const designFiles = role.designFiles ?? onTeam.designFiles;
   return {
     next: turnInWords(nextStep(newProgress)),
     advance: {
-      phase: { kind: 'between', lastAtWork: workerOf(round) },
+      phase: { kind: 'between', lastAtWork: workerOf(role.round) },
       changes: { progress: newProgress, onTeam: { ...onTeam, designFiles } },
     },
   };

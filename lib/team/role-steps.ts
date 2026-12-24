@@ -13,7 +13,7 @@ import { noteFileText } from './core/note.ts';
 import { roleAtWork } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
-import { sessionEnding } from './core/ticket/comments.ts';
+import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
 import type { SessionResult } from './core/types.ts';
@@ -111,10 +111,11 @@ export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, isLastChance }: { next: string | null; isLastChance: boolean },
+  { next, getsAnotherTry, isLastChance }: { next: string | null; getsAnotherTry: boolean; isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
+  const whyNotAccepted = whyTryAgain(result);
   const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
@@ -123,7 +124,10 @@ export async function saveRole(
       cameTo: ended.stoppedByWatcher ? 'was stopped by temper' : resultInWords(result),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
-      ending: sessionEnding({ ...ended, temperVersion: m.version }),
+      ending: [
+        ...(whyNotAccepted === null ? [] : [notAcceptedLine(whyNotAccepted)]),
+        ...sessionEnding({ ...ended, temperVersion: m.version }),
+      ],
       links,
       missing,
       next,
@@ -131,8 +135,7 @@ export async function saveRole(
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // The second try may prove its work with what the first one ran.
-  const isNeededAgain = role.tryAgain !== null && next !== null;
-  if (isWhole && !isNeededAgain) deleteLocalCopies(work, round);
+  if (isWhole && !getsAnotherTry) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 
