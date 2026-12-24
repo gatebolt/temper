@@ -22,8 +22,9 @@ const IDS = [
 ];
 const SUBSCRIPTION = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' };
 const EXIT_AT_ONCE = 'exit 0';
+const OLD_NODE = `data:text/javascript,Object.defineProperty(process, 'versions', { value: { node: '22.21.0' } })`;
 
-type Setup = { ids?: string[]; login?: object; ending?: string };
+type Setup = { ids?: string[]; login?: object; ending?: string; path?: string; nodeOptions?: string[] };
 
 // npm's compile cache would leave files in the TMPDIR the tests look into.
 function fakeClaude(records: string, ending: string): string {
@@ -44,7 +45,7 @@ esac
 `;
 }
 
-function setUp({ ids = IDS, login = SUBSCRIPTION, ending = EXIT_AT_ONCE }: Setup = {}) {
+function setUp({ ids = IDS, login = SUBSCRIPTION, ending = EXIT_AT_ONCE, path }: Setup = {}) {
   const records = tempDir('records-');
   const temporary = tempDir('run-evals-');
   const home = tempDir('home-');
@@ -57,7 +58,7 @@ function setUp({ ids = IDS, login = SUBSCRIPTION, ending = EXIT_AT_ONCE }: Setup
     ...process.env,
     HOME: home,
     TMPDIR: temporary,
-    PATH: `${bin}${delimiter}${process.env.PATH}`,
+    PATH: path ?? `${bin}${delimiter}${process.env.PATH}`,
     ANTHROPIC_API_KEY: 'made-up-key',
     ANTHROPIC_AUTH_TOKEN: 'made-up-token',
   };
@@ -66,7 +67,8 @@ function setUp({ ids = IDS, login = SUBSCRIPTION, ending = EXIT_AT_ONCE }: Setup
 
 function runEvals(args: string[] = [], setup: Setup = {}) {
   const { records, temporary, home, env } = setUp(setup);
-  const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env });
+  const command = [...(setup.nodeOptions ?? []), SCRIPT, ...args];
+  const { status, stdout, stderr } = spawnSync(process.execPath, command, { encoding: 'utf8', env });
   const recorded = (file: string) => readFileSync(join(records, file), 'utf8').trimEnd().split('\n');
   const evalStarted = existsSync(join(records, 'arguments'));
   return { status, stdout, stderr, temporary, home, recorded, evalStarted };
@@ -164,6 +166,21 @@ test("no folder on that PATH is in the user's home", () => {
     evalPath(recorded).filter((folder) => folder.startsWith(home)),
     [],
   );
+});
+
+test('on an old Node no eval starts and the way to a newer one is named', () => {
+  const { status, stderr, evalStarted } = runEvals([], { nodeOptions: ['--import', OLD_NODE] });
+  assert.equal(status, 1);
+  assert.match(stderr, /22\.21\.0/);
+  assert.match(stderr, /fnm use/);
+  assert.equal(evalStarted, false);
+});
+
+test('without Claude Code on the PATH it says so and no eval starts', () => {
+  const { status, stderr, evalStarted } = runEvals([], { path: tempDir('empty-path-') });
+  assert.equal(status, 1);
+  assert.match(stderr, /Claude Code is not installed/);
+  assert.equal(evalStarted, false);
 });
 
 test('without a subscription login no eval starts', () => {
