@@ -184,6 +184,13 @@ test('the Engineer is told in the steps to run each proof command on its own, wi
   }
 });
 
+test('the Engineer is told to run the type checker before its last test run, and to leave the other gates', () => {
+  const message = messageFor('engineer', STORY_FACTS);
+  const step = message.split('\n').find((line) => line.startsWith('6. ')) ?? '';
+  assert.match(step, /^6\. If the repo has a type checker, run it and fix your errors.*Then run the tests again/);
+  assert.match(message, /Leave the other gates and the full suite to the Check/);
+});
+
 test('an Engineer who proves a failing test is told the plan decides what a test is', () => {
   const rule =
     "Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs. List each command, written the same, under test-passed-after-code too.";
