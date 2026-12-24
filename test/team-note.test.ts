@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, noteFileText, noteText } from '../lib/team/core/note.ts';
+import { findingIdsOf, isFixRound, noteFileText, noteText } from '../lib/team/core/note.ts';
 import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
@@ -29,6 +29,7 @@ for (const note of [
   null,
   { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
   { ...header, reason: 'root-cause' },
+  { ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['blocking: R1 lib/a.ts:3 a port'] },
 ] satisfies (Note | null)[]) {
   test(`findingIdsOf: ${note === null ? 'no note' : `a ${note.reason} note`} gives no ids`, () => {
     assert.deepEqual(findingIdsOf(note), []);
@@ -107,6 +108,16 @@ const texts: readonly [string, Note, string][] = [
     'an answer to two questions',
     { ...header, reason: 'answer', questions: ['which port?', 'which host?'], answer: '8080 on localhost' },
     `Answer:\n${headerText}\nquestion:\n- which port?\n- which host?\nanswer: 8080 on localhost`,
+  ],
+  [
+    'a note that asks for a decision',
+    {
+      ...header,
+      reason: 'decision-needed',
+      why: 'the Reviewer has blocked\n3 times in a row',
+      open: ['blocking: R1 src/a.ts:4 the port is hard-coded', 'conflict in lib/b.ts'],
+    },
+    `Decision needed:\n${headerText}\nwhy: the Reviewer has blocked 3 times in a row\nopen:\n- blocking: R1 src/a.ts:4 the port is hard-coded\n- conflict in lib/b.ts`,
   ],
   ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
   [
@@ -201,6 +212,34 @@ test('the newest reason stands on top of the older ones', () => {
   const older = { ...refused, why: 'the first reason' };
   const newer = { ...refused, why: 'the second reason' };
   assert.equal(noteFileText(null, [older, newer]), `${retryNoteText(newer)}\n\n${retryNoteText(older)}`);
+});
+
+const decided: RetryNote = {
+  reason: 'decision',
+  from: 'tech-lead',
+  to: 'engineer',
+  about: { role: 'engineer', task: 2, round: 2 },
+  why: 'R1 is still open',
+  answer: 'read the port\nfrom the settings',
+};
+const decidedLines = [
+  'Decided:',
+  'from: tech-lead',
+  'to: engineer',
+  'about: engineer, task 2, round 2',
+  'why: R1 is still open',
+  'answer: read the port from the settings',
+];
+
+test('a refused second try stands above the decision, and the decision above the job note', () => {
+  assert.equal(
+    noteFileText(reviewNote, [decided, refused]),
+    [...refusedLines, '', ...decidedLines, '', noteText(reviewNote)].join('\n'),
+  );
+});
+
+test('a note that asks for a decision starts no fix round', () => {
+  assert.equal(isFixRound({ ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] }), false);
 });
 
 test('a first job without a note gives only the reason', () => {

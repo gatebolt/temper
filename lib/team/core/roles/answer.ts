@@ -2,12 +2,12 @@ import type { KeyRule, Note } from '../types.ts';
 
 export const ANSWER: KeyRule = { key: 'answer', shape: 'value', required: true };
 
-export function isQuestion(note: Note | null): boolean {
-  return note?.reason === 'question';
+export function isAnswered(note: Note | null): boolean {
+  return note?.reason === 'question' || note?.reason === 'decision-needed';
 }
 
 export function withAnswer(workKeys: readonly KeyRule[], note: Note | null): readonly KeyRule[] {
-  if (!isQuestion(note)) return workKeys;
+  if (!isAnswered(note)) return workKeys;
   return [ANSWER, ...workKeys.map(optionalUnlessConditional)];
 }
 

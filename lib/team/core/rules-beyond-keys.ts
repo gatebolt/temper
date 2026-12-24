@@ -4,7 +4,7 @@ import { fencedText } from './markdown.ts';
 import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { ANSWER, isQuestion } from './roles/answer.ts';
+import { ANSWER, isAnswered } from './roles/answer.ts';
 import { NOTHING_TO_FIX, TEST_FAILED, TEST_PASSED, WHY_NO_TEST } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
@@ -14,7 +14,7 @@ import type { Invocation, Role } from './types.ts';
 const SHOWN_CRITERION = 'C2';
 
 function answeringRule({ note }: Invocation, work: string, workKeys: string): string {
-  if (!isQuestion(note)) return '';
+  if (!isAnswered(note)) return '';
   return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}.`;
 }
 
@@ -56,10 +56,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
     ),
   engineer: (invocation) =>
-    paragraphs(
-      testOrderRules(invocation),
-      'A new file that is there at the last pass must be committed.',
-    ),
+    paragraphs(testOrderRules(invocation), 'A new file that is there at the last pass must be committed.'),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note, slug }) => {
     const level = noteLevel(note);

@@ -22,7 +22,12 @@ export type StartingKey = HeaderKey | 'summary';
 export const STUCK_READER: Party = 'watcher';
 
 // These notes are about someone's work, which need not be the session's own.
-const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = ['question', 'investigate', 'quiet-session'];
+const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = [
+  'question',
+  'investigate',
+  'quiet-session',
+  'decision-needed',
+];
 
 export function startingLine(key: StartingKey, value: string): string {
   return `${key}: ${value}`;

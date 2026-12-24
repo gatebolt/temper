@@ -392,6 +392,13 @@ test('the researcher saves the page itself, not a summary of it, and quotes from
   assert.match(researcher, /choose another source/);
 });
 
+test('the check tells a refused handoff by the first line of its note, and takes no decision for a refusal', () => {
+  assert.match(
+    brief('check'),
+    /count only the second\. Its namesake in `notes\/` says on its first line that a handoff was refused\. A first line about a decision does not mean that\./,
+  );
+});
+
 test('the tech lead is told that only a chore may have no tests', () => {
   assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
 });

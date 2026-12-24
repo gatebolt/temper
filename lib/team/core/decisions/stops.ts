@@ -6,11 +6,13 @@ import { partyInWords, roleAtWork } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
-import type { RoleStep } from './next-step.ts';
+import type { RoleStep, Step } from './next-step.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
+// A loop tries five things at most: four rounds that failed and a decision. Five of these fit there too.
+const LONGEST_TRY = 1_250;
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
@@ -52,6 +54,11 @@ export function refusedTwice(who: string, tries: readonly FailedTry[], branch: s
     withDetails(`${who} had two tries, and neither gave a report that temper can accept`, reasons),
     branch,
   );
+}
+
+// `tried` is cut to size here, so it must be redacted already.
+export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
+  return stopped(withDetails(what, [tried.map((text) => cutTo(LONGEST_TRY, text)).join('\n\n')]), branch);
 }
 
 export function stopped(happened: string, branch: string): NeedsYou {
@@ -205,7 +212,7 @@ function problemReported(who: string, handoff: Handoff): string | null {
 }
 
 function tooManyPoints(who: string, { role, fields }: DoneHandoff): string | null {
-  if (role !== 'tech-lead' || Number(fields.points) <= MOST_POINTS) return null;
+  if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
   const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
   return withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
 }

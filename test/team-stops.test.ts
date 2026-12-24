@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import type { RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
-import type { Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
+import type { Note, Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -18,7 +18,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { refusedTwice, stopAfter, stopped, whyNotBuildable } = stops;
+const { refusedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -31,7 +31,17 @@ const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
   const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
-  return { kind: 'run', role, task, round: 1, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
+  return {
+    kind: 'run',
+    role,
+    task,
+    round: 1,
+    model: 'Sonnet',
+    reason: 'it fits',
+    note: null,
+    decision: null,
+    reviewed: null,
+  };
 }
 
 function stopFor(role: Role, result: SettledResult, errorText = '') {
@@ -53,6 +63,14 @@ function report(role: Role, start: { to?: Party }, lines: string[]): SettledResu
   const about = aboutText({ role: null, task, round });
   const text = [...startLines(role, { ...start, about }), ...lines, 'done'].join('\n');
   return accepted(readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts));
+}
+
+function decisionBy(role: 'architect' | 'tech-lead', ...lines: string[]): SettledResult {
+  const about = { role: 'engineer', task: 1, round: 3 } as const;
+  const note: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', why: 'R1 is open', open: ['R1'] };
+  const text = [...startLines(role, { about: aboutText(about) }), 'answer: Quote it.', ...lines, 'done'].join('\n');
+  const name = handoffName({ task: 'card', role, round: 2, sessionId: 's1' });
+  return accepted(readHandoff(name, text, { ...ROLE_SPECS[role].examples[0].facts, note }));
 }
 
 function fenced(...lines: string[]): string {
@@ -79,6 +97,17 @@ for (const [role, result] of [
     assert.equal(stopFor(role, result), null);
   });
 }
+
+for (const role of ['architect', 'tech-lead'] as const) {
+  test(`the card goes on after a decision of the ${role} that changes nothing else`, () => {
+    assert.equal(stopFor(role, decisionBy(role)), null);
+  });
+}
+
+test('a decision that finds the card too big stops it, as a first plan does', () => {
+  const tooBig = decisionBy('tech-lead', 'points: 8', 'split:', '- 5 points — Export to CSV — C1');
+  assert.match(stopFor('tech-lead', tooBig)?.happened ?? '', /sized the card at 8 points/);
+});
 
 const blockingCheck = (text: string) =>
   text
@@ -168,6 +197,30 @@ test('a very long first reason leaves room for the second one in NEEDS YOU', () 
     text,
     /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
   );
+});
+
+const ASKED: Extract<Step, { kind: 'ask-user' }> = {
+  kind: 'ask-user',
+  what: 'QA has failed 3 times in a row on the whole card, the last time after a decision',
+  tried: [
+    'QA (round 1):\nC1 fail — it is empty',
+    'The Tech lead decided:\nQuote it.',
+    'QA (round 3):\nC1 fail — a comma',
+  ],
+};
+
+test('the user is told each thing that was tried, in order, and what to do with the branch', () => {
+  assert.deepEqual(whatWasTried(ASKED, BRANCH), {
+    happened: `${ASKED.what}:\n${fenced('QA (round 1):', 'C1 fail — it is empty', '', 'The Tech lead decided:', 'Quote it.', '', 'QA (round 3):', 'C1 fail — a comma')}`,
+    options: OPTIONS,
+  });
+});
+
+test('five very long tries all have room in NEEDS YOU', () => {
+  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => `try number ${n}\n${'a long line\n'.repeat(2_000)}`);
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  for (const n of [1, 2, 3, 4, 5]) assert.match(text, new RegExp(`^try number ${n}$`, 'm'));
+  assert.equal(text.match(/… cut to fit/g)?.length, 5);
 });
 
 test('the card stops after a session that died, with its error', () => {
@@ -280,6 +333,7 @@ test('no NEEDS YOU advises deleting anything', () => {
   const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
     stopAfter: [stopFor('architect', { kind: 'died' })],
     refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
+    whatWasTried: [whatWasTried(ASKED, BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],

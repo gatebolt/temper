@@ -40,7 +40,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
-  retryNotes: { test: isRetryNoteList, is: 'a list of refused handoffs, each with to, about and why' },
+  retryNotes: { test: isRetryNoteList, is: "a list of refused handoffs and decisions, each with its reason's fields" },
   notePath: { test: orNull(isText), is: 'null or a path' },
   reviewRange: {
     test: orNull((value) => typeof value === 'string' && REVIEW_RANGE.test(value)),

@@ -6,13 +6,14 @@ import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './b
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import type { CardEvent } from './core/decisions/history.ts';
-import { nextStep, type RoleStep } from './core/decisions/next-step.ts';
-import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
+import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { startInstall } from './install.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
+import { redacted } from './session-result.ts';
 import { branchProblem, handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -115,7 +116,14 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
     case 'land':
       return { phase: { kind: 'handing-over' } };
+    case 'ask-user':
+      return askUser(build, step);
   }
+}
+
+function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
+  const [first, ...later] = step.tried.map((text) => redacted(text, o));
+  return blocked(whatWasTried({ ...step, tried: [first, ...later] }, branch));
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {

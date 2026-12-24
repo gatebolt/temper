@@ -37,6 +37,8 @@ export function turnInWords(step: Step): string {
       return 'temper takes .scratch/ out of the branch';
     case 'land':
       return 'temper runs the gates';
+    case 'ask-user':
+      return 'temper asks you how to go on';
   }
 }
 

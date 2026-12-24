@@ -53,6 +53,7 @@ export type Note = NoteHeader &
     | { reason: 'investigate'; problem: string }
     | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
     | { reason: 'question'; questions: Questions }
+    | { reason: 'decision-needed'; why: string; open: [string, ...string[]] }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type HandoffStart = HandoffName & { summary: string };
@@ -109,7 +110,8 @@ export type RoleSpec = {
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
-export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string };
+export type Decision = { reason: 'decision'; from: Role; to: Role; about: About; why: string; answer: string };
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision;
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }
   | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }

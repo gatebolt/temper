@@ -4,7 +4,7 @@ import type { AcceptedRound, CardEvent, LandingFailure, Progress } from '../lib/
 import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf } from '../lib/team/core/note.ts';
+import { findingIdsOf, noteFileText } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
@@ -14,7 +14,8 @@ import { startLines } from './helpers/handoff-text.ts';
 
 type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
 type Script = { rounds?: Record<string, Outcome>; landings?: LandingFailure[] };
-type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[] };
+type AskUser = Extract<Step, { kind: 'ask-user' }>;
+type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]; asked: AskUser | null };
 
 const NOTHING_DONE: Progress = { plan: null, events: [] };
 
@@ -34,6 +35,12 @@ function minorFinding(id: string): Finding {
   return { id, severity: 'minor', location: null, text: `${id} could be better` };
 }
 
+const STILL_R1: Outcome = {
+  findings: [blockingFinding('R1')],
+  previous: [{ id: 'R1', status: 'still', text: 'it is wrong' }],
+};
+const asksFor = (ask: Role, id: string): Outcome => ({ fields: { ask }, findings: [blockingFinding(id)] });
+
 const found = (...findings: Finding[]): Outcome => ({ findings });
 const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome => ({
   fields: {
@@ -43,6 +50,7 @@ const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome => ({
     docs: `${docs} — the README on the flag`,
   },
 });
+const ANSWER = 'Quote the field in csv.ts, not in rows.ts.';
 const NOTHING_TO_FIX: Outcome = { fields: { 'nothing-to-fix': 'the runner had no disk space' } };
 const CI_FAILED: LandingFailure = { reason: 'ci-failed', commit: 'c1', log: 'no space left' };
 const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnpm test failed' };
@@ -51,7 +59,7 @@ const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
 const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 
 function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
-  const { role, task, round } = step;
+  const { role, task, round, note } = step;
   return {
     handoff: {
       kind: 'done',
@@ -60,7 +68,7 @@ function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
       round,
       sessionId: nameOf(step),
       summary: 'Did the job.',
-      fields: {},
+      fields: note?.reason === 'decision-needed' ? { answer: ANSWER } : {},
       proof: [],
       findings: [],
       previous: [],
@@ -71,7 +79,11 @@ function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   };
 }
 
-function eventAfter(step: Step, { rounds = {} }: Script, failure: LandingFailure | undefined): CardEvent {
+function eventAfter(
+  step: Exclude<Step, AskUser>,
+  { rounds = {} }: Script,
+  failure: LandingFailure | undefined,
+): CardEvent {
   switch (step.kind) {
     case 'run':
       return { kind: 'round', ...accepted(step, rounds[nameOf(step)]) };
@@ -84,15 +96,16 @@ function eventAfter(step: Step, { rounds = {} }: Script, failure: LandingFailure
   }
 }
 
-// Works on the card until it is ready to merge. The script says what a round or a landing came to, if it did not pass.
+// Works on the card until it is ready to merge or the user is asked. The script says what a round or a landing came to, if it did not pass.
 function follow(plan: PlanTask[], script: Script = {}): Walk {
   const landings = [...(script.landings ?? [])];
-  const walk: Walk = { order: [], roleSteps: [], events: [] };
+  const walk: Walk = { order: [], roleSteps: [], events: [], asked: null };
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
     const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const step = nextStep({ plan: isPlanned ? plan : null, events: walk.events });
     walk.order.push(nameOf(step));
+    if (step.kind === 'ask-user') return { ...walk, asked: step };
     if (step.kind === 'run') walk.roleSteps.push(step);
     walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));
   }
@@ -592,3 +605,195 @@ for (const [what, script, work] of [
     });
   });
 }
+
+const SAME_FINDING_TWICE: Script = {
+  rounds: { 'reviewer 1 r1': found(blockingFinding('R1'), minorFinding('R2')), 'reviewer 1 r2': STILL_R1 },
+};
+const WHY_R1 = 'the Reviewer has blocked 2 times in a row on task 1, with R1 still open';
+
+test('the same finding still open after a fix: the Tech lead decides, and then the Engineer and the Reviewer go on', () => {
+  const walk = follow(oneTask, SAME_FINDING_TWICE);
+  assert.deepEqual(orderAfter('reviewer 1 r2', walk).slice(0, 4), [
+    'tech-lead card r2',
+    'engineer 1 r3',
+    'reviewer 1 r3',
+    'tech-writer card r1',
+  ]);
+  const { model, reason, note, decision } = stepNamed('tech-lead card r2', walk);
+  assert.deepEqual([model, reason], ['Opus', 'a fix did not help, so someone senior decides']);
+  assert.equal(decision, null);
+  assert.deepEqual(note, {
+    from: 'watcher',
+    to: 'tech-lead',
+    about: { role: 'engineer', task: 1, round: 3 },
+    reason: 'decision-needed',
+    why: WHY_R1,
+    open: ['blocking: R1 lib/a.ts:3 R1 is wrong'],
+  });
+});
+
+test('the Engineer after a decision keeps its own note, with the decision on top in its file', () => {
+  const { note, decision } = stepNamed('engineer 1 r3', follow(oneTask, SAME_FINDING_TWICE));
+  assert.deepEqual(decision, {
+    reason: 'decision',
+    from: 'tech-lead',
+    to: 'engineer',
+    about: { role: 'engineer', task: 1, round: 3 },
+    why: WHY_R1,
+    answer: ANSWER,
+  });
+  assert.equal(
+    noteFileText(note, [decision]),
+    [
+      'Decided:',
+      'from: tech-lead',
+      'to: engineer',
+      'about: engineer, task 1, round 3',
+      `why: ${WHY_R1}`,
+      `answer: ${ANSWER}`,
+      '',
+      'Review blocking on task 1, round 2:',
+      'from: reviewer',
+      'to: engineer',
+      'about: task 1, round 3',
+      'findings:',
+      '- blocking: R1 lib/a.ts:3 R1 is wrong',
+    ].join('\n'),
+  );
+});
+
+test('a fix without a decision before it has none', () => {
+  const walk = follow(oneTask, SAME_FINDING_TWICE);
+  const decided = walk.roleSteps.filter(({ decision }) => decision !== null);
+  assert.deepEqual(decided.map(nameOf), ['engineer 1 r3']);
+});
+
+const CHECK_BLOCKS_TWICE = { 'check card r1': asksFor('tech-lead', 'K1'), 'check card r2': asksFor('architect', 'K2') };
+
+test('the role that the last Check names decides, and that is not the design of the card', () => {
+  const walk = follow(oneTask, { rounds: CHECK_BLOCKS_TWICE });
+  assert.deepEqual(orderAfter('check card r2', walk), [
+    'architect card r2',
+    'engineer card r2',
+    'reviewer card r2',
+    'merge-base',
+    'qa card r3',
+    'clear-scratch',
+    'check card r3',
+    'land',
+  ]);
+  const { model, note } = stepNamed('architect card r2', walk);
+  assert.equal(model, 'Opus');
+  assert.equal(
+    note?.reason === 'decision-needed' && note.why,
+    'the Check has blocked 2 times in a row on the whole card',
+  );
+});
+
+test("a review that blocks the decided fix is fixed without the decision, which was the Check's", () => {
+  const rounds = { ...CHECK_BLOCKS_TWICE, 'reviewer card r2': found(blockingFinding('R1')) };
+  const walk = follow(oneTask, { rounds });
+  assert.deepEqual(orderAfter('reviewer card r2', walk).slice(0, 2), ['engineer card r3', 'reviewer card r3']);
+  assert.equal(stepNamed('engineer card r2', walk).decision?.from, 'architect');
+  assert.equal(stepNamed('engineer card r3', walk).decision, null);
+});
+
+test('the decision after QA failed the product and the docs goes to the Engineer and the Tech writer', () => {
+  const rounds = { 'qa card r1': testedAs('fail', 'fail'), 'qa card r2': testedAs('fail', 'fail') };
+  const walk = follow(oneTask, { rounds });
+  assert.deepEqual(orderAfter('qa card r2', walk).slice(0, 4), [
+    'tech-lead card r2',
+    'engineer card r2',
+    'reviewer card r2',
+    'tech-writer card r3',
+  ]);
+  const { note } = stepNamed('tech-lead card r2', walk);
+  assert.deepEqual(note?.reason === 'decision-needed' && note.open, [
+    'C2 fail — a comma splits a field',
+    'docs: fail — the README on the flag',
+  ]);
+  for (const role of ['engineer', 'tech-writer'] as const) {
+    const { decision, round } = stepNamed(role === 'engineer' ? 'engineer card r2' : 'tech-writer card r3', walk);
+    assert.equal(decision?.answer, ANSWER);
+    assert.equal(decision.to, role);
+    assert.deepEqual(decision.about, { role, task: 'card', round });
+  }
+});
+
+test('docs that fail QA twice: the Tech lead decides, and the Tech writer goes on without an Engineer', () => {
+  const rounds = { 'qa card r1': testedAs('pass', 'fail'), 'qa card r2': testedAs('pass', 'fail') };
+  const walk = follow(oneTask, { rounds });
+  assert.deepEqual(orderAfter('qa card r2', walk).slice(0, 3), [
+    'tech-lead card r2',
+    'tech-writer card r3',
+    'merge-base',
+  ]);
+  assert.equal(stepNamed('tech-writer card r3', walk).decision?.answer, ANSWER);
+  const { note } = stepNamed('tech-lead card r2', walk);
+  assert.deepEqual(note?.about, { role: 'tech-writer', task: 'card', round: 3 });
+});
+
+for (const [what, failure, open] of [
+  ['a gate', GATE_FAILED, ['landing failed: pnpm test failed']],
+  ['CI', CI_FAILED, ['CI failed on commit c1: no space left']],
+  ['a conflict', CONFLICT, ['conflict in lib/a.ts']],
+] satisfies [string, LandingFailure, string[]][]) {
+  test(`the second failed landing in a row, by ${what}, goes to the Tech lead`, () => {
+    const { note } = stepNamed('tech-lead card r2', follow(oneTask, { landings: [GATE_FAILED, failure] }));
+    assert.deepEqual(note?.reason === 'decision-needed' && [note.why, note.open], [
+      'landing has failed 2 times in a row on the whole card',
+      open,
+    ]);
+  });
+}
+
+test('red CI with nothing to fix lands again, and a second one still has a decision first', () => {
+  const walk = follow(oneTask, {
+    rounds: { 'engineer card r1': NOTHING_TO_FIX, 'engineer card r2': NOTHING_TO_FIX },
+    landings: [CI_FAILED, CI_FAILED],
+  });
+  assert.deepEqual(orderAfter('engineer card r1', walk), [
+    'clear-scratch',
+    'land',
+    'tech-lead card r2',
+    'engineer card r2',
+    'clear-scratch',
+    'land',
+  ]);
+});
+
+test('a finding after the decision asks the user, with each round and the decision in order', () => {
+  const rounds = { ...SAME_FINDING_TWICE.rounds, 'reviewer 1 r3': found(blockingFinding('R3')) };
+  const { order, asked } = follow(oneTask, { rounds });
+  assert.deepEqual(order.slice(-3), ['engineer 1 r3', 'reviewer 1 r3', 'ask-user']);
+  assert.deepEqual(asked, {
+    kind: 'ask-user',
+    what: 'The Reviewer has blocked 3 times in a row on task 1, the last time after a decision',
+    tried: [
+      'The Reviewer (task 1, round 1):\nblocking: R1 lib/a.ts:3 R1 is wrong',
+      'The Reviewer (task 1, round 2):\nblocking: R1 lib/a.ts:3 R1 is wrong',
+      `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`,
+      'The Reviewer (task 1, round 3):\nblocking: R3 lib/a.ts:3 R3 is wrong',
+    ],
+  });
+});
+
+test('a landing that fails after the decision asks the user, whatever failed before', () => {
+  const { asked } = follow(oneTask, { landings: [GATE_FAILED, CI_FAILED, CONFLICT] });
+  assert.deepEqual(asked?.tried, [
+    'landing failed: pnpm test failed',
+    'CI failed on commit c1: no space left',
+    `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`,
+    'conflict in lib/a.ts',
+  ]);
+});
+
+test('what follows a decision is the fix, and nothing follows a question to the user', () => {
+  const twice = follow(oneTask, SAME_FINDING_TWICE);
+  const deciding = { plan: oneTask, events: twice.events.slice(0, twice.order.indexOf('tech-lead card r2')) };
+  const after = turnAfter(deciding, nextStep(deciding));
+  assert.equal(after !== null && nameOf(after), 'engineer 1 r3');
+  const { events } = follow(oneTask, { landings: [GATE_FAILED, GATE_FAILED, GATE_FAILED] });
+  const asking = { plan: oneTask, events };
+  assert.equal(turnAfter(asking, nextStep(asking)), null);
+});

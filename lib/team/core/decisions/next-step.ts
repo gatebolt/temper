@@ -1,9 +1,10 @@
 import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { Model, Note, Role, TaskRef } from '../types.ts';
+import type { Decision, Fields, Model, Note, Role, TaskRef } from '../types.ts';
 import {
   changedNothing,
+  hasDoneCardStep,
   isBaseMergedSinceLastChange,
   isFailing,
   isLater,
@@ -18,8 +19,18 @@ import {
   type FailedWork,
   type Progress,
 } from './history.ts';
+import { judgeOf, LOOPS, streakOf, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
-import { docsFailedNote, engineerNote, ownFindingsNote, qaLevelNote } from './step-notes.ts';
+import {
+  decisionFor,
+  decisionNeededNote,
+  docsFailedNote,
+  engineerNote,
+  ownFindingsNote,
+  qaLevelNote,
+  whatFailedAgain,
+  whatWasTriedIn,
+} from './step-notes.ts';
 
 export type RoleStep = {
   kind: 'run';
@@ -29,9 +40,15 @@ export type RoleStep = {
   model: Model;
   reason: string;
   note: Note | null;
+  decision: Decision | null;
   reviewed: AcceptedRound | null;
 };
-export type Step = RoleStep | { kind: 'merge-base' } | { kind: 'clear-scratch' } | { kind: 'land' };
+export type Step =
+  | RoleStep
+  | { kind: 'merge-base' }
+  | { kind: 'clear-scratch' }
+  | { kind: 'land' }
+  | { kind: 'ask-user'; what: string; tried: readonly [string, ...string[]] };
 
 type Events = readonly CardEvent[];
 type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
@@ -45,14 +62,16 @@ const MODEL_REASONS: Record<CardRole, string> = {
   check: 'every task has already been reviewed',
 };
 
+const WHY_DECIDE = 'a fix did not help, so someone senior decides';
+
 const NO_NOTE: NoteForRound = () => null;
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
     throw new Error('the pull request is ready to merge, so there is no next step');
   }
-  if (lastRound(events, 'architect', 'card') === null) return cardStep(events, 'architect', NO_NOTE);
-  if (lastRound(events, 'tech-lead', 'card') === null) return cardStep(events, 'tech-lead', NO_NOTE);
+  if (!hasDoneCardStep(events, 'architect')) return cardStep(events, 'architect', NO_NOTE);
+  if (!hasDoneCardStep(events, 'tech-lead')) return cardStep(events, 'tech-lead', NO_NOTE);
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
   return (
     taskStep(plan, events) ??
@@ -63,23 +82,24 @@ export function nextStep({ plan, events }: Progress): Step {
   );
 }
 
-// What comes next when the step passes. Null after landing, and after a Tech lead who has not written the plan yet,
-// as the plan names the next step.
+// What comes next when the step passes. Null after landing, when the user is asked, and after a Tech lead who has not
+// written the plan yet, as the plan names the next step.
 export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
-  if (step.kind === 'land') return null;
+  if (step.kind === 'land' || step.kind === 'ask-user') return null;
   if (step.kind === 'run' && step.role === 'tech-lead' && plan === null) return null;
   return nextStep({ plan, events: [...events, passed(step)] });
 }
 
-function passed(step: Exclude<Step, { kind: 'land' }>): CardEvent {
+function passed(step: Exclude<Step, { kind: 'land' | 'ask-user' }>): CardEvent {
   switch (step.kind) {
     case 'merge-base':
       return { kind: 'base-merged' };
     case 'clear-scratch':
       return { kind: 'scratch-cleared' };
     case 'run': {
-      const { role, task, round } = step;
-      const report = { sessionId: '', summary: '', fields: {}, proof: [], findings: [], previous: [] };
+      const { role, task, round, note } = step;
+      const fields: Fields = note?.reason === 'decision-needed' ? { answer: '' } : {};
+      const report = { sessionId: '', summary: '', fields, proof: [], findings: [], previous: [] };
       const handoff = { ...report, kind: 'done', role, task, round } as const;
       return { kind: 'round', handoff, startCommit: '', endCommit: '' };
     }
@@ -105,7 +125,8 @@ function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) 
   const built = lastRound(events, 'engineer', task);
   const failure = lastFailureForEngineer(events, task);
   if (failure !== null && isLater(failure, built)) {
-    return engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
+    const fix = engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
+    return stepAfterFailure(events, judgeOf(failure.event), fix);
   }
   if (built === null) return null;
   if (changedNothing(built.round)) {
@@ -121,13 +142,33 @@ function refuseUnlessCiFailed(failed: FailedWork | undefined, task: TaskRef): vo
   throw new Error(`the Engineer had nothing to fix on ${taskText(task)}, but only red CI may need no fix`);
 }
 
+function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
+  const streak = streakOf(events, judge, fix.task);
+  switch (whatNow(events, judge, fix.task)) {
+    case 'fix':
+      return { ...fix, decision: decisionFor(streak, fix) };
+    case 'decide':
+      return decisionStep(events, streak, fix);
+    case 'ask-user':
+      return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak) };
+  }
+}
+
+function decisionStep(events: Events, streak: Streak, fix: RoleStep): RoleStep {
+  const decider = LOOPS[streak.judge].decider(streak.last.event);
+  return { ...cardStep(events, decider, () => decisionNeededNote(streak, decider, fix)), reason: WHY_DECIDE };
+}
+
 function docsStep(events: Events): Step | null {
   const written = lastRound(events, 'tech-writer', 'card');
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
   const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
   const last = written.round.handoff;
-  if (failures.length > 0) return cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
+  if (failures.length > 0) {
+    const fix = cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
+    return stepAfterFailure(events, 'qa', fix);
+  }
   return isFailing(last) ? cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round)) : null;
 }
 
@@ -151,7 +192,7 @@ function checkStep(events: Events): Step | null {
 function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {
   const round = nextRound(events, role, 'card');
   const choice = { model: roleModel(role), reason: MODEL_REASONS[role] };
-  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), reviewed: null };
+  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), decision: null, reviewed: null };
 }
 
 function engineerStep(
@@ -161,7 +202,16 @@ function engineerStep(
   noteFor: NoteForRound,
 ): RoleStep {
   const round = nextRound(events, 'engineer', task);
-  return { kind: 'run', role: 'engineer', task, round, ...choose(round), note: noteFor(round), reviewed: null };
+  return {
+    kind: 'run',
+    role: 'engineer',
+    task,
+    round,
+    ...choose(round),
+    note: noteFor(round),
+    decision: null,
+    reviewed: null,
+  };
 }
 
 function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep {
@@ -171,7 +221,7 @@ function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep 
   const [first, ...later] = roundsToReview(events, task);
   const reviewed = { ...(later.at(-1) ?? first), startCommit: first.startCommit };
   const choice = { model: reviewerModel(engineer), reason: strongerThan('the Engineer', engineer) };
-  return { kind: 'run', role: 'reviewer', task, round, ...choice, note, reviewed };
+  return { kind: 'run', role: 'reviewer', task, round, ...choice, note, decision: null, reviewed };
 }
 
 function nextRound(events: Events, role: Role, task: TaskRef): number {

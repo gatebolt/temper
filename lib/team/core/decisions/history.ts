@@ -16,9 +16,9 @@ export type CardEvent =
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
-type PlacedRound = { at: number; round: AcceptedRound };
+export type PlacedRound = { at: number; round: AcceptedRound };
 export type FailedWork = RoundEvent | LandingFailed;
-type PlacedFailure = { at: number; event: FailedWork };
+export type PlacedFailure = { at: number; event: FailedWork };
 
 export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound[] {
   return events.flatMap((event, at) =>
@@ -36,6 +36,29 @@ export function isLater(one: { at: number } | null, other: { at: number } | null
 
 export function isFailing({ findings, fields }: DoneHandoff): boolean {
   return blockingIn(findings).length > 0 || fields.result === 'fail';
+}
+
+export function isFailure(event: CardEvent): event is FailedWork {
+  return event.kind === 'landing-failed' || (event.kind === 'round' && isFailing(event.handoff));
+}
+
+// Never the design or the plan of the card, which have no answer.
+export function isDecision({ role, fields }: DoneHandoff): boolean {
+  return (role === 'architect' || role === 'tech-lead') && fields.answer !== undefined;
+}
+
+export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' | 'tech-lead'): boolean {
+  return roundsOf(events, role, 'card').some(({ round }) => !isDecision(round.handoff));
+}
+
+// A decision is about the failure right before it, so one that comes after another failure is not about this one.
+export function decisionAfter(events: readonly CardEvent[], failedAt: number): PlacedRound | null {
+  for (const [at, event] of events.entries()) {
+    if (at <= failedAt) continue;
+    if (event.kind === 'round' && isDecision(event.handoff)) return { at, round: event };
+    if (isFailure(event)) return null;
+  }
+  return null;
 }
 
 export function changedNothing({ handoff }: AcceptedRound): boolean {

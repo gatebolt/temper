@@ -1,3 +1,4 @@
+import { oneLine } from '../../watch/text.ts';
 import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
@@ -5,7 +6,10 @@ import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
 import type { Finding, Note, Questions, RetryNote } from './types.ts';
 
-type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
+type UnlistedNote = Exclude<
+  Note,
+  { findings: unknown } | { failures: unknown } | { files: unknown } | { open: unknown }
+>;
 
 export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'review-blocking': 'Review blocking on task <n>, round <r>:',
@@ -22,6 +26,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   investigate: 'Investigate:',
   'quiet-session': 'Quiet session:',
   question: 'Question:',
+  'decision-needed': 'Decision needed:',
 };
 
 const FIX_ROUND_REASONS: readonly Note['reason'][] = [
@@ -58,6 +63,7 @@ function bodyLines(note: Note): string[] {
   if ('failures' in note) return [...listLines('failures', note.failures), ...findingsLines(note.findings)];
   if ('findings' in note) return findingsLines(note.findings);
   if ('files' in note) return listLines('files', note.files);
+  if ('open' in note) return [`why: ${oneLine(note.why)}`, ...listLines('open', note.open)];
   return namedValueLines(note);
 }
 

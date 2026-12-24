@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { noteText } from '../lib/team/core/note.ts';
+import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
-import type { Handoff, Invocation, Note, NoteFile, Role } from '../lib/team/core/types.ts';
+import type { Handoff, Invocation, Note, NoteFile, RetryNote, Role } from '../lib/team/core/types.ts';
 import { reviewInput } from './helpers/review-input.ts';
 
 const QUESTIONS = ['Which file quotes a field?', 'Does the header row quote too?'];
@@ -94,3 +94,29 @@ test("an Engineer's two questions come back from the Architect with their answer
     ].join('\n'),
   );
 });
+
+for (const role of ['architect', 'tech-lead'] as const) {
+  test(`the ${role} decides with an answer alone, to the watcher and about the work in its note`, () => {
+    const about = { role: 'engineer', task: 2, round: 3 } as const;
+    const why = 'the Reviewer has blocked 3 times in a row on task 2';
+    const open: [string] = ['blocking: R1 lib/export/csv.ts:12 a comma is not quoted'];
+    const needed: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', why, open };
+    const decider = invocation(role, { note: needed, notePath: 'n.md', retryNotes: [] });
+    const message = messageFor(decider);
+    assert.match(message, /Its first line is `Decision needed:`\./);
+    assert.match(message, /^Give answer alone when the (?:design|plan) stays the same\./m);
+    assert.deepEqual(startingLines(message), [`from: ${role}`, 'to: watcher', 'about: engineer, task 2, round 3']);
+
+    const report = read(decider, written(startingLines(message), `answer: ${ANSWER}`));
+    assert.ok(report.kind === 'done' && typeof report.fields.answer === 'string');
+    const decision: RetryNote = {
+      reason: 'decision',
+      from: role,
+      to: 'engineer',
+      about,
+      why,
+      answer: report.fields.answer,
+    };
+    assert.match(noteFileText(null, [decision]) ?? '', /^Decided:\n[^]*\nanswer: quoteField in /);
+  });
+}

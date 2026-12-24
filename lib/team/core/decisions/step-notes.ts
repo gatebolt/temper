@@ -1,9 +1,25 @@
+import { findingLine } from '../findings.ts';
+import { atLineStart, roleAtWork, taskText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, Finding, Note, NoteHeader, QaLevel, Role, TaskRef } from '../types.ts';
+import type {
+  About,
+  Decision,
+  DoneHandoff,
+  Finding,
+  HandoffName,
+  Note,
+  NoteHeader,
+  QaLevel,
+  Role,
+  TaskRef,
+} from '../types.ts';
 import type { FailedWork, LandingFailure } from './history.ts';
+import { failuresIn, findingsStillOpen, judgeInWords, type Streak } from './loops.ts';
 
 const QA_LEVEL: QaLevel = 1;
+
+type Fixer = Pick<HandoffName, 'role' | 'task' | 'round'>;
 
 export function engineerNote(failed: FailedWork, round: number): Note {
   if (failed.kind === 'landing-failed') return landingNote(failed.failure, round);
@@ -22,6 +38,76 @@ export function docsFailedNote(failures: readonly string[], last: DoneHandoff, r
 
 export function qaLevelNote(round: number): Note {
   return { from: 'watcher', to: 'qa', about: workOf('card', round), reason: 'qa-level', level: QA_LEVEL };
+}
+
+export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
+  const header: NoteHeader = { from: 'watcher', to: decider, about: fixOf(fixer) };
+  return {
+    ...header,
+    reason: 'decision-needed',
+    why: whyDecide(streak),
+    open: atLeastOne(openLines(streak.last.event)),
+  };
+}
+
+export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
+  if (streak.decision === null) return null;
+  const { role, fields } = streak.decision.round.handoff;
+  const answer = String(fields.answer);
+  return { reason: 'decision', from: role, to: fixer.role, about: fixOf(fixer), why: whyDecide(streak), answer };
+}
+
+export function whatFailedAgain(streak: Streak): string {
+  return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
+}
+
+export function whatWasTriedIn({ earlier, last, decision }: Streak): [string, ...string[]] {
+  const decided = decision === null ? [] : [decisionInWords(decision.round.handoff)];
+  return atLeastOne([...earlier.map(({ event }) => failureInWords(event)), ...decided, failureInWords(last.event)]);
+}
+
+function whyDecide(streak: Streak): string {
+  const stillOpen = findingsStillOpen(streak);
+  const failures = failuresInWords(streak);
+  return stillOpen.length === 0 ? failures : `${failures}, with ${stillOpen.join(', ')} still open`;
+}
+
+function failuresInWords(streak: Streak): string {
+  const { judge, task } = streak;
+  const failed = judge === 'qa' || judge === 'landing' ? 'has failed' : 'has blocked';
+  return `${judgeInWords(judge)} ${failed} ${failuresIn(streak)} times in a row on ${taskText(task)}`;
+}
+
+function failureInWords(failed: FailedWork): string {
+  const lines = openLines(failed).join('\n');
+  return failed.kind === 'landing-failed' ? lines : `${roleAtWork(failed.handoff)}:\n${lines}`;
+}
+
+function decisionInWords(handoff: DoneHandoff): string {
+  return `${roleAtWork(handoff)} decided:\n${String(handoff.fields.answer)}`;
+}
+
+function openLines(failed: FailedWork): string[] {
+  if (failed.kind === 'landing-failed') return landingLines(failed.failure);
+  const { handoff } = failed;
+  if (handoff.role !== 'qa') return blockingIn(handoff.findings).map(findingLine);
+  const { product, docs } = qaFailures(handoff);
+  return [...product, ...docs];
+}
+
+function landingLines(failure: LandingFailure): string[] {
+  switch (failure.reason) {
+    case 'land-failed':
+      return [`landing failed: ${failure.detail}`];
+    case 'ci-failed':
+      return [`CI failed on commit ${failure.commit}: ${failure.log}`];
+    case 'conflict':
+      return failure.files.map((file) => `conflict in ${file}`);
+  }
+}
+
+function fixOf({ role, task, round }: Fixer): About {
+  return { role, task, round };
 }
 
 function findingsNote(judged: DoneHandoff, to: Role, listed: readonly Finding[], round: number): Note {

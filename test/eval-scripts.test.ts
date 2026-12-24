@@ -113,7 +113,14 @@ for (const [what, findings] of [
   });
 }
 
+test('a case file takes a note that asks for a decision', () => {
+  const note: Note = { ...header, to: 'architect', reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, note] of [
+  ['that asks for a decision on nothing', { ...header, reason: 'decision-needed', why: 'it failed', open: [] }],
   ["without its reason's own fields", { ...header, reason: 'answer' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
   ['from a party that does not exist', { ...answerNote, from: 'manager' }],
@@ -143,15 +150,34 @@ test('a case file takes a second try with no job note', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+const decided: RetryNote = {
+  reason: 'decision',
+  from: 'tech-lead',
+  to: 'engineer',
+  about: { role: 'engineer', task: 1, round: 3 },
+  why: 'R1 is still open',
+  answer: 'Read the name from the arguments.',
+};
+
+test('a case file takes a decision under a refused try', () => {
+  const evalCase = {
+    ...architectCase,
+    invocation: { ...invocation, retryNotes: [decided, refused], notePath: 'n.md' },
+  };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, retryNotes] of [
   ['that is not a list', refused],
   ['without why', [{ reason: refused.reason, to: refused.to, about: refused.about }]],
+  ['with a decision that has no answer', [{ ...decided, answer: '' }]],
+  ['with a refusal that has an answer', [{ ...decided, reason: 'handoff-refused' }]],
   ['with another reason', [{ ...refused, reason: 'answer' }]],
 ] as const) {
-  test(`a reason for starting again ${what} is refused`, () => {
+  test(`a list of retry notes ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
     assert.throws(() => readEvalCase(file), {
-      message: `${file}: invocation.retryNotes is not a list of refused handoffs, each with to, about and why`,
+      message: `${file}: invocation.retryNotes is not a list of refused handoffs and decisions, each with its reason's fields`,
     });
   });
 }
