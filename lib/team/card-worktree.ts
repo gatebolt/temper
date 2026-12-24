@@ -12,6 +12,7 @@ import type { Invocation } from './core/types.ts';
 import { branchesOnGithub, fetchedMain, fetchNewestMain, mergeNewestMain, nulSeparated } from './mirror-git.ts';
 import {
   madeWorktreeAt,
+  readInside,
   refuseUnsafeClone,
   refuseUnsafeWorktree,
   writeInside,
@@ -32,6 +33,8 @@ export type CardWorktree = {
   mergeBase(): { conflicts: string[] };
   clearScratch(): void;
   read(file: string): string | null;
+  // Null when there is no plain file, such as a link.
+  readOnDisk(file: string): string | null;
   // Its text when it was last in the branch, up to that commit. Each Check takes .scratch/ out.
   lastText(file: string, upTo: string): string | null;
   filesAt(commit: string): Set<string>;
@@ -131,6 +134,14 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     read(file) {
       refuseUnsafe();
       return committedFile(worktree.path, 'HEAD', file);
+    },
+    readOnDisk(file) {
+      refuseUnsafe();
+      try {
+        return readInside(worktree.path, file).toString();
+      } catch {
+        return null;
+      }
     },
     lastText(file, upTo) {
       refuseUnsafe();

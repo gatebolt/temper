@@ -22,6 +22,7 @@ import {
   type Refusal,
   type RetryNote,
   type ReviewInput,
+  type Role,
   type SessionResult,
   type TaskRef,
 } from './core/types.ts';
@@ -55,6 +56,8 @@ type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
 const CARD_TYPE: CardType = 'story';
+const COMMIT_IT = 'commit it with git add -f';
+const PUT_BACK = 'put the file back as it was when the round started, and commit that';
 
 // The step's note and decision are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
@@ -106,7 +109,7 @@ export function resultOfRound(
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning =
-      hiddenChange(card, round, result.handoff, worktree) ??
+      planningFilesProblem(card, round, result.handoff, worktree) ??
       readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
@@ -188,32 +191,42 @@ function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
   return [...new Set(plan.flatMap(({ tests }) => tests))];
 }
 
-// Without this, temper would keep the old plan or design while the next role reads the new file.
-function hiddenChange(
+// The next role reads the plan and the design on disk, so after a decision both must be what temper knows.
+function planningFilesProblem(
   { slug }: CardOnTeam,
   { startCommit }: Round,
   handoff: DoneHandoff,
   worktree: CardWorktree,
 ): Refusal | null {
   if (!isDecision(handoff)) return null;
-  const { role, fields } = handoff;
-  for (const { key, owner, file } of [
+  for (const planningFile of [
     { key: 'design', owner: 'architect', file: designPath(slug) },
     { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
   ] as const) {
-    if (fields[key] !== undefined || !isChangedSince(startCommit, file, worktree)) continue;
-    const problem =
-      role === owner ? `the report has no ${key} key: give it, or` : `only the ${ROLE_NAMES[owner]} changes it:`;
-    const putBack = 'put the file back as it was when the round started, and commit that';
-    return { refused: `${file}: it changed, but ${problem} ${putBack}` };
+    const problem = planningFileProblem(planningFile, startCommit, handoff, worktree);
+    if (problem !== null) return { refused: `${planningFile.file}: ${problem}` };
   }
   return null;
 }
 
-function isChangedSince(startCommit: string, file: string, worktree: CardWorktree): boolean {
-  const text = worktree.read(file);
-  if (text === null) return worktree.filesAt(startCommit).has(file);
-  return text !== worktree.lastText(file, startCommit);
+function planningFileProblem(
+  { key, owner, file }: { key: 'design' | 'plan'; owner: Role; file: string },
+  startCommit: string,
+  { role, fields }: DoneHandoff,
+  worktree: CardWorktree,
+): string | null {
+  const isGiven = fields[key] !== undefined;
+  const onDisk = worktree.readOnDisk(file);
+  const committed = worktree.lastText(file, 'HEAD');
+  const isAsReported = isGiven || committed === worktree.lastText(file, startCommit);
+  if (onDisk === committed && isAsReported) return null;
+  if (onDisk === null) {
+    return `it is gone from disk, or is not a plain file there: ${isGiven ? `write it there and ${COMMIT_IT}` : PUT_BACK}`;
+  }
+  if (isGiven) return `its text on disk is not committed: ${COMMIT_IT}`;
+  return role === owner
+    ? `it changed, but the report has no ${key} key: ${COMMIT_IT} and give the key, or ${PUT_BACK}`
+    : `it changed, but only the ${ROLE_NAMES[owner]} changes it: ${PUT_BACK}`;
 }
 
 function readPlanning(
@@ -271,6 +284,6 @@ function unlessProblem<T>(read: T[], problem: string | null): T[] | Refusal {
 
 function readCommitted<T>(worktree: CardWorktree, file: string, parse: (text: string) => T[] | Refusal): T[] | Refusal {
   const text = worktree.read(file);
-  const parsed = text === null ? { refused: 'it is not committed: commit it with git add -f' } : parse(text);
+  const parsed = text === null ? { refused: `it is not committed: ${COMMIT_IT}` } : parse(text);
   return 'refused' in parsed ? { refused: `${file}: ${parsed.refused}` } : parsed;
 }

@@ -542,7 +542,7 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
     'architect',
     'design',
     'design and files, both together,',
-    'Say new or change as the file was before this card: a file the card added is still new. Keep every file of a finished task.',
+    'A file this card added is still new. A file that is on `main`, also one merged in since, is a change. Keep every file of a finished task.',
     [/^- design, optional: /m, /^- files, optional: /m],
   ],
   [

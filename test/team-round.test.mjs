@@ -568,50 +568,77 @@ describe('a decision that hides a changed plan or design', { concurrency: 4 }, (
   const [DESIGN_FILE, PLAN_FILE] = [designPath(SLUG), planPath(SLUG)];
   const PLANNING = { [DESIGN_FILE]: `${DESIGN}\n`, [PLAN_FILE]: `${planText()}\n` };
   const PUT_BACK = 'put the file back as it was when the round started, and commit that';
-  const DECIDERS = { architect: { step: ARCHITECT, answerAlone: 2 }, 'tech-lead': { step: TECH_LEAD, answerAlone: 3 } };
-  const cardWithPlanning = () => {
+  const DECIDERS = {
+    architect: { step: ARCHITECT, answerAlone: 2, changedWork: WITH_CHANGED_DESIGN },
+    'tech-lead': { step: TECH_LEAD, answerAlone: 3, changedWork: WITH_CHANGED_PLAN },
+  };
+  const cardWithPlanning = ({ isCleared = false } = {}) => {
     const t = cardAtWork();
     commitFiles(t.worktree.path, PLANNING);
+    if (isCleared) t.worktree.clearScratch();
     return t;
   };
   const roundOf = (t, role) =>
     orderRound(t.card, { ...DECIDERS[role].step, round: 2, note: neededFrom(role) }, t.worktree);
-  const answers = (role, ...work) => (order) =>
-    [...loadSkills(role), ...work, ...handOver(order, exampleFor(order, DECIDERS[role].answerAlone))];
-  const edit = (file) => [writeFile(file, `${PLANNING[file]}\nMore.`), commitOnly(file)];
+  const reports = (role, example, work) => (order) =>
+    [...loadSkills(role), ...work, ...handOver(order, exampleFor(order, DECIDERS[role][example]))];
+  const answers = (role, ...work) => reports(role, 'answerAlone', work);
+  const givesTheKey = (role, ...work) => reports(role, 'changedWork', work);
+  const editOnDisk = (file) => writeFile(file, `${PLANNING[file]}\nMore.`);
+  const edit = (file) => [editOnDisk(file), commitOnly(file)];
   const putBack = (file) => [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
+  const tryAgain = (t, { round, result }, actionsFor) =>
+    playRound(t, secondTry(round, whyTryAgain(result), t.worktree), { actionsFor });
+  const refusal = (file, problem) => ({ kind: 'refused', refused: `${file}: ${problem}` });
 
-  for (const [role, file, problem] of [
-    ['architect', DESIGN_FILE, `the report has no design key: give it, or ${PUT_BACK}`],
-    ['architect', PLAN_FILE, `only the Tech lead changes it: ${PUT_BACK}`],
-    ['tech-lead', PLAN_FILE, `the report has no plan key: give it, or ${PUT_BACK}`],
-    ['tech-lead', DESIGN_FILE, `only the Architect changes it: ${PUT_BACK}`],
-  ]) {
-    const refusal = { kind: 'refused', refused: `${file}: it changed, but ${problem}` };
+  for (const isCleared of [false, true]) {
+    const when = isCleared ? 'after .scratch/ was cleared' : 'before .scratch/ was cleared';
 
-    test(`is refused when the ${role} commits a change to ${file}, until a second try puts it back`, async () => {
-      const t = cardWithPlanning();
-      const first = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...edit(file)) });
-      assert.deepEqual(first.result, refusal);
-      const again = secondTry(first.round, whyTryAgain(first.result), t.worktree);
-      const second = await playRound(t, again, { actionsFor: answers(role, ...putBack(file)) });
-      assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
-    });
+    for (const [role, file, problem] of [
+      ['architect', DESIGN_FILE, `the report has no design key: commit it with git add -f and give the key, or ${PUT_BACK}`],
+      ['architect', PLAN_FILE, `only the Tech lead changes it: ${PUT_BACK}`],
+      ['tech-lead', PLAN_FILE, `the report has no plan key: commit it with git add -f and give the key, or ${PUT_BACK}`],
+      ['tech-lead', DESIGN_FILE, `only the Architect changes it: ${PUT_BACK}`],
+    ]) {
+      for (const [how, work] of [['commits', edit(file)], ['leaves on disk', [editOnDisk(file)]]]) {
+        test(`is refused when the ${role} ${how} a change to ${file} ${when}, until it is put back`, async () => {
+          const t = cardWithPlanning({ isCleared });
+          const first = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...work) });
+          assert.deepEqual(first.result, refusal(file, `it changed, but ${problem}`));
+          const { result } = await tryAgain(t, first, answers(role, ...putBack(file)));
+          assert.equal(result.kind, 'accepted', JSON.stringify(result));
+        });
+      }
+    }
 
-    test(`is refused when the ${role} commits a change to ${file} after it was cleared for the Check`, async () => {
-      const t = cardWithPlanning();
-      t.worktree.clearScratch();
-      const { result } = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...edit(file)) });
-      assert.deepEqual(result, refusal);
-    });
+    for (const [role, file, work] of [['architect', DESIGN_FILE, 'designFiles'], ['tech-lead', PLAN_FILE, 'plan']]) {
+      test(`with its key is refused when the ${role} did not commit ${file} ${when}, until it does`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const first = await playRound(t, roundOf(t, role), { actionsFor: givesTheKey(role, editOnDisk(file)) });
+        assert.deepEqual(first.result, refusal(file, 'its text on disk is not committed: commit it with git add -f'));
+        assert.equal(first[work], undefined);
+        const second = await tryAgain(t, first, givesTheKey(role, commitOnly(file)));
+        assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+        assert.equal(second[work].length, work === 'plan' ? 1 : 2);
+      });
+    }
+
+    for (const [what, command] of [['gone', `rm ${PLAN_FILE}`], ['a link', `ln -sf /etc/hosts ${PLAN_FILE}`]]) {
+      const missing = 'it is gone from disk, or is not a plain file there';
+
+      test(`is refused when the plan is ${what} ${when}`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const { result } = await playRound(t, roundOf(t, 'architect'), { actionsFor: answers('architect', bash(command)) });
+        assert.deepEqual(result, refusal(PLAN_FILE, `${missing}: ${PUT_BACK}`));
+      });
+
+      test(`with its key is refused when the plan is ${what} ${when}`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const { result } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor: givesTheKey('tech-lead', bash(command)) });
+        assert.deepEqual(result, refusal(PLAN_FILE, `${missing}: write it there and commit it with git add -f`));
+      });
+    }
   }
-
-  test('is refused when the file is taken out of the branch', async () => {
-    const t = cardWithPlanning();
-    const work = [bash(`git rm -q ${PLAN_FILE} && ${COMMIT}`)];
-    const { result } = await playRound(t, roundOf(t, 'architect'), { actionsFor: answers('architect', ...work) });
-    assert.match(result.refused ?? '', /plan\.md: it changed, but only the Tech lead changes it/);
-  });
 
   test('is not suspected when the file is committed again as it was before the Check', async () => {
     const t = cardWithPlanning();

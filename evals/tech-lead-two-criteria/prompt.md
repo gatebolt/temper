@@ -65,7 +65,7 @@ Make each piece five points or less, and make each one work on its own. Put each
 
 ## When you run
 
-You run after the Architect, on every card that builds code.
+You run on every card that builds code, after the Architect when one was needed.
 
 ## What you read
 

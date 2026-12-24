@@ -173,6 +173,15 @@ test('a file and the list of files are read as committed', () => {
   assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'src/é.ts']));
 });
 
+test('a file is read on disk as it is now, and a link, a folder or nothing at all is no file', () => {
+  const { base, worktree } = cardAtWork();
+  write(base, { 'outside.txt': 'secret\n' });
+  write(worktree.path, { 'README.md': 'not committed\n', 'folder/a.txt': 'a\n' });
+  symlinkSync(join(base, 'outside.txt'), join(worktree.path, 'link.txt'));
+  assert.equal(worktree.readOnDisk('README.md'), 'not committed\n');
+  for (const file of ['link.txt', 'folder', 'never.txt']) assert.equal(worktree.readOnDisk(file), null, file);
+});
+
 test('the last text of a file is the one it had when it was last in the branch, up to a commit', () => {
   const { worktree } = cardAtWork();
   commitFiles(worktree.path, { 'plan.md': 'first\n' });
@@ -425,6 +434,7 @@ const OPERATIONS = {
   clearScratch: (worktree) => worktree.clearScratch(),
   read: (worktree) => worktree.read('README.md'),
   filesAt: (worktree) => worktree.filesAt('HEAD'),
+  readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
   lastText: (worktree) => worktree.lastText('README.md', 'HEAD'),
   mainInBranch: (worktree) => worktree.mainInBranch(),
 };
