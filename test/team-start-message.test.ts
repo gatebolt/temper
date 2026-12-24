@@ -581,3 +581,31 @@ test('a second try asks for the same starting lines and keys as the first, under
     }
   }
 });
+
+const conflictNote: Note = { ...noteTo('engineer'), reason: 'conflict', files: ['lib/export/csv.ts'] };
+const withConflict = { note: conflictNote, notePath: '.scratch/export-csv/notes/1.md', retryNotes: [] } as const;
+
+test('an Engineer who solves a conflict is told to merge what GitHub has of the base, whatever the base is', () => {
+  const block = rulesBlock(invocation('engineer', { ...withConflict, base: 'develop' }));
+  assert.match(block, /Run `git merge origin\/develop`, solve the conflict and commit the merge\./);
+  assert.match(block, /The local `develop` may be old/);
+  assert.doesNotMatch(block, /origin\/main/);
+});
+
+test('no other note tells the Engineer to merge', () => {
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  for (const changes of [{}, { ...withConflict, note: landFailed }]) {
+    assert.doesNotMatch(rulesBlock(invocation('engineer', changes)), /git merge/);
+  }
+});
+
+test('an Engineer who fixes the whole card may prove it with the tests of any task', () => {
+  const ofAnyTask = "names a file listed under any task's `- Tests:` in the plan";
+  const ofOwnTask = "names a file listed under your task's `- Tests:` in the plan";
+  const cardFix = rulesBlock(invocation('engineer', { ...withConflict, task: 'card' }));
+  assert.ok(cardFix.includes(ofAnyTask), cardFix);
+  assert.ok(!cardFix.includes(ofOwnTask), cardFix);
+  const taskFix = rulesBlock(invocation('engineer', withConflict));
+  assert.ok(taskFix.includes(ofOwnTask), taskFix);
+  assert.ok(!taskFix.includes(ofAnyTask), taskFix);
+});

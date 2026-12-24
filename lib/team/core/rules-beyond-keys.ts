@@ -26,12 +26,18 @@ function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { r
   return `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`;
 }
 
+function conflictRule({ note, base }: Invocation): string {
+  if (note?.reason !== 'conflict') return '';
+  return `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`;
+}
+
 function testOrderRules(invocation: Invocation): string {
-  const { note } = invocation;
+  const { note, task } = invocation;
   if (!ROLE_SPECS.engineer.keys(invocation).some(({ key }) => key === TEST_FAILED.key)) {
     return 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
   }
-  const named = `Each ${TEST_FAILED.key} command names a file listed under your task's \`- Tests:\` in the plan`;
+  const whose = task === 'card' ? "any task's" : "your task's";
+  const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
   const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
   if (!isFixRound(note)) return `${named}, and that file has changed before the command runs. ${listedAgain}`;
   const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
@@ -56,7 +62,11 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       answeringRule(invocation, 'plan', 'points and the keys its value calls for'),
     ),
   engineer: (invocation) =>
-    paragraphs(testOrderRules(invocation), 'A new file that is there at the last pass must be committed.'),
+    paragraphs(
+      conflictRule(invocation),
+      testOrderRules(invocation),
+      'A new file that is there at the last pass must be committed.',
+    ),
   'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
   qa: ({ note, slug }) => {
     const level = noteLevel(note);

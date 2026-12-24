@@ -203,6 +203,13 @@ test('an Engineer who proves a failing test is told the plan decides what a test
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
 });
 
+test('the Engineer brief leaves the branch to merge and the tests that count to the rules', () => {
+  const text = brief('engineer');
+  assert.match(text, /For a conflict, merge what your rules name and resolve it, or end stuck\./);
+  assert.match(text, /any file not listed under `- Tests:`/);
+  assert.doesNotMatch(text, /merge the base|your task's `- Tests:`/);
+});
+
 test('the Engineer is told what proves a chore whose task has no tests', () => {
   assert.match(brief('engineer'), /`- Tests: none`, list one command that shows the repo works/);
 });

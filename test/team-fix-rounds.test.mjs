@@ -222,6 +222,8 @@ test('a conflict with main goes to the Engineer, who merges the newest main, and
     ...BUILT, 'tech-writer card', 'engineer card', 'reviewer card', 'qa card', 'check card',
   ]);
   assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), new RegExp(`^Conflict:\n[^]*\n- ${CODE}$`));
+  const solver = t.ran()[rolesThatRan(t).indexOf('engineer card')];
+  assert.match(solver.argv[1], /Run `git merge origin\/main`, solve the conflict/);
   assert.ok(t.comment('STATUS').includes(`temper could not merge main into the branch, as it conflicts: ${CODE}`), t.comment('STATUS'));
   assert.equal(git(t.worktree, 'merge-base', 'HEAD', newestMain), newestMain);
 });

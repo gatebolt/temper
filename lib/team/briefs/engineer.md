@@ -8,7 +8,7 @@ Work test first, since code checks the order in your session log:
 
 1. Write a test for one behaviour and run it. It fails, for the reason the task describes.
 2. Run each proof command on its own, never joined to another command, the failing run before the code included. temper counts a command only when your log shows it ran alone. Neither run counts in `npm test | tail -5; cd <worktree> && node --test test/cli.test.ts`.
-3. Your first failing run comes before your first edit to any file not listed under your task's `- Tests:`. Ask the Tech lead for a test file the plan lacks.
+3. Your first failing run comes before your first edit to any file not listed under `- Tests:`. Ask the Tech lead for a test file the plan lacks.
 4. Write the least code that makes it pass. Then tidy, with the tests green.
 5. Several behaviours mean several failing tests, each run before the code it drives.
 6. Run the repo's quick gates, such as types, lint and formatting. Fix what they find in your files. Then run the tests again after your last edit. They pass.
@@ -24,7 +24,7 @@ Run only the test files that name a file you change, by path, file name or the n
 
 ## When you run
 
-You run once for each task, and again on each fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may instead report a failed land, failed CI run or merge conflict. For a conflict, merge the base and resolve it, or end stuck.
+You run once for each task, and again on each fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may instead report a failed land, failed CI run or merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
 
 ## What you read
 
