@@ -84,9 +84,9 @@ export async function save(
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
 }
 
-function secondTryAfter({ ending }: Build, { round, tryAgain }: EndedRole): AfterRole | null {
-  if (ending !== null || tryAgain === null) return null;
-  return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: tryAgain } } };
+function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): AfterRole | null {
+  if (ending !== null || retryReason === null) return null;
+  return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: retryReason } } };
 }
 
 function nextStepAfter({ ending, progress, onTeam }: Build, role: EndedRole): AfterRole | null {

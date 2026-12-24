@@ -41,8 +41,7 @@ export type EndedRole = {
   report: string | null;
   accepted: AcceptedRound | null;
   problem: NeedsYou | null;
-  // Why the role gets a second try.
-  tryAgain: string | null;
+  retryReason: string | null;
   designFiles?: string[];
   plan?: PlanTask[];
 };
@@ -90,7 +89,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
   } catch (err) {
     const unread = stopped(withDetails('temper could not read the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, problem: role.problem ?? unread, tryAgain: null };
+    return { ...role, report: null, accepted: null, problem: role.problem ?? unread, retryReason: null };
   }
 }
 
@@ -99,12 +98,12 @@ function verdictOn(
   result: SessionResult,
   errorText: string,
   branch: string,
-): Pick<EndedRole, 'problem' | 'tryAgain'> {
-  if (!isUnaccepted(result)) return { problem: stopAfter(step, result, errorText, branch), tryAgain: null };
+): Pick<EndedRole, 'problem' | 'retryReason'> {
+  if (!isUnaccepted(result)) return { problem: stopAfter(step, result, errorText, branch), retryReason: null };
   const why = whyTryAgain(result);
-  if (failedTries.length === 0) return { problem: null, tryAgain: why };
+  if (failedTries.length === 0) return { problem: null, retryReason: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), tryAgain: null };
+  return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), retryReason: null };
 }
 
 export async function saveRole(
