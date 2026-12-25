@@ -438,6 +438,7 @@ test('two branches that each have commits the other lacks are not joined, and no
       card.worktree.takeFromGithub(),
       {
         cannot: `The branch ${card.worktree.branch} on GitHub and temper's own copy of it each have commits that the other lacks.`,
+        isBranchGone: false,
       },
       name,
     );
@@ -450,6 +451,7 @@ test('a branch that is gone from GitHub cannot be taken from there', () => {
   card.userPushes('--delete');
   assert.deepEqual(card.worktree.takeFromGithub(), {
     cannot: `The branch ${card.worktree.branch} is no longer on GitHub.`,
+    isBranchGone: true,
   });
   assertLeftAsItWas(card, card.pushed);
 });
@@ -461,6 +463,7 @@ test('nothing is taken from GitHub over uncommitted changes, which are named, ap
   write(worktree.path, { 'README.md': 'changed\n', 'new.txt': 'new\n', '.scratch/log.txt': 'log\n' });
   assert.deepEqual(worktree.takeFromGithub(), {
     cannot: "These files in the card's worktree are changed but not committed:\n```text\nREADME.md\nnew.txt\n```",
+    isBranchGone: false,
   });
   assert.equal(worktree.head(), pushed);
   assert.equal(readFileSync(join(worktree.path, 'README.md'), 'utf8'), 'changed\n');

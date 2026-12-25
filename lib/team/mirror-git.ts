@@ -3,7 +3,8 @@ import { runGit } from '../safe-git.ts';
 import type { Ctx } from '../watch/types.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
-export type NewestBranch = { commit: string } | { cannot: string };
+export type NotTaken = { cannot: string; isBranchGone: boolean };
+export type NewestBranch = { commit: string } | NotTaken;
 
 const CONFLICTED = 1;
 
@@ -39,13 +40,14 @@ export const branchIsGone = (branch: string): string => `The branch ${branch} is
 // The clone's own commit when GitHub has nothing newer.
 export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
   ctx.host.fetch();
-  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch) };
+  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
   const onGithub = `refs/remotes/origin/${branch}`;
   const mine = ctx.host.take(ctx.clone, branch);
   if (!hasCommitsBeyond(ctx, onGithub, mine)) return { commit: mine };
   if (hasCommitsBeyond(ctx, mine, onGithub)) {
     return {
       cannot: `The branch ${branch} on GitHub and temper's own copy of it each have commits that the other lacks.`,
+      isBranchGone: false,
     };
   }
   const newest = inMirror(ctx, 'rev-parse', '--verify', `${onGithub}^{commit}`).trim();

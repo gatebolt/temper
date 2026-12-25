@@ -9,7 +9,6 @@ import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix } from './finished-cards.ts';
-import { branchesOnGithub } from './mirror-git.ts';
 
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
 
@@ -39,7 +38,7 @@ async function takeUp(build: Build, ctx: Ctx, phase: PhaseOf<'starting-fix'>): P
   const worktree = worktreeOf(build);
   const taken = worktree.takeFromGithub();
   if (taken !== null) {
-    const whatToDo = branchesOnGithub(ctx).includes(branch) ? stopped : stoppedUntilBranchIsBack;
+    const whatToDo = taken.isBranchGone ? stoppedUntilBranchIsBack : stopped;
     return blocked(whatToDo(`temper did not start the fix. ${taken.cannot}`, branch));
   }
   const now = draftAgain(ctx.host, pullRequest);

@@ -17,6 +17,7 @@ import {
   mergeNewestMain,
   newestOfBranch,
   nulSeparated,
+  type NotTaken,
 } from './mirror-git.ts';
 import {
   madeWorktreeAt,
@@ -40,7 +41,7 @@ export type CardWorktree = {
   commitNote(invocation: Invocation): void;
   mergeBase(): { conflicts: string[] };
   // Null when the worktree has all that is on GitHub's branch.
-  takeFromGithub(): { cannot: string } | null;
+  takeFromGithub(): NotTaken | null;
   clearScratch(): void;
   read(file: string): string | null;
   // Null when there is no plain file, such as a link.
@@ -179,7 +180,8 @@ function branchChanges(
       refuseUnsafeCommit();
       const changed = changesOutsideScratch(git);
       if (changed.length > 0) {
-        return { cannot: withDetails("These files in the card's worktree are changed but not committed", changed) };
+        const cannot = withDetails("These files in the card's worktree are changed but not committed", changed);
+        return { cannot, isBranchGone: false };
       }
       const newest = newestOfBranch(ctx, branch);
       if ('cannot' in newest) return newest;
