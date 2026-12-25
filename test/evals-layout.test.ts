@@ -476,7 +476,7 @@ test('engineer-rename-fix fails a rename that breaks the shouting', () => {
   const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
   const pattern = patternOf(RENAME_FIX, 'still-shouts.md');
   const renamed = before.replaceAll('quiet', 'shouted');
-  const inlined = before.replace(/  const quiet.*\n/, '').replace('? quiet', '? greeting.toUpperCase()');
+  const inlined = before.replace(/ {2}const quiet.*\n/, '').replace('? quiet', '? greeting.toUpperCase()');
   for (const works of [renamed, inlined]) assert.match(works, pattern);
   for (const broken of [
     before.replace('const quiet', 'const shouted'),
