@@ -1,18 +1,25 @@
 import { assignBot } from '../watch/assignment.ts';
 import { costOver } from '../watch/card-state.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
+import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
-import { nextStep, type Progress, type RoleStep } from './core/decisions/next-step.ts';
-import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
-import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import type { CardEvent } from './core/decisions/history.ts';
+import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
+import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
+import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
+import type { MainQuestion } from './main-question.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { branchProblem, handToLanding, mergeNewestBase, worktreeProblem } from './temper-steps.ts';
+import { reasonOf, redacted } from './session-result.ts';
+import { startFix } from './start-fix.ts';
+import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
 // changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
@@ -21,6 +28,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   switch (phase.kind) {
     case 'claiming':
       return moveToInProgress(build, ctx);
+    case 'starting-fix':
+      return startFix(build, ctx, phase);
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
@@ -29,8 +38,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return lookAtInstall(build, phase);
     case 'between':
       return takeNextStep(build, phase);
-    case 'trying-again':
-      return orderSecondTry(build, phase);
+    case 'asking-main':
+      return lookAtMain(build, phase);
     case 'handing-over':
       return handOver(build, ctx);
     case 'closing':
@@ -42,10 +51,12 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   }
 }
 
-type RolePhase = PhaseOf<'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
+type RolePhase = PhaseOf<'trying-again' | 'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
+    case 'trying-again':
+      return orderSecondTry(build, phase);
     case 'ordered':
       return announce(build, phase);
     case 'announced':
@@ -95,7 +106,7 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
 }
 
 async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
-  const { branch, progress, onTeam } = build;
+  const { branch, progress } = build;
   const worktree = worktreeOf(build);
   const problem = worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
@@ -103,25 +114,77 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
   switch (step.kind) {
     case 'run':
       return orderRole(build, step);
-    case 'merge-base': {
-      const conflict = mergeNewestBase(worktree, onTeam.base);
-      if (conflict !== null) return blocked(stopped(conflict, branch));
-      const did = `temper merged ${onTeam.base} into the branch`;
-      return finishOwnStep(build, { ...progress, baseMerged: true }, did);
-    }
+    case 'merge-base':
+      return mergeNewestBase(build, worktree);
     case 'clear-scratch':
       worktree.clearScratch();
-      return finishOwnStep(build, { ...progress, scratchCleared: true }, 'temper took .scratch/ out of the branch');
+      return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
     case 'land':
       return { phase: { kind: 'handing-over' } };
+    case 'ask-user':
+      return askUser(build, step);
   }
 }
 
+async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
+  const { o, ticket, branch, onTeam, progress } = build;
+  const { base: main } = onTeam;
+  const answer = answerOf(phase.question, o);
+  if (answer === 'running') {
+    if (phase.question.isAtTheGates()) await ticket.tryToWrite(looksAtMain(main));
+    return { phase, changes: { atWork: phase.question } };
+  }
+  const stop = stopForMain(answer, { main, failed: `gate failed: ${phase.failed}` });
+  if (stop !== null) {
+    return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
+  }
+  const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
+  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork } };
+}
+
+// What would fail at every poll, as a mirror to be repaired, is an answer too: the card then says which gate failed.
+function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnswer {
+  try {
+    return question.poll();
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    return { kind: 'could-not-run', why: reasonOf(err, o) };
+  }
+}
+
+async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {
+  const { base } = build.onTeam;
+  const [conflict, ...others] = worktree.mergeBase().conflicts;
+  if (conflict === undefined) {
+    return finishOwnStep(build, { kind: 'base-merged' }, `temper merged ${base} into the branch`);
+  }
+  const files: [string, ...string[]] = [conflict, ...others];
+  const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;
+  return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
+}
+
+function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
+  return blocked(whatWasTried(redactedAll(step, o), branch));
+}
+
+// Notes and decisions quote reports, landing logs and file names.
+function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
+  const { note, decision } = step;
+  return { ...step, ...redactedAll({ note, decision }, o) };
+}
+
+function redactedAll<T extends object>(quoted: T, o: CycleOptions): T {
+  return JSON.parse(
+    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, o) : value)),
+  );
+}
+
 function orderRole(build: Build, step: RoleStep): Advance {
-  const { branch, onTeam } = build;
+  const { o, branch, onTeam } = build;
   const problem = costProblem(build);
   if (problem !== null) return blocked(stopped(problem, branch));
-  return { phase: { kind: 'ordered', round: orderRound(onTeam, step, worktreeOf(build)) } };
+  return { phase: { kind: 'ordered', round: orderRound(onTeam, withoutSecrets(step, o), worktreeOf(build)) } };
 }
 
 // The files that the first try left uncommitted are the second one's to go on with.
@@ -137,18 +200,22 @@ function costProblem({ o, card }: Build): string | null {
   return cost === null ? null : `The card has reached its cost limit: ${cost}.`;
 }
 
-async function finishOwnStep({ o, ticket }: Build, progress: Progress, did: string): Promise<Advance> {
+async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {
+  const { o, ticket } = build;
+  const progress = { ...build.progress, events: [...build.progress.events, event] };
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
   return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes: { progress } };
 }
 
 async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
-  const { o, card, ticket, progress } = build;
-  worktreeOf(build).clearScratch();
+  const { o, m, card, ticket, onTeam, names, progress } = build;
+  const worktree = worktreeOf(build);
+  worktree.clearScratch();
   // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
   const lastPush = pushCommits(build);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
-  await handToLanding(o, ctx, { card, ticket, prUrl: lastPush.prUrl, rounds: progress.rounds });
+  const finished = { onTeam, names, worktree, progress, isToFix: false };
+  await handToLanding(o, m, ctx, { card, ticket, prUrl: lastPush.prUrl, finished });
   return { phase: { kind: 'finished' } };
 }

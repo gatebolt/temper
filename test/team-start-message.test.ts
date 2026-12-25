@@ -253,10 +253,25 @@ test('a chore engineer is not told about a failing test', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer', { cardType: 'chore' })), /test-failed-before-code/);
 });
 
+test('an Engineer on a fix round may give a reason in place of a failing test', () => {
+  const block = rulesBlock(
+    invocation('engineer', {
+      note: { ...noteTo('engineer'), reason: 'ci-failed', checks: ['CI / test'], log: 'timed out' },
+      notePath: '.scratch/export-csv/note.md',
+    }),
+  );
+  assert.match(block, /^- commit, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- test-passed-after-code .*, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- test-failed-before-code .*, optional: /m);
+  assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
+  assert.match(block, /or the test already failed before your first edit to code/);
+  assert.match(block, /give a no-failing-test line for the whole round, unless you give nothing-to-fix\./);
+});
+
 test('a role that writes findings gets their formats and its id prefix', () => {
   const block = rulesBlock(invocation('check'));
   assert.match(block, /"blocking: <id> <file:line> <what>" or "minor: <id> <what>"/);
-  assert.match(block, /ids C1, C2 and on/);
+  assert.match(block, /ids K1, K2 and on/);
   assert.match(block, /"findings: none"/);
   assert.doesNotMatch(block, /previous/);
 });
@@ -270,7 +285,7 @@ test('a fix round answers every finding in the note under previous', () => {
   assert.match(block, /- previous, required: "previous:" then "- <item>" lines/);
   assert.match(
     block,
-    /The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>"/,
+    /The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>"\. List one that is still open under findings too\./,
   );
 });
 
@@ -330,7 +345,7 @@ test('each session sees exactly one example, the one that best matches it', () =
 test("a session that matches no example closely gets the role's first", () => {
   const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
   assert.equal(examplesIn(block), 1);
-  assert.match(block, /^level: 2$/m);
+  assert.match(block, /^level: 1$/m);
 });
 
 test('the Architect is told where the design lists its files, and in what form', () => {
@@ -380,6 +395,51 @@ test("only the Reviewer is told where the Engineer's handoff is", () => {
   for (const role of ROLES.filter((other) => other !== 'reviewer')) {
     assert.doesNotMatch(rulesBlock(invocation(role)), /Engineer's handoff is at/, role);
   }
+});
+
+function reviewOf(engineerHandoff: string, changes: Changes): Invocation {
+  return { ...invocation('reviewer', changes), role: 'reviewer', reviewRange: '9b2e0d1..4f1c2ab', engineerHandoff };
+}
+const REVIEW_OF_A_FIX = reviewOf('.scratch/export-csv/handoffs/card.engineer.r1.s6.md', { task: 'card' });
+
+test("a Reviewer of a fix is told where the Engineer's note is, though it has no note itself", () => {
+  const sentence = 'The note that the Engineer worked from is at `.scratch/export-csv/notes/card.engineer.r1.s6.md`';
+  assert.ok(rulesBlock(REVIEW_OF_A_FIX).includes(sentence));
+  const secondRound = reviewOf('.scratch/export-csv/handoffs/2.engineer.r2.s6.md', { round: 2 });
+  assert.match(rulesBlock(secondRound), /`\.scratch\/export-csv\/notes\/2\.engineer\.r2\.s6\.md`/);
+  assert.doesNotMatch(rulesBlock(invocation('reviewer')), /\/notes\//);
+});
+
+test('a Reviewer of a fix is told that the commit before it may have tests, and only then', () => {
+  const rule = /The commit before the range may already have tests\. Copy in the test files as the range leaves them/;
+  assert.match(rulesBlock(REVIEW_OF_A_FIX), rule);
+  assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
+});
+
+test('the Engineer and the Reviewer of the whole card are told what stands in for their task', () => {
+  const engineer = rulesBlock(invocation('engineer', { task: 'card' }));
+  assert.match(
+    engineer,
+    /This round is about the whole card\. Where your brief says your task, take what your note lists/,
+  );
+  assert.match(
+    rulesBlock(REVIEW_OF_A_FIX),
+    /This fix is for the whole card\. Where your brief says the task, take what that note lists/,
+  );
+  for (const role of ['engineer', 'reviewer'] as const) {
+    assert.doesNotMatch(rulesBlock(invocation(role)), /for the whole card|about the whole card/);
+  }
+});
+
+test('the Reviewer is told that what a merge of main brings in is not the work it judges', () => {
+  assert.match(
+    rulesBlock(invocation('reviewer', { base: 'develop' })),
+    /When the range holds a merge of `origin\/develop`, what came in with it is not the Engineer's work\./,
+  );
+});
+
+test("the Check is told to compare with GitHub's base, whatever the base is", () => {
+  assert.match(rulesBlock(invocation('check', { base: 'develop' })), /`git diff origin\/develop\.\.\.HEAD`/);
 });
 
 test('a Reviewer with no range does not compile', () => {
@@ -522,20 +582,27 @@ function questionNote(role: Role): Note {
   };
 }
 
-for (const [role, work, workKeys, optionalKeys] of [
-  ['architect', 'design', 'design and files, both together,', [/^- design, optional: /m, /^- files, optional: /m]],
+for (const [role, work, workKeys, kept, optionalKeys] of [
+  [
+    'architect',
+    'design',
+    'design and files, both together,',
+    'A file this card added is still new. A file that is on `origin/main`, also one merged in since, is a change. Keep every file of a finished task.',
+    [/^- design, optional: /m, /^- files, optional: /m],
+  ],
   [
     'tech-lead',
     'plan',
     'points and the keys its value calls for',
+    'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
     [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m],
   ],
-] satisfies [Role, string, string, RegExp[]][]) {
+] satisfies [Role, string, string, string, RegExp[]][]) {
   test(`the ${role} asked a question is told to answer, and to give its ${work} keys only when that changes`, () => {
     const block = rulesBlock(invocation(role, { note: questionNote(role), notePath: 'n.md' }));
     assert.match(block, /^- answer, required: "answer: <value>"$/m);
     for (const line of optionalKeys) assert.match(block, line);
-    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer.`;
+    const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer. ${kept}`;
     assert.ok(block.split('\n').includes(rule), block);
     assert.match(block, /^answer: /m);
     assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);
@@ -565,4 +632,52 @@ test('a second try asks for the same starting lines and keys as the first, under
       );
     }
   }
+});
+
+const conflictNote: Note = { ...noteTo('engineer'), reason: 'conflict', files: ['lib/export/csv.ts'] };
+const withConflict = { note: conflictNote, notePath: '.scratch/export-csv/notes/1.md', retryNotes: [] } as const;
+
+test('an Engineer who solves a conflict is told to merge what GitHub has of the base, whatever the base is', () => {
+  const block = rulesBlock(invocation('engineer', { ...withConflict, base: 'develop' }));
+  assert.match(block, /Run `git merge origin\/develop`, solve the conflict and commit the merge\./);
+  assert.match(block, /The local `develop` may be old/);
+  assert.doesNotMatch(block, /origin\/main/);
+});
+
+test('an Engineer who solves a conflict is told that a file changed on both sides needs no design', () => {
+  const block = rulesBlock(invocation('engineer', { ...withConflict, base: 'develop' }));
+  const rule =
+    "You may put right a file that was changed both on this card and on `develop`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.";
+  assert.ok(block.includes(rule), block);
+});
+
+test('an Engineer who solves a conflict is told, and shown, that this alone needs no failing test', () => {
+  const block = rulesBlock(invocation('engineer', withConflict));
+  const rule =
+    'Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a no-failing-test line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.';
+  assert.ok(block.includes(rule), block);
+  const [, example] = block.split('A finished handoff looks like this:');
+  assert.match(example, /^no-failing-test:\n- the whole round — only the conflict was solved$/m);
+  assert.doesNotMatch(example, /test-failed-before-code/);
+});
+
+test('no other note tells the Engineer to merge', () => {
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  for (const changes of [{}, { ...withConflict, note: landFailed }]) {
+    assert.doesNotMatch(
+      rulesBlock(invocation('engineer', changes)),
+      /git merge|do not ask the Architect|conflict markers/,
+    );
+  }
+});
+
+test('an Engineer who fixes the whole card may prove it with the tests of any task', () => {
+  const ofAnyTask = "names a file listed under any task's `- Tests:` in the plan";
+  const ofOwnTask = "names a file listed under your task's `- Tests:` in the plan";
+  const cardFix = rulesBlock(invocation('engineer', { ...withConflict, task: 'card' }));
+  assert.ok(cardFix.includes(ofAnyTask), cardFix);
+  assert.ok(!cardFix.includes(ofOwnTask), cardFix);
+  const taskFix = rulesBlock(invocation('engineer', withConflict));
+  assert.ok(taskFix.includes(ofOwnTask), taskFix);
+  assert.ok(!taskFix.includes(ofAnyTask), taskFix);
 });

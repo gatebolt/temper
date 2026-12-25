@@ -1,5 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
-import { turnAfter, type Progress, type RoleStep, type Turn } from '../decisions/next-step.ts';
+import type { LandingFailure, Progress } from '../decisions/history.ts';
+import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { atLineStart, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
@@ -25,22 +26,30 @@ type RoleEnd = Attachments & {
 };
 
 const THE_USER_MERGES = 'you merge the pull request';
+const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
+const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
+  'land-failed': 'the gates failed',
+  'ci-failed': 'CI failed on the pull request',
+  conflict: 'the pull request conflicts with the base branch',
+};
 
-export function turnInWords(turn: Turn): string {
-  switch (turn.kind) {
+export function turnInWords(step: Step): string {
+  switch (step.kind) {
     case 'run':
-      return workerInWords(turn);
+      return workerInWords(step);
     case 'merge-base':
       return 'temper merges the base branch into the branch';
     case 'clear-scratch':
       return 'temper takes .scratch/ out of the branch';
     case 'land':
       return 'temper runs the gates';
+    case 'ask-user':
+      return 'temper asks you how to go on';
   }
 }
 
-export function turnAfterInWords(progress: Progress, turn: Turn): string {
-  const after = turnAfter(progress, turn);
+export function turnAfterInWords(progress: Progress, step: Step): string {
+  const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
 }
 
@@ -80,17 +89,38 @@ export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
 }
 
-export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl'> {
-  return { now: 'the pull request is ready, and temper waits for its checks', next: THE_USER_MERGES, prUrl };
+export function looksAtMain(main: string): Pick<CardStory, 'now' | 'next'> {
+  const now = `a gate failed, and temper runs the gates on ${main} to see whether it fails there too`;
+  return { now, next: FIX_UNLESS_MAIN_FAILS };
+}
+
+export function waitsForMain(check: string, main: string): Pick<CardStory, 'now' | 'next'> {
+  const now = `the check ${check} failed on the pull request, and temper waits for the same check on ${main}`;
+  return { now, next: FIX_UNLESS_MAIN_FAILS };
+}
+
+export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl' | 'isTooEarlyToMerge'> {
+  const now = 'the pull request is ready, and temper waits for its checks';
+  return { now, next: THE_USER_MERGES, prUrl, isTooEarlyToMerge: false };
 }
 
 export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
 }
 
-export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next'> {
-  if (state === 'closed') return temperStopped('as its pull request was closed');
-  return { now: 'the pull request is merged', next: null };
+export function whatBroke({ reason }: LandingFailure): string {
+  return WHAT_BROKE[reason];
+}
+
+export function waitsForFix(failure: LandingFailure, next: Step): Pick<CardStory, 'now' | 'next'> {
+  const promise = next.kind === 'ask-user' ? '' : ', and temper will fix it';
+  return { now: `${whatBroke(failure)}${promise}`, next: turnInWords(next) };
+}
+
+export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {
+  const isTooEarlyToMerge = false;
+  if (state === 'closed') return { ...temperStopped('as its pull request was closed'), isTooEarlyToMerge };
+  return { now: 'the pull request is merged', next: null, isTooEarlyToMerge };
 }
 
 export function waitsFor(what: string, reason: string): string {

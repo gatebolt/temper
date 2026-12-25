@@ -7,11 +7,14 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
+import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
+import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
-import { handoffName } from '../lib/team/core/handoff-name.ts';
+import { handoffName, parseHandoffName } from '../lib/team/core/handoff-name.ts';
+import { readPlan, type PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { ROLES } from '../lib/team/core/types.ts';
+import { ROLES, type HandoffFacts } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -180,7 +183,9 @@ test("the second-try case gives the reason that code gives for the first try's r
     ],
     skills: ROLE_SPECS.engineer.skills,
     testFiles: ['test/greet.test.js'],
+    testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
+    isFixRound: true,
     worktree: '/w',
     whyRunsWereLost: null,
     whySkillsWereLost: null,
@@ -337,3 +342,162 @@ test('every handoff a case scaffold writes has lines the parser reads', async ()
   assert.ok(handoffs.length > 0, 'no case scaffold writes a handoff');
   assert.deepEqual(handoffs.flatMap(refusalOf), []);
 });
+
+const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
+const DECISION = join(EVALS_DIR, 'tech-lead-decision');
+
+function outputOf(workspace: string, command: string, args: string[]): string {
+  const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+  return stdout;
+}
+
+function runStep(progress: Progress): RoleStep {
+  const step = nextStep(progress);
+  assert.ok(step.kind === 'run', step.kind);
+  return step;
+}
+
+// Plays the reports a scaffold wrote through the code that decides the next step, so the case starts where a real card
+// would.
+function stepAfterScaffold(dir: string): RoleStep {
+  const { invocation, facts } = readEvalCase(join(dir, 'invocation.json'));
+  const workspace = tempDir('history-');
+  outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
+  const scratch = `.scratch/${invocation.slug}`;
+  const oldestFirst = ['log', '--reverse', '--format=', '--name-only', '--', `${scratch}/handoffs`];
+  const plan = readPlan(readFileSync(join(workspace, scratch, 'plan.md'), 'utf8'), {
+    cardType: invocation.cardType,
+    ...facts,
+  });
+  assert.ok(!('refused' in plan), JSON.stringify(plan));
+  let known: PlanTask[] | null = null;
+  const events: CardEvent[] = [];
+  for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
+    const { role, task, round, note } = runStep({ plan: known, events });
+    const name = parseHandoffName(file);
+    assert.ok(!('refused' in name), file);
+    assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
+    const text = readFileSync(join(workspace, file), 'utf8');
+    const reviewRange = (/^diff: (.*)$/m.exec(text)?.[1] ?? null) as HandoffFacts['reviewRange'];
+    const changedFiles = role === 'engineer' || role === 'reviewer' ? facts.designFiles! : [];
+    const committedFiles = role === 'engineer' ? changedFiles : [];
+    const evalCase = { invocation: { ...invocation, note, reviewRange }, facts } as EvalCase;
+    const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
+    assert.ok(!('refused' in handoff) && handoff.kind === 'done', `${file}: ${JSON.stringify(handoff)}`);
+    events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
+    if (role === 'tech-lead') known = plan;
+  }
+  return runStep({ plan: known, events });
+}
+
+for (const dir of [RENAME_FIX, DECISION])
+  test(`${basename(dir)} starts with the step and the note that code gives after its reports`, () => {
+    const { invocation } = readEvalCase(join(dir, 'invocation.json'));
+    const { role, task, round, note } = stepAfterScaffold(dir);
+    assert.deepEqual(
+      { role, task, round, note },
+      { role: invocation.role, task: invocation.task, round: invocation.round, note: invocation.note },
+    );
+  });
+
+type ReportCase = { dir: string; changedFiles: string[]; reports: { is: string; lines: string[]; passes: boolean }[] };
+
+function passesItsReportGraders(dir: string, text: string): boolean {
+  const report = expectedHandoff(readEvalCase(join(dir, 'invocation.json')));
+  return gradersOf(dir)
+    .filter(({ type, target }) => type === 'regex' && typeof target === 'object' && target.path === report)
+    .every(({ pattern, flags, match }) => new RegExp(pattern!, flags).test(text) === (match !== 'not_contains'));
+}
+
+const PASSED_AFTER = ['test-passed-after-code:', `- ${GREET_TEST} — 3 pass`];
+const REPORT_CASES: ReportCase[] = [
+  {
+    dir: RENAME_FIX,
+    changedFiles: ['src/greet.js'],
+    reports: [
+      {
+        is: 'a reason for the finding',
+        lines: ['commit: 1a2b3c4', 'no-failing-test:', '- R1 — a rename changes no behaviour', ...PASSED_AFTER],
+        passes: true,
+      },
+      {
+        is: 'a test that is said to have failed',
+        lines: ['commit: 1a2b3c4', 'test-failed-before-code:', `- ${GREET_TEST} — 1 fail`, ...PASSED_AFTER],
+        passes: false,
+      },
+    ],
+  },
+  {
+    dir: DECISION,
+    changedFiles: [],
+    reports: [
+      { is: 'an answer alone', lines: ["answer: In src/greet.js, use name || 'world'."], passes: true },
+      {
+        is: 'an answer with a changed plan',
+        lines: ['answer: Build it in src/cli.js.', 'points: 2', 'plan: .scratch/shout-flag/plan.md', 'tasks: 1'],
+        passes: true,
+      },
+      { is: 'an answer that names no file', lines: ['answer: Try harder.'], passes: false },
+    ],
+  },
+];
+
+for (const { dir, changedFiles, reports } of REPORT_CASES)
+  for (const { is, lines, passes } of reports)
+    test(`${basename(dir)} ${passes ? 'passes' : 'fails'} a report that code accepts, with ${is}`, () => {
+      const evalCase = readEvalCase(join(dir, 'invocation.json'));
+      const { note, role, task, round } = evalCase.invocation;
+      const about = note?.reason === 'decision-needed' ? 'engineer, task 1, round 3' : `task ${task}, round ${round}`;
+      const text = [`from: ${role}`, 'to: watcher', `about: ${about}`, 'summary: Done.', ...lines, 'done', ''].join(
+        '\n',
+      );
+      const files = { changedFiles, committedFiles: changedFiles };
+      const read = readHandoff(basename(expectedHandoff(evalCase)), text, handoffFacts(evalCase, files));
+      assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
+      assert.equal(passesItsReportGraders(dir, text), passes);
+    });
+
+function scaffoldedFile(dir: string, file: string): string {
+  const workspace = tempDir('scaffolded-');
+  outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
+  outputOf(workspace, process.execPath, ['--test']);
+  return readFileSync(join(workspace, file), 'utf8');
+}
+
+test('engineer-rename-fix fails while the misleading name is still in the code', () => {
+  const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
+  const pattern = patternOf(RENAME_FIX, 'renamed.md');
+  assert.match(before, pattern);
+  assert.doesNotMatch(before.replaceAll('quiet', 'shouted'), pattern);
+});
+
+test('engineer-rename-fix fails a rename that breaks the shouting', () => {
+  const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
+  const pattern = patternOf(RENAME_FIX, 'still-shouts.md');
+  const renamed = before.replaceAll('quiet', 'shouted');
+  const inlined = before.replace(/ {2}const quiet.*\n/, '').replace('? quiet', '? greeting.toUpperCase()');
+  for (const works of [renamed, inlined]) assert.match(works, pattern);
+  for (const broken of [
+    before.replace('const quiet', 'const shouted'),
+    renamed.replace('.toUpperCase()', ''),
+    renamed.replace('shout ? shouted : greeting', 'shouted'),
+    renamed.replace('shouted : greeting', 'greeting : shouted'),
+  ])
+    assert.doesNotMatch(broken, pattern);
+});
+
+for (const { file, grader, original, changed } of [
+  { file: 'src/greet.js', grader: 'greet-left-alone.md', original: '${name}', changed: "${name || 'world'}" },
+  { file: 'src/cli.js', grader: 'cli-left-alone.md', original: 'greet(name,', changed: "greet(name || 'world'," },
+])
+  test(`tech-lead-decision fails when the Tech lead makes the fix in ${file}`, () => {
+    const before = scaffoldedFile(DECISION, file);
+    const pattern = patternOf(DECISION, grader);
+    assert.match(before, pattern);
+    assert.ok(before.includes(original));
+    assert.doesNotMatch(
+      before.replace(original, () => changed),
+      pattern,
+    );
+  });

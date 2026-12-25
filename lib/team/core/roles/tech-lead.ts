@@ -62,6 +62,38 @@ const answerHandoff = [
   '',
 ].join('\n');
 
+const decisionNeeded: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 3 },
+  reason: 'decision-needed',
+  why: 'the Reviewer has blocked 2 times in a row on task 2, with R1 still open',
+  open: ['blocking: R1 lib/export/csv.ts:12 a field that holds a quote is cut short'],
+};
+
+const decisionHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided where a quote is doubled; the plan stays as it is.',
+  'answer: Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.',
+  'done',
+  '',
+].join('\n');
+
+const changedPlanHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided to build the quoting on its own, and added a third task for it to the plan.',
+  'answer: Leave quotes inside a field to the new task 3, and make only the commas right here.',
+  'points: 3',
+  `plan: ${planPath('export-csv')}`,
+  'tasks: 3',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
@@ -72,5 +104,7 @@ export const techLead: RoleSpec = {
     { text: planHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: splitHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...planFacts, note: planQuestion }, task: 'card', round: 1 },
+    { text: decisionHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
+    { text: changedPlanHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
   ],
 };

@@ -55,7 +55,7 @@ function readFileLine(line: string): DesignFile | Refusal {
 
 function existenceProblem({ path, change }: DesignFile, existingFiles: ReadonlySet<string>): string | null {
   const exists = existingFiles.has(path);
-  if (change === 'change' && !exists) return `${path} is marked change, but the repo has no such file`;
+  if (change === 'change' && !exists) return `${path} is marked change, but the repo had no such file before this card`;
   if (change === 'new' && exists) return `${path} is marked new, but the repo already has it`;
   return null;
 }

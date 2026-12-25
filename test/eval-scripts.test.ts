@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
-import type { Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
+import type { Finding, Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -95,8 +95,40 @@ test('a case file takes a quiet-session note', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+test('a case file takes a review note about the whole card', () => {
+  const finding = { id: 'R1', severity: 'blocking', location: 'lib/a.ts:3', text: 'the port is hard-coded' } as const;
+  const note: Note = { ...header, reason: 'review-blocking', task: 'card', round: 1, findings: [finding] };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
+for (const [what, findings] of [
+  ['no findings', []],
+  ["the reader's own findings", [{ id: 'W1', severity: 'minor', location: null, text: 'the example is old' }]],
+] satisfies [string, Finding[]][]) {
+  test(`a case file takes a note about a failed QA with ${what}`, () => {
+    const note: Note = { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail — no flag'], findings };
+    const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
+test('a case file takes a note about red CI, with the checks that failed', () => {
+  const note: Note = { ...header, reason: 'ci-failed', checks: ['CI / test'], log: 'one test failed' };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
+test('a case file takes a note that asks for a decision', () => {
+  const note: Note = { ...header, to: 'architect', reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, note] of [
+  ['that asks for a decision on nothing', { ...header, reason: 'decision-needed', why: 'it failed', open: [] }],
   ["without its reason's own fields", { ...header, reason: 'answer' }],
+  ['about red CI that names no check', { ...header, reason: 'ci-failed', log: 'one test failed' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
   ['from a party that does not exist', { ...answerNote, from: 'manager' }],
   ['to someone who is not a role', { ...answerNote, to: 'user' }],
@@ -125,15 +157,34 @@ test('a case file takes a second try with no job note', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+const decided: RetryNote = {
+  reason: 'decision',
+  from: 'tech-lead',
+  to: 'engineer',
+  about: { role: 'engineer', task: 1, round: 3 },
+  why: 'R1 is still open',
+  answer: 'Read the name from the arguments.',
+};
+
+test('a case file takes a decision under a refused try', () => {
+  const evalCase = {
+    ...architectCase,
+    invocation: { ...invocation, retryNotes: [decided, refused], notePath: 'n.md' },
+  };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, retryNotes] of [
   ['that is not a list', refused],
   ['without why', [{ reason: refused.reason, to: refused.to, about: refused.about }]],
+  ['with a decision that has no answer', [{ ...decided, answer: '' }]],
+  ['with a refusal that has an answer', [{ ...decided, reason: 'handoff-refused' }]],
   ['with another reason', [{ ...refused, reason: 'answer' }]],
 ] as const) {
-  test(`a reason for starting again ${what} is refused`, () => {
+  test(`a list of retry notes ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
     assert.throws(() => readEvalCase(file), {
-      message: `${file}: invocation.retryNotes is not a list of refused handoffs, each with to, about and why`,
+      message: `${file}: invocation.retryNotes is not a list of refused handoffs and decisions, each with its reason's fields`,
     });
   });
 }

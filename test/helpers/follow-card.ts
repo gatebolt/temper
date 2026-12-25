@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
+import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
+import type { PlanTask } from '../../lib/team/core/plan.ts';
+import type { DoneHandoff, Finding, Model, Role } from '../../lib/team/core/types.ts';
+
+export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
+export type Script = {
+  rounds?: Record<string, Outcome>;
+  landings?: LandingFailure[];
+  newPlans?: Record<string, PlanTask[]>;
+};
+export type AskUser = Extract<Step, { kind: 'ask-user' }>;
+export type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]; asked: AskUser | null };
+
+export function planned(n: number, model: Model): PlanTask {
+  const file = `lib/part-${n}.ts`;
+  return { n, name: `Part ${n}`, model, reason: `why task ${n} gets ${model}`, files: [file], tests: [], criteria: [] };
+}
+
+export const oneTask = [planned(1, 'Sonnet')];
+export const twoTasks = [planned(1, 'Haiku'), planned(2, 'Opus')];
+
+export function blockingFinding(id: string): Finding {
+  return { id, severity: 'blocking', location: 'lib/a.ts:3', text: `${id} is wrong` };
+}
+
+export function minorFinding(id: string): Finding {
+  return { id, severity: 'minor', location: null, text: `${id} could be better` };
+}
+
+export const STILL_R1: Outcome = {
+  findings: [blockingFinding('R1')],
+  previous: [{ id: 'R1', status: 'still', text: 'it is wrong' }],
+};
+export const asksFor = (ask: Role, id: string): Outcome => ({ fields: { ask }, findings: [blockingFinding(id)] });
+
+export const found = (...findings: Finding[]): Outcome => ({ findings });
+export const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome => ({
+  fields: {
+    level: '1',
+    result: 'fail',
+    criteria: ['C1 pass — it exports', `C2 ${c2} — a comma splits a field`],
+    docs: `${docs} — the README on the flag`,
+  },
+});
+export const ANSWER = 'Quote the field in csv.ts, not in rows.ts.';
+export const NOTHING_TO_FIX: Outcome = { fields: { 'nothing-to-fix': 'the runner had no disk space' } };
+export const CI_FAILED: LandingFailure = {
+  reason: 'ci-failed',
+  commit: 'c1',
+  checks: ['CI / test', 'ci/ext'],
+  log: 'no space left',
+};
+export const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnpm test failed' };
+export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
+
+export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
+
+function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
+  const { role, task, round, note } = step;
+  return {
+    handoff: {
+      kind: 'done',
+      role,
+      task,
+      round,
+      sessionId: nameOf(step),
+      summary: 'Did the job.',
+      fields: note?.reason === 'decision-needed' ? { answer: ANSWER } : {},
+      proof: [],
+      findings: [],
+      previous: [],
+      ...outcome,
+    },
+    startCommit: `before ${nameOf(step)}`,
+    endCommit: `after ${nameOf(step)}`,
+  };
+}
+
+function eventAfter(
+  step: Exclude<Step, AskUser>,
+  { rounds = {} }: Script,
+  failure: LandingFailure | undefined,
+): CardEvent {
+  switch (step.kind) {
+    case 'run':
+      return { kind: 'round', ...accepted(step, rounds[nameOf(step)]) };
+    case 'merge-base':
+      return { kind: 'base-merged' };
+    case 'clear-scratch':
+      return { kind: 'scratch-cleared' };
+    case 'land':
+      return failure === undefined ? { kind: 'ready-to-merge' } : { kind: 'landing-failed', failure };
+  }
+}
+
+// The script says what a round or a landing came to, if it did not pass, and which decision changed the plan.
+export function follow(plan: PlanTask[], script: Script = {}): Walk {
+  const landings = [...(script.landings ?? [])];
+  let newestPlan = plan;
+  const walk: Walk = { order: [], roleSteps: [], events: [], asked: null };
+  while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
+    assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
+    const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
+    const step = nextStep({ plan: isPlanned ? newestPlan : null, events: walk.events });
+    walk.order.push(nameOf(step));
+    if (step.kind === 'ask-user') return { ...walk, asked: step };
+    if (step.kind === 'run') walk.roleSteps.push(step);
+    walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));
+    newestPlan = script.newPlans?.[nameOf(step)] ?? newestPlan;
+  }
+  return walk;
+}
+
+export function orderAfter(name: string, { order }: Walk): string[] {
+  assert.ok(order.includes(name), `${name} is not in ${order.join(', ')}`);
+  return order.slice(order.indexOf(name) + 1);
+}
+
+export function stepNamed(name: string, { roleSteps, order }: Walk): RoleStep {
+  const step = roleSteps.find((candidate) => nameOf(candidate) === name);
+  assert.ok(step, `${name} is not in ${order.join(', ')}`);
+  return step;
+}

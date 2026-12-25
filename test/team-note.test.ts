@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, noteFileText, noteText } from '../lib/team/core/note.ts';
+import { findingIdsOf, isFixRound, noteFileText, noteText } from '../lib/team/core/note.ts';
 import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
@@ -18,6 +18,7 @@ for (const note of [
   { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'check-blocking', findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'docs-blocking', findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail'], findings: [finding, { ...finding, id: 'R4' }] },
 ] satisfies Note[]) {
   test(`findingIdsOf: a ${note.reason} note gives its finding ids in order`, () => {
     assert.deepEqual(findingIdsOf(note), ['R1', 'R4']);
@@ -28,6 +29,7 @@ for (const note of [
   null,
   { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
   { ...header, reason: 'root-cause' },
+  { ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['blocking: R1 lib/a.ts:3 a port'] },
 ] satisfies (Note | null)[]) {
   test(`findingIdsOf: ${note === null ? 'no note' : `a ${note.reason} note`} gives no ids`, () => {
     assert.deepEqual(findingIdsOf(note), []);
@@ -45,14 +47,37 @@ const texts: readonly [string, Note, string][] = [
     `Review blocking on task 2, round 1:\n${headerText}\nfindings:\n${findingLines}`,
   ],
   [
+    'a review-blocking note about the whole card',
+    {
+      ...header,
+      about: { ...about, task: 'card' },
+      reason: 'review-blocking',
+      task: 'card',
+      round: 1,
+      findings: [minor],
+    },
+    'Review blocking on the whole card, round 1:\nfrom: engineer\nto: architect\nabout: the whole card, round 1\nfindings:\n- minor: R2 the name says nothing',
+  ],
+  [
     'a docs-blocking note',
     { ...header, reason: 'docs-blocking', findings: [blocking, minor] },
     `Docs blocking:\n${headerText}\nfindings:\n${findingLines}`,
   ],
   [
     'a qa-failed note',
-    { ...header, reason: 'qa-failed', level: 2, failures: ['C1 fail — empty file', 'the docs name no flag'] },
+    {
+      ...header,
+      reason: 'qa-failed',
+      level: 2,
+      failures: ['C1 fail — empty file', 'the docs name no flag'],
+      findings: [],
+    },
     `QA level 2 failed:\n${headerText}\nfailures:\n- C1 fail — empty file\n- the docs name no flag`,
+  ],
+  [
+    "a qa-failed note with its reader's own findings",
+    { ...header, reason: 'qa-failed', level: 2, failures: ['the docs name no flag'], findings: [blocking, minor] },
+    `QA level 2 failed:\n${headerText}\nfailures:\n- the docs name no flag\nfindings:\n${findingLines}`,
   ],
   [
     'a check-blocking note',
@@ -66,8 +91,8 @@ const texts: readonly [string, Note, string][] = [
   ],
   [
     'a ci-failed note',
-    { ...header, reason: 'ci-failed', log: 'not ok 1\n  expected: 2\ndone' },
-    `CI failed:\n${headerText}\nlog: not ok 1\n  expected: 2\ndone`,
+    { ...header, reason: 'ci-failed', checks: ['CI / test', 'ci/ext'], log: 'not ok 1\n  expected: 2\ndone' },
+    `CI failed:\n${headerText}\nchecks:\n- CI / test\n- ci/ext\nlog: not ok 1\n  expected: 2\ndone`,
   ],
   [
     'a conflict note',
@@ -83,6 +108,26 @@ const texts: readonly [string, Note, string][] = [
     'an answer to two questions',
     { ...header, reason: 'answer', questions: ['which port?', 'which host?'], answer: '8080 on localhost' },
     `Answer:\n${headerText}\nquestion:\n- which port?\n- which host?\nanswer: 8080 on localhost`,
+  ],
+  [
+    'a note that asks for a decision',
+    {
+      ...header,
+      reason: 'decision-needed',
+      why: 'the Reviewer has blocked\n3 times in a row',
+      open: ['blocking: R1 src/a.ts:4 the port is hard-coded', 'conflict in lib/b.ts'],
+    },
+    `Decision needed:\n${headerText}\nwhy: the Reviewer has blocked 3 times in a row\nopen:\n- blocking: R1 src/a.ts:4 the port is hard-coded\n- conflict in lib/b.ts`,
+  ],
+  [
+    'an open item with several lines, whose later lines stay in the item',
+    {
+      ...header,
+      reason: 'decision-needed',
+      why: 'it failed',
+      open: ['CI failed: not ok 1\n\n- actual: 3\nfiles:', 'b'],
+    },
+    `Decision needed:\n${headerText}\nwhy: it failed\nopen:\n- CI failed: not ok 1\n  \n  - actual: 3\n  files:\n- b`,
   ],
   ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
   [
@@ -179,6 +224,34 @@ test('the newest reason stands on top of the older ones', () => {
   assert.equal(noteFileText(null, [older, newer]), `${retryNoteText(newer)}\n\n${retryNoteText(older)}`);
 });
 
+const decided: RetryNote = {
+  reason: 'decision',
+  from: 'tech-lead',
+  to: 'engineer',
+  about: { role: 'engineer', task: 2, round: 2 },
+  why: 'R1 is still open',
+  answer: 'read the port\nfrom the settings',
+};
+const decidedLines = [
+  'Decided:',
+  'from: tech-lead',
+  'to: engineer',
+  'about: engineer, task 2, round 2',
+  'why: R1 is still open',
+  'answer: read the port from the settings',
+];
+
+test('a refused second try stands above the decision, and the decision above the job note', () => {
+  assert.equal(
+    noteFileText(reviewNote, [decided, refused]),
+    [...refusedLines, '', ...decidedLines, '', noteText(reviewNote)].join('\n'),
+  );
+});
+
+test('a note that asks for a decision starts no fix round', () => {
+  assert.equal(isFixRound({ ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] }), false);
+});
+
 test('a first job without a note gives only the reason', () => {
   assert.equal(noteFileText(null, [refused]), refusedLines.join('\n'));
 });
@@ -194,6 +267,7 @@ test('a reason over many lines stays in its own line', () => {
 const replyFacts: HandoffFacts = {
   ...STORY_FACTS,
   committedFiles: [],
+  changedByCardAndMain: [],
   note: reviewNote,
   reviewRange: '9b2e0d1..4f1c2ab',
 };
@@ -203,7 +277,8 @@ function reply(previous: readonly string[]): ReturnType<typeof readHandoff> {
     ...startLines('reviewer', { about: 'task 2, round 2' }),
     'diff: 9b2e0d1..4f1c2ab',
     'verdict: clean',
-    'findings: none',
+    'findings:',
+    '- minor: R2 the name says nothing',
     'previous:',
     ...previous.map((answer) => `- ${answer}`),
     'done',
@@ -218,4 +293,14 @@ test('a review reply that answers every finding of the note is read', () => {
 
 test('a review reply that skips a finding of the note is refused, naming it', () => {
   assert.deepEqual(reply(['R1 fixed']), { refused: 'reviewer handoff: previous does not answer R2' });
+});
+
+test('each open item of a note is read back whole, however many lines it has', () => {
+  const open: [string, ...string[]] = ['CI failed: not ok 1\n\n  expected: 2\n- actual: 3\n', 'conflict in lib/b.ts'];
+  const text = noteText({ ...header, reason: 'decision-needed', why: 'it failed', open });
+  const list = text.slice(text.indexOf('\nopen:\n- ') + '\nopen:\n- '.length);
+  assert.deepEqual(
+    list.split('\n- ').map((item) => item.replaceAll('\n  ', '\n')),
+    open,
+  );
 });

@@ -311,6 +311,55 @@ test('github host: describePr and markReady turn a draft into the finished pull 
   assert.deepEqual(other, pr({ number: 8, draft: true }));
 });
 
+test('github host: markDraft turns an open pull request back into a draft, also one that is a draft already', () => {
+  const { host, stateFile } = ghFixture({ prs: [pr({ draft: false }), pr({ number: 8, draft: false })] });
+  host.markDraft(7);
+  host.markDraft(7);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: true }), pr({ number: 8, draft: false })]);
+});
+
+test('github host: markDraft is DraftsUnavailable only when GitHub says that the repo has no drafts', () => {
+  const { host, stateFile } = ghFixture({ draftsUnavailable: true, prs: [pr({ draft: false })] });
+  assert.throws(() => host.markDraft(7), DraftsUnavailable);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: false })]);
+});
+
+for (const said of [
+  'API call failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)',
+  'API call failed: non-200 OK status code: 502 Bad Gateway body: "<html>Bad Gateway</html>"',
+  'API call failed: non-200 OK status code: 503 Service Unavailable body: "{\\"message\\":\\"down\\"}"',
+  'API call failed: non-200 OK status code: 429 Too Many Requests body: "{}"',
+  'API call failed: non-200 OK status code: 403 Forbidden body: "{\\"message\\":\\"You have exceeded a secondary rate limit\\"}"',
+  'API call failed: Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: operation timed out',
+  'API call failed: Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: connection timed out',
+  'API call failed: Post "https://api.github.com/graphql": write tcp 10.0.0.2:5000->140.82.121.5:443: write: broken pipe',
+  'HTTP 429: too many requests (https://api.github.com/graphql)',
+  'GraphQL: API rate limit already exceeded for user ID 1.',
+  'HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/graphql)',
+  'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com',
+  'Post "https://api.github.com/graphql": dial tcp 140.82.121.5:443: i/o timeout',
+  'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+  'Post "https://api.github.com/graphql": read tcp 10.0.0.2:5000->140.82.121.5:443: read: connection reset by peer',
+  'Post "https://api.github.com/graphql": unexpected EOF',
+]) {
+  test(`github host: markDraft can be tried again after "${said.split('\n')[0]}"`, () => {
+    const { host } = ghFixture({ prs: [pr({ draft: false })], fail: { 'pr ready': said } });
+    assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'transient' });
+  });
+}
+
+test('github host: any other answer to markDraft is a refusal, with all that GitHub said', () => {
+  const { host, setState } = ghFixture({ prs: [pr({ state: 'CLOSED', draft: false })] });
+  assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'refused', stderr: /is closed/ });
+  const said = 'GraphQL: Resource not accessible by personal access token (convertPullRequestToDraft)\nsee pull/502';
+  setState({ fail: { 'pr ready': said }, prs: [pr({ draft: false })] });
+  assert.throws(() => host.markDraft(7), { name: 'HostError', kind: 'refused', stderr: `${said}\n` });
+  assert.throws(() => host.markReady(7), { kind: 'transient' });
+  const forbidden = 'API call failed: non-200 OK status code: 403 Forbidden body: "{\\"message\\":\\"Resource not accessible\\"}"';
+  setState({ fail: { 'pr ready': forbidden } });
+  assert.throws(() => host.markDraft(7), { kind: 'refused', stderr: `${forbidden}\n` });
+});
+
 test('github host: findPr finds an existing PR for the head, any state', () => {
   const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
   assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
@@ -352,29 +401,6 @@ test('github host: checks reads the buckets', () => {
 test('github host: headSha is the head commit of the pull request', () => {
   const { host } = ghFixture({ prs: [pr({ headSha: 'a'.repeat(40) })] });
   assert.equal(host.headSha(7), 'a'.repeat(40));
-});
-
-test('github host: failedLog returns the last failed run log tail', () => {
-  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log, headSha: 'aaa' } } });
-  const tail = host.failedLog('feat/x', 'aaa').split('\n');
-  assert.equal(tail.length, 200);
-  assert.equal(tail.at(-1), 'line 300');
-  assert.match(host.failedLog('none', 'aaa'), /no failed run log found on none/);
-});
-
-test('github host: failedLog skips runs that passed, and runs of any other commit', () => {
-  const { host, calls } = ghFixture({ runs: { 'feat/x': [
-    { id: 3, log: 'lint passed', conclusion: 'success', headSha: 'bbb' },
-    { id: 2, log: 'FAIL: new test', conclusion: 'failure', headSha: 'bbb' },
-    { id: 1, log: 'FAIL: old test', conclusion: 'failure', headSha: 'aaa' },
-  ], 'feat/y': [{ id: 9, log: 'ok', conclusion: 'success' }] } });
-  assert.equal(host.failedLog('feat/x', 'bbb'), 'FAIL: new test');
-  assert.equal(host.failedLog('feat/x', 'aaa'), 'FAIL: old test');
-  assert.match(host.failedLog('feat/x', 'ccc'), /no failed run log found on feat\/x at ccc/);
-  assert.match(host.failedLog('feat/y', 'aaa'), /no failed run log found on feat\/y/);
-  const list = calls().find((c) => c[0] === 'run' && c[1] === 'list');
-  assert.ok(list.includes('databaseId,conclusion,headSha'), JSON.stringify(list));
 });
 
 test('github host: gh and network git failures are HostErrors; a non-fast-forward push is rejected', () => {
@@ -475,7 +501,7 @@ test('github host: checks reads actions runs and commit statuses on the head com
   assert.equal(host.checks(host.headSha(7)), 'red');
   for (const argv of calls()) assert.equal(argv[0], 'api', JSON.stringify(argv));
   assert.ok(calls().some((argv) => argv[1] === `repos/o/r/actions/runs?head_sha=${sha}&per_page=100`));
-  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status`));
+  assert.ok(calls().some((argv) => argv[1] === `repos/o/r/commits/${sha}/status?per_page=100`));
 });
 
 test('github host: checks reads only the newest run of each workflow, and headSha refuses a pr with no head commit', () => {
@@ -492,11 +518,50 @@ test('github host: checks reads only the newest run of each workflow, and headSh
   assert.throws(() => host.headSha(7), { name: 'HostError', message: /no head commit/ });
 });
 
-test('github host: failedLog survives a log over 1 MiB', () => {
+test('github host: failed checks have their workflow\'s own name, and main is asked about those workflows only', () => {
+  const sha = 'd'.repeat(40);
+  const run = (id, workflow, conclusion, jobs) => (
+    { id, workflow_id: workflow, name: `#${id} a title`, event: 'push', status: 'completed', conclusion, jobs });
+  const job = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion });
+  const { host, calls } = ghFixture({ workflows: { 1: 'CI', 2: 'Docs' }, commits: { [sha]: {
+    runs: [run(3, 1, 'failure', [job(31, 'test', 'failure'), job(32, 'build', 'success')]), run(4, 2, 'success', [job(41, 'docs', 'success')])],
+    statuses: [{ context: 'ci/ext', state: 'success' }],
+  } } });
+  const failed = host.failedChecks(sha);
+  assert.deepEqual(failed, [{ name: 'CI / test', workflowId: 1, job: 'test', jobId: 31 }]);
+  const { runs, statuses } = host.ciFor(failed, sha);
+  assert.deepEqual(runs.map((found) => [found.run.id, found.jobs.length]), [[3, 2]]);
+  assert.equal(statuses.length, 1);
+  assert.ok(!calls().some(([, route]) => route.includes('actions/runs/4/')));
+  assert.deepEqual(host.failedChecks('e'.repeat(40)), []);
+});
+
+test('github host: checks reads every page of runs and statuses', () => {
+  const { host, setState } = ghFixture();
+  setState({ prs: [pr({ checks: [...Array(100).fill('pass'), 'fail'] })] });
+  assert.equal(host.checks(host.headSha(7)), 'red');
+  const statuses = [...Array.from({ length: 100 }, (_, i) => ({ context: `c${i}`, state: 'success' })), { context: 'last', state: 'failure' }];
+  setState({ prs: [pr({ statuses })] });
+  assert.equal(host.checks(host.headSha(7)), 'red');
+});
+
+test('github host: jobLog returns the end of the log of that job', () => {
+  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
+  const { host } = ghFixture({ jobLogs: { 42: log, 43: 'another' } });
+  const tail = host.jobLog(42).split('\n');
+  assert.deepEqual([tail.length, tail.at(-1)], [200, 'line 300']);
+});
+
+test('github host: jobLog is null when gh prints nothing, as for a failed job with no failed step', () => {
+  const { host } = ghFixture({ jobLogs: { 42: '', 43: '\n' } });
+  assert.deepEqual([host.jobLog(42), host.jobLog(43)], [null, null]);
+});
+
+test('github host: jobLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log, headSha: 'aaa' } } });
-  const tail = host.failedLog('feat/x', 'aaa').split('\n');
+  const { host } = ghFixture({ jobLogs: { 42: log } });
+  const tail = host.jobLog(42).split('\n');
   assert.equal(tail.length, 200);
   assert.match(tail.at(-1), /^line 40000 /);
 });

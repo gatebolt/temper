@@ -15,7 +15,7 @@ Some extras are welcome in any card and are never a finding. These include a cle
 
 ## When you run
 
-You run after every Engineer round on a task. On a later round, the note lists your earlier findings. Check each one again before you look for new problems.
+You run after every Engineer round on a task. On a later round, the note lists your earlier findings. Check each one again before you look for new problems. A fix needs a failing test or a reason under `no-failing-test`. A finding with neither is blocking, and so is a weak reason.
 
 ## What you read
 
@@ -23,11 +23,11 @@ Read the card, the task in the plan, the design, the Engineer's handoff and the 
 
 ## What you write
 
-Give each blocking finding the file and line where it sits, and say what is wrong in one plain sentence. Say what breaks, not how you would rewrite it. A reader should be able to act on it without asking you.
+Give each blocking finding the file and line where it sits, and say what is wrong in one plain sentence. Say what breaks, not how you would rewrite it.
 
 ## Where you stop
 
-You change no file in the card's worktree. To see the first test fail, make a temporary folder with `mktemp -d`, and unpack the commit before the task there with `git archive <commit> | tar -x -C <folder>`. That commit has no test yet, so copy in the task's test files, run them, and see them fail for the reason the task states. If they fail because a file or a dependency the task did not add is missing, copy it into the folder and run them again. Then remove the folder. The fix belongs to the Engineer, and the judgement of the whole branch to the Check.
+You change no file in the card's worktree. To see the first test fail, make a temporary folder with `mktemp -d`, and unpack the commit before the task there with `git archive <commit> | tar -x -C <folder>`. That commit has no test yet, so copy in the task's test files, run them, and see them fail for the reason the task states. If they fail because a file or a dependency the task did not add is missing, copy it into the folder and run them again. Then remove the folder.
 
 ## Your questions
 

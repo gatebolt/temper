@@ -1,4 +1,4 @@
-import { test, afterEach } from 'node:test';
+import { afterEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost } from '../lib/githost/github.ts';
+import { githubHost, HostError } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
@@ -21,6 +21,8 @@ const git = (args) =>
 const PROJECT = 'project/kan-1-ship-it';
 const URL = 'https://github.com/o/app/pull/1';
 const HEAD = 'a'.repeat(40);
+const ended = (name, conclusion) => ({ name, status: 'completed', conclusion });
+const RED_RUN = { id: 77, workflow_id: 1, event: 'push', ...ended('CI', 'failure'), jobs: [{ id: 77000, ...ended('test', 'failure') }] };
 
 let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
@@ -34,7 +36,7 @@ function commitFile(dir, file, text, message) {
 
 // A bare repo stands in for GitHub, with PR #1 open from the card's branch to main. `kind` 'ticket' is a parentless
 // card on its own branch; 'project' is Initiative KAN-1 on PROJECT. The clone has the branch in a worktree.
-async function setup({ kind = 'ticket', column = 'In Progress', labels = [], checks = [], phase = 'ci' } = {}) {
+async function setup({ kind = 'ticket', column = 'In Progress', labels = [], checks = [], runs = [], phase = 'ci' } = {}) {
   const lines = [];
   const booted = await bootBoard(TOKEN, { prefix: 'temper-upkeep-', events: (l) => lines.push(l) });
   ({ fake } = booted);
@@ -69,12 +71,10 @@ process.exit(r.status ?? 1);
 `);
   const stateFile = join(base, 'gh-state.json');
   const gh = fakeGh(join(base, 'bin'), stateFile, {
-    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, title: 't', body: 'b',
+    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, runs, title: 't', body: 'b',
       headSha: HEAD }],
-    runs: { [branch]: [
-      { id: 78, log: 'FAIL: a commit that is not the head', headSha: 'b'.repeat(40) },
-      { id: 77, log: 'test\tstep\tFAIL: thing is wrong', headSha: HEAD },
-    ] },
+    workflows: { 1: 'CI' },
+    jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong' },
   });
   const host = githubHost({ repo: 'o/app', remote, gh, mirror: join(base, 'mirror.git'),
     env: { ...fakeGhEnv(stateFile), PATH: `${join(base, 'gitbin')}:${process.env.PATH}` } });
@@ -90,15 +90,18 @@ process.exit(r.status ?? 1);
     Object.assign(state.prs[0], changes);
     writeFileSync(stateFile, JSON.stringify(state));
   };
+  const setGh = (changes) => writeFileSync(stateFile, JSON.stringify({ ...ghState(), ...changes }));
   // The git upkeep itself ran, apart from the watcher's fetch each cycle.
   const inUpkeep = [];
   const told = [];
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+    sendToFix: async () => false,
+    finishSending: async () => false,
   };
   return {
-    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, host,
+    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
     // The watcher fetches GitHub into the host's mirror once a cycle, before upkeep.
     upkeep: async (over = {}) => {
       host.fetch();
@@ -223,13 +226,14 @@ test('pending waits', async () => {
 });
 
 test('red posts the failed log without its secrets, and Blocks the card once', async () => {
-  const t = await setup({ column: 'In Review', checks: ['pass', 'fail'] });
+  const t = await setup({ column: 'In Review', checks: ['pass'], runs: [RED_RUN] });
   assert.equal(await t.upkeep({ secrets: () => ['thing is'] }), 'blocked');
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.prs.get(t.card.id).phase, 'blocked');
-  const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\ntest\tstep\tFAIL: *** wrong\n```'));
+  const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\nCI / test\n\ntest\tstep\tFAIL: *** wrong\n```'));
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
+  assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
   assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to In Progress`));
   const before = t.comments().length;
   assert.equal(await t.upkeep(), 'skipped', 'a Blocked PR is not blocked again every cycle');
@@ -237,7 +241,9 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
 });
 
 test('a push right after the checks were read does not change which log is posted', async () => {
-  const t = await setup({ checks: ['fail'] });
+  const t = await setup({ runs: [RED_RUN] });
+  // GitHub still knows the older commit's checks.
+  t.setGh({ commits: { [HEAD]: { runs: [RED_RUN] } } });
   const checks = (head) => {
     const outcome = t.host.checks(head);
     t.setPr({ headSha: 'c'.repeat(40) });
@@ -248,10 +254,290 @@ test('a push right after the checks were read does not change which log is poste
 });
 
 test('a long log of a failed CI keeps its end', async () => {
-  const t = await setup({ checks: ['fail'] });
+  const t = await setup({ runs: [RED_RUN] });
   const log = `${'x'.repeat(12_000)}\nthe reason`;
-  assert.equal(await t.upkeep({ host: { ...t.host, failedLog: () => log } }), 'blocked');
-  assert.ok(t.comments().some((c) => c.includes('CI failed:') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
+  assert.equal(await t.upkeep({ host: { ...t.host, jobLog: () => log } }), 'blocked');
+  assert.ok(t.comments().some((c) => c.includes('CI failed:\n\n```\nCI / test\n\nxxx') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
+});
+
+// What the watcher gives upkeep for a card that temper holds.
+const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+
+test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
+  const sent = [];
+  const secret = 'a-long-secret';
+  // Cut before it is redacted, the log would start in the middle of the secret.
+  const jobLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
+  const before = t.comments();
+  assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
+  const [[ticket, { reason, commit, checks, log }], ...more] = sent;
+  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test'], []]);
+  assert.equal(log, `${'x'.repeat(8_990)}the reason`);
+  assert.deepEqual(t.comments(), before);
+});
+
+describe('a check that failed on the pull request', () => {
+  const goingOn = (name) => ({ name, status: 'in_progress', conclusion: null });
+  const FAILED_RUN = 77;
+  const NO_LOG = '(GitHub has no log of these checks)';
+  const WORKFLOWS = { 1: 'CI', 2: 'Style' };
+  const runOf = (id, workflow, given, changes = {}) => {
+    const jobs = given.map((job, i) => ({ id: id * 1000 + i, ...job }));
+    const outcome = jobs.some(({ status }) => status !== 'completed') ? goingOn(workflow)
+      : ended(workflow, jobs.some(({ conclusion }) => conclusion === 'failure') ? 'failure' : 'success');
+    const workflowId = Number(Object.keys(WORKFLOWS).find((key) => WORKFLOWS[key] === workflow));
+    return { id, workflow_id: workflowId, event: 'push', jobs, ...outcome, ...changes };
+  };
+  const setMain = (t, commit) => t.setGh({ commits: { [t.onRemote('refs/heads/main')]: commit } });
+
+  async function withRedJobs(main) {
+    const t = await setup({ column: 'In Review', phase: 'review' });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('build', 'success')]),
+      runOf(79, 'Style', [ended('lint', 'failure')])] });
+    t.setGh({ workflows: WORKFLOWS, jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 79000: 'lint\tstep\tFAIL: a long line' } });
+    setMain(t, main);
+    const sent = [];
+    return { ...t, sent, upkeep: (over) => t.upkeep({ ...holdingTheCard(sent), ...over }) };
+  }
+  async function assertBlockedFor(t, name) {
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.deepEqual(t.sent, []);
+    assert.equal((await t.getCard()).column, 'Blocked');
+    assert.equal(t.prs.get(t.card.id).phase, 'blocked');
+    const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
+    assert.ok(needsYou.includes(`The check ${name} failed on the pull request ${URL}, and it fails on main too`), needsYou);
+    assert.match(needsYou, /A \(recommended\): put it right on main first, then move the card to In Progress: temper merges main into the branch and follows the pull request again/);
+  }
+
+  test('and on main too Blocks the card with the log of that check, whatever else failed', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')]), runOf(6, 'Style', [ended('lint', 'success')])] });
+    await assertBlockedFor(t, 'CI / test');
+    assert.ok(t.comments().some((text) => text.includes('CI failed:\n\n```\ntest\tstep\tFAIL: thing is wrong\n```')), t.comments().join('\n'));
+  });
+
+  test('and on main too can be a commit status, which has no log', async () => {
+    const t = await withRedJobs({});
+    const statuses = [{ context: 'ci/ext', state: 'failure' }];
+    t.setPr({ runs: [], statuses });
+    setMain(t, { statuses });
+    await assertBlockedFor(t, 'ci/ext');
+    assert.ok(t.comments().some((text) => text.includes('CI failed:\n\n```\n(GitHub has no log of ci/ext)\n```')), t.comments().join('\n'));
+  });
+
+  test('and on main too can be a run that could not start, which has no log', async () => {
+    const t = await withRedJobs({});
+    const runs = (id) => [{ ...runOf(id, 'CI', []), conclusion: 'startup_failure' }];
+    t.setPr({ runs: runs(FAILED_RUN) });
+    setMain(t, { runs: runs(5) });
+    await assertBlockedFor({ ...t, upkeep: () => t.upkeep({ host: { ...t.host, jobLog: () => assert.fail('asked for a log') } }) }, 'CI');
+  });
+
+  test('and on main too is followed again once main is right and the card is back In Progress', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
+    await assertBlockedFor(t, 'CI / test');
+    moveMain(t);
+    await t.board.moveCard(t.card.id, 'In Progress');
+    t.prs.update(t.card.id, { phase: 'ci' });
+    assert.equal(await t.upkeep(), 'updated', 'main is merged into the branch');
+  });
+
+  for (const [what, main] of [
+    ['passes on main', { runs: [runOf(5, 'CI', [ended('test', 'success')])] }],
+    ['passed on main in a run that still goes on', { runs: [runOf(5, 'CI', [ended('test', 'success'), goingOn('deploy')])] }],
+    ['has no run on main', {}],
+    ['is not the one that is red on main', { runs: [runOf(5, 'CI', [ended('test', 'success'), ended('deploy', 'failure')])] }],
+  ]) {
+    test(`goes to its fix when it ${what}`, async () => {
+      const t = await withRedJobs(main);
+      assert.equal(await t.upkeep(), 'fixing');
+      assert.deepEqual(t.sent.map(([, { reason }]) => reason), ['ci-failed']);
+    });
+  }
+
+  for (const [conclusion, then] of [['failure', 'blocked'], ['success', 'fixing']]) {
+    test(`waits while main's run of it goes on, and is ${then} when that ends in ${conclusion}`, async () => {
+      // GitHub lists a job that needs another one only once that one has ended.
+      const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('build')])] });
+      assert.equal(await t.upkeep(), 'waiting');
+      assert.equal(await t.upkeep(), 'waiting');
+      assert.deepEqual(t.sent, []);
+      assert.ok(!t.comments().some((text) => text.includes('NEEDS YOU')));
+      assert.equal(t.told.at(-1), 'the check CI / test failed on the pull request, and temper waits for the same check on main');
+      setMain(t, { runs: [runOf(5, 'CI', [ended('test', conclusion)])] });
+      assert.equal(await t.upkeep(), then);
+    });
+  }
+
+  test('is the same check on main though each run has a title of its own', async () => {
+    const title = (name) => ({ name });
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('build')], title('#11 main'))] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure')], title('#12 add thing'))] });
+    assert.equal(await t.upkeep(), 'waiting');
+    assert.match(t.told.at(-1), /^the check CI \/ test failed/);
+    setMain(t, { runs: [runOf(5, 'CI', [ended('test', 'failure')], title('#11 main'))] });
+    await assertBlockedFor(t, 'CI / test');
+  });
+
+  const hundred = (make) => Array.from({ length: 100 }, (_, i) => make(i));
+  const manyJobs = hundred((i) => ended(`shard ${i}`, 'success'));
+
+  test('is another one than the check that is red on main, also when both are past the first page of jobs', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [...manyJobs, ended('deploy', 'failure')])] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [...manyJobs, ended('test', 'failure')])] });
+    assert.equal(await t.upkeep(), 'fixing');
+  });
+
+  test('is found on main past the first page of its runs, and of its statuses', async () => {
+    const others = hundred((i) => runOf(100 + i, 'Style', [ended('lint', 'success')]));
+    const t = await withRedJobs({ runs: [...others, runOf(5, 'CI', [ended('test', 'failure')])] });
+    await assertBlockedFor(t, 'CI / test');
+    await fake.close();
+    const status = (context, state) => ({ context, state });
+    const other = await withRedJobs({});
+    other.setPr({ runs: [], statuses: [status('ci/ext', 'failure')] });
+    setMain(other, { statuses: [...hundred((i) => status(`ci/${i}`, 'success')), status('ci/ext', 'failure')] });
+    await assertBlockedFor(other, 'ci/ext');
+  });
+
+  const NIGHTLY = { event: 'schedule' };
+  for (const [what, runs, then] of [
+    ['passed in a newer run of another kind', [runOf(6, 'CI', [ended('test', 'success')], NIGHTLY), runOf(5, 'CI', [ended('test', 'failure')])], 'fixing'],
+    ['failed in a newer run of another kind', [runOf(6, 'CI', [ended('test', 'failure')], NIGHTLY), runOf(5, 'CI', [ended('test', 'success')])], 'blocked'],
+    ['passed when the older run was started again', [runOf(6, 'CI', [ended('test', 'failure')], NIGHTLY),
+      runOf(5, 'CI', [ended('test', 'success')], { run_started_at: '2030-01-01T00:00:00Z' })], 'fixing'],
+    ['was skipped in the newer run, and failed before', [runOf(6, 'CI', [ended('test', 'skipped')], NIGHTLY), runOf(5, 'CI', [ended('test', 'failure')])], 'blocked'],
+  ]) {
+    test(`is ${then} when it ${what} on main`, async () => {
+      const t = await withRedJobs({ runs });
+      assert.equal(await t.upkeep(), then);
+    });
+  }
+
+  test('shows its own log, though another job of the same run failed too', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
+    t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('zip', 'failure')])] });
+    t.setGh({ jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 77001: 'zip\tstep\tFAIL: no space' } });
+    await assertBlockedFor(t, 'CI / test');
+    const log = t.comments().find((text) => text.includes('CI failed:'));
+    assert.match(log, /FAIL: thing is wrong\n```/);
+    assert.doesNotMatch(log, /no space/);
+  });
+
+  const redOnMain = { runs: [runOf(5, 'CI', [ended('test', 'failure')])] };
+  for (const noLog of ['failed to get run log: HTTP 410', 'log not found: 77000']) {
+    test(`and on main too Blocks the card at once when gh says "${noLog}"`, async () => {
+      const t = await withRedJobs(redOnMain);
+      t.setGh({ fail: { 'run view': noLog } });
+      await assertBlockedFor(t, 'CI / test');
+      assert.ok(t.comments().some((text) => text.includes('(GitHub has no log of CI / test)')), t.comments().join('\n'));
+    });
+  }
+
+  test('and on main too waits for the next poll when GitHub is down as temper asks for the log', async () => {
+    const t = await withRedJobs(redOnMain);
+    t.setGh({ fail: { 'run view': 'failed to get run log: HTTP 502' } });
+    await assert.rejects(t.upkeep(), { name: 'HostError', kind: 'transient' });
+    assert.equal((await t.getCard()).column, 'In Review');
+    t.setGh({ fail: {} });
+    await assertBlockedFor(t, 'CI / test');
+  });
+
+  test('on the card only goes to its fix though GitHub has no log, and the note says so', async () => {
+    const t = await withRedJobs({});
+    t.setGh({ fail: { 'run view': 'failed to get run log: HTTP 410' } });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['CI / test', 'Style / lint'], NO_LOG]]);
+  });
+
+  test('on the card only can be a commit status: the fix is told its name', async () => {
+    const t = await withRedJobs({});
+    t.setPr({ runs: [], statuses: [{ context: 'ci/ext', state: 'failure' }] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['ci/ext'], NO_LOG]]);
+  });
+
+  test('on the card only can be a job that timed out, beside a status: the fix gets both names and the log', async () => {
+    const t = await withRedJobs({});
+    const timedOut = { ...runOf(FAILED_RUN, 'CI', [ended('test', 'timed_out')]), conclusion: 'timed_out' };
+    const notStarted = { ...runOf(80, 'Style', []), conclusion: 'startup_failure' };
+    t.setPr({ runs: [notStarted, timedOut], statuses: [{ context: 'ci/ext', state: 'failure' }] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]),
+      [[['Style', 'CI / test', 'ci/ext'], 'test\tstep\tFAIL: thing is wrong']]);
+  });
+
+  test('on the card only comes with the log of the next check when gh prints nothing for the first', async () => {
+    const t = await withRedJobs({});
+    t.setGh({ jobLogs: { 77000: '', 79000: 'lint\tstep\tFAIL: a long line' } });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]),
+      [[['CI / test', 'Style / lint'], 'lint\tstep\tFAIL: a long line']]);
+  });
+
+  test('on the card only is told by the run that failed, not by one that passed when it ran again', async () => {
+    const t = await withRedJobs({});
+    t.setPr({ runs: [runOf(81, 'CI', [ended('test', 'success')]), runOf(79, 'Style', [ended('lint', 'failure')]),
+      runOf(FAILED_RUN, 'CI', [ended('test', 'failure')])] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['Style / lint'], 'lint\tstep\tFAIL: a long line']]);
+  });
+
+  test('is still named, without secrets, when hundreds failed and the log is long', async () => {
+    const t = await setup({ phase: 'review' });
+    const statuses = Array.from({ length: 300 }, (_, i) => ({ context: `ci/${TOKEN}/a-rather-long-name-${i}`, state: 'failure' }));
+    t.setPr({ runs: [RED_RUN], statuses });
+    const jobLog = () => `${'x'.repeat(12_000)}\nthe reason`;
+    assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [TOKEN] }), 'blocked');
+    const comment = t.comments().find((text) => text.includes('CI failed:'));
+    assert.match(comment, /CI \/ test\nci\/\*\*\*\/a-rather-long-name-0\n[^]*xxx\nthe reason\n```/);
+    assert.ok(comment.length < 9_100, String(comment.length));
+  });
+
+  test('and passes when it is run again, while temper waits for main, is ready to merge', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('test')])] });
+    assert.equal(await t.upkeep(), 'waiting');
+    t.setPr({ runs: [runOf(80, 'CI', [ended('test', 'success')])] });
+    assert.equal(await t.upkeep(), 'review');
+    assert.equal(t.told.at(-1), 'the pull request is ready to merge');
+  });
+
+  test('is looked at again at the next poll when GitHub does not answer about main', async () => {
+    const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
+    const main = t.onRemote('refs/heads/main');
+    const ciFor = (checks, sha) => {
+      assert.equal(sha, main);
+      throw new HostError(new Error('HTTP 502'));
+    };
+    await assert.rejects(t.upkeep({ host: { ...t.host, ciFor } }), { name: 'HostError' });
+    assert.deepEqual(t.sent, []);
+    await assertBlockedFor(t, 'CI / test');
+  });
+});
+
+test('a conflict with main sends a card that temper holds to its fix with the files, and nobody is asked', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t, 'thing.txt', 'other\n');
+  const sent = [];
+  const before = t.comments();
+  assert.equal(await t.upkeep(holdingTheCard(sent)), 'fixing');
+  assert.deepEqual(sent, [['KAN-1', { reason: 'conflict', files: ['thing.txt'] }]]);
+  assert.deepEqual(t.comments(), before);
+  assert.deepEqual(t.pushes(), []);
+});
+
+test('a card on its way to a fix is only sent on: no merge of main, and no look at CI', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review' });
+  moveMain(t);
+  const host = { ...t.host, checks: () => assert.fail('asked for checks') };
+  assert.equal(await t.upkeep({ host, finishSending: async () => true }), 'fixing');
+  assert.deepEqual(t.pushes(), []);
+});
+
+test('a pull request merged while its card is on its way to a fix still ends the card', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review' });
+  t.setPr({ state: 'MERGED' });
+  assert.equal(await t.upkeep({ finishSending: () => assert.fail('sent on') }), 'done');
 });
 
 test('main moved merges main in and pushes without force', async () => {

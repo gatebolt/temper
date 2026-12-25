@@ -6,6 +6,7 @@ import type { Advance, Build, Ending } from './build.ts';
 import { othersPushedWhileBuilding } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
+import { dropFix } from './finished-cards.ts';
 import { reasonOf } from './session-result.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
@@ -47,7 +48,7 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
 }
 
 async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
-  const { o, card, ticket, unsaved } = build;
+  const { o, m, card, ticket, unsaved } = build;
   const { prUrl } = lastPush;
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (ending.kind === 'block') {
@@ -55,6 +56,7 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
     const also = [isAllWritten ? null : unsaved, notOnGithub].filter((text) => text !== null);
     const needs = lastPush.othersPushed ? keepEverybodysCommits(build, ending.needs.happened) : ending.needs;
     await block(o, ctx, card, { ...needs, also });
+    dropFix(m.finishedCards, card.id);
     return;
   }
   const steps = notOnGithub === null ? {} : alsoTold(ticket.story(), o.now(), notOnGithub);

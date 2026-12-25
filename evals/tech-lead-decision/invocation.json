@@ -1,0 +1,35 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-31",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-tech-lead-decision",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "watcher",
+      "to": "tech-lead",
+      "about": {
+        "role": "engineer",
+        "task": 1,
+        "round": 3
+      },
+      "reason": "decision-needed",
+      "why": "the Reviewer has blocked 2 times in a row on task 1, with R1 still open",
+      "open": [
+        "blocking: R1 src/greet.js:1 `node src/cli.js ''` still prints \"Hello, !\" instead of greeting the world, as C3 asks"
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-tech-lead-decision.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

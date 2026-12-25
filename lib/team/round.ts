@@ -1,21 +1,36 @@
 import { randomUUID } from 'node:crypto';
-import type { CardWorktree } from './card-worktree.ts';
+import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
-import { ONLY_ROUND, type RoleStep } from './core/decisions/next-step.ts';
-import { readDesign } from './core/design.ts';
+import {
+  finishedTasks,
+  isDecision,
+  startedTasks,
+  type AcceptedRound,
+  type Progress,
+} from './core/decisions/history.ts';
+import type { RoleStep } from './core/decisions/next-step.ts';
+import { readDesign, type DesignFile } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
-import { readPlan, type PlanTask } from './core/plan.ts';
-import type {
-  CardType,
-  DoneHandoff,
-  FailedTry,
-  Invocation,
-  NoteFile,
-  Refusal,
-  RetryNote,
-  ReviewInput,
-  SessionResult,
-  TaskRef,
+import {
+  changedFinishedTask,
+  droppedStartedTask,
+  finishedTaskOutsideDesign,
+  readPlan,
+  type PlanTask,
+} from './core/plan.ts';
+import {
+  ROLE_NAMES,
+  type CardType,
+  type DoneHandoff,
+  type FailedTry,
+  type Invocation,
+  type NoteFile,
+  type Refusal,
+  type RetryNote,
+  type ReviewInput,
+  type Role,
+  type SessionResult,
+  type TaskRef,
 } from './core/types.ts';
 import type { RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -28,34 +43,29 @@ import {
   type RoundFacts,
 } from './session-result.ts';
 
-export type CardOnTeam = {
-  ticket: string;
-  slug: string;
-  base: string;
-  criteria: string[];
-  gates: string[];
-  designFiles: string[] | null;
-};
 export type Round = {
   step: RoleStep;
   order: RoleOrder;
   startCommit: string;
-  filesAtStart: ReadonlySet<string>;
+  mainAtStart: string;
   failedTries: readonly FailedTry[]; // oldest first
 };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
 const CARD_TYPE: CardType = 'story';
+const COMMIT_IT = 'commit it with git add -f';
+const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
 
+// The step's note and decision are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
   const invocation = invocationFor(card, step);
-  worktree.commitNote(invocation);
+  commitNote(invocation, worktree);
   return {
     step,
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit: worktree.head(),
-    filesAtStart: worktree.files(),
+    mainAtStart: worktree.mainInBranch(),
     failedTries: [],
   };
 }
@@ -64,12 +74,18 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
 export function secondTry(round: Round, why: string, worktree: CardWorktree): Round {
   const { order, failedTries } = round;
   const invocation = invocationToTryAgain(order.invocation, why);
-  worktree.commitNote(invocation);
+  commitNote(invocation, worktree);
   return {
     ...round,
     order: { ...order, invocation },
     failedTries: [...failedTries, { sessionId: order.invocation.sessionId, why }],
   };
+}
+
+// The Check's gates must not see temper's notes, so its own goes out of the branch too, and stays on disk.
+function commitNote(invocation: Invocation, worktree: CardWorktree): void {
+  worktree.commitNote(invocation);
+  if (invocation.role === 'check') worktree.clearScratch();
 }
 
 export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
@@ -81,15 +97,18 @@ export function resultOfRound(
   card: CardOnTeam,
   round: Round,
   ended: SessionEnded,
-  plan: readonly PlanTask[] | null,
+  progress: Progress,
   worktree: CardWorktree,
 ): RoundResult {
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const result = readSessionResult(options, round.order, ended, factsOf(card, round, plan));
+    const facts = factsOf(card, round, progress.plan, worktree);
+    const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
-    const planning = readPlanning(card, round, result.handoff, worktree);
+    const planning =
+      planningFilesProblem(card, round, result.handoff, worktree) ??
+      readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
   } catch (err) {
@@ -98,23 +117,25 @@ export function resultOfRound(
 }
 
 function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep): Invocation {
-  const { role, task, note } = step;
+  const { role, task, round } = step;
   const sessionId = randomUUID();
-  const notePath = notePathFor({ slug, task, role, round: ONLY_ROUND, sessionId });
-  const noteFile: NoteFile =
-    note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
   return {
     ...reviewInputFor(step, slug),
-    ...noteFile,
+    ...noteFileFor(step, notePathFor({ slug, task, role, round, sessionId })),
     ticket,
     slug,
     base,
     gates,
     cardType: CARD_TYPE,
     task,
-    round: ONLY_ROUND,
+    round,
     sessionId,
   };
+}
+
+function noteFileFor({ note, decision }: RoleStep, notePath: string): NoteFile {
+  if (decision !== null) return { note, retryNotes: [decision], notePath };
+  return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
 function invocationToTryAgain(failed: Invocation, why: string): Invocation {
@@ -142,11 +163,14 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 
 function factsOf(
   card: CardOnTeam,
-  { step, startCommit, failedTries }: Round,
+  { step, startCommit, mainAtStart, failedTries }: Round,
   plan: readonly PlanTask[] | null,
+  worktree: CardWorktree,
 ): RoundFacts {
   return {
     startCommit,
+    main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: failedTries.map(({ sessionId }) => sessionId),
     criteria: card.criteria,
     designFiles: card.designFiles,
@@ -154,33 +178,115 @@ function factsOf(
   };
 }
 
+function reviewedWork({ startCommit: from, endCommit: to }: AcceptedRound, worktree: CardWorktree) {
+  return { from, to, main: { atStart: worktree.mainInBranch(from), now: worktree.mainInBranch(to) } };
+}
+
 function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {
+  if (task === 'card') return testFilesOfEveryTask(plan);
   const planned = plan?.find(({ n }) => n === task);
   if (planned === undefined) throw new Error(`the Engineer built task ${task}, which is not in the plan`);
   return planned.tests;
 }
 
-function readPlanning(
-  { slug, criteria, designFiles }: CardOnTeam,
-  { filesAtStart }: Round,
+function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
+  if (plan === null) throw new Error('the Engineer worked on the whole card, which has no plan');
+  return [...new Set(plan.flatMap(({ tests }) => tests))];
+}
+
+// The next role reads the plan and the design on disk, so after a decision both must be what temper knows.
+function planningFilesProblem(
+  { slug }: CardOnTeam,
+  { startCommit }: Round,
+  handoff: DoneHandoff,
+  worktree: CardWorktree,
+): Refusal | null {
+  if (!isDecision(handoff)) return null;
+  for (const planningFile of [
+    { key: 'design', owner: 'architect', file: designPath(slug) },
+    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
+  ] as const) {
+    const problem = planningFileProblem(planningFile, startCommit, handoff, worktree);
+    if (problem !== null) return { refused: `${planningFile.file}: ${problem}` };
+  }
+  return null;
+}
+
+function planningFileProblem(
+  { key, owner, file }: { key: 'design' | 'plan'; owner: Role; file: string },
+  startCommit: string,
   { role, fields }: DoneHandoff,
   worktree: CardWorktree,
+): string | null {
+  const isGiven = fields[key] !== undefined;
+  const onDisk = worktree.readOnDisk(file);
+  const committed = worktree.lastText(file, 'HEAD');
+  const isAsReported = isGiven || committed === worktree.lastText(file, startCommit);
+  if (onDisk === committed && isAsReported) return null;
+  if (onDisk === null) {
+    return `it is gone from disk, or is not a plain file there: ${isGiven ? `write it there and ${COMMIT_IT}` : PUT_BACK}`;
+  }
+  if (isGiven) return `its text on disk is not committed: ${COMMIT_IT}`;
+  return role === owner
+    ? `it changed, but the report has no ${key} key: ${COMMIT_IT} and give the key, or ${PUT_BACK}`
+    : `it changed, but only the ${ROLE_NAMES[owner]} changes it: ${PUT_BACK}`;
+}
+
+function readPlanning(
+  card: CardOnTeam,
+  { mainAtStart }: Round,
+  { role, fields }: DoneHandoff,
+  progress: Progress,
+  worktree: CardWorktree,
 ): PlanningRead | Refusal {
-  if (role === 'architect') {
-    const design = readCommitted(worktree, designPath(slug), (text) => readDesign(text, filesAtStart));
+  // An Architect whose answer leaves the design as it is writes no design.
+  if (role === 'architect' && fields.design !== undefined) {
+    // Main has none of the card's own files, so a file that a task has made is still new.
+    const design = readCardDesign(card, worktree.filesAt(mainAtStart), progress, worktree);
     return 'refused' in design ? design : { designFiles: design.map(({ path }) => path) };
   }
   // A Tech lead who finds the card too big proposes a split and writes no plan.
   if (role === 'tech-lead' && fields.plan !== undefined) {
-    const against = { cardType: CARD_TYPE, designFiles, criteria };
-    const plan = readCommitted(worktree, planPath(slug), (text) => readPlan(text, against));
+    const plan = readCardPlan(card, progress, worktree);
     return 'refused' in plan ? plan : { plan };
   }
   return {};
 }
 
+function readCardDesign(
+  { slug }: CardOnTeam,
+  filesOnMain: ReadonlySet<string>,
+  progress: Progress,
+  worktree: CardWorktree,
+): DesignFile[] | Refusal {
+  return readCommitted(worktree, designPath(slug), (text) => {
+    const design = readDesign(text, filesOnMain);
+    if ('refused' in design) return design;
+    const paths = design.map(({ path }) => path);
+    return unlessProblem(design, finishedTaskOutsideDesign(finishedTasks(progress), paths));
+  });
+}
+
+function readCardPlan(
+  { slug, criteria, designFiles }: CardOnTeam,
+  progress: Progress,
+  worktree: CardWorktree,
+): PlanTask[] | Refusal {
+  return readCommitted(worktree, planPath(slug), (text) => {
+    const plan = readPlan(text, { cardType: CARD_TYPE, designFiles, criteria });
+    if ('refused' in plan) return plan;
+    const problem =
+      changedFinishedTask(finishedTasks(progress), plan) ?? droppedStartedTask(startedTasks(progress), plan);
+    return unlessProblem(plan, problem);
+  });
+}
+
+function unlessProblem<T>(read: T[], problem: string | null): T[] | Refusal {
+  return problem === null ? read : { refused: problem };
+}
+
 function readCommitted<T>(worktree: CardWorktree, file: string, parse: (text: string) => T[] | Refusal): T[] | Refusal {
   const text = worktree.read(file);
-  const parsed = text === null ? { refused: 'it is not committed: commit it with git add -f' } : parse(text);
+  const parsed = text === null ? { refused: `it is not committed: ${COMMIT_IT}` } : parse(text);
   return 'refused' in parsed ? { refused: `${file}: ${parsed.refused}` } : parsed;
 }

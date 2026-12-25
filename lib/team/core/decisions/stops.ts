@@ -1,16 +1,17 @@
 import { COLUMN } from '../../../workflow.ts';
-import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { partyInWords, roleAtWork } from '../parties.ts';
-import { blockingIn } from '../roles/field-checks.ts';
-import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
+import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
-import { ONLY_ROUND, type RoleStep } from './next-step.ts';
+import type { RoleStep, Step } from './next-step.ts';
+import type { Tried } from './step-notes.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
+// A loop tries five things at most: four rounds that failed and a decision. Five of these fit there too.
+const LONGEST_TRY = 1_250;
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
@@ -34,6 +35,7 @@ const SCRATCH_AS_ON_MAIN =
 const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
+const CLOSE_PULL_REQUEST = `close the pull request, and temper moves the card to ${COLUMN.backlog}`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened: `This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
   options: finishOrStartAgain("the card's branch"),
@@ -42,7 +44,7 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
-  const happened = whatWentWrong(roleAtWork({ ...step, round: ONLY_ROUND }), result, errorText);
+  const happened = whatWentWrong(roleAtWork(step), result, errorText);
   return happened === null ? null : stopped(happened, branch);
 }
 
@@ -54,8 +56,38 @@ export function refusedTwice(who: string, tries: readonly FailedTry[], branch: s
   );
 }
 
+// `tried` is cut to size here, so it must be redacted already.
+export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
+  return stopped(withDetails(what, [tried.map(tryInShort).join('\n\n')]), branch);
+}
+
+function tryInShort({ text, log }: Tried): string {
+  if (log === null) return cutTo(LONGEST_TRY, text);
+  const what = cutTo(LONGEST_TRY / 2, text);
+  return `${what}\n${cutToEnd(LONGEST_TRY - what.length, log)}`;
+}
+
 export function stopped(happened: string, branch: string): NeedsYou {
   return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
+}
+
+export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
+  const mainFirst = 'put the gate right on main first';
+  return {
+    happened,
+    options: [
+      `${mainFirst}, and merge main into the branch. Then ${finishFrom(`the branch ${branch}`)}`,
+      `${mainFirst}, then ${START_AGAIN}`,
+    ],
+  };
+}
+
+export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
+  const restoreIt = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
+  return {
+    happened,
+    options: [`${restoreIt}. Then ${finishFrom(`the branch ${branch}`)}`, `start again: ${NEW_CARD}`],
+  };
 }
 
 export function notStarted(happened: string): NeedsYou {
@@ -72,9 +104,16 @@ export function worktreeFolderTaken(folder: string): NeedsYou {
 export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   return {
     happened,
+    options: [`fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`, CLOSE_PULL_REQUEST],
+  };
+}
+
+export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
+  return {
+    happened,
     options: [
-      `fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`,
-      `close the pull request, and temper moves the card to ${COLUMN.backlog}`,
+      `put it right on main first, then move the card to ${COLUMN.inProgress}: temper merges main into the branch and follows the pull request again`,
+      CLOSE_PULL_REQUEST,
     ],
   };
 }
@@ -149,9 +188,9 @@ function finishFrom(branch: string): string {
   return [
     `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
     `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
-    `Then mark the draft pull request ready and merge it`,
+    `If the pull request is a draft, mark it ready. Then merge it`,
     `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
-    `If there is no draft, open a pull request, and move the card to ${COLUMN.done} once it is merged`,
+    `If there is no open pull request, open one, and move the card to ${COLUMN.done} once it is merged`,
   ].join('. ');
 }
 
@@ -200,27 +239,14 @@ function problemReported(who: string, handoff: Handoff): string | null {
         handoff.error,
       ]);
     case 'done':
-      return tooManyPoints(who, handoff) ?? failedQa(who, handoff) ?? blockingFindings(who, handoff);
+      return tooManyPoints(who, handoff);
   }
 }
 
 function tooManyPoints(who: string, { role, fields }: DoneHandoff): string | null {
-  if (role !== 'tech-lead' || Number(fields.points) <= MOST_POINTS) return null;
+  if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
   const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
   return withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
-}
-
-function failedQa(who: string, { role, fields }: DoneHandoff): string | null {
-  if (role !== 'qa' || fields.result === 'pass') return null;
-  const tried = [...itemsOf(fields.criteria), `docs: ${String(fields.docs)}`];
-  return withDetails(`${who} tried the product, and it failed`, tried);
-}
-
-function blockingFindings(who: string, { findings }: DoneHandoff): string | null {
-  const blocking = blockingIn(findings);
-  return blocking.length === 0
-    ? null
-    : withDetails(`${who} found something that must be fixed`, blocking.map(findingLine));
 }
 
 export function withDetails(what: string, details: readonly string[]): string {

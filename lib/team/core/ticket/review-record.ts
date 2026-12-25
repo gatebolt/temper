@@ -1,19 +1,20 @@
-import type { AcceptedRound } from '../decisions/next-step.ts';
+import type { CardEvent } from '../decisions/history.ts';
 import { findingLine } from '../findings.ts';
 import { roleAtWork } from '../parties.ts';
+import type { DoneHandoff, Finding } from '../types.ts';
 
 // GitHub notifies whoever is named, and closes or links the issue that is named by number or by address.
 const NOTIFIES_OR_LINKS = /@(?=\w)|#(?=\d)|\bGH-(?=\d)|\/(?:issues|pull)\/(?=\d)/gi;
 const INVISIBLE_SPACE = '\u200B';
 
-export function reviewRecord(rounds: readonly AcceptedRound[]): string {
-  const handoffs = rounds.map(({ handoff }) => handoff);
+export function reviewRecord(events: readonly CardEvent[]): string {
+  const handoffs = events.flatMap((event) => (event.kind === 'round' ? [event.handoff] : []));
   const tasksDone = handoffs
     .filter(({ role }) => role === 'engineer')
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);
-  const minorFindings = handoffs.flatMap((handoff) =>
+  const minorFindings = handoffs.flatMap((handoff, at) =>
     handoff.findings
-      .filter(({ severity }) => severity === 'minor')
+      .filter((finding) => finding.severity === 'minor' && !isSettledLater(finding, handoff, handoffs.slice(at + 1)))
       .map((finding) => `- ${roleAtWork(handoff)}: ${findingLine(finding)}`),
   );
   return [
@@ -22,6 +23,15 @@ export function reviewRecord(rounds: readonly AcceptedRound[]): string {
     '',
     ...(minorFindings.length === 0 ? ['No minor findings.'] : ['Minor findings:', ...minorFindings]),
   ].join('\n');
+}
+
+// Settled when the role's next report says it is fixed, or lists it again itself. An id alone does not tell, as a
+// role may use it again for something else.
+function isSettledLater({ id }: Finding, { role, task }: DoneHandoff, later: readonly DoneHandoff[]): boolean {
+  const next = later.find((handoff) => handoff.role === role && handoff.task === task);
+  const answer = next?.previous.find((previous) => previous.id === id);
+  if (next === undefined || answer === undefined) return false;
+  return answer.status === 'fixed' || next.findings.some((finding) => finding.id === id);
 }
 
 // Takes text with its secrets out already: one with a character put into it would not be recognised.

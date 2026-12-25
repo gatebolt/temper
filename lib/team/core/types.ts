@@ -38,12 +38,13 @@ export type NoteHeader = { from: Party; to: Role; about: About };
 export type Questions = [string, ...string[]];
 export type Note = NoteHeader &
   (
-    | { reason: 'review-blocking'; task: number; round: number; findings: [Finding, ...Finding[]] }
+    | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
     | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
-    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]] }
+    // The findings are the reader's own from its last round, if it had any.
+    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]]; findings: Finding[] }
     | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
     | { reason: 'land-failed'; detail: string }
-    | { reason: 'ci-failed'; log: string }
+    | { reason: 'ci-failed'; checks: [string, ...string[]]; log: string }
     | { reason: 'conflict'; files: [string, ...string[]] }
     | { reason: 'answer'; questions: Questions; answer: string }
     | { reason: 'qa-level'; level: QaLevel }
@@ -52,6 +53,7 @@ export type Note = NoteHeader &
     | { reason: 'investigate'; problem: string }
     | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
     | { reason: 'question'; questions: Questions }
+    | { reason: 'decision-needed'; why: string; open: [string, ...string[]] }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type HandoffStart = HandoffName & { summary: string };
@@ -67,7 +69,9 @@ export type QuestionHandoff = HandoffStart & { kind: 'question'; to: Party; ques
 export type Handoff = DoneHandoff | StuckHandoff | QuestionHandoff;
 export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'no-handoff' };
 export type SettledResult =
-  { kind: 'accepted'; handoff: Handoff } | { kind: 'broken-tool'; reason: string } | { kind: 'died' };
+  | { kind: 'accepted'; handoff: Handoff; failedGates: readonly string[] }
+  | { kind: 'broken-tool'; reason: string }
+  | { kind: 'died' };
 export type SessionResult = SettledResult | UnacceptedReport;
 export type FailedTry = { sessionId: string; why: string };
 export type Refusal = { refused: string };
@@ -81,17 +85,19 @@ export type HandoffFacts = {
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
   committedFiles: string[];
+  changedByCardAndMain: string[];
   reviewRange: ReviewRange | null;
   gates: string[];
 };
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
+export type KeyAbsence = { unlessGiven: string };
 export type KeyRule = {
   key: string;
   meaning?: string;
   shape: 'value' | 'list' | 'value-or-list';
-  required: boolean | KeyCondition;
+  required: boolean | KeyCondition | KeyAbsence;
   valueFormat?: TextFormat;
   itemFormat?: TextFormat;
   choices?: readonly string[];
@@ -102,12 +108,13 @@ export type KeyRule = {
 export type RoleSpec = {
   role: Role;
   skills: readonly string[];
-  findingPrefix: 'R' | 'C' | 'W' | null;
+  findingPrefix: 'R' | 'K' | 'W' | null;
   keys: (context: RoleContext) => readonly KeyRule[];
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
-export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string };
+export type Decision = { reason: 'decision'; from: Role; to: Role; about: About; why: string; answer: string };
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision;
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }
   | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }

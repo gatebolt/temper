@@ -27,7 +27,7 @@ The card's acceptance criteria, its constraints and its out-of-scope list bind e
 
 ## What code does for you
 
-The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher fetches each cycle and the base branch is current.
+The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher does it for you. When you compare with the base branch, use `origin/<base>`. The local base branch may be old.
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
@@ -130,8 +130,8 @@ The example below is another session's, so keep your own starting lines. A finis
 from: qa
 to: watcher
 about: the whole card, round 1
-summary: Tried the export at level 2: a field with a comma splits, so it fails.
-level: 2
+summary: Tried the export at level 1: a field with a comma splits, so it fails.
+level: 1
 result: fail
 criteria:
 - C1 pass — the export downloads with a header row

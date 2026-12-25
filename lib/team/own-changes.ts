@@ -1,0 +1,43 @@
+import { runGit } from '../safe-git.ts';
+import { changesBetween, type FileChange } from './worktree-snapshots.ts';
+
+// The newest main commit in the branch: at the start of the work, and at its end.
+export type MainInBranch = { atStart: string; now: string };
+
+export type CommitRange = { from: string; to: string };
+
+export function ownChanges(worktree: string, range: CommitRange, main: MainInBranch): FileChange[] {
+  const { from, to } = range;
+  const changes = changesBetween(worktree, from, to);
+  const unlikeMainAtStart = filesChanged(worktree, main.atStart, from);
+  const unlikeMainNow = filesChanged(worktree, main.now, to);
+  return changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
+}
+
+export function changedByCardAndMain(worktree: string, beforeRound: string, main: MainInBranch): string[] {
+  const leftMainAt = whereCardLeftMain(worktree, beforeRound, main.atStart);
+  if (leftMainAt === null) return [];
+  const byMain = filesInCommits(worktree, leftMainAt, main.now);
+  return [...filesInCommits(worktree, main.atStart, beforeRound)].filter((file) => byMain.has(file));
+}
+
+// Each merge of main moves the merge base. The main commits that the card's own commits stand on stay the same, and the
+// oldest of them, which the others all hold, is where the card began. Null when the card has no commit yet.
+function whereCardLeftMain(worktree: string, card: string, main: string): string | null {
+  const commits = runGit(['-C', worktree, 'rev-list', '--boundary', card, `^${main}`], { maxBuffer: Infinity });
+  const stoodOn = [...commits.matchAll(/^-(\S+)$/gm)].map(([, commit]) => commit);
+  if (stoodOn.length === 0) return null;
+  return runGit(['-C', worktree, 'merge-base', '--octopus', ...stoodOn]).trim();
+}
+
+// By commit, so a file counts too when a later merge or commit put it back.
+function filesInCommits(worktree: string, after: string, upTo: string): Set<string> {
+  const args = ['--no-merges', '--no-renames', '--name-only', '--format=', '-z', upTo, `^${after}`];
+  const paths = ['--', '.', ':(exclude).scratch/'];
+  const files = runGit(['-C', worktree, 'log', ...args, ...paths], { maxBuffer: Infinity });
+  return new Set(files.split('\0').filter(Boolean));
+}
+
+function filesChanged(worktree: string, from: string, to: string): Set<string> {
+  return new Set(changesBetween(worktree, from, to).map(({ file }) => file));
+}

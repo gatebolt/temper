@@ -1,5 +1,5 @@
-import { choicesText, isMet, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
-import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious } from './findings.ts';
+import { choicesText, isMet, isRequired, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
+import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious, unlistedProblem } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { findingIdsOf } from './note.ts';
 import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
@@ -42,8 +42,8 @@ export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[]
   return [...roleRules, ...findingRules(spec, roleRules, findingIdsOf(context.note))];
 }
 
-export function keyNames(rules: readonly KeyRule[]): string {
-  return rules.map(({ key }) => key).join(' ');
+export function keyShapes(rules: readonly KeyRule[]): string {
+  return rules.map((rule) => shapeOf(rule)).join(' ');
 }
 
 function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {
@@ -71,10 +71,10 @@ function unknownKeysProblem(fields: Fields, rules: readonly KeyRule[]): string |
 function ruleProblem(rule: KeyRule, fields: Fields): string | null {
   const { key, required } = rule;
   const value = fields[key];
-  if (typeof required !== 'boolean' && !isMet(required, fields)) {
+  if (typeof required !== 'boolean' && 'values' in required && !isMet(required, fields)) {
     return value === undefined ? null : `${key} is given only ${whenText(required)}`;
   }
-  if (value === undefined) return required === false ? null : missingProblem(rule);
+  if (value === undefined) return isRequired(required, fields) ? missingProblem(rule) : null;
   if (!hasShape(value, rule.shape)) return `${rule.key}: expected ${shapeOf(rule)}`;
   return choiceProblem(rule, value) ?? formatProblem(rule, value);
 }
@@ -131,5 +131,7 @@ function readAnswers(
   const findings = readFindings(itemsOf(fields[FINDINGS_KEY]), spec.findingPrefix);
   if ('refused' in findings) return { refused: `findings: ${findings.refused}` };
   const previous = readPrevious(itemsOf(fields[PREVIOUS_KEY]), noteIds);
-  return 'refused' in previous ? previous : { findings, previous };
+  if ('refused' in previous) return previous;
+  const unlisted = unlistedProblem(previous, findings);
+  return unlisted === null ? { findings, previous } : { refused: unlisted };
 }

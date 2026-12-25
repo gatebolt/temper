@@ -2,13 +2,12 @@ import { oneLine } from '../../watch/text.ts';
 import { headerLines } from './parties.ts';
 import type { RetryNote } from './types.ts';
 
-const FIRST_LINES: Record<RetryNote['reason'], string> = { 'handoff-refused': 'Handoff refused:' };
-
-export function retryNoteText({ reason, to, about, why }: RetryNote): string {
-  return [
-    FIRST_LINES[reason],
-    ...headerLines({ from: 'watcher', to, about }),
-    'attempt: 2 of 2',
-    `why: ${oneLine(why)}`,
-  ].join('\n');
+export function retryNoteText(note: RetryNote): string {
+  const why = `why: ${oneLine(note.why)}`;
+  switch (note.reason) {
+    case 'handoff-refused':
+      return ['Handoff refused:', ...headerLines({ ...note, from: 'watcher' }), 'attempt: 2 of 2', why].join('\n');
+    case 'decision':
+      return ['Decided:', ...headerLines(note), why, `answer: ${oneLine(note.answer)}`].join('\n');
+  }
 }

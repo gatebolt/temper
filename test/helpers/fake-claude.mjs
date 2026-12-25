@@ -25,7 +25,7 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
 //   {background: command}   a Bash call left running in the background
 //   {skill: name}           a skill loaded
-//   {report: n, edits}      the role's n-th example report, about this session's own task, commits and QA level, committed as
+//   {report: n, edits}      the role's n-th example report, about this session's own work, commits and QA level, committed as
 //                           its handoff. `edits` are [text, replacement] pairs made in the example first
 //   {sleep: ms}
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file

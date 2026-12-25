@@ -5,9 +5,9 @@ import { readGithubTokens } from '../watch/github-tokens.ts';
 import { logTime } from '../watch/time-entries.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
-import type { CardWorktree } from './card-worktree.ts';
+import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
-import { ONLY_ROUND, type AcceptedRound } from './core/decisions/next-step.ts';
+import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { roleAtWork } from './core/parties.ts';
@@ -20,7 +20,7 @@ import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, workerOf, type CardOnTeam, type Round } from './round.ts';
+import { resultOfRound, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
 import { isUnaccepted, reasonOf, whyTryAgain } from './session-result.ts';
@@ -45,7 +45,7 @@ export type EndedRole = {
   designFiles?: string[];
   plan?: PlanTask[];
 };
-type OnTeam = { card: CardOnTeam; plan: readonly PlanTask[] | null; worktree: CardWorktree; repo: string };
+type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string };
 
 export async function announceRole(work: RoleWork, round: Round, next: string): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
@@ -72,7 +72,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
   removeCardComposeProject(card.ticket, o.env);
-  const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.plan, team.worktree);
+  const { result, ...planning } = resultOfRound(o, team.card, round, ended, team.progress, team.worktree);
   accountFor(o, card, {
     sessionId: order.invocation.sessionId,
     repo: team.repo,
@@ -103,7 +103,7 @@ function verdictOn(
   const why = whyTryAgain(result);
   if (failedTries.length === 0) return { problem: null, retryReason: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(roleAtWork({ ...step, round: ONLY_ROUND }), tries, branch), retryReason: null };
+  return { problem: refusedTwice(roleAtWork(step), tries, branch), retryReason: null };
 }
 
 export async function saveRole(

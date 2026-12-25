@@ -992,6 +992,26 @@ test('project says once which cards temper cannot build yet, and project-card po
   assert.match(card, /any type but story, say what happens to it in Ready today \(\*What temper builds today\*\)/);
 });
 
+test('nothing temper ships says that fix rounds are still to come', () => {
+  const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
+    .stdout.split('\n').filter(Boolean);
+  assert.ok(shipped.length > 0);
+  const hits = shipped.filter((f) => /TEMPER-124|no fix rounds/.test(readFileSync(join(ROOT, f), 'utf8')));
+  assert.deepEqual(hits, []);
+});
+
+test('the README says who fixes what goes wrong, when somebody senior decides and when the card stops', () => {
+  const all = readme();
+  const section = all.slice(all.indexOf('#### When something goes wrong'), all.indexOf('#### What the card tells you'));
+  assert.match(section, /The Reviewer blocks \| the Engineer \|/);
+  assert.match(section, /Landing, CI or a conflict with main \| the Engineer \|/);
+  assert.match(section, /The Tech lead decides/);
+  assert.match(section, /If that fix fails too, the card goes to Blocked/);
+  assert.match(section, /fails on main too[^.]*, the card goes straight to Blocked/);
+  assert.match(section, /After a restart[^.]*goes to Blocked until TEMPER-126/);
+  assert.match(section, /GitHub's exact message/);
+});
+
 test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {
   const only = 'temper builds only a single Story today';
   const work = command('work').replace(/\n\s*/g, ' ');

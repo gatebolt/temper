@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import type { RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
-import type { Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
+import type { Note, Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -18,7 +18,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { refusedTwice, stopAfter, stopped, whyNotBuildable } = stops;
+const { refusedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -26,12 +26,22 @@ const NOTES_OUT =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
 const finishFrom = (branch: string) =>
   `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, as a role can write git hooks there. If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\`, then commit and push. ` +
-  'Then mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no draft, open a pull request, and move the card to Done once it is merged';
+  'If the pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no open pull request, open one, and move the card to Done once it is merged';
 const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
   const task: TaskRef = role === 'engineer' || role === 'reviewer' ? 1 : 'card';
-  return { kind: 'run', role, task, model: 'Sonnet', reason: 'it fits', note: null, reviewed: null };
+  return {
+    kind: 'run',
+    role,
+    task,
+    round: 1,
+    model: 'Sonnet',
+    reason: 'it fits',
+    note: null,
+    decision: null,
+    reviewed: null,
+  };
 }
 
 function stopFor(role: Role, result: SettledResult, errorText = '') {
@@ -45,7 +55,7 @@ function example(role: Role, at: number, edit = (text: string) => text): Settled
 
 function accepted(handoff: ReturnType<typeof readHandoff>): SettledResult {
   assert.ok(!('refused' in handoff), JSON.stringify(handoff));
-  return { kind: 'accepted', handoff };
+  return { kind: 'accepted', handoff, failedGates: [] };
 }
 
 function report(role: Role, start: { to?: Party }, lines: string[]): SettledResult {
@@ -55,11 +65,28 @@ function report(role: Role, start: { to?: Party }, lines: string[]): SettledResu
   return accepted(readHandoff(handoffName({ task, role, round, sessionId: 's1' }), text, facts));
 }
 
+function decisionBy(role: 'architect' | 'tech-lead', ...lines: string[]): SettledResult {
+  const about = { role: 'engineer', task: 1, round: 3 } as const;
+  const note: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', why: 'R1 is open', open: ['R1'] };
+  const text = [...startLines(role, { about: aboutText(about) }), 'answer: Quote it.', ...lines, 'done'].join('\n');
+  const name = handoffName({ task: 'card', role, round: 2, sessionId: 's1' });
+  return accepted(readHandoff(name, text, { ...ROLE_SPECS[role].examples[0].facts, note }));
+}
+
 function fenced(...lines: string[]): string {
   return ['```text', ...lines, '```'].join('\n');
 }
 
+const blockingCheck = (text: string) =>
+  text
+    .replace('verdict: clean', 'verdict: blocking\nask: architect')
+    .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
 const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
+
+test('a stop names the round that ended', () => {
+  const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, { kind: 'died' }, '', BRANCH);
+  assert.equal(needs?.happened, 'The Engineer (task 1, round 3) stopped before it was done, and gave no error.');
+});
 
 for (const [role, result] of [
   ['architect', example('architect', 0)],
@@ -75,41 +102,31 @@ for (const [role, result] of [
   });
 }
 
-const blockingCheck = (text: string) =>
-  text
-    .replace('verdict: clean', 'verdict: blocking\nask: architect')
-    .replace('- minor: C1', '- blocking: C1 lib/export/rows.ts:8');
+for (const [what, role, result] of [
+  ['a blocking Reviewer', 'reviewer', example('reviewer', 0)],
+  ['a blocking Tech writer', 'tech-writer', example('tech-writer', 0)],
+  ['a blocking Check', 'check', example('check', 0, blockingCheck)],
+  ['a failed QA', 'qa', example('qa', 0)],
+] satisfies [string, Role, SettledResult][]) {
+  test(`${what} does not stop the card, as a fix can follow`, () => {
+    assert.equal(stopFor(role, result), null);
+  });
+}
+
+for (const role of ['architect', 'tech-lead'] as const) {
+  test(`the card goes on after a decision of the ${role} that changes nothing else`, () => {
+    assert.equal(stopFor(role, decisionBy(role)), null);
+  });
+}
+
+test('a decision that finds the card too big stops it, as a first plan does', () => {
+  const tooBig = decisionBy('tech-lead', 'points: 8', 'split:', '- 5 points — Export to CSV — C1');
+  assert.match(stopFor('tech-lead', tooBig)?.happened ?? '', /sized the card at 8 points/);
+});
+
 const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
 
 for (const [what, role, result, happened] of [
-  [
-    'a blocking Reviewer, without its minor finding',
-    'reviewer',
-    example('reviewer', 0),
-    `The Reviewer (task 1, round 1) found something that must be fixed:\n${fenced('blocking: R1 lib/export/csv.ts:12 a field with a comma is not quoted')}`,
-  ],
-  [
-    'a blocking Tech writer',
-    'tech-writer',
-    example('tech-writer', 0),
-    `The Tech writer (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: W1 lib/cli.ts:40 the --help text does not mention the export flag')}`,
-  ],
-  [
-    'a blocking Check',
-    'check',
-    example('check', 0, blockingCheck),
-    `The Check (the whole card, round 1) found something that must be fixed:\n${fenced('blocking: C1 lib/export/rows.ts:8 the export button has no hover text')}`,
-  ],
-  [
-    'a failed QA',
-    'qa',
-    example('qa', 0),
-    `QA (the whole card, round 1) tried the product, and it failed:\n${fenced(
-      'C1 pass — the export downloads with a header row',
-      'C2 fail — a field with a comma splits into two columns',
-      'docs: pass — README.md describes the export button',
-    )}`,
-  ],
   [
     'a card of 8 points',
     'tech-lead',
@@ -163,6 +180,49 @@ test('a very long first reason leaves room for the second one in NEEDS YOU', () 
     text,
     /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
   );
+});
+
+const ASKED: Extract<Step, { kind: 'ask-user' }> = {
+  kind: 'ask-user',
+  what: 'QA has failed 3 times in a row on the whole card, the last time after a decision',
+  tried: [
+    { text: 'QA (round 1):\nC1 fail — it is empty', log: null },
+    { text: 'The Tech lead decided:\nQuote it.', log: null },
+    { text: 'QA (round 3):\nC1 fail — a comma', log: null },
+  ],
+};
+
+test('the user is told each thing that was tried, in order, and what to do with the branch', () => {
+  assert.deepEqual(whatWasTried(ASKED, BRANCH), {
+    happened: `${ASKED.what}:\n${fenced('QA (round 1):', 'C1 fail — it is empty', '', 'The Tech lead decided:', 'Quote it.', '', 'QA (round 3):', 'C1 fail — a comma')}`,
+    options: OPTIONS,
+  });
+});
+
+test('five very long tries all have room in NEEDS YOU', () => {
+  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => ({
+    text: `try number ${n}\n${'a long line\n'.repeat(2_000)}`,
+    log: null,
+  }));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  for (const n of [1, 2, 3, 4, 5]) assert.match(text, new RegExp(`^try number ${n}$`, 'm'));
+  assert.equal(text.match(/… cut to fit/g)?.length, 5);
+});
+
+test('five failed CI runs all have room in NEEDS YOU, each with its checks and the last line of its log', () => {
+  const log = (n: number) => `${'a long line\n'.repeat(2_000)}error number ${n}`;
+  const names = Array.from({ length: 200 }, (_, i) => `CI / shard ${i}`).join(', ');
+  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => ({ text: `commit c${n}: ${names}`, log: log(n) }));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.match(text, new RegExp(`^commit c${n}: CI / shard 0, CI / shard 1,`, 'm'));
+    assert.match(text, new RegExp(`a long line\nerror number ${n}$`, 'm'));
+  }
+});
+
+test('a short log of failed CI is shown whole', () => {
+  const { happened } = whatWasTried({ ...ASKED, tried: [{ text: 'CI failed: CI / test', log: 'not ok 1' }] }, BRANCH);
+  assert.equal(happened, `${ASKED.what}:\n${fenced('CI failed: CI / test', 'not ok 1')}`);
 });
 
 test('the card stops after a session that died, with its error', () => {
@@ -275,10 +335,14 @@ test('no NEEDS YOU advises deleting anything', () => {
   const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
     stopAfter: [stopFor('architect', { kind: 'died' })],
     refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
+    whatWasTried: [whatWasTried(ASKED, BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
+    stoppedUntilMainIsRight: [stops.stoppedUntilMainIsRight('It failed.', BRANCH)],
+    stoppedUntilBranchIsBack: [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],
     pullRequestStopped: [stops.pullRequestStopped('It failed.', BRANCH)],
+    pullRequestStoppedUntilMainIsRight: [stops.pullRequestStoppedUntilMainIsRight('It failed.')],
     othersPushed: [null, '/clone/wt'].map((wt) => stops.othersPushed('It failed.', BRANCH, wt)),
     othersPushedWhileBuilding: [null, '/clone/wt'].map((wt) => stops.othersPushedWhileBuilding('No.', BRANCH, wt)),
     halfBuiltNotFollowed: [stops.halfBuiltNotFollowed('It failed.', BRANCH)],

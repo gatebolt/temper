@@ -2,16 +2,17 @@ import type { Card } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { backup } from './backup.ts';
+import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
-import { cardTicket } from './card-ticket.ts';
-import type { CardNames } from './card-worktree.ts';
+import { cardTicket, savedStory } from './card-ticket.ts';
+import type { CardNames } from './card-types.ts';
 import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
+import type { FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
@@ -25,23 +26,47 @@ export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSe
 
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running', 'trying-again'];
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
+const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
 const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'saving', ...RELEASES_THE_CARD];
 
 export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts: CardFacts): CardBuild {
-  const build = newBuild(o, m, ctx, card, facts);
+  return runBuild(ctx, newBuild(o, m, ctx, card, facts));
+}
+
+// Goes on from what the card's last build left, in the same worktree, so nothing is installed again.
+export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
+  const { names, onTeam, worktree, progress } = finished;
+  const { criteria, gates } = onTeam;
+  const build = newBuild(o, m, ctx, card, { names, criteria, settings: { install: null, gates } });
+  const story = savedStory(o, card.ticket) ?? build.ticket.story();
+  return runBuild(ctx, {
+    ...build,
+    ticket: cardTicket(o, ctx.board, card, story),
+    phase: { kind: 'starting-fix' },
+    onTeam,
+    progress,
+    worktree,
+    backup: comparison(ctx, card, worktree, prStore(o.paths.prs)),
+    prUrl: story.prUrl,
+  });
+}
+
+function runBuild(claimedOn: Ctx, build: Build): CardBuild {
+  const { o, card } = build;
+  const startedAt = new Date(o.now()).toISOString();
   const isRunning = () => build.atWork?.running() ?? false;
   const isFinished = () => build.phase.kind === 'finished';
   return {
     card,
-    claimedOn: ctx,
+    claimedOn,
     isRunning,
     isFinished,
     isOver: () => isFinished() && !isRunning(),
     current: () => ({
       ticket: card.ticket,
       phase: phaseInWords(build.phase),
-      startedAt: new Date(build.ticket.story().startedAt).toISOString(),
+      startedAt,
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
@@ -64,7 +89,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
-    progress: { plan: null, rounds: [], baseMerged: false, scratchCleared: false },
+    progress: { plan: null, events: [] },
     ending: null,
     unsaved: null,
     column: card.column,
@@ -77,8 +102,8 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
 
 function backUpWhileBuilding(build: Build): void {
   const { o, card, branch, phase } = build;
-  // The closing makes the last push itself.
-  if (RELEASES_THE_CARD.includes(phase.kind)) return;
+  // A fix first takes what the user pushed. The closing makes the last push itself.
+  if (NOT_PUSHED_BY_A_POLL.includes(phase.kind)) return;
   const { prUrl, waiting, refused, othersPushed } = pushCommits(build);
   build.prUrl = prUrl;
   if (waiting !== null) {
@@ -245,6 +270,7 @@ function notStartedAfterAll({ o }: Build, { round }: PhaseOf<'announced'>): Phas
 
 async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
   if (phase.kind === 'installing') await phase.install.stop();
+  if (phase.kind === 'asking-main') await phase.question.stop();
   if (phase.kind === 'running') await phase.session.stop();
 }
 
@@ -283,6 +309,8 @@ function phaseInWords(phase: Phase): string {
   switch (phase.kind) {
     case 'installing':
       return 'the install';
+    case 'asking-main':
+      return 'the gates on main';
     case 'between':
       return 'between two steps';
     case 'handing-over':

@@ -1,11 +1,15 @@
+import { oneLine } from '../../watch/text.ts';
 import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
-import { headerLines } from './parties.ts';
+import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
-import type { Note, Questions, RetryNote } from './types.ts';
+import type { Finding, Note, Questions, RetryNote } from './types.ts';
 
-type UnlistedNote = Exclude<Note, { findings: unknown } | { failures: unknown } | { files: unknown }>;
+type UnlistedNote = Exclude<
+  Note,
+  { findings: unknown } | { failures: unknown } | { files: unknown } | { open: unknown }
+>;
 
 export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'review-blocking': 'Review blocking on task <n>, round <r>:',
@@ -22,7 +26,22 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   investigate: 'Investigate:',
   'quiet-session': 'Quiet session:',
   question: 'Question:',
+  'decision-needed': 'Decision needed:',
 };
+
+const FIX_ROUND_REASONS: readonly Note['reason'][] = [
+  'review-blocking',
+  'docs-blocking',
+  'qa-failed',
+  'check-blocking',
+  'land-failed',
+  'ci-failed',
+  'conflict',
+];
+
+export function isFixRound(note: Note | null): boolean {
+  return note !== null && FIX_ROUND_REASONS.includes(note.reason);
+}
 
 export function noteText(note: Note): string {
   return [noteFirstLine(note), ...headerLines(note), ...bodyLines(note)].join('\n');
@@ -36,15 +55,20 @@ export function noteFileText(note: Note | null, retryNotes: readonly RetryNote[]
 
 function noteFirstLine(note: Note): string {
   const prefix = NOTE_PREFIXES[note.reason];
-  if ('round' in note) return prefix.replace('<n>', String(note.task)).replace('<r>', String(note.round));
+  if ('round' in note) return prefix.replace('task <n>', taskText(note.task)).replace('<r>', String(note.round));
   return 'level' in note ? prefix.replace('<n>', String(note.level)) : prefix;
 }
 
 function bodyLines(note: Note): string[] {
-  if ('findings' in note) return listLines(FINDINGS_KEY, note.findings.map(findingLine));
-  if ('failures' in note) return listLines('failures', note.failures);
+  if ('failures' in note) return [...listLines('failures', note.failures), ...findingsLines(note.findings)];
+  if ('findings' in note) return findingsLines(note.findings);
   if ('files' in note) return listLines('files', note.files);
+  if ('open' in note) return [`why: ${oneLine(note.why)}`, ...listLines('open', note.open)];
   return namedValueLines(note);
+}
+
+function findingsLines(findings: readonly Finding[]): string[] {
+  return findings.length === 0 ? [] : listLines(FINDINGS_KEY, findings.map(findingLine));
 }
 
 function namedValueLines(note: UnlistedNote): string[] {
@@ -52,7 +76,7 @@ function namedValueLines(note: UnlistedNote): string[] {
     case 'land-failed':
       return [`detail: ${note.detail}`];
     case 'ci-failed':
-      return [`log: ${note.log}`];
+      return [...listLines('checks', note.checks), `log: ${note.log}`];
     case 'answer':
       return [...questionLines(note.questions), `answer: ${note.answer}`];
     case 'wip-saved':

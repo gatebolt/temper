@@ -10,6 +10,10 @@ import path from 'node:path';
 import { githubRepoOf } from '../board.ts';
 import { mirrorDir } from '../paths.ts';
 import { UPLOAD_PACK, runGit, safeGitEnv } from '../safe-git.ts';
+import {
+  ciOutcome, failedChecksOf, newestRuns, runBucket, statusBucket,
+  type Ci, type FailedCheck, type Job, type Status, type WorkflowRun,
+} from './checks.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
 // GitHub's branches as the mirror last fetched them, and as a clone or scratch clone sees them.
@@ -30,33 +34,7 @@ const MIRROR_CONFIG: Record<string, string[]> = {
 const MIRROR_REDIRECTS = ['objects/info/alternates', 'commondir', 'gitdir', 'info/grafts'];
 // A config bigger than this is not one `git init` wrote.
 const MIRROR_CONFIG_MAX = 4096;
-const RUNS_SEARCHED = 20;
 const PRS_SEARCHED = 100;
-
-// A run's outcome as one of the buckets ciOutcome reads; a run superseded by a newer one on the same commit is left out.
-const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
-type Bucket = 'pending' | 'fail' | 'pass' | 'skipping';
-type Run = { id: number; workflow_id: number; event: string; status: string; conclusion: string | null };
-const runBucket = (r: Run): Bucket => {
-  if (r.status !== 'completed') return 'pending';
-  if (RUN_RED.includes(r.conclusion as string)) return 'fail';
-  return r.conclusion === 'success' || r.conclusion === 'neutral' ? 'pass' : 'skipping';
-};
-// The newest run of each workflow for each event: re-running a workflow from scratch makes a new run.
-const newestRuns = (runs: Run[]) => {
-  const newest = new Map<string, Run>();
-  for (const r of runs) {
-    const key = `${r.workflow_id}:${r.event}`;
-    if (!newest.has(key) || r.id > newest.get(key)!.id) newest.set(key, r);
-  }
-  return [...newest.values()];
-};
-const STATUS_BUCKET: Record<string, Bucket> = { success: 'pass', pending: 'pending', failure: 'fail', error: 'fail' };
-const ciOutcome = (buckets: Bucket[]) => {
-  if (buckets.includes('fail')) return 'red';
-  if (buckets.includes('pending')) return 'pending';
-  return buckets.includes('pass') ? 'green' : 'none';
-};
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 
@@ -78,8 +56,9 @@ const remoteSaid = (output: string) => {
 
 // A gh call or a git network command (fetch, ls-remote, push) that failed. Most are GitHub or the network having a
 // bad moment, so a land waits and tries again. Trying again won't fix a push GitHub refused: kind 'rejected' is one
-// that is not a fast-forward, 'declined' one that a rule or the token's rights forbid.
-export type HostErrorKind = 'transient' | 'rejected' | 'declined';
+// that is not a fast-forward, 'declined' one that a rule or the token's rights forbid. 'refused' is any other answer
+// that is not known to pass.
+export type HostErrorKind = 'transient' | 'rejected' | 'declined' | 'refused';
 type Failure = { stderr?: unknown; stdout?: unknown; status?: unknown; message?: unknown } | undefined;
 
 export class HostError extends Error {
@@ -102,6 +81,14 @@ export class HostError extends Error {
 
 export class DraftsUnavailable extends HostError {}
 
+// How gh says that it could not reach GitHub, or that GitHub is down or wants fewer requests. A query that fails names
+// "HTTP 502", and a change "status code: 502".
+const OUT_OF_REACH = new RegExp([
+  String.raw`\b(HTTP|status code:) (5\d\d|429)\b`, 'rate limit', 'error connecting to', 'dial tcp', 'no such host',
+  'i/o timeout', 'handshake timeout', 'deadline exceeded', '(operation|connection) timed out',
+  'connection (refused|reset)', 'network is unreachable', 'broken pipe', String.raw`\bEOF\b`,
+].join('|'), 'i');
+const NO_LOG = /failed to get run log: HTTP 410\b|log not found/;
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
 // Only what git gives as the reason, in brackets after the branch, up to a ref it quotes: a branch is named after its
 // card's title.
@@ -114,6 +101,8 @@ const pushFailureKind = (err: unknown): HostErrorKind => {
   if (NOT_FAST_FORWARD.test(said)) return 'rejected';
   return DECLINED.test(said) ? 'declined' : 'transient';
 };
+
+const draftFailureKind = (err: unknown): HostErrorKind => (OUT_OF_REACH.test(stderrOf(err)) ? 'transient' : 'refused');
 
 // A mirror holding what the watcher didn't write: no GitHub call is made until it is removed, and the watcher
 // rebuilds it. Not a HostError, which is GitHub having a bad moment.
@@ -171,10 +160,13 @@ export type GitHost = {
   openPr(pr: NewPr): { number: number; url: string };
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
+  markDraft(number: number): void;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
+  failedChecks(sha: string): FailedCheck[];
+  ciFor(checks: FailedCheck[], sha: string): Ci;
   headSha(number: number | string): string;
-  failedLog(branch: string, headSha: string): string;
+  jobLog(id: number): string | null;
 };
 
 export function githubHost({
@@ -195,15 +187,18 @@ export function githubHost({
     checkMirror();
     return hostCall(() => git([...CREDENTIALS, '--git-dir', mirror, ...args]), kindOf);
   };
-  const run = (args: string[], input?: string) => hostCall(() =>
-    execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
-  const createPr = ({ head, base, title, body, draft = false }: NewPr) => {
+  const run = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => hostCall(() =>
+    execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }), kindOf);
+  const runForDraft = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => {
     try {
-      return run(['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title,
-        '--body-file', '-', ...(draft ? ['--draft'] : [])], body);
+      return run(args, input, kindOf);
     } catch (err) {
-      throw draft && NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
+      throw NO_DRAFTS.test(stderrOf(err)) ? new DraftsUnavailable(err) : err;
     }
+  };
+  const createPr = ({ head, base, title, body, draft = false }: NewPr) => {
+    const args = ['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title, '--body-file', '-'];
+    return draft ? runForDraft([...args, '--draft'], body) : run(args, body);
   };
   const json = <T>(args: string[]): T => JSON.parse(run(args));
 
@@ -268,6 +263,19 @@ export function githubHost({
     return sha;
   };
 
+  // CI on a commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read): a fine-grained
+  // token can't be given the Checks permission `gh pr checks` needs.
+  const everyPage = <T>(route: string) => json<T[]>(['api', route, '--paginate', '--slurp']);
+  const runsOn = (sha: string) =>
+    everyPage<{ workflow_runs?: WorkflowRun[] }>(`repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`)
+      .flatMap(({ workflow_runs: runs = [] }) => runs);
+  const statusesOn = (sha: string) =>
+    everyPage<{ statuses?: Status[] }>(`repos/${repo}/commits/${sha}/status?per_page=100`)
+      .flatMap(({ statuses = [] }) => statuses);
+  const withJobs = (run: WorkflowRun) => ({ run,
+    jobs: everyPage<{ jobs: Job[] }>(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).flatMap(({ jobs }) => jobs) });
+  const workflowName = (id: number) => json<{ name: string }>(['api', `repos/${repo}/actions/workflows/${id}`]).name;
+
   return {
     repo,
     remote,
@@ -331,27 +339,35 @@ export function githubHost({
     markReady(number: number) {
       run(['pr', 'ready', String(number), '--repo', repo]);
     },
+    markDraft(number: number) {
+      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo'], undefined, draftFailureKind);
+    },
     prState(number: number | string) {
       const { state } = json<{ state: 'OPEN' | 'MERGED' | 'CLOSED' }>(['pr', 'view', String(number), '--repo', repo, '--json', 'state']);
       const mapped = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' }[state];
       if (!mapped) throw new Error(`unknown pull request state ${state}`);
       return mapped as 'open' | 'merged' | 'closed';
     },
-    // CI on a PR's head commit, from the Actions runs (Actions: read) and commit statuses (Commit statuses: read):
-    // a fine-grained token can't be given the Checks permission `gh pr checks` needs.
     checks(sha: string) {
-      const { workflow_runs: runs = [] } = json<{ workflow_runs?: Run[] }>(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]);
-      const { statuses = [] } = json<{ statuses?: { state: string }[] }>(['api', `repos/${repo}/commits/${sha}/status`]);
-      return ciOutcome([...newestRuns(runs).map(runBucket), ...statuses.map((s) => STATUS_BUCKET[s.state])]);
+      return ciOutcome([...newestRuns(runsOn(sha)).map(runBucket), ...statusesOn(sha).map(statusBucket)]);
     },
-    // The newest failed run of that commit: with several workflows the newest run is often one that passed.
-    failedLog(branch: string, headSha: string) {
-      const runs = json<{ databaseId: number; conclusion: string; headSha: string }[]>(['run', 'list', '--repo', repo, '--branch', branch,
-        '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
-      const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
-      if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
-      const log = run(['run', 'view', String(found.databaseId), '--repo', repo, '--log-failed']);
-      return log.split('\n').slice(-LOG_LINES).join('\n');
+    failedChecks(sha: string) {
+      const failed = newestRuns(runsOn(sha)).filter((r) => runBucket(r) === 'fail');
+      return failedChecksOf({ runs: failed.map(withJobs), statuses: statusesOn(sha) }, workflowName);
+    },
+    ciFor(checks: FailedCheck[], sha: string) {
+      const isSameWorkflow = (r: WorkflowRun) => checks.some(({ workflowId }) => workflowId === r.workflow_id);
+      return { runs: runsOn(sha).filter(isSameWorkflow).map(withJobs), statuses: statusesOn(sha) };
+    },
+    // Null when GitHub has no log, as for one that has expired or a failed job in which no step failed.
+    jobLog(id: number) {
+      try {
+        const log = run(['run', 'view', '--job', String(id), '--repo', repo, '--log-failed']);
+        return log.trim() === '' ? null : log.split('\n').slice(-LOG_LINES).join('\n');
+      } catch (err) {
+        if (NO_LOG.test(stderrOf(err))) return null;
+        throw err;
+      }
     },
   };
 }

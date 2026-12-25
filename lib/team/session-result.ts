@@ -6,9 +6,10 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
-import { isRunOf, proofProblem, type Changes, type Evidence, type ProofProblem, type Run } from './core/check-proof.ts';
+import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
+import { isFixRound } from './core/note.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type {
   CommandProof,
@@ -21,6 +22,7 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
+import { changedByCardAndMain, ownChanges, type CommitRange, type MainInBranch } from './own-changes.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -29,6 +31,8 @@ import { changesBetween, readSnapshots, type FileChange, type Snapshot } from '.
 export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
+  main: MainInBranch;
+  reviewed: (CommitRange & { main: MainInBranch }) | null;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
   designFiles: string[] | null;
@@ -37,6 +41,7 @@ export type RoundFacts = {
 
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
+type FilesOfRound = Pick<HandoffFacts, 'changedFiles' | 'committedFiles' | 'changedByCardAndMain'>;
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 type ProofOfTry = Pick<Evidence, 'runs' | 'skills' | 'whyRunsWereLost' | 'whySkillsWereLost'>;
 
@@ -91,8 +96,14 @@ function resultOf(session: Session): SessionResult {
   const handoff = readCommittedHandoff(session);
   if (handoff === null) return { kind: 'no-handoff' };
   if ('refused' in handoff) return { kind: 'refused', ...handoff };
-  const problem = handoff.kind === 'question' ? null : problemWith(handoff, log, session);
-  if (problem === null) return { kind: 'accepted', handoff };
+  if (handoff.kind === 'question') return { kind: 'accepted', handoff, failedGates: [] };
+  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
+  if (refused !== null) return { kind: 'refused', refused };
+  const evidence = evidenceFor(handoff, log, session);
+  const problem = proofProblem(handoff, evidence);
+  if (problem === null) {
+    return { kind: 'accepted', handoff, failedGates: handoff.kind === 'done' ? failedGates(handoff, evidence) : [] };
+  }
   if ('brokenTool' in problem) throw new Error(problem.brokenTool);
   return { kind: 'refused', ...problem };
 }
@@ -114,17 +125,14 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
   return { refused: `the handoff at ${file} is not committed: commit it with git add -f` };
 }
 
-function filesOf(session: Session): Pick<HandoffFacts, 'changedFiles' | 'committedFiles'> {
-  const { invocation, worktree, round } = session;
-  const committedFiles = namesOf(changesBetween(worktree, round.startCommit, 'HEAD'));
-  if (invocation.reviewRange === null) return { changedFiles: committedFiles, committedFiles };
-  const [from, to] = invocation.reviewRange.split('..');
-  return { changedFiles: namesOf(changesBetween(worktree, from, to)), committedFiles };
-}
-
-function problemWith(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
-  const refused = handoff.kind === 'done' ? problemWithSources(handoff, session) : null;
-  return refused === null ? problemWithProof(handoff, log, session) : { refused };
+function filesOf({ worktree, round }: Session): FilesOfRound {
+  const { startCommit, main, reviewed } = round;
+  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main));
+  return {
+    changedFiles: reviewed === null ? committedFiles : namesOf(ownChanges(worktree, reviewed, reviewed.main)),
+    committedFiles,
+    changedByCardAndMain: changedByCardAndMain(worktree, startCommit, main),
+  };
 }
 
 function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {
@@ -139,20 +147,22 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
   return null;
 }
 
-function problemWithProof(handoff: ProvenHandoff, log: SessionLog, session: Session): ProofProblem | null {
+function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session): Evidence {
   const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
   const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
-  return proofProblem(handoff, {
+  return {
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
     testFiles: round.testFiles,
+    testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
+    isFixRound: isFixRound(invocation.note),
     worktree,
     whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
     withoutSecrets: (text) => redacted(text, options),
-  });
+  };
 }
 
 function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {
@@ -205,7 +215,7 @@ function runOf(
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {
-  const sinceStart = changesBetween(worktree, round.startCommit, tree);
+  const sinceStart = ownChanges(worktree, { from: round.startCommit, to: tree }, round.main);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

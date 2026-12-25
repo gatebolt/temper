@@ -3,23 +3,26 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Board, Card } from './board.ts';
+import { compareWithMain, type FailedCheck } from './githost/checks.ts';
 import type { GitHost } from './githost/github.ts';
-import { deleteBranch, removeWorktree, scratchGit, userIdentity } from './land.ts';
+import { deleteBranch, removeWorktree, userIdentity } from './land.ts';
 import { statePaths } from './paths.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import { distrustedConfig, runGit, safeGit } from './safe-git.ts';
+import { fillFromGithub, scratchGit } from './scratch-gates.ts';
 import { firstLine } from './watch/text.ts';
-import { pullRequestStopped, withDetails } from './team/core/decisions/stops.ts';
+import { pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails } from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
-import { pullRequestEnded, readyToMerge, waitsForChecks } from './team/core/ticket/story-changes.ts';
+import { pullRequestEnded, readyToMerge, waitsForChecks, waitsForMain } from './team/core/ticket/story-changes.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
+import { cutTo, type NeedsYou } from './team/core/ticket/needs-you.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
 import { COLUMN, LABEL } from './workflow.ts';
 import { withTrailers } from './conventional.ts';
 
 // What a comment has room for, with the words around it.
-const CI_LOG_KEPT = 9_000;
+const CI_TEXT_KEPT = 9_000;
 
 function fenced(text: string) {
   const fence = fenceLongerThanAnyIn(text);
@@ -84,19 +87,36 @@ function mainIsIn(mirror: string, main: string, branch: string) {
   } catch { return false; }
 }
 
+// Main's commit as the mirror last fetched it from GitHub.
+const mainCommit = (mirror: string, main: string) =>
+  runGit(['--git-dir', mirror, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${main}^{commit}`]).trim();
+
+const logOf = (host: GitHost, { jobId }: FailedCheck) => (jobId === null ? null : host.jobLog(jobId));
+
+function firstLogOf(host: GitHost, failed: FailedCheck[]) {
+  for (const check of failed) {
+    const log = logOf(host, check);
+    if (log !== null) return log;
+  }
+  return '(GitHub has no log of these checks)';
+}
+
+// The names come first, and however many they are, the end of the log has room too.
+function namesAndLog(checks: string[], log: string) {
+  const names = cutTo(CI_TEXT_KEPT / 2, checks.join('\n'));
+  return `${names}\n\n${log.slice(names.length - CI_TEXT_KEPT)}`;
+}
+
 // Merges origin/<main> into the PR's branch, in a scratch clone fetched from the host's mirror, so nothing a card
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.
 function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
   rec: PrRecord; ticket: string; sessions: string[]; host: GitHost; clone: string; home: string; main: string;
-}): 'current' | 'updated' | string[] {
+}): 'current' | 'updated' | [string, ...string[]] {
   const dir = statePaths(home).upkeep;
   mkdirSync(dir, { recursive: true });
   const scratch = mkdtempSync(path.join(dir, `pr-${rec.number}-`));
   try {
-    scratchGit(scratch, ['init', '-q']);
-    scratchGit(scratch, ['remote', 'add', 'origin', host.remote]);
-    host.fetch();
-    host.fetchInto(scratch);
+    fillFromGithub(scratch, host);
     let identity: string[] | undefined;
     const sg = (args: string[]) => scratchGit(scratch, args, (identity ??= userIdentity(clone)));
     try {
@@ -108,9 +128,9 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
       const message = withTrailers(`chore(${ticket}): merge main`, { card: ticket, sessions });
       sg(['merge', '-q', '-m', message, `refs/remotes/origin/${main}`]);
     } catch (err) {
-      const files = sg(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
+      const [conflict, ...others] = sg(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
       try { sg(['merge', '--abort']); } catch { /* nothing to abort */ }
-      if (files.length) return files;
+      if (conflict !== undefined) return [conflict, ...others];
       throw err;
     }
     host.pushBranch(scratch, rec.branch);
@@ -121,8 +141,53 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
 }
 
 // 'cardless': the card is not on the board any more, so there is nothing to move or tell.
+// 'fixing': its card is on its way back to the team.
 export type UpkeepResult =
-  'done' | 'backlog' | 'review' | 'blocked' | 'waiting' | 'updated' | 'skipped' | 'cardless';
+  'done' | 'backlog' | 'review' | 'blocked' | 'fixing' | 'waiting' | 'updated' | 'skipped' | 'cardless';
+
+type RedCi = Pick<CardSpeaker, 'tell' | 'sendToFix'> & {
+  rec: PrRecord; card: Card; main: string; head: string; board: Board; host: GitHost; prs: PrStore;
+  secrets: () => string[]; blockFor: (needs: NeedsYou) => Promise<void>; say: (what: string) => void;
+};
+
+async function followRedCi({
+  rec, card, main, head, board, host, prs, secrets, tell, sendToFix, blockFor, say,
+}: RedCi): Promise<UpkeepResult> {
+  const failed = host.failedChecks(head);
+  const compared = compareWithMain(failed, host.ciFor(failed, mainCommit(host.mirror, main)));
+  if (compared.kind === 'none-failed') return 'waiting';
+  if (compared.kind === 'main-goes-on') {
+    // So that checks that pass by then make it ready to merge again.
+    prs.update(rec.cardId, { phase: 'ci', noneSeen: 0 });
+    await tell(card, waitsForMain(compared.check.name, main));
+    return 'waiting';
+  }
+  const withoutSecrets = (text: string) => redact(text, withJsonForms(secrets()));
+  // The end of a log is what says why.
+  const endOf = (log: string) => withoutSecrets(log).slice(-CI_TEXT_KEPT);
+  // A comment of its own, as NEEDS YOU keeps the start of a long text.
+  const showFailure = (text: string) => board.comment(card.id, `CI failed:\n\n${fenced(text)}`);
+  if (compared.kind === 'fails-too') {
+    const { check } = compared;
+    await showFailure(endOf(logOf(host, check) ?? `(GitHub has no log of ${check.name})`));
+    await blockFor(pullRequestStoppedUntilMainIsRight(
+      `The check ${check.name} failed on the pull request ${rec.url}, and it fails on ${main} too, so temper starts no `
+      + 'fix. The end of its log is in the comment above.'));
+    say(`${check.name} is red on ${main} too — blocked`);
+    return 'blocked';
+  }
+  const [first, ...others] = failed.map(({ name }) => withoutSecrets(name));
+  const checks: [string, ...string[]] = [first, ...others];
+  const log = endOf(firstLogOf(host, failed));
+  if (await sendToFix(card, { reason: 'ci-failed', commit: head, checks, log })) return 'fixing';
+  await showFailure(namesAndLog(checks, log));
+  await blockFor(pullRequestStopped(
+    `CI failed on the pull request ${rec.url}. The comment above names the checks that failed, and has the end of a log, `
+    + 'if GitHub has one.',
+    rec.branch));
+  say('CI red — blocked');
+  return 'blocked';
+}
 
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
@@ -130,7 +195,7 @@ export type UpkeepResult =
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  handBack = async () => {}, stopBuild = async () => {},
+  sendToFix, finishSending, handBack = async () => {}, stopBuild = async () => {},
 }: CardSpeaker & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
@@ -169,8 +234,10 @@ export async function upkeepPr({
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
-  const leaveToUser = async (happened: string) => {
-    await block(card, pullRequestStopped(happened, rec.branch));
+  if (await finishSending(card)) return 'fixing';
+
+  const blockFor = async (needs: NeedsYou) => {
+    await block(card, needs);
     prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
   };
   const main = host.defaultBranch();
@@ -184,7 +251,9 @@ export async function upkeepPr({
     return 'updated';
   }
   if (Array.isArray(merge)) {
-    await leaveToUser(withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge));
+    if (await sendToFix(card, { reason: 'conflict', files: merge })) return 'fixing';
+    const happened = withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge);
+    await blockFor(pullRequestStopped(happened, rec.branch));
     say(`conflict with ${main} — blocked`);
     return 'blocked';
   }
@@ -204,12 +273,7 @@ export async function upkeepPr({
   }
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
-    // Its end is what says why, so it goes in a comment of its own: NEEDS YOU keeps the start of a long text.
-    const log = redact(host.failedLog(rec.branch, head), withJsonForms(secrets()));
-    await board.comment(card.id, `CI failed:\n\n${fenced(log.slice(-CI_LOG_KEPT))}`);
-    await leaveToUser(`CI failed on the pull request ${rec.url}. The end of its log is in the comment above.`);
-    say('CI red — blocked');
-    return 'blocked';
+    return await followRedCi({ rec, card, main, head, board, host, prs, secrets, tell, sendToFix, blockFor, say });
   }
   return 'waiting';
 }

@@ -9,7 +9,7 @@ import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { orderRound, resultOfRound, secondTry } from '../lib/team/round.ts';
 import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
-import { cardRepo, git } from './helpers/card-repo.mjs';
+import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
 import { closeRoleRigs, ended, openRoleRigs, RESULT, rig } from './helpers/role-rig.mjs';
@@ -36,6 +36,7 @@ const bash = (command) => ({ bash: command });
 const COMMIT = "git -c core.hooksPath=/dev/null commit -qm 'work'";
 const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
 const commitOnly = (...files) => bash(`git add -f ${files.join(' ')} && ${COMMIT}`);
+const MERGE_MAIN = bash('git -c core.hooksPath=/dev/null merge -q --no-edit origin/main');
 const loadSkills = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 const handOver = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
@@ -73,13 +74,23 @@ const WORK = {
   qa: () => [],
   check: () => GATES.map(bash),
 };
-const exampleSession = (order) => {
+const sessionWith = (reportFor) => (order) => {
   const { role } = order.invocation;
-  return [...loadSkills(role), ...WORK[role](order.invocation), ...handOver(order, exampleFor(order))];
+  return [...loadSkills(role), ...WORK[role](order.invocation), ...handOver(order, reportFor(order))];
 };
+const exampleSession = sessionWith(exampleFor);
 
-function cardAtWork() {
-  const { ctx } = cardRepo();
+// Some examples report a failure, which would start a fix round.
+const passing = (report) => report
+  .replace('verdict: blocking', 'verdict: clean')
+  .replace(/^- blocking: R1 .*\n/m, '')
+  .replace(/^findings:\n- blocking: W1 .*\n/m, '')
+  .replace('result: fail', 'result: pass')
+  .replace('- C2 fail', '- C2 pass');
+const passingSession = sessionWith((order) => passing(exampleFor(order)));
+
+function cardAtWork(repo = {}) {
+  const { ctx, pushFiles } = cardRepo(repo);
   const names = cardNames({ ticket: 'KAN-12', title: 'Export csv' });
   const worktree = makeWorktree(ctx, names);
   const t = rig({ repo: { clone: ctx.clone, worktree: worktree.path } });
@@ -89,33 +100,39 @@ function cardAtWork() {
   const card = {
     ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null,
   };
-  return { ...t, worktree, card };
+  const pushToMain = (files) => {
+    pushFiles(files);
+    ctx.host.fetch();
+    ctx.host.fetchInto(ctx.clone);
+  };
+  return { ...t, worktree, card, pushToMain };
 }
 
 function play(t, step, options = {}) {
   return playRound(t, orderRound(options.card ?? t.card, step, t.worktree), options);
 }
 
-async function playRound(t, round, { card = t.card, plan = null, actionsFor = exampleSession } = {}) {
+async function playRound(t, round, { card = t.card, plan = null, events = [], actionsFor = exampleSession } = {}) {
   const session = await t.start([...actionsFor(round.order), RESULT], round.order);
   const end = await ended(session);
-  return { round, session, ...resultOfRound(t.options, card, round, end, plan, t.worktree) };
+  return { round, session, ...resultOfRound(t.options, card, round, end, { plan, events }, t.worktree) };
 }
 
-const NOTHING_DONE = { plan: null, rounds: [], baseMerged: false, scratchCleared: false };
+const NOTHING_DONE = { plan: null, events: [] };
 const PLANNED = { ...NOTHING_DONE, plan: [TASK] };
 const roundBy = (role, task = 'card') => ({
-  handoff: { role, task, round: 1, sessionId: `${role}-1` }, startCommit: `before-${role}`, endCommit: `after-${role}`,
+  kind: 'round', handoff: { role, task, round: 1, sessionId: `${role}-1`, fields: {}, findings: [] },
+  startCommit: `before-${role}`, endCommit: `after-${role}`,
 });
 const DESIGNED = [roundBy('architect')];
 const READY_TO_BUILD = [...DESIGNED, roundBy('tech-lead')];
 const BUILT = [...READY_TO_BUILD, roundBy('engineer', 1)];
 const DOCUMENTED = [...BUILT, roundBy('reviewer', 1), roundBy('tech-writer')];
 const ARCHITECT = nextStep(NOTHING_DONE);
-const TECH_LEAD = nextStep({ ...NOTHING_DONE, rounds: DESIGNED });
-const ENGINEER = nextStep({ ...PLANNED, rounds: READY_TO_BUILD });
-const REVIEWER = nextStep({ ...PLANNED, rounds: BUILT });
-const QA = nextStep({ ...PLANNED, rounds: DOCUMENTED, baseMerged: true });
+const TECH_LEAD = nextStep({ ...NOTHING_DONE, events: DESIGNED });
+const ENGINEER = nextStep({ ...PLANNED, events: READY_TO_BUILD });
+const REVIEWER = nextStep({ ...PLANNED, events: BUILT });
+const QA = nextStep({ ...PLANNED, events: [...DOCUMENTED, { kind: 'base-merged' }] });
 
 before(openRoleRigs);
 after(closeRoleRigs);
@@ -128,7 +145,7 @@ function assertReviews(t, { order: { invocation } }, engineerRound) {
   assert.equal(t.worktree.read(invocation.engineerHandoff)?.trim(), example.trim());
 }
 
-test('a whole card: every order starts, every example report is accepted, and the next role follows', async () => {
+test('a whole card: every order starts, every report is accepted, and the next role follows', async () => {
   const t = cardAtWork();
   const order = [];
   let { card } = t;
@@ -138,20 +155,24 @@ test('a whole card: every order starts, every example report is accepted, and th
     order.push(step.kind === 'run' ? `${step.role} ${step.task}` : step.kind);
     if (step.kind === 'merge-base') {
       assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-      progress = { ...progress, baseMerged: true };
+      progress = { ...progress, events: [...progress.events, { kind: 'base-merged' }] };
     } else if (step.kind === 'clear-scratch') {
       t.worktree.clearScratch();
-      progress = { ...progress, scratchCleared: true };
+      progress = { ...progress, events: [...progress.events, { kind: 'scratch-cleared' }] };
     } else {
-      const { round, session, result, designFiles, plan } = await play(t, step, { card, plan: progress.plan });
+      const { round, session, result, designFiles, plan } = await play(t, step, {
+        card, plan: progress.plan, actionsFor: passingSession,
+      });
       assert.equal(result.kind, 'accepted', `${step.role}: ${JSON.stringify(result)}`);
       assert.equal(result.handoff.role, step.role);
-      if (step.role === 'reviewer') assertReviews(t, round, progress.rounds.at(-1));
+      if (step.role === 'reviewer') assertReviews(t, round, progress.events.at(-1));
       const { argv } = await t.callOf(session);
       assert.equal(argv.at(-1), step.model.toLowerCase());
       if (designFiles) card = { ...card, designFiles };
-      const accepted = { handoff: result.handoff, startCommit: round.startCommit, endCommit: t.worktree.head() };
-      progress = { ...progress, plan: plan ?? progress.plan, rounds: [...progress.rounds, accepted] };
+      const accepted = {
+        kind: 'round', handoff: result.handoff, startCommit: round.startCommit, endCommit: t.worktree.head(),
+      };
+      progress = { ...progress, plan: plan ?? progress.plan, events: [...progress.events, accepted] };
     }
   }
   assert.deepEqual(order, [
@@ -169,6 +190,36 @@ test("the Reviewer gets the Engineer's commits and report", () => {
   assert.equal(order.invocation.engineerHandoff, '.scratch/kan-12-export-csv/handoffs/1.engineer.r1.engineer-1.md');
 });
 
+describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2 }, () => {
+  const conflict = { kind: 'landing-failed', failure: { reason: 'conflict', files: [CODE] } };
+
+  async function reviewWithFindingIn(file) {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, { [CODE]: 'the work of the card\n' });
+    const startCommit = t.worktree.head();
+    t.pushToMain({ [CODE]: 'the work of main\n', 'lib/from-main.ts': 'only on main\n' });
+    assert.throws(() => git(t.worktree.path, 'merge', '-q', 'origin/main'));
+    const endCommit = commitFiles(t.worktree.path, { [CODE]: 'both\n' }, 'solve the conflict');
+    const solved = { ...roundBy('engineer'), startCommit, endCommit };
+    const events = [...DOCUMENTED, conflict, solved];
+    const actionsFor = sessionWith((order) => exampleFor(order)
+      .replace('about: task card,', 'about: the whole card,').replace(`${CODE}:12`, `${file}:1`));
+    return (await play(t, nextStep({ ...PLANNED, events }), { events, actionsFor })).result;
+  }
+
+  test('may block on the file in conflict', async () => {
+    const result = await reviewWithFindingIn(CODE);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for a finding in a file that only main changed', async () => {
+    assert.deepEqual(await reviewWithFindingIn('lib/from-main.ts'), {
+      kind: 'refused',
+      refused: 'reviewer handoff: findings: R1 is in lib/from-main.ts, which the reviewed work does not change',
+    });
+  });
+});
+
 test('an order says what the card and the step say', () => {
   const t = cardAtWork();
   const { step, order } = orderRound(t.card, ENGINEER, t.worktree);
@@ -183,6 +234,47 @@ test('an order says what the card and the step say', () => {
   });
 });
 
+test("the order of a fix round has the step's round in its paths and its note", () => {
+  const t = cardAtWork();
+  const finding = { id: 'R1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' };
+  const review = roundBy('reviewer', 1);
+  const blocked = { ...review, handoff: { ...review.handoff, findings: [finding] } };
+  const step = nextStep({ ...PLANNED, events: [...BUILT, blocked] });
+  const { round, note, notePath } = orderRound(t.card, step, t.worktree).order.invocation;
+  assert.equal(round, 2);
+  assert.match(notePath, /\/1\.engineer\.r2\./);
+  assert.equal(t.worktree.read(notePath), noteText(note));
+});
+
+const DECISION = {
+  reason: 'decision', from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
+  why: 'the Reviewer has blocked 2 times in a row', answer: 'Quote every field.',
+};
+
+test("a decision stands above the note, in the round's note file", () => {
+  const t = cardAtWork();
+  const { note, retryNotes, notePath } = orderRound(t.card, { ...QA, decision: DECISION }, t.worktree).order.invocation;
+  assert.deepEqual(retryNotes, [DECISION]);
+  const text = t.worktree.read(notePath);
+  assert.equal(text, noteFileText(QA.note, [DECISION]));
+  assert.match(text, /^Decided:\n[^]*\nanswer: Quote every field\.\n\nQA level: 1\n/);
+  assert.deepEqual(note, QA.note);
+});
+
+test('a decision has a note file even when the step has no note', () => {
+  const t = cardAtWork();
+  const { note, notePath } = orderRound(t.card, { ...ENGINEER, decision: DECISION }, t.worktree).order.invocation;
+  assert.equal(note, null);
+  assert.equal(t.worktree.read(notePath), noteFileText(null, [DECISION]));
+});
+
+test('a second try keeps the decision, under the reason for the refusal', () => {
+  const t = cardAtWork();
+  const first = orderRound(t.card, { ...ENGINEER, decision: DECISION }, t.worktree);
+  const { notePath } = secondTry(first, 'summary is missing', t.worktree).order.invocation;
+  assert.match(t.worktree.read(notePath), /^Handoff refused:\n[^]*\n\nDecided:\n[^]*\nanswer: Quote every field\.$/);
+});
+
 test('a note is committed before the round starts, and stays in history and on disk after it', async () => {
   const t = cardAtWork();
   const { round } = await play(t, QA);
@@ -190,6 +282,24 @@ test('a note is committed before the round starts, and stays in history and on d
   assert.equal(git(t.worktree.path, 'show', `${round.startCommit}:${notePath}`), noteText(note));
   assert.equal(t.worktree.read(notePath), noteText(note));
   assert.equal(readFileSync(join(t.worktree.path, notePath), 'utf8'), noteText(note));
+});
+
+test("the Check's notes are in history and on disk, and not in the branch that its gates see", () => {
+  const t = cardAtWork();
+  const inBranch = () => git(t.worktree.path, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch');
+  const finding = { id: 'K1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' };
+  const note = { from: 'check', to: 'check', about: { role: null, task: 'card', round: 2 }, reason: 'check-blocking', findings: [finding] };
+  const first = orderRound(t.card, { ...QA, role: 'check', round: 2, note }, t.worktree);
+  assert.equal(inBranch(), '');
+  assert.equal(first.startCommit, t.worktree.head());
+  const second = secondTry(first, 'summary is missing', t.worktree);
+  assert.equal(inBranch(), '');
+  for (const { notePath, retryNotes } of [first.order.invocation, second.order.invocation]) {
+    const text = noteFileText(note, retryNotes);
+    assert.equal(readFileSync(join(t.worktree.path, notePath), 'utf8'), text);
+    const added = git(t.worktree.path, 'log', '--diff-filter=A', '--format=%H', '--', notePath);
+    assert.equal(git(t.worktree.path, 'show', `${added}:${notePath}`), text);
+  }
 });
 
 test('a round without a note starts at the commit that was there', () => {
@@ -209,7 +319,7 @@ describe("the Architect's design", { concurrency: 4 }, () => {
   for (const [what, design, problem] of [
     ['with no file line', '## Files\n\nWe should think about it.', /^the design lists no file; /],
     ['that changes a file the repo does not have', `## Files\n\n- ${CODE} — change — turns rows into CSV`,
-      new RegExp(`^${CODE} is marked change, but the repo has no such file$`)],
+      new RegExp(`^${CODE} is marked change, but the repo had no such file before this card$`)],
   ]) {
     test(`${what} is refused, naming the design`, async () => {
       const t = cardAtWork();
@@ -248,7 +358,7 @@ describe("the Architect's design", { concurrency: 4 }, () => {
     const actionsFor = designed('## Files\n\n- lib/hunter2.ts — change — turns rows into CSV');
     assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, {
       kind: 'refused',
-      refused: `${designPath(t.card.slug)}: lib/***.ts is marked change, but the repo has no such file`,
+      refused: `${designPath(t.card.slug)}: lib/***.ts is marked change, but the repo had no such file before this card`,
     });
   });
 });
@@ -297,7 +407,7 @@ describe('the Engineer of the second task', { concurrency: 4 }, () => {
   const SECOND_CODE = 'lib/export/rows.ts';
   const SECOND_TEST = 'test/rows.test.ts';
   const plan = [TASK, { ...TASK, n: 2, files: [SECOND_CODE, SECOND_TEST], tests: [SECOND_TEST] }];
-  const step = nextStep({ ...PLANNED, plan, rounds: [...BUILT, roundBy('reviewer', 1)] });
+  const step = nextStep({ ...PLANNED, plan, events: [...BUILT, roundBy('reviewer', 1)] });
   const engineerWith = (code, testFile) => (order) => [
     ...loadSkills('engineer'), ...testFirst(code, testFile),
     ...handOver(order, exampleFor(order).replaceAll(TEST, testFile)),
@@ -315,6 +425,267 @@ describe('the Engineer of the second task', { concurrency: 4 }, () => {
     const { result } = await play(t, step, { plan, actionsFor: engineerWith(CODE, TEST) });
     assert.equal(result.kind, 'refused', JSON.stringify(result));
     assert.ok(result.refused.includes(SECOND_TEST), result.refused);
+  });
+});
+
+describe('the Engineer of a fix for the whole card', { concurrency: 2 }, () => {
+  const SECOND_TEST = 'test/rows.test.ts';
+  const twoTasks = [TASK, { ...TASK, n: 2, tests: [SECOND_TEST] }];
+  const step = { ...ENGINEER, task: 'card' };
+  const engineerWith = (testFile) => (order) => [
+    ...loadSkills('engineer'), ...testFirst(CODE, testFile),
+    ...handOver(order, exampleFor(order).replace('about: task card,', 'about: the whole card,').replaceAll(TEST, testFile)),
+  ];
+
+  for (const testFile of [TEST, SECOND_TEST]) {
+    test(`may prove it with ${testFile}, a test of one of the tasks`, async () => {
+      const { result } = await play(cardAtWork(), step, { plan: twoTasks, actionsFor: engineerWith(testFile) });
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    });
+  }
+
+  test('is refused with a test that no task has', async () => {
+    const { result } = await play(cardAtWork(), step, { plan: twoTasks, actionsFor: engineerWith('test/other.test.ts') });
+    assert.equal(result.kind, 'refused', JSON.stringify(result));
+    assert.match(result.refused, /test\/export-csv\.test\.ts.*test\/rows\.test\.ts/);
+  });
+
+  test("without a plan is temper's mistake, not the Engineer's", async () => {
+    assert.deepEqual((await play(cardAtWork(), step, { actionsFor: engineerWith(TEST) })).result, {
+      kind: 'broken-tool', reason: 'the Engineer worked on the whole card, which has no plan',
+    });
+  });
+});
+
+test('an answer alone from the Architect is accepted, and the design is not read again', async () => {
+  const t = cardAtWork();
+  const about = { role: 'engineer', task: 1, round: 3 };
+  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', why: 'it failed twice', open: ['K1'] };
+  const text = [...startLines('architect', { about: 'engineer, task 1, round 3' }), 'answer: Quote it.', 'done'].join('\n');
+  const actionsFor = (order) => [...loadSkills('architect'), ...handOver(order, text)];
+  const { result, designFiles } = await play(t, { ...ARCHITECT, round: 2, note }, { actionsFor });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  assert.equal(designFiles, undefined);
+});
+
+const WITH_CHANGED_DESIGN = 3;
+const WITH_CHANGED_PLAN = 4;
+const neededFrom = (role) => ({
+  from: 'watcher', to: role, about: { role: 'engineer', task: 2, round: 3 }, reason: 'decision-needed',
+  why: 'the Reviewer has blocked 2 times in a row on task 2', open: ['blocking: R1 lib/rows.ts:1 it is wrong'],
+});
+const ROWS = 'lib/rows.ts';
+const ROWS_TEST = 'test/rows.test.ts';
+const SECOND_TASK = {
+  ...TASK, n: 2, name: 'Write the rows', files: [ROWS, ROWS_TEST], tests: [ROWS_TEST], criteria: ['C2'],
+};
+const planOf = (...tasks) => tasks.map(({ n, name, model, reason, files, tests, criteria }) => [
+  `### Task ${n}: ${name}`, `- Model: ${model} — ${reason}`, `- Files: ${files.join(', ')}`,
+  `- Tests: ${tests.join(', ')}`, `- Criteria: ${criteria.join(', ')}`,
+].join('\n')).join('\n\n');
+const review = (task, ...findings) => {
+  const round = roundBy('reviewer', task);
+  return { ...round, handoff: { ...round.handoff, findings } };
+};
+const R1 = { id: 'R1', severity: 'blocking', location: `${ROWS}:1`, text: 'it is wrong' };
+// Task 1 is finished, and the fixes of task 2 do not help.
+const SECOND_TASK_FAILS = {
+  plan: [TASK, SECOND_TASK],
+  events: [...BUILT, review(1), roundBy('engineer', 2), review(2, R1)],
+};
+
+describe('a decision with a changed plan', { concurrency: 4 }, () => {
+  const step = { ...TECH_LEAD, round: 2, note: neededFrom('tech-lead') };
+  const decideOn = (tasks, before = SECOND_TASK_FAILS) => {
+    const t = cardAtWork();
+    const file = planPath(t.card.slug);
+    const actionsFor = (order) => [
+      writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, exampleFor(order, WITH_CHANGED_PLAN)),
+    ];
+    return play(t, step, { card: { ...t.card, designFiles: [CODE, TEST, ROWS, ROWS_TEST] }, ...before, actionsFor });
+  };
+
+  const changedSecond = { ...SECOND_TASK, name: 'Write the rows again', model: 'Opus', tests: [ROWS_TEST, TEST], files: [ROWS, ROWS_TEST, TEST] };
+  const third = { ...SECOND_TASK, n: 3, name: 'Write the header' };
+  const allFinished = { ...SECOND_TASK_FAILS, events: [...SECOND_TASK_FAILS.events, review(2)] };
+  for (const [what, tasks, before] of [
+    ['that changes a task that is not finished', [TASK, changedSecond]],
+    ['that adds a task', [TASK, SECOND_TASK, third]],
+    ['that adds a task when every other one is finished', [TASK, SECOND_TASK, third], allFinished],
+  ]) {
+    test(`${what} gives the new plan`, async () => {
+      const { result, plan } = await decideOn(tasks, before);
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      assert.deepEqual(plan, tasks);
+    });
+  }
+
+  const FIRST_KEPT = 'task 1 is finished, so the plan must keep it as it is';
+  for (const [what, tasks, problem, before] of [
+    ['that changes a finished task', [{ ...TASK, model: 'Opus' }, SECOND_TASK], FIRST_KEPT],
+    ['that drops a finished task', [{ ...SECOND_TASK, n: 1, criteria: ['C1', 'C2'] }], FIRST_KEPT],
+    ['that renumbers a finished task', [{ ...SECOND_TASK, n: 1 }, { ...TASK, n: 2 }], FIRST_KEPT],
+    ['that changes a task finished after a fix', [TASK, changedSecond],
+      'task 2 is finished, so the plan must keep it as it is', allFinished],
+    ['that drops the task being fixed', [TASK], 'task 2 has been started, so the plan must still have a task 2'],
+  ]) {
+    test(`${what} is refused`, async () => {
+      const { result, plan } = await decideOn(tasks, before);
+      const file = planPath('kan-12-export-csv');
+      assert.deepEqual(result, { kind: 'refused', refused: `${file}: ${problem}` });
+      assert.equal(plan, undefined);
+    });
+  }
+
+  test('is not read when the Tech lead gives an answer alone', async () => {
+    const t = cardAtWork();
+    const actionsFor = (order) => handOver(order, exampleFor(order, WITH_CHANGED_PLAN - 1));
+    const { result, plan } = await play(t, step, { ...SECOND_TASK_FAILS, actionsFor });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.equal(plan, undefined);
+  });
+});
+
+describe('a decision with a changed design', { concurrency: 4 }, () => {
+  const step = { ...ARCHITECT, round: 2, note: neededFrom('architect') };
+  const FROM_MAIN = 'lib/from-main.ts';
+  const decideOn = async (...lines) => {
+    const t = cardAtWork();
+    const file = designPath(t.card.slug);
+    commitFiles(t.worktree.path, { [CODE]: 'the code of task 1\n', [TEST]: 'its test\n' });
+    t.pushToMain({ [FROM_MAIN]: 'from main\n' });
+    assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+    const design = ['## Files', '', ...lines.map((line) => `- ${line} — its job`)].join('\n');
+    const actionsFor = (order) => [
+      ...loadSkills('architect'), writeFile(file, design), commitOnly(file),
+      ...handOver(order, exampleFor(order, WITH_CHANGED_DESIGN)),
+    ];
+    return play(t, step, { card: { ...t.card, designFiles: [CODE, TEST] }, ...SECOND_TASK_FAILS, actionsFor });
+  };
+  const KEPT = [`${CODE} — new`, `${TEST} — new`];
+
+  test('that still marks the files task 1 made as new is accepted, with the file it adds', async () => {
+    const { result, designFiles } = await decideOn(...KEPT, `${ROWS} — new`);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(designFiles, [CODE, TEST, ROWS]);
+  });
+
+  test('that changes a file main brought in since the card began is accepted', async () => {
+    const { result, designFiles } = await decideOn(...KEPT, `${FROM_MAIN} — change`);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(designFiles, [CODE, TEST, FROM_MAIN]);
+  });
+
+  for (const [what, lines, problem] of [
+    ['that marks a file from main as new', [...KEPT, `${FROM_MAIN} — new`],
+      `${FROM_MAIN} is marked new, but the repo already has it`],
+    ['that marks a file the card added as a change', [`${CODE} — change`, `${TEST} — new`],
+      `${CODE} is marked change, but the repo had no such file before this card`],
+    ['that drops a file of a finished task', [`${CODE} — new`, `${ROWS} — new`],
+      `task 1 is finished, so the design must keep ${TEST}`],
+  ]) {
+    test(`${what} is refused`, async () => {
+      const { result, designFiles } = await decideOn(...lines);
+      const file = designPath('kan-12-export-csv');
+      assert.deepEqual(result, { kind: 'refused', refused: `${file}: ${problem}` });
+      assert.equal(designFiles, undefined);
+    });
+  }
+});
+
+describe('a decision that hides a changed plan or design', { concurrency: 4 }, () => {
+  const SLUG = 'kan-12-export-csv';
+  const [DESIGN_FILE, PLAN_FILE] = [designPath(SLUG), planPath(SLUG)];
+  const PLANNING = { [DESIGN_FILE]: `${DESIGN}\n`, [PLAN_FILE]: `${planText()}\n` };
+  const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
+  const DECIDERS = {
+    architect: { step: ARCHITECT, answerAlone: 2, changedWork: WITH_CHANGED_DESIGN },
+    'tech-lead': { step: TECH_LEAD, answerAlone: 3, changedWork: WITH_CHANGED_PLAN },
+  };
+  const cardWithPlanning = ({ isCleared = false } = {}) => {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, PLANNING);
+    if (isCleared) t.worktree.clearScratch();
+    return t;
+  };
+  const roundOf = (t, role) =>
+    orderRound(t.card, { ...DECIDERS[role].step, round: 2, note: neededFrom(role) }, t.worktree);
+  const reports = (role, example, work) => (order) =>
+    [...loadSkills(role), ...work, ...handOver(order, exampleFor(order, DECIDERS[role][example]))];
+  const answers = (role, ...work) => reports(role, 'answerAlone', work);
+  const givesTheKey = (role, ...work) => reports(role, 'changedWork', work);
+  const editOnDisk = (file) => writeFile(file, `${PLANNING[file]}\nMore.`);
+  const edit = (file) => [editOnDisk(file), commitOnly(file)];
+  const putBack = (file) => [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
+  const tryAgain = (t, { round, result }, actionsFor) =>
+    playRound(t, secondTry(round, whyTryAgain(result), t.worktree), { actionsFor });
+  const refusal = (file, problem) => ({ kind: 'refused', refused: `${file}: ${problem}` });
+
+  for (const isCleared of [false, true]) {
+    const when = isCleared ? 'after .scratch/ was cleared' : 'before .scratch/ was cleared';
+
+    for (const [role, file, problem] of [
+      ['architect', DESIGN_FILE, `the report has no design key: commit it with git add -f and give the key, or ${PUT_BACK}`],
+      ['architect', PLAN_FILE, `only the Tech lead changes it: ${PUT_BACK}`],
+      ['tech-lead', PLAN_FILE, `the report has no plan key: commit it with git add -f and give the key, or ${PUT_BACK}`],
+      ['tech-lead', DESIGN_FILE, `only the Architect changes it: ${PUT_BACK}`],
+    ]) {
+      for (const [how, work] of [['commits', edit(file)], ['leaves on disk', [editOnDisk(file)]]]) {
+        test(`is refused when the ${role} ${how} a change to ${file} ${when}, until it is put back`, async () => {
+          const t = cardWithPlanning({ isCleared });
+          const first = await playRound(t, roundOf(t, role), { actionsFor: answers(role, ...work) });
+          assert.deepEqual(first.result, refusal(file, `it changed, but ${problem}`));
+          const { result } = await tryAgain(t, first, answers(role, ...putBack(file)));
+          assert.equal(result.kind, 'accepted', JSON.stringify(result));
+        });
+      }
+    }
+
+    for (const [role, file, work] of [['architect', DESIGN_FILE, 'designFiles'], ['tech-lead', PLAN_FILE, 'plan']]) {
+      test(`with its key is refused when the ${role} did not commit ${file} ${when}, until it does`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const first = await playRound(t, roundOf(t, role), { actionsFor: givesTheKey(role, editOnDisk(file)) });
+        assert.deepEqual(first.result, refusal(file, 'its text on disk is not committed: commit it with git add -f'));
+        assert.equal(first[work], undefined);
+        const second = await tryAgain(t, first, givesTheKey(role, commitOnly(file)));
+        assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+        assert.equal(second[work].length, work === 'plan' ? 1 : 2);
+      });
+    }
+
+    for (const [what, command] of [['gone', `rm ${PLAN_FILE}`], ['a link', `ln -sf /etc/hosts ${PLAN_FILE}`]]) {
+      const missing = 'it is gone from disk, or is not a plain file there';
+
+      test(`is refused when the plan is ${what} ${when}`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const { result } = await playRound(t, roundOf(t, 'architect'), { actionsFor: answers('architect', bash(command)) });
+        assert.deepEqual(result, refusal(PLAN_FILE, `${missing}: ${PUT_BACK}`));
+      });
+
+      test(`with its key is refused when the plan is ${what} ${when}`, async () => {
+        const t = cardWithPlanning({ isCleared });
+        const { result } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor: givesTheKey('tech-lead', bash(command)) });
+        assert.deepEqual(result, refusal(PLAN_FILE, `${missing}: write it there and commit it with git add -f`));
+      });
+    }
+  }
+
+  test('is not suspected when the file is committed again as it was before the Check', async () => {
+    const t = cardWithPlanning();
+    t.worktree.clearScratch();
+    const work = [commitOnly(PLAN_FILE)];
+    const { result } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor: answers('tech-lead', ...work) });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for the design even when the changed plan has its key', async () => {
+    const t = cardWithPlanning();
+    const actionsFor = (order) => [
+      ...edit(PLAN_FILE), ...edit(DESIGN_FILE), ...handOver(order, exampleFor(order, WITH_CHANGED_PLAN)),
+    ];
+    const { result, plan } = await playRound(t, roundOf(t, 'tech-lead'), { actionsFor });
+    assert.match(result.refused ?? '', /design\.md: it changed, but only the Architect changes it/);
+    assert.equal(plan, undefined);
   });
 });
 
@@ -365,6 +736,156 @@ test('a role that made the git config unsafe gives a broken tool, with secrets r
   assert.doesNotMatch(result.reason, /hunter2/);
 });
 
+describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () => {
+  const README = 'README.md';
+  const readmeWith = (changes) => ['title', 'one', 'two', 'three', 'end'].map((line) => changes[line] ?? line).join('\n');
+  const CI_FAILED = { reason: 'ci-failed', checks: ['CI / test'], log: 'one test failed' };
+  const MAIN_CHANGES_CODE = { [CODE]: 'export const theirs = 1;\n', 'lib/from-main.ts': 'export {};\n' };
+  const BOTH_IN_CODE = { [CODE]: 'export const mine = 1;\nexport const theirs = 1;' };
+
+  async function mergeMain({ fromMain, why, solved }) {
+    const t = cardAtWork({ files: { [README]: readmeWith({}) } });
+    commitFiles(t.worktree.path, {
+      [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n", [README]: readmeWith({ title: 'the docs' }),
+    });
+    t.pushToMain(fromMain);
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, ...why };
+    const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'),
+        { sh: 'git merge -q --no-edit origin/main || true' },
+        ...Object.entries(solved).map(([file, text]) => writeFile(file, text)),
+        commitOnly(...Object.keys(solved)),
+        bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 3)),
+      ],
+    });
+    return result;
+  }
+
+  for (const [what, round] of [
+    ['the files of main', { fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] }, solved: BOTH_IN_CODE }],
+    ['a conflict in the docs', {
+      fromMain: { [README]: readmeWith({ title: 'from main' }) }, why: { reason: 'conflict', files: [README] },
+      solved: { [README]: readmeWith({ title: 'the docs, from main' }) },
+    }],
+    ['docs that merged cleanly beside a conflict in the code', {
+      fromMain: { ...MAIN_CHANGES_CODE, [README]: readmeWith({ end: 'from main' }) },
+      why: { reason: 'conflict', files: [CODE] }, solved: BOTH_IN_CODE,
+    }],
+    ['docs that merged cleanly on a fix of red CI', {
+      fromMain: { [README]: readmeWith({ end: 'from main' }) }, why: CI_FAILED, solved: { [CODE]: 'export const mine = 2;' },
+    }],
+  ]) {
+    test(`is not refused for ${what}`, async () => {
+      const result = await mergeMain(round);
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    });
+  }
+
+  async function changeBehaviourToo(orderOfWork) {
+    const t = cardAtWork();
+    const testOf = (version) => `import { version } from '../${CODE}';\nif (version !== ${version}) throw new Error('not yet');`;
+    commitFiles(t.worktree.path, { [CODE]: 'export const version = 1;\n', [TEST]: testOf(1) });
+    const theirs = 'export const theirs = 1;';
+    t.pushToMain({ [CODE]: `${theirs}\n` });
+    const failsFirst = [writeFile(TEST, testOf(2)), bash(`node --test ${TEST}`), commitOnly(TEST)];
+    const solves = [{ sh: '! git merge -q origin/main' }, writeFile(CODE, `export const version = 1;\n${theirs}`), commitOnly(CODE)];
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, reason: 'conflict', files: [CODE] };
+    const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'), ...orderOfWork({ failsFirst, solves }),
+        writeFile(CODE, `export const version = 2;\n${theirs}`), commitOnly(CODE), bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 2).replace('- R2 —', '- the whole round —')),
+      ],
+    });
+    return result;
+  }
+
+  test('may change behaviour too, with a test that failed before the merge', async () => {
+    const result = await changeBehaviourToo(({ failsFirst, solves }) => [...failsFirst, ...solves]);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for a test that failed only after the solved conflict', async () => {
+    const { kind, refused } = await changeBehaviourToo(({ failsFirst, solves }) => [...solves, ...failsFirst]);
+    assert.equal(kind, 'refused');
+    assert.ok(refused.includes(CODE), refused);
+  });
+
+  test('is refused for a file outside the design that main did not change', async () => {
+    const result = await mergeMain({
+      fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] },
+      solved: { ...BOTH_IN_CODE, [README]: readmeWith({ title: 'the docs of the Engineer' }) },
+    });
+    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: ask the Architect` });
+  });
+});
+
+describe('an Engineer whose card has main in it already', { concurrency: 3 }, () => {
+  const README = 'README.md';
+  const conflictWith = (files) => ({ reason: 'conflict', files });
+  const REVIEW_BLOCKS = {
+    reason: 'review-blocking', task: 1, round: 2,
+    findings: [{ id: 'R1', severity: 'blocking', location: `${README}:1`, text: 'the docs of this card are gone' }],
+  };
+
+  function cardWithDocs() {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, { [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n", [README]: 'the card\n' });
+    return t;
+  }
+
+  async function fixRound(t, { round, why, actions, changesTo, subject = 'the whole round' }) {
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round }, ...why };
+    const { result } = await play(t, { ...ENGINEER, round, note }, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'), ...actions, writeFile(README, changesTo), commitOnly(README), bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 3).replace('- the whole round', `- ${subject}`).replace('round 2', `round ${round}`)),
+      ],
+    });
+    return result;
+  }
+  const solveConflict = (t, round, changesTo) => fixRound(t, {
+    round, why: conflictWith([README]), actions: [{ sh: '! git merge -q origin/main' }], changesTo,
+  });
+  const correctDocs = (t, round) =>
+    fixRound(t, { round, why: REVIEW_BLOCKS, actions: [], changesTo: 'the card and main', subject: 'R1' });
+
+  test('may correct how it merged the docs, when the Reviewer blocks on that', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ [README]: 'main\n' });
+    const solved = await solveConflict(t, 2, 'main');
+    assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
+    const corrected = await correctDocs(t, 3);
+    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+  });
+
+  test('may still correct them after temper merged main once more', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ [README]: 'main\n' });
+    const solved = await solveConflict(t, 2, 'half of both');
+    assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+    const corrected = await correctDocs(t, 3);
+    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+  });
+
+  test('may not change docs that only the card changed', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+    const refused = `engineer handoff: ${README} is outside the design: ask the Architect`;
+    assert.deepEqual(await correctDocs(t, 2), { kind: 'refused', refused });
+  });
+});
+
 describe('a second try', { concurrency: 4 }, () => {
   const strayCommit = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
   const strayRefusal = (role, name) =>
@@ -385,7 +906,7 @@ describe('a second try', { concurrency: 4 }, () => {
     const second = secondTry(first, 'files is missing', t.worktree);
     assert.notEqual(t.worktree.head(), first.startCommit);
     assert.equal(second.startCommit, first.startCommit);
-    assert.equal(second.filesAtStart, first.filesAtStart);
+    assert.equal(second.mainAtStart, first.mainAtStart);
     assert.equal(second.step, ARCHITECT);
     assert.deepEqual(second.failedTries, [
       { sessionId: first.order.invocation.sessionId, why: 'files is missing' },
@@ -452,6 +973,20 @@ describe('a second try', { concurrency: 4 }, () => {
         ...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, 'half a report'),
       ],
       actionsFor: (order) => [...loadSkills('engineer'), ...handOver(order, exampleFor(order))],
+    });
+    assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
+  });
+
+  test('does not count what main brought in during the first one as its own', async () => {
+    const t = cardAtWork();
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    const { second } = await playTwice(t, ENGINEER, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      firstActionsFor: (order) => [
+        ...loadSkills('engineer'), MERGE_MAIN, ...testFirst(CODE, TEST), ...handOver(order, 'half a report'),
+      ],
+      actionsFor: (order) => handOver(order, exampleFor(order)),
     });
     assert.equal(second.result.kind, 'accepted', JSON.stringify(second.result));
   });

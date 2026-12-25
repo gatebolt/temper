@@ -170,7 +170,30 @@ test('a file and the list of files are read as committed', () => {
   write(worktree.path, { 'README.md': 'not committed\n', 'new.ts': 'n\n' });
   assert.equal(worktree.read('README.md'), 'old\n');
   assert.equal(worktree.read('new.ts'), null);
-  assert.deepEqual(worktree.files(), new Set(['README.md', 'src/é.ts']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'src/é.ts']));
+});
+
+test('a file is read on disk as it is now, and a link, a folder or nothing at all is no file', () => {
+  const { base, worktree } = cardAtWork();
+  write(base, { 'outside.txt': 'secret\n' });
+  write(worktree.path, { 'README.md': 'not committed\n', 'folder/a.txt': 'a\n' });
+  symlinkSync(join(base, 'outside.txt'), join(worktree.path, 'link.txt'));
+  assert.equal(worktree.readOnDisk('README.md'), 'not committed\n');
+  for (const file of ['link.txt', 'folder', 'never.txt']) assert.equal(worktree.readOnDisk(file), null, file);
+});
+
+test('the last text of a file is the one it had when it was last in the branch, up to a commit', () => {
+  const { worktree } = cardAtWork();
+  commitFiles(worktree.path, { 'plan.md': 'first\n' });
+  const second = commitFiles(worktree.path, { 'plan.md': 'second\n' });
+  git(worktree.path, 'rm', '-q', 'plan.md');
+  git(worktree.path, 'commit', '-q', '-m', 'take it out');
+  const removed = worktree.head();
+  commitFiles(worktree.path, { 'plan.md': 'third\n' });
+  assert.equal(worktree.lastText('plan.md', second), 'second\n');
+  assert.equal(worktree.lastText('plan.md', removed), 'second\n');
+  assert.equal(worktree.lastText('plan.md', worktree.head()), 'third\n');
+  assert.equal(worktree.lastText('never.md', removed), null);
 });
 
 test('a note is committed alone as the user, though .scratch/ is ignored and a role left other files staged', () => {
@@ -239,7 +262,8 @@ test("merging the base brings in GitHub's newest main, and makes no commit when 
   const newest = pushFiles({ 'theirs.txt': 'theirs\n' });
   assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
   assert.equal(git(worktree.path, 'rev-parse', 'HEAD^1', 'HEAD^2'), `${mine}\n${newest}`);
-  assert.deepEqual(worktree.files(), new Set(['README.md', 'mine.txt', 'theirs.txt']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'mine.txt', 'theirs.txt']));
+  assert.deepEqual(worktree.filesAt(newest), new Set(['README.md', 'theirs.txt']), "main's, without the card's own");
   assert.equal(status(worktree.path), '');
 });
 
@@ -340,6 +364,140 @@ test('a conflict is reported although a role recorded how git is to resolve it',
   assert.equal(status(worktree.path), '');
 });
 
+// A card whose branch is on GitHub, and the user's own clone with that branch checked out.
+function finishedCard(options) {
+  const repo = cardAtWork(options);
+  const { base, clone, host, worktree } = repo;
+  const pushed = commitFiles(worktree.path, { 'mine.txt': 'mine\n' });
+  host.pushBranch(clone, worktree.branch);
+  const usersClone = join(base, 'elsewhere');
+  git(usersClone, 'fetch', '-q', 'origin');
+  git(usersClone, 'checkout', '-q', worktree.branch);
+  const userPushes = (...flags) => git(usersClone, 'push', '-q', ...flags, 'origin', worktree.branch);
+  return { ...repo, pushed, usersClone, userPushes };
+}
+
+function assertLeftAsItWas({ clone, worktree }, head) {
+  assert.equal(worktree.head(), head);
+  assert.equal(git(clone, 'rev-parse', worktree.branch), head);
+  assert.equal(status(worktree.path), '');
+}
+
+test("GitHub's newest branch comes into the worktree by fast-forward: a merge of main and the user's commit", () => {
+  const { worktree, pushed, usersClone, userPushes } = finishedCard();
+  git(usersClone, 'checkout', '-q', 'main');
+  const newestMain = commitFiles(usersClone, { 'theirs.txt': 'theirs\n' });
+  git(usersClone, 'push', '-q', 'origin', 'main');
+  git(usersClone, 'checkout', '-q', worktree.branch);
+  git(usersClone, 'merge', '-q', '--no-ff', '-m', 'merge main', 'main');
+  const merge = git(usersClone, 'rev-parse', 'HEAD');
+  const usersCommit = commitFiles(usersClone, { 'user.txt': 'by the user\n' });
+  userPushes();
+  assert.equal(worktree.takeFromGithub(), null);
+  assert.equal(worktree.head(), usersCommit);
+  assert.equal(git(worktree.path, 'rev-parse', 'HEAD^', 'HEAD^^1', 'HEAD^^2'), `${merge}\n${pushed}\n${newestMain}`);
+  assert.equal(readFileSync(join(worktree.path, 'user.txt'), 'utf8'), 'by the user\n');
+  assert.equal(worktree.isOnBranch(), true);
+  assert.equal(status(worktree.path), '');
+});
+
+test('a worktree that has all that GitHub has stays as it is, also with commits that GitHub lacks', () => {
+  const card = finishedCard();
+  assert.equal(card.worktree.takeFromGithub(), null);
+  assertLeftAsItWas(card, card.pushed);
+  const newer = commitFiles(card.worktree.path, { 'newer.txt': 'not pushed yet\n' });
+  assert.equal(card.worktree.takeFromGithub(), null);
+  assertLeftAsItWas(card, newer);
+});
+
+test('two branches that each have commits the other lacks are not joined, and nothing changes', () => {
+  const eachHasItsOwn = {
+    'a commit on both sides': ({ worktree, usersClone, userPushes }) => {
+      commitFiles(worktree.path, { 'newer.txt': 'not pushed yet\n' });
+      commitFiles(usersClone, { 'user.txt': 'by the user\n' });
+      userPushes();
+    },
+    'a branch the user rebased': ({ usersClone, userPushes, pushFiles, worktree }) => {
+      git(usersClone, 'checkout', '-q', 'main');
+      pushFiles({ 'theirs.txt': 'theirs\n' });
+      git(usersClone, 'checkout', '-q', worktree.branch);
+      git(usersClone, 'rebase', '-q', 'main');
+      userPushes('--force');
+    },
+    'a branch the user began anew': ({ usersClone, userPushes }) => {
+      const tree = git(usersClone, 'rev-parse', 'HEAD^{tree}');
+      git(usersClone, 'reset', '-q', '--hard', git(usersClone, 'commit-tree', tree, '-m', 'no parent'));
+      userPushes('--force');
+    },
+  };
+  for (const [name, change] of Object.entries(eachHasItsOwn)) {
+    const card = finishedCard();
+    change(card);
+    const head = card.worktree.head();
+    assert.deepEqual(
+      card.worktree.takeFromGithub(),
+      {
+        cannot: `The branch ${card.worktree.branch} on GitHub and temper's own copy of it each have commits that the other lacks.`,
+        isBranchGone: false,
+      },
+      name,
+    );
+    assertLeftAsItWas(card, head);
+  }
+});
+
+test('a branch that is gone from GitHub cannot be taken from there', () => {
+  const card = finishedCard();
+  card.userPushes('--delete');
+  assert.deepEqual(card.worktree.takeFromGithub(), {
+    cannot: `The branch ${card.worktree.branch} is no longer on GitHub.`,
+    isBranchGone: true,
+  });
+  assertLeftAsItWas(card, card.pushed);
+});
+
+test('nothing is taken from GitHub over uncommitted changes, which are named, apart from .scratch/', () => {
+  const { worktree, pushed, usersClone, userPushes } = finishedCard();
+  const usersCommit = commitFiles(usersClone, { 'user.txt': 'by the user\n' });
+  userPushes();
+  write(worktree.path, { 'README.md': 'changed\n', 'new.txt': 'new\n', '.scratch/log.txt': 'log\n' });
+  assert.deepEqual(worktree.takeFromGithub(), {
+    cannot: "These files in the card's worktree are changed but not committed:\n```text\nREADME.md\nnew.txt\n```",
+    isBranchGone: false,
+  });
+  assert.equal(worktree.head(), pushed);
+  assert.equal(readFileSync(join(worktree.path, 'README.md'), 'utf8'), 'changed\n');
+  git(worktree.path, 'checkout', '-q', '--', 'README.md');
+  rmSync(join(worktree.path, 'new.txt'));
+  assert.equal(worktree.takeFromGithub(), null);
+  assert.equal(worktree.head(), usersCommit);
+});
+
+test('GitHub that cannot be reached is thrown, and the next try takes the branch', () => {
+  const card = finishedCard();
+  const usersCommit = commitFiles(card.usersClone, { 'user.txt': 'by the user\n' });
+  card.userPushes();
+  const away = `${card.host.remote}.away`;
+  renameSync(card.host.remote, away);
+  assert.throws(() => card.worktree.takeFromGithub(), { name: 'HostError', kind: 'transient' });
+  assertLeftAsItWas(card, card.pushed);
+  renameSync(away, card.host.remote);
+  assert.equal(card.worktree.takeFromGithub(), null);
+  assertLeftAsItWas(card, usersCommit);
+});
+
+test('taking the newest branch from GitHub runs no program that a nested repo names', () => {
+  const { base, clone, worktree, usersClone, userPushes } = finishedCard();
+  const { program, ran } = plantedProgram(base);
+  const usersCommit = commitFiles(usersClone, { 'user.txt': 'by the user\n' });
+  userPushes();
+  plantNestedRepo(worktree.path, '.scratch/nested', program);
+  recurseIntoNestedRepos(clone, '.scratch/nested');
+  assert.equal(worktree.takeFromGithub(), null);
+  assert.equal(worktree.head(), usersCommit);
+  assert.equal(ran(), false);
+});
+
 test("clearing .scratch/ puts back main's own files there, and does nothing when none differ", () => {
   const files = { 'README.md': '# r\n', '.scratch/spec.md': 'spec\n', '.scratch/old.md': 'old\n' };
   const { clone, worktree, pushFiles } = cardAtWork({ files });
@@ -367,7 +525,7 @@ test('clearing .scratch/ keeps its files on disk and in history, out of HEAD, on
   git(worktree.path, 'add', '-A');
   worktree.clearScratch();
   const cleared = worktree.head();
-  assert.deepEqual(worktree.files(), new Set(['README.md']));
+  assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md']));
   assert.equal(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), 'changed since\n');
   assert.match(git(worktree.path, 'show', `${withNote}:${NOTE_PATH}`), /^Answer:/);
   assert.deepEqual(worktree.changedFiles(), ['left.txt']);
@@ -407,9 +565,13 @@ const OPERATIONS = {
   changedFiles: (worktree) => worktree.changedFiles(),
   commitNote: (worktree) => worktree.commitNote(INVOCATION),
   mergeBase: (worktree) => worktree.mergeBase(),
+  takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
   read: (worktree) => worktree.read('README.md'),
-  files: (worktree) => worktree.files(),
+  filesAt: (worktree) => worktree.filesAt('HEAD'),
+  readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
+  lastText: (worktree) => worktree.lastText('README.md', 'HEAD'),
+  mainInBranch: (worktree) => worktree.mainInBranch(),
 };
 
 test('a clone or worktree whose config names a program, or that reads its config elsewhere, is refused', () => {
@@ -479,7 +641,7 @@ test("temper commits on the card's own branch only", () => {
   git(clone, 'checkout', '-q', '--detach');
   git(worktree.path, 'checkout', '-q', 'main');
   const main = git(clone, 'rev-parse', 'main');
-  for (const name of ['commitNote', 'mergeBase', 'clearScratch'])
+  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch'])
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
   assert.equal(git(clone, 'rev-parse', 'main'), main);
 });
@@ -532,9 +694,9 @@ test('.scratch that is itself a nested repo is cleared, also when .gitmodules sa
   const { program, ran } = plantedProgram(base);
   plantNestedRepo(worktree.path, '.scratch', program);
   commitFiles(worktree.path, { '.gitmodules': '[submodule "x"]\n path=.scratch\n url=x\n ignore=all\n' });
-  assert.equal(worktree.files().has('.scratch'), true);
+  assert.equal(worktree.filesAt('HEAD').has('.scratch'), true);
   worktree.clearScratch();
-  assert.equal(worktree.files().has('.scratch'), false);
+  assert.equal(worktree.filesAt('HEAD').has('.scratch'), false);
   assert.equal(ran(), false);
 });
 

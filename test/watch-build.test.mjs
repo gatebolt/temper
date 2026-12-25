@@ -42,7 +42,7 @@ test('a land that Blocks its card hands the card back, and its budget is reset o
   await t.kan.board.label(t.tasks.s.id, 'ready-to-land');
   assert.equal(await runCycle(t.opts), 'idle');
   assert.equal(await t.column('s'), 'Blocked');
-  assert.match(t.needsYou('s')[0], /temper could not land the card:\n```text\ngate failed: false/);
+  assert.match(t.needsYou('s')[0], /temper could not land the card:\n```text\nthis gate fails on main too, so temper starts no fix: false\n/);
   assert.equal(t.cardState('KAN-1').blocked, true);
   assert.equal(t.assignee('s'), 'u_owner');
   await t.move('s', 'Backlog');

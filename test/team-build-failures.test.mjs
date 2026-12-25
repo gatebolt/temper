@@ -157,7 +157,7 @@ describe('the last push of a build that stops after somebody else pushed', { con
 describe('commits that no push took to GitHub are kept when the pull request ends', { concurrency: 3 }, () => {
   const recordOf = (t) => prStore(t.o.paths.prs).get(t.task.id);
   const atWork = (t) => ({ board: t.ctx.board, host: t.ctx.host, clone: t.ctx.clone, prs: prStore(t.o.paths.prs),
-    home: t.o.home, secrets: t.o.secrets, ...cardSpeaker(t.o, t.ctx) });
+    home: t.o.home, secrets: t.o.secrets, ...cardSpeaker(t.o, t.m, t.ctx) });
   const tipInClone = (t) => git(t.ctx.clone, 'rev-parse', `refs/heads/${BRANCH}`);
   const endPullRequest = (t, state) => {
     keepPullHeads(t.host.remote, t.github.state().prs);

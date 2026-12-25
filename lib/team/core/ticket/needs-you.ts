@@ -6,7 +6,7 @@ export type NeedsYou = {
 
 const LONGEST_HAPPENED = 7_000;
 const LONGEST_ALSO = 2_000;
-const CUT_TO_FIT = '\n… cut to fit';
+const CUT_TO_FIT = '… cut to fit';
 const FIRST_LETTER = 'A'.charCodeAt(0);
 
 export function needsYouText({ happened, also = [], options }: NeedsYou): string {
@@ -27,7 +27,11 @@ function cutToFit(text: string, longest: number): string {
 }
 
 export function cutTo(longest: number, text: string): string {
-  return text.length <= longest ? text : `${text.slice(0, longest)}${CUT_TO_FIT}`;
+  return text.length <= longest ? text : `${text.slice(0, longest)}\n${CUT_TO_FIT}`;
+}
+
+export function cutToEnd(longest: number, text: string): string {
+  return text.length <= longest ? text : `${CUT_TO_FIT}\n${text.slice(-longest)}`;
 }
 
 function optionName(index: number): string {

@@ -1,5 +1,5 @@
 import type { HeaderKey } from '../lib/team/core/parties.ts';
-import type { Note } from '../lib/team/core/types.ts';
+import type { Note, RetryNote } from '../lib/team/core/types.ts';
 import { PARTIES, ROLES } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
@@ -28,7 +28,8 @@ const isFinding: Test = (value) =>
   ((value.severity === 'blocking' && isText(value.location)) ||
     (value.severity === 'minor' && value.location === null));
 
-const isFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isFinding);
+const isFindingList: Test = (value) => Array.isArray(value) && value.every(isFinding);
+const isFilledFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && isFindingList(value);
 
 const isAbout: Test = (value) =>
   isObject(value) &&
@@ -37,25 +38,17 @@ const isAbout: Test = (value) =>
   isTaskRef(value.task) &&
   isWholeAboveZero(value.round);
 
-const isRetryNote: Test = (value) =>
-  isObject(value) &&
-  hasExactly(value, ['reason', 'to', 'about', 'why']) &&
-  value.reason === 'handoff-refused' &&
-  isOneOf(ROLES)(value.to) &&
-  isAbout(value.about) &&
-  isText(value.why);
-
-export const isRetryNoteList: Test = (value) => Array.isArray(value) && value.every(isRetryNote);
-
 const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
-const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
-  'review-blocking': { task: isWholeAboveZero, round: isWholeAboveZero, findings: isFindingList },
-  'docs-blocking': { findings: isFindingList },
-  'qa-failed': { level: isQaLevel, failures: isFilledTextList },
-  'check-blocking': { findings: isFindingList },
+type FieldsOf<Reason extends Note['reason']> = Exclude<keyof Extract<Note, { reason: Reason }>, 'reason' | HeaderKey>;
+
+const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> } = {
+  'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
+  'docs-blocking': { findings: isFilledFindingList },
+  'qa-failed': { level: isQaLevel, failures: isFilledTextList, findings: isFindingList },
+  'check-blocking': { findings: isFilledFindingList },
   'land-failed': { detail: isText },
-  'ci-failed': { log: isText },
+  'ci-failed': { checks: isFilledTextList, log: isText },
   conflict: { files: isFilledTextList },
   answer: { questions: isFilledTextList, answer: isText },
   'qa-level': { level: isQaLevel },
@@ -64,6 +57,13 @@ const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
   investigate: { problem: isText },
   'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
   question: { questions: isFilledTextList },
+  'decision-needed': { why: isText, open: isFilledTextList },
+};
+
+const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout, why: isText };
+const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
+  'handoff-refused': {},
+  decision: { from: isOneOf(ROLES), answer: isText },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {
@@ -71,15 +71,21 @@ export function hasExactly(value: JsonObject, keys: readonly string[]): boolean 
   return present.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function isReason(reason: unknown): reason is Note['reason'] {
-  return typeof reason === 'string' && Object.hasOwn(NOTE_FIELDS, reason);
-}
-
-export const isNote: Test = (value) => {
-  if (!isObject(value) || !isReason(value.reason)) return false;
-  const fields = { ...HEADER_FIELDS, ...NOTE_FIELDS[value.reason] };
+function hasFieldsOfItsReason(
+  value: unknown,
+  always: Record<string, Test>,
+  fieldsOf: Record<string, Record<string, Test>>,
+): boolean {
+  if (!isObject(value) || typeof value.reason !== 'string' || !Object.hasOwn(fieldsOf, value.reason)) return false;
+  const fields = { ...always, ...fieldsOf[value.reason] };
   return (
     hasExactly(value, ['reason', ...Object.keys(fields)]) &&
     Object.entries(fields).every(([key, test]) => test(value[key]))
   );
-};
+}
+
+export const isNote: Test = (value) => hasFieldsOfItsReason(value, HEADER_FIELDS, NOTE_FIELDS);
+
+const isRetryNote: Test = (value) => hasFieldsOfItsReason(value, EVERY_RETRY_NOTE, RETRY_NOTE_FIELDS);
+
+export const isRetryNoteList: Test = (value) => Array.isArray(value) && value.every(isRetryNote);

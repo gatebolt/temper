@@ -27,7 +27,7 @@ The card's acceptance criteria, its constraints and its out-of-scope list bind e
 
 ## What code does for you
 
-The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher fetches each cycle and the base branch is current.
+The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher does it for you. When you compare with the base branch, use `origin/<base>`. The local base branch may be old.
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
@@ -73,7 +73,7 @@ You run after QA passes. After a blocking verdict, the Engineer fixes, and the R
 
 ## What you read
 
-Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you. When a role has two handoffs for one task and round, count only the one whose namesake in `notes/` starts with a refusal.
+Read the card, the design, the plan, the branch's full diff against the base, and the handoffs of the roles before you. When a role has two handoffs for one task and round, count only the second. Its namesake in `notes/` says on its first line that a handoff was refused. A first line about a decision does not mean that. A decision may have changed the design or the plan, so judge by what they say now.
 
 ## What you write
 
@@ -123,7 +123,9 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Counts: `npm test`
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
-Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids C1, C2 and on. With none, write "findings: none".
+Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids K1, K2 and on. With none, write "findings: none".
+
+The branch's full diff against the base is `git diff origin/main...HEAD`. The local `main` may be old.
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.
 
@@ -155,6 +157,6 @@ gates:
 - pnpm lint — clean
 - pnpm test — 42 pass
 findings:
-- minor: C1 the export button has no hover text
+- minor: K1 the export button has no hover text
 done
 ```

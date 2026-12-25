@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from '../lib/team/core/card-files.ts';
@@ -54,6 +54,10 @@ const question = [
   'question:', '- Quote every field, or only those with a comma? I would quote those with a comma.', 'done',
 ].join('\n');
 
+const CONFLICT = {
+  from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 1 }, reason: 'conflict', files: [CODE],
+};
+
 const writeHandoff = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
   return edit(`mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF`);
@@ -70,19 +74,32 @@ const engineerWork = (order, work = TEST_FIRST) => [
 const git = (t, ...args) => hermeticGit(['-C', t.worktree, ...args]).trim();
 const startCommitOf = (t) => git(t, 'rev-parse', 'HEAD');
 
-function commitFile(t, file) {
-  writeFileSync(join(t.worktree, file), 'new\n');
+function commitFile(t, file, text = 'new\n') {
+  mkdirSync(dirname(join(t.worktree, file)), { recursive: true });
+  writeFileSync(join(t.worktree, file), text);
   hermeticGit(['-C', t.worktree, 'add', file]);
   hermeticGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', t.worktree, 'commit', '-qm', 'one file']);
   return startCommitOf(t);
 }
 
+// The clone, which has main checked out, holds the worktree.
+const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, '..', '..', '..') }, file, text);
+
 function roundOf(startCommit, facts = {}) {
-  return { startCommit, earlierSessionIds: [], criteria: ['C1'], designFiles: null, testFiles: [TEST], ...facts };
+  return {
+    startCommit, main: { atStart: startCommit, now: startCommit }, reviewed: null, earlierSessionIds: [], criteria: ['C1'],
+    designFiles: null, testFiles: [TEST], ...facts,
+  };
+}
+
+function reviewedIn({ invocation: { reviewRange } }) {
+  if (reviewRange === null) return null;
+  const [from, to] = reviewRange.split('..');
+  return { from, to, main: { atStart: from, now: from } };
 }
 
 async function resultOf(t, order, actions, facts) {
-  const round = roundOf(startCommitOf(t), facts);
+  const round = roundOf(startCommitOf(t), { reviewed: reviewedIn(order), ...facts });
   const end = await ended(await t.start([...actions, RESULT], order));
   return readSessionResult(t.options, order, end, round);
 }
@@ -161,6 +178,29 @@ describe('the result of an ended role session', { concurrency: 4 }, () => {
       assert.deepEqual(await engineerResult(work), { kind: 'refused', refused });
     });
   }
+
+  for (const [what, note, kind] of [
+    ['a fix round', CONFLICT, 'accepted'],
+    ['a first build', null, 'refused'],
+  ]) {
+    test(`on ${what}, a test that already failed before the code is ${kind}`, async () => {
+      const t = rig({ files: { ...FILES, [TEST]: `. ./${CODE} && to_csv\n` } });
+      const order = t.orderFor({ note });
+      const work = [bash(RUN_TEST), edit(WRITE_CODE), bash(RUN_TEST), bash(COMMIT_ALL)];
+      const result = await resultOf(t, order, engineerWork(order, work));
+      assert.equal(result.kind, kind, JSON.stringify(result));
+    });
+  }
+
+  test('on a fix round, a run that failed because the test was not there yet is refused', async () => {
+    const t = rig({ files: FILES });
+    const order = t.orderFor({ note: CONFLICT });
+    const work = [bash(RUN_TEST), edit(WRITE_CODE), edit(WRITE_TEST), bash(RUN_TEST), bash(COMMIT_ALL)];
+    assert.deepEqual(await resultOf(t, order, engineerWork(order, work)), {
+      kind: 'refused',
+      refused: `test-failed-before-code: ${TEST} had not changed when ${RUN_TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
+    });
+  });
 
   test('a skill that was not loaded is refused', async () => {
     const t = rig({ files: FILES });
@@ -449,6 +489,54 @@ describe('a session that did not end well has died, whatever it handed over', { 
   });
 });
 
+describe('an Engineer who merged main', { concurrency: 4 }, () => {
+  const MERGE = bash('git -c core.hooksPath=/dev/null merge -q --no-edit main');
+
+  function resultWithMain(work) {
+    const t = rig({ files: FILES });
+    const atStart = startCommitOf(t);
+    const now = commitToMain(t, 'lib/from-main.sh');
+    const order = t.orderFor();
+    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST] });
+  }
+
+  test('may do so before the test that must fail first', async () => {
+    assertAccepted(await resultWithMain([MERGE, ...TEST_FIRST]));
+  });
+
+  test('is refused for its own code before that test', async () => {
+    const { kind, refused } = await resultWithMain([MERGE, edit(WRITE_TEST), edit(WRITE_CODE), bash(RUN_TEST), bash(COMMIT_ALL)]);
+    assert.equal(kind, 'refused');
+    assert.doesNotMatch(refused, /from-main/);
+  });
+
+  test('is refused for its own file outside the design', async () => {
+    const outside = edit(write('lib/other.sh', 'true'));
+    assert.deepEqual(await resultWithMain([MERGE, outside, ...TEST_FIRST]), {
+      kind: 'refused', refused: 'engineer handoff: lib/other.sh is outside the design: ask the Architect',
+    });
+  });
+
+  test('is refused when it did so after the tests passed, as they did not run on what it hands over', async () => {
+    const { kind, refused } = await resultWithMain([...TEST_FIRST, MERGE]);
+    assert.equal(kind, 'refused');
+    assert.match(refused, /from-main/);
+  });
+});
+
+test("a Check that merges main and takes main's version of the card's code is refused, naming the file", async () => {
+  const t = rig({ files: FILES });
+  const atStart = startCommitOf(t);
+  commitFile(t, CODE, 'the work of the card\n');
+  const now = commitToMain(t, CODE, 'the work of main\n');
+  const order = t.orderFor({ role: 'check', gates: GATES });
+  const takeMain = bash('git -c core.hooksPath=/dev/null merge -q --no-edit -X theirs main');
+  const actions = [...loadSkills('check'), takeMain, ...GATES.map(bash), ...handOver(order, checkHandoff)];
+  const { kind, refused } = await resultOf(t, order, actions, { main: { atStart, now } });
+  assert.equal(kind, 'refused');
+  assert.match(refused, new RegExp(`the Check commits nothing outside \\.scratch/: undo your changes to ${CODE} `));
+});
+
 describe('a retry in the same round', { concurrency: 4 }, () => {
   async function retry(firstActions, secondActionsFor, { secrets = [], beforeResult = () => {} } = {}) {
     const t = rig({ files: FILES });
@@ -601,7 +689,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     assertAccepted(await resultFor('export.sh'), 'reviewer');
     assert.deepEqual(await resultFor('later.sh'), {
       kind: 'refused',
-      refused: 'reviewer handoff: findings: R1 is in later.sh, which the reviewed range does not change',
+      refused: 'reviewer handoff: findings: R1 is in later.sh, which the reviewed work does not change',
     });
   });
 });

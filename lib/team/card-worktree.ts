@@ -7,35 +7,29 @@ import { IGNORE_NESTED_CHANGES, isTicketBranch, runGit, safeGit, ticketBranches 
 import { slugOf } from '../watch/project-branch.ts';
 import type { Ctx } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
+import type { CardNames, CardWorktree } from './card-types.ts';
+import { withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
-import type { Invocation } from './core/types.ts';
-import { branchesOnGithub, fetchedMain, fetchNewestMain, mergeNewestMain, nulSeparated } from './mirror-git.ts';
+import {
+  branchesOnGithub,
+  fetchedMain,
+  fetchNewestMain,
+  mergeNewestMain,
+  newestOfBranch,
+  nulSeparated,
+} from './mirror-git.ts';
 import {
   madeWorktreeAt,
+  readInside,
   refuseUnsafeClone,
   refuseUnsafeWorktree,
   writeInside,
   type MadeWorktree,
 } from './worktree-safety.ts';
 
-export type CardNames = { ticket: string; slug: string; branch: string };
-export type CardWorktree = {
-  readonly path: string;
-  readonly branch: string;
-  refuseUnsafe(): void;
-  // Its path, unless a role put something else in its place.
-  trustedPath(): string | null;
-  head(): string;
-  isOnBranch(): boolean;
-  changedFiles(): string[];
-  commitNote(invocation: Invocation): void;
-  mergeBase(): { conflicts: string[] };
-  clearScratch(): void;
-  read(file: string): string | null;
-  files(): Set<string>;
-};
-
 type WorktreeGit = (...args: string[]) => string;
+type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
+type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch'>;
 
 const SCRATCH = '.scratch';
 
@@ -75,13 +69,8 @@ export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
 function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWorktree): CardWorktree {
   const refuseUnsafe = () => refuseUnsafeWorktree(ctx, worktree);
   const git: WorktreeGit = (...args) => runGit(['-C', worktree.path, ...args], { maxBuffer: Infinity });
-  const gitAsUser: WorktreeGit = (...args) => git(...userIdentity(ctx.clone), ...args);
   const isOnBranch = () => git('branch', '--show-current').trim() === branch;
-  const refuseUnsafeCommit = () => {
-    refuseUnsafe();
-    if (!isOnBranch()) throw new Error(`${worktree.path} is not on ${branch}`);
-  };
-  const message = commitMessagesFor(ticket);
+  const mainInBranch = (at = 'HEAD') => git('merge-base', at, fetchedMain(ctx)).trim();
 
   return {
     path: worktree.path,
@@ -100,12 +89,56 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return changesOutsideScratch(git);
     },
+    ...branchChanges(ctx, { ticket, branch }, worktree.path, { git, refuseUnsafe, isOnBranch, mainInBranch }),
+    read(file) {
+      refuseUnsafe();
+      return committedFile(worktree.path, 'HEAD', file);
+    },
+    readOnDisk(file) {
+      refuseUnsafe();
+      try {
+        return readInside(worktree.path, file).toString();
+      } catch {
+        return null;
+      }
+    },
+    lastText(file, upTo) {
+      refuseUnsafe();
+      const commit = git('log', '-1', '--diff-filter=AM', '--format=%H', upTo, '--', file).trim();
+      return commit === '' ? null : committedFile(worktree.path, commit, file);
+    },
+    filesAt(commit) {
+      refuseUnsafe();
+      return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', commit)));
+    },
+    mainInBranch(at) {
+      refuseUnsafe();
+      return mainInBranch(at);
+    },
+  };
+}
+
+function branchChanges(
+  ctx: Ctx,
+  { ticket, branch }: Pick<CardNames, 'ticket' | 'branch'>,
+  folder: string,
+  { git, refuseUnsafe, isOnBranch, mainInBranch }: WorktreeChecks,
+): BranchChanges {
+  const gitAsUser: WorktreeGit = (...args) => git(...userIdentity(ctx.clone), ...args);
+  const refuseUnsafeCommit = () => {
+    refuseUnsafe();
+    if (!isOnBranch()) throw new Error(`${folder} is not on ${branch}`);
+  };
+  const fastForwardTo = (commit: string) => git('merge', '-q', '--ff-only', '--no-autostash', commit);
+  const message = commitMessagesFor(ticket);
+
+  return {
     commitNote({ note, retryNotes, notePath, role, sessionId }) {
       const text = noteFileText(note, retryNotes);
       if (text === null || notePath === null) return;
       refuseUnsafeCommit();
-      writeInside(worktree.path, notePath, text);
-      if (committedFile(worktree.path, 'HEAD', notePath) === text) return;
+      writeInside(folder, notePath, text);
+      if (committedFile(folder, 'HEAD', notePath) === text) return;
       git('add', '-f', '--', notePath);
       gitAsUser('commit', '-q', '-m', message(`add the note for the ${role}`, [sessionId]), '--only', '--', notePath);
     },
@@ -113,23 +146,27 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafeCommit();
       const merge = mergeNewestMain(ctx, branch, message(`merge ${ctx.main}`));
       if ('conflicts' in merge) return merge;
-      git('merge', '-q', '--ff-only', '--no-autostash', merge.commit);
+      fastForwardTo(merge.commit);
       return { conflicts: [] };
+    },
+    takeFromGithub() {
+      refuseUnsafeCommit();
+      const changed = changesOutsideScratch(git);
+      if (changed.length > 0) {
+        const cannot = withDetails("These files in the card's worktree are changed but not committed", changed);
+        return { cannot, isBranchGone: false };
+      }
+      const newest = newestOfBranch(ctx, branch);
+      if ('cannot' in newest) return newest;
+      fastForwardTo(newest.commit);
+      return null;
     },
     clearScratch() {
       refuseUnsafeCommit();
-      const base = git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
+      const base = mainInBranch();
       if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
-    },
-    read(file) {
-      refuseUnsafe();
-      return committedFile(worktree.path, 'HEAD', file);
-    },
-    files() {
-      refuseUnsafe();
-      return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', 'HEAD')));
     },
   };
 }

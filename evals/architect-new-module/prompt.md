@@ -27,7 +27,7 @@ The card's acceptance criteria, its constraints and its out-of-scope list bind e
 
 ## What code does for you
 
-The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher fetches each cycle and the base branch is current.
+The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher does it for you. When you compare with the base branch, use `origin/<base>`. The local base branch may be old.
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
@@ -84,6 +84,10 @@ A question of fact, such as what a library supports or how a service behaves, go
 ## When your note is a question
 
 Answer in one line the asker can act on, and name the file or interface. The asker starts with no memory. Change the design only when the answer needs it.
+
+## When your note says a decision is needed
+
+The fixes so far did not help. Read what is still open, the diff and the last handoffs, and find out why. Then decide what the fixer does differently, and answer as you would a question. The fixer gets one more round with your answer, and after that the user is asked. A task is finished when its newest review is clean, and its files stay in the design.
 
 ## The rules for this session
 

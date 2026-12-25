@@ -699,6 +699,8 @@ every round, also while a card is being built.
 
 - **Order.** Ready cards, top of the column first: drag a card up to have it built
   sooner. Across boards, it goes round-robin. A card waits until its blockers are Done.
+  A finished pull request that [needs a fix](#when-something-goes-wrong) comes before any
+  new card.
   A card found In Progress that temper isn't building and that has no finished pull
   request to follow goes to Blocked first: temper cannot carry on with a half-built card
   until [TEMPER-126](#what-temper-builds-today), which adds carrying on after a crash or a
@@ -740,6 +742,7 @@ every round, also while a card is being built.
 #### What temper builds today
 
 - **A single Story**, with no parent and no cards under it, is built into a pull request.
+  The team also [fixes what goes wrong](#when-something-goes-wrong) on the way.
 - **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, which adds
   the other card types.
 - **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
@@ -753,7 +756,6 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-124: fix rounds, so that a finding is fixed instead of stopping the card
 - TEMPER-126: the stall limit, and carrying on after a crash or a restart
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
@@ -795,6 +797,42 @@ role once more in a new session. Its note says why, and the files of the first t
 still there. If the second report isn't accepted either, the card goes to Blocked with
 both reasons.
 
+#### When something goes wrong
+
+A problem that the team can fix goes back to the team, so it doesn't stop the card the
+first time:
+
+| What went wrong | Who fixes it | Who then looks again | When somebody senior decides first |
+|---|---|---|---|
+| The Reviewer blocks | the Engineer | the Reviewer | the 2nd time in a row if the same finding is still open, or else the 3rd |
+| The Tech writer finds a problem in the code | the Engineer | the Reviewer, the Tech writer | the 2nd time in a row if the same finding is still open, or else the 3rd |
+| QA: the product fails | the Engineer | the Reviewer, QA | the 2nd time in a row |
+| QA: only the docs fail | the Tech writer | QA | the 2nd time in a row |
+| QA: both fail | the Engineer, then the Tech writer | the Reviewer, QA | the 2nd time in a row |
+| The Check blocks | the Engineer | the Reviewer, QA, the Check | the 2nd time in a row |
+| Landing, CI or a conflict with main | the Engineer | the Reviewer, QA, the Check, landing | the 2nd time in a row |
+
+- **Somebody senior decides.** The Tech lead decides what the next fix does differently.
+  After the Check, it is the Architect or the Tech lead, whichever the Check names. They can
+  change the design or the plan, but not a task that is finished. Then the fix gets one more
+  round. If that fix fails too, the card goes to Blocked, and NEEDS YOU lists what was tried.
+- **Models.** Each round, the Engineer gets a stronger model, up to Opus.
+- **Minor findings** never start a fix. They go into the pull request's description.
+- **What fails on main too.** When a gate fails, in the Check or at landing, temper runs the
+  gates a second time, on main. If a gate or a GitHub check fails on main too, the card goes
+  straight to Blocked, as a fix on the card's branch can't help. The card also goes to Blocked
+  when temper can't tell whether the gate fails there.
+- **Red CI that needs no change.** When CI failed by chance, the Engineer can say that there
+  is nothing to fix. Then only landing runs again.
+- **A finished pull request.** Before a fix, temper takes the newest branch from GitHub, with
+  your commits. It makes the pull request a draft again and moves the card to In Progress.
+  In a repo without drafts, the pull request stays as it is and STATUS says not to merge
+  yet. If GitHub refuses the draft for a reason temper doesn't know, the card goes
+  straight to Blocked with GitHub's exact message.
+- **After a restart.** temper keeps finished cards in memory only. After a restart, such as
+  an update, a finished pull request that breaks, or a landing that fails, goes to Blocked
+  until TEMPER-126.
+
 #### What the card tells you
 
 temper keeps three comments on the card and edits them in place:
@@ -821,14 +859,17 @@ do. Every commit stays on its branch. These stop a card:
   leaves changed files that aren't committed.
 - **A role:** it gets stuck, asks a question, crashes, ends two tries without a report
   temper can accept, or leaves changed files that aren't committed.
-- **The work:** the Tech lead sizes the card above 5 points, QA fails, or a role finds
-  something that must be fixed.
-- **Merging main:** it conflicts with the branch when temper merges it before QA.
+- **The work:** the Tech lead sizes the card above 5 points, or a fix still fails
+  [after somebody senior decided](#when-something-goes-wrong).
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
-- **Landing:** a gate fails.
-- **The finished pull request:** CI is red, a newer main conflicts with the branch, or
-  temper keeps failing to follow it.
+- **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
+- **After a restart:** a finished pull request breaks, or a landing fails.
+- **The finished pull request:** a GitHub check fails on main too, or temper keeps failing
+  to follow it.
+- **The start of a fix:** the branch was deleted on GitHub, the card's worktree has files
+  left over that aren't committed or are in the way of your commits, or GitHub refuses to
+  make the pull request a draft again.
 - **The run:** the card reaches its [cost limit](#budgets), or the watcher stops.
 
 What you can do depends on where it stopped:
@@ -838,10 +879,10 @@ What you can do depends on where it stopped:
   - To finish it, work in your own clone and not on the watcher's machine, as a role can
     write git hooks there. First take temper's notes out of `.scratch/`, which stay on the
     branch until the team is done. On the branch, run the commands below, then commit and push.
-    They put `.scratch/` back as it is on main, also when main has nothing there. Then
-    mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to
-    Done when you merge. In Ready or In Progress, temper only blocks it again. If there is
-    no draft, open a pull request, and move the card to Done once it is merged.
+    They put `.scratch/` back as it is on main, also when main has nothing there. If the
+    pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it
+    moves to Done when you merge. In Ready or In Progress, temper only blocks it again. If
+    there is no open pull request, open one, and move the card to Done once it is merged.
 
     ```sh
     git fetch origin HEAD
@@ -850,14 +891,23 @@ What you can do depends on where it stopped:
 
   - To start again, make a new card with the same type and description, and move that one
     to Ready. The old card's branch keeps its commits.
+- **The branch is gone from GitHub.** Restore it first, with the button on its pull
+  request. Then finish the card yourself, or start again, both as above.
 - **Somebody else pushed to the branch.** Keep both sets of commits: the comment gives
   the commands to run on the VM, as the watcher's user. They run no git hooks, which a
   role can write there, so do nothing else in that worktree. Then finish the work from
   the branch in your own clone, as above. If the team was already done, mark the pull
   request ready, or open one if there is none, merge it and move the card to Done.
-- **Its finished pull request stopped**, on red CI or a conflict. Fix it on the branch,
-  push, and move the card to In Progress: temper follows the pull request again. Or
+- **A gate fails on main too.** Put it right on main first. Then merge main into the card's
+  branch and finish the card yourself, or start again, both as above.
+- **A GitHub check on its finished pull request fails on main too.** Put it right on main
+  first, then move the card to In Progress. temper merges main into the branch and follows
+  the pull request again. Or close the pull request, and the card moves to Backlog.
+- **Its finished pull request broke after a restart**, on red CI or a conflict. Fix it on the
+  branch, push, and move the card to In Progress: temper follows the pull request again. Or
   close the pull request, and the card moves to Backlog.
+- **Its landing failed after a restart.** Finish the card yourself, or start again, both as
+  above.
 
 When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop.
 temper tries GitHub again on every round. With Kaneo down, it waits 65 seconds, then
@@ -896,8 +946,10 @@ request, ends the build.
   no pull request.
 - **GitHub having a bad moment.** A land that fails on `gh` or the network
   leaves the card labelled and tries again next cycle.
-- **CI.** Green moves the card to In Review with the PR link. Red moves it to Blocked,
-  with the end of the failed log in a comment of its own. With no CI at all, it moves to
+- **CI.** Green moves the card to In Review with the PR link. Red sends it
+  [back to the team](#when-something-goes-wrong) for a fix. A check that fails on main too
+  moves it to Blocked instead, with the end of the failed log in a comment of its own. While
+  that check still runs on main, temper waits for it. With no CI at all, the card moves to
   In Review once two checks have found none.
 - **Upkeep that keeps failing.** When following a PR fails the same way five
   times in a row over at least 15 minutes (a token missing a permission, say), its
@@ -906,8 +958,8 @@ request, ends the build.
   the watcher follows the PR again. While the team is still building the card, the
   build goes on instead.
 - **Keeping PRs current.** When main moves, the watcher merges main into the finished
-  PR's branch and pushes. It never rebases or force-pushes. A conflict moves the card
-  to Blocked, and its NEEDS YOU comment names the files.
+  PR's branch and pushes. It never rebases or force-pushes. A conflict sends the card
+  [back to the team](#when-something-goes-wrong) for a fix.
 - **A Blocked card pauses its project.** The Initiative moves to Blocked, with a
   note naming the card. Once no card in the project is Blocked, it carries on.
 - **Merging is yours.** A merged PR moves the card to Done; one closed without
@@ -952,8 +1004,8 @@ There is no total time limit, and no limit at all unless you set one:
   the stall limit. Until then, a session that truly hangs holds the watcher until
   `temper stop`.
 
-There are no fix rounds until TEMPER-124, which adds them: a blocking finding, a failed
-land, red CI or a conflict with main sends the card to Blocked the first time.
+The team can't go on fixing the same step for ever: see
+[When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
 
 Moving a card out of Blocked starts its cost again from zero.
 
@@ -1294,6 +1346,7 @@ flowchart TD
     end
 
     ci{"CI on the PR"}:::temper
+    broken{"Fails on main too, or<br/>temper has restarted since?"}:::temper
     review["In Review, with the PR link"]:::temper
     blocked["Blocked, with a NEEDS YOU comment"]:::temper
     you(["You do what the comment says"]):::you
@@ -1305,10 +1358,13 @@ flowchart TD
     team -->|ready-to-land| land
     land -- PR ready --> ci
     ci -- green or no CI --> review --> merge
-    ci -- red --> blocked
-    team -. a role or a step stops .-> blocked
-    land -. a gate or the push fails .-> blocked
-    upkeep -. conflict with main .-> blocked
+    ci -- red --> broken
+    land -- a gate fails --> broken
+    upkeep -- conflict with main --> broken
+    broken -- no: the team fixes it --> team
+    broken -- yes --> blocked
+    team -. "a role or a step stops, or a fix fails<br/>after somebody senior decided" .-> blocked
+    land -. the push is refused .-> blocked
     blocked --> you
 
     classDef you fill:#E1F5EE,stroke:#0F6E56,color:#04342C
@@ -1324,7 +1380,7 @@ flowchart TD
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
 | Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; a single Story only | nothing until TEMPER-110, Epics and Initiatives |
 | Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | — |
-| Fixes return to the gates | yes | yes | yes | no | no | no: the card goes to Blocked | — |
+| Fixes return to the gates | yes | yes | yes | no | no | yes | — |
 | Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | cards on the board |
 
 The local feature route has five review seats rather than six because Superpowers' build loop
@@ -1537,7 +1593,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 29 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 31 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1546,7 +1602,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 87 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 93 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

@@ -5,7 +5,7 @@ import { cardFile, loadCardState } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, LABEL, ROLE_LABEL } from '../workflow.ts';
-import { cardBuild, type CardFacts } from './card-build.ts';
+import { cardBuild, fixBuild, type CardFacts } from './card-build.ts';
 import { continueStory, tryToUnlabel } from './card-ticket.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
@@ -13,16 +13,20 @@ import { notStarted, stopped, whyNotBuildable, withDetails } from './core/decisi
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
+import { dropFix } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
 
 // Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
   if (card.labels.includes(LABEL.readyToLand)) return null;
+  const finished = m.finishedCards.get(card.id);
+  if (finished?.isToFix && card.column === COLUMN.inProgress) return fixBuild(o, m, ctx, card, finished);
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
   const facts = factsOrProblem(o, ctx, card);
   if ('happened' in facts) {
     await block(o, ctx, card, facts);
+    dropFix(m.finishedCards, card.id);
     return null;
   }
   writeJson(cardFile(o, card.ticket), loadCardState(o, card));

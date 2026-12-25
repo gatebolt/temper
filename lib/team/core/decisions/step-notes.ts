@@ -1,0 +1,164 @@
+import { findingLine } from '../findings.ts';
+import { atLineStart, roleAtWork, taskText } from '../parties.ts';
+import { blockingIn } from '../roles/field-checks.ts';
+import { qaFailures } from '../roles/qa.ts';
+import type {
+  About,
+  Decision,
+  DoneHandoff,
+  Finding,
+  HandoffName,
+  Note,
+  NoteHeader,
+  QaLevel,
+  Role,
+  TaskRef,
+} from '../types.ts';
+import type { FailedWork, LandingFailure } from './history.ts';
+import { failuresIn, findingsStillOpen, judgeInWords, type Streak } from './loops.ts';
+
+const QA_LEVEL: QaLevel = 1;
+
+// A log is kept for its end, where the error is.
+export type Tried = { text: string; log: string | null };
+type Fixer = Pick<HandoffName, 'role' | 'task' | 'round'>;
+type RedCi = Extract<LandingFailure, { reason: 'ci-failed' }>;
+
+export function engineerNote(failed: FailedWork, round: number): Note {
+  if (failed.kind === 'landing-failed') return landingNote(failed.failure, round);
+  const { handoff } = failed;
+  if (handoff.role === 'qa') return qaFailedNote('engineer', qaFailures(handoff).product, [], round);
+  return findingsNote(handoff, 'engineer', blockingIn(handoff.findings), round);
+}
+
+export function ownFindingsNote(last: DoneHandoff, round: number): Note | null {
+  return last.findings.length === 0 ? null : findingsNote(last, last.role, last.findings, round);
+}
+
+export function docsFailedNote(failures: readonly string[], last: DoneHandoff, round: number): Note {
+  return qaFailedNote('tech-writer', failures, last.findings, round);
+}
+
+export function qaLevelNote(round: number): Note {
+  return { from: 'watcher', to: 'qa', about: workOf('card', round), reason: 'qa-level', level: QA_LEVEL };
+}
+
+export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
+  const header: NoteHeader = { from: 'watcher', to: decider, about: fixOf(fixer) };
+  return {
+    ...header,
+    reason: 'decision-needed',
+    why: whyDecide(streak),
+    open: atLeastOne(openLines(streak.last.event)),
+  };
+}
+
+export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
+  if (streak.decision === null) return null;
+  const { role, fields } = streak.decision.round.handoff;
+  const answer = String(fields.answer);
+  return { reason: 'decision', from: role, to: fixer.role, about: fixOf(fixer), why: whyDecide(streak), answer };
+}
+
+export function whatFailedAgain(streak: Streak): string {
+  return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
+}
+
+export function whatWasTriedIn({ earlier, last, decision }: Streak): [Tried, ...Tried[]] {
+  const decided = decision === null ? [] : [{ text: decisionInWords(decision.round.handoff), log: null }];
+  return atLeastOne([...earlier.map(({ event }) => failedTry(event)), ...decided, failedTry(last.event)]);
+}
+
+function whyDecide(streak: Streak): string {
+  const stillOpen = findingsStillOpen(streak);
+  const failures = failuresInWords(streak);
+  return stillOpen.length === 0 ? failures : `${failures}, with ${stillOpen.join(', ')} still open`;
+}
+
+function failuresInWords(streak: Streak): string {
+  const { judge, task } = streak;
+  const failed = judge === 'qa' || judge === 'landing' ? 'has failed' : 'has blocked';
+  return `${judgeInWords(judge)} ${failed} ${failuresIn(streak)} times in a row on ${taskText(task)}`;
+}
+
+function failedTry(failed: FailedWork): Tried {
+  if (failed.kind === 'landing-failed') {
+    const { failure } = failed;
+    if (failure.reason === 'ci-failed') return { text: redChecks(failure), log: failure.log };
+    return { text: landingLines(failure).join('\n'), log: null };
+  }
+  return { text: `${roleAtWork(failed.handoff)}:\n${openLines(failed).join('\n')}`, log: null };
+}
+
+function redChecks({ commit, checks }: RedCi): string {
+  return `CI failed on commit ${commit}: ${checks.join(', ')}`;
+}
+
+function decisionInWords(handoff: DoneHandoff): string {
+  return `${roleAtWork(handoff)} decided:\n${String(handoff.fields.answer)}`;
+}
+
+function openLines(failed: FailedWork): string[] {
+  if (failed.kind === 'landing-failed') return landingLines(failed.failure);
+  const { handoff } = failed;
+  if (handoff.role !== 'qa') return blockingIn(handoff.findings).map(findingLine);
+  const { product, docs } = qaFailures(handoff);
+  return [...product, ...docs];
+}
+
+function landingLines(failure: LandingFailure): string[] {
+  switch (failure.reason) {
+    case 'land-failed':
+      return [`landing failed: ${failure.detail}`];
+    case 'ci-failed':
+      return [`${redChecks(failure)}\n${failure.log}`];
+    case 'conflict':
+      return failure.files.map((file) => `conflict in ${file}`);
+  }
+}
+
+function fixOf({ role, task, round }: Fixer): About {
+  return { role, task, round };
+}
+
+function findingsNote(judged: DoneHandoff, to: Role, listed: readonly Finding[], round: number): Note {
+  const { role, task } = judged;
+  const header: NoteHeader = { from: role, to, about: workOf(task, round) };
+  const findings = atLeastOne(listed);
+  switch (role) {
+    case 'reviewer':
+      return { ...header, reason: 'review-blocking', task, round: judged.round, findings };
+    case 'tech-writer':
+      return { ...header, reason: 'docs-blocking', findings };
+    case 'check':
+      return { ...header, reason: 'check-blocking', findings };
+    default:
+      throw new Error(`the role ${role} does not judge work, but its report has findings`);
+  }
+}
+
+function qaFailedNote(to: Role, failures: readonly string[], findings: Finding[], round: number): Note {
+  const header: NoteHeader = { from: 'qa', to, about: workOf('card', round) };
+  return { ...header, reason: 'qa-failed', level: QA_LEVEL, failures: atLeastOne(failures), findings };
+}
+
+function landingNote(failure: LandingFailure, round: number): Note {
+  const header: NoteHeader = { from: 'watcher', to: 'engineer', about: workOf('card', round) };
+  switch (failure.reason) {
+    case 'land-failed':
+      return { ...header, reason: failure.reason, detail: failure.detail };
+    case 'ci-failed':
+      return { ...header, reason: failure.reason, checks: failure.checks, log: failure.log };
+    case 'conflict':
+      return { ...header, reason: failure.reason, files: failure.files };
+  }
+}
+
+function workOf(task: TaskRef, round: number): NoteHeader['about'] {
+  return { role: null, task, round };
+}
+
+function atLeastOne<T>([first, ...rest]: readonly T[]): [T, ...T[]] {
+  if (first === undefined) throw new Error('a note about a failure must say what failed');
+  return [first, ...rest];
+}

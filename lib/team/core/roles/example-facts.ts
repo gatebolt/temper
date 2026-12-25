@@ -8,6 +8,7 @@ export const STORY_FACTS: HandoffFacts = {
   designFiles: ['lib/export/csv.ts', 'lib/export/rows.ts', 'test/export-csv.test.ts'],
   changedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
   committedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
+  changedByCardAndMain: [],
   reviewRange: null,
   gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
 };

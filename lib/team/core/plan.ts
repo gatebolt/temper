@@ -58,6 +58,31 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
   return problem === null ? tasks : { refused: problem };
 }
 
+export function changedFinishedTask(finished: readonly PlanTask[], after: readonly PlanTask[]): string | null {
+  const changed = finished.find((task) => JSON.stringify(task) !== JSON.stringify(taskNumbered(task.n, after)));
+  return changed === undefined ? null : `task ${changed.n} is finished, so the plan must keep it as it is`;
+}
+
+// Its rounds are counted by its number, so without it the findings that are still open would be lost.
+export function droppedStartedTask(started: readonly PlanTask[], after: readonly PlanTask[]): string | null {
+  const dropped = started.find(({ n }) => taskNumbered(n, after) === undefined);
+  return dropped === undefined
+    ? null
+    : `task ${dropped.n} has been started, so the plan must still have a task ${dropped.n}`;
+}
+
+export function finishedTaskOutsideDesign(
+  finished: readonly PlanTask[],
+  designFiles: readonly string[],
+): string | null {
+  const outside = firstFileOutsideDesign(finished, designFiles);
+  return outside === null ? null : `task ${outside.n} is finished, so the design must keep ${outside.file}`;
+}
+
+function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | undefined {
+  return tasks.find(({ n }) => n === wanted);
+}
+
 function readSections(markdown: string): Section[] | Refusal {
   const sections: Section[] = [];
   const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
@@ -153,9 +178,17 @@ function noTestsProblem(tasks: readonly PlanTask[], cardType: CardType): string 
 }
 
 function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string | null {
+  const outside = firstFileOutsideDesign(tasks, designFiles);
+  return outside === null ? null : `task ${outside.n}: ${outside.file} is not in the design`;
+}
+
+function firstFileOutsideDesign(
+  tasks: readonly PlanTask[],
+  designFiles: readonly string[] | null,
+): { n: number; file: string } | null {
   for (const { n, files } of tasks) {
-    const outside = fileOutsideDesign(files, designFiles);
-    if (outside !== undefined) return `task ${n}: ${outside} is not in the design`;
+    const file = fileOutsideDesign(files, designFiles);
+    if (file !== undefined) return { n, file };
   }
   return null;
 }

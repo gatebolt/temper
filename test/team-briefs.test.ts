@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
+import { handoffKeyRules, keyShapes } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
@@ -80,8 +80,8 @@ function situationOf({ cardType, note }: HandoffFacts): string {
   return `${cardType} ${note?.reason ?? 'no note'}`;
 }
 
-function keyNamesOf(role: Role, context: RoleContext): string {
-  return keyNames(handoffKeyRules(ROLE_SPECS[role], context));
+function keyShapesOf(role: Role, context: RoleContext): string {
+  return keyShapes(handoffKeyRules(ROLE_SPECS[role], context));
 }
 
 function shownExamples(role: Role, message: string): Example[] {
@@ -148,7 +148,7 @@ test("each start message shows exactly one example, written for the session's ke
     for (const context of contextsOf(role)) {
       const shown = shownExamples(role, messageFor(role, context));
       assert.equal(shown.length, 1, `${role} in ${situationOf(context)} shows ${shown.length} examples`);
-      assert.equal(keyNamesOf(role, shown[0].facts), keyNamesOf(role, context), `${role} in ${situationOf(context)}`);
+      assert.equal(keyShapesOf(role, shown[0].facts), keyShapesOf(role, context), `${role} in ${situationOf(context)}`);
     }
   }
 });
@@ -163,6 +163,21 @@ test('every example is shown in the situation it was written for, unless an earl
     });
   }
 });
+
+for (const role of ['architect', 'tech-lead'] as const) {
+  test(`the ${role} with a decision to make sees the report of one, and has one with changed work too`, () => {
+    const decisions = ROLE_SPECS[role].examples.filter(({ facts }) => facts.note?.reason === 'decision-needed');
+    assert.equal(decisions.length, 2);
+    const workKey = role === 'architect' ? /^design: /m : /^plan: /m;
+    assert.deepEqual(
+      decisions.map(({ text }) => workKey.test(text)),
+      [false, true],
+    );
+    for (const { text } of decisions) assert.match(text, /\nto: watcher\nabout: engineer, .*\n[^]*\nanswer: /);
+    assert.ok(messageFor(role, decisions[0].facts).includes(decisions[0].text.trimEnd()));
+    assert.match(brief(role), /^## When your note says a decision is needed$/m);
+  });
+}
 
 test('the Tech writer is told the nothing-to-change form, and that it takes no commit', () => {
   const message = messageFor('tech-writer', STORY_FACTS);
@@ -201,6 +216,13 @@ test('an Engineer who proves a failing test is told the plan decides what a test
     "Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs. List each command, written the same, under test-passed-after-code too.";
   assert.ok(messageFor('engineer', STORY_FACTS).includes(rule));
   assert.ok(!messageFor('engineer', { ...STORY_FACTS, cardType: 'chore' }).includes(rule));
+});
+
+test('the Engineer brief leaves the branch to merge and the tests that count to the rules', () => {
+  const text = brief('engineer');
+  assert.match(text, /For a conflict, merge what your rules name and resolve it, or end stuck\./);
+  assert.match(text, /any file not listed under `- Tests:`/);
+  assert.doesNotMatch(text, /merge the base|your task's `- Tests:`/);
 });
 
 test('the Engineer is told what proves a chore whose task has no tests', () => {
@@ -251,7 +273,10 @@ function shownChoices(message: string): [string, string[]][] {
 // A key that depends on another is read only when the other key has a value that calls for it.
 function withKey(text: string, rules: readonly KeyRule[], key: string, value: string): string {
   const required = rules.find((rule) => rule.key === key)?.required;
-  const base = typeof required === 'object' ? withKey(text, rules, required.key, required.values[0]) : text;
+  const base =
+    typeof required === 'object' && 'values' in required
+      ? withKey(text, rules, required.key, required.values[0])
+      : text;
   const line = `${key}: ${value}`;
   const written = new RegExp(`^${key}: .*$`, 'm');
   return written.test(base) ? base.replace(written, line) : base.replace(/^done$/m, `${line}\ndone`);
@@ -355,6 +380,11 @@ test('the shared brief shows how to call temper-board, and no brief sends a role
   }
 });
 
+test('the shared brief names the base branch that GitHub has, as the local one may be old', () => {
+  assert.match(brief(SHARED), /`origin\/<base>`[^.]*\. The local base branch may be old/);
+  assert.doesNotMatch(brief(SHARED), /base branch is current/);
+});
+
 test("the reviewer sees the task's tests fail at the commit before it, in a folder it removes", () => {
   const reviewer = brief('reviewer');
   // A card session has no TMPDIR: the live test's Reviewer got /rev-red and was stuck.
@@ -389,12 +419,23 @@ test('the researcher saves the page itself, not a summary of it, and quotes from
   assert.match(researcher, /choose another source/);
 });
 
+test('the check tells a refused handoff by the first line of its note, and takes no decision for a refusal', () => {
+  assert.match(
+    brief('check'),
+    /count only the second\. Its namesake in `notes\/` says on its first line that a handoff was refused\. A first line about a decision does not mean that\./,
+  );
+});
+
 test('the tech lead is told that only a chore may have no tests', () => {
   assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
 });
 
 test("the tech lead is told that a test file is one of the task's files", () => {
   assert.match(brief('tech-lead'), /Code goes under `- Files:`, tests under `- Tests:`; both are the task's files\./);
+});
+
+test('the tech lead is told how to write a task that only adds tests', () => {
+  assert.match(brief('tech-lead'), /A task that only adds tests names them under both\./);
 });
 
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {

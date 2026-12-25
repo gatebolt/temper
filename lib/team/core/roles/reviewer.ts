@@ -13,7 +13,7 @@ function diffProblem({ fields }: DoneHandoff, { reviewRange }: HandoffFacts): st
 function locationProblem(blocking: readonly BlockingFinding[], changedFiles: readonly string[]): string | null {
   for (const { id, location } of blocking) {
     const file = fileOfLocation(location);
-    if (!changedFiles.includes(file)) return `findings: ${id} is in ${file}, which the reviewed range does not change`;
+    if (!changedFiles.includes(file)) return `findings: ${id} is in ${file}, which the reviewed work does not change`;
   }
   return null;
 }

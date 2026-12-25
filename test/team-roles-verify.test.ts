@@ -124,7 +124,7 @@ for (const [what, changes, reason] of [
 
 for (const note of [
   { ...header, reason: 'qa-level', level: 1 },
-  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'] },
+  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'], findings: [] },
 ] satisfies Note[]) {
   test(`QA: a level other than the ${note.reason} note's is refused`, () => {
     assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
@@ -142,7 +142,7 @@ const GATES = facts.gates.map((gate) => `${gate} — clean`);
 
 const CLEAN = ['verdict: clean'];
 const BLOCKING = ['verdict: blocking', 'ask: architect'];
-const A_BLOCKING_FINDING = ['findings:', '- blocking: C1 lib/csv.ts:3 pnpm lint fails'];
+const A_BLOCKING_FINDING = ['findings:', '- blocking: K1 lib/csv.ts:3 pnpm lint fails'];
 
 function check(gates: readonly string[], verdict = CLEAN, findings = ['findings: none']): Read {
   return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
@@ -195,9 +195,14 @@ test('Check: in a repo without gates a gate it lists anyway is refused', () => {
   assertRefused(result, 'check', 'unknown key gates; the keys are verdict, ask, findings');
 });
 
+test('Check: its findings are numbered K, as the criteria are numbered C', () => {
+  const result = check(GATES, CLEAN, ['findings:', '- minor: C1 the button has no hover text']);
+  assertRefused(result, 'check', 'findings: finding ids here are K<n>: C1');
+});
+
 test('Check: clean with a blocking finding is refused', () => {
   const result = check(GATES, CLEAN, A_BLOCKING_FINDING);
-  assertRefused(result, 'check', 'verdict: clean has no blocking findings, but C1 is blocking');
+  assertRefused(result, 'check', 'verdict: clean has no blocking findings, but K1 is blocking');
 });
 
 test('Check: blocking with no blocking finding is refused', () => {

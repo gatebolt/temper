@@ -1,5 +1,5 @@
 import { eitherOf } from './line-format.ts';
-import type { Fields, KeyCondition, KeyRule } from './types.ts';
+import type { Fields, KeyAbsence, KeyCondition, KeyRule } from './types.ts';
 
 export function shapeOf({ key, shape, valueFormat, itemFormat }: KeyRule, proofItem?: string): string {
   const asValue = `"${key}: ${proofItem ?? valueFormat?.shape ?? '<value>'}"`;
@@ -17,6 +17,15 @@ export function whenText({ key, values }: KeyCondition): string {
   return `when ${key} is ${eitherOf(values)}`;
 }
 
+export function isRequired(required: KeyRule['required'], fields: Fields): boolean {
+  if (typeof required === 'boolean') return required;
+  return 'unlessGiven' in required ? fields[required.unlessGiven] === undefined : isMet(required, fields);
+}
+
+export function requiredWhenText(required: KeyCondition | KeyAbsence): string {
+  return 'unlessGiven' in required ? `unless you give ${required.unlessGiven}` : whenText(required);
+}
+
 export function choicesText(choices: readonly string[]): string {
   return `one of ${choices.join('|')}`;
 }
@@ -24,6 +33,6 @@ export function choicesText(choices: readonly string[]): string {
 export function missingProblem(rule: KeyRule): string {
   const parts = [`${rule.key} is missing, expected ${shapeOf(rule)}`];
   if (rule.choices !== undefined) parts.push(choicesText(rule.choices));
-  if (typeof rule.required !== 'boolean') parts.push(whenText(rule.required));
+  if (typeof rule.required !== 'boolean') parts.push(requiredWhenText(rule.required));
   return parts.join(', ');
 }

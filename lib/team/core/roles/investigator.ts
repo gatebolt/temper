@@ -46,6 +46,7 @@ const bugFacts: HandoffFacts = {
   designFiles: null,
   changedFiles: [],
   committedFiles: [],
+  changedByCardAndMain: [],
 };
 
 const rootCauseHandoff = [

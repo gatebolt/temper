@@ -21,8 +21,9 @@ export function eitherOf(values: readonly string[]): string {
   return values.length < 2 ? last : `${values.slice(0, -1).join(', ')} or ${last}`;
 }
 
+// The later lines of an item are indented, so that they stay in it whatever they start with.
 export function listLines(key: string, items: readonly string[]): string[] {
-  return [`${key}:`, ...items.map((item) => `- ${item}`)];
+  return [`${key}:`, ...items.map((item) => `- ${item.replaceAll('\n', '\n  ')}`)];
 }
 
 export function valueOrListLines(key: string, values: readonly string[]): string[] {
