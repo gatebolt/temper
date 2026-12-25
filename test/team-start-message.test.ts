@@ -651,10 +651,23 @@ test('an Engineer who solves a conflict is told that a file changed on both side
   assert.ok(block.includes(rule), block);
 });
 
+test('an Engineer who solves a conflict is told, and shown, that this alone needs no failing test', () => {
+  const block = rulesBlock(invocation('engineer', withConflict));
+  const rule =
+    'Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a no-failing-test line for the whole round. If you also change behaviour, a failing test still comes first.';
+  assert.ok(block.includes(rule), block);
+  const [, example] = block.split('A finished handoff looks like this:');
+  assert.match(example, /^no-failing-test:\n- the whole round — only the conflict was solved$/m);
+  assert.doesNotMatch(example, /test-failed-before-code/);
+});
+
 test('no other note tells the Engineer to merge', () => {
   const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
   for (const changes of [{}, { ...withConflict, note: landFailed }]) {
-    assert.doesNotMatch(rulesBlock(invocation('engineer', changes)), /git merge|do not ask the Architect/);
+    assert.doesNotMatch(
+      rulesBlock(invocation('engineer', changes)),
+      /git merge|do not ask the Architect|conflict markers/,
+    );
   }
 });
 

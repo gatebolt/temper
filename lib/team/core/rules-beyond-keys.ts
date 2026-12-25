@@ -55,6 +55,7 @@ function conflictRule({ note, base }: Invocation): string {
   return [
     `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`,
     `You may put right a file that was changed both on this card and on \`${base}\`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.`,
+    `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, a failing test still comes first.`,
   ].join(' ');
 }
 
