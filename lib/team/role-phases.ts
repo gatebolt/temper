@@ -3,6 +3,7 @@ import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf
 import type { Progress } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
+import { newCardIn } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -105,8 +106,10 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
   };
 }
 
-function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
+function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result, accepted }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
+  const wanted = accepted === null ? null : newCardIn(accepted.handoff);
+  if (wanted !== null) return { kind: 'making-card', wanted, made: null, lastAtWork };
   const failed = result.kind === 'accepted' ? result.failedGates : [];
   if (failed.length === 0) return { kind: 'between', lastAtWork };
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });

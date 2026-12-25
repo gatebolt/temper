@@ -19,6 +19,7 @@ import {
   found,
   GATE_FAILED,
   minorFinding,
+  MAKES_CARD,
   nameOf,
   NEEDS_README,
   NOTHING_TO_FIX,
@@ -519,7 +520,7 @@ for (const [what, script, work] of [
 ] satisfies [string, Script, string][]) {
   test(`nothing to fix is a mistake in temper after ${what}`, () => {
     assert.throws(() => follow(oneTask, script), {
-      message: `the Engineer had nothing to fix on ${work}, but only red CI may need no fix`,
+      message: `the Engineer had nothing to fix on ${work}, but only red CI or a new card may need no fix`,
     });
   });
 }
@@ -545,6 +546,7 @@ test('the same finding still open after a fix: the Tech lead decides, and then t
     to: 'tech-lead',
     about: { role: 'engineer', task: 1, round: 3 },
     reason: 'decision-needed',
+    mayMakeCard: false,
     why: WHY_R1,
     open: ['blocking: R1 lib/a.ts:3 R1 is wrong'],
   });
@@ -554,6 +556,7 @@ test('the Engineer after a decision keeps its own note, with the decision on top
   const { note, decision } = stepNamed('engineer 1 r3', follow(oneTask, SAME_FINDING_TWICE));
   assert.deepEqual(decision, {
     reason: 'decision',
+    newCard: null,
     from: 'tech-lead',
     to: 'engineer',
     about: { role: 'engineer', task: 1, round: 3 },
@@ -839,6 +842,7 @@ test('a fix that needs a file outside the design goes to the Architect as a deci
     to: 'architect',
     about: { role: 'engineer', task: 1, round: 3 },
     reason: 'decision-needed',
+    mayMakeCard: true,
     why: WHY_OFF_PLAN,
     open: ['outside the design: README.md — the merge dropped a line of main', 'blocking: R1 lib/a.ts:3 R1 is wrong'],
   });
@@ -860,9 +864,12 @@ for (const [what, script, sentUp] of [
   ],
   ['a failed landing', { rounds: { 'engineer card r1': NEEDS_README }, landings: [GATE_FAILED] }, 'engineer card r1'],
 ] satisfies [string, Script, string][]) {
-  test(`a file outside the design after ${what} goes to the Architect too`, () => {
-    const after = orderAfter(sentUp, follow(oneTask, script));
+  test(`a file outside the design after ${what} goes to the Architect too, who cannot make a card of it`, () => {
+    const walk = follow(oneTask, script);
+    const after = orderAfter(sentUp, walk);
     assert.deepEqual(after.slice(0, 3), ['architect card r2', 'engineer card r2', 'reviewer card r1']);
+    const { note } = stepNamed('architect card r2', walk);
+    assert.equal(note?.reason === 'decision-needed' && note.mayMakeCard, false);
   });
 }
 
@@ -897,4 +904,38 @@ test('the Architect is still asked about a file after the Tech lead has decided'
     'reviewer 1 r3',
   ]);
   assert.equal(stepNamed('engineer 1 r4', walk).decision?.from, 'architect');
+});
+
+const MOVED = { ...OFF_PLAN, 'architect card r2': MAKES_CARD };
+
+test('after a new card with nothing else to fix, the card goes on without another review', () => {
+  const walk = follow(oneTask, { rounds: { ...MOVED, 'engineer 1 r3': NOTHING_TO_FIX } });
+  assert.deepEqual(orderAfter('architect card r2', walk).slice(0, 3), [
+    'engineer 1 r3',
+    'tech-writer card r1',
+    'merge-base',
+  ]);
+  assert.equal(walk.order.at(-1), 'land');
+  assert.equal(stepNamed('engineer 1 r3', walk).decision?.newCard, 'Tidy the readme — it is out of date');
+});
+
+for (const [role, task, finding, first] of [
+  ['reviewer', 1, 'R1', 'engineer 1 r2'],
+  ['tech-writer', 'card', 'W1', 'engineer card r1'],
+  ['check', 'card', 'K1', 'engineer card r1'],
+] satisfies [Role, TaskRef, string, string][]) {
+  test(`the ${role} that found the work of a new card is told of the decision`, () => {
+    const rounds = {
+      [`${role} ${task} r1`]: found(blockingFinding(finding)),
+      [first]: NEEDS_README,
+      'architect card r2': MAKES_CARD,
+    };
+    const { note, decision } = stepNamed(`${role} ${task} r2`, follow(oneTask, { rounds }));
+    assert.deepEqual(findingIdsOf(note), [finding]);
+    assert.deepEqual([decision?.to, decision?.newCard], [role, 'Tidy the readme — it is out of date']);
+  });
+}
+
+test('a judge is not told of a decision that made no card', () => {
+  assert.equal(stepNamed('reviewer 1 r2', follow(oneTask, { rounds: OFF_PLAN })).decision, null);
 });

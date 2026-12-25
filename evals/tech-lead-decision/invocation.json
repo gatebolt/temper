@@ -17,6 +17,7 @@
         "round": 3
       },
       "reason": "decision-needed",
+      "mayMakeCard": false,
       "why": "the Reviewer has blocked 2 times in a row on task 1, with R1 still open",
       "open": [
         "blocking: R1 src/greet.js:1 `node src/cli.js ''` still prints \"Hello, !\" instead of greeting the world, as C3 asks"

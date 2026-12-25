@@ -236,9 +236,12 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
       await t.build.backUp();
       return t.build.tick(ctx);
     },
-    async pollUntil(check, what) {
+    // An outage of Kaneo is thrown to the watcher, which polls again.
+    async pollUntil(check, what, { retryOutages = false } = {}) {
       await waitFor(async () => {
-        const said = await t.poll();
+        const said = await t.poll().catch((err) => {
+          if (!retryOutages) throw err;
+        });
         if (check(said)) return true;
         if (said === 'finished') throw new Error(`the build finished while waiting for ${what}: ${t.needsYou().join('')}`);
         return false;

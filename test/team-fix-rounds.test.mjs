@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  bash, buildRig, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
   TEST, TWO_TASKS, workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -41,6 +41,8 @@ const plans = (...tasks) => [writeFile(PLAN, tasks.join('\n\n')), commit(PLAN)];
 const PLANS = session(...plans(taskText(1)), report());
 const CHANGED_WORK = 4;
 const SENT_UP = 5;
+const NOTHING_LEFT = 4;
+const MOVES_WORK = 4;
 const build = (version) => session(
   writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
   report(),
@@ -292,6 +294,35 @@ describe('a decision', { concurrency: 3 }, () => {
       new RegExp(`^Decision needed:\n[^]*\n- outside the design: ${README} — ${LOST_LINE}\n- blocking: R1 `),
     );
     assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 1)[2]), /^Decided:\nfrom: architect\n[^]*\n\nReview blocking on task 1, round 1:\n/);
+  });
+
+  test('that finds separate work has temper make one linked card in Grilling, also when Kaneo fails halfway', async () => {
+    const t = await buildRig({ work: {
+      'architect card': [
+        session(writeFile(DESIGN, `## Files\n\n- ${CODE} — new — turns rows into CSV\n- ${TEST} — new — tests it`), commit(DESIGN), report()),
+        session(report(MOVES_WORK, ['Tidy the readme', `Tidy the readme ${SECRET}`])),
+      ],
+      'engineer 1': [firstBuild, session(report(SENT_UP)), session(report(NOTHING_LEFT))],
+      'reviewer 1': BLOCKING,
+    } });
+    await t.claim();
+    await t.pollUntil(() => sessionsBy(t, 'architect', 'card').length === 2, 'the Architect to decide');
+    t.fake.state.failOnce.push('POST label', 'POST task-relation');
+    await t.pollUntil((said) => said === 'finished', 'the build to finish', { retryOutages: true });
+    assert.deepEqual(t.fake.state.failOnce, []);
+    assert.deepEqual(t.needsYou(), []);
+    assert.deepEqual(rolesThatRan(t), [
+      ...BUILT, 'engineer 1', 'architect card', 'engineer 1', 'tech-writer card', 'qa card', 'check card',
+    ]);
+    const [, made, ...others] = await t.usersBoard.listCards();
+    assert.deepEqual(others, []);
+    assert.deepEqual([made.title, made.column, made.type], ['Tidy the readme ***', 'Grilling', 'improvement']);
+    assert.match(made.description, /^From the Architect on KAN-1 \(Export csv\):\n\n> it is out of date/);
+    assert.deepEqual(
+      t.fake.state.relations.map(({ sourceTaskId, targetTaskId, relationType }) => [sourceTaskId, targetTaskId, relationType]),
+      [[t.task.id, made.id, 'related']],
+    );
+    assert.ok(t.comment('STATUS').includes('temper made KAN-2 in Grilling for work that is not part of this card'), t.comment('STATUS'));
   });
 
   test('that adds a file to the design lets the Engineer change that file', async () => {

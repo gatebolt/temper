@@ -5,6 +5,7 @@ import { fencedText } from './markdown.ts';
 import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
+import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAnswered } from './roles/answer.ts';
 import {
   NOTHING_TO_FIX,
@@ -37,6 +38,7 @@ function reviewerRules(review: Review): string {
   return paragraphs(
     `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
     reviewOfFixRules(review),
+    movedWorkRule(review),
     `When the range holds a merge of \`origin/${base}\`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only \`${base}\` changed.`,
   );
 }
@@ -66,9 +68,17 @@ function conflictRule({ note, base }: Invocation): string {
   ].join(' ');
 }
 
+function movedWorkRule({ retryNotes }: Pick<Invocation, 'retryNotes'>): string {
+  if (!movedWorkToNewCard(retryNotes)) return '';
+  return 'The decision in your note moved work to a new card, so that work is no longer part of this card. Answer its finding as fixed, and do not list it again.';
+}
+
 function decisionRule({ note }: Invocation): string {
   if (note?.reason !== 'decision-needed') return '';
-  return `A line of the note that starts with \`${OUTSIDE_THE_DESIGN}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it. When you cannot decide, ask the user.`;
+  const newCard = note.mayMakeCard
+    ? ` When it is separate work, give ${NEW_CARD} instead: temper makes the card and links it. Then say in your answer what is left to do here.`
+    : '';
+  return `A line of the note that starts with \`${OUTSIDE_THE_DESIGN}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
 }
 
 function hasKey(invocation: Invocation, { key }: KeyRule): boolean {
@@ -90,7 +100,7 @@ function testOrderRules(invocation: Invocation): string {
   const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
   if (!isFixRound(note)) return `${named}, and that file has changed before the command runs. ${listedAgain}`;
   const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
-  const unless = note?.reason === 'ci-failed' ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
+  const unless = hasKey(invocation, NOTHING_TO_FIX) ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
   return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
 }
 
@@ -129,14 +139,16 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),
-  'tech-writer': () => `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
+  'tech-writer': (invocation) =>
+    paragraphs(movedWorkRule(invocation), `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`),
   qa: ({ note, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
-  check: ({ gates, base }) =>
+  check: ({ gates, base, retryNotes }) =>
     paragraphs(
+      movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
       gates.length === 0
         ? 'This repo has no gates. Run none, and give no gates key.'

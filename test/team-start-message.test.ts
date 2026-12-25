@@ -688,6 +688,7 @@ const decisionNeeded: Note = {
   to: 'architect',
   about: { role: 'engineer', task: 1, round: 3 },
   reason: 'decision-needed',
+  mayMakeCard: false,
   why: 'the Engineer (task 1) needs a file outside the design',
   open: ['outside the design: README.md — the merge dropped a line of main'],
 };
@@ -698,6 +699,34 @@ test('an Architect who decides is told what to do about a file outside the desig
   const block = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
   assert.ok(block.split('\n').includes(rule), block);
   assert.doesNotMatch(rulesBlock(invocation('architect')), /outside the design:/);
+});
+
+test('an Architect may make a new card only when the note allows it', () => {
+  const may = (mayMakeCard: boolean) =>
+    rulesBlock(invocation('architect', { note: { ...decisionNeeded, mayMakeCard }, notePath: 'n.md' }));
+  assert.match(may(true), /^- new-card \(.*\), optional: "new-card: <title> — <what and why>"$/m);
+  assert.match(may(true), /When it is separate work, give new-card instead: temper makes the card and links it\./);
+  assert.doesNotMatch(may(false), /new-card/);
+});
+
+test('a role whose finding went to a new card is told to answer it as fixed', () => {
+  const decision: RetryNote = {
+    reason: 'decision',
+    from: 'architect',
+    to: 'check',
+    about: { role: 'check', task: 'card', round: 2 },
+    why: 'the Engineer needs a file outside the design',
+    answer: 'It is another card.',
+    newCard: 'Tidy the readme — it is out of date',
+  };
+  const told = (role: 'check' | 'tech-writer', newCard: string | null) =>
+    rulesBlock(invocation(role, { note: null, notePath: 'n.md', retryNotes: [{ ...decision, newCard }] }));
+  const rule =
+    'The decision in your note moved work to a new card, so that work is no longer part of this card. Answer its finding as fixed, and do not list it again.';
+  for (const role of ['check', 'tech-writer'] as const) {
+    assert.ok(told(role, decision.newCard).includes(rule), role);
+    assert.ok(!told(role, null).includes(rule), role);
+  }
 });
 
 test('an Engineer who fixes the whole card may prove it with the tests of any task', () => {

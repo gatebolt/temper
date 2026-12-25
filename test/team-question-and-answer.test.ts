@@ -100,7 +100,7 @@ for (const role of ['architect', 'tech-lead'] as const) {
     const about = { role: 'engineer', task: 2, round: 3 } as const;
     const why = 'the Reviewer has blocked 3 times in a row on task 2';
     const open: [string] = ['blocking: R1 lib/export/csv.ts:12 a comma is not quoted'];
-    const needed: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', why, open };
+    const needed: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', mayMakeCard: false, why, open };
     const decider = invocation(role, { note: needed, notePath: 'n.md', retryNotes: [] });
     const message = messageFor(decider);
     assert.match(message, /Its first line is `Decision needed:`\./);
@@ -111,6 +111,7 @@ for (const role of ['architect', 'tech-lead'] as const) {
     assert.ok(report.kind === 'done' && typeof report.fields.answer === 'string');
     const decision: RetryNote = {
       reason: 'decision',
+      newCard: null,
       from: role,
       to: 'engineer',
       about,

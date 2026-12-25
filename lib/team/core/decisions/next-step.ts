@@ -1,5 +1,6 @@
 import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
+import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Decision, Fields, Model, Note, Role, TaskRef } from '../types.ts';
 import {
@@ -133,16 +134,29 @@ function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) 
   }
   if (built === null) return null;
   if (changedNothing(built.round)) {
-    refuseUnlessCiFailed(failure?.event, task);
+    refuseUnlessNoFixIsFine(events, failure?.event, task);
     return null;
   }
   if (isLater(lastRound(events, 'reviewer', task), built)) return null;
   return reviewerStep(events, task, choose(built.round.handoff.round).model);
 }
 
-function refuseUnlessCiFailed(failed: FailedWork | undefined, task: TaskRef): void {
+function refuseUnlessNoFixIsFine(events: Events, failed: FailedWork | undefined, task: TaskRef): void {
+  if (failed !== undefined && movedWork(streakOf(events, judgeOf(failed), task))) return;
   if (failed?.kind === 'landing-failed' && failed.failure.reason === 'ci-failed') return;
-  throw new Error(`the Engineer had nothing to fix on ${taskText(task)}, but only red CI may need no fix`);
+  throw new Error(
+    `the Engineer had nothing to fix on ${taskText(task)}, but only red CI or a new card may need no fix`,
+  );
+}
+
+function movedWork({ decision }: Streak): boolean {
+  return decision !== null && newCardIn(decision.round.handoff) !== null;
+}
+
+// Whoever found the work that went to a new card must know, or it would block on that again.
+function toldOfMovedWork(events: Events, judge: Judge, step: RoleStep): RoleStep {
+  const streak = streakOf(events, judge, step.task);
+  return movedWork(streak) ? { ...step, decision: decisionFor(streak, step) } : step;
 }
 
 function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
@@ -174,7 +188,9 @@ function docsStep(events: Events): Step | null {
     const fix = cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
     return stepAfterFailure(events, 'qa', fix);
   }
-  return isFailing(last) ? cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round)) : null;
+  if (!isFailing(last)) return null;
+  const again = cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round));
+  return toldOfMovedWork(events, 'tech-writer', again);
 }
 
 function qaStep(events: Events): Step | null {
@@ -191,7 +207,8 @@ function checkStep(events: Events): Step | null {
   const checked = lastRound(events, 'check', 'card');
   if (checked === null) return cardStep(events, 'check', NO_NOTE);
   if (checked.at > lastChangeAt(events)) return null;
-  return cardStep(events, 'check', (round) => ownFindingsNote(checked.round.handoff, round));
+  const again = cardStep(events, 'check', (round) => ownFindingsNote(checked.round.handoff, round));
+  return isFailing(checked.round.handoff) ? toldOfMovedWork(events, 'check', again) : again;
 }
 
 function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {
@@ -222,11 +239,13 @@ function engineerStep(
 function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep {
   const round = nextRound(events, 'reviewer', task);
   const last = lastRound(events, 'reviewer', task)?.round.handoff;
-  const note = last !== undefined && isFailing(last) ? ownFindingsNote(last, round) : null;
+  const isAgain = last !== undefined && isFailing(last);
+  const note = isAgain ? ownFindingsNote(last, round) : null;
   const [first, ...later] = roundsToReview(events, task);
   const reviewed = { ...(later.at(-1) ?? first), startCommit: first.startCommit };
   const choice = { model: reviewerModel(engineer), reason: strongerThan('the Engineer', engineer) };
-  return { kind: 'run', role: 'reviewer', task, round, ...choice, note, decision: null, reviewed };
+  const step: RoleStep = { kind: 'run', role: 'reviewer', task, round, ...choice, note, decision: null, reviewed };
+  return isAgain ? toldOfMovedWork(events, 'reviewer', step) : step;
 }
 
 function nextRound(events: Events, role: Role, task: TaskRef): number {

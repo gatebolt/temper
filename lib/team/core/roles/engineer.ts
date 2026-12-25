@@ -3,7 +3,17 @@ import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
 import { findingIdsOf, isFixRound } from '../note.ts';
 import { proofUnder } from '../proof.ts';
-import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec, TextFormat } from '../types.ts';
+import { movedWorkToNewCard } from '../retry-note.ts';
+import type {
+  DoneHandoff,
+  HandoffFacts,
+  KeyRule,
+  Note,
+  RetryNote,
+  RoleContext,
+  RoleSpec,
+  TextFormat,
+} from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
 
@@ -30,7 +40,7 @@ export const WHY_NO_TEST: KeyRule = {
 };
 export const NOTHING_TO_FIX: KeyRule = {
   key: 'nothing-to-fix',
-  meaning: 'why red CI needs no change',
+  meaning: 'why this round needs no change',
   shape: 'value',
   required: false,
 };
@@ -55,19 +65,20 @@ const REASON_FOR_ROUND: TextFormat = {
 };
 
 // A chore changes no behaviour, so it has no test that could fail first.
-function keys({ cardType, note }: RoleContext): readonly KeyRule[] {
+function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
   if (cardType === 'chore') return [COMMIT, TEST_PASSED];
-  return isFixRound(note) ? fixRoundKeys(note) : [COMMIT, TEST_FAILED, TEST_PASSED];
+  return isFixRound(note) ? fixRoundKeys(note, retryNotes) : [COMMIT, TEST_FAILED, TEST_PASSED];
 }
 
-// A file sent up leaves nothing to commit or test, and red CI may need no change at all.
-function fixRoundKeys(note: Note | null): KeyRule[] {
+// A file sent up leaves nothing to commit or test. Red CI, or a finding that went to a new card, may need no change.
+function fixRoundKeys(note: Note | null, retryNotes: readonly RetryNote[]): KeyRule[] {
   const itemFormat = findingIdsOf(note).length > 0 ? REASON_FOR_FINDING : REASON_FOR_ROUND;
   const failedOrWhyNot = [
     { ...TEST_FAILED, required: false },
     { ...WHY_NO_TEST, itemFormat },
   ];
-  const insteadOfFix = note?.reason === 'ci-failed' ? [OUTSIDE_DESIGN, NOTHING_TO_FIX] : [OUTSIDE_DESIGN];
+  const mayNeedNoFix = note?.reason === 'ci-failed' || movedWorkToNewCard(retryNotes);
+  const insteadOfFix = mayNeedNoFix ? [OUTSIDE_DESIGN, NOTHING_TO_FIX] : [OUTSIDE_DESIGN];
   const required = { unlessGiven: insteadOfFix.map(({ key }) => key) };
   return [{ ...COMMIT, required }, ...failedOrWhyNot, { ...TEST_PASSED, required }, ...insteadOfFix];
 }

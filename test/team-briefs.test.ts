@@ -166,7 +166,9 @@ test('every example is shown in the situation it was written for, unless an earl
 
 for (const role of ['architect', 'tech-lead'] as const) {
   test(`the ${role} with a decision to make sees the report of one, and has one with changed work too`, () => {
-    const decisions = ROLE_SPECS[role].examples.filter(({ facts }) => facts.note?.reason === 'decision-needed');
+    const decisions = ROLE_SPECS[role].examples.filter(
+      ({ facts: { note } }) => note?.reason === 'decision-needed' && !note.mayMakeCard,
+    );
     assert.equal(decisions.length, 2);
     const workKey = role === 'architect' ? /^design: /m : /^plan: /m;
     assert.deepEqual(

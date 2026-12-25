@@ -247,7 +247,7 @@ test("the order of a fix round has the step's round in its paths and its note", 
 });
 
 const DECISION = {
-  reason: 'decision', from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
+  reason: 'decision', newCard: null, from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
   why: 'the Reviewer has blocked 2 times in a row', answer: 'Quote every field.',
 };
 
@@ -460,7 +460,7 @@ describe('the Engineer of a fix for the whole card', { concurrency: 2 }, () => {
 test('an answer alone from the Architect is accepted, and the design is not read again', async () => {
   const t = cardAtWork();
   const about = { role: 'engineer', task: 1, round: 3 };
-  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', why: 'it failed twice', open: ['K1'] };
+  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', mayMakeCard: false, why: 'it failed twice', open: ['K1'] };
   const text = [...startLines('architect', { about: 'engineer, task 1, round 3' }), 'answer: Quote it.', 'done'].join('\n');
   const actionsFor = (order) => [...loadSkills('architect'), ...handOver(order, text)];
   const { result, designFiles } = await play(t, { ...ARCHITECT, round: 2, note }, { actionsFor });
@@ -471,7 +471,7 @@ test('an answer alone from the Architect is accepted, and the design is not read
 const WITH_CHANGED_DESIGN = 3;
 const WITH_CHANGED_PLAN = 4;
 const neededFrom = (role) => ({
-  from: 'watcher', to: role, about: { role: 'engineer', task: 2, round: 3 }, reason: 'decision-needed',
+  from: 'watcher', to: role, about: { role: 'engineer', task: 2, round: 3 }, reason: 'decision-needed', mayMakeCard: false,
   why: 'the Reviewer has blocked 2 times in a row on task 2', open: ['blocking: R1 lib/rows.ts:1 it is wrong'],
 });
 const ROWS = 'lib/rows.ts';

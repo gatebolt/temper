@@ -1,13 +1,36 @@
 import { designPath } from '../card-files.ts';
-import type { Fields, HandoffFacts, KeyRule, Note, RoleSpec } from '../types.ts';
+import { DASH } from '../line-format.ts';
+import { NEW_CARD } from '../retry-note.ts';
+import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
+
+export type NewCard = { title: string; work: string };
 
 const KEYS: readonly KeyRule[] = [
   { key: 'design', shape: 'value', required: true },
   { key: 'files', shape: 'value', required: true, valueFormat: COUNT },
 ];
+
+const TITLE_AND_WORK = new RegExp(`^(.+?) ${DASH} (.+)$`);
+const NEW_CARD_KEY: KeyRule = {
+  key: NEW_CARD,
+  meaning: 'work that is not part of this card',
+  shape: 'value',
+  required: false,
+  valueFormat: { shape: '<title> — <what and why>', pattern: TITLE_AND_WORK },
+};
+
+export function newCardIn({ role, fields }: Pick<DoneHandoff, 'role' | 'fields'>): NewCard | null {
+  const match = role === 'architect' ? TITLE_AND_WORK.exec(String(fields[NEW_CARD] ?? '')) : null;
+  return match === null ? null : { title: match[1], work: match[2] };
+}
+
+function keys({ note }: RoleContext): readonly KeyRule[] {
+  const answerKeys = withAnswer(KEYS, note);
+  return note?.reason === 'decision-needed' && note.mayMakeCard ? [...answerKeys, NEW_CARD_KEY] : answerKeys;
+}
 
 // Only an answer may leave these out, so only an answer can give just one.
 function halfDesignProblem({ design, files }: Fields): string | null {
@@ -57,6 +80,7 @@ const decisionNeeded: Note = {
   to: 'architect',
   about: { role: 'engineer', task: 2, round: 3 },
   reason: 'decision-needed',
+  mayMakeCard: false,
   why: 'the Reviewer has blocked 2 times in a row on task 2, with R1 still open',
   open: ['blocking: R1 lib/export/csv.ts:12 a field that holds a quote is cut short'],
 };
@@ -83,16 +107,35 @@ const changedDesignHandoff = [
   '',
 ].join('\n');
 
+const fileNeeded: Note = {
+  ...decisionNeeded,
+  mayMakeCard: true,
+  why: 'the Engineer (task 2) needs a file outside the design',
+  open: ['outside the design: README.md — it does not name the export', 'blocking: R1 README.md:3 no export here'],
+};
+
+const newCardHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided that the readme is work for another card; the design stays as it is.',
+  'answer: Leave README.md as it is, and fix nothing for R1.',
+  'new-card: Tidy the readme — it is out of date in more places than the export',
+  'done',
+  '',
+].join('\n');
+
 export const architect: RoleSpec = {
   role: 'architect',
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
-  keys: ({ note }) => withAnswer(KEYS, note),
+  keys,
   validate: ({ fields }) => halfDesignProblem(fields),
   examples: [
     { text: designHandoff, facts: designFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...designFacts, note: designQuestion }, task: 'card', round: 1 },
     { text: decisionHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: changedDesignHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
+    { text: newCardHandoff, facts: { ...designFacts, note: fileNeeded }, task: 'card', round: 2 },
   ],
 };

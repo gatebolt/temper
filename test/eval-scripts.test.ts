@@ -120,13 +120,23 @@ test('a case file takes a note about red CI, with the checks that failed', () =>
 });
 
 test('a case file takes a note that asks for a decision', () => {
-  const note: Note = { ...header, to: 'architect', reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] };
+  const note: Note = {
+    ...header,
+    to: 'architect',
+    reason: 'decision-needed',
+    mayMakeCard: false,
+    why: 'R1 is still open',
+    open: ['R1'],
+  };
   const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
 for (const [what, note] of [
-  ['that asks for a decision on nothing', { ...header, reason: 'decision-needed', why: 'it failed', open: [] }],
+  [
+    'that asks for a decision on nothing',
+    { ...header, reason: 'decision-needed', mayMakeCard: false, why: 'it failed', open: [] },
+  ],
   ["without its reason's own fields", { ...header, reason: 'answer' }],
   ['about red CI that names no check', { ...header, reason: 'ci-failed', log: 'one test failed' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
@@ -159,6 +169,7 @@ test('a case file takes a second try with no job note', () => {
 
 const decided: RetryNote = {
   reason: 'decision',
+  newCard: null,
   from: 'tech-lead',
   to: 'engineer',
   about: { role: 'engineer', task: 1, round: 3 },

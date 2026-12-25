@@ -2,6 +2,7 @@ import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { atLineStart, roleAtWork, taskText, workerInWords } from '../parties.ts';
 import { OUTSIDE_DESIGN, OUTSIDE_THE_DESIGN } from '../roles/engineer.ts';
+import { NEW_CARD } from '../retry-note.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type {
@@ -17,9 +18,11 @@ import type {
   TaskRef,
 } from '../types.ts';
 import type { FailedWork, LandingFailure } from './history.ts';
-import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Streak } from './loops.ts';
+import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
 const QA_LEVEL: QaLevel = 1;
+// A criterion that fails QA, or a branch that cannot land, is always work of this card.
+const FINDS_MOVABLE_WORK: readonly Judge[] = ['reviewer', 'tech-writer', 'check'];
 
 // A log is kept for its end, where the error is.
 export type Tried = { text: string; log: string | null };
@@ -50,6 +53,7 @@ export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer):
   return {
     ...header,
     reason: 'decision-needed',
+    mayMakeCard: waitsForArchitect(streak) && FINDS_MOVABLE_WORK.includes(streak.judge),
     why: whyDecide(streak),
     open: atLeastOne([...sentUpLines(streak), ...openLines(streak.last.event)]),
   };
@@ -59,7 +63,16 @@ export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
   if (streak.decision === null) return null;
   const { role, fields } = streak.decision.round.handoff;
   const answer = String(fields.answer);
-  return { reason: 'decision', from: role, to: fixer.role, about: fixOf(fixer), why: whyDecide(streak), answer };
+  const newCard = fields[NEW_CARD] === undefined ? null : String(fields[NEW_CARD]);
+  return {
+    reason: 'decision',
+    from: role,
+    to: fixer.role,
+    about: fixOf(fixer),
+    why: whyDecide(streak),
+    answer,
+    newCard,
+  };
 }
 
 export function whatFailedAgain(streak: Streak): string {

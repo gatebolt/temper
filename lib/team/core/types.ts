@@ -53,7 +53,7 @@ export type Note = NoteHeader &
     | { reason: 'investigate'; problem: string }
     | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
     | { reason: 'question'; questions: Questions }
-    | { reason: 'decision-needed'; why: string; open: [string, ...string[]] }
+    | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
   );
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type HandoffStart = HandoffName & { summary: string };
@@ -81,6 +81,7 @@ export type HandoffFacts = {
   cardType: CardType;
   criteria: string[];
   note: Note | null;
+  retryNotes: readonly RetryNote[]; // oldest first
   designFiles: string[] | null;
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
@@ -89,7 +90,7 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
+export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'retryNotes' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyAbsence = { unlessGiven: readonly string[] };
@@ -113,7 +114,15 @@ export type RoleSpec = {
   validate: (handoff: DoneHandoff, facts: HandoffFacts) => string | null;
   examples: readonly { text: string; facts: HandoffFacts; task: TaskRef; round: number }[];
 };
-export type Decision = { reason: 'decision'; from: Role; to: Role; about: About; why: string; answer: string };
+export type Decision = {
+  reason: 'decision';
+  from: Role;
+  to: Role;
+  about: About;
+  why: string;
+  answer: string;
+  newCard: string | null;
+};
 export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision;
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }

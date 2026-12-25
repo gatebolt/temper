@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts, Note } from '../lib/team/core/types.ts';
+import type { HandoffFacts, Note, RetryNote } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = {
@@ -167,6 +167,15 @@ const SOLVED_CONFLICT = [COMMIT, NO_TEST, '- the whole round — only the confli
 const DOCS_FROM_BOTH = { note: CONFLICT, changedByCardAndMain: ['README.md'] };
 const UNTOUCHED = { note: CI_FAILED, changedFiles: [], committedFiles: [] };
 const SENT_UP = ['outside-design:', '- README.md — the merge dropped a line of main'];
+const DECIDED: RetryNote = {
+  reason: 'decision',
+  from: 'architect',
+  to: 'engineer',
+  about: { role: 'engineer', task: 1, round: 2 },
+  why: 'the Engineer needs a file outside the design',
+  answer: 'It is another card.',
+  newCard: null,
+};
 const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
 
@@ -188,6 +197,11 @@ for (const [what, lines, changes] of [
     { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/csv.ts'] },
   ],
   ['nothing to fix after red CI, without commit or tests', [NOTHING_TO_FIX], UNTOUCHED],
+  [
+    'nothing to fix after a decision that made a new card',
+    [NOTHING_TO_FIX],
+    { ...UNTOUCHED_REVIEW, retryNotes: [{ ...DECIDED, newCard: 'Tidy the readme — it is out of date' }] },
+  ],
   ['a file outside the design sent up, without commit or tests', SENT_UP, UNTOUCHED_REVIEW],
 ] satisfies [string, string[], Partial<HandoffFacts>][]) {
   test(`Engineer on a fix round: ${what} is accepted`, () => {
@@ -270,6 +284,12 @@ for (const [what, lines, changes, reason] of [
     'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines, unless you give outside-design or nothing-to-fix',
   ],
   [
+    'nothing to fix after a decision without a new card',
+    [NOTHING_TO_FIX],
+    { ...UNTOUCHED_REVIEW, retryNotes: [DECIDED] },
+    `unknown key nothing-to-fix; the keys are ${FIX_KEYS}`,
+  ],
+  [
     'nothing to fix on a conflict',
     [NOTHING_TO_FIX],
     { ...UNTOUCHED, note: CONFLICT },
@@ -298,7 +318,7 @@ test('Engineer: a first build cannot send a file up', () => {
 });
 
 test('Engineer: a second try after a refused report does not make a first build a fix round', () => {
-  const secondTry = {
+  const secondTry: Partial<HandoffFacts> = {
     note: null,
     retryNotes: [{ reason: 'handoff-refused', to: 'engineer', about: toEngineer.about, why: 'no done line' }],
   };
