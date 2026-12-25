@@ -567,7 +567,7 @@ describe('a decision that hides a changed plan or design', { concurrency: 4 }, (
   const SLUG = 'kan-12-export-csv';
   const [DESIGN_FILE, PLAN_FILE] = [designPath(SLUG), planPath(SLUG)];
   const PLANNING = { [DESIGN_FILE]: `${DESIGN}\n`, [PLAN_FILE]: `${planText()}\n` };
-  const PUT_BACK = 'put the file back as it was when the round started, and commit that';
+  const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
   const DECIDERS = {
     architect: { step: ARCHITECT, answerAlone: 2, changedWork: WITH_CHANGED_DESIGN },
     'tech-lead': { step: TECH_LEAD, answerAlone: 3, changedWork: WITH_CHANGED_PLAN },

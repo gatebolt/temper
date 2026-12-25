@@ -57,7 +57,7 @@ export type RoundResult = { result: SessionResult } & PlanningRead;
 
 const CARD_TYPE: CardType = 'story';
 const COMMIT_IT = 'commit it with git add -f';
-const PUT_BACK = 'put the file back as it was when the round started, and commit that';
+const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
 
 // The step's note and decision are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
