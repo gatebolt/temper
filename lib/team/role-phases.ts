@@ -1,9 +1,9 @@
-import type { Ctx } from '../watch/types.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
-import { newCardIn } from './core/roles/architect.ts';
+import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -12,7 +12,7 @@ import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
 import { workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
-import { reasonOf } from './session-result.ts';
+import { reasonOf, redacted } from './session-result.ts';
 
 type AfterRole = { next: string; advance: Advance };
 
@@ -109,11 +109,16 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
 function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result, accepted }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
   const wanted = accepted === null ? null : newCardIn(accepted.handoff);
-  if (wanted !== null) return { kind: 'making-card', wanted, made: null, isLinked: false, lastAtWork };
+  if (wanted !== null)
+    return { kind: 'making-card', wanted: withoutSecrets(wanted, o), made: null, isLinked: false, lastAtWork };
   const failed = result.kind === 'accepted' ? result.failedGates : [];
   if (failed.length === 0) return { kind: 'between', lastAtWork };
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });
   return { kind: 'asking-main', question, failed: failed.join(', '), lastAtWork };
+}
+
+function withoutSecrets({ title, work }: NewCard, o: CycleOptions): NewCard {
+  return { title: redacted(title, o), work: redacted(work, o) };
 }
 
 function progressAfter(progress: Progress, { round, accepted, plan }: EndedRole): Progress {

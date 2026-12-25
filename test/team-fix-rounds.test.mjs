@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
-import { assertStopped, claimed, sessionIds } from './helpers/build-checks.mjs';
+import { KaneoError } from '../lib/kaneo.ts';
+import { assertStopped, claimed, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
   bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
   TEST, TWO_TASKS, workOnTwoTasks, writeFile,
@@ -361,6 +362,19 @@ describe('a decision', { concurrency: 3 }, () => {
     assert.deepEqual([card.column, made?.column], ['Backlog', 'Grilling']);
     assert.deepEqual(relationsOf(t), [[card.id, made.id, 'related']]);
     assert.equal(sessionsBy(t, 'engineer', 1).length, 2);
+  });
+
+  test('that finds separate work tells the user when temper stops before the card could be made', async () => {
+    const t = await architectDecidesOnNewCard();
+    let wasTried = false;
+    t.ctx.board.createCard = async () => {
+      wasTried = true;
+      throw new KaneoError({ status: 503, message: 'Kaneo is down' });
+    };
+    await t.pollUntil(() => wasTried, 'temper to try to make the card', { retryOutages: true });
+    await t.build.stop(t.ctx, WHY);
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou().join(''), /could not make and link the new card "Tidy the readme \*\*\*"/);
   });
 
   test('that adds a file to the design lets the Engineer change that file', async () => {

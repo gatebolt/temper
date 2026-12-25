@@ -9,6 +9,7 @@ import { cardTicket, savedStory } from './card-ticket.ts';
 import type { CardNames } from './card-types.ts';
 import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
+import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
@@ -241,6 +242,10 @@ function goOnWithout(build: Build, err: unknown): void {
     return;
   }
   if (phase.kind === 'saving') build.unsaved = failed;
+  if (phase.kind === 'making-card' && build.ending?.kind === 'block') {
+    const { needs } = build.ending;
+    build.ending = { kind: 'block', needs: { ...needs, happened: `${needs.happened}\n\n${atLineStart(failed)}` } };
+  }
   build.phase = { kind: 'closing' };
 }
 

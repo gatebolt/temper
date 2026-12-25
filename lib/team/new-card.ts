@@ -5,19 +5,15 @@ import type { Advance, Build, PhaseOf } from './build.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
-import { redacted } from './session-result.ts';
 
 const TYPE = 'improvement';
 const RELATED = 'related';
 
-// Does one thing at a time, as only what failed may be done again.
+// One step per call, so a retry repeats only what failed.
 export async function makeNewCard(build: Build, ctx: Ctx, phase: PhaseOf<'making-card'>): Promise<Advance> {
   const { o, card, ticket, progress, ending } = build;
   const { wanted, made, isLinked, lastAtWork } = phase;
-  if (made === null) {
-    const text = { title: redacted(wanted.title, o), work: redacted(wanted.work, o) };
-    return { phase: { ...phase, made: await cardFor(card, text, ctx) } };
-  }
+  if (made === null) return { phase: { ...phase, made: await cardFor(card, wanted, ctx) } };
   if (!isLinked) {
     await ctx.board.link(card.id, made.id, RELATED);
     return { phase: { ...phase, isLinked: true } };
