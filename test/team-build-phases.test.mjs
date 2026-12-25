@@ -74,6 +74,17 @@ test('a question that only the user can answer stops the card with who asked and
     "temper asks you the Engineer's question");
 });
 
+test('a secret that starts before the place where a long question is cut, and ends after it, is not shown in part', async () => {
+  const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.', to: 'user' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const question = `${'x'.repeat(5_990)} ${SECRET} ${'y'.repeat(2_000)}`;
+  const asked = { kind: 'asked', handoff: { ...handoff, questions: [question] }, soFar };
+  const { changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
+  const text = needsYouText(changes.ending.needs);
+  assert.match(text, /x \*\*\* y+\n… cut to fit\n```\n/);
+  assert.doesNotMatch(text, /hunter/);
+});
+
 test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
   const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
   const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Opus', reason: 'ordinary' };
