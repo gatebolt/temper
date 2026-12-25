@@ -189,22 +189,27 @@ test('a QA that fails: Engineer, Reviewer and QA again, with its screenshot in R
   assert.equal(git(t.worktree, 'log', '--all', '--format=%h', '--', '*.png'), '');
 });
 
-test('a conflict with main goes to the Engineer, who merges the newest main, and the card lands', async () => {
+const README = 'README.md';
+
+test('a conflict with main, in the docs too, goes to the Engineer, who merges the newest main, and the card lands', async () => {
   const solve = session(
-    { sh: `! git merge -q origin/main && git checkout -q --ours ${CODE}` }, bash(`git add ${CODE} && git commit -qm 'fix: merge main'`),
-    bash(RUN_TEST), report(3),
+    { sh: `! git merge -q origin/main && git checkout -q --ours ${CODE}` }, writeFile(README, '# exports CSV, from main'),
+    bash(`git add ${README} ${CODE} && git commit -qm 'fix: merge main'`), bash(RUN_TEST), report(3),
   );
-  const t = await claimed({ work: { 'engineer card': solve, 'reviewer card': [...SKILLS, ...cleanReview, DONE] } });
+  const writesDocs = session(writeFile(README, '# exports CSV'), commit(README), report(2, ['previous:\n- W1 fixed\n', '']));
+  const t = await claimed({ work: {
+    'tech-writer card': writesDocs, 'engineer card': solve, 'reviewer card': [...SKILLS, ...cleanReview, DONE],
+  } });
   await t.untilRunning('engineer 1');
-  const newestMain = t.pushFiles({ [CODE]: 'something else\n' });
+  const newestMain = t.pushFiles({ [README]: '# from main\n', [CODE]: 'something else\n' });
   await assertReadyToLand(t);
   assert.deepEqual(rolesThatRan(t), [
     ...BUILT, 'tech-writer card', 'engineer card', 'reviewer card', 'qa card', 'check card',
   ]);
-  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), new RegExp(`^Conflict:\n[^]*\n- ${CODE}$`));
+  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), new RegExp(`^Conflict:\n[^]*\n- ${README}\n- ${CODE}$`));
   const solver = t.ran()[rolesThatRan(t).indexOf('engineer card')];
   assert.match(solver.argv[1], /Run `git merge origin\/main`, solve the conflict/);
-  assert.ok(t.comment('STATUS').includes(`temper could not merge main into the branch, as it conflicts: ${CODE}`), t.comment('STATUS'));
+  assert.ok(t.comment('STATUS').includes(`temper could not merge main into the branch, as it conflicts: ${README}, ${CODE}`), t.comment('STATUS'));
   assert.equal(git(t.worktree, 'merge-base', 'HEAD', newestMain), newestMain);
 });
 

@@ -20,6 +20,7 @@ const designFacts: HandoffFacts = {
   designFiles: null,
   changedFiles: [],
   committedFiles: [],
+  changedByCardAndMain: [],
 };
 
 const designHandoff = [

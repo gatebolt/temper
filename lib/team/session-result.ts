@@ -22,7 +22,7 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
-import { ownChanges, type CommitRange, type MainInBranch } from './own-changes.ts';
+import { changedByCardAndMain, ownChanges, type CommitRange, type MainInBranch } from './own-changes.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -41,6 +41,7 @@ export type RoundFacts = {
 
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
+type FilesOfRound = Pick<HandoffFacts, 'changedFiles' | 'committedFiles' | 'changedByCardAndMain'>;
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 type ProofOfTry = Pick<Evidence, 'runs' | 'skills' | 'whyRunsWereLost' | 'whySkillsWereLost'>;
 
@@ -124,11 +125,14 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
   return { refused: `the handoff at ${file} is not committed: commit it with git add -f` };
 }
 
-function filesOf({ worktree, round }: Session): Pick<HandoffFacts, 'changedFiles' | 'committedFiles'> {
+function filesOf({ worktree, round }: Session): FilesOfRound {
   const { startCommit, main, reviewed } = round;
   const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main));
-  if (reviewed === null) return { changedFiles: committedFiles, committedFiles };
-  return { changedFiles: namesOf(ownChanges(worktree, reviewed, reviewed.main)), committedFiles };
+  return {
+    changedFiles: reviewed === null ? committedFiles : namesOf(ownChanges(worktree, reviewed, reviewed.main)),
+    committedFiles,
+    changedByCardAndMain: changedByCardAndMain(worktree, startCommit, main),
+  };
 }
 
 function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {

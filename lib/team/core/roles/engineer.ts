@@ -91,8 +91,11 @@ function failedTestProblem({ proof }: DoneHandoff): string | null {
     : `${TEST_FAILED.key}: ${unpaired.command} is not under ${TEST_PASSED.key}: run it after your last edit and list it there too`;
 }
 
-function designProblem({ changedFiles, designFiles }: HandoffFacts): string | null {
-  const outside = fileOutsideDesign(changedFiles, designFiles);
+// A fix that merges main also merges files that no design of this card names, such as the docs.
+function designProblem({ changedFiles, changedByCardAndMain, designFiles, note }: HandoffFacts): string | null {
+  const merged = isFixRound(note) ? changedByCardAndMain : [];
+  const heldToDesign = changedFiles.filter((file) => !merged.includes(file));
+  const outside = fileOutsideDesign(heldToDesign, designFiles);
   return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
 }
 

@@ -89,8 +89,8 @@ const passing = (report) => report
   .replace('- C2 fail', '- C2 pass');
 const passingSession = sessionWith((order) => passing(exampleFor(order)));
 
-function cardAtWork() {
-  const { ctx, pushFiles } = cardRepo();
+function cardAtWork(repo = {}) {
+  const { ctx, pushFiles } = cardRepo(repo);
   const names = cardNames({ ticket: 'KAN-12', title: 'Export csv' });
   const worktree = makeWorktree(ctx, names);
   const t = rig({ repo: { clone: ctx.clone, worktree: worktree.path } });
@@ -736,24 +736,62 @@ test('a role that made the git config unsafe gives a broken tool, with secrets r
   assert.doesNotMatch(result.reason, /hunter2/);
 });
 
-test('an Engineer who solves a conflict by merging main is not refused for the files of main', async () => {
-  const t = cardAtWork();
-  commitFiles(t.worktree.path, { [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n" });
-  t.pushToMain({ [CODE]: 'export const theirs = 1;\n', 'lib/from-main.ts': 'export {};\n' });
-  const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, reason: 'conflict', files: [CODE] };
-  const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
-    card: { ...t.card, designFiles: [CODE, TEST] },
-    plan: [TASK],
-    actionsFor: (order) => [
-      ...loadSkills('engineer'),
-      { sh: '! git merge -q origin/main' },
-      writeFile(CODE, 'export const mine = 1;\nexport const theirs = 1;'),
-      commitOnly(CODE),
-      bash(`node --test ${TEST}`),
-      ...handOver(order, exampleFor(order, 3)),
-    ],
+describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () => {
+  const README = 'README.md';
+  const readmeWith = (changes) => ['title', 'one', 'two', 'three', 'end'].map((line) => changes[line] ?? line).join('\n');
+  const CI_FAILED = { reason: 'ci-failed', checks: ['CI / test'], log: 'one test failed' };
+  const MAIN_CHANGES_CODE = { [CODE]: 'export const theirs = 1;\n', 'lib/from-main.ts': 'export {};\n' };
+  const BOTH_IN_CODE = { [CODE]: 'export const mine = 1;\nexport const theirs = 1;' };
+
+  async function mergeMain({ fromMain, why, solved }) {
+    const t = cardAtWork({ files: { [README]: readmeWith({}) } });
+    commitFiles(t.worktree.path, {
+      [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n", [README]: readmeWith({ title: 'the docs' }),
+    });
+    t.pushToMain(fromMain);
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, ...why };
+    const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'),
+        { sh: 'git merge -q --no-edit origin/main || true' },
+        ...Object.entries(solved).map(([file, text]) => writeFile(file, text)),
+        commitOnly(...Object.keys(solved)),
+        bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 3)),
+      ],
+    });
+    return result;
+  }
+
+  for (const [what, round] of [
+    ['the files of main', { fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] }, solved: BOTH_IN_CODE }],
+    ['a conflict in the docs', {
+      fromMain: { [README]: readmeWith({ title: 'from main' }) }, why: { reason: 'conflict', files: [README] },
+      solved: { [README]: readmeWith({ title: 'the docs, from main' }) },
+    }],
+    ['docs that merged cleanly beside a conflict in the code', {
+      fromMain: { ...MAIN_CHANGES_CODE, [README]: readmeWith({ end: 'from main' }) },
+      why: { reason: 'conflict', files: [CODE] }, solved: BOTH_IN_CODE,
+    }],
+    ['docs that merged cleanly on a fix of red CI', {
+      fromMain: { [README]: readmeWith({ end: 'from main' }) }, why: CI_FAILED, solved: { [CODE]: 'export const mine = 2;' },
+    }],
+  ]) {
+    test(`is not refused for ${what}`, async () => {
+      const result = await mergeMain(round);
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    });
+  }
+
+  test('is refused for a file outside the design that main did not change', async () => {
+    const result = await mergeMain({
+      fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] },
+      solved: { ...BOTH_IN_CODE, [README]: readmeWith({ title: 'the docs of the Engineer' }) },
+    });
+    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: ask the Architect` });
   });
-  assert.equal(result.kind, 'accepted', JSON.stringify(result));
 });
 
 describe('a second try', { concurrency: 4 }, () => {

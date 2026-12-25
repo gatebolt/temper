@@ -267,6 +267,7 @@ test('a reason over many lines stays in its own line', () => {
 const replyFacts: HandoffFacts = {
   ...STORY_FACTS,
   committedFiles: [],
+  changedByCardAndMain: [],
   note: reviewNote,
   reviewRange: '9b2e0d1..4f1c2ab',
 };

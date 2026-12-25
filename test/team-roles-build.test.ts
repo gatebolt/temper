@@ -129,6 +129,15 @@ test('Engineer: a changed file outside the design is refused', () => {
   assertEngineerRefused(read, 'lib/other.ts is outside the design: ask the Architect');
 });
 
+test('Engineer: a first build is held to the design, also in a file that main changed too', () => {
+  const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
+    changedFiles: ['test/csv.test.ts', 'README.md'],
+    committedFiles: ['test/csv.test.ts', 'README.md'],
+    changedByCardAndMain: ['README.md'],
+  });
+  assertEngineerRefused(read, 'README.md is outside the design: ask the Architect');
+});
+
 test('Engineer: a card with no design allows any changed file', () => {
   const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
     designFiles: null,
@@ -154,6 +163,8 @@ const CI_FAILED: Note = { ...toEngineer, reason: 'ci-failed', checks: ['CI / tes
 const NO_TEST = 'no-failing-test:';
 const RENAME = '- R2 — a rename changes no behaviour';
 const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';
+const SOLVED_CONFLICT = [COMMIT, NO_TEST, '- the whole round — only the conflict was solved', ...TEST_PASSED];
+const DOCS_FROM_BOTH = { note: CONFLICT, changedByCardAndMain: ['README.md'] };
 const UNTOUCHED = { note: CI_FAILED, changedFiles: [], committedFiles: [] };
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
 
@@ -168,10 +179,11 @@ for (const [what, lines, changes] of [
     [COMMIT, NO_TEST, '- R1 – only a comment changed', RENAME, ...TEST_PASSED],
     { note: TWO_FINDINGS },
   ],
+  ['no failing test on a conflict and a reason for the whole round', SOLVED_CONFLICT, { note: CONFLICT }],
   [
-    'no failing test on a conflict and a reason for the whole round',
-    [COMMIT, NO_TEST, '- the whole round — only the conflict was solved', ...TEST_PASSED],
-    { note: CONFLICT },
+    'a file outside the design that the card and main both changed',
+    SOLVED_CONFLICT,
+    { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/csv.ts'] },
   ],
   ['nothing to fix after red CI, without commit or tests', [NOTHING_TO_FIX], UNTOUCHED],
 ] satisfies [string, string[], Partial<HandoffFacts>][]) {
@@ -211,6 +223,12 @@ for (const [what, lines, changes, reason] of [
     [COMMIT, NO_TEST, '- R1 — a rename', ...TEST_PASSED],
     { note: CONFLICT },
     'no-failing-test: expected "no-failing-test:" then "- the whole round — <why>" lines: R1 — a rename',
+  ],
+  [
+    'another file outside the design beside one that the card and main both changed',
+    SOLVED_CONFLICT,
+    { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/other.ts'] },
+    'lib/other.ts is outside the design: ask the Architect',
   ],
   [
     'nothing to fix with a changed file',
