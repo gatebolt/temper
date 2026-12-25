@@ -7,12 +7,14 @@ import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts
 import type { RoleStep, Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
+import { WAY_ON, wayOnOptions, type Stop, type Wording } from './ways-on.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
-// A loop tries five things at most: four rounds that failed and a decision. Five of these fit there too.
-const LONGEST_TRY = 1_250;
+// All tries together. A loop tries five things, and one more each time the user moves the card to Ready.
+const LONGEST_TRIES = 6_250;
+const USUAL_TRIES = 5;
 const LONGEST_QUESTION = 6_000;
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
@@ -36,26 +38,41 @@ const SCRATCH_AS_ON_MAIN =
 // A new card gets a branch and a folder of its own, so what this one has is left alone.
 const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
-const FOLLOWED_AGAIN = `move the card to ${COLUMN.inProgress}: temper follows the pull request again`;
+const FOLLOWED_AGAIN = `move the card to ${COLUMN.ready}: temper follows the pull request again`;
 const CLOSE_PULL_REQUEST = `close the pull request, and temper moves the card to ${COLUMN.backlog}`;
 const ALREADY_IN_PROGRESS: NeedsYou = {
   happened: `This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
+  wayOn: WAY_ON.placeLost,
   options: finishOrStartAgain("the card's branch"),
 };
 
+type WentWrong = { stop: Stop; happened: string };
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
-  const happened = whatWentWrong(whoStopped(step), result, errorText);
-  return happened === null ? null : stopped(happened, branch);
+  const wrong = whatWentWrong(whoStopped(step), result, errorText);
+  if (wrong === null) return null;
+  const { stop, happened } = wrong;
+  return goesOn(stop, happened, partyInWords(step.role), branch);
+}
+
+function goesOn(stop: Stop, happened: string, who: string, branch: string, wording?: Wording): NeedsYou {
+  const wayOn = WAY_ON[stop];
+  return { happened, wayOn, options: endingWith(finishYourself(branch), wayOnOptions(wayOn, who, wording)) };
+}
+
+function endingWith(last: string, options: string[]): NeedsYou['options'] {
+  const [first, ...rest] = [...options, last];
+  return [first, ...rest];
 }
 
 export function refusedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
   const reasons = tries.map(({ why }, index) => `try ${index + 1}: ${cutTo(LONGEST_REASON, why)}`);
-  return stopped(
-    withDetails(`${whoStopped(step)} had two tries, and neither gave a report that temper can accept`, reasons),
-    branch,
+  const happened = withDetails(
+    `${whoStopped(step)} had two tries, and neither gave a report that temper can accept`,
+    reasons,
   );
+  return goesOn('refusedTwice', happened, partyInWords(step.role), branch);
 }
 
 // The question is cut to size here, so it must be redacted already.
@@ -65,57 +82,59 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
   const asked = withDetails(`${atLineStart(workerInWords({ role, task }))} asks you`, [
     cutTo(LONGEST_QUESTION, questions.join('\n')),
   ]);
+  const [first, ...others] = wayOnOptions(WAY_ON.question, asker, {
+    withoutAnswer: 'decides itself, or asks again',
+  });
   return {
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
-    options: [
-      `comment \`Answer: ...\` on this card with your answer. ${atLineStart(asker)} goes on with it.`,
-      `move the card to ${COLUMN.ready} without an answer: ${asker} decides itself, or asks again.`,
-      `move the card to ${COLUMN.backlog} to leave it for later.`,
-    ],
+    wayOn: WAY_ON.question,
+    options: [first, ...others],
   };
 }
 
 // `tried` is cut to size here, so it must be redacted already.
 export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
-  return stopped(withDetails(what, [tried.map(tryInShort).join('\n\n')]), branch);
+  const longest = Math.floor(LONGEST_TRIES / Math.max(tried.length, USUAL_TRIES));
+  const happened = withDetails(what, [tried.map((one) => tryInShort(one, longest)).join('\n\n')]);
+  return goesOn('fixFailedAfterDecision', happened, 'the team', branch);
 }
 
-function tryInShort({ text, log }: Tried): string {
-  if (log === null) return cutTo(LONGEST_TRY, text);
-  const what = cutTo(LONGEST_TRY / 2, text);
-  return `${what}\n${cutToEnd(LONGEST_TRY - what.length, log)}`;
+function tryInShort({ text, log }: Tried, longest: number): string {
+  if (log === null) return cutTo(longest, text);
+  const what = cutTo(Math.floor(longest / 2), text);
+  return `${what}\n${cutToEnd(longest - what.length, log)}`;
 }
 
 export function stopped(happened: string, branch: string): NeedsYou {
-  return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
+  return goesOn('toPutRight', happened, 'temper', branch);
+}
+
+// For a card whose place temper has not kept, or will not keep.
+export function leftToUser(happened: string, branch: string): NeedsYou {
+  return { happened, wayOn: WAY_ON.placeLost, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
 export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
-  const mainFirst = 'put the gate right on main first';
-  return {
-    happened,
-    options: [
-      `${mainFirst}, and merge main into the branch. Then ${finishFrom(`the branch ${branch}`)}`,
-      `${mainFirst}, then ${START_AGAIN}`,
-    ],
-  };
+  return goesOn('redOnMain', happened, 'temper', branch, { beforeReady: 'put the gate right on main first' });
 }
 
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
-  const restoreIt = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
-  return {
-    happened,
-    options: [`${restoreIt}. Then ${finishFrom(`the branch ${branch}`)}`, `start again: ${NEW_CARD}`],
-  };
+  const beforeReady = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
+  return goesOn('branchGone', happened, 'temper', branch, { beforeReady });
 }
 
 export function notStarted(happened: string): NeedsYou {
-  return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
+  return {
+    happened,
+    wayOn: WAY_ON.notStarted,
+    options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF],
+  };
 }
 
 export function worktreeFolderTaken(folder: string): NeedsYou {
   return {
     happened: `temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
+    wayOn: WAY_ON.folderTaken,
     options: [`${NEW_CARD}: it gets a folder of its own`, BUILD_IT_YOURSELF],
   };
 }
@@ -123,6 +142,7 @@ export function worktreeFolderTaken(folder: string): NeedsYou {
 export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   return {
     happened,
+    wayOn: WAY_ON.pullRequest,
     options: [`fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`, CLOSE_PULL_REQUEST],
   };
 }
@@ -130,32 +150,38 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
 export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
   return {
     happened,
+    wayOn: WAY_ON.pullRequest,
     options: [
-      `put it right on main first, then move the card to ${COLUMN.inProgress}: temper merges main into the branch and follows the pull request again`,
+      `put it right on main first, then move the card to ${COLUMN.ready}: temper merges main into the branch and follows the pull request again`,
       CLOSE_PULL_REQUEST,
     ],
   };
 }
 
 export function othersPushed(happened: string, branch: string, worktree: string | null): NeedsYou {
-  const landIt = `mark its pull request ready, or open one if there is none, merge it and move the card to ${COLUMN.done}`;
-  const leave = `leave that machine, ${ROLES_CAN_WRITE_HOOKS}. On GitHub or in your own clone, ${landIt}`;
-  return { happened, options: [`${keepEverybodysCommits(branch, worktree)}, then ${leave}`] };
-}
-
-export function othersPushedWhileBuilding(happened: string, branch: string, worktree: string | null): NeedsYou {
+  const beforeReady = keepEverybodysCommits(branch, worktree);
+  const finish = `keep both in the same way, then ${finishYourself(branch)}`;
   return {
     happened,
+    wayOn: WAY_ON.othersPushed,
+    options: endingWith(finish, wayOnOptions(WAY_ON.othersPushed, 'temper', { beforeReady })),
+  };
+}
+
+export function othersPushedAndLeftToUser(happened: string, branch: string, worktree: string | null): NeedsYou {
+  return {
+    happened,
+    wayOn: WAY_ON.placeLost,
     options: [`${keepEverybodysCommits(branch, worktree)}, then ${finishFrom(`the branch ${branch}`)}`],
   };
 }
 
 export function halfBuiltNotFollowed(happened: string, branch: string): NeedsYou {
-  return { ...stopped(happened, branch), also: ["temper's clone may hold newer commits than GitHub."] };
+  return { ...leftToUser(happened, branch), also: ["temper's clone may hold newer commits than GitHub."] };
 }
 
 export function pullRequestNotFollowed(happened: string): NeedsYou {
-  return { happened, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
+  return { happened, wayOn: WAY_ON.pullRequest, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
 }
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
@@ -174,6 +200,7 @@ function typeProblem({ type, isAlone }: BoardCard): NeedsYou | null {
 export function withoutKnownType(type: string | null): NeedsYou {
   return {
     happened: type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`,
+    wayOn: WAY_ON.notBuildable,
     options: [
       `give the card the label type:story, if it is a Story, then move it to ${COLUMN.ready}`,
       BUILD_IT_YOURSELF,
@@ -186,6 +213,7 @@ function columnProblem(column: string): NeedsYou | null {
   if (column === COLUMN.inProgress) return ALREADY_IN_PROGRESS;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
+    wayOn: WAY_ON.notBuildable,
     options: [`move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF],
   };
 }
@@ -201,6 +229,10 @@ function keepEverybodysCommits(branch: string, worktree: string | null): string 
     `then \`${GIT_WITH_GH_LOGIN} push origin ${branch}\` ` +
     `(if the pull conflicts, first commit the merge with \`${GIT_WITHOUT_HOOKS} commit\`)`
   );
+}
+
+function finishYourself(branch: string): string {
+  return `finish it yourself from the branch ${branch} in your own clone, or ${NEW_CARD}. temper's README says how.`;
 }
 
 function finishFrom(branch: string): string {
@@ -224,6 +256,7 @@ function onTempersBoard(ticket: string): string {
 function notYet(what: string, ticket: string): NeedsYou {
   return {
     happened: `This card is ${what}, and temper cannot build that until ${onTempersBoard(ticket)}.`,
+    wayOn: WAY_ON.notBuildable,
     options: [
       BUILD_IT_YOURSELF,
       `leave it in ${COLUMN.blocked} until ${ticket} is done, then move it to ${COLUMN.ready}`,
@@ -236,38 +269,49 @@ function whoStopped(step: RoleStep): string {
   return step.note?.reason === 'question' ? `${who}, who was answering ${askerInWords(step.note)},` : who;
 }
 
-function whatWentWrong(who: string, result: SettledResult, errorText: string): string | null {
+function whatWentWrong(who: string, result: SettledResult, errorText: string): WentWrong | null {
   switch (result.kind) {
     case 'accepted':
       return problemReported(who, result.handoff);
     case 'broken-tool':
-      return withDetails(`${who} ended, but temper could not check its report`, [result.reason]);
+      return {
+        stop: 'brokenTool',
+        happened: withDetails(`${who} ended, but temper could not check its report`, [result.reason]),
+      };
     case 'died':
-      return errorText === ''
-        ? `${who} stopped before it was done, and gave no error.`
-        : withDetails(`${who} stopped before it was done`, [errorText]);
+      return { stop: 'died', happened: howItDied(who, errorText) };
   }
 }
 
-function problemReported(who: string, handoff: Handoff): string | null {
+function howItDied(who: string, errorText: string): string {
+  return errorText === ''
+    ? `${who} stopped before it was done, and gave no error.`
+    : withDetails(`${who} stopped before it was done`, [errorText]);
+}
+
+function problemReported(who: string, handoff: Handoff): WentWrong | null {
   switch (handoff.kind) {
     case 'question':
       return null;
     case 'stuck':
-      return withDetails(`${who} got stuck. This is the command that failed, and its error`, [
-        `command: ${handoff.command}`,
-        'error:',
-        handoff.error,
-      ]);
+      return {
+        stop: 'stuck',
+        happened: withDetails(`${who} got stuck. This is the command that failed, and its error`, [
+          `command: ${handoff.command}`,
+          'error:',
+          handoff.error,
+        ]),
+      };
     case 'done':
       return tooManyPoints(who, handoff);
   }
 }
 
-function tooManyPoints(who: string, { role, fields }: DoneHandoff): string | null {
+function tooManyPoints(who: string, { role, fields }: DoneHandoff): WentWrong | null {
   if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
   const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
-  return withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
+  const happened = withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
+  return { stop: 'tooManyPoints', happened };
 }
 
 export function withDetails(what: string, details: readonly string[]): string {

@@ -234,7 +234,7 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
   assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
-  assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to In Progress`));
+  assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to Ready: temper follows the pull request again`));
   const before = t.comments().length;
   assert.equal(await t.upkeep(), 'skipped', 'a Blocked PR is not blocked again every cycle');
   assert.equal(t.comments().length, before);
@@ -307,7 +307,7 @@ describe('a check that failed on the pull request', () => {
     assert.equal(t.prs.get(t.card.id).phase, 'blocked');
     const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
     assert.ok(needsYou.includes(`The check ${name} failed on the pull request ${URL}, and it fails on main too`), needsYou);
-    assert.match(needsYou, /A \(recommended\): put it right on main first, then move the card to In Progress: temper merges main into the branch and follows the pull request again/);
+    assert.match(needsYou, /A \(recommended\): put it right on main first, then move the card to Ready: temper merges main into the branch and follows the pull request again/);
   }
 
   test('and on main too Blocks the card with the log of that check, whatever else failed', async () => {

@@ -39,7 +39,7 @@ const lookedAtMain = (t) => t.posts.some((line) => line.includes('on main: '));
 const scratchLeft = (t) => existsSync(t.o.paths.land) && readdirSync(t.o.paths.land).length > 0;
 const now = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))?.[1];
 const LOOKS_AT_MAIN = 'a gate failed, and temper runs the gates on main to see whether it fails there too';
-const NEEDS_MAIN_RIGHT = /A \(recommended\): put the gate right on main first, and merge main into the branch\. Then finish it yourself/;
+const NEEDS_MAIN_RIGHT = /A \(recommended\): put the gate right on main first, then move the card to Ready: temper goes on where it stopped/;
 
 async function assertBlocked(t, ...reasons) {
   await t.finish();

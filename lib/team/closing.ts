@@ -3,7 +3,7 @@ import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { BackupResult } from './backup.ts';
 import type { Advance, Build, Ending } from './build.ts';
-import { othersPushedWhileBuilding } from './core/decisions/stops.ts';
+import { othersPushed, othersPushedAndLeftToUser } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { dropFix } from './finished-cards.ts';
@@ -21,7 +21,12 @@ export function pushCommits({ o, backup, prUrl }: Build): BackupResult {
 }
 
 export function keepEverybodysCommits({ branch, worktree }: Build, happened: string): NeedsYou {
-  return othersPushedWhileBuilding(happened, branch, worktree?.trustedPath() ?? null);
+  return othersPushed(happened, branch, worktree?.trustedPath() ?? null);
+}
+
+function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
+  if (needs.wayOn !== 'none') return keepEverybodysCommits(build, needs.happened);
+  return othersPushedAndLeftToUser(needs.happened, build.branch, build.worktree?.trustedPath() ?? null);
 }
 
 // A move that Kaneo made and could not confirm is temper's own, not the user's.
@@ -54,7 +59,7 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
   if (ending.kind === 'block') {
     const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
     const also = [isAllWritten ? null : unsaved, notOnGithub].filter((text) => text !== null);
-    const needs = lastPush.othersPushed ? keepEverybodysCommits(build, ending.needs.happened) : ending.needs;
+    const needs = lastPush.othersPushed ? withCommitsKept(build, ending.needs) : ending.needs;
     await block(o, ctx, card, { ...needs, also });
     dropFix(m.finishedCards, card.id);
     return;

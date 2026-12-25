@@ -396,8 +396,8 @@ describe('a gate that is red on the card', () => {
     const t = await setup({ gates: RED });
     await assertBlocked(t, await t.land(), /^this gate fails on main too, so temper starts no fix: echo .*: error: it is broken$/);
     assert.ok(needsYou(t).includes('temper could not land the card:\n```text\nthis gate fails on main too'), needsYou(t));
-    assert.match(needsYou(t), /A \(recommended\): put the gate right on main first, and merge main into the branch\. Then finish it yourself from the branch feat\/kan-1-add-thing/);
-    assert.match(needsYou(t), /B: put the gate right on main first, then start again: make a new card/);
+    assert.match(needsYou(t), /A \(recommended\): put the gate right on main first, then move the card to Ready: temper goes on where it stopped/);
+    assert.match(needsYou(t), /C: finish it yourself from the branch feat\/kan-1-add-thing in your own clone, or make a new card/);
     assert.equal(t.told.at(-1), 'a gate failed, and temper runs the gates on main to see whether it fails there too');
   });
 
@@ -435,7 +435,7 @@ describe('a gate that is red on the card', () => {
       `#!/bin/sh\nif [ -e "${once}" ]; then echo "temper-gates: no space left" >&2; exit 2; fi\ntouch "${once}"\nexec "${process.execPath}" "${real}" "$@"\n`);
     await assertBlocked(t, await t.land({ gatesCommand: [program] }),
       /cannot tell whether it fails on main too, so it starts no fix: the gates could not run there: temper-gates: no space left$/);
-    assert.match(needsYou(t), /A \(recommended\): finish it yourself from the branch/);
+    assert.match(needsYou(t), /A \(recommended\): put the cause right, if there is something to put right, then move the card to Ready/);
   });
 
   test('is a fix, with main\'s gates never run, when only the card\'s own Gates: line has it', async () => {
@@ -930,7 +930,8 @@ test('commits that somebody pushed to the branch Block the land, with advice tha
   const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
   assert.match(needsYou, /the branch on GitHub has commits that temper does not have/);
   assert.match(needsYou, /on the watcher's machine, as the watcher's user/);
-  assert.doesNotMatch(needsYou, /delete|move the card to Ready/);
+  assert.match(needsYou, /then move the card to Ready: temper goes on where it stopped/);
+  assert.doesNotMatch(needsYou, /delete/);
   const folder = /`(\/[^`]+)`/.exec(needsYou)?.[1];
   assert.equal(folder, realpathSync(t.worktree));
   const [pull, push, ...afterAConflict] = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);

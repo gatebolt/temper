@@ -188,6 +188,51 @@ test('the design and the plan are no decisions', () => {
   assert.equal(whatNow([GATE, plan, FIX, GATE], 'landing', 'card'), 'decide');
 });
 
+const ANSWERED: CardEvent = { kind: 'user-answered', answer: 'Quote every field.' };
+const RETRIED: CardEvent = { kind: 'retried' };
+const SENT_UP = roundBy('engineer', { fields: { 'outside-design': ['README.md — a line is gone'] } });
+const FAILED_DECISION: CardEvent[] = [GATE, FIX, GATE, DECISION, FIX, GATE];
+const SENT_UP_AGAIN: CardEvent[] = [GATE, SENT_UP, DECISION, SENT_UP];
+
+for (const [what, stopped, trouble] of [
+  ['a fix that failed after the decision', FAILED_DECISION, [FIX, GATE]],
+  ['a file that was sent up again after the decision', SENT_UP_AGAIN, [SENT_UP]],
+] satisfies [string, CardEvent[], CardEvent[]][]) {
+  const landing = (...later: CardEvent[]) => whatNow([...stopped, ...later], 'landing', 'card');
+
+  test(`${what} asks the user, and a move to Ready gives one more fix`, () => {
+    assert.equal(landing(), 'ask-user');
+    assert.equal(landing(RETRIED), 'fix');
+    assert.equal(landing(RETRIED, ...trouble), 'ask-user');
+    assert.equal(landing(RETRIED, ...trouble, RETRIED), 'fix');
+  });
+
+  test(`the user's answer to ${what} gives a fix, also when the role that fixes stops and is retried`, () => {
+    assert.equal(landing(ANSWERED), 'fix');
+    assert.equal(landing(ANSWERED, { kind: 'stopped', soFar: null }, RETRIED), 'fix');
+  });
+}
+
+test("the counts start at 0 after the user's answer, and a decision comes before the user is asked again", () => {
+  const answered = [...FAILED_DECISION, ANSWERED, FIX, GATE];
+  assert.equal(whatNow(answered, 'landing', 'card'), 'fix');
+  assert.equal(whatNow([...answered, FIX, GATE], 'landing', 'card'), 'decide');
+  assert.equal(whatNow([...answered, FIX, GATE, DECISION, FIX, GATE], 'landing', 'card'), 'ask-user');
+});
+
+test("a file that is sent up after the user's answer goes to the Architect, and then to the user", () => {
+  const sentUp = [...SENT_UP_AGAIN, ANSWERED, SENT_UP];
+  assert.equal(whatNow(sentUp, 'landing', 'card'), 'decide');
+  assert.equal(whatNow([...sentUp, DECISION], 'landing', 'card'), 'fix');
+  assert.equal(whatNow([...sentUp, DECISION, SENT_UP], 'landing', 'card'), 'ask-user');
+});
+
+for (const said of [ANSWERED, RETRIED]) {
+  test(`${said.kind} while the senior role decides leaves the decision to that role`, () => {
+    assert.equal(whatNow([GATE, FIX, GATE, { kind: 'stopped', soFar: null }, said], 'landing', 'card'), 'decide');
+  });
+}
+
 test('a judge that has not failed is a mistake in temper', () => {
   assert.throws(() => whatNow([reviewed({})], 'reviewer', 1), {
     message: 'the Reviewer has not failed on task 1, so nothing is to be fixed',

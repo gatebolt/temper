@@ -8,7 +8,7 @@ import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket, savedStory } from './card-ticket.ts';
 import type { CardNames } from './card-types.ts';
 import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
-import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
+import { leftToUser, notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
@@ -77,7 +77,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
-    stop: (newest, happened) => stopNow(build, newest, { kind: 'block', needs: whatToDo(build, happened) }),
+    stop: (newest, happened) => stopNow(build, newest, { kind: 'block', needs: whatToDo(build, happened, leftToUser) }),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'leave', why }),
   };
 }
@@ -215,8 +215,8 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
 }
 
 // The branch is made with the worktree.
-function whatToDo({ worktree, branch }: Build, happened: string): NeedsYou {
-  return worktree === null ? notStarted(happened) : stopped(happened, branch);
+function whatToDo({ worktree, branch }: Build, happened: string, withBranch = stopped): NeedsYou {
+  return worktree === null ? notStarted(happened) : withBranch(happened, branch);
 }
 
 async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unknown): Promise<void> {

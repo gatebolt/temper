@@ -59,6 +59,11 @@ function soFarOf(step: RoleStep): RoundSoFar {
   };
 }
 
+// The start commit and the sessions stay, as they may hold the proof.
+function withNewTries(soFar: RoundSoFar): RoundSoFar {
+  return { ...soFar, refusedTries: [] };
+}
+
 function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
   const { role, task, round } = asker;
   const handoff = { kind: 'question', role, task, round, sessionId: 's1', summary: 'Asked.' } as const;
@@ -293,7 +298,7 @@ for (const [event, answer] of [
     assert.deepEqual(roleAfter([...BEFORE_TASK_2, { kind: 'stopped', soFar }, event]), {
       ...ENGINEER,
       answers: [{ ...TO_ENGINEER, from: 'user', questions: null, answer, notes: null }],
-      soFar,
+      soFar: withNewTries(soFar),
     });
   });
 
@@ -301,7 +306,7 @@ for (const [event, answer] of [
     const expert = roleAfter(ENGINEER_ASKED);
     const soFar = soFarOf(expert);
     const step = roleAfter([...ENGINEER_ASKED, { kind: 'stopped', soFar }, event]);
-    assert.deepEqual([step.note, step.round, step.soFar], [expert.note, expert.round, soFar]);
+    assert.deepEqual([step.note, step.round, step.soFar], [expert.note, expert.round, withNewTries(soFar)]);
     assert.deepEqual(step.answers, [
       {
         reason: 'answered',
@@ -327,7 +332,7 @@ test('a role that stops before its next session keeps the answers and the round 
     step.answers.map(({ from }) => from),
     ['architect', 'user'],
   );
-  assert.deepEqual(step.soFar, soFarOf(ENGINEER));
+  assert.deepEqual(step.soFar, withNewTries(soFarOf(ENGINEER)));
 });
 
 test('an answer of the Tech lead after a failed fix is no decision', () => {
@@ -439,8 +444,78 @@ for (const [what, events, message] of [
   });
 }
 
+const FIX_FAILED_TWICE = follow(twoTasks, {
+  rounds: { 'reviewer 1 r1': found(blockingFinding('R1')), 'reviewer 1 r2': STILL_R1, 'reviewer 1 r3': STILL_R1 },
+});
+const AT_THE_USER = FIX_FAILED_TWICE.events;
+const STOPPED: CardEvent = { kind: 'stopped', soFar: null };
+const failsAgain = (step: RoleStep): CardEvent[] => {
+  const built: CardEvent = { kind: 'round', ...accepted(step) };
+  const reviewer = roleAfter([...AT_THE_USER, STOPPED, { kind: 'retried' }, built]);
+  return [built, { kind: 'round', ...accepted(reviewer, STILL_R1) }];
+};
+
+test("the user's answer after a failed decision reaches the Engineer, in place of that decision", () => {
+  assert.equal(stepAfter(AT_THE_USER).kind, 'ask-user');
+  const step = roleAfter([...AT_THE_USER, STOPPED, { kind: 'user-answered', answer: 'Use the csv package.' }]);
+  assert.equal(nameOf(step), 'engineer 1 r4');
+  assert.deepEqual(findingIdsOf(step.note), ['R1']);
+  assert.deepEqual(
+    step.answers.map(({ from, to, answer }) => [from, to, answer]),
+    [['user', 'engineer', 'Use the csv package.']],
+  );
+  assert.equal(step.decision, null);
+});
+
+test('a card retried after a failed decision gets one more fix, and then the user sees all that was tried', () => {
+  const retried: CardEvent[] = [...AT_THE_USER, STOPPED, { kind: 'retried' }];
+  const step = roleAfter(retried);
+  assert.equal(nameOf(step), 'engineer 1 r4');
+  assert.equal(step.decision?.answer, ANSWER);
+  const asked = stepAfter([...retried, ...failsAgain(step)]);
+  assert.ok(asked.kind === 'ask-user', nameOf(asked));
+  assert.equal(asked.what, 'The Reviewer has blocked 4 times in a row on task 1, the last time after a decision');
+  assert.deepEqual(
+    asked.tried.map(({ text }) => text.split('\n')[0]),
+    [
+      'The Reviewer (task 1, round 1):',
+      'The Reviewer (task 1, round 2):',
+      'The Tech lead (the whole card, round 2) decided:',
+      'The Reviewer (task 1, round 3):',
+      'The Reviewer (task 1, round 4):',
+    ],
+  );
+});
+
+test('a file sent up again after a retry shows each time it was sent up after the decision', () => {
+  const { events } = follow(twoTasks, {
+    rounds: { 'reviewer 1 r1': STILL_R1, 'engineer 1 r2': NEEDS_README, 'engineer 1 r3': NEEDS_README },
+  });
+  const retried: CardEvent[] = [...events, STOPPED, { kind: 'retried' }];
+  const asked = stepAfter([...retried, { kind: 'round', ...accepted(roleAfter(retried), NEEDS_README) }]);
+  assert.ok(asked.kind === 'ask-user', nameOf(asked));
+  assert.deepEqual(
+    asked.tried.map(({ text }) => text.split('\n')[0]),
+    [
+      'The Reviewer (task 1, round 1):',
+      'The Architect (the whole card, round 2) decided:',
+      'The Engineer (task 1, round 3):',
+      'The Engineer (task 1, round 4):',
+    ],
+  );
+});
+
+test('a role that got stuck runs again in the same round, as often as the user moves the card to Ready', () => {
+  const soFar = soFarOf(ENGINEER);
+  const once: CardEvent[] = [...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }];
+  assert.equal(nameOf(roleAfter(once)), nameOf(ENGINEER));
+  const later = { ...soFar, sessions: [...soFar.sessions, 's9'] } satisfies RoundSoFar;
+  const twice = roleAfter([...once, { kind: 'stopped', soFar: later }, { kind: 'retried' }]);
+  assert.deepEqual([nameOf(twice), twice.soFar], [nameOf(ENGINEER), withNewTries(later)]);
+});
+
 const HISTORIES = 20_000;
-const MOST_STEPS = 400;
+const MOST_STEPS_ALONE = 400;
 const LANDING_FAILURES: LandingFailure[] = [GATE_FAILED, CI_FAILED, CONFLICT];
 
 function randomFrom(seed: number): () => number {
@@ -478,12 +553,15 @@ function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Ou
   return {};
 }
 
+function saidByUser({ oneOf }: Chance): CardEvent {
+  return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY }]);
+}
+
 function randomEvent(step: Step, chance: Chance): CardEvent | null {
   switch (step.kind) {
     case 'ask-user':
-      return null;
     case 'ask-question':
-      return chance.oneOf([null, { kind: 'retried' }, { kind: 'user-answered', answer: REPLY }]);
+      return chance.happens(0.3) ? null : saidByUser(chance);
     case 'merge-base':
       return { kind: 'base-merged' };
     case 'clear-scratch':
@@ -497,21 +575,34 @@ function randomEvent(step: Step, chance: Chance): CardEvent | null {
   }
 }
 
+// The role that stopped goes on with the same job, whatever the user says.
+function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | null, chance: Chance): void {
+  events.push({ kind: 'stopped', soFar: chance.happens(0.5) ? soFarOf(step) : null }, saidByUser(chance));
+  const next = nextStep({ plan, events });
+  assert.ok(next.kind === 'run', next.kind);
+  assert.deepEqual([nameOf(next), next.note], [nameOf(step), step.note]);
+}
+
+const isByUser = ({ kind }: CardEvent) => kind === 'retried' || kind === 'user-answered';
+
 // Gives the kind of the step that ended the history.
 function playHistory(seed: number): Step['kind'] {
   const chance = chanceFrom(seed);
   const events: CardEvent[] = [];
-  while (events.length < MOST_STEPS) {
+  while (events.length - events.findLastIndex(isByUser) <= MOST_STEPS_ALONE) {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-    const step = nextStep({ plan: isPlanned ? twoTasks : null, events });
+    const plan = isPlanned ? twoTasks : null;
+    const step = nextStep({ plan, events });
+    if (step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);
     const event = randomEvent(step, chance);
     if (event === null) return step.kind;
     events.push(event);
+    if (step.kind === 'ask-user') assert.equal(nextStep({ plan, events }).kind, 'run', 'the user has said what to do');
   }
-  throw new Error(`no end after ${MOST_STEPS} steps`);
+  throw new Error(`no end after ${MOST_STEPS_ALONE} steps without the user`);
 }
 
-test(`${HISTORIES} random histories with questions each end at landing or at the user`, () => {
+test(`${HISTORIES} random histories with questions, stops and retries each end at landing or at the user`, () => {
   const endings = new Set<Step['kind']>();
   for (let seed = 1; seed <= HISTORIES; seed++) {
     try {

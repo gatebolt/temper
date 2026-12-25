@@ -542,7 +542,7 @@ describe('the backup', { concurrency: 3 }, () => {
     assert.match(needsYou, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
     assert.ok(needsYou.includes(`\`${realpathSync(t.worktree)}\``), needsYou);
     assert.match(needsYou, /`git -c core\.hooksPath=\/dev\/null -c credential\.helper='!gh auth git-credential' pull /);
-    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}`));
+    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH} in your own clone`));
     assert.doesNotMatch(needsYou, /delete/);
   });
 
@@ -552,7 +552,7 @@ describe('the backup', { concurrency: 3 }, () => {
     fakeBin(join(t.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');
     await assertStopped(t, /could not be pushed to GitHub:\n```text\n.*pre-receive hook declined/);
-    assert.match(t.needsYou()[0], /start again: make a new card with the same type and description/);
+    assert.match(t.needsYou()[0], /put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/);
   });
 
   test('a branch that a role deleted stops the card', async () => {

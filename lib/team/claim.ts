@@ -9,7 +9,7 @@ import { cardBuild, fixBuild, type CardFacts } from './card-build.ts';
 import { continueStory, tryToUnlabel } from './card-ticket.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
-import { notStarted, stopped, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
+import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -51,7 +51,7 @@ function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | Need
 function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts | NeedsYou {
   ctx.host.fetch();
   const branch = existingBranch(ctx, card.ticket);
-  if (branch !== null) return stopped(`This card already has the branch ${branch}, from earlier work.`, branch);
+  if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
   const settings = readRepoSettings(ctx.host, ctx.main);
   if ('refused' in settings) return notStarted(withDetails('The repo is not ready for temper', [settings.refused]));
   return { names: cardNames(card), criteria, settings };

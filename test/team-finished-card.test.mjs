@@ -97,10 +97,10 @@ function branchIsDeleted(t) {
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
 
-const FINISH_YOURSELF = new RegExp(`- A \\(recommended\\): finish it yourself from the branch ${BRANCH}, [^]*If the pull request is a draft, mark it ready\\. Then merge it\\. [^]*If there is no open pull request, open one`);
-const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request\\. Then finish it yourself`);
+const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
+const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request, then move the card to Ready`);
 
-async function assertNeverStarted(t, reason, whatToDo = FINISH_YOURSELF) {
+async function assertNeverStarted(t, reason, whatToDo = PUT_IT_RIGHT) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);

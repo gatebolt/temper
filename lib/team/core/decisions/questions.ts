@@ -61,7 +61,7 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'retried':
       return afterUser(state, null);
     case 'stopped':
-      return { ...state, goingOn: { ...state.goingOn, soFar: event.soFar ?? state.goingOn.soFar } };
+      return { ...state, goingOn: withNewTries({ ...state.goingOn, soFar: event.soFar ?? state.goingOn.soFar }) };
     // temper's own steps end no role's round: the Check gets its answer after the clear-out.
     case 'base-merged':
     case 'scratch-cleared':
@@ -72,6 +72,11 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };
   }
+}
+
+// Only the user brings a stopped card on, and what the user says or puts right must be able to help.
+function withNewTries(atWork: RoundAtWork): RoundAtWork {
+  return atWork.soFar === null ? atWork : { ...atWork, soFar: { ...atWork.soFar, refusedTries: [] } };
 }
 
 function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { kind: 'asked' }>): State {

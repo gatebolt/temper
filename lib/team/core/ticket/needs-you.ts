@@ -1,5 +1,8 @@
+import type { WayOn } from '../decisions/ways-on.ts';
+
 export type NeedsYou = {
   happened: string;
+  wayOn: WayOn;
   also?: readonly string[];
   options: readonly [string, ...string[]];
 };
