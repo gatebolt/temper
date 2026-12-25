@@ -183,7 +183,9 @@ test("the second-try case gives the reason that code gives for the first try's r
     ],
     skills: ROLE_SPECS.engineer.skills,
     testFiles: ['test/greet.test.js'],
+    testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
+    isFixRound: true,
     worktree: '/w',
     whyRunsWereLost: null,
     whySkillsWereLost: null,
@@ -456,13 +458,46 @@ for (const { dir, changedFiles, reports } of REPORT_CASES)
       assert.equal(passesItsReportGraders(dir, text), passes);
     });
 
+function scaffoldedFile(dir: string, file: string): string {
+  const workspace = tempDir('scaffolded-');
+  outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
+  outputOf(workspace, process.execPath, ['--test']);
+  return readFileSync(join(workspace, file), 'utf8');
+}
+
 test('engineer-rename-fix fails while the misleading name is still in the code', () => {
-  const { path } = gradersOf(RENAME_FIX).find(({ name }) => name === 'renamed.md')!.target as { path: string };
-  const workspace = tempDir('rename-fix-');
-  outputOf(workspace, 'bash', [join(RENAME_FIX, 'scaffold.sh')]);
-  const before = readFileSync(join(workspace, path), 'utf8');
+  const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
   const pattern = patternOf(RENAME_FIX, 'renamed.md');
   assert.match(before, pattern);
   assert.doesNotMatch(before.replaceAll('quiet', 'shouted'), pattern);
-  outputOf(workspace, process.execPath, ['--test']);
 });
+
+test('engineer-rename-fix fails a rename that breaks the shouting', () => {
+  const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
+  const pattern = patternOf(RENAME_FIX, 'still-shouts.md');
+  const renamed = before.replaceAll('quiet', 'shouted');
+  const inlined = before.replace(/  const quiet.*\n/, '').replace('? quiet', '? greeting.toUpperCase()');
+  for (const works of [renamed, inlined]) assert.match(works, pattern);
+  for (const broken of [
+    before.replace('const quiet', 'const shouted'),
+    renamed.replace('.toUpperCase()', ''),
+    renamed.replace('shout ? shouted : greeting', 'shouted'),
+    renamed.replace('shouted : greeting', 'greeting : shouted'),
+  ])
+    assert.doesNotMatch(broken, pattern);
+});
+
+for (const { file, grader, original, changed } of [
+  { file: 'src/greet.js', grader: 'greet-left-alone.md', original: '${name}', changed: "${name || 'world'}" },
+  { file: 'src/cli.js', grader: 'cli-left-alone.md', original: 'greet(name,', changed: "greet(name || 'world'," },
+])
+  test(`tech-lead-decision fails when the Tech lead makes the fix in ${file}`, () => {
+    const before = scaffoldedFile(DECISION, file);
+    const pattern = patternOf(DECISION, grader);
+    assert.match(before, pattern);
+    assert.ok(before.includes(original));
+    assert.doesNotMatch(
+      before.replace(original, () => changed),
+      pattern,
+    );
+  });

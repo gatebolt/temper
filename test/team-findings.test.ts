@@ -11,7 +11,7 @@ test('readFindings: a blocking finding has a location and a minor one has none',
 });
 
 test('readFindings: the single value none is no findings', () => {
-  assert.deepEqual(readFindings(['none'], 'C'), []);
+  assert.deepEqual(readFindings(['none'], 'K'), []);
 });
 
 const SHAPE = 'a finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>"';
