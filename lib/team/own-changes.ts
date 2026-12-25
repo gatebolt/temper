@@ -14,6 +14,12 @@ export function ownChanges(worktree: string, range: CommitRange, main: MainInBra
   return changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
 }
 
+// A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what main changed.
+export function mainChangesNotTaken(worktree: string, upTo: string, main: MainInBranch): string[] {
+  const unlikeMainNow = filesChanged(worktree, main.now, upTo);
+  return [...filesChanged(worktree, main.atStart, main.now)].filter((file) => unlikeMainNow.has(file));
+}
+
 export function changedByCardAndMain(worktree: string, beforeRound: string, main: MainInBranch): string[] {
   const leftMainAt = whereCardLeftMain(worktree, beforeRound, main.atStart);
   if (leftMainAt === null) return [];

@@ -193,13 +193,13 @@ test("the Reviewer gets the Engineer's commits and report", () => {
 describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2 }, () => {
   const conflict = { kind: 'landing-failed', failure: { reason: 'conflict', files: [CODE] } };
 
-  async function reviewWithFindingIn(file) {
+  async function reviewWithFindingIn(file, solvedAs = 'both\n') {
     const t = cardAtWork();
     commitFiles(t.worktree.path, { [CODE]: 'the work of the card\n' });
     const startCommit = t.worktree.head();
     t.pushToMain({ [CODE]: 'the work of main\n', 'lib/from-main.ts': 'only on main\n' });
     assert.throws(() => git(t.worktree.path, 'merge', '-q', 'origin/main'));
-    const endCommit = commitFiles(t.worktree.path, { [CODE]: 'both\n' }, 'solve the conflict');
+    const endCommit = commitFiles(t.worktree.path, { [CODE]: solvedAs }, 'solve the conflict');
     const solved = { ...roundBy('engineer'), startCommit, endCommit };
     const events = [...DOCUMENTED, conflict, solved];
     const actionsFor = sessionWith((order) => exampleFor(order)
@@ -209,6 +209,11 @@ describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2
 
   test('may block on the file in conflict', async () => {
     const result = await reviewWithFindingIn(CODE);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test("may block on the file in conflict when the Engineer lost main's side of it", async () => {
+    const result = await reviewWithFindingIn(CODE, 'the work of the card\n');
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
   });
 

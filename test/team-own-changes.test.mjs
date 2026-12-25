@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { changedByCardAndMain, ownChanges } from '../lib/team/own-changes.ts';
+import { changedByCardAndMain, mainChangesNotTaken, ownChanges } from '../lib/team/own-changes.ts';
 import { changesBetween } from '../lib/team/worktree-snapshots.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
@@ -44,6 +44,14 @@ test('a file that both the role and main changed is its own, though it merged wi
   commitFiles(worktree.path, { 'a.ts': textWith({ five: 'mine' }) });
   role('merge', '-q', '--no-edit', 'origin/main');
   assert.deepEqual(own(), [{ file: 'a.ts', status: 'M' }]);
+});
+
+test('a change on main counts as not taken when the merge dropped it, though the card never changed that file', () => {
+  const { worktree, atStart, pushToMain, role } = roundAtWork({ earlierWork: { 'a.ts': textWith({ one: 'mine' }) } });
+  pushToMain({ 'a.ts': textWith({ one: 'theirs' }), 'b.ts': 'from main\n' });
+  role('merge', '-q', '--no-edit', '-s', 'ours', 'origin/main');
+  const main = { atStart, now: worktree.mainInBranch() };
+  assert.deepEqual(mainChangesNotTaken(worktree.path, 'HEAD', main), ['a.ts', 'b.ts']);
 });
 
 test('a file from main that the role deleted after the merge is its own', () => {
