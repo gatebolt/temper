@@ -680,7 +680,7 @@ test('a rebase conflict with the project branch Blocks the card', async () => {
     t.comments().join('\n'));
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
   assert.ok(existsSync(t.worktree), 'the card keeps its worktree for the fix');
-  assert.deepEqual(t.askedToFix, [{ reason: 'conflict', files: ['thing.txt'] }]);
+  assert.deepEqual(t.askedToFix, []);
 });
 
 test('a project card that changes a file Claude Code loads is Blocked, the project branch untouched', async () => {

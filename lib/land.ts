@@ -280,12 +280,10 @@ function rebaseOnto(target: string, scratch: string, sg: Sg) {
   try {
     sg(scratch, ['rebase', '-q', `origin/${target}`]);
   } catch (err) {
-    // Only a conflict is the card's to fix; anything else (no git identity, say) is the user's.
-    const [conflict, ...others] = sg(scratch, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
+    // Anything but a conflict (no git identity, say) is told in git's own words.
+    const hasConflict = sg(scratch, ['diff', '--name-only', '--diff-filter=U']) !== '';
     try { sg(scratch, ['rebase', '--abort']); } catch { /* nothing to abort */ }
-    if (conflict !== undefined) {
-      throw new Refusal(`rebase conflict with ${target}`, stopped, { reason: 'conflict', files: [conflict, ...others] });
-    }
+    if (hasConflict) throw new Refusal(`rebase conflict with ${target}`);
     const lines = String((err as Failure).stderr || (err as Failure).message).split('\n').map((l) => l.trim()).filter(Boolean);
     const why = lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0];
     throw new Refusal(`rebase onto ${target} failed: ${why}`);
