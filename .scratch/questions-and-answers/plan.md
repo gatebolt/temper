@@ -152,12 +152,18 @@ export type WayOn = 'answer' | 'ready' | 'none';
 
 ## Sessions
 
-| Session | Tasks | Ends with |
+Changed by the user at the start line, 2026-12-25. Part 1 and part 2 are two pull requests; part 2 starts from main after the user has merged part 1.
+
+| Session | Work | Ends with |
 |---|---|---|
-| 1 | 1 to 3 | a handover on TEMPER-125 |
-| 2 | 4 to 6 | a handover on TEMPER-125 |
-| 3 | 7 to 9 | a handover on TEMPER-125 |
-| 4 | gates, whole-branch review on the most capable model, evals on this Mac, the live test, the pull request | the pull request |
+| this one | tasks 1 to 9 | a handover on TEMPER-125. No push, no pull request, no gates |
+| a fresh one | gates, whole-branch review on the most capable model, evals on this Mac, the live test | the pull request |
+
+- **When this session's context is compacted:** finish the task in progress, write the handover and stop. The next session goes on from there.
+- **The whole-branch review must check** that `lib/team/card-build.ts` and `lib/team/core/decisions/next-step.ts` are under 400 lines.
+- **The handover must say** that saving unfinished files (Task 3) is what TEMPER-126 builds on, not something to build again.
+
+This wins over "the controller runs every gate" above, for this session.
 
 ---
 
