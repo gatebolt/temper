@@ -130,3 +130,13 @@ test('going back to an older main brings in no change of main', () => {
   role('reset', '-q', '--hard', olderMain);
   assert.deepEqual(changedByCardAndMain(worktree.path, from, { atStart, now: worktree.mainInBranch() }), []);
 });
+
+test('a file that the card and main both changed stays one, after each merge of main and with either version', () => {
+  const { worktree, pushToMain, role } = roundAtWork({ earlierWork: { 'a.ts': 'mine\n', 'c.ts': 'mine\n' } });
+  pushToMain({ 'a.ts': 'theirs\n' });
+  role('merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main');
+  pushToMain({ 'b.ts': 'from main\n' });
+  role('merge', '-q', '--no-edit', 'origin/main');
+  const main = worktree.mainInBranch();
+  assert.deepEqual(changedByCardAndMain(worktree.path, worktree.head(), { atStart: main, now: main }), ['a.ts']);
+});

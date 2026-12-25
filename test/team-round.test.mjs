@@ -794,6 +794,67 @@ describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () =>
   });
 });
 
+describe('an Engineer whose card has main in it already', { concurrency: 3 }, () => {
+  const README = 'README.md';
+  const conflictWith = (files) => ({ reason: 'conflict', files });
+  const REVIEW_BLOCKS = {
+    reason: 'review-blocking', task: 1, round: 2,
+    findings: [{ id: 'R1', severity: 'blocking', location: `${README}:1`, text: 'the docs of this card are gone' }],
+  };
+
+  function cardWithDocs() {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, { [CODE]: 'export const mine = 1;\n', [TEST]: "import '../lib/export/csv.ts';\n", [README]: 'the card\n' });
+    return t;
+  }
+
+  async function fixRound(t, { round, why, actions, changesTo, subject = 'the whole round' }) {
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round }, ...why };
+    const { result } = await play(t, { ...ENGINEER, round, note }, {
+      card: { ...t.card, designFiles: [CODE, TEST] },
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'), ...actions, writeFile(README, changesTo), commitOnly(README), bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 3).replace('- the whole round', `- ${subject}`).replace('round 2', `round ${round}`)),
+      ],
+    });
+    return result;
+  }
+  const solveConflict = (t, round, changesTo) => fixRound(t, {
+    round, why: conflictWith([README]), actions: [{ sh: '! git merge -q origin/main' }], changesTo,
+  });
+  const correctDocs = (t, round) =>
+    fixRound(t, { round, why: REVIEW_BLOCKS, actions: [], changesTo: 'the card and main', subject: 'R1' });
+
+  test('may correct how it merged the docs, when the Reviewer blocks on that', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ [README]: 'main\n' });
+    const solved = await solveConflict(t, 2, 'main');
+    assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
+    const corrected = await correctDocs(t, 3);
+    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+  });
+
+  test('may still correct them after temper merged main once more', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ [README]: 'main\n' });
+    const solved = await solveConflict(t, 2, 'half of both');
+    assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+    const corrected = await correctDocs(t, 3);
+    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+  });
+
+  test('may not change docs that only the card changed', async () => {
+    const t = cardWithDocs();
+    t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
+    assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
+    const refused = `engineer handoff: ${README} is outside the design: ask the Architect`;
+    assert.deepEqual(await correctDocs(t, 2), { kind: 'refused', refused });
+  });
+});
+
 describe('a second try', { concurrency: 4 }, () => {
   const strayCommit = [writeFile(CODE, 'a sketch'), commitOnly(CODE)];
   const strayRefusal = (role, name) =>
