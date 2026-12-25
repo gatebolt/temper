@@ -241,6 +241,7 @@ for (const [what, after, problem] of [
   ['another test', [planned(1, { tests: ['test/part-1.test.ts'] })], FINISHED_KEPT],
   ['another criterion', [planned(1, { criteria: ['C2'] })], FINISHED_KEPT],
   ['no first task', [planned(2)], FINISHED_KEPT],
+  ['another value in a line that tasks may get later', [{ ...planned(1), later: 'new' } as PlanTask], FINISHED_KEPT],
 ] satisfies [string, PlanTask[], string | null][]) {
   test(`changedFinishedTask: with task 1 finished, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
     assert.equal(changedFinishedTask([planned(1)], after), problem);
