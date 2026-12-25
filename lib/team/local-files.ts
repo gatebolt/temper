@@ -27,6 +27,8 @@ const GZIP = 'application/gzip';
 const MARKDOWN = 'text/markdown';
 const PLAIN_TEXT = 'text/plain';
 const ANY_BYTES = 'application/octet-stream';
+// A Researcher chooses the names, and one could be that of a session's log.
+const SOURCE_PREFIX = 'source-';
 const MEGABYTE = 1024 * 1024;
 
 export function startMessageFile(options: Options, sessionId: string, startMessage: string): LocalFile {
@@ -155,7 +157,7 @@ function stderrFiles(options: Options, sessionId: string): LocalFile[] {
 function sourceFiles(options: Options, { invocation, worktree }: RoleOrder): LocalFile[] {
   const folder = sourceCopiesDir(invocation.slug);
   return committedFilesIn(worktree, 'HEAD', folder).map((file) => {
-    const name = redact(file.path.slice(folder.length), withJsonForms(options.secrets()));
+    const name = `${SOURCE_PREFIX}${redact(file.path.slice(folder.length), withJsonForms(options.secrets()))}`;
     return {
       name,
       keptAt: path.join(worktree, file.path),

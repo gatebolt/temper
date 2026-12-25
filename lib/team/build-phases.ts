@@ -182,10 +182,10 @@ function stopForQuestion({ o, branch }: Build, { questions, ...asker }: Question
   return blocked(stopped(withDetails(happened, redactedAll(questions, o)), branch));
 }
 
-// Notes and decisions quote reports, landing logs and file names.
+// Notes, decisions and answers quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
-  const { note, decision } = step;
-  return { ...step, ...redactedAll({ note, decision }, o) };
+  const { note, decision, answers } = step;
+  return { ...step, ...redactedAll({ note, decision, answers }, o) };
 }
 
 function redactedAll<T extends object>(quoted: T, o: CycleOptions): T {

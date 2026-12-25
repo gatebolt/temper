@@ -1,3 +1,4 @@
+import { oneLine } from '../../watch/text.ts';
 import type { Refusal } from './types.ts';
 
 export const QUOTE_MARKER = /^\s*(?:>\s?)+/;
@@ -9,6 +10,7 @@ export const FENCE_PLACEHOLDER = CODE_FENCE;
 
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
+const STARTS_MARKUP = /[\\[\]`*<]/g;
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
 // Code spans are matched too, so that a comment opener written as code stays text.
@@ -16,6 +18,11 @@ const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
+
+// On one line and with no markup, so that a link or a line in it is not taken for one of temper's own.
+export function asPlainText(text: string): string {
+  return oneLine(text).replace(STARTS_MARKUP, '\\$&');
+}
 
 export function fencedText(body: string): string {
   const fence = fenceLongerThanAnyIn(body);

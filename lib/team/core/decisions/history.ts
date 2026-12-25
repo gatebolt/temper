@@ -2,7 +2,7 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, FailedTry, Model, QuestionHandoff, Role, TaskRef } from '../types.ts';
+import type { DoneHandoff, FailedTry, HandoffName, Model, QuestionHandoff, Role, TaskRef } from '../types.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
@@ -11,10 +11,12 @@ export type LandingFailure =
   | { reason: 'conflict'; files: [string, ...string[]] };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
+// With how many answers the round had before it, which gives its place among them.
+export type RefusedTry = FailedTry & { answersBefore: number };
 export type RoundSoFar = {
   startCommit: string;
   sessions: readonly [string, ...string[]]; // oldest first
-  refusedTries: readonly FailedTry[];
+  refusedTries: readonly RefusedTry[];
   // As at the start of the round: an answer can change the plan, which chooses the model.
   model: Model;
   reason: string;
@@ -87,6 +89,24 @@ export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: n
   return events
     .slice(0, next === -1 ? events.length : next)
     .flatMap((event, at) => (at > failedAt && event.kind === 'round' ? [{ at, round: event }] : []));
+}
+
+// The commit of the newest answer that changed the design or the plan since that role asked in that round.
+export function lastExpertChange(
+  events: readonly CardEvent[],
+  { role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>,
+  changed: 'design' | 'plan',
+): string | null {
+  const askedAt = events.findIndex(
+    (event) =>
+      event.kind === 'asked' &&
+      event.handoff.role === role &&
+      event.handoff.task === task &&
+      event.handoff.round === round,
+  );
+  if (askedAt === -1) return null;
+  const answers = events.slice(askedAt).flatMap((event) => (event.kind === 'answered' ? [event] : []));
+  return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {

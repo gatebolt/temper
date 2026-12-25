@@ -24,6 +24,8 @@ export type CardWorktree = {
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;
+  // Its commit, or null when no file outside .scratch/ was changed.
+  saveUnfinished(worker: string): string | null;
   read(file: string): string | null;
   // Null when there is no plain file, such as a link.
   readOnDisk(file: string): string | null;

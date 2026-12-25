@@ -358,6 +358,22 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
   }
 });
 
+test('an Engineer that asks with files not committed gets them saved, and its local files stay on the VM', async () => {
+  const work = [
+    'commit: 4f1c2ab', 'test-failed-before-code:', '- node --test test/export-csv.test.ts — 1 fail, toCsv is not defined',
+    'test-passed-after-code:', '- node --test test/export-csv.test.ts — 3 pass',
+  ].join('\n');
+  const asks = report(0, ['to: watcher', 'to: architect'], [work, 'question: Which columns?']);
+  const t = await claimed({ work: { 'engineer 1': [{ bash: 'echo x > left.txt' }, asks, DONE] } });
+  await assertStopped(t, /asked the Architect a question.*:\n```text\nWhich columns\?/);
+  assert.equal(git(t.worktree, 'log', '-1', '--format=%s'), 'chore(KAN-1): save the unfinished work of the Engineer (task 1)');
+  assert.equal(git(t.worktree, 'show', 'HEAD:left.txt'), 'x');
+  const [architect, , engineer] = sessionIds(t);
+  assert.deepEqual(localFilesOf(t, architect), []);
+  assert.ok(existsSync(roleSessionFiles(t.o, engineer).snapshots));
+  assert.ok(t.uploads().includes(`${engineer}.log.md`));
+});
+
 test('a role that cannot be started for good stops the card, and says so on the ticket', async () => {
   const t = await claimed();
   t.o.keys.sessionKey = async () => {

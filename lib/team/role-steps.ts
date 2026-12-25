@@ -20,7 +20,7 @@ import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, workerOf, type Round } from './round.ts';
+import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
 import { isUnaccepted, reasonOf, whyTryAgain } from './session-result.ts';
@@ -82,15 +82,20 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   });
   const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
+    if (hasAsked(result)) saveUnfinishedWork(round, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
       return { ...role, report, accepted: null };
     }
     return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
   } catch (err) {
-    const unread = stopped(withDetails('temper could not read the worktree', [reasonOf(err, o)]), branch);
+    const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
     return { ...role, report: null, accepted: null, problem: role.problem ?? unread, retryReason: null };
   }
+}
+
+function hasAsked(result: SessionResult): boolean {
+  return result.kind === 'accepted' && result.handoff.kind === 'question';
 }
 
 function verdictOn(
@@ -132,8 +137,8 @@ export async function saveRole(
     }),
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-  // The second try may prove its work with what the first one ran.
-  if (isWhole && !getsAnotherTry) deleteLocalCopies(work, round);
+  // A later session of the same round may prove its work with what this one ran.
+  if (isWhole && !getsAnotherTry && !hasAsked(result)) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 
@@ -152,8 +157,8 @@ async function attachHistory(
   }
 }
 
-function deleteLocalCopies({ o, card, files }: RoleWork, { order, failedTries }: Round): void {
-  for (const { sessionId } of [...failedTries, order.invocation]) {
+function deleteLocalCopies({ o, card, files }: RoleWork, { order, earlierSessions }: Round): void {
+  for (const sessionId of [...earlierSessions, order.invocation.sessionId]) {
     try {
       files.deleteLocalCopies(sessionId);
     } catch (err) {

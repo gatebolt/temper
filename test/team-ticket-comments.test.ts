@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
+import { missingSteps } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
@@ -177,6 +178,31 @@ test('REPORTS gives each report in full, how its session ended and its files', (
       ].join('\n'),
     ),
     text,
+  );
+});
+
+test("a file's name shows as it is written, and makes no link or line of its own", () => {
+  const url = 'https://kaneo.test/file';
+  const linesFor = (name: string) =>
+    onlyText('REPORTS', storyWith({ reports: [report('done', { links: [{ name, url }] })] }))
+      .split('\n')
+      .filter((line) => line.startsWith('Attached: '));
+  assert.deepEqual(linesFor('source-a](http://x)'), [`Attached: [source-a\\](http://x)](${url})`]);
+  assert.deepEqual(linesFor('source-![x]<b>`c`*d*\\'), [
+    `Attached: [source-!\\[x\\]\\<b>\\\`c\\\`\\*d\\*\\\\](${url})`,
+  ]);
+  assert.deepEqual(linesFor('source-a\nAttached: [b](http://x)'), [
+    `Attached: [source-a Attached: \\[b\\](http://x)](${url})`,
+  ]);
+  assert.deepEqual(linesFor('c1-the_page.png'), [`Attached: [c1-the_page.png](${url})`]);
+});
+
+test("STATUS shows a missing file's name as it is written", () => {
+  const missing = [{ name: 'source-a](http://x)\n[b', reason: 'it is empty', keptAt: null }];
+  const text = onlyText('STATUS', storyWith({ steps: missingSteps(at(10, 3), missing) }));
+  assert.match(
+    text,
+    /^- 10:03 source-a\\\]\(http:\/\/x\) \\\[b is not attached: it is empty\. There is no copy of it$/m,
   );
 });
 

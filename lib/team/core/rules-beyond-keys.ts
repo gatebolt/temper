@@ -6,7 +6,7 @@ import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
-import { ANSWER, isAnswered } from './roles/answer.ts';
+import { ANSWER, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import {
   NOTHING_TO_FIX,
   OUTSIDE_DESIGN,
@@ -33,17 +33,13 @@ function gotAnswerRule({ retryNotes }: Invocation): string {
   return retryNotes.some((note) => note.reason === 'answered') ? ANSWERED_RULE : '';
 }
 
-function isAskedAboutWholeCard({ note }: Invocation): boolean {
-  return note?.reason === 'question' && note.about.task === 'card';
-}
-
-function planKept(invocation: Invocation): string {
+function planKept({ note }: Invocation): string {
   const kept = 'Keep a finished task as it is. Keep the number of a task that has been started';
-  return isAskedAboutWholeCard(invocation) ? `${kept}.` : `${kept}, and add a new task at the end.`;
+  return isQuestionAboutCard(note) ? `${kept}.` : `${kept}, and add a new task at the end.`;
 }
 
-function noNewTaskRule(invocation: Invocation): string {
-  if (!isAskedAboutWholeCard(invocation)) return '';
+function noNewTaskRule({ note }: Invocation): string {
+  if (!isQuestionAboutCard(note)) return '';
   return 'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
 }
 

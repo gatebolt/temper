@@ -1,6 +1,7 @@
 import type { KeyRecord } from '../../../keys.ts';
 import type { LandingFailure, Progress } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
+import { asPlainText } from '../markdown.ts';
 import { atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
@@ -174,7 +175,7 @@ export function alsoTold({ steps }: CardStory, at: number, text: string): Pick<C
 }
 
 export function missingSteps(at: number, missing: readonly Missing[]): CardStory['steps'] {
-  return missing.map((file) => plainStep(at, missingInWords(file)));
+  return missing.map((file) => plainStep(at, asPlainText(missingInWords(file))));
 }
 
 export function missingInWords({ name, reason, keptAt }: Missing): string {

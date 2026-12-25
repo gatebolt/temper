@@ -3,6 +3,7 @@ import type { Usage, Versions } from '../../../relay.ts';
 import { sessionFigures } from '../../../time-cost.ts';
 import { oneLine } from '../../../watch/text.ts';
 import type { ContextSize } from '../context-size.ts';
+import { asPlainText } from '../markdown.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
@@ -194,7 +195,7 @@ function endingPassages(ending: readonly string[]): Passage[] {
 }
 
 function linkPassages(links: readonly Link[]): Passage[] {
-  return links.map(({ name, url }) => ({ text: `Attached: [${name}](${url})`, isFenced: false }));
+  return links.map(({ name, url }) => ({ text: `Attached: [${asPlainText(name)}](${url})`, isFenced: false }));
 }
 
 function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {

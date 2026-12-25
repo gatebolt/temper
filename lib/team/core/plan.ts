@@ -71,6 +71,25 @@ export function droppedStartedTask(started: readonly PlanTask[], after: readonly
     : `task ${dropped.n} has been started, so the plan must still have a task ${dropped.n}`;
 }
 
+// The answer to its Engineer would reach the Engineer of another task.
+export function renumberedStartedTask(started: readonly PlanTask[], after: readonly PlanTask[]): string | null {
+  for (const { n, name } of started) {
+    const moved = after.find((task) => task.name === name);
+    if (moved !== undefined && taskNumbered(n, after)?.name !== name) {
+      return `task ${n} has been started, so it must keep its number: the plan now has it as task ${moved.n}`;
+    }
+  }
+  return null;
+}
+
+// The new task would be built before the role that asked goes on.
+export function addedTask(before: readonly PlanTask[], after: readonly PlanTask[]): string | null {
+  const added = after.find(({ n }) => taskNumbered(n, before) === undefined);
+  return added === undefined
+    ? null
+    : `task ${added.n} is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer`;
+}
+
 export function finishedTaskOutsideDesign(
   finished: readonly PlanTask[],
   designFiles: readonly string[],

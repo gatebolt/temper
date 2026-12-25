@@ -3,13 +3,17 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, before, test } from 'node:test';
+import { afterEach, before, describe, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { statePaths } from '../lib/paths.ts';
 import { screenshotsDir, sourceCopiesDir } from '../lib/team/core/card-files.ts';
+import { attachedSessions } from '../lib/team/core/ticket/attached-sessions.ts';
+import { ticketComments } from '../lib/team/core/ticket/comments.ts';
+import { newStory } from '../lib/team/core/ticket/story.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
+import { saveRole } from '../lib/team/role-steps.ts';
 import { sessionFiles } from '../lib/team/session-files.ts';
 import { bootBoard } from './helpers/board-fixture.mjs';
 import { makeRepo } from './helpers/git-fixture.mjs';
@@ -60,7 +64,7 @@ async function setUp({ role = 'engineer', log = LOG, stderr = '', sources = {}, 
   const card = { id: fake.state.addTask({ projectId: project.id, column: 'Ready' }).id, ticket: 'KAN-1' };
   const kept = join(paths.state, 'transcripts', 'KAN-1', `${sessionId}.jsonl`);
   const order = { invocation: { ticket: 'KAN-1', slug: SLUG, role, sessionId }, model: 'Sonnet', worktree };
-  return { files: sessionFiles(options, board, card), sessionId, posts, transcript, subagents, local, kept, order, worktree };
+  return { options, card, files: sessionFiles(options, board, card), sessionId, posts, transcript, subagents, local, kept, order, worktree };
 }
 
 const uploads = () => fake.state.uploads;
@@ -142,16 +146,27 @@ test("a Researcher's committed sources are attached as committed, without the se
   writeFileSync(join(worktree, SOURCES, 'a page.html'), 'changed');
   writeFileSync(join(worktree, SOURCES, 'new.html'), 'not committed');
   const { links } = await files.attachHistory(order);
-  assert.deepEqual(names(), ['a page.html', 'deep/paper.pdf']);
+  assert.deepEqual(names(), ['source-a page.html', 'source-deep/paper.pdf']);
   assert.deepEqual(links, uploaded());
-  assert.equal(textOf('a page.html'), '<p>é ***</p>\n');
-  assert.deepEqual(bytesOf('deep/paper.pdf'), PDF);
+  assert.equal(textOf('source-a page.html'), '<p>é ***</p>\n');
+  assert.deepEqual(bytesOf('source-deep/paper.pdf'), PDF);
+});
+
+test("a source named as a session's log, or as a link, never passes as one on the card", async () => {
+  const forged = `${randomUUID()}.jsonl.gz`;
+  const { files, order, sessionId } = await setUp({ role: 'researcher', sources: { [forged]: 'x', 'a](x)': 'x' } });
+  const { links } = await files.attachHistory(order);
+  assert.deepEqual(names().slice(2).sort(), [`source-${forged}`, 'source-a](x)'].sort());
+  const reports = [{ at: 0, from: 'the Researcher', text: null, ending: [], links }];
+  const comments = ticketComments({ ...newStory(0), reports }, 9_900).map(({ text }) => text);
+  assert.ok(comments.join('\n').includes('[source-a\\](x)]('), comments.join('\n'));
+  assert.deepEqual(attachedSessions(comments).map(({ id }) => id), [sessionId]);
 });
 
 test('an empty source, which Kaneo refuses, is missing', async () => {
   const { files, order, posts, worktree } = await setUp({ role: 'researcher', sources: { 'empty.html': '' } });
   const { missing } = await files.attachHistory(order);
-  assert.deepEqual(missing, [missingFile('empty.html', 'it is empty', join(worktree, SOURCES, 'empty.html'))]);
+  assert.deepEqual(missing, [missingFile('source-empty.html', 'it is empty', join(worktree, SOURCES, 'empty.html'))]);
   assert.deepEqual(posts, missing.map(noteOf));
 });
 
@@ -352,7 +367,7 @@ test('an oversized log, stderr and source are split into parts that join back', 
   assert.ok(names().some((name) => /\.log\.part2of\d\.md$/.test(name)));
   assert.match(joined(/\.jsonl\.part/).toString(), /found \[redacted\]/);
   assert.equal(joined(/\.stderr\.log\.part/).toString(), long);
-  assert.deepEqual(joined(/^paper\.pdf\.part/), page);
+  assert.deepEqual(joined(/^source-paper\.pdf\.part/), page);
 });
 
 test('deleting the local copies keeps the kept transcript, and is fine with none left', async () => {
@@ -363,4 +378,41 @@ test('deleting the local copies keeps the kept transcript, and is fine with none
   assert.equal(existsSync(local.stderr), false);
   assert.equal(existsSync(local.snapshots), false);
   assert.equal(readFileSync(kept, 'utf8'), LOG);
+});
+
+describe('the local files of a round', () => {
+  const REPORT = { role: 'engineer', task: 1, round: 1, summary: 'Did it.', fields: {}, questions: ['Which?'] };
+  async function save(kind, { getsAnotherTry = false } = {}) {
+    const t = await setUp({ stderr: 'oops\n' });
+    const { options, card, files, order, sessionId } = t;
+    const earlier = roleSessionFiles(options, 'an-earlier-session');
+    for (const file of [earlier.stderr, earlier.snapshots]) writeFileSync(file, 'x\n');
+    const work = {
+      o: options, m: { version: null, timeEntries: new Map() }, card, branch: 'b', files,
+      ticket: { story: () => newStory(0), write: async () => {} },
+    };
+    const step = { role: 'engineer', task: 1 };
+    const round = { step, order, failedTries: [], earlierSessions: ['an-earlier-session'] };
+    const ended = {
+      exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '', usage: null, versions: null,
+      context: { peakTokens: 0, windowTokens: null, compactions: [] }, keys: [], startedAt: 0, endedAt: 1,
+    };
+    const result = kind === 'refused' ? { kind, refused: 'no' } : { kind: 'accepted', handoff: { ...REPORT, kind }, failedGates: [] };
+    const ctx = { board: { timeEntry: async () => {} } };
+    await saveRole(work, ctx, { round, ended, result, report: null, log: null }, { next: null, getsAnotherTry, isLastChance: false });
+    assert.ok(names().includes(`${sessionId}.log.md`));
+    return [t.local.stderr, t.local.snapshots, earlier.stderr, earlier.snapshots].filter(existsSync).length;
+  }
+
+  test('stay on the VM when it asks, though its logs are on the card at once', async () => {
+    assert.equal(await save('question'), 4);
+  });
+
+  test('go when it is over, those of its earlier sessions too', async () => {
+    assert.equal(await save('done'), 0);
+  });
+
+  test('stay while it gets another try', async () => {
+    assert.equal(await save('refused', { getsAnotherTry: true }), 4);
+  });
 });

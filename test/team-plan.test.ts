@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  addedTask,
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
   PLAN_TASK_LINES,
   readPlan,
+  renumberedStartedTask,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
 
@@ -254,6 +256,25 @@ test('droppedStartedTask: a started task may change, but its number stays', () =
   assert.equal(
     droppedStartedTask(started, [planned(1)]),
     'task 2 has been started, so the plan must still have a task 2',
+  );
+});
+
+test('renumberedStartedTask: a started task may get another name, but not another number', () => {
+  const started = [planned(1), planned(2)];
+  assert.equal(renumberedStartedTask(started, [planned(1), planned(2, { name: 'Another' }), planned(3)]), null);
+  assert.equal(renumberedStartedTask(started, [planned(1), planned(2), planned(3, { name: 'Part 2' })]), null);
+  assert.equal(
+    renumberedStartedTask(started, [planned(1), planned(2, { name: 'New' }), planned(3, { name: 'Part 2' })]),
+    'task 2 has been started, so it must keep its number: the plan now has it as task 3',
+  );
+});
+
+test('addedTask: names the first task that the plan did not have', () => {
+  const before = [planned(1), planned(2)];
+  assert.equal(addedTask(before, [planned(1), planned(2, { name: 'Another' })]), null);
+  assert.equal(
+    addedTask(before, [...before, planned(3)]),
+    "task 3 is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer",
   );
 });
 

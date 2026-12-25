@@ -53,7 +53,7 @@ function soFarOf(step: RoleStep): RoundSoFar {
   return {
     startCommit: `before ${name}`,
     sessions: [`${name} s1`],
-    refusedTries: [{ sessionId: 's0', why: 'no key' }],
+    refusedTries: [{ sessionId: 's0', why: 'no key', answersBefore: 0 }],
     model,
     reason,
   };

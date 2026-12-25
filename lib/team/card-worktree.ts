@@ -29,7 +29,10 @@ import {
 
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
-type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch'>;
+type BranchChanges = Pick<
+  CardWorktree,
+  'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'saveUnfinished'
+>;
 
 const SCRATCH = '.scratch';
 
@@ -167,6 +170,14 @@ function branchChanges(
       if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
+    },
+    saveUnfinished(worker) {
+      refuseUnsafeCommit();
+      // git add looks into a nested repo for changes, which runs the programs that repo's config names.
+      git('update-index', '--add', '--remove', '--', ...changesOutsideScratch(git));
+      if (changesOutsideScratch(git).length === 0) return null;
+      gitAsUser('commit', '-q', '-m', message(`save the unfinished work of ${worker}`));
+      return git('rev-parse', 'HEAD').trim();
     },
   };
 }

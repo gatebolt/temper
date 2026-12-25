@@ -532,6 +532,61 @@ test('clearing .scratch/ keeps its files on disk and in history, out of HEAD, on
   assert.equal(worktree.head(), cleared);
 });
 
+test('unfinished work is saved in one commit as the user, with new, changed, staged and deleted files', () => {
+  const { worktree } = cardAtWork({ files: { '.gitignore': '*.log\n', 'gone.txt': 'x\n', 'edited.txt': 'x\n' } });
+  write(worktree.path, {
+    'edited.txt': 'mine\n', 'staged.txt': 's\n', 'a [1]*.txt': 'odd\n', 'run.log': 'ignored\n', '.scratch/draft.md': 'draft\n',
+  });
+  rmSync(join(worktree.path, 'gone.txt'));
+  git(worktree.path, 'add', 'staged.txt');
+  const saved = worktree.saveUnfinished('the Engineer (task 1)');
+  assert.equal(saved, worktree.head());
+  assert.deepEqual(subjects(worktree.path), ['chore(KAN-12): save the unfinished work of the Engineer (task 1)']);
+  assert.equal(git(worktree.path, 'log', '-1', '--format=%an <%ae>'), 'The user <user@example.com>');
+  assert.deepEqual(git(worktree.path, 'show', '--format=', '--name-status', 'HEAD').split('\n'), [
+    'A\ta [1]*.txt', 'M\tedited.txt', 'D\tgone.txt', 'A\tstaged.txt',
+  ]);
+  assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('with nothing unfinished there is no commit, also when a staged change was undone on disk', () => {
+  const { worktree } = cardAtWork();
+  const before = worktree.head();
+  assert.equal(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  write(worktree.path, { 'README.md': 'staged\n' });
+  git(worktree.path, 'add', 'README.md');
+  write(worktree.path, { 'README.md': '# a repo\n' });
+  assert.equal(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  assert.equal(worktree.head(), before);
+  assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('a merge that is not finished is saved as a merge, so that main still counts as merged', () => {
+  const { host, clone, worktree, pushFiles } = cardAtWork();
+  commitFiles(worktree.path, { 'README.md': 'mine\n' });
+  const newest = pushFiles({ 'README.md': 'theirs\n' });
+  host.fetch();
+  host.fetchInto(clone);
+  assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
+  worktree.saveUnfinished('the Engineer (task 1)');
+  assert.equal(worktree.mainInBranch(), newest);
+  assert.match(worktree.read('README.md'), /<<<<<<</);
+  assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('a nested repo with a new commit is saved as that commit, and no program that it names runs', () => {
+  const { base, worktree } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  const nested = plantNestedRepo(worktree.path, 'nested', program);
+  git(worktree.path, 'commit', '-q', '-m', 'add it');
+  const moved = git(nested, 'commit-tree', '-m', 'moved', 'HEAD^{tree}');
+  git(nested, 'update-ref', 'HEAD', moved);
+  assert.deepEqual(worktree.changedFiles(), ['nested']);
+  assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  assert.equal(git(worktree.path, 'rev-parse', 'HEAD:nested'), moved);
+  assert.equal(ran(), false);
+});
+
 test("temper's commits run no hook, neither the repo's own nor a planted one", () => {
   const hook = '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/hook-ran"\nexit 1\n';
   const { clone, worktree, pushFiles } = cardAtWork();
@@ -554,7 +609,9 @@ test("temper's commits run no hook, neither the repo's own nor a planted one", (
   pushFiles({ 'theirs.txt': 'theirs\n' });
   assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
   worktree.clearScratch();
-  assert.equal(subjects(worktree.path).length, 3);
+  write(worktree.path, { 'left.txt': 'left\n' });
+  assert.notEqual(worktree.saveUnfinished('QA'), null);
+  assert.equal(subjects(worktree.path).length, 4);
   assert.equal(existsSync(join(worktree.path, 'hook-ran')), false);
 });
 
@@ -566,6 +623,7 @@ const OPERATIONS = {
   mergeBase: (worktree) => worktree.mergeBase(),
   takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
+  saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)'),
   read: (worktree) => worktree.read('README.md'),
   filesAt: (worktree) => worktree.filesAt('HEAD'),
   readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
@@ -640,7 +698,7 @@ test("temper commits on the card's own branch only", () => {
   git(clone, 'checkout', '-q', '--detach');
   git(worktree.path, 'checkout', '-q', 'main');
   const main = git(clone, 'rev-parse', 'main');
-  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch'])
+  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'saveUnfinished'])
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
   assert.equal(git(clone, 'rev-parse', 'main'), main);
 });
