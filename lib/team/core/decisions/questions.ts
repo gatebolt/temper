@@ -19,7 +19,8 @@ const MOST_QUESTIONS = 3;
 export type Expert = (typeof EXPERTS)[number];
 type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 // Who hears it is known only from the next step, as a card can stop between two roles.
-type Reply = Pick<Answered, 'from' | 'questions' | 'answer'>;
+type Reply = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
+type ExpertAnswer = Pick<Reply, 'answer' | 'notes'>;
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 type RoundAtWork = { asker: Worker | null; replies: readonly Reply[]; soFar: RoundSoFar | null };
 type Waiting = { question: OpenQuestion; asking: RoundAtWork };
@@ -117,19 +118,20 @@ function afterExpert(state: State, handoff: DoneHandoff): State {
   if (open?.question.askedOf !== handoff.role) {
     throw new Error(`the role ${handoff.role} gave an answer, but no question was open for it`);
   }
-  return closeNewest(state, open, handoff.role, answerIn(handoff));
+  return closeNewest(state, open, { from: handoff.role, ...answerIn(handoff) });
 }
 
 // A question for an expert stays open when that expert stopped: what the user says then is for the expert.
 function afterUser(state: State, answer: string | null): State {
   const open = state.waiting.at(-1);
-  if (open?.question.askedOf === 'user') return closeNewest(state, open, 'user', answer);
-  const reply: Reply = { from: 'user', questions: null, answer };
+  const said = { from: 'user', answer, notes: null } as const;
+  if (open?.question.askedOf === 'user') return closeNewest(state, open, said);
+  const reply: Reply = { ...said, questions: null };
   return { ...state, goingOn: { ...state.goingOn, replies: [...state.goingOn.replies, reply] } };
 }
 
-function closeNewest(state: State, { question, asking }: Waiting, from: Party, answer: string | null): State {
-  const reply: Reply = { from, questions: atLeastOne(question.handoff.questions), answer };
+function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Reply, 'questions'>): State {
+  const reply: Reply = { ...said, questions: atLeastOne(question.handoff.questions) };
   return {
     ...state,
     waiting: state.waiting.slice(0, -1),
@@ -138,9 +140,11 @@ function closeNewest(state: State, { question, asking }: Waiting, from: Party, a
 }
 
 // The Researcher's report has no answer key: it recommends, and the role that asked decides.
-function answerIn({ role, fields }: DoneHandoff): string {
-  const answer = role === 'researcher' ? fields.recommendation : fields.answer;
-  if (typeof answer === 'string') return answer;
+function answerIn({ role, fields }: DoneHandoff): ExpertAnswer {
+  const isResearcher = role === 'researcher';
+  const answer = isResearcher ? fields.recommendation : fields.answer;
+  const notes = isResearcher ? fields.research : null;
+  if (typeof answer === 'string' && (typeof notes === 'string' || notes === null)) return { answer, notes };
   throw new Error(`the role ${role} was asked a question, but its report has no answer`);
 }
 

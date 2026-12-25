@@ -24,7 +24,7 @@ export const RESULT = { result: { input_tokens: 5, output_tokens: 7 } };
 export const HANG = { sleep: 600_000 };
 export const NOTE = {
   from: 'user', to: 'engineer', about: { role: null, task: 1, round: 1 },
-  reason: 'answer', questions: ['Which option?'], answer: 'Use the second one.',
+  reason: 'wip-saved', commit: '9b2e0d1',
 };
 export const FILES_WHILE_RUNNING = ['pid', 'settings.context.json', 'settings.env.sh', 'settings.json'];
 const LOGIN = { email: 'ai-snr-dev@gatebolt.com', password: 'bot-pass-SECRET' };

@@ -50,7 +50,6 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'land-failed': { detail: isText },
   'ci-failed': { checks: isFilledTextList, log: isText },
   conflict: { files: isFilledTextList },
-  answer: { questions: isFilledTextList, answer: isText },
   'qa-level': { level: isQaLevel },
   'wip-saved': { commit: isText },
   'root-cause': {},
@@ -60,10 +59,16 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
 };
 
-const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout, why: isText };
+const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
-  'handoff-refused': {},
-  decision: { from: isOneOf(ROLES), answer: isText, newCard: isTextOrNull },
+  'handoff-refused': { why: isText },
+  decision: { from: isOneOf(ROLES), why: isText, answer: isText, newCard: isTextOrNull },
+  answered: {
+    from: isOneOf(PARTIES),
+    questions: (value) => value === null || isFilledTextList(value),
+    answer: isTextOrNull,
+    notes: isTextOrNull,
+  },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {

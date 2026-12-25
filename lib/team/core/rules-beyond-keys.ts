@@ -21,10 +21,21 @@ import { NO_DOCS } from './roles/tech-writer.ts';
 import type { Invocation, KeyRule, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
+const ANSWERED_RULE =
+  'Your note starts with the answer to what you asked. Go on with your own job, which stands under it. Files that you had not committed are in the newest commit on the branch.';
 
 function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
   return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}. ${kept}`;
+}
+
+function answeredRule({ retryNotes }: Invocation): string {
+  return retryNotes.some((note) => note.reason === 'answered') ? ANSWERED_RULE : '';
+}
+
+function noNewTaskRule({ note }: Invocation): string {
+  if (note?.reason !== 'question' || note.about.task !== 'card') return '';
+  return 'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
 }
 
 function paragraphs(...rules: string[]): string {
@@ -130,6 +141,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
         'points and the keys its value calls for',
         'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
       ),
+      noNewTaskRule(invocation),
     ),
   engineer: (invocation) =>
     paragraphs(
@@ -157,6 +169,10 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {
+  return paragraphs(answeredRule(invocation), roleRules(invocation));
+}
+
+function roleRules(invocation: Invocation): string {
   if (invocation.role === 'reviewer') return reviewerRules(invocation);
   return RULES_BEYOND_KEYS[invocation.role]?.(invocation) ?? '';
 }

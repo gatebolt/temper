@@ -28,7 +28,7 @@ When you start containers, the compose project already has its name, and the wat
 
 A tool is anything outside the repo's tracked files: a binary, a key, the network, Docker, a hook or the machine itself. When a tool fails, you leave it as it is and end your session stuck, with the command and its raw error. A fix to a tool hides the fault from the person who can mend it for every card. Do the same for anything else outside your job that stops you. Give the raw error, not a guess or a workaround. A failing test while you build is normal work, not a reason to stop.
 
-When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and put the one person who should answer on its `to` line. A question ends your session, so first look for the answer in the card, the repo and its docs.
+When the card leaves a choice open and it is hard to undo, ask instead of guessing. Write the question with its options and your recommendation, and put the one person who should answer on its `to` line. A question ends your session, and a later one starts with the answer above your first job. So first look for the answer in the card, the repo and its docs.
 
 Nobody can answer here. Where a loaded skill would ask the user, take its first option and record it as a ruling in the handoff's summary.
 

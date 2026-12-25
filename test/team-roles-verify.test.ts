@@ -132,10 +132,7 @@ for (const note of [
 }
 
 test('QA: with no note level, any level is accepted', () => {
-  assert.equal(
-    'kind' in qa({ level: '3' }, { ...header, reason: 'answer', questions: ['which port?'], answer: 'yes' }),
-    true,
-  );
+  assert.equal('kind' in qa({ level: '3' }, { ...header, reason: 'root-cause' }), true);
 });
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);

@@ -131,7 +131,7 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent 
       return { kind: 'scratch-cleared' };
     case 'run': {
       const { role, task, round, note } = step;
-      const fields: Fields = isAnswered(note) ? { answer: '', recommendation: '' } : {};
+      const fields: Fields = isAnswered(note) ? { answer: '', recommendation: '', research: '' } : {};
       const report = { sessionId: '', summary: '', fields, proof: [], findings: [], previous: [] };
       const handoff = { ...report, kind: 'done', role, task, round } as const;
       const kind = note?.reason === 'question' ? 'answered' : 'round';

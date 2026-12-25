@@ -36,9 +36,8 @@ const INVOCATION = {
     from: 'user',
     to: 'engineer',
     about: { role: null, task: 1, round: 1 },
-    reason: 'answer',
-    questions: ['Which option?'],
-    answer: 'Use the second one.',
+    reason: 'wip-saved',
+    commit: '9b2e0d1',
   },
   retryNotes: [],
 };
@@ -202,7 +201,7 @@ test('a note is committed alone as the user, though .scratch/ is ignored and a r
   git(worktree.path, 'add', 'left.txt');
   worktree.commitNote(INVOCATION);
   assert.equal(git(worktree.path, 'show', '--format=', '--name-only', 'HEAD'), NOTE_PATH);
-  assert.match(worktree.read(NOTE_PATH), /^Answer:\n[^]*answer: Use the second one\.$/);
+  assert.match(worktree.read(NOTE_PATH), /^WIP saved:\n[^]*commit: 9b2e0d1$/);
   assert.equal(git(worktree.path, 'log', '-1', '--format=%an <%ae>'), 'The user <user@example.com>');
   assert.match(subjects(worktree.path)[0], /^chore\(KAN-12\): /);
   assert.deepEqual(worktree.changedFiles(), ['left.txt']);
@@ -215,13 +214,13 @@ test('the same note committed twice is one commit, and is on disk again', () => 
   rmSync(join(worktree.path, NOTE_PATH));
   worktree.commitNote(INVOCATION);
   assert.equal(worktree.head(), once);
-  assert.match(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), /^Answer:/);
+  assert.match(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), /^WIP saved:/);
 });
 
 test('the reason for starting again is committed above the note', () => {
   const { worktree } = cardAtWork();
   worktree.commitNote({ ...INVOCATION, retryNotes: [REFUSED] });
-  assert.match(worktree.read(NOTE_PATH), /^Handoff refused:\n[^]*why: tests is missing\n\nAnswer:\n/);
+  assert.match(worktree.read(NOTE_PATH), /^Handoff refused:\n[^]*why: tests is missing\n\nWIP saved:\n/);
 });
 
 test('the reason for starting again is committed when there is no note', () => {
@@ -251,7 +250,7 @@ test('a note is never written through a symlink that a role left', () => {
   symlinkSync(victim, join(linkedFile.worktree.path, NOTE_PATH));
   linkedFile.worktree.commitNote(INVOCATION);
   assert.equal(readFileSync(victim, 'utf8'), 'keep me\n');
-  assert.match(linkedFile.worktree.read(NOTE_PATH), /^Answer:/);
+  assert.match(linkedFile.worktree.read(NOTE_PATH), /^WIP saved:/);
 });
 
 test("merging the base brings in GitHub's newest main, and makes no commit when there is nothing new", () => {
@@ -527,7 +526,7 @@ test('clearing .scratch/ keeps its files on disk and in history, out of HEAD, on
   const cleared = worktree.head();
   assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md']));
   assert.equal(readFileSync(join(worktree.path, NOTE_PATH), 'utf8'), 'changed since\n');
-  assert.match(git(worktree.path, 'show', `${withNote}:${NOTE_PATH}`), /^Answer:/);
+  assert.match(git(worktree.path, 'show', `${withNote}:${NOTE_PATH}`), /^WIP saved:/);
   assert.deepEqual(worktree.changedFiles(), ['left.txt']);
   worktree.clearScratch();
   assert.equal(worktree.head(), cleared);

@@ -5,7 +5,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, isFixRound, noteFileText, noteText } from '../lib/team/core/note.ts';
 import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
+import type { Answered, Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const about = { role: null, task: 2, round: 1 } as const;
@@ -27,7 +27,7 @@ for (const note of [
 
 for (const note of [
   null,
-  { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
+  { ...header, reason: 'question', questions: ['which port?'] },
   { ...header, reason: 'root-cause' },
   {
     ...header,
@@ -104,16 +104,6 @@ const texts: readonly [string, Note, string][] = [
     'a conflict note',
     { ...header, reason: 'conflict', files: ['lib/a.ts', 'lib/b.ts'] },
     `Conflict:\n${headerText}\nfiles:\n- lib/a.ts\n- lib/b.ts`,
-  ],
-  [
-    'an answer to one question',
-    { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
-    `Answer:\n${headerText}\nquestion: which port?\nanswer: 8080`,
-  ],
-  [
-    'an answer to two questions',
-    { ...header, reason: 'answer', questions: ['which port?', 'which host?'], answer: '8080 on localhost' },
-    `Answer:\n${headerText}\nquestion:\n- which port?\n- which host?\nanswer: 8080 on localhost`,
   ],
   [
     'a note that asks for a decision',
@@ -314,5 +304,73 @@ test('each open item of a note is read back whole, however many lines it has', (
   assert.deepEqual(
     list.split('\n- ').map((item) => item.replaceAll('\n  ', '\n')),
     open,
+  );
+});
+
+const answered: Answered = {
+  reason: 'answered',
+  from: 'architect',
+  to: 'engineer',
+  about: { role: 'engineer', task: 2, round: 1 },
+  questions: ['Should the token have its own file?'],
+  answer: 'yes, give it its own file',
+  notes: null,
+};
+const answeredHead = ['Answered:', 'from: architect', 'to: engineer', 'about: engineer, task 2, round 1'];
+const answeredLines = [
+  ...answeredHead,
+  'question: Should the token have its own file?',
+  'answer: yes, give it its own file',
+];
+
+test('an answer stands above the fix note, which stays as it was', () => {
+  assert.equal(noteFileText(reviewNote, [answered]), [...answeredLines, '', noteText(reviewNote)].join('\n'));
+});
+
+test('of two answers the newest stands on top', () => {
+  const newer = { ...answered, answer: 'and keep it small' };
+  assert.equal(noteFileText(null, [answered, newer]), `${retryNoteText(newer)}\n\n${retryNoteText(answered)}`);
+});
+
+test('an answer stands above a refused report, that above the decision, and that above the job note', () => {
+  assert.equal(
+    noteFileText(reviewNote, [answered, decided, refused]),
+    [...answeredLines, '', ...refusedLines, '', ...decidedLines, '', noteText(reviewNote)].join('\n'),
+  );
+});
+
+test('an answer of several lines stays in its own line', () => {
+  assert.match(retryNoteText({ ...answered, answer: 'yes\r\n\n  in lib\nsoon' }), /^answer: yes in lib soon$/m);
+});
+
+test('an answer to two questions lists them', () => {
+  const two: Answered = { ...answered, questions: ['which port?', 'which host?'] };
+  assert.equal(
+    retryNoteText(two),
+    [...answeredHead, 'question:', '- which port?', '- which host?', 'answer: yes, give it its own file'].join('\n'),
+  );
+});
+
+test('an answer to a card that stopped without a question has no question line', () => {
+  assert.equal(
+    retryNoteText({ ...answered, from: 'user', questions: null }),
+    ['Answered:', 'from: user', ...answeredHead.slice(2), 'answer: yes, give it its own file'].join('\n'),
+  );
+});
+
+test('a card moved to Ready without an answer says so', () => {
+  assert.equal(
+    retryNoteText({ ...answered, from: 'user', answer: null })
+      .split('\n')
+      .at(-1),
+    'answer: none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.',
+  );
+});
+
+test("the Researcher's notes are named after the answer", () => {
+  const researched: Answered = { ...answered, from: 'researcher', notes: '.scratch/export-csv/research/quoting.md' };
+  assert.equal(
+    retryNoteText(researched).split('\n').slice(-2).join('\n'),
+    'answer: yes, give it its own file\nnotes: .scratch/export-csv/research/quoting.md',
   );
 });

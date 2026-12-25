@@ -13,7 +13,7 @@ import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
-import type { HandoffName, Model, Party } from '../lib/team/core/types.ts';
+import type { Fields, HandoffName, Model, Party } from '../lib/team/core/types.ts';
 import {
   accepted,
   ANSWER,
@@ -65,9 +65,11 @@ function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
   return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker) };
 }
 
+const NOTES = '.scratch/export-csv/research/safety.md';
+
 function answers(expert: RoleStep, answer = REPLY): CardEvent {
-  const key = expert.role === 'researcher' ? 'recommendation' : 'answer';
-  return { kind: 'answered', ...accepted(expert, { fields: { [key]: answer } }) };
+  const fields: Fields = expert.role === 'researcher' ? { recommendation: answer, research: NOTES } : { answer };
+  return { kind: 'answered', ...accepted(expert, { fields }) };
 }
 
 function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
@@ -114,7 +116,7 @@ test('the Engineer goes on with its own step after the answer, from where it was
   const step = roleAfter([...ENGINEER_ASKED, answers(roleAfter(ENGINEER_ASKED))]);
   assert.deepEqual(step, {
     ...ENGINEER,
-    answers: [{ ...TO_ENGINEER, from: 'architect', questions: [QUESTION], answer: REPLY }],
+    answers: [{ ...TO_ENGINEER, from: 'architect', questions: [QUESTION], answer: REPLY, notes: null }],
     soFar: soFarOf(ENGINEER),
   });
 });
@@ -181,6 +183,7 @@ test('answers come back to the Architect first, and then to the Engineer', () =>
       about: { role: 'architect', task: 'card', round: 2 },
       questions: ['Is it safe?'],
       answer: 'It is safe.',
+      notes: NOTES,
     },
   ]);
   assert.deepEqual(architect.soFar, soFarOf(architect));
@@ -263,7 +266,7 @@ test("the user's answer goes to the role that asked", () => {
   const events: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'user-answered', answer: '30 days' }];
   assert.deepEqual(roleAfter(events), {
     ...ENGINEER,
-    answers: [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: '30 days' }],
+    answers: [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: '30 days', notes: null }],
     soFar: soFarOf(ENGINEER),
   });
 });
@@ -271,7 +274,7 @@ test("the user's answer goes to the role that asked", () => {
 test('a card moved to Ready without an answer tells the role that there is none', () => {
   const events: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'retried' }];
   const { answers: given } = roleAfter(events);
-  assert.deepEqual(given, [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: null }]);
+  assert.deepEqual(given, [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: null, notes: null }]);
 });
 
 test('a card held while its question waits for the user still waits for the answer', () => {
@@ -289,7 +292,7 @@ for (const [event, answer] of [
     const soFar = soFarOf(ENGINEER);
     assert.deepEqual(roleAfter([...BEFORE_TASK_2, { kind: 'stopped', soFar }, event]), {
       ...ENGINEER,
-      answers: [{ ...TO_ENGINEER, from: 'user', questions: null, answer }],
+      answers: [{ ...TO_ENGINEER, from: 'user', questions: null, answer, notes: null }],
       soFar,
     });
   });
@@ -300,7 +303,15 @@ for (const [event, answer] of [
     const step = roleAfter([...ENGINEER_ASKED, { kind: 'stopped', soFar }, event]);
     assert.deepEqual([step.note, step.round, step.soFar], [expert.note, expert.round, soFar]);
     assert.deepEqual(step.answers, [
-      { reason: 'answered', from: 'user', to: 'architect', about: aboutOf(expert), questions: null, answer },
+      {
+        reason: 'answered',
+        from: 'user',
+        to: 'architect',
+        about: aboutOf(expert),
+        questions: null,
+        answer,
+        notes: null,
+      },
     ]);
   });
 }

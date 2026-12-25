@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { CardEvent, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import { answersFor, talkIn } from '../lib/team/core/decisions/questions.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { noteFileText, noteText } from '../lib/team/core/note.ts';
+import { noteFileText } from '../lib/team/core/note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
 import type { Handoff, Invocation, Note, NoteFile, RetryNote, Role } from '../lib/team/core/types.ts';
@@ -11,6 +13,13 @@ import { reviewInput } from './helpers/review-input.ts';
 
 const QUESTIONS = ['Which file quotes a field?', 'Does the header row quote too?'];
 const ANSWER = 'quoteField in lib/export/csv.ts quotes every field, the header row too.';
+const SO_FAR: RoundSoFar = {
+  startCommit: '9b2e0d1',
+  sessions: ['s1'],
+  refusedTries: [],
+  model: 'Sonnet',
+  reason: 'the task is small',
+};
 
 function invocation(role: Role, noteFile: NoteFile): Invocation {
   return {
@@ -73,18 +82,15 @@ test("an Engineer's two questions come back from the Architect with their answer
   const reply = read(architect, written(startingLines(messageFor(architect)), `answer: ${ANSWER}`));
   assert.ok(reply.kind === 'done' && typeof reply.fields.answer === 'string');
 
-  const answer: Note = {
-    from: reply.role,
-    to: asked.role,
-    about: question.about,
-    reason: 'answer',
-    questions: question.questions,
-    answer: reply.fields.answer,
-  };
+  const events: CardEvent[] = [
+    { kind: 'asked', handoff: asked, soFar: SO_FAR },
+    { kind: 'answered', handoff: reply, startCommit: '9b2e0d1', endCommit: '4f1c2ab' },
+  ];
+  const answers = answersFor(asked, talkIn(events));
   assert.equal(
-    noteText(answer),
+    noteFileText(null, answers),
     [
-      'Answer:',
+      'Answered:',
       'from: architect',
       'to: engineer',
       'about: engineer, task 2, round 1',
@@ -93,6 +99,9 @@ test("an Engineer's two questions come back from the Architect with their answer
       `answer: ${ANSWER}`,
     ].join('\n'),
   );
+
+  const again = invocation('engineer', { note: null, notePath: 'n.md', retryNotes: [answers[0]] });
+  assert.match(messageFor(again), /Its first line is `Answered:`\./);
 });
 
 for (const role of ['architect', 'tech-lead'] as const) {
