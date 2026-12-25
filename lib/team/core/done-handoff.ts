@@ -42,8 +42,8 @@ export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[]
   return [...roleRules, ...findingRules(spec, roleRules, findingIdsOf(context.note))];
 }
 
-export function keyNames(rules: readonly KeyRule[]): string {
-  return rules.map(({ key }) => key).join(' ');
+export function keyShapes(rules: readonly KeyRule[]): string {
+  return rules.map((rule) => shapeOf(rule)).join(' ');
 }
 
 function findingRules(spec: RoleSpec, roleRules: readonly KeyRule[], noteIds: readonly string[]): KeyRule[] {

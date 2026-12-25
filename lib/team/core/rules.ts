@@ -1,6 +1,6 @@
 import { cardFilesSection, handoffPathFor } from './card-files.ts';
 import { choicesText, requiredWhenText, shapeOf, whenText } from './conditional-keys.ts';
-import { handoffKeyRules, keyNames } from './done-handoff.ts';
+import { handoffKeyRules, keyShapes } from './done-handoff.ts';
 import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY } from './findings.ts';
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
@@ -148,11 +148,11 @@ function skillsSection({ skills }: RoleSpec): string {
   return `Load these skills before you start: ${skills.map((skill) => `\`${skill}\``).join(', ')}.`;
 }
 
-// Keys come first: an example written for other keys would teach a key this session may not write.
+// Keys and their formats come first: an example written for others would teach what this session may not write.
 function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly KeyRule[]): Example {
-  const keys = keyNames(rules);
+  const shapes = keyShapes(rules);
   const score = ({ facts }: Example): number =>
-    (keyNames(handoffKeyRules(spec, facts)) === keys ? 4 : 0) +
+    (keyShapes(handoffKeyRules(spec, facts)) === shapes ? 4 : 0) +
     (noteReason(facts) === noteReason(invocation) ? 2 : 0) +
     (facts.cardType === invocation.cardType ? 1 : 0);
   return spec.examples.reduce((best, example) => (score(example) > score(best) ? example : best));

@@ -345,7 +345,7 @@ test('each session sees exactly one example, the one that best matches it', () =
 test("a session that matches no example closely gets the role's first", () => {
   const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
   assert.equal(examplesIn(block), 1);
-  assert.match(block, /^level: 2$/m);
+  assert.match(block, /^level: 1$/m);
 });
 
 test('the Architect is told where the design lists its files, and in what form', () => {

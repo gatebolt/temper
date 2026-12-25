@@ -130,8 +130,8 @@ The example below is another session's, so keep your own starting lines. A finis
 from: qa
 to: watcher
 about: the whole card, round 1
-summary: Tried the export at level 2: a field with a comma splits, so it fails.
-level: 2
+summary: Tried the export at level 1: a field with a comma splits, so it fails.
+level: 1
 result: fail
 criteria:
 - C1 pass — the export downloads with a header row

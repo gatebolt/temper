@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { handoffKeyRules, keyNames } from '../lib/team/core/done-handoff.ts';
+import { handoffKeyRules, keyShapes } from '../lib/team/core/done-handoff.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { SUMMARY } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
@@ -80,8 +80,8 @@ function situationOf({ cardType, note }: HandoffFacts): string {
   return `${cardType} ${note?.reason ?? 'no note'}`;
 }
 
-function keyNamesOf(role: Role, context: RoleContext): string {
-  return keyNames(handoffKeyRules(ROLE_SPECS[role], context));
+function keyShapesOf(role: Role, context: RoleContext): string {
+  return keyShapes(handoffKeyRules(ROLE_SPECS[role], context));
 }
 
 function shownExamples(role: Role, message: string): Example[] {
@@ -148,7 +148,7 @@ test("each start message shows exactly one example, written for the session's ke
     for (const context of contextsOf(role)) {
       const shown = shownExamples(role, messageFor(role, context));
       assert.equal(shown.length, 1, `${role} in ${situationOf(context)} shows ${shown.length} examples`);
-      assert.equal(keyNamesOf(role, shown[0].facts), keyNamesOf(role, context), `${role} in ${situationOf(context)}`);
+      assert.equal(keyShapesOf(role, shown[0].facts), keyShapesOf(role, context), `${role} in ${situationOf(context)}`);
     }
   }
 });
