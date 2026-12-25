@@ -564,17 +564,91 @@ test('with nothing unfinished there is no commit, also when a staged change was 
   assert.deepEqual(worktree.changedFiles(), []);
 });
 
-test('a merge that is not finished is saved as a merge, so that main still counts as merged', () => {
-  const { host, clone, worktree, pushFiles } = cardAtWork();
-  commitFiles(worktree.path, { 'README.md': 'mine\n' });
-  const newest = pushFiles({ 'README.md': 'theirs\n' });
+const MARKED = '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> origin/main\n';
+
+// Main and the card both changed the README. `mainFiles` come in with the merge.
+function mergeInConflict({ files, mainFiles = {} } = {}) {
+  const repo = cardAtWork({ files: { 'README.md': '# a repo\n', ...files } });
+  const { host, clone, worktree, pushFiles } = repo;
+  const mine = commitFiles(worktree.path, { 'README.md': 'mine\n' });
+  const newest = pushFiles({ 'README.md': 'theirs\n', ...mainFiles });
   host.fetch();
   host.fetchInto(clone);
-  assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
+  return {
+    ...repo, mine, newest,
+    merge() {
+      assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
+      assert.equal(readFileSync(join(worktree.path, 'README.md'), 'utf8'), MARKED);
+    },
+  };
+}
+
+test('a merge that is solved but not committed is saved as a merge, so that main still counts as merged', () => {
+  const { worktree, newest, merge } = mergeInConflict();
+  merge();
+  solveWithoutCommit(worktree, 'both\n=======\n');
+  worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
   assert.equal(worktree.mainInBranch(), newest);
-  assert.match(worktree.read('README.md'), /<<<<<<</);
+  assert.equal(worktree.read('README.md'), 'both\n=======\n');
   assert.deepEqual(worktree.changedFiles(), []);
+});
+
+function solveWithoutCommit(worktree, text) {
+  write(worktree.path, { 'README.md': text });
+  git(worktree.path, 'add', 'README.md');
+}
+
+for (const [what, leave, files] of [
+  ['in conflict', () => {}],
+  ['staged with its markers', ({ worktree }) => git(worktree.path, 'add', 'README.md')],
+  ['staged with its markers, and git takes it for binary', ({ worktree }) => git(worktree.path, 'add', 'README.md'),
+    { '.gitattributes': 'README.md -diff\n' }],
+]) {
+  test(`a merge with a file still ${what} is taken back, and the other unfinished files stay`, () => {
+    const repo = mergeInConflict({ files, mainFiles: { 'theirs.txt': 'theirs\n' } });
+    const { worktree, mine, merge } = repo;
+    write(worktree.path, { 'left.txt': 'left\n' });
+    merge();
+    leave(repo);
+    worktree.undoConflict();
+    assert.equal(worktree.head(), mine);
+    assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
+    assert.deepEqual(worktree.changedFiles(), ['left.txt']);
+    merge();
+  });
+}
+
+test('a conflict that is no merge is not taken back, and that is said', () => {
+  const { worktree } = cardAtWork({ files: { 'a.txt': 'a\n' } });
+  write(worktree.path, { 'a.txt': MARKED });
+  git(worktree.path, 'add', 'a.txt');
+  assert.throws(() => worktree.undoConflict(), /MERGE_HEAD missing/);
+  assert.deepEqual(worktree.changedFiles(), ['a.txt']);
+});
+
+test('markers in a file that was there before the merge are still a conflict after it is taken back', () => {
+  const { worktree, merge } = mergeInConflict();
+  write(worktree.path, { 'left.txt': MARKED });
+  merge();
+  assert.throws(() => worktree.undoConflict(), /still have conflict markers: left\.txt/);
+});
+
+test('the tip is the newest commit of the branch, also when the worktree is elsewhere or gone', () => {
+  const { worktree } = cardAtWork();
+  const newest = commitFiles(worktree.path, { 'a.txt': 'a\n' });
+  git(worktree.path, 'checkout', '-q', '--detach', 'HEAD~1');
+  assert.equal(worktree.tip(), newest);
+  rmSync(worktree.path, { recursive: true });
+  assert.equal(worktree.tip(), newest);
+});
+
+test('code has changed between two commits only when a file outside .scratch/ differs', () => {
+  const { worktree } = cardAtWork();
+  const start = worktree.head();
+  const noted = commitFiles(worktree.path, { '.scratch/x.md': 'x\n' });
+  const changed = commitFiles(worktree.path, { 'a.txt': 'a\n' });
+  assert.deepEqual([worktree.isCodeChanged(start, noted), worktree.isCodeChanged(noted, changed)], [false, true]);
 });
 
 test('a draft in .scratch/ is saved with the other files in one commit, though git ignores it, and alone among its neighbours', () => {
@@ -669,6 +743,8 @@ const OPERATIONS = {
   mergeBase: (worktree) => worktree.mergeBase(),
   takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
+  isCodeChanged: (worktree) => worktree.isCodeChanged('HEAD', 'HEAD'),
+  undoConflict: (worktree) => worktree.undoConflict(),
   saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)', null),
   read: (worktree) => worktree.read('README.md'),
   filesAt: (worktree) => worktree.filesAt('HEAD'),
@@ -744,7 +820,7 @@ test("temper commits on the card's own branch only", () => {
   git(clone, 'checkout', '-q', '--detach');
   git(worktree.path, 'checkout', '-q', 'main');
   const main = git(clone, 'rev-parse', 'main');
-  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'saveUnfinished'])
+  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'undoConflict', 'saveUnfinished'])
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
   assert.equal(git(clone, 'rev-parse', 'main'), main);
 });
@@ -771,6 +847,20 @@ test('no operation runs a program that a nested repo names', () => {
       assert.equal(readFileSync(join(nested, 'a.txt'), 'utf8'), 'new\n');
     }
   }
+});
+
+test('taking back a merge runs no program that a nested repo names', () => {
+  const { base, clone, worktree, merge } = mergeInConflict();
+  const { program, ran } = plantedProgram(base);
+  plantNestedRepo(worktree.path, 'nested', program);
+  commitFiles(worktree.path, { '.gitmodules': '[submodule "nested"]\n path=nested\n url=x\n' });
+  recurseIntoNestedRepos(clone, 'nested');
+  merge();
+  // The role's own git may have run it.
+  rmSync(`${program}.calls`, { force: true });
+  worktree.undoConflict();
+  assert.equal(ran(), false);
+  assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
 });
 
 test('merging two versions of a nested repo runs no program that it names for fetching what it lacks', () => {

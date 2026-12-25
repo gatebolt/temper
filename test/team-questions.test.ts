@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  commitsOfOthers,
   hasDoneCardStep,
   startedTasks,
   type CardEvent,
@@ -539,6 +540,99 @@ test('a role that got stuck runs again in the same round, as often as the user m
   assert.deepEqual([nameOf(twice), twice.soFar], [nameOf(ENGINEER), withNewTries(later)]);
 });
 
+const BY_USER: CardEvent = { kind: 'others-committed', from: 'c1', to: 'c2' };
+const STOPPED_BETWEEN_ROUNDS: CardEvent[] = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
+const TESTED_AND_CHECKED = ['merge-base', 'qa card r2', 'clear-scratch', 'check card r2', 'land'];
+
+function orderUntilLanding(before: readonly CardEvent[]): string[] {
+  const events = [...before];
+  const order: string[] = [];
+  while (order.at(-1) !== 'land') {
+    assert.ok(order.length < 20, order.join(', '));
+    const step = stepAfter(events);
+    order.push(nameOf(step));
+    if (step.kind === 'merge-base') events.push({ kind: 'base-merged' });
+    if (step.kind === 'clear-scratch') events.push({ kind: 'scratch-cleared' });
+    if (step.kind === 'run') {
+      const isExpert = step.note?.reason === 'question';
+      events.push(isExpert ? answers(step) : { kind: 'round', ...accepted(step) });
+    }
+  }
+  return order;
+}
+
+test('code that others commit after the Check has passed is tested and checked again, with no Reviewer', () => {
+  const checked = during('land', follow(twoTasks));
+  assert.deepEqual(orderUntilLanding([...checked, ...STOPPED_BETWEEN_ROUNDS, BY_USER]), TESTED_AND_CHECKED);
+});
+
+test('code that others commit before QA has run is tested once', () => {
+  const written = during('merge-base', follow(twoTasks));
+  const order = ['merge-base', 'qa card r1', 'clear-scratch', 'check card r1', 'land'];
+  assert.deepEqual(orderUntilLanding([...written, ...STOPPED_BETWEEN_ROUNDS, BY_USER]), order);
+});
+
+test('main is merged again before QA when others commit between that merge and QA', () => {
+  const merged = during('qa card r1', follow(twoTasks));
+  assert.equal(stepAfter([...merged, ...STOPPED_BETWEEN_ROUNDS, BY_USER]).kind, 'merge-base');
+});
+
+for (const [judge, afterwards] of [
+  ['qa card r1', ['merge-base', 'qa card r2', 'clear-scratch', 'check card r1', 'land']],
+  ['check card r1', TESTED_AND_CHECKED],
+] as const) {
+  test(`${judge}, stopped while others commit code, ends its own round, and then QA and the Check look at that code`, () => {
+    const before = during(judge, follow(twoTasks));
+    const soFar = soFarOf(roleAfter(before));
+    const goesOn: CardEvent[] = [
+      ...before,
+      { kind: 'stopped', soFar },
+      { kind: 'user-answered', answer: REPLY },
+      BY_USER,
+    ];
+    const step = roleAfter(goesOn);
+    assert.deepEqual([nameOf(step), step.answers[0].answer, step.soFar], [judge, REPLY, withNewTries(soFar)]);
+    assert.deepEqual(orderUntilLanding(goesOn), [judge, ...afterwards]);
+  });
+
+  test(`${judge} that asked the user gets the answer first, though others committed code meanwhile`, () => {
+    const before = during(judge, follow(twoTasks));
+    const asked = [...before, asks(roleAfter(before), 'user'), STOPPED];
+    const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY }, BY_USER];
+    const order = orderUntilLanding(goesOn);
+    assert.deepEqual(order.slice(-1 - afterwards.length), [judge, ...afterwards]);
+    const asker = roleAfter(judge.startsWith('check') ? [...goesOn, { kind: 'scratch-cleared' }] : goesOn);
+    assert.deepEqual([nameOf(asker), asker.answers[0].answer], [judge, REPLY]);
+  });
+}
+
+test('an expert that stopped while it answered the Check goes on, then the Check, and then the code of others is looked at', () => {
+  const before = during('check card r1', follow(twoTasks));
+  const asked = [...before, asks(roleAfter(before), 'architect')];
+  const stop: CardEvent = { kind: 'stopped', soFar: soFarOf(roleAfter(asked)) };
+  assert.deepEqual(orderUntilLanding([...asked, stop, { kind: 'retried' }, BY_USER]), [
+    'architect card r2',
+    'clear-scratch',
+    'check card r1',
+    ...TESTED_AND_CHECKED,
+  ]);
+});
+
+test('commits of others belong to every round that was open then, and to no other', () => {
+  const soFar = soFarOf(ENGINEER);
+  const expert = roleAfter(ENGINEER_ASKED);
+  const expertSoFar = soFarOf(expert);
+  const events: CardEvent[] = [
+    { kind: 'others-committed', from: 'a', to: 'b' },
+    ...ENGINEER_ASKED,
+    { kind: 'stopped', soFar: expertSoFar },
+    { kind: 'retried' },
+    BY_USER,
+  ];
+  for (const { startCommit } of [soFar, expertSoFar]) assert.deepEqual(commitsOfOthers(events, startCommit), [BY_USER]);
+  assert.deepEqual(commitsOfOthers(events, 'the start of a round that never paused'), []);
+});
+
 const HISTORIES = 20_000;
 const MOST_STEPS_ALONE = 400;
 // Later ones would hide a loop, as each word of the user starts the count again.
@@ -604,12 +698,17 @@ function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | n
 
 // The role that stopped goes on with the same job, whatever the user says.
 function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | null, chance: Chance): void {
-  events.push({ kind: 'stopped', soFar: chance.happens(0.5) ? soFarOf(step) : null }, saidByUser(chance));
+  const soFar = chance.happens(0.5) ? soFarOf(step) : null;
+  events.push({ kind: 'stopped', soFar }, saidByUser(chance));
+  const isInRound = (soFar ?? step.soFar) !== null;
+  if (isInRound && chance.happens(0.5)) events.push(BY_USER);
   const next = nextStep({ plan, events });
   assert.ok(next.kind === 'run', next.kind);
   assert.deepEqual([nameOf(next), next.note], [nameOf(step), step.note]);
 }
 
+const isBetweenRounds = (step: Step) =>
+  step.kind === 'run' ? step.soFar === null : step.kind !== 'ask-user' && step.kind !== 'ask-question';
 const isByUser = ({ kind }: CardEvent) => kind === 'retried' || kind === 'user-answered';
 
 // Gives the kind of the step that ended the history.
@@ -622,6 +721,10 @@ function playHistory(seed: number): Step['kind'] {
     const step = nextStep({ plan, events });
     const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;
     if (isEarly && step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);
+    if (isEarly && isBetweenRounds(step) && chance.happens(0.05)) {
+      events.push(STOPPED, saidByUser(chance), BY_USER);
+      continue;
+    }
     const event = randomEvent(step, chance, isEarly);
     if (event === null) return step.kind;
     events.push(event);
@@ -630,7 +733,7 @@ function playHistory(seed: number): Step['kind'] {
   throw new Error(`no end after ${MOST_STEPS_ALONE} steps without the user`);
 }
 
-test(`${HISTORIES} random histories with questions, stops and retries each end at landing or at the user`, () => {
+test(`${HISTORIES} random histories with questions, stops, retries and commits of others each end at landing or at the user`, () => {
   const endings = new Set<Step['kind']>();
   for (let seed = 1; seed <= HISTORIES; seed++) {
     try {

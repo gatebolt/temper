@@ -21,13 +21,14 @@ import { workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
+import type { StoppedCard } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
 
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running', 'trying-again'];
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
-const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
+const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['taking-up', ...RELEASES_THE_CARD];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
 const ON_THE_WAY_OUT: readonly Phase['kind'][] = [
   'not-started',
@@ -41,22 +42,36 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
   return runBuild(ctx, newBuild(o, m, ctx, card, facts));
 }
 
-// Goes on from what the card's last build left, in the same worktree, so nothing is installed again.
+type LeftByLastBuild = Pick<StoppedCard, 'names' | 'onTeam' | 'worktree' | 'progress' | 'wasOnGithub'>;
+
 export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
-  const { names, onTeam, worktree, progress } = finished;
+  const build = buildAgain(o, m, ctx, card, { ...finished, wasOnGithub: true });
+  return runBuild(ctx, { ...build, phase: { kind: 'taking-up', what: 'fix' } });
+}
+
+export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {
+  const { tipAtStop, isInstalled, newCard, files } = stopped;
+  const build = buildAgain(o, m, ctx, card, stopped);
+  const phase = { kind: 'taking-up', what: 'card', tipAtStop } as const;
+  return runBuild(ctx, { ...build, phase, isInstalled, newCard, files });
+}
+
+// Goes on from what the card's last build left, in the same worktree, so nothing that worked is installed again.
+function buildAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, left: LeftByLastBuild): Build {
+  const { names, onTeam, worktree, progress, wasOnGithub } = left;
   const { criteria, gates } = onTeam;
   const build = newBuild(o, m, ctx, card, { names, criteria, settings: { install: null, gates } });
   const story = savedStory(o, card.ticket) ?? build.ticket.story();
-  return runBuild(ctx, {
+  return {
     ...build,
     ticket: cardTicket(o, ctx.board, card, story),
-    phase: { kind: 'starting-fix' },
     onTeam,
     progress,
+    isInstalled: true,
     worktree,
-    backup: comparison(ctx, card, worktree, prStore(o.paths.prs)),
+    backup: comparison(ctx, card, worktree, prStore(o.paths.prs), wasOnGithub),
     prUrl: story.prUrl,
-  });
+  };
 }
 
 function runBuild(claimedOn: Ctx, build: Build): CardBuild {
@@ -91,13 +106,17 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     card,
     names,
     branch,
-    installCommand: settings.install,
     ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
     files: sessionFiles(o, ctx.board, card),
-    startBackup: (worktree) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets),
+    startBackup: (worktree, wasOnGithub) => backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets, wasOnGithub),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, events: [] },
+    openRound: null,
+    installCommand: settings.install,
+    isInstalled: false,
+    newCard: null,
+    atStop: null,
     ending: null,
     unsaved: null,
     column: card.column,
@@ -110,7 +129,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
 
 function backUpWhileBuilding(build: Build): void {
   const { o, card, branch, phase } = build;
-  // A fix first takes what the user pushed. The closing makes the last push itself.
+  // A card that is taken up first gets what the user pushed. The closing makes the last push itself.
   if (NOT_PUSHED_BY_A_POLL.includes(phase.kind)) return;
   const { prUrl, waiting, refused, othersPushed } = pushCommits(build);
   build.prUrl = prUrl;

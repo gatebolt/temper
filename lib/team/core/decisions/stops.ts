@@ -7,7 +7,7 @@ import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts
 import type { RoleStep, Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
-import { WAY_ON, wayOnOptions, type Stop, type Wording } from './ways-on.ts';
+import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './ways-on.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
@@ -172,6 +172,18 @@ export function othersPushed(happened: string, branch: string, worktree: string 
 export function keepBothFirst(needs: NeedsYou, branch: string, worktree: string | null): NeedsYou {
   const first = `first, whatever you then choose, ${keepEverybodysCommits(branch, worktree)}`;
   return { ...needs, options: [first, ...needs.options] };
+}
+
+// The files come last, as a long text is cut at its end.
+export function filesNotCommitted(files: readonly string[], worktree: string, wayOn: WayOn): string {
+  const names = files.join(', ');
+  if (wayOn === 'none') return `These files in \`${worktree}\` are not committed: ${names}.`;
+  const before = wayOn === 'answer' ? 'answer or move the card' : 'move the card';
+  return (
+    `Before you ${before} to ${COLUMN.ready}, commit these files in \`${worktree}\` or move them out of there, ` +
+    `as temper goes on only from a clean worktree. Commit with \`${GIT_WITHOUT_HOOKS} commit\`, ` +
+    `${ROLES_CAN_WRITE_HOOKS}. The files: ${names}.`
+  );
 }
 
 export function othersPushedAndLeftToUser(happened: string, branch: string, worktree: string | null): NeedsYou {

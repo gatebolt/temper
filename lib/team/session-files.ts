@@ -75,7 +75,9 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
     attachHistory: (order, named = []) =>
       attachOnce(histories, order.invocation.sessionId, () => historyFiles(options, order, named)),
     deleteLocalCopies(sessionId) {
-      deleteUnlessMissing(roleSessionFiles(options, sessionId), histories.get(sessionId)?.missing ?? []);
+      const history = histories.get(sessionId);
+      if (history !== undefined && history.waiting.length > 0) return;
+      deleteUnlessMissing(roleSessionFiles(options, sessionId), history?.missing ?? []);
     },
   };
 }

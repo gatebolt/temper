@@ -9,6 +9,7 @@ export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
   | { reason: 'ci-failed'; commit: string; checks: [string, ...string[]]; log: string }
   | { reason: 'conflict'; files: [string, ...string[]] };
+export type CommitRange = { from: string; to: string };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
 // With how many answers the round had before it, which gives its place among them.
@@ -32,7 +33,9 @@ export type CardEvent =
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
   | { kind: 'user-answered'; answer: string }
-  | { kind: 'retried' };
+  | { kind: 'retried' }
+  // Code that others committed while the card was stopped.
+  | ({ kind: 'others-committed' } & CommitRange);
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
@@ -109,6 +112,18 @@ export function lastExpertChange(
   return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
 }
 
+// Those made during the round that began at that commit. Others commit only while the card is stopped, so a round that
+// never paused has none.
+export function commitsOfOthers(events: readonly CardEvent[], startCommit: string): CommitRange[] {
+  const pausedAt = events.findIndex((event) => pausedRound(event)?.startCommit === startCommit);
+  if (pausedAt === -1) return [];
+  return events.slice(pausedAt).filter((event) => event.kind === 'others-committed');
+}
+
+function pausedRound(event: CardEvent): RoundSoFar | null {
+  return event.kind === 'asked' || event.kind === 'stopped' ? event.soFar : null;
+}
+
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
   return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerAsked(events, n));
 }
@@ -155,11 +170,31 @@ export function roundsToReview(events: readonly CardEvent[], task: TaskRef): Acc
 }
 
 export function lastChangeAt(events: readonly CardEvent[]): number {
-  return events.findLastIndex(
-    (event) =>
-      event.kind === 'round' &&
-      (event.handoff.role === 'tech-writer' || (event.handoff.role === 'engineer' && !changedNothing(event))),
-  );
+  return Math.max(events.findLastIndex(isChangeByRole), ...changesByOthers(events));
+}
+
+function isChangeByRole(event: CardEvent): boolean {
+  if (event.kind !== 'round') return false;
+  const { role } = event.handoff;
+  return role === 'tech-writer' || (role === 'engineer' && !changedNothing(event));
+}
+
+// The role whose round was paused goes on with its own work and its answers first. So what others committed during that
+// round counts from its end, and not before.
+function changesByOthers(events: readonly CardEvent[]): number[] {
+  return events.flatMap(({ kind }, at) => {
+    if (kind !== 'others-committed') return [];
+    return isRoundPausedAt(events, at) ? events.findIndex((event, later) => later > at && endsRound(event)) : at;
+  });
+}
+
+function isRoundPausedAt(events: readonly CardEvent[], at: number): boolean {
+  const before = events.slice(0, at);
+  return before.slice(before.findLastIndex(endsRound) + 1).some((event) => pausedRound(event) !== null);
+}
+
+function endsRound({ kind }: CardEvent): boolean {
+  return kind === 'round' || kind === 'landing-failed';
 }
 
 export function isBaseMergedSinceLastChange(events: readonly CardEvent[]): boolean {

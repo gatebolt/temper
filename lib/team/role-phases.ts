@@ -1,6 +1,6 @@
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
-import type { CardEvent, Progress } from './core/decisions/history.ts';
+import { blocked, worktreeOf, type Advance, type Build, type Ending, type Phase, type PhaseOf } from './build.ts';
+import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
@@ -28,7 +28,7 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
   try {
     const session = await startRole(team, round.order);
     o.post(`${card.ticket} watch: role started — ${workerOf(round)}, on ${round.step.model}`);
-    return { phase: { kind: 'running', round, session }, changes: { atWork: session } };
+    return { phase: { kind: 'running', round, session }, changes: { atWork: session, openRound: round } };
   } catch (err) {
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;
     const reason = reasonOf(err, o);
@@ -60,9 +60,30 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
   const team = { card: build.onTeam, progress: build.progress, worktree: worktreeOf(build), repo: ctx.host.repo };
   const role = settleEndedRole(build, team, round, ended);
-  const phase = { kind: 'ended', role } as const;
-  if (build.ending !== null || role.problem === null) return { phase };
-  return { phase, changes: { ending: { kind: 'block', needs: role.problem } } };
+  const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
+  return { phase: { kind: 'ended', role }, changes: { ending, ...afterReport(build, role) } };
+}
+
+// Before the history is saved, so that whatever stops the card then, what the role reported still counts.
+function afterReport({ o, onTeam, progress }: Build, role: EndedRole): Advance['changes'] {
+  const event = eventOf(role);
+  if (event === null) return {};
+  const wanted = role.accepted === null ? null : newCardIn(role.accepted.handoff);
+  return {
+    progress: { plan: role.plan ?? progress.plan, events: [...progress.events, event] },
+    onTeam: { ...onTeam, designFiles: role.designFiles ?? onTeam.designFiles },
+    openRound: null,
+    newCard: wanted === null ? null : withoutSecrets(wanted, o),
+  };
+}
+
+// Null when temper did not accept the report: the round goes on, or stops there.
+function eventOf({ round, result, accepted }: EndedRole): CardEvent | null {
+  if (result.kind === 'accepted' && result.handoff.kind === 'question') {
+    return { kind: 'asked', handoff: result.handoff, soFar: soFarOf(round) };
+  }
+  if (accepted === null) return null;
+  return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
 }
 
 export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
@@ -79,10 +100,8 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
-  const secondTry = secondTryAfter(build, role);
-  const after = secondTry ?? nextStepAfter(build, ctx, role);
-  const getsAnotherTry = secondTry !== null;
-  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, getsAnotherTry, isLastChance });
+  const after = secondTryAfter(build, role) ?? nextStepAfter(build, ctx, role);
+  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, isLastChance });
   if (after === null) return { phase: { kind: 'closing' } };
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
 }
@@ -93,24 +112,13 @@ function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): A
 }
 
 function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | null {
-  const { ending, progress, onTeam } = build;
-  if (ending !== null) return null;
-  const newProgress = progressAfter(progress, role);
-  const designFiles = role.designFiles ?? onTeam.designFiles;
-  return {
-    next: turnInWords(nextStep(newProgress)),
-    advance: {
-      phase: phaseAfter(build, ctx, role),
-      changes: { progress: newProgress, onTeam: { ...onTeam, designFiles } },
-    },
-  };
+  if (build.ending !== null) return null;
+  return { next: turnInWords(nextStep(build.progress)), advance: { phase: phaseAfter(build, ctx, role) } };
 }
 
-function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result, accepted }: EndedRole): Phase {
+function phaseAfter({ o, card, onTeam, newCard }: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
-  const wanted = accepted === null ? null : newCardIn(accepted.handoff);
-  if (wanted !== null)
-    return { kind: 'making-card', wanted: withoutSecrets(wanted, o), made: null, isLinked: false, lastAtWork };
+  if (newCard !== null) return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
   const failed = result.kind === 'accepted' ? result.failedGates : [];
   if (failed.length === 0) return { kind: 'between', lastAtWork };
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });
@@ -119,16 +127,4 @@ function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result, accep
 
 function withoutSecrets({ title, work }: NewCard, o: CycleOptions): NewCard {
   return { title: redacted(title, o), work: redacted(work, o) };
-}
-
-function progressAfter(progress: Progress, role: EndedRole): Progress {
-  return { plan: role.plan ?? progress.plan, events: [...progress.events, eventOf(role)] };
-}
-
-function eventOf({ round, result, accepted }: EndedRole): CardEvent {
-  if (result.kind === 'accepted' && result.handoff.kind === 'question') {
-    return { kind: 'asked', handoff: result.handoff, soFar: soFarOf(round) };
-  }
-  if (accepted === null) throw new Error(`${workerOf(round)} ended well, but left no accepted report`);
-  return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
 }

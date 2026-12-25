@@ -15,11 +15,12 @@ import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
+import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
-import { startFix } from './start-fix.ts';
+import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -29,12 +30,12 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   switch (phase.kind) {
     case 'claiming':
       return moveToInProgress(build, ctx);
-    case 'starting-fix':
-      return startFix(build, ctx, phase);
+    case 'taking-up':
+      return takeUp(build, ctx, phase);
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
-      return install(build);
+      return phase.isMainNewer ? takeMainForInstall(build, ctx) : install(build);
     case 'installing':
       return lookAtInstall(build, phase);
     case 'between':
@@ -89,14 +90,35 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
   const worktree = makeWorktree(ctx, build.names);
-  return { phase: { kind: 'checked-out' }, changes: { worktree, backup: build.startBackup(worktree) } };
+  return {
+    phase: { kind: 'checked-out', isMainNewer: false },
+    changes: { worktree, backup: build.startBackup(worktree, false) },
+  };
+}
+
+// A lockfile, the Install line or the gates can have changed on main.
+function takeMainForInstall(build: Build, ctx: Ctx): Advance {
+  const { branch, onTeam } = build;
+  const { conflicts } = worktreeOf(build).mergeBase();
+  if (conflicts.length > 0) {
+    const what = `temper could not merge ${onTeam.base} into the branch before the install, as these files conflict`;
+    return blocked(stopped(withDetails(what, conflicts), branch));
+  }
+  const settings = readRepoSettings(ctx.host, ctx.main);
+  if ('refused' in settings) {
+    return blocked(stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch));
+  }
+  const changes = { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates } };
+  return { phase: { kind: 'checked-out', isMainNewer: false }, changes };
 }
 
 async function install(build: Build): Promise<Advance> {
   const { o, card, ticket, installCommand } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
   await ticket.write({ now, next: 'the Architect' });
-  if (installCommand === null) return { phase: { kind: 'between', lastAtWork: 'the checkout' } };
+  if (installCommand === null) {
+    return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
+  }
   const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
   const started = startInstall(o, order);
   return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
@@ -107,7 +129,7 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
   await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
-  return { phase: { kind: 'between', lastAtWork: 'the install' } };
+  return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
 }
 
 async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {

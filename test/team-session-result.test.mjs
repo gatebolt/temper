@@ -87,8 +87,8 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 
 function roundOf(startCommit, facts = {}) {
   return {
-    startCommit, main: { atStart: startCommit, now: startCommit }, reviewed: null, earlierSessionIds: [], criteria: ['C1'],
-    designFiles: null, testFiles: [TEST], ...facts,
+    startCommit, main: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
+    criteria: ['C1'], designFiles: null, testFiles: [TEST], ...facts,
   };
 }
 
@@ -535,6 +535,28 @@ test("a Check that merges main and takes main's version of the card's code is re
   const { kind, refused } = await resultOf(t, order, actions, { main: { atStart, now } });
   assert.equal(kind, 'refused');
   assert.match(refused, new RegExp(`the Check commits nothing outside \\.scratch/: undo your changes to ${CODE} `));
+});
+
+describe('a role that goes on after others committed', { concurrency: 2 }, () => {
+  test('is not told to undo what they committed, but still what it committed itself', async () => {
+    const t = rig({ files: FILES });
+    const startCommit = startCommitOf(t);
+    const from = commitFile(t, 'lib/by-check.sh');
+    const to = commitFile(t, 'lib/by-user.sh');
+    const order = t.orderFor({ role: 'check', gates: GATES });
+    const actions = [...loadSkills('check'), ...GATES.map(bash), ...handOver(order, checkHandoff)];
+    const { kind, refused } = await resultOf(t, order, actions, { startCommit, byOthers: [{ from, to }] });
+    assert.equal(kind, 'refused');
+    assert.match(refused, /undo your changes to lib\/by-check\.sh with/);
+  });
+
+  test('may write its test first, though they committed code', async () => {
+    const t = rig({ files: FILES });
+    const from = startCommitOf(t);
+    const to = commitFile(t, 'lib/by-user.sh');
+    const order = t.orderFor();
+    assertAccepted(await resultOf(t, order, engineerWork(order), { startCommit: from, byOthers: [{ from, to }] }));
+  });
 });
 
 describe('a retry in the same round', { concurrency: 4 }, () => {

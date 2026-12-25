@@ -123,7 +123,7 @@ export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, getsAnotherTry, isLastChance }: { next: string | null; getsAnotherTry: boolean; isLastChance: boolean },
+  { next, isLastChance }: { next: string | null; isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
@@ -148,8 +148,8 @@ export async function saveRole(
     }),
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-  // A later session of the same round may prove its work with what this one ran.
-  if (isWhole && !getsAnotherTry && !hasAsked(result)) deleteLocalCopies(work, round);
+  // Until the round is over, a later session of it may prove its work with what this one ran.
+  if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 

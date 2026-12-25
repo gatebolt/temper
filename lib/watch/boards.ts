@@ -2,6 +2,7 @@ import { createBoard, listSeen } from '../board.ts';
 import type { Card, LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
 import { withoutKnownType } from '../team/core/decisions/stops.ts';
+import { letGoOfUnwatchedCards } from '../team/stopped-cards.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
 import { block } from './block.ts';
@@ -43,6 +44,8 @@ async function listedBoards(o: CycleOptions, m: Memo) {
         'fix it with temper boards',
     );
   }
+  // Not before the list is known to be right: a bad entry leaves its board out.
+  letGoOfUnwatchedCards(m, boards);
   return boards;
 }
 

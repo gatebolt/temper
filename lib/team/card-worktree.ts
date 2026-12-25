@@ -26,15 +26,22 @@ import {
   writeInside,
   type MadeWorktree,
 } from './worktree-safety.ts';
+import { changesBetween } from './worktree-snapshots.ts';
 
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
-type BranchChanges = Pick<
-  CardWorktree,
-  'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'saveUnfinished'
->;
+type UnfinishedWork = Pick<CardWorktree, 'undoConflict' | 'saveUnfinished'>;
+type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch'> &
+  UnfinishedWork;
+type Committing = {
+  git: WorktreeGit;
+  gitAsUser: WorktreeGit;
+  refuseUnsafeCommit: () => void;
+  message: ReturnType<typeof commitMessagesFor>;
+};
 
 const SCRATCH = '.scratch';
+const CONFLICT_MARKERS = /^<{7} [^]*^>{7} /m;
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
   const name = slugOf(title, 'card');
@@ -84,6 +91,14 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return git('rev-parse', 'HEAD').trim();
     },
+    tip() {
+      refuseUnsafeClone(ctx);
+      return safeGit(ctx.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
+    },
+    isCodeChanged(from, to) {
+      refuseUnsafe();
+      return changesBetween(worktree.path, from, to).length > 0;
+    },
     isOnBranch() {
       refuseUnsafe();
       return isOnBranch();
@@ -99,11 +114,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     },
     readOnDisk(file) {
       refuseUnsafe();
-      try {
-        return readInside(worktree.path, file).toString();
-      } catch {
-        return null;
-      }
+      return textInside(worktree.path, file);
     },
     lastText(file, upTo) {
       refuseUnsafe();
@@ -171,6 +182,19 @@ function branchChanges(
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
     },
+    ...unfinishedWork(folder, { git, gitAsUser, refuseUnsafeCommit, message }),
+  };
+}
+
+function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, message }: Committing): UnfinishedWork {
+  return {
+    undoConflict() {
+      refuseUnsafeCommit();
+      if (filesInConflict(folder, git).length === 0) return;
+      git('merge', '--abort');
+      const left = filesInConflict(folder, git);
+      if (left.length > 0) throw new Error(`these files still have conflict markers: ${left.join(', ')}`);
+    },
     saveUnfinished(worker, draft) {
       refuseUnsafeCommit();
       const files = draft === null ? changesOutsideScratch(git) : [...changesOutsideScratch(git), draft];
@@ -180,6 +204,26 @@ function branchChanges(
       return git('rev-parse', 'HEAD').trim();
     },
   };
+}
+
+// A role can stage a file with its conflict markers still in it, and then git takes the conflict for solved.
+function filesInConflict(folder: string, git: WorktreeGit): string[] {
+  const unmerged = nulSeparated(git('diff', '--name-only', '--diff-filter=U', '-z', IGNORE_NESTED_CHANGES));
+  const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(folder, file));
+  return [...new Set([...unmerged, ...marked])];
+}
+
+function hasConflictMarkers(folder: string, file: string): boolean {
+  const text = textInside(folder, file);
+  return text !== null && CONFLICT_MARKERS.test(text);
+}
+
+function textInside(folder: string, file: string): string | null {
+  try {
+    return readInside(folder, file).toString();
+  } catch {
+    return null;
+  }
 }
 
 function stageScratchAsAt(git: WorktreeGit, base: string): void {

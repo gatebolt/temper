@@ -411,6 +411,14 @@ test('an oversized log, stderr and source are split into parts that join back', 
   assert.deepEqual(joined(/^source-paper\.pdf\.part/), page);
 });
 
+test('files that are not all on the card yet stay on the VM', async () => {
+  const { files, order, sessionId, local } = await setUp({ stderr: 'oops\n' });
+  refuse('.stderr.log', 503);
+  await assert.rejects(files.attachHistory(order));
+  files.deleteLocalCopies(sessionId);
+  assert.deepEqual([local.stderr, local.snapshots].map(existsSync), [true, true]);
+});
+
 test('deleting the local copies keeps the kept transcript, and is fine with none left', async () => {
   const { files, order, sessionId, local, kept } = await setUp({ stderr: 'oops\n' });
   await files.attachHistory(order);
@@ -421,7 +429,7 @@ test('deleting the local copies keeps the kept transcript, and is fine with none
   assert.equal(readFileSync(kept, 'utf8'), LOG);
 });
 
-async function saveRoleOf({ options, card, files, order }, result, { getsAnotherTry = false, earlierSessions = [] } = {}) {
+async function saveRoleOf({ options, card, files, order }, result, { earlierSessions = [] } = {}) {
   const work = {
     o: options, m: { version: null, timeEntries: new Map() }, card, branch: 'b', files,
     ticket: { story: () => newStory(0), write: async () => {} },
@@ -432,18 +440,19 @@ async function saveRoleOf({ options, card, files, order }, result, { getsAnother
     context: { peakTokens: 0, windowTokens: null, compactions: [] }, keys: [], startedAt: 0, endedAt: 1,
   };
   const ctx = { board: { timeEntry: async () => {} } };
-  await saveRole(work, ctx, { round, ended, result, report: null, log: null }, { next: null, getsAnotherTry, isLastChance: false });
+  const accepted = result.handoff?.kind === 'done' ? { handoff: result.handoff, startCommit: 'a', endCommit: 'b' } : null;
+  await saveRole(work, ctx, { round, ended, result, accepted, report: null, log: null }, { next: null, isLastChance: false });
 }
 
 describe('the local files of a round', () => {
   const REPORT = { role: 'engineer', task: 1, round: 1, summary: 'Did it.', fields: {}, questions: ['Which?'] };
-  async function save(kind, { getsAnotherTry = false } = {}) {
+  async function save(kind) {
     const t = await setUp({ stderr: 'oops\n' });
     const { options, sessionId } = t;
     const earlier = roleSessionFiles(options, 'an-earlier-session');
     for (const file of [earlier.stderr, earlier.snapshots]) writeFileSync(file, 'x\n');
     const result = kind === 'refused' ? { kind, refused: 'no' } : { kind: 'accepted', handoff: { ...REPORT, kind }, failedGates: [] };
-    await saveRoleOf(t, result, { getsAnotherTry, earlierSessions: ['an-earlier-session'] });
+    await saveRoleOf(t, result, { earlierSessions: ['an-earlier-session'] });
     assert.ok(names().includes(`${sessionId}.log.md`));
     return [t.local.stderr, t.local.snapshots, earlier.stderr, earlier.snapshots].filter(existsSync).length;
   }
@@ -456,8 +465,8 @@ describe('the local files of a round', () => {
     assert.equal(await save('done'), 0);
   });
 
-  test('stay while it gets another try', async () => {
-    assert.equal(await save('refused', { getsAnotherTry: true }), 4);
+  test('stay when its report is refused, as the role may go on after another try or a stop', async () => {
+    assert.equal(await save('refused'), 4);
   });
 });
 

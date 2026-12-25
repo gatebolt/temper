@@ -16,9 +16,12 @@ export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: 
 export type Phase =
   | { kind: 'claiming' }
   // A finished card that broke, before its fix has touched anything.
-  | { kind: 'starting-fix' }
+  | { kind: 'taking-up'; what: 'fix' }
+  // A stopped card, before anything is done to it.
+  | { kind: 'taking-up'; what: 'card'; tipAtStop: string | null }
   | { kind: 'claimed' }
-  | { kind: 'checked-out' }
+  // `isMainNewer`: the install failed before, and what the user put right can be on main.
+  | { kind: 'checked-out'; isMainNewer: boolean }
   | { kind: 'installing'; install: Install }
   | { kind: 'between'; lastAtWork: string }
   | { kind: 'ordered'; round: Round }
@@ -37,9 +40,19 @@ export type Phase =
   | { kind: 'finished' };
 export type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 
+// What the last role left in the worktree, once temper has saved what it could.
+export type WorktreeAtStop = { tip: string | null; notCommitted: readonly string[]; whyNotSaved: string | null };
+
 type Changing = {
   onTeam: CardOnTeam;
   progress: Progress;
+  // Started, and without an accepted report so far.
+  openRound: Round | null;
+  installCommand: string | null;
+  isInstalled: boolean;
+  // Asked for by the Architect, and not made yet.
+  newCard: NewCard | null;
+  atStop: WorktreeAtStop | null;
   ending: Ending | null;
   // What the last role's save could not put on the card. The closing tries once more.
   unsaved: string | null;
@@ -53,8 +66,7 @@ type Changing = {
 };
 export type Build = RoleWork & {
   names: CardNames;
-  installCommand: string | null;
-  startBackup(worktree: CardWorktree): Backup;
+  startBackup(worktree: CardWorktree, wasOnGithub: boolean): Backup;
   phase: Phase;
 } & Changing;
 export type Advance = { phase: Phase; changes?: Partial<Changing> };

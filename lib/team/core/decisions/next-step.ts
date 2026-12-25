@@ -228,7 +228,7 @@ function docsStep(events: Events): Step | null {
 
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
-  if (tested === null || tested.at < lastChangeAt(events)) {
+  if (tested === null || tested.at <= lastChangeAt(events)) {
     return isBaseMergedSinceLastChange(events) ? cardStep(events, 'qa', qaLevelNote) : { kind: 'merge-base' };
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');

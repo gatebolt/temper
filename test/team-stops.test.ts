@@ -471,8 +471,22 @@ test('a card whose place is lost is finished by hand or started again', () => {
   assert.deepEqual(stops.leftToUser('No.', BRANCH), { happened: 'No.', wayOn: 'none', options: LEFT_TO_USER });
 });
 
+test('files that are not committed are named, with what to do about them before the card can go on', () => {
+  const cleanUp =
+    'commit these files in `/clone/wt` or move them out of there, as temper goes on only from a clean worktree. ' +
+    'Commit with `git -c core.hooksPath=/dev/null commit`, as a role can write git hooks there. The files: a.ts, b.ts.';
+  for (const [wayOn, text] of [
+    ['ready', `Before you move the card to Ready, ${cleanUp}`],
+    ['answer', `Before you answer or move the card to Ready, ${cleanUp}`],
+    ['none', 'These files in `/clone/wt` are not committed: a.ts, b.ts.'],
+  ] satisfies [WayOn, string][]) {
+    assert.equal(stops.filesNotCommitted(['a.ts', 'b.ts'], '/clone/wt', wayOn), text);
+  }
+});
+
+const TEXTS = ['withDetails', 'filesNotCommitted'] as const;
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
-const EVERY_STOP: Record<Exclude<keyof typeof stops, 'withDetails'>, [WayOn, (NeedsYou | null)[]]> = {
+const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', { kind: 'died' })]],
   questionForUser: ['answer', [questionForUser(openQuestion())]],
   refusedTwice: ['answer', [refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
@@ -508,7 +522,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, 'withDetails'>, [WayOn, (Ne
 };
 
 test('every way a card can stop is looked at here', () => {
-  const exported = Object.keys(stops).filter((name) => name !== 'withDetails');
+  const exported = Object.keys(stops).filter((name) => !TEXTS.some((text) => text === name));
   assert.deepEqual(Object.keys(EVERY_STOP).sort(), exported.sort());
 });
 

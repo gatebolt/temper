@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
@@ -7,8 +8,10 @@ import { prStore } from '../lib/prs.ts';
 import { backup } from '../lib/team/backup.ts';
 import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { stopped } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { markReadyToMerge } from '../lib/team/finished-cards.ts';
+import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -70,6 +73,8 @@ async function brokenCardWithNoSessions({ work, failure, files, gate = GATE } = 
 }
 
 const held = (t) => t.m.finishedCards.get(t.task.id);
+const assertHeldOnce = (t) =>
+  assert.deepEqual([held(t), t.m.stoppedCards.get(t.task.id)?.wayOn], [undefined, 'ready'], 'as a stopped card only');
 async function breaks(t, failure = CI_FAILED) {
   const card = await t.ctx.board.getCard(t.task.id);
   assert.equal(await cardSpeaker(t.o, t.m, t.ctx).sendToFix(card, failure), true);
@@ -101,8 +106,25 @@ test('landing knows whether temper still holds the card', async () => {
   const t = await brokenCardWithNoSessions();
   const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(t.task);
   assert.equal(isHeld(), true);
+  const card = await t.ctx.board.getCard(t.task.id);
+  await cardSpeaker(t.o, t.m, t.ctx).block(card, stopped('The gates failed.', BRANCH));
+  assert.equal(isHeld(), true, 'also when it stopped at landing');
   t.m.finishedCards.clear();
   assert.equal(isHeld(), false, 'as after a restart');
+});
+
+test('a fix that could not start goes on once that is put right', async () => {
+  const t = await brokenCardWithNoSessions({ work: { 'engineer card': [HANG] } });
+  t.writeInWorktree({ 'lib/left.ts': 'left over' });
+  await t.claim();
+  await assertNeverStarted(t, /temper did not start the fix/);
+  rmSync(join(t.worktree, 'lib', 'left.ts'));
+  t.m.stoppedCards.set(t.task.id, goOnWith(t.m.stoppedCards.get(t.task.id), 'ready'));
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  await t.claim();
+  await t.untilRunning('engineer card');
+  assert.equal(isDraft(t), true);
+  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /checks:\n- CI \/ test/);
 });
 
 const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
@@ -114,7 +136,7 @@ async function assertNeverStarted(t, reason, whatToDo = PUT_IT_RIGHT) {
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
   assert.match(t.needsYou()[0], whatToDo);
-  assert.equal(held(t).isToFix, false);
+  assertHeldOnce(t);
   assert.deepEqual(rolesThatRan(t), []);
 }
 
@@ -184,7 +206,7 @@ test('a Check inside a fix with a gate that fails on main too Blocks the card, w
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /this gate fails on main too, so temper starts no fix: node red\.mjs/);
   assert.deepEqual(rolesThatRan(t), ['engineer card', 'reviewer card', 'qa card', 'check card']);
-  assert.equal(held(t).isToFix, false);
+  assertHeldOnce(t);
 });
 
 test('the files of a conflict are redacted in the note', async () => {

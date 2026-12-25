@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
+  commitsOfOthers,
   finishedTasks,
   lastExpertChange,
   startedTasks,
@@ -86,8 +87,10 @@ export function soFarOf({ step, order, startCommit, failedTries, earlierSessions
   return { startCommit, sessions: [oldest, ...later], refusedTries: failedTries, model, reason };
 }
 
-// Files that the role may not commit stay as they are, and stop the card.
+// Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role
+// merges again.
 export function saveUnfinishedWork(round: Round, worktree: CardWorktree): string | null {
+  worktree.undoConflict();
   if (strayCommitProblem(round.step.role, worktree.changedFiles()) !== null) return null;
   return worktree.saveUnfinished(workerOf(round), changedDraftOf(round, worktree));
 }
@@ -136,7 +139,7 @@ export function resultOfRound(
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const facts = factsOf(card, round, progress.plan, worktree);
+    const facts = factsOf(card, round, progress, worktree);
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning =
@@ -211,12 +214,13 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 function factsOf(
   card: CardOnTeam,
   { step, startCommit, mainAtStart, earlierSessions }: Round,
-  plan: readonly PlanTask[] | null,
+  { plan, events }: Progress,
   worktree: CardWorktree,
 ): RoundFacts {
   return {
     startCommit,
     main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: earlierSessions,
     criteria: card.criteria,

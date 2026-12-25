@@ -3,6 +3,7 @@ import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import type { UpkeepResult } from '../upkeep.ts';
 import { markReadyToMerge } from '../team/finished-cards.ts';
+import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
@@ -59,7 +60,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     },
     ...cardSpeaker(o, m, ctx),
   });
-  keepFinishedCard(m, prs, rec, did);
+  keepOrLetGo(m, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
   if (['waiting', 'skipped', 'cardless'].includes(did)) return;
   ctx.dirty = true;
@@ -68,11 +69,14 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
-function keepFinishedCard({ finishedCards }: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
-  const finished = finishedCards.get(cardId);
-  if (finished === undefined) return;
-  if (prs.get(cardId) === null) finishedCards.delete(cardId);
-  else if (did === 'review') markReadyToMerge(finished);
+function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
+  if (prs.get(cardId) === null) {
+    m.finishedCards.delete(cardId);
+    letGo(m, cardId);
+    return;
+  }
+  const finished = m.finishedCards.get(cardId);
+  if (finished !== undefined && did === 'review') markReadyToMerge(finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {

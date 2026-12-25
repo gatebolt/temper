@@ -382,7 +382,7 @@ describe('the install', { concurrency: 3 }, () => {
 
   test('that leaves thousands of files behind still tells the user what to do', async () => {
     const t = await claimed(withInstall('mkdir node_modules && cd node_modules && seq -f a-file-with-a-long-name-%g 1500 | xargs touch'));
-    await assertStopped(t, /\n… cut to fit\n```\n\*\*What you can do:\*\*/);
+    await assertStopped(t, /\n… cut to fit\n```\n\*\*Also:\*\* Before you move the card to Ready, [^]*\n… cut to fit\n\*\*What you can do:\*\*/);
   });
 
   test('that is at work is told, and stopped with the build', async () => {

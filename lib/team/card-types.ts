@@ -17,6 +17,9 @@ export type CardWorktree = {
   // Its path, unless a role put something else in its place.
   trustedPath(): string | null;
   head(): string;
+  // The newest commit of its branch in the clone, wherever a role has put the worktree.
+  tip(): string;
+  isCodeChanged(from: string, to: string): boolean;
   isOnBranch(): boolean;
   changedFiles(): string[];
   commitNote(invocation: Invocation): void;
@@ -24,6 +27,8 @@ export type CardWorktree = {
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;
+  // Takes back a merge with files still in conflict. Throws when it cannot.
+  undoConflict(): void;
   // Gives the commit, or null when there was nothing to save. `draft` is a changed file in .scratch/, which
   // changedFiles leaves out.
   saveUnfinished(worker: string, draft: string | null): string | null;
