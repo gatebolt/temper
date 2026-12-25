@@ -10,7 +10,8 @@ type RunWithJobs = { run: WorkflowRun; jobs: Job[] };
 export type Ci = { runs: RunWithJobs[]; statuses: Status[] };
 
 const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
-// A cancelled run or job shows nothing: GitHub cancels the jobs beside one that failed.
+// A cancelled job shows nothing, as GitHub cancels the jobs beside one that failed. A cancelled run shows nothing on
+// main only: on a pull request it is red.
 const RED_RESULT = RUN_RED.filter((conclusion) => conclusion !== 'cancelled');
 const WORST_FIRST: Bucket[] = ['fail', 'pending', 'pass', 'skipping'];
 const STATUS_BUCKET: Record<string, Bucket> = { success: 'pass', pending: 'pending', failure: 'fail', error: 'fail' };
