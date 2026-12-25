@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
+  commitsOfOthers,
   finishedTasks,
   lastExpertChange,
   startedTasks,
@@ -136,7 +137,7 @@ export function resultOfRound(
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const facts = factsOf(card, round, progress.plan, worktree);
+    const facts = factsOf(card, round, progress, worktree);
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning =
@@ -211,12 +212,13 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 function factsOf(
   card: CardOnTeam,
   { step, startCommit, mainAtStart, earlierSessions }: Round,
-  plan: readonly PlanTask[] | null,
+  { plan, events }: Progress,
   worktree: CardWorktree,
 ): RoundFacts {
   return {
     startCommit,
     main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: earlierSessions,
     criteria: card.criteria,

@@ -6,6 +6,7 @@ import { writeStatus } from './status.ts';
 import { startKeys } from './bot-keys.ts';
 import { memoOf, resolveOptions, type PullRequestOptions, type WatchOptions } from './options.ts';
 import { resetAnswered } from './card-state.ts';
+import { letGoOfEndedCards } from '../team/stopped-cards.ts';
 import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards, refresh } from './boards.ts';
@@ -36,7 +37,8 @@ async function refreshIfDirty(ctx: Ctx) {
 }
 
 // Before any PR is followed.
-async function respondToBoardMoves(o: CycleOptions, ctx: Ctx) {
+async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
+  await letGoOfEndedCards(o, m, ctx);
   resetAnswered(o, ctx.cards);
   await blockUntyped(o, ctx);
   await resumeInitiatives(ctx);
@@ -70,7 +72,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
-  await eachBoard((ctx) => respondToBoardMoves(o, ctx));
+  await eachBoard((ctx) => respondToBoardMoves(o, m, ctx));
   writeStatus(o, m);
   await upkeepAll(o, m, ctxs);
   dropRefused();

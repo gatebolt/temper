@@ -87,11 +87,12 @@ export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: Pr
     run() {
       refuseUnsafeClone(ctx);
       const pr = cardPullRequest(ctx, card, branch, prs).tracked();
-      const standing = standingOnGithub(ctx, host.take(clone, branch), branch);
+      const newest = host.take(clone, branch);
+      const standing = standingOnGithub(ctx, newest, branch);
       // GitHub keeps the commits of a pull request whose branch was deleted.
       const isKept = standing === 'no-branch' && pr !== null && host.hasEveryCommit(clone, branch, pr.number);
-      const isPushed = standing === 'there' || isKept;
-      const refused = isPushed ? null : 'temper pushes nothing before the fix has started';
+      const isPushed = standing === 'there' || isKept || !isAheadOfMain(ctx, newest);
+      const refused = isPushed ? null : 'temper pushes nothing before it has taken up the card';
       return { prUrl: pr?.url ?? null, isPushed, waiting: null, refused, othersPushed: standing === 'apart' };
     },
   };

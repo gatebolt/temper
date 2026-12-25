@@ -1,10 +1,9 @@
 import { runGit } from '../safe-git.ts';
+import type { CommitRange } from './core/decisions/history.ts';
 import { changesBetween, type FileChange } from './worktree-snapshots.ts';
 
 // The newest main commit in the branch: at the start of the work, and at its end.
 export type MainInBranch = { atStart: string; now: string };
-
-export type CommitRange = { from: string; to: string };
 
 export function ownChanges(worktree: string, range: CommitRange, main: MainInBranch): FileChange[] {
   const { from, to } = range;
@@ -12,6 +11,20 @@ export function ownChanges(worktree: string, range: CommitRange, main: MainInBra
   const unlikeMainAtStart = filesChanged(worktree, main.atStart, from);
   const unlikeMainNow = filesChanged(worktree, main.now, to);
   return changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
+}
+
+// A file stays when both the role and others changed it.
+export function withoutCommitsOfOthers(
+  worktree: string,
+  changes: FileChange[],
+  { from, to }: CommitRange,
+  byOthers: readonly CommitRange[],
+): FileChange[] {
+  if (byOthers.length === 0) return changes;
+  const starts = [from, ...byOthers.map((range) => range.to)];
+  const ends = [...byOthers.map((range) => range.from), to];
+  const byRole = new Set(starts.flatMap((start, i) => [...filesChanged(worktree, start, ends[i])]));
+  return changes.filter(({ file }) => byRole.has(file));
 }
 
 // A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what main changed.

@@ -1,11 +1,11 @@
 import type { Card } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { block } from '../watch/block.ts';
-import { cardFile, loadCardState } from '../watch/card-state.ts';
+import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, LABEL, ROLE_LABEL } from '../workflow.ts';
-import { cardBuild, fixBuild, type CardFacts } from './card-build.ts';
+import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
 import { continueStory, tryToUnlabel } from './card-ticket.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
@@ -16,12 +16,20 @@ import { failureForTheWatcher } from './failures.ts';
 import { dropFix } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
+import { letGoOfStopped } from './stopped-cards.ts';
 
 // Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
   if (card.labels.includes(LABEL.readyToLand)) return null;
   const finished = m.finishedCards.get(card.id);
   if (finished?.isToFix && card.column === COLUMN.inProgress) return fixBuild(o, m, ctx, card, finished);
+  const stopped = m.stoppedCards.get(card.id);
+  if (stopped !== undefined && card.column === COLUMN.inProgress) {
+    // A card that temper itself moved out of Blocked is claimed before the next poll resets its budget.
+    resetAnswered(o, [card]);
+    m.stoppedCards.delete(card.id);
+    return heldBuild(o, m, ctx, card, stopped);
+  }
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
   const facts = factsOrProblem(o, ctx, card);
   if ('happened' in facts) {
@@ -29,6 +37,7 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
     dropFix(m.finishedCards, card.id);
     return null;
   }
+  letGoOfStopped(m.stoppedCards, card.id);
   writeJson(cardFile(o, card.ticket), loadCardState(o, card));
   return cardBuild(o, m, ctx, card, facts);
 }

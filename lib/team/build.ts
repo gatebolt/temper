@@ -12,11 +12,13 @@ import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
 // Why the build ends: it stops and the card waits for the user, or the user moved the card or closed its pull request.
-export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };
+export type Ending = { kind: 'block'; needs: NeedsYou; asksUser?: true } | { kind: 'leave'; why: string };
 export type Phase =
   | { kind: 'claiming' }
   // A finished card that broke, before its fix has touched anything.
   | { kind: 'starting-fix' }
+  // A stopped card that the user brought on, before the build has touched anything.
+  | { kind: 'going-on' }
   | { kind: 'claimed' }
   | { kind: 'checked-out' }
   | { kind: 'installing'; install: Install }
@@ -40,6 +42,13 @@ export type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 type Changing = {
   onTeam: CardOnTeam;
   progress: Progress;
+  // A round that has begun and is not over.
+  openRound: Round | null;
+  isInstalled: boolean;
+  // Work that the Architect took out of the card, until its own card is made.
+  newCard: NewCard | null;
+  // Of a stopped card that has not gone on yet.
+  headAtStop: string | null;
   ending: Ending | null;
   // What the last role's save could not put on the card. The closing tries once more.
   unsaved: string | null;
