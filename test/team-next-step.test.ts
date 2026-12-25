@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AcceptedRound, CardEvent, LandingFailure, Progress } from '../lib/team/core/decisions/history.ts';
-import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import type { LandingFailure, Progress } from '../lib/team/core/decisions/history.ts';
+import { nextStep, turnAfter, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, noteFileText } from '../lib/team/core/note.ts';
-import type { PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
-import type { DoneHandoff, Finding, Model, Role, TaskRef } from '../lib/team/core/types.ts';
+import type { Model, Role, TaskRef } from '../lib/team/core/types.ts';
 import {
   ANSWER,
   asksFor,
@@ -715,6 +714,44 @@ test('docs that fail QA twice: the Tech lead decides, and the Tech writer goes o
   const { note } = stepNamed('tech-lead card r2', walk);
   assert.deepEqual(note?.about, { role: 'tech-writer', task: 'card', round: 3 });
 });
+
+test("the Tech writer's third code problem in a row goes to the Tech lead, and a fourth to the user", () => {
+  const rounds = Object.fromEntries(
+    [1, 2, 3, 4].map((n) => [`tech-writer card r${n}`, found(blockingFinding(`W${n}`))]),
+  );
+  const walk = follow(oneTask, { rounds });
+  const fixAndReview = (n: number) => [`engineer card r${n}`, `reviewer card r${n}`, `tech-writer card r${n + 1}`];
+  assert.deepEqual(orderAfter('tech-writer card r1', walk), [
+    ...fixAndReview(1),
+    ...fixAndReview(2),
+    'tech-lead card r2',
+    ...fixAndReview(3),
+    'ask-user',
+  ]);
+  assert.equal(
+    walk.asked?.what,
+    'The Tech writer has blocked 4 times in a row on the whole card, the last time after a decision',
+  );
+});
+
+for (const [who, rounds, what] of [
+  [
+    'QA',
+    [1, 2, 3].map((n) => [`qa card r${n}`, testedAs('fail', 'pass')]),
+    'QA has failed 3 times in a row on the whole card, the last time after a decision',
+  ],
+  [
+    'the Check',
+    [1, 2, 3].map((n) => [`check card r${n}`, asksFor('tech-lead', `K${n}`)]),
+    'The Check has blocked 3 times in a row on the whole card, the last time after a decision',
+  ],
+] as const) {
+  test(`the user is told that ${who} stopped the card, once the fix after a decision fails too`, () => {
+    const { order, asked } = follow(oneTask, { rounds: Object.fromEntries(rounds) });
+    assert.equal(order.at(-1), 'ask-user');
+    assert.equal(asked?.what, what);
+  });
+}
 
 for (const [what, failure, open] of [
   ['a gate', GATE_FAILED, ['landing failed: pnpm test failed']],

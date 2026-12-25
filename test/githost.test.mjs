@@ -319,7 +319,7 @@ test('github host: markDraft turns an open pull request back into a draft, also 
 });
 
 test('github host: markDraft is DraftsUnavailable only when GitHub says that the repo has no drafts', () => {
-  const { host, stateFile, setState } = ghFixture({ draftsUnavailable: true, prs: [pr({ draft: false })] });
+  const { host, stateFile } = ghFixture({ draftsUnavailable: true, prs: [pr({ draft: false })] });
   assert.throws(() => host.markDraft(7), DraftsUnavailable);
   assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).prs, [pr({ draft: false })]);
 });

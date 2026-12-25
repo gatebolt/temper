@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { githubHost } from '../lib/githost/github.ts';
+import { githubHost, HostError } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
 import { backup } from '../lib/team/backup.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
@@ -200,6 +200,24 @@ test('a branch that was deleted on GitHub is not made again, also by a build tha
     assert.deepEqual([isPushed, refused], [false, `The branch ${BRANCH} is no longer on GitHub.`]);
     assert.equal(onGithub(), '');
   }
+});
+
+test('an outage while temper looks whether the branch was deleted waits, and the branch is not made again after it', () => {
+  const { ctx, newBackup, commit, onGithub, host } = cardOnGithub();
+  const cardBackup = newBackup();
+  commit('one.txt');
+  cardBackup.run();
+  git(host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+  commit('two.txt');
+  // Only the fetch fails, so that a push would make the branch again.
+  const { fetch } = ctx.host;
+  ctx.host.fetch = () => { throw new HostError(new Error('HTTP 502')); };
+  const { isPushed, waiting, refused } = cardBackup.run();
+  assert.deepEqual([isPushed, waiting, refused], [false, 'HTTP 502', null]);
+  assert.equal(onGithub(), '');
+  ctx.host.fetch = fetch;
+  assert.equal(cardBackup.run().refused, `The branch ${BRANCH} is no longer on GitHub.`);
+  assert.equal(onGithub(), '');
 });
 
 test('a push that a rule on GitHub declines is refused with what GitHub said, redacted', () => {
