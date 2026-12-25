@@ -235,6 +235,11 @@ for (const [what, after, problem] of [
   ['another second task and a third', [planned(1), planned(2, { name: 'Another' }), planned(3)], null],
   ['another name', [planned(1, { name: 'Another' })], FINISHED_KEPT],
   ['another file', [planned(1, { files: ['lib/part-1.ts', 'lib/more.ts'] })], FINISHED_KEPT],
+  ['another model', [planned(1, { model: 'Opus' })], FINISHED_KEPT],
+  ['another reason', [planned(1, { reason: 'risky' })], FINISHED_KEPT],
+  ['another file in place of one', [planned(1, { files: ['lib/more.ts'] })], FINISHED_KEPT],
+  ['another test', [planned(1, { tests: ['test/part-1.test.ts'] })], FINISHED_KEPT],
+  ['another criterion', [planned(1, { criteria: ['C2'] })], FINISHED_KEPT],
   ['no first task', [planned(2)], FINISHED_KEPT],
 ] satisfies [string, PlanTask[], string | null][]) {
   test(`changedFinishedTask: with task 1 finished, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {

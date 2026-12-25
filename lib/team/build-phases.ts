@@ -39,8 +39,6 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return takeNextStep(build, phase);
     case 'asking-main':
       return lookAtMain(build, phase);
-    case 'trying-again':
-      return orderSecondTry(build, phase);
     case 'handing-over':
       return handOver(build, ctx);
     case 'closing':
@@ -52,10 +50,12 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   }
 }
 
-type RolePhase = PhaseOf<'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
+type RolePhase = PhaseOf<'trying-again' | 'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
+    case 'trying-again':
+      return orderSecondTry(build, phase);
     case 'ordered':
       return announce(build, phase);
     case 'announced':

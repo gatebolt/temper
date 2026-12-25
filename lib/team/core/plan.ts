@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-format.ts';
@@ -60,7 +59,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
 }
 
 export function changedFinishedTask(finished: readonly PlanTask[], after: readonly PlanTask[]): string | null {
-  const changed = finished.find((task) => !isDeepStrictEqual(task, taskNumbered(task.n, after)));
+  const changed = finished.find((task) => !isSameTask(task, taskNumbered(task.n, after)));
   return changed === undefined ? null : `task ${changed.n} is finished, so the plan must keep it as it is`;
 }
 
@@ -78,6 +77,22 @@ export function finishedTaskOutsideDesign(
 ): string | null {
   const outside = firstFileOutsideDesign(finished, designFiles);
   return outside === null ? null : `task ${outside.n} is finished, so the design must keep ${outside.file}`;
+}
+
+function isSameTask(before: PlanTask, after: PlanTask | undefined): boolean {
+  return (
+    after !== undefined &&
+    before.name === after.name &&
+    before.model === after.model &&
+    before.reason === after.reason &&
+    isSameList(before.files, after.files) &&
+    isSameList(before.tests, after.tests) &&
+    isSameList(before.criteria, after.criteria)
+  );
+}
+
+function isSameList(before: readonly string[], after: readonly string[]): boolean {
+  return before.length === after.length && before.every((entry, index) => entry === after[index]);
 }
 
 function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | undefined {
