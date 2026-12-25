@@ -109,7 +109,7 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
 function phaseAfter({ o, card, onTeam }: Build, ctx: Ctx, { round, result, accepted }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
   const wanted = accepted === null ? null : newCardIn(accepted.handoff);
-  if (wanted !== null) return { kind: 'making-card', wanted, made: null, lastAtWork };
+  if (wanted !== null) return { kind: 'making-card', wanted, made: null, isLinked: false, lastAtWork };
   const failed = result.kind === 'accepted' ? result.failedGates : [];
   if (failed.length === 0) return { kind: 'between', lastAtWork };
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });

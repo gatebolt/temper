@@ -1,7 +1,7 @@
 import { findingLine } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { atLineStart, roleAtWork, taskText, workerInWords } from '../parties.ts';
-import { OUTSIDE_DESIGN, OUTSIDE_THE_DESIGN } from '../roles/engineer.ts';
+import { OUTSIDE_DESIGN, SENT_UP_LINE_START } from '../roles/engineer.ts';
 import { NEW_CARD } from '../retry-note.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
@@ -92,7 +92,7 @@ export function whatWasTriedIn(streak: Streak): [Tried, ...Tried[]] {
 
 function sentUpLines({ sentUp }: Streak): string[] {
   return itemsOf(sentUp.at(-1)?.round.handoff.fields[OUTSIDE_DESIGN.key]).map(
-    (item) => `${OUTSIDE_THE_DESIGN} ${item}`,
+    (item) => `${SENT_UP_LINE_START} ${item}`,
   );
 }
 

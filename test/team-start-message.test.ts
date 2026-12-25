@@ -671,7 +671,7 @@ test('no other note tells the Engineer to merge', () => {
   }
 });
 
-test('an Engineer on any fix round is told to send up a file outside the design, and on a first build is not', () => {
+test('an Engineer on any fix round is told to send up a file outside the design', () => {
   const rule =
     'When the fix needs a file that the design does not name, do not ask a question. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.';
   const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
@@ -680,6 +680,9 @@ test('an Engineer on any fix round is told to send up a file outside the design,
     assert.ok(block.includes(rule), block);
     assert.match(block, /^- outside-design \(files the fix needs that the design does not name\), optional: /m);
   }
+});
+
+test('an Engineer on a first build is not told how to send a file up', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /outside-design/);
 });
 

@@ -10,7 +10,7 @@ import { ANSWER, isAnswered } from './roles/answer.ts';
 import {
   NOTHING_TO_FIX,
   OUTSIDE_DESIGN,
-  OUTSIDE_THE_DESIGN,
+  SENT_UP_LINE_START,
   TEST_FAILED,
   TEST_PASSED,
   WHY_NO_TEST,
@@ -78,7 +78,7 @@ function decisionRule({ note }: Invocation): string {
   const newCard = note.mayMakeCard
     ? ` When it is separate work, give ${NEW_CARD} instead: temper makes the card and links it. Then say in your answer what is left to do here.`
     : '';
-  return `A line of the note that starts with \`${OUTSIDE_THE_DESIGN}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
+  return `A line of the note that starts with \`${SENT_UP_LINE_START}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
 }
 
 function hasKey(invocation: Invocation, { key }: KeyRule): boolean {

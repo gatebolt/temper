@@ -53,8 +53,7 @@ export const OUTSIDE_DESIGN: KeyRule = {
   itemFormat: { shape: '<file> — <why>', pattern: new RegExp(`^\\S+ ${DASH} .+$`) },
 };
 
-// How a note starts the line of a file that was sent up.
-export const OUTSIDE_THE_DESIGN = 'outside the design:';
+export const SENT_UP_LINE_START = 'outside the design:';
 
 const WHOLE_ROUND = 'the whole round';
 const REASON_DASH = new RegExp(` ${DASH} `);
@@ -66,21 +65,25 @@ const REASON_FOR_ROUND: TextFormat = {
 
 // A chore changes no behaviour, so it has no test that could fail first.
 function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
-  if (cardType === 'chore') return [COMMIT, TEST_PASSED];
-  return isFixRound(note) ? fixRoundKeys(note, retryNotes) : [COMMIT, TEST_FAILED, TEST_PASSED];
+  const isChore = cardType === 'chore';
+  if (!isFixRound(note)) return isChore ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
+  return fixRoundKeys(note, retryNotes, isChore ? [] : failedOrWhyNot(note));
 }
 
-// A file sent up leaves nothing to commit or test. Red CI, or a finding that went to a new card, may need no change.
-function fixRoundKeys(note: Note | null, retryNotes: readonly RetryNote[]): KeyRule[] {
+function failedOrWhyNot(note: Note | null): KeyRule[] {
   const itemFormat = findingIdsOf(note).length > 0 ? REASON_FOR_FINDING : REASON_FOR_ROUND;
-  const failedOrWhyNot = [
+  return [
     { ...TEST_FAILED, required: false },
     { ...WHY_NO_TEST, itemFormat },
   ];
+}
+
+// A file sent up leaves nothing to commit or test. Red CI, or a finding that went to a new card, may need no change.
+function fixRoundKeys(note: Note | null, retryNotes: readonly RetryNote[], testKeys: readonly KeyRule[]): KeyRule[] {
   const mayNeedNoFix = note?.reason === 'ci-failed' || movedWorkToNewCard(retryNotes);
   const insteadOfFix = mayNeedNoFix ? [OUTSIDE_DESIGN, NOTHING_TO_FIX] : [OUTSIDE_DESIGN];
   const required = { unlessGiven: insteadOfFix.map(({ key }) => key) };
-  return [{ ...COMMIT, required }, ...failedOrWhyNot, { ...TEST_PASSED, required }, ...insteadOfFix];
+  return [{ ...COMMIT, required }, ...testKeys, { ...TEST_PASSED, required }, ...insteadOfFix];
 }
 
 function sentUpProblem({ fields }: DoneHandoff, { changedFiles, designFiles }: HandoffFacts): string | null {

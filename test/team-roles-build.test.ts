@@ -309,6 +309,10 @@ test('Engineer: a first build has no key for a test that cannot fail', () => {
   assertEngineerRefused(engineer(REASON_ON_A_FIRST_BUILD), NOT_A_FIRST_BUILD_KEY);
 });
 
+test('Engineer: a chore can send a file up on a fix round', () => {
+  assert.equal('kind' in engineer(SENT_UP, { ...UNTOUCHED_REVIEW, cardType: 'chore' }), true);
+});
+
 test('Engineer: a first build cannot send a file up', () => {
   const read = engineer(SENT_UP, { changedFiles: [], committedFiles: [] });
   assertEngineerRefused(

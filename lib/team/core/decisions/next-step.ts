@@ -14,11 +14,13 @@ import {
   lastChangeAt,
   lastFailureForEngineer,
   lastRound,
+  newestDecisionAfter,
   roundsOf,
   roundsToReview,
   type AcceptedRound,
   type CardEvent,
-  type FailedWork,
+  type PlacedFailure,
+  type PlacedRound,
   type Progress,
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
@@ -128,35 +130,39 @@ function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const built = lastRound(events, 'engineer', task);
   const failure = lastFailureForEngineer(events, task);
-  if (failure !== null && (isLater(failure, built) || (built !== null && isSentUp(built.round)))) {
+  if (failure !== null && isFixOwed(failure, built)) {
     const fix = engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
     return stepAfterFailure(events, judgeOf(failure.event), fix);
   }
-  if (built === null) return null;
-  if (changedNothing(built.round)) {
-    refuseUnlessNoFixIsFine(events, failure?.event, task);
-    return null;
-  }
-  if (isLater(lastRound(events, 'reviewer', task), built)) return null;
+  if (built === null || isLater(lastRound(events, 'reviewer', task), built)) return null;
+  if (changedNothing(built.round) && !isForReviewer(events, failure, task)) return null;
   return reviewerStep(events, task, choose(built.round.handoff.round).model);
 }
 
-function refuseUnlessNoFixIsFine(events: Events, failed: FailedWork | undefined, task: TaskRef): void {
-  if (failed !== undefined && movedWork(streakOf(events, judgeOf(failed), task))) return;
-  if (failed?.kind === 'landing-failed' && failed.failure.reason === 'ci-failed') return;
-  throw new Error(
-    `the Engineer had nothing to fix on ${taskText(task)}, but only red CI or a new card may need no fix`,
-  );
+function isFixOwed(failure: PlacedFailure, built: PlacedRound | null): boolean {
+  return isLater(failure, built) || (built !== null && isSentUp(built.round));
 }
 
-function movedWork({ decision }: Streak): boolean {
+// Whether the Reviewer looks at a round that had nothing to fix. After red CI there is nothing to look at, and after a
+// new card it is for whoever found the work.
+function isForReviewer(events: Events, failure: PlacedFailure | null, task: TaskRef): boolean {
+  if (failure?.event.kind === 'landing-failed' && failure.event.failure.reason === 'ci-failed') return false;
+  if (failure === null || !movedWork(newestDecisionAfter(events, failure.at))) {
+    throw new Error(
+      `the Engineer had nothing to fix on ${taskText(task)}, but only red CI or a new card may need no fix`,
+    );
+  }
+  return judgeOf(failure.event) === 'reviewer';
+}
+
+function movedWork(decision: PlacedRound | null): boolean {
   return decision !== null && newCardIn(decision.round.handoff) !== null;
 }
 
 // Whoever found the work that went to a new card must know, or it would block on that again.
 function toldOfMovedWork(events: Events, judge: Judge, step: RoleStep): RoleStep {
   const streak = streakOf(events, judge, step.task);
-  return movedWork(streak) ? { ...step, decision: decisionFor(streak, step) } : step;
+  return movedWork(streak.decision) ? { ...step, decision: decisionFor(streak, step) } : step;
 }
 
 function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
@@ -206,9 +212,10 @@ function checkStep(events: Events): Step | null {
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
   const checked = lastRound(events, 'check', 'card');
   if (checked === null) return cardStep(events, 'check', NO_NOTE);
-  if (checked.at > lastChangeAt(events)) return null;
-  const again = cardStep(events, 'check', (round) => ownFindingsNote(checked.round.handoff, round));
-  return isFailing(checked.round.handoff) ? toldOfMovedWork(events, 'check', again) : again;
+  const { handoff } = checked.round;
+  if (checked.at > lastChangeAt(events) && !isFailing(handoff)) return null;
+  const again = cardStep(events, 'check', (round) => ownFindingsNote(handoff, round));
+  return isFailing(handoff) ? toldOfMovedWork(events, 'check', again) : again;
 }
 
 function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {

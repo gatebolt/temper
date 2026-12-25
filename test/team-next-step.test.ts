@@ -906,18 +906,38 @@ test('the Architect is still asked about a file after the Tech lead has decided'
   assert.equal(stepNamed('engineer 1 r4', walk).decision?.from, 'architect');
 });
 
-const MOVED = { ...OFF_PLAN, 'architect card r2': MAKES_CARD };
+for (const [judge, task, id, sentUp, nothingLeft, looksAgain] of [
+  ['reviewer', 1, 'R', 'engineer 1 r2', 'engineer 1 r3', ['reviewer 1 r2', 'tech-writer card r1']],
+  ['tech-writer', 'card', 'W', 'engineer card r1', 'engineer card r2', ['tech-writer card r2', 'merge-base']],
+  ['check', 'card', 'K', 'engineer card r1', 'engineer card r2', ['clear-scratch', 'check card r2', 'land']],
+] satisfies [Role, TaskRef, string, string, string, string[]][]) {
+  const rounds = {
+    [`${judge} ${task} r1`]: found(blockingFinding(`${id}1`), blockingFinding(`${id}2`)),
+    [sentUp]: NEEDS_README,
+    'architect card r2': MAKES_CARD,
+    [nothingLeft]: NOTHING_TO_FIX,
+  };
 
-test('after a new card with nothing else to fix, the card goes on without another review', () => {
-  const walk = follow(oneTask, { rounds: { ...MOVED, 'engineer 1 r3': NOTHING_TO_FIX } });
-  assert.deepEqual(orderAfter('architect card r2', walk).slice(0, 3), [
-    'engineer 1 r3',
-    'tech-writer card r1',
-    'merge-base',
-  ]);
-  assert.equal(walk.order.at(-1), 'land');
-  assert.equal(stepNamed('engineer 1 r3', walk).decision?.newCard, 'Tidy the readme — it is out of date');
-});
+  test(`with nothing left to fix after a new card, the ${judge} looks again before the card goes on`, () => {
+    const walk = follow(oneTask, { rounds });
+    assert.deepEqual(orderAfter(nothingLeft, walk).slice(0, looksAgain.length), looksAgain);
+    assert.equal(walk.order.at(-1), 'land');
+  });
+
+  test(`what follows each step is known when the ${judge}'s finding went to a new card`, () => {
+    const { events } = follow(oneTask, { rounds });
+    for (const at of events.keys()) {
+      const progress = { plan: oneTask, events: events.slice(0, at) };
+      assert.doesNotThrow(() => turnAfter(progress, nextStep(progress)));
+    }
+  });
+
+  test(`a finding that the Engineer dropped after a new card goes to the user, as the ${judge} still has it`, () => {
+    const again = { findings: [blockingFinding(`${id}2`)] };
+    const { order } = follow(oneTask, { rounds: { ...rounds, [`${judge} ${task} r2`]: again } });
+    assert.deepEqual(order.slice(-2), [`${judge} ${task} r2`, 'ask-user']);
+  });
+}
 
 for (const [role, task, finding, first] of [
   ['reviewer', 1, 'R1', 'engineer 1 r2'],

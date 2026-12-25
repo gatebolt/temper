@@ -2,7 +2,7 @@ import { partyInWords, taskText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
 import {
-  decisionAfter,
+  newestDecisionAfter,
   isFailure,
   isLater,
   isSentUp,
@@ -27,7 +27,7 @@ export type Streak = {
   earlier: readonly PlacedFailure[];
   last: PlacedFailure;
   decision: PlacedRound | null;
-  // The Engineer's rounds since the last failure that only sent up a file outside the design.
+  // Engineer rounds after `last` that only sent a file up.
   sentUp: readonly PlacedRound[];
 };
 
@@ -63,7 +63,7 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
   if (last === undefined) {
     throw new Error(`${judgeInWords(judge)} has not failed on ${taskText(task)}, so nothing is to be fixed`);
   }
-  const decision = failures.map(({ at }) => decisionAfter(events, at)).find((made) => made !== null) ?? null;
+  const decision = failures.map(({ at }) => newestDecisionAfter(events, at)).find((made) => made !== null) ?? null;
   const sentUp = roundsOf(events, 'engineer', task).filter((built) => isLater(built, last) && isSentUp(built.round));
   return { judge, task, earlier: failures.slice(0, -1), last, decision, sentUp };
 }

@@ -29,8 +29,8 @@ export type Phase =
   | { kind: 'saving'; role: EndedRole }
   // Gates failed in the Check, and temper asks main whether they fail there too.
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
-  // The Architect found work that is not part of this card. `made` is null until its card is there.
-  | { kind: 'making-card'; wanted: NewCard; made: Card | null; lastAtWork: string }
+  // The Architect found work that is not part of this card.
+  | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
   | { kind: 'trying-again'; round: Round; why: string }
   | { kind: 'handing-over' }
   | { kind: 'closing' }

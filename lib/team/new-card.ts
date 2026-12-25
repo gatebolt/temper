@@ -10,18 +10,21 @@ import { redacted } from './session-result.ts';
 const TYPE = 'improvement';
 const RELATED = 'related';
 
-// A phase for the card and one for its link, so that a failed link does not make the card again.
+// Does one thing at a time, as only what failed may be done again.
 export async function makeNewCard(build: Build, ctx: Ctx, phase: PhaseOf<'making-card'>): Promise<Advance> {
-  const { o, card, ticket, progress } = build;
-  const { wanted, made, lastAtWork } = phase;
+  const { o, card, ticket, progress, ending } = build;
+  const { wanted, made, isLinked, lastAtWork } = phase;
   if (made === null) {
     const text = { title: redacted(wanted.title, o), work: redacted(wanted.work, o) };
     return { phase: { ...phase, made: await cardFor(card, text, ctx) } };
   }
-  await ctx.board.link(card.id, made.id, RELATED);
+  if (!isLinked) {
+    await ctx.board.link(card.id, made.id, RELATED);
+    return { phase: { ...phase, isLinked: true } };
+  }
   const did = `temper made ${made.ticket} in ${COLUMN.grilling} for work that is not part of this card`;
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
-  return { phase: { kind: 'between', lastAtWork } };
+  return { phase: ending === null ? { kind: 'between', lastAtWork } : { kind: 'closing' } };
 }
 
 // Kaneo may have made the card although an earlier try failed, and then its label may be missing.

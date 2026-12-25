@@ -28,7 +28,13 @@ const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'betwee
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
 const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
-const ON_THE_WAY_OUT: readonly Phase['kind'][] = ['not-started', 'ended', 'saving', ...RELEASES_THE_CARD];
+const ON_THE_WAY_OUT: readonly Phase['kind'][] = [
+  'not-started',
+  'ended',
+  'saving',
+  'making-card',
+  ...RELEASES_THE_CARD,
+];
 
 export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts: CardFacts): CardBuild {
   return runBuild(ctx, newBuild(o, m, ctx, card, facts));
@@ -246,6 +252,7 @@ function whatFailed(phase: Phase): string {
     return `temper could not write on the card that ${workerOf(phase.role.round)} has ended`;
   }
   if (phase.kind === 'trying-again') return `temper could not give ${workerOf(phase.round)} a second try`;
+  if (phase.kind === 'making-card') return `temper could not make and link the new card "${phase.wanted.title}"`;
   if (phase.kind !== 'saving') return 'temper could not go on with the card';
   const { round, log } = phase.role;
   const kept = log === null ? 'there is no copy of its log' : `keeps its log at ${log}`;
@@ -311,6 +318,8 @@ function phaseInWords(phase: Phase): string {
       return 'the install';
     case 'asking-main':
       return 'the gates on main';
+    case 'making-card':
+      return 'making a new card';
     case 'between':
       return 'between two steps';
     case 'handing-over':

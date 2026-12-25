@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  bash, buildRig, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
   TEST, TWO_TASKS, workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -296,33 +296,71 @@ describe('a decision', { concurrency: 3 }, () => {
     assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 1)[2]), /^Decided:\nfrom: architect\n[^]*\n\nReview blocking on task 1, round 1:\n/);
   });
 
-  test('that finds separate work has temper make one linked card in Grilling, also when Kaneo fails halfway', async () => {
-    const t = await buildRig({ work: {
+  const MADE_CARD = 'temper made KAN-2 in Grilling for work that is not part of this card';
+  async function architectDecidesOnNewCard() {
+    const t = await claimed({ work: {
       'architect card': [
         session(writeFile(DESIGN, `## Files\n\n- ${CODE} — new — turns rows into CSV\n- ${TEST} — new — tests it`), commit(DESIGN), report()),
         session(report(MOVES_WORK, ['Tidy the readme', `Tidy the readme ${SECRET}`])),
       ],
       'engineer 1': [firstBuild, session(report(SENT_UP)), session(report(NOTHING_LEFT))],
-      'reviewer 1': BLOCKING,
+      'reviewer 1': [BLOCKING, FIXED],
     } });
-    await t.claim();
     await t.pollUntil(() => sessionsBy(t, 'architect', 'card').length === 2, 'the Architect to decide');
-    t.fake.state.failOnce.push('POST label', 'POST task-relation');
-    await t.pollUntil((said) => said === 'finished', 'the build to finish', { retryOutages: true });
-    assert.deepEqual(t.fake.state.failOnce, []);
-    assert.deepEqual(t.needsYou(), []);
+    return t;
+  }
+  const relationsOf = (t) =>
+    t.fake.state.relations.map(({ sourceTaskId, targetTaskId, relationType }) => [sourceTaskId, targetTaskId, relationType]);
+  const finishDespiteOutages = (t) =>
+    t.pollUntil((said) => said === 'finished', 'the build to finish', { retryOutages: true });
+
+  test('that finds separate work has temper make a linked card in Grilling, and this card lands', async () => {
+    const t = await architectDecidesOnNewCard();
+    await assertReadyToLand(t);
     assert.deepEqual(rolesThatRan(t), [
-      ...BUILT, 'engineer 1', 'architect card', 'engineer 1', 'tech-writer card', 'qa card', 'check card',
+      ...BUILT, 'engineer 1', 'architect card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card',
     ]);
-    const [, made, ...others] = await t.usersBoard.listCards();
-    assert.deepEqual(others, []);
+    const [, made] = await t.usersBoard.listCards();
     assert.deepEqual([made.title, made.column, made.type], ['Tidy the readme ***', 'Grilling', 'improvement']);
     assert.match(made.description, /^From the Architect on KAN-1 \(Export csv\):\n\n> it is out of date/);
-    assert.deepEqual(
-      t.fake.state.relations.map(({ sourceTaskId, targetTaskId, relationType }) => [sourceTaskId, targetTaskId, relationType]),
-      [[t.task.id, made.id, 'related']],
-    );
-    assert.ok(t.comment('STATUS').includes('temper made KAN-2 in Grilling for work that is not part of this card'), t.comment('STATUS'));
+    assert.deepEqual(relationsOf(t), [[t.task.id, made.id, 'related']]);
+    assert.ok(t.comment('STATUS').includes(MADE_CARD), t.comment('STATUS'));
+  });
+
+  test('that finds separate work has one card made and linked once, however often Kaneo fails', async () => {
+    const t = await architectDecidesOnNewCard();
+    const { board } = t.ctx;
+    const { createCard, link } = board;
+    board.createCard = (card) => {
+      t.fake.state.failOnce.push('POST label', 'POST task-relation');
+      return createCard(card);
+    };
+    board.link = async (...args) => {
+      await link(...args);
+      t.fake.state.failOnce.push('PUT comment');
+    };
+    await finishDespiteOutages(t);
+    assert.deepEqual([t.needsYou(), t.fake.state.failOnce], [[], []]);
+    assert.equal((await t.usersBoard.listCards()).length, 2);
+    assert.equal(relationsOf(t).length, 1);
+    assert.equal(t.comment('STATUS').split(MADE_CARD).length, 2);
+  });
+
+  test('that finds separate work has its card made, also when the user moves this card meanwhile', async () => {
+    const t = await architectDecidesOnNewCard();
+    const { board } = t.ctx;
+    const { createCard } = board;
+    board.createCard = async (card) => {
+      board.createCard = createCard;
+      await t.usersBoard.moveCard(t.task.id, 'Backlog');
+      t.fake.state.failOnce.push('POST task');
+      return createCard(card);
+    };
+    await finishDespiteOutages(t);
+    const [card, made] = await t.usersBoard.listCards();
+    assert.deepEqual([card.column, made?.column], ['Backlog', 'Grilling']);
+    assert.deepEqual(relationsOf(t), [[card.id, made.id, 'related']]);
+    assert.equal(sessionsBy(t, 'engineer', 1).length, 2);
   });
 
   test('that adds a file to the design lets the Engineer change that file', async () => {
