@@ -111,19 +111,19 @@ After a restart
 
 ## Implementation Decisions
 
-**One list decides everything.** The next step still comes only from the card's ordered events. New kinds of event are added for: a question that was asked, an answer from the user, a retry the user asked for, and a set of comments on the pull request. An expert's answer is an ordinary accepted round. Who is waiting, the hops and the question counts are worked out from the list and never kept beside it. This is what TEMPER-126 will write down.
+**One list decides everything.** The next step still comes only from the card's ordered events. New kinds of event are added for: a question that was asked, an answer from the user, a retry the user asked for, and a set of comments on the pull request. An expert's answer is an event of its own kind, so that no rule about rounds can take it for a design, a plan or a decision. Who is waiting, the hops and the question counts are worked out from the list and never kept beside it. This is what TEMPER-126 will write down.
 
 **The first job stays underneath.** An answer is one more reason for starting again, above the job note, exactly as a refused report and a decision are today. The unused `Answer:` note goes. The role's round, start commit, earlier session logs and model stay the same. The answer repeats the question, and names who gave it.
 
 **Who may be asked.** The table on main stands. A question goes to the user instead when: the expert is already waiting, 2 hops are used, or 3 questions were asked about that task or card. NEEDS YOU then says which.
 
-**An answer is not a decision.** The two are told apart by the note the expert was given, not by the report having an answer. An answer may change the design or the plan under the rules a decision has now.
+**An answer is not a decision.** They are two kinds of event, so no rule can take one for the other. An answer may change the design or the plan under the rules a decision has now.
 
 **Unfinished work.** When a role asks with files not committed, temper commits them on the branch before anybody else starts, and tells the role so. A role that may not write code is still refused for doing so.
 
 **The Researcher runs on a Story for the first time.** Its source files get a name prefix of temper's own when attached, and the name is escaped, so that one can't pass as a session's log (left on TEMPER-126 for the first slice that runs it).
 
-**A card that waits is held in memory, not built.** It keeps its names, worktree, events and why it stopped, as finished cards are held now. The builder is free for the next card, and a pause or an update does not wait for a held card. The order of claiming is: a pull request to fix or change, then an answered or retried card, then new cards.
+**A card that waits is held in memory, not built.** It keeps its names, worktree, events and why it stopped, as finished cards are held now. The builder is free for the next card, and a pause or an update does not wait for a held card. A pull request to fix or change and an answered or retried card both go before new cards; between them, the board's order counts.
 
 **What each stop allows** is one table: by `Answer:`, by Ready, or by neither. NEEDS YOU gets its options from the same table, so the text can't promise what the code doesn't do.
 
