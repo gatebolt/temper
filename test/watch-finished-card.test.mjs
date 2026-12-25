@@ -55,6 +55,7 @@ describe('a finished pull request that breaks', () => {
     await inColumn(t, 'In Review');
     await readyToMerge(t);
     assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
+    assert.equal(count(t.comment('s', 'REPORTS'), 'exit: '), TEAM.length + FIX.length);
     assert.deepEqual(pullRequests(t).map(({ draft, state }) => ({ draft, state })), [{ draft: false, state: 'OPEN' }]);
     assert.deepEqual(t.needsYou('s'), []);
     assert.deepEqual(filesAt(t, BRANCH).filter((file) => file.startsWith('.scratch/')), []);
