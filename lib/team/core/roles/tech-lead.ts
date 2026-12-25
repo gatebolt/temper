@@ -67,6 +67,7 @@ const decisionNeeded: Note = {
   to: 'tech-lead',
   about: { role: 'engineer', task: 2, round: 3 },
   reason: 'decision-needed',
+  mayMakeCard: false,
   why: 'the Reviewer has blocked 2 times in a row on task 2, with R1 still open',
   open: ['blocking: R1 lib/export/csv.ts:12 a field that holds a quote is cut short'],
 };

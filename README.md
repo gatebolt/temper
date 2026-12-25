@@ -816,6 +816,10 @@ first time:
   After the Check, it is the Architect or the Tech lead, whichever the Check names. They can
   change the design or the plan, but not a task that is finished. Then the fix gets one more
   round. If that fix fails too, the card goes to Blocked, and NEEDS YOU lists what was tried.
+- **A fix that needs a file outside the design** goes to the Architect, without a question to
+  you. The Architect adds the file to the design, or has temper make a new card for it in
+  Grilling, linked to this one, when it is separate work. That counts as the senior decision.
+  Only when the Architect can't decide are you asked.
 - **Models.** Each round, the Engineer gets a stronger model, up to Opus.
 - **Minor findings** never start a fix. They go into the pull request's description.
 - **What fails on main too.** When a gate fails, in the Check or at landing, temper runs the
@@ -1593,7 +1597,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 31 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 32 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1602,7 +1606,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 93 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 96 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

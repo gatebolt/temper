@@ -1,7 +1,9 @@
+import type { Card } from '../board.ts';
 import type { KeyRecord } from '../keys.ts';
 import type { Backup } from './backup.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
+import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
@@ -27,6 +29,8 @@ export type Phase =
   | { kind: 'saving'; role: EndedRole }
   // Gates failed in the Check, and temper asks main whether they fail there too.
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
+  // The Architect found work that is not part of this card.
+  | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
   | { kind: 'trying-again'; round: Round; why: string }
   | { kind: 'handing-over' }
   | { kind: 'closing' }

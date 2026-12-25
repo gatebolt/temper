@@ -193,13 +193,13 @@ test("the Reviewer gets the Engineer's commits and report", () => {
 describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2 }, () => {
   const conflict = { kind: 'landing-failed', failure: { reason: 'conflict', files: [CODE] } };
 
-  async function reviewWithFindingIn(file) {
+  async function reviewWithFindingIn(file, solvedAs = 'both\n') {
     const t = cardAtWork();
     commitFiles(t.worktree.path, { [CODE]: 'the work of the card\n' });
     const startCommit = t.worktree.head();
     t.pushToMain({ [CODE]: 'the work of main\n', 'lib/from-main.ts': 'only on main\n' });
     assert.throws(() => git(t.worktree.path, 'merge', '-q', 'origin/main'));
-    const endCommit = commitFiles(t.worktree.path, { [CODE]: 'both\n' }, 'solve the conflict');
+    const endCommit = commitFiles(t.worktree.path, { [CODE]: solvedAs }, 'solve the conflict');
     const solved = { ...roundBy('engineer'), startCommit, endCommit };
     const events = [...DOCUMENTED, conflict, solved];
     const actionsFor = sessionWith((order) => exampleFor(order)
@@ -209,6 +209,11 @@ describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2
 
   test('may block on the file in conflict', async () => {
     const result = await reviewWithFindingIn(CODE);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test("may block on the file in conflict when the Engineer lost main's side of it", async () => {
+    const result = await reviewWithFindingIn(CODE, 'the work of the card\n');
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
   });
 
@@ -247,7 +252,7 @@ test("the order of a fix round has the step's round in its paths and its note", 
 });
 
 const DECISION = {
-  reason: 'decision', from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
+  reason: 'decision', newCard: null, from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
   why: 'the Reviewer has blocked 2 times in a row', answer: 'Quote every field.',
 };
 
@@ -460,7 +465,7 @@ describe('the Engineer of a fix for the whole card', { concurrency: 2 }, () => {
 test('an answer alone from the Architect is accepted, and the design is not read again', async () => {
   const t = cardAtWork();
   const about = { role: 'engineer', task: 1, round: 3 };
-  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', why: 'it failed twice', open: ['K1'] };
+  const note = { from: 'watcher', to: 'architect', about, reason: 'decision-needed', mayMakeCard: false, why: 'it failed twice', open: ['K1'] };
   const text = [...startLines('architect', { about: 'engineer, task 1, round 3' }), 'answer: Quote it.', 'done'].join('\n');
   const actionsFor = (order) => [...loadSkills('architect'), ...handOver(order, text)];
   const { result, designFiles } = await play(t, { ...ARCHITECT, round: 2, note }, { actionsFor });
@@ -471,7 +476,7 @@ test('an answer alone from the Architect is accepted, and the design is not read
 const WITH_CHANGED_DESIGN = 3;
 const WITH_CHANGED_PLAN = 4;
 const neededFrom = (role) => ({
-  from: 'watcher', to: role, about: { role: 'engineer', task: 2, round: 3 }, reason: 'decision-needed',
+  from: 'watcher', to: role, about: { role: 'engineer', task: 2, round: 3 }, reason: 'decision-needed', mayMakeCard: false,
   why: 'the Reviewer has blocked 2 times in a row on task 2', open: ['blocking: R1 lib/rows.ts:1 it is wrong'],
 });
 const ROWS = 'lib/rows.ts';
@@ -821,7 +826,7 @@ describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () =>
       fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] },
       solved: { ...BOTH_IN_CODE, [README]: readmeWith({ title: 'the docs of the Engineer' }) },
     });
-    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: ask the Architect` });
+    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: put it back, and give outside-design alone` });
   });
 });
 
@@ -857,32 +862,34 @@ describe('an Engineer whose card has main in it already', { concurrency: 3 }, ()
   const correctDocs = (t, round) =>
     fixRound(t, { round, why: REVIEW_BLOCKS, actions: [], changesTo: 'the card and main', subject: 'R1' });
 
-  test('may correct how it merged the docs, when the Reviewer blocks on that', async () => {
+  const SENT_BACK = {
+    kind: 'refused',
+    refused: `engineer handoff: ${README} is outside the design: put it back, and give outside-design alone`,
+  };
+
+  test('sends up docs that it merged wrong, when the Reviewer blocks on that', async () => {
     const t = cardWithDocs();
     t.pushToMain({ [README]: 'main\n' });
     const solved = await solveConflict(t, 2, 'main');
     assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
-    const corrected = await correctDocs(t, 3);
-    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+    assert.deepEqual(await correctDocs(t, 3), SENT_BACK);
   });
 
-  test('may still correct them after temper merged main once more', async () => {
+  test('still sends them up after temper merged main once more', async () => {
     const t = cardWithDocs();
     t.pushToMain({ [README]: 'main\n' });
     const solved = await solveConflict(t, 2, 'half of both');
     assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
     t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
     assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-    const corrected = await correctDocs(t, 3);
-    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+    assert.deepEqual(await correctDocs(t, 3), SENT_BACK);
   });
 
   test('may not change docs that only the card changed', async () => {
     const t = cardWithDocs();
     t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
     assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-    const refused = `engineer handoff: ${README} is outside the design: ask the Architect`;
-    assert.deepEqual(await correctDocs(t, 2), { kind: 'refused', refused });
+    assert.deepEqual(await correctDocs(t, 2), SENT_BACK);
   });
 });
 

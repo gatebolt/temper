@@ -29,7 +29,13 @@ for (const note of [
   null,
   { ...header, reason: 'answer', questions: ['which port?'], answer: '8080' },
   { ...header, reason: 'root-cause' },
-  { ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['blocking: R1 lib/a.ts:3 a port'] },
+  {
+    ...header,
+    reason: 'decision-needed',
+    mayMakeCard: false,
+    why: 'R1 is still open',
+    open: ['blocking: R1 lib/a.ts:3 a port'],
+  },
 ] satisfies (Note | null)[]) {
   test(`findingIdsOf: ${note === null ? 'no note' : `a ${note.reason} note`} gives no ids`, () => {
     assert.deepEqual(findingIdsOf(note), []);
@@ -114,6 +120,7 @@ const texts: readonly [string, Note, string][] = [
     {
       ...header,
       reason: 'decision-needed',
+      mayMakeCard: false,
       why: 'the Reviewer has blocked\n3 times in a row',
       open: ['blocking: R1 src/a.ts:4 the port is hard-coded', 'conflict in lib/b.ts'],
     },
@@ -124,6 +131,7 @@ const texts: readonly [string, Note, string][] = [
     {
       ...header,
       reason: 'decision-needed',
+      mayMakeCard: false,
       why: 'it failed',
       open: ['CI failed: not ok 1\n\n- actual: 3\nfiles:', 'b'],
     },
@@ -226,6 +234,7 @@ test('the newest reason stands on top of the older ones', () => {
 
 const decided: RetryNote = {
   reason: 'decision',
+  newCard: null,
   from: 'tech-lead',
   to: 'engineer',
   about: { role: 'engineer', task: 2, round: 2 },
@@ -249,7 +258,10 @@ test('a refused second try stands above the decision, and the decision above the
 });
 
 test('a note that asks for a decision starts no fix round', () => {
-  assert.equal(isFixRound({ ...header, reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] }), false);
+  assert.equal(
+    isFixRound({ ...header, reason: 'decision-needed', mayMakeCard: false, why: 'R1 is still open', open: ['R1'] }),
+    false,
+  );
 });
 
 test('a first job without a note gives only the reason', () => {
@@ -297,7 +309,7 @@ test('a review reply that skips a finding of the note is refused, naming it', ()
 
 test('each open item of a note is read back whole, however many lines it has', () => {
   const open: [string, ...string[]] = ['CI failed: not ok 1\n\n  expected: 2\n- actual: 3\n', 'conflict in lib/b.ts'];
-  const text = noteText({ ...header, reason: 'decision-needed', why: 'it failed', open });
+  const text = noteText({ ...header, reason: 'decision-needed', mayMakeCard: false, why: 'it failed', open });
   const list = text.slice(text.indexOf('\nopen:\n- ') + '\nopen:\n- '.length);
   assert.deepEqual(
     list.split('\n- ').map((item) => item.replaceAll('\n  ', '\n')),

@@ -1,5 +1,8 @@
 import { findingLine } from '../findings.ts';
-import { atLineStart, roleAtWork, taskText } from '../parties.ts';
+import { itemsOf } from '../handoff-lines.ts';
+import { atLineStart, roleAtWork, taskText, workerInWords } from '../parties.ts';
+import { OUTSIDE_DESIGN, SENT_UP_LINE_START } from '../roles/engineer.ts';
+import { NEW_CARD } from '../retry-note.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type {
@@ -15,9 +18,11 @@ import type {
   TaskRef,
 } from '../types.ts';
 import type { FailedWork, LandingFailure } from './history.ts';
-import { failuresIn, findingsStillOpen, judgeInWords, type Streak } from './loops.ts';
+import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
 const QA_LEVEL: QaLevel = 1;
+// A criterion that fails QA, or a branch that cannot land, is always work of this card.
+const FINDS_MOVABLE_WORK: readonly Judge[] = ['reviewer', 'tech-writer', 'check'];
 
 // A log is kept for its end, where the error is.
 export type Tried = { text: string; log: string | null };
@@ -48,8 +53,9 @@ export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer):
   return {
     ...header,
     reason: 'decision-needed',
+    mayMakeCard: waitsForArchitect(streak) && FINDS_MOVABLE_WORK.includes(streak.judge),
     why: whyDecide(streak),
-    open: atLeastOne(openLines(streak.last.event)),
+    open: atLeastOne([...sentUpLines(streak), ...openLines(streak.last.event)]),
   };
 }
 
@@ -57,19 +63,42 @@ export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
   if (streak.decision === null) return null;
   const { role, fields } = streak.decision.round.handoff;
   const answer = String(fields.answer);
-  return { reason: 'decision', from: role, to: fixer.role, about: fixOf(fixer), why: whyDecide(streak), answer };
+  const newCard = fields[NEW_CARD] === undefined ? null : String(fields[NEW_CARD]);
+  return {
+    reason: 'decision',
+    from: role,
+    to: fixer.role,
+    about: fixOf(fixer),
+    why: whyDecide(streak),
+    answer,
+    newCard,
+  };
 }
 
 export function whatFailedAgain(streak: Streak): string {
+  if (waitsForArchitect(streak)) return `${atLineStart(whyDecide(streak))}, again after a decision`;
   return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
 }
 
-export function whatWasTriedIn({ earlier, last, decision }: Streak): [Tried, ...Tried[]] {
+export function whatWasTriedIn(streak: Streak): [Tried, ...Tried[]] {
+  const { earlier, last, decision, sentUp } = streak;
   const decided = decision === null ? [] : [{ text: decisionInWords(decision.round.handoff), log: null }];
-  return atLeastOne([...earlier.map(({ event }) => failedTry(event)), ...decided, failedTry(last.event)]);
+  const failures = [...earlier, last].map(({ event }) => failedTry(event));
+  const again = sentUp.at(-1);
+  if (again === undefined) return atLeastOne([...failures.slice(0, -1), ...decided, ...failures.slice(-1)]);
+  const text = `${roleAtWork(again.round.handoff)}:\n${sentUpLines(streak).join('\n')}`;
+  return atLeastOne([...failures, ...decided, { text, log: null }]);
+}
+
+function sentUpLines({ sentUp }: Streak): string[] {
+  return itemsOf(sentUp.at(-1)?.round.handoff.fields[OUTSIDE_DESIGN.key]).map(
+    (item) => `${SENT_UP_LINE_START} ${item}`,
+  );
 }
 
 function whyDecide(streak: Streak): string {
+  const sentUp = streak.sentUp.at(-1);
+  if (sentUp !== undefined) return `${workerInWords(sentUp.round.handoff)} needs a file outside the design`;
   const stillOpen = findingsStillOpen(streak);
   const failures = failuresInWords(streak);
   return stillOpen.length === 0 ? failures : `${failures}, with ${stillOpen.join(', ')} still open`;

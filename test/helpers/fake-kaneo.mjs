@@ -48,6 +48,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
     refuseTimeEntryReads: false,
     // (method, projectId) => true answers 500 to that column request.
     refuseColumns: null,
+    // Requests that fail once each, as in 'POST label'.
+    failOnce: [],
   };
   let currentUserId = 'u_owner';
   let baseUrl;
@@ -126,6 +128,10 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
       if (state.refuseColumns?.(method, projectId)) return [500, { message: 'columns are down', code: 'INTERNAL' }];
     }
     const key = `${method} ${head}`;
+    if (state.failOnce.includes(key)) {
+      state.failOnce.splice(state.failOnce.indexOf(key), 1);
+      return [503, { message: 'down', code: 'UNAVAILABLE' }];
+    }
     switch (key) {
       // Like Kaneo, only the workspaces the caller is a member of.
       case 'GET workspace':

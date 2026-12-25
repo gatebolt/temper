@@ -1,9 +1,19 @@
 import { fileOutsideDesign } from '../design.ts';
 import { itemsOf } from '../handoff-lines.ts';
-import { DASH } from '../line-format.ts';
+import { DASH, repoPath } from '../line-format.ts';
 import { findingIdsOf, isFixRound } from '../note.ts';
 import { proofUnder } from '../proof.ts';
-import type { DoneHandoff, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec, TextFormat } from '../types.ts';
+import { movedWorkToNewCard } from '../retry-note.ts';
+import type {
+  DoneHandoff,
+  HandoffFacts,
+  KeyRule,
+  Note,
+  RetryNote,
+  RoleContext,
+  RoleSpec,
+  TextFormat,
+} from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COMMIT } from './field-checks.ts';
 
@@ -30,10 +40,20 @@ export const WHY_NO_TEST: KeyRule = {
 };
 export const NOTHING_TO_FIX: KeyRule = {
   key: 'nothing-to-fix',
-  meaning: 'why red CI needs no change',
+  meaning: 'why this round needs no change',
   shape: 'value',
   required: false,
 };
+
+export const OUTSIDE_DESIGN: KeyRule = {
+  key: 'outside-design',
+  meaning: 'files the fix needs that the design does not name',
+  shape: 'list',
+  required: false,
+  itemFormat: { shape: '<file> — <why>', pattern: new RegExp(`^\\S+ ${DASH} .+$`) },
+};
+
+export const SENT_UP_LINE_START = 'outside the design:';
 
 const WHOLE_ROUND = 'the whole round';
 const REASON_DASH = new RegExp(` ${DASH} `);
@@ -44,24 +64,38 @@ const REASON_FOR_ROUND: TextFormat = {
 };
 
 // A chore changes no behaviour, so it has no test that could fail first.
-function keys({ cardType, note }: RoleContext): readonly KeyRule[] {
-  if (cardType === 'chore') return [COMMIT, TEST_PASSED];
-  return isFixRound(note) ? fixRoundKeys(note) : [COMMIT, TEST_FAILED, TEST_PASSED];
+function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
+  const isChore = cardType === 'chore';
+  if (!isFixRound(note)) return isChore ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
+  return fixRoundKeys(note, retryNotes, isChore ? [] : failedOrWhyNot(note));
 }
 
-// Red CI may need no change at all, so then there is nothing to commit or test.
-function fixRoundKeys(note: Note | null): KeyRule[] {
+function failedOrWhyNot(note: Note | null): KeyRule[] {
   const itemFormat = findingIdsOf(note).length > 0 ? REASON_FOR_FINDING : REASON_FOR_ROUND;
-  const failedOrWhyNot = [
+  return [
     { ...TEST_FAILED, required: false },
     { ...WHY_NO_TEST, itemFormat },
   ];
-  if (note?.reason !== 'ci-failed') return [COMMIT, ...failedOrWhyNot, TEST_PASSED];
-  return [unlessNothingToFix(COMMIT), ...failedOrWhyNot, NOTHING_TO_FIX, unlessNothingToFix(TEST_PASSED)];
 }
 
-function unlessNothingToFix(rule: KeyRule): KeyRule {
-  return { ...rule, required: { unlessGiven: NOTHING_TO_FIX.key } };
+// A file sent up leaves nothing to commit or test. Red CI, or a finding that went to a new card, may need no change.
+function fixRoundKeys(note: Note | null, retryNotes: readonly RetryNote[], testKeys: readonly KeyRule[]): KeyRule[] {
+  const mayNeedNoFix = note?.reason === 'ci-failed' || movedWorkToNewCard(retryNotes);
+  const insteadOfFix = mayNeedNoFix ? [OUTSIDE_DESIGN, NOTHING_TO_FIX] : [OUTSIDE_DESIGN];
+  const required = { unlessGiven: insteadOfFix.map(({ key }) => key) };
+  return [{ ...COMMIT, required }, ...testKeys, { ...TEST_PASSED, required }, ...insteadOfFix];
+}
+
+function sentUpProblem({ fields }: DoneHandoff, { changedFiles, designFiles }: HandoffFacts): string | null {
+  const { [OUTSIDE_DESIGN.key]: sentUp, ...others } = fields;
+  if (sentUp === undefined) return null;
+  const [other] = Object.keys(others);
+  if (other !== undefined) return `${OUTSIDE_DESIGN.key}: give it alone, without ${other}`;
+  const [changed] = changedFiles;
+  if (changed !== undefined) return `${OUTSIDE_DESIGN.key}: but ${changed} changed: put it back`;
+  const files = itemsOf(sentUp).map((item) => repoPath(item.split(REASON_DASH)[0]));
+  const inDesign = files.find((file) => fileOutsideDesign([file], designFiles) === undefined);
+  return inDesign === undefined ? null : `${OUTSIDE_DESIGN.key}: ${inDesign} is in the design, so you may change it`;
 }
 
 function nothingToFixProblem({ fields }: DoneHandoff, { changedFiles }: HandoffFacts): string | null {
@@ -72,7 +106,7 @@ function nothingToFixProblem({ fields }: DoneHandoff, { changedFiles }: HandoffF
 
 // With a failing test listed, code cannot tell which finding it shows, so the Reviewer looks for the rest.
 function reasonsProblem({ fields, proof }: DoneHandoff, { cardType, note }: HandoffFacts): string | null {
-  if (cardType === 'chore' || !isFixRound(note) || fields[NOTHING_TO_FIX.key] !== undefined) return null;
+  if (cardType === 'chore' || !isFixRound(note) || fields[COMMIT.key] === undefined) return null;
   const ids = findingIdsOf(note);
   const subjects = ids.length > 0 ? ids : [WHOLE_ROUND];
   const explained = itemsOf(fields[WHY_NO_TEST.key]).map((item) => item.split(REASON_DASH)[0]);
@@ -96,11 +130,14 @@ function designProblem({ changedFiles, changedByCardAndMain, designFiles, note }
   const merged = isFixRound(note) ? changedByCardAndMain : [];
   const heldToDesign = changedFiles.filter((file) => !merged.includes(file));
   const outside = fileOutsideDesign(heldToDesign, designFiles);
-  return outside === undefined ? null : `${outside} is outside the design: ask the Architect`;
+  if (outside === undefined) return null;
+  const wayOn = isFixRound(note) ? `put it back, and give ${OUTSIDE_DESIGN.key} alone` : 'ask the Architect';
+  return `${outside} is outside the design: ${wayOn}`;
 }
 
 function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
   return (
+    sentUpProblem(handoff, facts) ??
     nothingToFixProblem(handoff, facts) ??
     failedTestProblem(handoff) ??
     reasonsProblem(handoff, facts) ??
@@ -174,6 +211,17 @@ const nothingToFixHandoff = [
   '',
 ].join('\n');
 
+const sentUpHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 2',
+  'summary: Changed nothing, as the fix needs the readme, which the design does not name.',
+  'outside-design:',
+  '- README.md — the merge dropped a line of main',
+  'done',
+  '',
+].join('\n');
+
 const fixNoteHeader = { to: 'engineer', about: { role: null, task: 1, round: 2 } } as const;
 
 const reviewNote: Note = {
@@ -212,6 +260,12 @@ export const engineer: RoleSpec = {
     {
       text: nothingToFixHandoff,
       facts: { ...STORY_FACTS, note: ciNote, changedFiles: [], committedFiles: [] },
+      task: 1,
+      round: 2,
+    },
+    {
+      text: sentUpHandoff,
+      facts: { ...STORY_FACTS, note: reviewNote, changedFiles: [], committedFiles: [] },
       task: 1,
       round: 2,
     },

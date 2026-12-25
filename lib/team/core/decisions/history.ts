@@ -1,5 +1,5 @@
 import type { PlanTask } from '../plan.ts';
-import { NOTHING_TO_FIX } from '../roles/engineer.ts';
+import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { DoneHandoff, Role, TaskRef } from '../types.ts';
@@ -52,13 +52,16 @@ export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' 
 }
 
 // A decision is about the failure right before it, so one that comes after another failure is not about this one.
-export function decisionAfter(events: readonly CardEvent[], failedAt: number): PlacedRound | null {
-  for (const [at, event] of events.entries()) {
-    if (at <= failedAt) continue;
-    if (event.kind === 'round' && isDecision(event.handoff)) return { at, round: event };
-    if (isFailure(event)) return null;
-  }
-  return null;
+// A fix that is sent up can bring a second decision on the same failure.
+export function newestDecisionAfter(events: readonly CardEvent[], failedAt: number): PlacedRound | null {
+  return roundsUntilNextFailure(events, failedAt).findLast(({ round }) => isDecision(round.handoff)) ?? null;
+}
+
+export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: number): PlacedRound[] {
+  const next = events.findIndex((event, at) => at > failedAt && isFailure(event));
+  return events
+    .slice(0, next === -1 ? events.length : next)
+    .flatMap((event, at) => (at > failedAt && event.kind === 'round' ? [{ at, round: event }] : []));
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
@@ -73,7 +76,11 @@ export function finishedTasks({ plan, events }: Progress): PlanTask[] {
 }
 
 export function changedNothing({ handoff }: AcceptedRound): boolean {
-  return handoff.fields[NOTHING_TO_FIX.key] !== undefined;
+  return handoff.fields[NOTHING_TO_FIX.key] !== undefined || isSentUp({ handoff });
+}
+
+export function isSentUp({ handoff }: Pick<AcceptedRound, 'handoff'>): boolean {
+  return handoff.fields[OUTSIDE_DESIGN.key] !== undefined;
 }
 
 export function lastFailureForEngineer(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {

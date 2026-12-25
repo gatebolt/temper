@@ -14,6 +14,7 @@ import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
+import { makeNewCard } from './new-card.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
@@ -51,7 +52,9 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   }
 }
 
-type RolePhase = PhaseOf<'trying-again' | 'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving'>;
+type RolePhase = PhaseOf<
+  'trying-again' | 'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving' | 'making-card'
+>;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
@@ -69,6 +72,8 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
       return sayRoleEnded(build, phase);
     case 'saving':
       return save(build, ctx, phase, { isLastChance });
+    case 'making-card':
+      return makeNewCard(build, ctx, phase);
   }
 }
 

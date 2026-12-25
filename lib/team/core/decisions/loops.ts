@@ -2,9 +2,11 @@ import { partyInWords, taskText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
 import {
-  decisionAfter,
+  newestDecisionAfter,
   isFailure,
   isLater,
+  isSentUp,
+  roundsUntilNextFailure,
   type CardEvent,
   type FailedWork,
   type PlacedFailure,
@@ -25,6 +27,8 @@ export type Streak = {
   earlier: readonly PlacedFailure[];
   last: PlacedFailure;
   decision: PlacedRound | null;
+  // Engineer rounds after `last` that only sent a file up.
+  sentUp: readonly PlacedRound[];
 };
 
 const theTechLead = (): Decider => 'tech-lead';
@@ -39,10 +43,15 @@ export const LOOPS: Record<Judge, Loop> = {
 
 export function whatNow(events: readonly CardEvent[], judge: Judge, task: TaskRef): 'fix' | 'decide' | 'ask-user' {
   const streak = streakOf(events, judge, task);
+  if (waitsForArchitect(streak)) return streak.sentUp.length > 1 ? 'ask-user' : 'decide';
   if (streak.decision !== null) return isLater(streak.last, streak.decision) ? 'ask-user' : 'fix';
   const { failuresBeforeDecision, sameFindingCounts } = LOOPS[judge];
   const isStuck = sameFindingCounts && findingsStillOpen(streak).length > 0;
   return isStuck || failuresIn(streak) >= failuresBeforeDecision ? 'decide' : 'fix';
+}
+
+export function waitsForArchitect({ sentUp, decision }: Streak): boolean {
+  return isLater(sentUp.at(-1) ?? null, decision);
 }
 
 export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskRef): Streak {
@@ -54,8 +63,11 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
   if (last === undefined) {
     throw new Error(`${judgeInWords(judge)} has not failed on ${taskText(task)}, so nothing is to be fixed`);
   }
-  const decision = failures.map(({ at }) => decisionAfter(events, at)).find((made) => made !== null) ?? null;
-  return { judge, task, earlier: failures.slice(0, -1), last, decision };
+  const decision = failures.map(({ at }) => newestDecisionAfter(events, at)).find((made) => made !== null) ?? null;
+  const sentUp = roundsUntilNextFailure(events, last.at).filter(
+    ({ round }) => round.handoff.task === task && isSentUp(round),
+  );
+  return { judge, task, earlier: failures.slice(0, -1), last, decision, sentUp };
 }
 
 export function failuresIn({ earlier }: Streak): number {

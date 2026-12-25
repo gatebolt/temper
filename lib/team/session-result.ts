@@ -22,17 +22,25 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
-import { changedByCardAndMain, ownChanges, type CommitRange, type MainInBranch } from './own-changes.ts';
+import {
+  changedByCardAndMain,
+  mainChangesNotTaken,
+  ownChanges,
+  type CommitRange,
+  type MainInBranch,
+} from './own-changes.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
 
+type ReviewedWork = CommitRange & { main: MainInBranch };
+
 export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
   main: MainInBranch;
-  reviewed: (CommitRange & { main: MainInBranch }) | null;
+  reviewed: ReviewedWork | null;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
   designFiles: string[] | null;
@@ -129,10 +137,15 @@ function filesOf({ worktree, round }: Session): FilesOfRound {
   const { startCommit, main, reviewed } = round;
   const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main));
   return {
-    changedFiles: reviewed === null ? committedFiles : namesOf(ownChanges(worktree, reviewed, reviewed.main)),
+    changedFiles: reviewed === null ? committedFiles : filesToReview(worktree, reviewed),
     committedFiles,
-    changedByCardAndMain: changedByCardAndMain(worktree, startCommit, main),
+    // Only a merge made in this round leaves files to solve.
+    changedByCardAndMain: main.now === main.atStart ? [] : changedByCardAndMain(worktree, startCommit, main),
   };
+}
+
+function filesToReview(worktree: string, { main, ...range }: ReviewedWork): string[] {
+  return [...namesOf(ownChanges(worktree, range, main)), ...mainChangesNotTaken(worktree, range.to, main)];
 }
 
 function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {

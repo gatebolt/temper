@@ -85,11 +85,11 @@ Read the card, your task in the plan, the design, the note and, on a bug, the ro
 
 ## Where you stop
 
-You touch only the files in the design. Code refuses any other file: if you need one, ask the Architect. The docs belong to the Tech writer.
+Touch only files in the design: code refuses others. On a first build, ask the Architect. On a fix, follow your rules. Docs belong to the Tech writer.
 
 ## Your questions
 
-A doubt about the design goes to the Architect. A doubt about the task, its order or its scope goes to the Tech lead. A question of fact goes to the Researcher. Anything they cannot answer goes to the user.
+A doubt about the design goes to the Architect. A doubt about the task, its order or scope goes to the Tech lead. A question of fact goes to the Researcher. Anything they cannot answer goes to the user.
 
 ## The rules for this session
 
@@ -110,10 +110,11 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Copy each line exactly, except `summary:`, which you write yourself. Then give these keys:
 
-- commit, required: "commit: <sha>" or "commit:" then "- <sha>" lines
+- commit, required unless you give outside-design: "commit: <sha>" or "commit:" then "- <sha>" lines
 - test-failed-before-code (this test was run before the code was written, and it failed), optional: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail
 - no-failing-test (why no test can fail before this fix), optional: "no-failing-test:" then "- <id> — <why>" lines
-- test-passed-after-code (this test was run after the code was written, and it passed), required: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
+- test-passed-after-code (this test was run after the code was written, and it passed), required unless you give outside-design: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
+- outside-design (files the fix needs that the design does not name), optional: "outside-design:" then "- <file> — <why>" lines
 
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
@@ -128,6 +129,8 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 - Does not count: `npm test | tail -30` and `npm test; echo $?`. Each hides the result of `npm test`, and the handoff is refused.
 
 A command that must fail is one command, with no `&&` except after its leading `cd`.
+
+When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.
 
 Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs, or the test already failed before your first edit to code. List each command, written the same, under test-passed-after-code too. With no such command, give a no-failing-test line for every finding.
 

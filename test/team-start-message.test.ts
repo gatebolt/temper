@@ -260,8 +260,8 @@ test('an Engineer on a fix round may give a reason in place of a failing test', 
       notePath: '.scratch/export-csv/note.md',
     }),
   );
-  assert.match(block, /^- commit, required unless you give nothing-to-fix: /m);
-  assert.match(block, /^- test-passed-after-code .*, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- commit, required unless you give outside-design or nothing-to-fix: /m);
+  assert.match(block, /^- test-passed-after-code .*, required unless you give outside-design or nothing-to-fix: /m);
   assert.match(block, /^- test-failed-before-code .*, optional: /m);
   assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
   assert.match(block, /or the test already failed before your first edit to code/);
@@ -668,6 +668,67 @@ test('no other note tells the Engineer to merge', () => {
       rulesBlock(invocation('engineer', changes)),
       /git merge|do not ask the Architect|conflict markers/,
     );
+  }
+});
+
+test('an Engineer on any fix round is told to send up a file outside the design', () => {
+  const rule =
+    'When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.';
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  for (const note of [conflictNote, landFailed]) {
+    const block = rulesBlock(invocation('engineer', { ...withConflict, note }));
+    assert.ok(block.includes(rule), block);
+    assert.match(block, /^- outside-design \(files the fix needs that the design does not name\), optional: /m);
+  }
+});
+
+test('an Engineer on a first build is not told how to send a file up', () => {
+  assert.doesNotMatch(rulesBlock(invocation('engineer')), /outside-design/);
+});
+
+const decisionNeeded: Note = {
+  from: 'watcher',
+  to: 'architect',
+  about: { role: 'engineer', task: 1, round: 3 },
+  reason: 'decision-needed',
+  mayMakeCard: false,
+  why: 'the Engineer (task 1) needs a file outside the design',
+  open: ['outside the design: README.md — the merge dropped a line of main'],
+};
+
+test('an Architect who decides is told what to do about a file outside the design', () => {
+  const rule =
+    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it. When you cannot decide, ask the user.';
+  const block = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.doesNotMatch(rulesBlock(invocation('architect')), /outside the design:/);
+});
+
+test('an Architect may make a new card only when the note allows it', () => {
+  const may = (mayMakeCard: boolean) =>
+    rulesBlock(invocation('architect', { note: { ...decisionNeeded, mayMakeCard }, notePath: 'n.md' }));
+  assert.match(may(true), /^- new-card \(.*\), optional: "new-card: <title> — <what and why>"$/m);
+  assert.match(may(true), /When it is separate work, give new-card instead: temper makes the card and links it\./);
+  assert.doesNotMatch(may(false), /new-card/);
+});
+
+test('a role whose finding went to a new card is told to answer it as fixed', () => {
+  const decision: RetryNote = {
+    reason: 'decision',
+    from: 'architect',
+    to: 'check',
+    about: { role: 'check', task: 'card', round: 2 },
+    why: 'the Engineer needs a file outside the design',
+    answer: 'It is another card.',
+    newCard: 'Tidy the readme — it is out of date',
+  };
+  const told = (role: 'check' | 'tech-writer', newCard: string | null) =>
+    rulesBlock(invocation(role, { note: null, notePath: 'n.md', retryNotes: [{ ...decision, newCard }] }));
+  const rule =
+    'The decision in your note moved work to a new card, so that work is no longer part of this card. Answer its finding as fixed, and do not list it again.';
+  for (const role of ['check', 'tech-writer'] as const) {
+    assert.ok(told(role, decision.newCard).includes(rule), role);
+    assert.ok(!told(role, null).includes(rule), role);
   }
 });
 

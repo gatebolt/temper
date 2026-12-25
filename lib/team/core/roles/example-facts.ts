@@ -5,6 +5,7 @@ export const STORY_FACTS: HandoffFacts = {
   cardType: 'story',
   criteria: ['C1', 'C2'],
   note: null,
+  retryNotes: [],
   designFiles: ['lib/export/csv.ts', 'lib/export/rows.ts', 'test/export-csv.test.ts'],
   changedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
   committedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],

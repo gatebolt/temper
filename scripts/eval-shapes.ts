@@ -57,13 +57,13 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   investigate: { problem: isText },
   'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
   question: { questions: isFilledTextList },
-  'decision-needed': { why: isText, open: isFilledTextList },
+  'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
 };
 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout, why: isText };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'handoff-refused': {},
-  decision: { from: isOneOf(ROLES), answer: isText },
+  decision: { from: isOneOf(ROLES), answer: isText, newCard: isTextOrNull },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {

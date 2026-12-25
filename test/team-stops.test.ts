@@ -67,7 +67,15 @@ function report(role: Role, start: { to?: Party }, lines: string[]): SettledResu
 
 function decisionBy(role: 'architect' | 'tech-lead', ...lines: string[]): SettledResult {
   const about = { role: 'engineer', task: 1, round: 3 } as const;
-  const note: Note = { from: 'watcher', to: role, about, reason: 'decision-needed', why: 'R1 is open', open: ['R1'] };
+  const note: Note = {
+    from: 'watcher',
+    to: role,
+    about,
+    reason: 'decision-needed',
+    mayMakeCard: false,
+    why: 'R1 is open',
+    open: ['R1'],
+  };
   const text = [...startLines(role, { about: aboutText(about) }), 'answer: Quote it.', ...lines, 'done'].join('\n');
   const name = handoffName({ task: 'card', role, round: 2, sessionId: 's1' });
   return accepted(readHandoff(name, text, { ...ROLE_SPECS[role].examples[0].facts, note }));

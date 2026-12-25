@@ -63,8 +63,8 @@ export function readEvalCase(file: string): EvalCase {
 }
 
 export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
-  const { slug, cardType, note, reviewRange, gates } = invocation;
-  return { ...facts, slug, cardType, note, reviewRange, gates, ...files, changedByCardAndMain: [] };
+  const { slug, cardType, note, retryNotes, reviewRange, gates } = invocation;
+  return { ...facts, slug, cardType, note, retryNotes, reviewRange, gates, ...files, changedByCardAndMain: [] };
 }
 
 function caseProblem(value: unknown): string | null {

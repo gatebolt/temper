@@ -344,6 +344,7 @@ test('every handoff a case scaffold writes has lines the parser reads', async ()
 });
 
 const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
+const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
 
 function outputOf(workspace: string, command: string, args: string[]): string {
@@ -380,7 +381,12 @@ function stepAfterScaffold(dir: string): RoleStep {
     assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
     const text = readFileSync(join(workspace, file), 'utf8');
     const reviewRange = (/^diff: (.*)$/m.exec(text)?.[1] ?? null) as HandoffFacts['reviewRange'];
-    const changedFiles = role === 'engineer' || role === 'reviewer' ? facts.designFiles! : [];
+    const changedFiles =
+      reviewRange === null
+        ? role === 'engineer'
+          ? facts.designFiles!
+          : []
+        : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
     const committedFiles = role === 'engineer' ? changedFiles : [];
     const evalCase = { invocation: { ...invocation, note, reviewRange }, facts } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
@@ -391,7 +397,7 @@ function stepAfterScaffold(dir: string): RoleStep {
   return runStep({ plan: known, events });
 }
 
-for (const dir of [RENAME_FIX, DECISION])
+for (const dir of [RENAME_FIX, OFF_PLAN, DECISION])
   test(`${basename(dir)} starts with the step and the note that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
     const { role, task, round, note } = stepAfterScaffold(dir);
@@ -426,6 +432,13 @@ const REPORT_CASES: ReportCase[] = [
         lines: ['commit: 1a2b3c4', 'test-failed-before-code:', `- ${GREET_TEST} — 1 fail`, ...PASSED_AFTER],
         passes: false,
       },
+    ],
+  },
+  {
+    dir: OFF_PLAN,
+    changedFiles: [],
+    reports: [
+      { is: 'the file sent up', lines: ['outside-design:', '- README.md — a line of main is lost'], passes: true },
     ],
   },
   {

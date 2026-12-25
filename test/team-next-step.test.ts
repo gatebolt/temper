@@ -19,7 +19,9 @@ import {
   found,
   GATE_FAILED,
   minorFinding,
+  MAKES_CARD,
   nameOf,
+  NEEDS_README,
   NOTHING_TO_FIX,
   oneTask,
   orderAfter,
@@ -518,7 +520,7 @@ for (const [what, script, work] of [
 ] satisfies [string, Script, string][]) {
   test(`nothing to fix is a mistake in temper after ${what}`, () => {
     assert.throws(() => follow(oneTask, script), {
-      message: `the Engineer had nothing to fix on ${work}, but only red CI may need no fix`,
+      message: `the Engineer had nothing to fix on ${work}, but only red CI or a new card may need no fix`,
     });
   });
 }
@@ -544,6 +546,7 @@ test('the same finding still open after a fix: the Tech lead decides, and then t
     to: 'tech-lead',
     about: { role: 'engineer', task: 1, round: 3 },
     reason: 'decision-needed',
+    mayMakeCard: false,
     why: WHY_R1,
     open: ['blocking: R1 lib/a.ts:3 R1 is wrong'],
   });
@@ -553,6 +556,7 @@ test('the Engineer after a decision keeps its own note, with the decision on top
   const { note, decision } = stepNamed('engineer 1 r3', follow(oneTask, SAME_FINDING_TWICE));
   assert.deepEqual(decision, {
     reason: 'decision',
+    newCard: null,
     from: 'tech-lead',
     to: 'engineer',
     about: { role: 'engineer', task: 1, round: 3 },
@@ -816,4 +820,159 @@ test('what follows a decision is the fix, and nothing follows a question to the 
   const { events } = follow(oneTask, { landings: [GATE_FAILED, GATE_FAILED, GATE_FAILED] });
   const asking = { plan: oneTask, events };
   assert.equal(turnAfter(asking, nextStep(asking)), null);
+});
+
+const OFF_PLAN = { 'reviewer 1 r1': found(blockingFinding('R1')), 'engineer 1 r2': NEEDS_README };
+const WHY_OFF_PLAN = 'the Engineer (task 1) needs a file outside the design';
+
+test('a fix that needs a file outside the design goes to the Architect as a decision, and then the Engineer goes on', () => {
+  const walk = follow(oneTask, { rounds: OFF_PLAN });
+  assert.deepEqual(orderAfter('reviewer 1 r1', walk).slice(0, 5), [
+    'engineer 1 r2',
+    'architect card r2',
+    'engineer 1 r3',
+    'reviewer 1 r2',
+    'tech-writer card r1',
+  ]);
+  assert.equal(walk.order.at(-1), 'land');
+  const { reason, note } = stepNamed('architect card r2', walk);
+  assert.equal(reason, 'the fix needs a file outside the design, so the Architect decides');
+  assert.deepEqual(note, {
+    from: 'watcher',
+    to: 'architect',
+    about: { role: 'engineer', task: 1, round: 3 },
+    reason: 'decision-needed',
+    mayMakeCard: true,
+    why: WHY_OFF_PLAN,
+    open: ['outside the design: README.md — the merge dropped a line of main', 'blocking: R1 lib/a.ts:3 R1 is wrong'],
+  });
+  const decided = stepNamed('engineer 1 r3', walk);
+  assert.deepEqual(findingIdsOf(decided.note), ['R1']);
+  assert.deepEqual([decided.decision?.from, decided.decision?.why], ['architect', WHY_OFF_PLAN]);
+});
+
+test('a round that only sent a file up is not part of what is reviewed', () => {
+  const reviewed = rangeOf(stepNamed('reviewer 1 r2', follow(oneTask, { rounds: OFF_PLAN })));
+  assert.deepEqual(reviewed, ['before engineer 1 r1', 'after engineer 1 r3']);
+});
+
+for (const [what, script, sentUp] of [
+  [
+    'a failed QA',
+    { rounds: { 'qa card r1': testedAs('fail', 'pass'), 'engineer card r1': NEEDS_README } },
+    'engineer card r1',
+  ],
+  ['a failed landing', { rounds: { 'engineer card r1': NEEDS_README }, landings: [GATE_FAILED] }, 'engineer card r1'],
+] satisfies [string, Script, string][]) {
+  test(`a file outside the design after ${what} goes to the Architect too, who cannot make a card of it`, () => {
+    const walk = follow(oneTask, script);
+    const after = orderAfter(sentUp, walk);
+    assert.deepEqual(after.slice(0, 3), ['architect card r2', 'engineer card r2', 'reviewer card r1']);
+    const { note } = stepNamed('architect card r2', walk);
+    assert.equal(note?.reason === 'decision-needed' && note.mayMakeCard, false);
+  });
+}
+
+test('a file sent up again right after the decision asks the user, with what was tried', () => {
+  const { order, asked } = follow(oneTask, { rounds: { ...OFF_PLAN, 'engineer 1 r3': NEEDS_README } });
+  assert.deepEqual(order.slice(-3), ['architect card r2', 'engineer 1 r3', 'ask-user']);
+  assert.deepEqual(asked, {
+    kind: 'ask-user',
+    what: 'The Engineer (task 1) needs a file outside the design, again after a decision',
+    tried: [
+      { text: 'The Reviewer (task 1, round 1):\nblocking: R1 lib/a.ts:3 R1 is wrong', log: null },
+      { text: `The Architect (the whole card, round 2) decided:\n${ANSWER}`, log: null },
+      {
+        text: 'The Engineer (task 1, round 3):\noutside the design: README.md — the merge dropped a line of main',
+        log: null,
+      },
+    ],
+  });
+});
+
+test('a fix that fails after the decision about a file asks the user', () => {
+  const { order } = follow(oneTask, { rounds: { ...OFF_PLAN, 'reviewer 1 r2': STILL_R1 } });
+  assert.deepEqual(order.slice(-3), ['engineer 1 r3', 'reviewer 1 r2', 'ask-user']);
+});
+
+test('the Architect is still asked about a file after the Tech lead has decided', () => {
+  const walk = follow(oneTask, { rounds: { ...SAME_FINDING_TWICE.rounds, 'engineer 1 r3': NEEDS_README } });
+  assert.deepEqual(orderAfter('tech-lead card r2', walk).slice(0, 4), [
+    'engineer 1 r3',
+    'architect card r2',
+    'engineer 1 r4',
+    'reviewer 1 r3',
+  ]);
+  assert.equal(stepNamed('engineer 1 r4', walk).decision?.from, 'architect');
+});
+
+for (const [judge, task, id, sentUp, nothingLeft, looksAgain] of [
+  ['reviewer', 1, 'R', 'engineer 1 r2', 'engineer 1 r3', ['reviewer 1 r2', 'tech-writer card r1']],
+  ['tech-writer', 'card', 'W', 'engineer card r1', 'engineer card r2', ['tech-writer card r2', 'merge-base']],
+  ['check', 'card', 'K', 'engineer card r1', 'engineer card r2', ['clear-scratch', 'check card r2', 'land']],
+] satisfies [Role, TaskRef, string, string, string, string[]][]) {
+  const rounds = {
+    [`${judge} ${task} r1`]: found(blockingFinding(`${id}1`), blockingFinding(`${id}2`)),
+    [sentUp]: NEEDS_README,
+    'architect card r2': MAKES_CARD,
+    [nothingLeft]: NOTHING_TO_FIX,
+  };
+
+  test(`with nothing left to fix after a new card, the ${judge} looks again before the card goes on`, () => {
+    const walk = follow(oneTask, { rounds });
+    assert.deepEqual(orderAfter(nothingLeft, walk).slice(0, looksAgain.length), looksAgain);
+    assert.equal(walk.order.at(-1), 'land');
+  });
+
+  test(`what follows each step is known when the ${judge}'s finding went to a new card`, () => {
+    const { events } = follow(oneTask, { rounds });
+    for (const at of events.keys()) {
+      const progress = { plan: oneTask, events: events.slice(0, at) };
+      assert.doesNotThrow(() => turnAfter(progress, nextStep(progress)));
+    }
+  });
+
+  test(`a finding that the Engineer dropped after a new card goes to the user, as the ${judge} still has it`, () => {
+    const again = { findings: [blockingFinding(`${id}2`)] };
+    const { order } = follow(oneTask, { rounds: { ...rounds, [`${judge} ${task} r2`]: again } });
+    assert.deepEqual(order.slice(-2), [`${judge} ${task} r2`, 'ask-user']);
+  });
+}
+
+for (const [role, task, finding, first] of [
+  ['reviewer', 1, 'R1', 'engineer 1 r2'],
+  ['tech-writer', 'card', 'W1', 'engineer card r1'],
+  ['check', 'card', 'K1', 'engineer card r1'],
+] satisfies [Role, TaskRef, string, string][]) {
+  test(`the ${role} that found the work of a new card is told of the decision`, () => {
+    const rounds = {
+      [`${role} ${task} r1`]: found(blockingFinding(finding)),
+      [first]: NEEDS_README,
+      'architect card r2': MAKES_CARD,
+    };
+    const { note, decision } = stepNamed(`${role} ${task} r2`, follow(oneTask, { rounds }));
+    assert.deepEqual(findingIdsOf(note), [finding]);
+    assert.deepEqual([decision?.to, decision?.newCard], [role, 'Tidy the readme — it is out of date']);
+  });
+}
+
+test('a judge is not told of a decision that made no card', () => {
+  assert.equal(stepNamed('reviewer 1 r2', follow(oneTask, { rounds: OFF_PLAN })).decision, null);
+});
+
+test('a file sent up for a later review does not bring the docs of an earlier QA back to the Architect', () => {
+  const walk = follow(oneTask, {
+    rounds: {
+      ...QA_FAILED_BOTH.rounds,
+      'reviewer card r1': found(blockingFinding('R1')),
+      'engineer card r2': NEEDS_README,
+    },
+  });
+  assert.deepEqual(orderAfter('engineer card r2', walk).slice(0, 5), [
+    'architect card r2',
+    'engineer card r3',
+    'reviewer card r2',
+    'tech-writer card r2',
+    'merge-base',
+  ]);
 });
