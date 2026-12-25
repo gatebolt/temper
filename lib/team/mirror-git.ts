@@ -1,9 +1,9 @@
 import { userIdentity } from '../land.ts';
 import { runGit } from '../safe-git.ts';
 import type { Ctx } from '../watch/types.ts';
+import type { NotTaken } from './card-types.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
-export type NotTaken = { cannot: string; isBranchGone: boolean };
 export type NewestBranch = { commit: string } | NotTaken;
 
 const CONFLICTED = 1;

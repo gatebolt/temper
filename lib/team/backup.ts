@@ -5,7 +5,7 @@ import { DraftsUnavailable, HostError, MirrorRefusal } from '../githost/github.t
 import type { PrRecord, PrStore } from '../prs.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { Ctx } from '../watch/types.ts';
-import type { CardWorktree } from './card-worktree.ts';
+import type { CardWorktree } from './card-types.ts';
 import { branchesOnGithub, branchIsGone, isAheadOfMain, standingOnGithub } from './mirror-git.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 

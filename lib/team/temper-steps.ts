@@ -3,7 +3,7 @@ import { withSection } from '../description.ts';
 import type { Ctx, Memo, Options } from '../watch/types.ts';
 import { LABEL } from '../workflow.ts';
 import type { CardTicket } from './card-ticket.ts';
-import type { CardWorktree } from './card-worktree.ts';
+import type { CardWorktree } from './card-types.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { inertOnGithub, reviewRecord } from './core/ticket/review-record.ts';
 import { runsTheGates } from './core/ticket/story-changes.ts';

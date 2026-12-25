@@ -1,13 +1,13 @@
 import type { KeyRecord } from '../keys.ts';
 import type { Backup } from './backup.ts';
-import type { CardNames, CardWorktree } from './card-worktree.ts';
+import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
-import type { CardOnTeam, Round } from './round.ts';
+import type { Round } from './round.ts';
 
 // Why the build ends: it stops and the card waits for the user, or the user moved the card or closed its pull request.
 export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };

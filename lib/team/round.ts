@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CardWorktree } from './card-worktree.ts';
+import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
   finishedTasks,
@@ -43,14 +43,6 @@ import {
   type RoundFacts,
 } from './session-result.ts';
 
-export type CardOnTeam = {
-  ticket: string;
-  slug: string;
-  base: string;
-  criteria: string[];
-  gates: string[];
-  designFiles: string[] | null;
-};
 export type Round = {
   step: RoleStep;
   order: RoleOrder;

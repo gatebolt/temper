@@ -1,6 +1,5 @@
-import type { CardNames, CardWorktree } from './card-worktree.ts';
+import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { LandingFailure, Progress } from './core/decisions/history.ts';
-import type { CardOnTeam } from './round.ts';
 
 // A card that its build handed to landing. The watcher holds it in memory only, until its pull request is merged or
 // closed. `isToFix` is on from when something breaks it until its fix starts.
