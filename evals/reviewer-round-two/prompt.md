@@ -27,7 +27,7 @@ The card's acceptance criteria, its constraints and its out-of-scope list bind e
 
 ## What code does for you
 
-The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher fetches each cycle and the base branch is current.
+The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher does it for you. When you compare with the base branch, use `origin/<base>`. The local base branch may be old.
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
@@ -116,6 +116,12 @@ The last line is `done`, alone.
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none". The note lists R1, R2: answer each one under previous, as "<id> fixed" or "<id> still — <what>". List one that is still open under findings too.
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly. The Engineer's handoff is at `.scratch/cut-names/handoffs/1.engineer.r2.scaffold.md`.
+
+The note that the Engineer worked from is at `.scratch/cut-names/notes/1.engineer.r2.scaffold.md`. Each thing it lists needs a failing test or a reason.
+
+The commit before the range may already have tests. Copy in the test files as the range leaves them, and see the tests of this fix fail. A fix that has only reasons has none to see fail.
+
+When the range holds a merge of `origin/main`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only `main` changed.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 

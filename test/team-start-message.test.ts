@@ -397,6 +397,51 @@ test("only the Reviewer is told where the Engineer's handoff is", () => {
   }
 });
 
+function reviewOf(engineerHandoff: string, changes: Changes): Invocation {
+  return { ...invocation('reviewer', changes), role: 'reviewer', reviewRange: '9b2e0d1..4f1c2ab', engineerHandoff };
+}
+const REVIEW_OF_A_FIX = reviewOf('.scratch/export-csv/handoffs/card.engineer.r1.s6.md', { task: 'card' });
+
+test("a Reviewer of a fix is told where the Engineer's note is, though it has no note itself", () => {
+  const sentence = 'The note that the Engineer worked from is at `.scratch/export-csv/notes/card.engineer.r1.s6.md`';
+  assert.ok(rulesBlock(REVIEW_OF_A_FIX).includes(sentence));
+  const secondRound = reviewOf('.scratch/export-csv/handoffs/2.engineer.r2.s6.md', { round: 2 });
+  assert.match(rulesBlock(secondRound), /`\.scratch\/export-csv\/notes\/2\.engineer\.r2\.s6\.md`/);
+  assert.doesNotMatch(rulesBlock(invocation('reviewer')), /\/notes\//);
+});
+
+test('a Reviewer of a fix is told that the commit before it may have tests, and only then', () => {
+  const rule = /The commit before the range may already have tests\. Copy in the test files as the range leaves them/;
+  assert.match(rulesBlock(REVIEW_OF_A_FIX), rule);
+  assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
+});
+
+test('the Engineer and the Reviewer of the whole card are told what stands in for their task', () => {
+  const engineer = rulesBlock(invocation('engineer', { task: 'card' }));
+  assert.match(
+    engineer,
+    /This round is about the whole card\. Where your brief says your task, take what your note lists/,
+  );
+  assert.match(
+    rulesBlock(REVIEW_OF_A_FIX),
+    /This fix is for the whole card\. Where your brief says the task, take what that note lists/,
+  );
+  for (const role of ['engineer', 'reviewer'] as const) {
+    assert.doesNotMatch(rulesBlock(invocation(role)), /for the whole card|about the whole card/);
+  }
+});
+
+test('the Reviewer is told that what a merge of main brings in is not the work it judges', () => {
+  assert.match(
+    rulesBlock(invocation('reviewer', { base: 'develop' })),
+    /When the range holds a merge of `origin\/develop`, what came in with it is not the Engineer's work\./,
+  );
+});
+
+test("the Check is told to compare with GitHub's base, whatever the base is", () => {
+  assert.match(rulesBlock(invocation('check', { base: 'develop' })), /`git diff origin\/develop\.\.\.HEAD`/);
+});
+
 test('a Reviewer with no range does not compile', () => {
   // @ts-expect-error a Reviewer is always given what to review
   const withoutRange: Invocation = {
@@ -542,7 +587,7 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
     'architect',
     'design',
     'design and files, both together,',
-    'A file this card added is still new. A file that is on `main`, also one merged in since, is a change. Keep every file of a finished task.',
+    'A file this card added is still new. A file that is on `origin/main`, also one merged in since, is a change. Keep every file of a finished task.',
     [/^- design, optional: /m, /^- files, optional: /m],
   ],
   [

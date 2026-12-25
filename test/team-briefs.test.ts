@@ -380,6 +380,11 @@ test('the shared brief shows how to call temper-board, and no brief sends a role
   }
 });
 
+test('the shared brief names the base branch that GitHub has, as the local one may be old', () => {
+  assert.match(brief(SHARED), /`origin\/<base>`[^.]*\. The local base branch may be old/);
+  assert.doesNotMatch(brief(SHARED), /base branch is current/);
+});
+
 test("the reviewer sees the task's tests fail at the commit before it, in a folder it removes", () => {
   const reviewer = brief('reviewer');
   // A card session has no TMPDIR: the live test's Reviewer got /rev-red and was stuck.

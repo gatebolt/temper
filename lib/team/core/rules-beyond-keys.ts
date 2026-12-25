@@ -1,5 +1,6 @@
-import { screenshotsDir, sourceCopiesDir } from './card-files.ts';
+import { notePathFor, screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
+import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
@@ -22,8 +23,31 @@ function paragraphs(...rules: string[]): string {
   return rules.filter((rule) => rule !== '').join('\n\n');
 }
 
-function reviewerRules({ reviewRange, engineerHandoff }: Extract<Invocation, { role: 'reviewer' }>): string {
-  return `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`;
+type Review = Extract<Invocation, { role: 'reviewer' }>;
+
+function reviewerRules(review: Review): string {
+  const { reviewRange, engineerHandoff, base } = review;
+  return paragraphs(
+    `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
+    reviewOfFixRules(review),
+    `When the range holds a merge of \`origin/${base}\`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only \`${base}\` changed.`,
+  );
+}
+
+function reviewOfFixRules({ task, slug, engineerHandoff }: Review): string {
+  const engineer = parseHandoffName(engineerHandoff);
+  if ('refused' in engineer) throw new Error(engineer.refused);
+  if (task !== 'card' && engineer.round === 1) return '';
+  return paragraphs(
+    `The note that the Engineer worked from is at \`${notePathFor({ slug, ...engineer })}\`. Each thing it lists needs a failing test or a reason.`,
+    task === 'card' ? 'This fix is for the whole card. Where your brief says the task, take what that note lists.' : '',
+    'The commit before the range may already have tests. Copy in the test files as the range leaves them, and see the tests of this fix fail. A fix that has only reasons has none to see fail.',
+  );
+}
+
+function wholeCardFixRule({ task }: Invocation): string {
+  if (task !== 'card') return '';
+  return 'This round is about the whole card. Where your brief says your task, take what your note lists, whichever task of the plan it is in.';
 }
 
 function conflictRule({ note, base }: Invocation): string {
@@ -58,7 +82,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
         invocation,
         'design',
         'design and files, both together,',
-        `A file this card added is still new. A file that is on \`${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
+        `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
       ),
     ),
   'tech-lead': (invocation) =>
@@ -73,6 +97,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   engineer: (invocation) =>
     paragraphs(
+      wholeCardFixRule(invocation),
       conflictRule(invocation),
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
@@ -83,10 +108,13 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
   },
-  check: ({ gates }) =>
-    gates.length === 0
-      ? 'This repo has no gates. Run none, and give no gates key.'
-      : `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
+  check: ({ gates, base }) =>
+    paragraphs(
+      `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
+      gates.length === 0
+        ? 'This repo has no gates. Run none, and give no gates key.'
+        : `The gates are ${gates.map((gate) => `\`${gate}\``).join(', ')}. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.`,
+    ),
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {

@@ -27,7 +27,7 @@ The card's acceptance criteria, its constraints and its out-of-scope list bind e
 
 ## What code does for you
 
-The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher fetches each cycle and the base branch is current.
+The team lead pushes, opens the pull request and lands it once your session ends. So you push nothing, open no pull request, approve or merge none, and never merge into the base branch. The session has no GitHub access, so skip any fetch: the watcher does it for you. When you compare with the base branch, use `origin/<base>`. The local base branch may be old.
 
 You write only inside the card's worktree and in `$TMPDIR`. The rest of the machine belongs to other people and other cards, and a guard refuses any write outside.
 
@@ -113,6 +113,8 @@ The last line is `done`, alone.
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids R1, R2 and on. With none, write "findings: none".
 
 The commits to review are `review-from..review-to`. Give that range as the diff, exactly. The Engineer's handoff is at `.scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md`.
+
+When the range holds a merge of `origin/main`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only `main` changed.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 
