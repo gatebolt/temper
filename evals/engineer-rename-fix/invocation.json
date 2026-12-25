@@ -1,0 +1,41 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-30",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-engineer-rename-fix",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "reviewer",
+      "to": "engineer",
+      "about": {
+        "role": null,
+        "task": 1,
+        "round": 2
+      },
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "src/greet.js:3",
+          "text": "the name `quiet` misleads, as it holds the greeting in capitals"
+        }
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-rename-fix.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

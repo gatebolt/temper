@@ -429,6 +429,10 @@ test("the tech lead is told that a test file is one of the task's files", () => 
   assert.match(brief('tech-lead'), /Code goes under `- Files:`, tests under `- Tests:`; both are the task's files\./);
 });
 
+test('the tech lead is told how to write a task that only adds tests', () => {
+  assert.match(brief('tech-lead'), /A task that only adds tests names them under both\./);
+});
+
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),
