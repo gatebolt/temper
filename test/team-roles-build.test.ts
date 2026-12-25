@@ -166,7 +166,9 @@ const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';
 const SOLVED_CONFLICT = [COMMIT, NO_TEST, '- the whole round — only the conflict was solved', ...TEST_PASSED];
 const DOCS_FROM_BOTH = { note: CONFLICT, changedByCardAndMain: ['README.md'] };
 const UNTOUCHED = { note: CI_FAILED, changedFiles: [], committedFiles: [] };
-const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
+const SENT_UP = ['outside-design:', '- README.md — the merge dropped a line of main'];
+const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
+const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
 
 for (const [what, lines, changes] of [
   [
@@ -186,6 +188,7 @@ for (const [what, lines, changes] of [
     { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/csv.ts'] },
   ],
   ['nothing to fix after red CI, without commit or tests', [NOTHING_TO_FIX], UNTOUCHED],
+  ['a file outside the design sent up, without commit or tests', SENT_UP, UNTOUCHED_REVIEW],
 ] satisfies [string, string[], Partial<HandoffFacts>][]) {
   test(`Engineer on a fix round: ${what} is accepted`, () => {
     const read = engineer(lines, changes);
@@ -228,7 +231,31 @@ for (const [what, lines, changes, reason] of [
     'another file outside the design beside one that the card and main both changed',
     SOLVED_CONFLICT,
     { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/other.ts'] },
-    'lib/other.ts is outside the design: ask the Architect',
+    'lib/other.ts is outside the design: put it back, and give outside-design alone',
+  ],
+  [
+    'a file sent up with a changed file',
+    SENT_UP,
+    { note: TWO_FINDINGS, changedFiles: ['lib/csv.ts'] },
+    'outside-design: but lib/csv.ts changed: put it back',
+  ],
+  [
+    'a file sent up beside a commit',
+    [COMMIT, ...SENT_UP],
+    UNTOUCHED_REVIEW,
+    'outside-design: give it alone, without commit',
+  ],
+  [
+    'a file sent up that the design names',
+    ['outside-design:', '- ./lib/csv.ts — it is wrong'],
+    UNTOUCHED_REVIEW,
+    'outside-design: lib/csv.ts is in the design, so you may change it',
+  ],
+  [
+    'a file sent up without a reason',
+    ['outside-design:', '- README.md'],
+    UNTOUCHED_REVIEW,
+    'outside-design: expected "outside-design:" then "- <file> — <why>" lines: README.md',
   ],
   [
     'nothing to fix with a changed file',
@@ -240,7 +267,7 @@ for (const [what, lines, changes, reason] of [
     'a fix after red CI without its commit',
     [NO_TEST, '- the whole round — a retry', ...TEST_PASSED],
     { note: CI_FAILED },
-    'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines, unless you give nothing-to-fix',
+    'commit is missing, expected "commit: <sha>" or "commit:" then "- <sha>" lines, unless you give outside-design or nothing-to-fix',
   ],
   [
     'nothing to fix on a conflict',
@@ -260,6 +287,14 @@ const NOT_A_FIRST_BUILD_KEY =
 
 test('Engineer: a first build has no key for a test that cannot fail', () => {
   assertEngineerRefused(engineer(REASON_ON_A_FIRST_BUILD), NOT_A_FIRST_BUILD_KEY);
+});
+
+test('Engineer: a first build cannot send a file up', () => {
+  const read = engineer(SENT_UP, { changedFiles: [], committedFiles: [] });
+  assertEngineerRefused(
+    read,
+    'unknown key outside-design; the keys are commit, test-failed-before-code, test-passed-after-code',
+  );
 });
 
 test('Engineer: a second try after a refused report does not make a first build a fix round', () => {

@@ -32,10 +32,10 @@ Read the card, your task in the plan, the design, the note and, on a bug, the ro
 
 ## Where you stop
 
-You touch only the files in the design. Code refuses any other file: if you need one, ask the Architect. The docs belong to the Tech writer.
+Touch only files in the design: code refuses others. On a first build, ask the Architect. On a fix, follow your rules. Docs belong to the Tech writer.
 
 ## Your questions
 
-A doubt about the design goes to the Architect. A doubt about the task, its order or its scope goes to the Tech lead. A question of fact goes to the Researcher. Anything they cannot answer goes to the user.
+A doubt about the design goes to the Architect. A doubt about the task, its order or scope goes to the Tech lead. A question of fact goes to the Researcher. Anything they cannot answer goes to the user.
 
 <!-- temper:rules -->

@@ -19,11 +19,12 @@ export function whenText({ key, values }: KeyCondition): string {
 
 export function isRequired(required: KeyRule['required'], fields: Fields): boolean {
   if (typeof required === 'boolean') return required;
-  return 'unlessGiven' in required ? fields[required.unlessGiven] === undefined : isMet(required, fields);
+  if ('unlessGiven' in required) return required.unlessGiven.every((key) => fields[key] === undefined);
+  return isMet(required, fields);
 }
 
 export function requiredWhenText(required: KeyCondition | KeyAbsence): string {
-  return 'unlessGiven' in required ? `unless you give ${required.unlessGiven}` : whenText(required);
+  return 'unlessGiven' in required ? `unless you give ${eitherOf(required.unlessGiven)}` : whenText(required);
 }
 
 export function choicesText(choices: readonly string[]): string {

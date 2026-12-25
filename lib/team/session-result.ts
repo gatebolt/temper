@@ -131,7 +131,8 @@ function filesOf({ worktree, round }: Session): FilesOfRound {
   return {
     changedFiles: reviewed === null ? committedFiles : namesOf(ownChanges(worktree, reviewed, reviewed.main)),
     committedFiles,
-    changedByCardAndMain: changedByCardAndMain(worktree, startCommit, main),
+    // Without a merge in this round there is nothing to solve, so a file outside the design is sent up.
+    changedByCardAndMain: main.now === main.atStart ? [] : changedByCardAndMain(worktree, startCommit, main),
   };
 }
 

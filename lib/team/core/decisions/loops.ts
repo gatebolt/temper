@@ -5,6 +5,8 @@ import {
   decisionAfter,
   isFailure,
   isLater,
+  isSentUp,
+  roundsOf,
   type CardEvent,
   type FailedWork,
   type PlacedFailure,
@@ -25,6 +27,8 @@ export type Streak = {
   earlier: readonly PlacedFailure[];
   last: PlacedFailure;
   decision: PlacedRound | null;
+  // The Engineer's rounds since the last failure that only sent up a file outside the design.
+  sentUp: readonly PlacedRound[];
 };
 
 const theTechLead = (): Decider => 'tech-lead';
@@ -39,10 +43,15 @@ export const LOOPS: Record<Judge, Loop> = {
 
 export function whatNow(events: readonly CardEvent[], judge: Judge, task: TaskRef): 'fix' | 'decide' | 'ask-user' {
   const streak = streakOf(events, judge, task);
+  if (waitsForArchitect(streak)) return streak.sentUp.length > 1 ? 'ask-user' : 'decide';
   if (streak.decision !== null) return isLater(streak.last, streak.decision) ? 'ask-user' : 'fix';
   const { failuresBeforeDecision, sameFindingCounts } = LOOPS[judge];
   const isStuck = sameFindingCounts && findingsStillOpen(streak).length > 0;
   return isStuck || failuresIn(streak) >= failuresBeforeDecision ? 'decide' : 'fix';
+}
+
+export function waitsForArchitect({ sentUp, decision }: Streak): boolean {
+  return isLater(sentUp.at(-1) ?? null, decision);
 }
 
 export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskRef): Streak {
@@ -55,7 +64,8 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
     throw new Error(`${judgeInWords(judge)} has not failed on ${taskText(task)}, so nothing is to be fixed`);
   }
   const decision = failures.map(({ at }) => decisionAfter(events, at)).find((made) => made !== null) ?? null;
-  return { judge, task, earlier: failures.slice(0, -1), last, decision };
+  const sentUp = roundsOf(events, 'engineer', task).filter((built) => isLater(built, last) && isSentUp(built.round));
+  return { judge, task, earlier: failures.slice(0, -1), last, decision, sentUp };
 }
 
 export function failuresIn({ earlier }: Streak): number {

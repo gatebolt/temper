@@ -821,7 +821,7 @@ describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () =>
       fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] },
       solved: { ...BOTH_IN_CODE, [README]: readmeWith({ title: 'the docs of the Engineer' }) },
     });
-    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: ask the Architect` });
+    assert.deepEqual(result, { kind: 'refused', refused: `engineer handoff: ${README} is outside the design: put it back, and give outside-design alone` });
   });
 });
 
@@ -857,32 +857,34 @@ describe('an Engineer whose card has main in it already', { concurrency: 3 }, ()
   const correctDocs = (t, round) =>
     fixRound(t, { round, why: REVIEW_BLOCKS, actions: [], changesTo: 'the card and main', subject: 'R1' });
 
-  test('may correct how it merged the docs, when the Reviewer blocks on that', async () => {
+  const SENT_BACK = {
+    kind: 'refused',
+    refused: `engineer handoff: ${README} is outside the design: put it back, and give outside-design alone`,
+  };
+
+  test('sends up docs that it merged wrong, when the Reviewer blocks on that', async () => {
     const t = cardWithDocs();
     t.pushToMain({ [README]: 'main\n' });
     const solved = await solveConflict(t, 2, 'main');
     assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
-    const corrected = await correctDocs(t, 3);
-    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+    assert.deepEqual(await correctDocs(t, 3), SENT_BACK);
   });
 
-  test('may still correct them after temper merged main once more', async () => {
+  test('still sends them up after temper merged main once more', async () => {
     const t = cardWithDocs();
     t.pushToMain({ [README]: 'main\n' });
     const solved = await solveConflict(t, 2, 'half of both');
     assert.equal(solved.kind, 'accepted', JSON.stringify(solved));
     t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
     assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-    const corrected = await correctDocs(t, 3);
-    assert.equal(corrected.kind, 'accepted', JSON.stringify(corrected));
+    assert.deepEqual(await correctDocs(t, 3), SENT_BACK);
   });
 
   test('may not change docs that only the card changed', async () => {
     const t = cardWithDocs();
     t.pushToMain({ 'lib/from-main.ts': 'export {};\n' });
     assert.deepEqual(t.worktree.mergeBase(), { conflicts: [] });
-    const refused = `engineer handoff: ${README} is outside the design: ask the Architect`;
-    assert.deepEqual(await correctDocs(t, 2), { kind: 'refused', refused });
+    assert.deepEqual(await correctDocs(t, 2), SENT_BACK);
   });
 });
 

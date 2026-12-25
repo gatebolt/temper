@@ -8,6 +8,7 @@ import {
   isBaseMergedSinceLastChange,
   isFailing,
   isLater,
+  isSentUp,
   isScratchClearedForCheck,
   lastChangeAt,
   lastFailureForEngineer,
@@ -19,7 +20,7 @@ import {
   type FailedWork,
   type Progress,
 } from './history.ts';
-import { judgeOf, LOOPS, streakOf, whatNow, type Judge, type Streak } from './loops.ts';
+import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
 import {
   decisionFor,
@@ -64,6 +65,7 @@ const MODEL_REASONS: Record<CardRole, string> = {
 };
 
 const WHY_DECIDE = 'a fix did not help, so someone senior decides';
+const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect decides';
 
 const NO_NOTE: NoteForRound = () => null;
 
@@ -125,7 +127,7 @@ function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const built = lastRound(events, 'engineer', task);
   const failure = lastFailureForEngineer(events, task);
-  if (failure !== null && isLater(failure, built)) {
+  if (failure !== null && (isLater(failure, built) || (built !== null && isSentUp(built.round)))) {
     const fix = engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
     return stepAfterFailure(events, judgeOf(failure.event), fix);
   }
@@ -156,8 +158,10 @@ function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
 }
 
 function decisionStep(events: Events, streak: Streak, fix: RoleStep): RoleStep {
-  const decider = LOOPS[streak.judge].decider(streak.last.event);
-  return { ...cardStep(events, decider, () => decisionNeededNote(streak, decider, fix)), reason: WHY_DECIDE };
+  const isForArchitect = waitsForArchitect(streak);
+  const decider = isForArchitect ? 'architect' : LOOPS[streak.judge].decider(streak.last.event);
+  const reason = isForArchitect ? WHY_ARCHITECT : WHY_DECIDE;
+  return { ...cardStep(events, decider, () => decisionNeededNote(streak, decider, fix)), reason };
 }
 
 function docsStep(events: Events): Step | null {

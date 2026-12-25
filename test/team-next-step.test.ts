@@ -20,6 +20,7 @@ import {
   GATE_FAILED,
   minorFinding,
   nameOf,
+  NEEDS_README,
   NOTHING_TO_FIX,
   oneTask,
   orderAfter,
@@ -816,4 +817,84 @@ test('what follows a decision is the fix, and nothing follows a question to the 
   const { events } = follow(oneTask, { landings: [GATE_FAILED, GATE_FAILED, GATE_FAILED] });
   const asking = { plan: oneTask, events };
   assert.equal(turnAfter(asking, nextStep(asking)), null);
+});
+
+const OFF_PLAN = { 'reviewer 1 r1': found(blockingFinding('R1')), 'engineer 1 r2': NEEDS_README };
+const WHY_OFF_PLAN = 'the Engineer (task 1) needs a file outside the design';
+
+test('a fix that needs a file outside the design goes to the Architect as a decision, and then the Engineer goes on', () => {
+  const walk = follow(oneTask, { rounds: OFF_PLAN });
+  assert.deepEqual(orderAfter('reviewer 1 r1', walk).slice(0, 5), [
+    'engineer 1 r2',
+    'architect card r2',
+    'engineer 1 r3',
+    'reviewer 1 r2',
+    'tech-writer card r1',
+  ]);
+  assert.equal(walk.order.at(-1), 'land');
+  const { reason, note } = stepNamed('architect card r2', walk);
+  assert.equal(reason, 'the fix needs a file outside the design, so the Architect decides');
+  assert.deepEqual(note, {
+    from: 'watcher',
+    to: 'architect',
+    about: { role: 'engineer', task: 1, round: 3 },
+    reason: 'decision-needed',
+    why: WHY_OFF_PLAN,
+    open: ['outside the design: README.md — the merge dropped a line of main', 'blocking: R1 lib/a.ts:3 R1 is wrong'],
+  });
+  const decided = stepNamed('engineer 1 r3', walk);
+  assert.deepEqual(findingIdsOf(decided.note), ['R1']);
+  assert.deepEqual([decided.decision?.from, decided.decision?.why], ['architect', WHY_OFF_PLAN]);
+});
+
+test('a round that only sent a file up is not part of what is reviewed', () => {
+  const reviewed = rangeOf(stepNamed('reviewer 1 r2', follow(oneTask, { rounds: OFF_PLAN })));
+  assert.deepEqual(reviewed, ['before engineer 1 r1', 'after engineer 1 r3']);
+});
+
+for (const [what, script, sentUp] of [
+  [
+    'a failed QA',
+    { rounds: { 'qa card r1': testedAs('fail', 'pass'), 'engineer card r1': NEEDS_README } },
+    'engineer card r1',
+  ],
+  ['a failed landing', { rounds: { 'engineer card r1': NEEDS_README }, landings: [GATE_FAILED] }, 'engineer card r1'],
+] satisfies [string, Script, string][]) {
+  test(`a file outside the design after ${what} goes to the Architect too`, () => {
+    const after = orderAfter(sentUp, follow(oneTask, script));
+    assert.deepEqual(after.slice(0, 3), ['architect card r2', 'engineer card r2', 'reviewer card r1']);
+  });
+}
+
+test('a file sent up again right after the decision asks the user, with what was tried', () => {
+  const { order, asked } = follow(oneTask, { rounds: { ...OFF_PLAN, 'engineer 1 r3': NEEDS_README } });
+  assert.deepEqual(order.slice(-3), ['architect card r2', 'engineer 1 r3', 'ask-user']);
+  assert.deepEqual(asked, {
+    kind: 'ask-user',
+    what: 'The Engineer (task 1) needs a file outside the design, again after a decision',
+    tried: [
+      { text: 'The Reviewer (task 1, round 1):\nblocking: R1 lib/a.ts:3 R1 is wrong', log: null },
+      { text: `The Architect (the whole card, round 2) decided:\n${ANSWER}`, log: null },
+      {
+        text: 'The Engineer (task 1, round 3):\noutside the design: README.md — the merge dropped a line of main',
+        log: null,
+      },
+    ],
+  });
+});
+
+test('a fix that fails after the decision about a file asks the user', () => {
+  const { order } = follow(oneTask, { rounds: { ...OFF_PLAN, 'reviewer 1 r2': STILL_R1 } });
+  assert.deepEqual(order.slice(-3), ['engineer 1 r3', 'reviewer 1 r2', 'ask-user']);
+});
+
+test('the Architect is still asked about a file after the Tech lead has decided', () => {
+  const walk = follow(oneTask, { rounds: { ...SAME_FINDING_TWICE.rounds, 'engineer 1 r3': NEEDS_README } });
+  assert.deepEqual(orderAfter('tech-lead card r2', walk).slice(0, 4), [
+    'engineer 1 r3',
+    'architect card r2',
+    'engineer 1 r4',
+    'reviewer 1 r3',
+  ]);
+  assert.equal(stepNamed('engineer 1 r4', walk).decision?.from, 'architect');
 });

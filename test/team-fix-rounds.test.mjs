@@ -40,6 +40,7 @@ const taskText = (n, { code = CODE, tests = [TEST], criteria = 'C1, C2' } = {}) 
 const plans = (...tasks) => [writeFile(PLAN, tasks.join('\n\n')), commit(PLAN)];
 const PLANS = session(...plans(taskText(1)), report());
 const CHANGED_WORK = 4;
+const SENT_UP = 5;
 const build = (version) => session(
   writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
   report(),
@@ -263,6 +264,34 @@ describe('a decision', { concurrency: 3 }, () => {
       ...TO_THE_DECISION, 'tech-lead card', 'engineer 2', 'reviewer 2', 'engineer card', 'reviewer card',
     ]);
     assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[1]), /^Decided:\n[^]*\n\nCheck blocking:\n/);
+  });
+
+  test('about a file outside the design goes from the Reviewer to the Architect, and the card is never Blocked', async () => {
+    const LOST_LINE = 'the merge dropped a line of main';
+    const files = [`- ${CODE} — new — turns rows into CSV`, `- ${TEST} — new — tests it`];
+    const withReadme = ['## Files', '', ...files, `- ${README} — change — gets the lost line back`].join('\n');
+    const fixesReadme = session(
+      writeFile(README, '# a repo, with its lost line'), commit(README), bash(RUN_TEST),
+      report(3, ['the whole round — only the conflict was solved', `R1 — ${LOST_LINE}`]),
+    );
+    const t = await claimed({ work: {
+      'architect card': [
+        session(writeFile(DESIGN, ['## Files', '', ...files].join('\n')), commit(DESIGN), report()),
+        session(writeFile(DESIGN, withReadme), commit(DESIGN), report(3)),
+      ],
+      'engineer 1': [firstBuild, session(report(SENT_UP)), fixesReadme],
+      'reviewer 1': [BLOCKING, FIXED],
+    } });
+    await assertReadyToLand(t);
+    assert.deepEqual(rolesThatRan(t), [
+      ...BUILT, 'engineer 1', 'architect card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card',
+    ]);
+    const [, forArchitect] = sessionsBy(t, 'architect', 'card');
+    assert.match(
+      noteFileOf(t, forArchitect),
+      new RegExp(`^Decision needed:\n[^]*\n- outside the design: ${README} — ${LOST_LINE}\n- blocking: R1 `),
+    );
+    assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 1)[2]), /^Decided:\nfrom: architect\n[^]*\n\nReview blocking on task 1, round 1:\n/);
   });
 
   test('that adds a file to the design lets the Engineer change that file', async () => {

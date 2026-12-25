@@ -46,6 +46,9 @@ export const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome =>
 });
 export const ANSWER = 'Quote the field in csv.ts, not in rows.ts.';
 export const NOTHING_TO_FIX: Outcome = { fields: { 'nothing-to-fix': 'the runner had no disk space' } };
+export const NEEDS_README: Outcome = {
+  fields: { 'outside-design': ['README.md — the merge dropped a line of main'] },
+};
 export const CI_FAILED: LandingFailure = {
   reason: 'ci-failed',
   commit: 'c1',

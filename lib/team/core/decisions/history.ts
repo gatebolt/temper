@@ -1,5 +1,5 @@
 import type { PlanTask } from '../plan.ts';
-import { NOTHING_TO_FIX } from '../roles/engineer.ts';
+import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { DoneHandoff, Role, TaskRef } from '../types.ts';
@@ -52,13 +52,15 @@ export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' 
 }
 
 // A decision is about the failure right before it, so one that comes after another failure is not about this one.
+// The newest counts: a file outside the design may need one more.
 export function decisionAfter(events: readonly CardEvent[], failedAt: number): PlacedRound | null {
+  let newest: PlacedRound | null = null;
   for (const [at, event] of events.entries()) {
     if (at <= failedAt) continue;
-    if (event.kind === 'round' && isDecision(event.handoff)) return { at, round: event };
-    if (isFailure(event)) return null;
+    if (event.kind === 'round' && isDecision(event.handoff)) newest = { at, round: event };
+    if (isFailure(event)) break;
   }
-  return null;
+  return newest;
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
@@ -73,7 +75,11 @@ export function finishedTasks({ plan, events }: Progress): PlanTask[] {
 }
 
 export function changedNothing({ handoff }: AcceptedRound): boolean {
-  return handoff.fields[NOTHING_TO_FIX.key] !== undefined;
+  return handoff.fields[NOTHING_TO_FIX.key] !== undefined || isSentUp({ handoff });
+}
+
+export function isSentUp({ handoff }: Pick<AcceptedRound, 'handoff'>): boolean {
+  return handoff.fields[OUTSIDE_DESIGN.key] !== undefined;
 }
 
 export function lastFailureForEngineer(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {

@@ -92,7 +92,7 @@ export type HandoffFacts = {
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
-export type KeyAbsence = { unlessGiven: string };
+export type KeyAbsence = { unlessGiven: readonly string[] };
 export type KeyRule = {
   key: string;
   meaning?: string;

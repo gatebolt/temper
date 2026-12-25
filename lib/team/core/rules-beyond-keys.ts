@@ -6,11 +6,18 @@ import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { ANSWER, isAnswered } from './roles/answer.ts';
-import { NOTHING_TO_FIX, TEST_FAILED, TEST_PASSED, WHY_NO_TEST } from './roles/engineer.ts';
+import {
+  NOTHING_TO_FIX,
+  OUTSIDE_DESIGN,
+  OUTSIDE_THE_DESIGN,
+  TEST_FAILED,
+  TEST_PASSED,
+  WHY_NO_TEST,
+} from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
-import type { Invocation, Role } from './types.ts';
+import type { Invocation, KeyRule, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 
@@ -59,9 +66,23 @@ function conflictRule({ note, base }: Invocation): string {
   ].join(' ');
 }
 
+function decisionRule({ note }: Invocation): string {
+  if (note?.reason !== 'decision-needed') return '';
+  return `A line of the note that starts with \`${OUTSIDE_THE_DESIGN}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it. When you cannot decide, ask the user.`;
+}
+
+function hasKey(invocation: Invocation, { key }: KeyRule): boolean {
+  return ROLE_SPECS[invocation.role].keys(invocation).some((rule) => rule.key === key);
+}
+
+function outsideDesignRule(invocation: Invocation): string {
+  if (!hasKey(invocation, OUTSIDE_DESIGN)) return '';
+  return `When the fix needs a file that the design does not name, do not ask a question. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
+}
+
 function testOrderRules(invocation: Invocation): string {
   const { note, task } = invocation;
-  if (!ROLE_SPECS.engineer.keys(invocation).some(({ key }) => key === TEST_FAILED.key)) {
+  if (!hasKey(invocation, TEST_FAILED)) {
     return 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
   }
   const whose = task === 'card' ? "any task's" : "your task's";
@@ -88,6 +109,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
         'design and files, both together,',
         `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
       ),
+      decisionRule(invocation),
     ),
   'tech-lead': (invocation) =>
     paragraphs(
@@ -103,6 +125,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     paragraphs(
       wholeCardFixRule(invocation),
       conflictRule(invocation),
+      outsideDesignRule(invocation),
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),

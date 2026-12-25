@@ -260,8 +260,8 @@ test('an Engineer on a fix round may give a reason in place of a failing test', 
       notePath: '.scratch/export-csv/note.md',
     }),
   );
-  assert.match(block, /^- commit, required unless you give nothing-to-fix: /m);
-  assert.match(block, /^- test-passed-after-code .*, required unless you give nothing-to-fix: /m);
+  assert.match(block, /^- commit, required unless you give outside-design or nothing-to-fix: /m);
+  assert.match(block, /^- test-passed-after-code .*, required unless you give outside-design or nothing-to-fix: /m);
   assert.match(block, /^- test-failed-before-code .*, optional: /m);
   assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
   assert.match(block, /or the test already failed before your first edit to code/);
@@ -669,6 +669,35 @@ test('no other note tells the Engineer to merge', () => {
       /git merge|do not ask the Architect|conflict markers/,
     );
   }
+});
+
+test('an Engineer on any fix round is told to send up a file outside the design, and on a first build is not', () => {
+  const rule =
+    'When the fix needs a file that the design does not name, do not ask a question. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.';
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  for (const note of [conflictNote, landFailed]) {
+    const block = rulesBlock(invocation('engineer', { ...withConflict, note }));
+    assert.ok(block.includes(rule), block);
+    assert.match(block, /^- outside-design \(files the fix needs that the design does not name\), optional: /m);
+  }
+  assert.doesNotMatch(rulesBlock(invocation('engineer')), /outside-design/);
+});
+
+const decisionNeeded: Note = {
+  from: 'watcher',
+  to: 'architect',
+  about: { role: 'engineer', task: 1, round: 3 },
+  reason: 'decision-needed',
+  why: 'the Engineer (task 1) needs a file outside the design',
+  open: ['outside the design: README.md — the merge dropped a line of main'],
+};
+
+test('an Architect who decides is told what to do about a file outside the design', () => {
+  const rule =
+    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it. When you cannot decide, ask the user.';
+  const block = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.doesNotMatch(rulesBlock(invocation('architect')), /outside the design:/);
 });
 
 test('an Engineer who fixes the whole card may prove it with the tests of any task', () => {
