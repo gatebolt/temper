@@ -428,6 +428,19 @@ test('with no worktree, commits of others are kept in one that the user makes', 
   );
 });
 
+test('a stop that the user can answer keeps its options when others have pushed, after the commands', () => {
+  for (const needs of [
+    questionForUser(openQuestion()),
+    refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
+    whatWasTried(ASKED, BRANCH),
+  ]) {
+    assert.deepEqual(stops.keepBothFirst(needs, BRANCH, '/clone/wt'), {
+      ...needs,
+      options: [`first, whatever you then choose, ${KEEP_BOTH_IN_WORKTREE}`, ...needs.options],
+    });
+  }
+});
+
 test('commits of others on a card whose place is lost are kept, and the rest is done in your own clone', () => {
   assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt'), {
     happened: 'No.',
@@ -477,6 +490,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, 'withDetails'>, [WayOn, (Ne
     'none',
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
   ],
+  keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion()), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['none', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],

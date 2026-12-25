@@ -14,6 +14,8 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 // How landing and upkeep speak on a card that its build has let go of: STATUS is right before the card moves.
 export type CardSpeaker = {
   tell(card: Card, changes: Partial<CardStory>): Promise<void>;
+  // False after a restart: temper then cannot go on with the card.
+  isHeld(card: Card): boolean;
   block(card: Card, needs: NeedsYou): Promise<void>;
   // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
   // moved it out of In Progress and In Review: the caller then Blocks it.
@@ -51,6 +53,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
 
   return {
     tell,
+    isHeld: ({ id }) => m.finishedCards.has(id),
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
       await block(o, ctx, card, needs);

@@ -168,6 +168,12 @@ export function othersPushed(happened: string, branch: string, worktree: string 
   };
 }
 
+// For a stop that the user can answer, when others have pushed as well.
+export function keepBothFirst(needs: NeedsYou, branch: string, worktree: string | null): NeedsYou {
+  const first = `first, whatever you then choose, ${keepEverybodysCommits(branch, worktree)}`;
+  return { ...needs, options: [first, ...needs.options] };
+}
+
 export function othersPushedAndLeftToUser(happened: string, branch: string, worktree: string | null): NeedsYou {
   return {
     happened,

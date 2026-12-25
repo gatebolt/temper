@@ -3,7 +3,7 @@ import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { BackupResult } from './backup.ts';
 import type { Advance, Build, Ending } from './build.ts';
-import { othersPushed, othersPushedAndLeftToUser } from './core/decisions/stops.ts';
+import { keepBothFirst, othersPushed, othersPushedAndLeftToUser } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { dropFix } from './finished-cards.ts';
@@ -20,13 +20,23 @@ export function pushCommits({ o, backup, prUrl }: Build): BackupResult {
   }
 }
 
-export function keepEverybodysCommits({ branch, worktree }: Build, happened: string): NeedsYou {
-  return othersPushed(happened, branch, worktree?.trustedPath() ?? null);
+export function keepEverybodysCommits(build: Build, happened: string): NeedsYou {
+  return othersPushed(happened, build.branch, folderToKeepThemIn(build));
+}
+
+function folderToKeepThemIn({ worktree }: Build): string | null {
+  return worktree?.trustedPath() ?? null;
 }
 
 function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
-  if (needs.wayOn !== 'none') return keepEverybodysCommits(build, needs.happened);
-  return othersPushedAndLeftToUser(needs.happened, build.branch, build.worktree?.trustedPath() ?? null);
+  switch (needs.wayOn) {
+    case 'answer':
+      return keepBothFirst(needs, build.branch, folderToKeepThemIn(build));
+    case 'ready':
+      return keepEverybodysCommits(build, needs.happened);
+    case 'none':
+      return othersPushedAndLeftToUser(needs.happened, build.branch, folderToKeepThemIn(build));
+  }
 }
 
 // A move that Kaneo made and could not confirm is temper's own, not the user's.

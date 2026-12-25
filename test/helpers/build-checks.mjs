@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { BRANCH, buildRig, FAILS, teamScript } from './build-rig.mjs';
+import { git } from './card-repo.mjs';
 import { gate } from './role-rig.mjs';
 
 export const WHY = 'The watcher was told to stop.';
@@ -23,6 +24,17 @@ export const sessionIds = (t) => t.ran().map(({ argv }) => argv[argv.indexOf('--
 export const containersWereLookedFor = (dockerCalls) =>
   dockerCalls.some((call) => call.startsWith('ps ') && call.includes('com.docker.compose.project=temper-kan-1-card'));
 export const count = (text, part) => text.split(part).length - 1;
+
+export function rewriteOnGithub(t) {
+  t.pushFiles({ 'other.txt': 'x' }, 'other');
+  git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
+}
+
+// The board is read, and then the build works: nothing is pushed in between.
+export async function tickAlone(t) {
+  t.ctx.cards = await t.ctx.board.listCards();
+  return t.build.tick(t.ctx);
+}
 
 export async function assertStopped(t, reason) {
   await t.finish();

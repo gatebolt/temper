@@ -26,7 +26,9 @@ import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
 import type { LandingFailure } from './team/core/decisions/history.ts';
 import { stopForMain } from './team/core/decisions/main-gates.ts';
-import { notStarted, othersPushed, stopped, withDetails } from './team/core/decisions/stops.ts';
+import {
+  leftToUser, notStarted, othersPushed, othersPushedAndLeftToUser, stopped, withDetails,
+} from './team/core/decisions/stops.ts';
 import {
   looksAtMain, pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
 } from './team/core/ticket/story-changes.ts';
@@ -46,7 +48,7 @@ type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
 // `main` is null until the card is to be landed.
-export type Land = GateRunner & Pick<CardSpeaker, 'tell' | 'block'> & {
+export type Land = GateRunner & Pick<CardSpeaker, 'tell' | 'block' | 'isHeld'> & {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
   sessions: string[]; prs: PrStore; version: string | null; scratches: string[]; sg: Sg; step: Step;
 };
@@ -59,14 +61,19 @@ export type LandResult =
 
 const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
-// `whatToDo` is for a card that has a branch. `failure` is what the team can fix, or null.
+// `whatToDo` and `whatToDoAlone` are for a card that has a branch, the second when temper no longer holds the card.
+// `failure` is what the team can fix, or null.
 class Refusal extends Error {
   declare whatToDo: typeof stopped;
+  declare whatToDoAlone: typeof stopped;
   declare failure: LandingFailure | null;
-  constructor(reason: string, whatToDo = stopped, failure: LandingFailure | null = null) {
+  constructor(
+    reason: string, whatToDo = stopped, failure: LandingFailure | null = null, whatToDoAlone = leftToUser,
+  ) {
     super(reason);
     this.name = 'Refusal';
     this.whatToDo = whatToDo;
+    this.whatToDoAlone = whatToDoAlone;
     this.failure = failure;
   }
 }
@@ -546,7 +553,8 @@ async function leaveToUser(land: Land, refusal: Refusal, branch: string | null):
   const { board, card, secrets, step } = land;
   const reason = redact(refusal.message, withJsonForms(secrets()));
   const happened = withDetails('temper could not land the card', [reason]);
-  await land.block(card, branch === null ? notStarted(happened) : refusal.whatToDo(happened, branch));
+  const whatToDo = land.isHeld(card) ? refusal.whatToDo : refusal.whatToDoAlone;
+  await land.block(card, branch === null ? notStarted(happened) : whatToDo(happened, branch));
   await board.unlabel(card.id, LABEL.readyToLand);
   step('blocked', reason);
   return { ok: false, reason };
@@ -576,7 +584,9 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
   if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`) };
   if (kind === 'ticket') {
     const keepThem = (happened: string, branch: string) => othersPushed(happened, branch, worktree);
-    return { refusal: new Refusal('the branch on GitHub has commits that temper does not have', keepThem) };
+    const keepThemAlone = (happened: string, branch: string) => othersPushedAndLeftToUser(happened, branch, worktree);
+    const reason = 'the branch on GitHub has commits that temper does not have';
+    return { refusal: new Refusal(reason, keepThem, null, keepThemAlone) };
   }
   return { refusal: new Refusal(`land error: ${firstLine(err)}`) };
 }
@@ -585,7 +595,7 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {}, secrets, tell, block, sendToFix,
+  events = () => {}, secrets, tell, block, isHeld, sendToFix,
   gatesCommand = GATES_COMMAND, env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
@@ -600,8 +610,8 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `<ticket> land: name — what`; `say(line)` posts
   // `<ticket> line`.
   const land: Land = {
-    card, tell, block, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env, signal,
-    gatesCommand, gateTimeoutMs, killGraceMs,
+    card, tell, block, isHeld, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env,
+    signal, gatesCommand, gateTimeoutMs, killGraceMs,
     landDir: statePaths(home).land,
     scratches: [],
     // The identity is read only once the clone's config has been checked.

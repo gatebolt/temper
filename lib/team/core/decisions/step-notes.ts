@@ -78,7 +78,9 @@ export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
 }
 
 export function whatFailedAgain(streak: Streak): string {
-  if (waitsForArchitect(streak)) return `${atLineStart(whyDecide(streak))}, again after a decision`;
+  if (waitsForArchitect(streak)) {
+    return `${atLineStart(whyDecide(streak))}, ${streak.sentUp.length > 1 ? 'again after' : 'after'} a decision`;
+  }
   return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
 }
 

@@ -505,6 +505,31 @@ test('a file sent up again after a retry shows each time it was sent up after th
   );
 });
 
+test('a file sent up in the one more fix asks the user at once, with all that was tried', () => {
+  const retried: CardEvent[] = [...AT_THE_USER, STOPPED, { kind: 'retried' }];
+  const asked = stepAfter([...retried, { kind: 'round', ...accepted(roleAfter(retried), NEEDS_README) }]);
+  assert.ok(asked.kind === 'ask-user', nameOf(asked));
+  assert.equal(asked.what, 'The Engineer (task 1) needs a file outside the design, after a decision');
+  assert.deepEqual(
+    asked.tried.map(({ text }) => text.split('\n')[0]),
+    [
+      'The Reviewer (task 1, round 1):',
+      'The Reviewer (task 1, round 2):',
+      'The Tech lead (the whole card, round 2) decided:',
+      'The Reviewer (task 1, round 3):',
+      'The Engineer (task 1, round 4):',
+    ],
+  );
+});
+
+test('the failures that a decision was about are still told when the user answered during that decision', () => {
+  const [decision, ...afterDecision] = AT_THE_USER.slice(-3);
+  const deciding: CardEvent[] = [...AT_THE_USER.slice(0, -3), STOPPED, { kind: 'user-answered', answer: 'Quote it.' }];
+  assert.equal(nameOf(roleAfter(deciding)), 'tech-lead card r2');
+  const asked = stepAfter([...deciding, decision, ...afterDecision]);
+  assert.deepEqual(asked, stepAfter(AT_THE_USER));
+});
+
 test('a role that got stuck runs again in the same round, as often as the user moves the card to Ready', () => {
   const soFar = soFarOf(ENGINEER);
   const once: CardEvent[] = [...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }];
@@ -516,6 +541,8 @@ test('a role that got stuck runs again in the same round, as often as the user m
 
 const HISTORIES = 20_000;
 const MOST_STEPS_ALONE = 400;
+// Later ones would hide a loop, as each word of the user starts the count again.
+const STOPS_AND_QUESTIONS_UNTIL = 120;
 const LANDING_FAILURES: LandingFailure[] = [GATE_FAILED, CI_FAILED, CONFLICT];
 
 function randomFrom(seed: number): () => number {
@@ -557,7 +584,7 @@ function saidByUser({ oneOf }: Chance): CardEvent {
   return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY }]);
 }
 
-function randomEvent(step: Step, chance: Chance): CardEvent | null {
+function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | null {
   switch (step.kind) {
     case 'ask-user':
     case 'ask-question':
@@ -569,7 +596,7 @@ function randomEvent(step: Step, chance: Chance): CardEvent | null {
     case 'land':
       return chance.happens(0.6) ? null : { kind: 'landing-failed', failure: chance.oneOf(LANDING_FAILURES) };
     case 'run':
-      if (chance.happens(0.25)) return asks(step, chance.oneOf(MAY_ASK[step.role]));
+      if (mayAsk && chance.happens(0.25)) return asks(step, chance.oneOf(MAY_ASK[step.role]));
       if (step.note?.reason === 'question') return answers(step);
       return { kind: 'round', ...accepted(step, randomOutcome(step, chance)) };
   }
@@ -593,8 +620,9 @@ function playHistory(seed: number): Step['kind'] {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const plan = isPlanned ? twoTasks : null;
     const step = nextStep({ plan, events });
-    if (step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);
-    const event = randomEvent(step, chance);
+    const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;
+    if (isEarly && step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);
+    const event = randomEvent(step, chance, isEarly);
     if (event === null) return step.kind;
     events.push(event);
     if (step.kind === 'ask-user') assert.equal(nextStep({ plan, events }).kind, 'run', 'the user has said what to do');

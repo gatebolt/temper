@@ -103,6 +103,7 @@ process.exit(r.status ?? 1);
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
     sendToFix: async (_card, failure) => { askedToFix.push(failure); return false; },
     finishSending: async () => false,
+    isHeld: () => true,
   };
   const land = (over = {}) => getCard().then((c) => landCard({
     card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l),
@@ -944,6 +945,36 @@ test('commits that somebody pushed to the branch Block the land, with advice tha
   const onGithub = git(['--git-dir', t.remote, 'ls-tree', '--name-only', t.branch]).split('\n');
   for (const file of ['theirs.txt', 'ours.txt', 'thing.txt']) assert.ok(onGithub.includes(file), file);
   assert.deepEqual(t.askedToFix, []);
+});
+
+describe('a card that temper no longer holds, as after a restart, is left to the user', () => {
+  const notHeld = { isHeld: () => false };
+  const needsYouOf = async (t) => {
+    assert.equal((await t.land(notHeld)).ok, false);
+    const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
+    assert.doesNotMatch(needsYou, /temper goes on/);
+    return needsYou;
+  };
+
+  for (const [what, gates] of [
+    ['a red gate', CARD_ONLY],
+    ['a gate that is red on main too', 'false'],
+  ]) {
+    test(`when ${what} stops the land`, async () => {
+      const t = await setup({ gates });
+      const needsYou = await needsYouOf(t);
+      assert.match(needsYou, new RegExp(`A \\(recommended\\): finish it yourself from the branch ${t.branch}, in your own clone`));
+      assert.match(needsYou, /B: start again: make a new card/);
+    });
+  }
+
+  test('when others have pushed, after the commands that keep both', async () => {
+    const t = await setup();
+    pushFromClone(t);
+    pushSomebodysCommit(t);
+    commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+    assert.match(await needsYouOf(t), new RegExp(`A \\(recommended\\): keep both: .*, then finish it yourself from the branch ${t.branch}`));
+  });
 });
 
 test('commits that somebody pushed to a branch without a worktree Block the land, and no folder is made up', async () => {

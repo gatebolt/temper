@@ -11,7 +11,8 @@ import { upkeepPr } from '../lib/upkeep.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, rewriteOnGithub, sessionIds,
+  tickAlone, WHY,
 } from './helpers/build-checks.mjs';
 import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -34,17 +35,6 @@ async function architectAtWork(options = ARCHITECT_HANGS) {
   const t = await claimed(options);
   await t.untilRunning('architect card');
   return t;
-}
-
-// The board is read, and then the build works: nothing is pushed in between.
-async function tickAlone(t) {
-  t.ctx.cards = await t.ctx.board.listCards();
-  return t.build.tick(t.ctx);
-}
-
-function rewriteOnGithub(t) {
-  t.pushFiles({ 'other.txt': 'x' }, 'other');
-  git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
 }
 
 const deleteBranch = (t) => {

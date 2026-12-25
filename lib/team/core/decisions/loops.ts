@@ -3,6 +3,7 @@ import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
 import {
   newestDecisionAfter,
+  isDecision,
   isFailure,
   isLater,
   isSentUp,
@@ -49,8 +50,10 @@ export function whatNow(events: readonly CardEvent[], judge: Judge, task: TaskRe
 }
 
 function whatNowWithoutUser(streak: Streak): 'fix' | 'decide' | 'ask-user' {
+  const hasFailedSinceDecision = streak.decision !== null && isLater(streak.last, streak.decision);
+  if (hasFailedSinceDecision) return 'ask-user';
   if (waitsForArchitect(streak)) return streak.sentUp.length > 1 ? 'ask-user' : 'decide';
-  if (streak.decision !== null) return isLater(streak.last, streak.decision) ? 'ask-user' : 'fix';
+  if (streak.decision !== null) return 'fix';
   const { failuresBeforeDecision, sameFindingCounts } = LOOPS[streak.judge];
   const isStuck = sameFindingCounts && findingsStillOpen(streak).length > 0;
   return isStuck || failuresIn(streak) >= failuresBeforeDecision ? 'decide' : 'fix';
@@ -74,18 +77,25 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
   );
   const decisions = failures.flatMap(({ at }) => newestDecisionAfter(events, at) ?? []);
   const newest = troubleAt({ last, sentUp });
-  const answeredAt = events.slice(0, newest).findLastIndex(({ kind }) => kind === 'user-answered');
+  const answeredAt = events.findLastIndex((_, at) => at < newest && isAnswerForFixer(events, at));
   const sinceAnswer = <T extends { at: number }>(placed: readonly T[]) => placed.filter(({ at }) => at > answeredAt);
   const streak: Streak = {
     judge,
     task,
     earlier: sinceAnswer(failures.slice(0, -1)),
     last,
-    decision: sinceAnswer(decisions).at(0) ?? null,
+    decision: sinceAnswer(decisions).at(-1) ?? null,
     sentUp: sinceAnswer(sentUp),
   };
   const isAnswered = whatNowWithoutUser(streak) === 'ask-user' && hasSince(events, newest, 'user-answered');
   return isAnswered ? { ...streak, earlier: [], decision: null, sentUp: [] } : streak;
+}
+
+// An answer to the role that decides leaves the failures that its decision is about.
+function isAnswerForFixer(events: readonly CardEvent[], at: number): boolean {
+  if (events[at].kind !== 'user-answered') return false;
+  const next = events.slice(at + 1).find((event) => event.kind === 'round');
+  return next === undefined || !isDecision(next.handoff);
 }
 
 // The place of what last went wrong: a failure, or a fix that was sent up.

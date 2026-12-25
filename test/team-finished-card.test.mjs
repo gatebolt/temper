@@ -97,6 +97,14 @@ function branchIsDeleted(t) {
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
 
+test('landing knows whether temper still holds the card', async () => {
+  const t = await brokenCardWithNoSessions();
+  const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(t.task);
+  assert.equal(isHeld(), true);
+  t.m.finishedCards.clear();
+  assert.equal(isHeld(), false, 'as after a restart');
+});
+
 const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
 const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request, then move the card to Ready`);
 

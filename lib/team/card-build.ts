@@ -77,7 +77,8 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     }),
     backUp: async () => backUpWhileBuilding(build),
     tick: (newest) => tick(build, newest),
-    stop: (newest, happened) => stopNow(build, newest, { kind: 'block', needs: whatToDo(build, happened, leftToUser) }),
+    stop: (newest, happened) =>
+      stopNow(build, newest, { kind: 'block', needs: needsAfter(build, happened, leftToUser) }),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'leave', why }),
   };
 }
@@ -208,15 +209,15 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
   if (phase.kind === 'closing') throw err;
   if (build.ending !== null) return goOnWithout(build, err);
   const happened = withDetails(whatFailed(phase), [reasonOf(err, o)]);
-  build.ending = { kind: 'block', needs: whatToDo(build, happened) };
+  build.ending = { kind: 'block', needs: needsAfter(build, happened) };
   if (phase.kind === 'saving') build.ticket.keepUnwritten();
   if (phase.kind === 'claiming' || ON_THE_WAY_OUT.includes(phase.kind)) build.phase = { kind: 'closing' };
   else await startEnding(build, ctx, build.ending);
 }
 
 // The branch is made with the worktree.
-function whatToDo({ worktree, branch }: Build, happened: string, withBranch = stopped): NeedsYou {
-  return worktree === null ? notStarted(happened) : withBranch(happened, branch);
+function needsAfter({ worktree, branch }: Build, happened: string, whatToDo = stopped): NeedsYou {
+  return worktree === null ? notStarted(happened) : whatToDo(happened, branch);
 }
 
 async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unknown): Promise<void> {

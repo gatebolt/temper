@@ -227,6 +227,26 @@ test("a file that is sent up after the user's answer goes to the Architect, and 
   assert.equal(whatNow([...sentUp, DECISION, SENT_UP], 'landing', 'card'), 'ask-user');
 });
 
+test('a file that is sent up in the one more fix asks the user at once, and the Architect only after an answer', () => {
+  const sentUp = [...FAILED_DECISION, RETRIED, SENT_UP];
+  assert.equal(whatNow(sentUp, 'landing', 'card'), 'ask-user');
+  assert.equal(whatNow([...sentUp, RETRIED], 'landing', 'card'), 'fix');
+  const answered = [...sentUp, ANSWERED];
+  assert.equal(whatNow(answered, 'landing', 'card'), 'fix');
+  assert.equal(whatNow([...answered, SENT_UP], 'landing', 'card'), 'decide');
+  assert.equal(whatNow([...answered, SENT_UP, DECISION], 'landing', 'card'), 'fix');
+  assert.equal(whatNow([...answered, SENT_UP, DECISION, SENT_UP], 'landing', 'card'), 'ask-user');
+});
+
+for (const [what, before, trouble] of [
+  ['a fix that fails', [GATE, FIX, GATE], [FIX, GATE]],
+  ['a file that is sent up again', [GATE, SENT_UP], [SENT_UP]],
+] satisfies [string, CardEvent[], CardEvent[]][]) {
+  test(`${what} after a decision that the user helped with asks the user`, () => {
+    assert.equal(whatNow([...before, ANSWERED, DECISION, ...trouble], 'landing', 'card'), 'ask-user');
+  });
+}
+
 for (const said of [ANSWERED, RETRIED]) {
   test(`${said.kind} while the senior role decides leaves the decision to that role`, () => {
     assert.equal(whatNow([GATE, FIX, GATE, { kind: 'stopped', soFar: null }, said], 'landing', 'card'), 'decide');
