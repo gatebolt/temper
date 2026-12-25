@@ -47,8 +47,8 @@ every gate command in `.claude/temper.md` once; not an implementer.
 |---|---|---|
 | 1 | 1, 2, 3: the rules, as pure code | commits, a handover comment on TEMPER-124, then stop |
 | 2 | 4, 5, 6: the rules in the card build | the same |
-| 3 | 7, 8, 9, 10: a finished pull request that breaks, then the docs | the same |
-| 4 | "After the last task" | the gates, the whole-branch review, the live test, the pull request |
+| 3 | 8, 9, 9b: a finished pull request that breaks, and what fails on main too | the same |
+| 4 | 10: the docs, then "After the last task" | the gates, the whole-branch review, the live test, the pull request |
 
 Sessions 1 to 3 do not push, open a pull request, run the gates or run the whole-branch review. A new session starts at the first task whose commit is not in `git log`, after reading the newest handover comment on TEMPER-124.
 
@@ -65,7 +65,7 @@ Sessions 1 to 3 do not push, open a pull request, run the gates or run the whole
 - At most two fix rounds per review; what is left goes on TEMPER-124. Every ruling goes on TEMPER-124 as it is made.
 - When a helper finishes, search its session log for a compaction. If there was one, a fresh reviewer checks that work again.
 - `archive/TEMPER-107-team-decisions` is a starting point only: check every line against the spec, and keep only what this slice needs.
-- **The user's API credit has run out (2026-12-24),** so the CI evals fail with a credit error until it is topped up. Don't change CI and don't skip the evals.
+- **The evals run on the Mac with `pnpm evals` (PR #67),** on the subscription. The CI workflow is disabled: don't enable it, and don't skip the evals.
 - Every git command temper runs in the clone or a worktree goes through `safeGit` or `runGit`, after the config is known to be safe.
 - Everything written to the ticket is redacted before it is cut to size.
 
@@ -478,7 +478,12 @@ Also: a Reviewer's second round has the range from the task's first start commit
 - [ ] **Step 3: Run the three test files and see them pass.**
 - [ ] **Step 4: Commit** — `docs(TEMPER-124): say how temper fixes what goes wrong`
 
-**End of session 3:** handover on TEMPER-124, then stop.
+**Also in Task 10** (rulings of 2026-12-24, and what earlier tasks left):
+- The README says that an unknown draft refusal, and a gate or a GitHub check that fails on main too, send the card straight to Blocked; and that gates may run a second time, on main.
+- `round.ts`: a refused decision is told to put the file back "as it was when the round started". Right is "the text the branch last had".
+- Run the two new evals once: `pnpm evals 'engineer-rename-fix'` and `pnpm evals 'tech-lead-decision'` (Node 26, on the Mac, on the subscription). This replaces "They are not run here".
+
+**Session 4 (user, 2026-12-25):** a fresh session does Task 10, then everything below.
 
 ---
 
@@ -491,5 +496,5 @@ Also: a Reviewer's second round has the range from the task's first start commit
    - RIGTS-37's Story again, without the hint about the two booleans: the finding goes through a fix round, and the card lands.
    - A finished pull request is made to conflict by merging another one, while temper keeps running: the team fixes it.
    - The result and the cost go on TEMPER-124. The test's pull requests on temper-rig-ts may be merged, and its leftovers closed.
-5. Hand back to `temper:work-feature` at B6: check, then finish. Push once. The pull request lists the rulings and every difference from "Code design". The pull request says that the eval checks are red only because the API credit has run out, once their logs show that this is the only reason, and that the user re-runs them after topping up, before merging. An eval that is red for any other reason is a finding.
+5. Hand back to `temper:work-feature` at B6: check, then finish. Push once. The pull request lists the rulings and every difference from "Code design". Before the push, run every eval once with `pnpm evals`. An eval that is red is a finding.
 6. Write what 4.6 needs on TEMPER-125, and what the event list and the held cards mean for restarts on TEMPER-126.
