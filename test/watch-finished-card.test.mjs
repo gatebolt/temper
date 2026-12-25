@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, test } from 'node:test';
+import { prStore } from '../lib/prs.ts';
+import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { newStory } from '../lib/team/core/ticket/story.ts';
+import { clearPause, writePause } from '../lib/vm/pause.ts';
+import { runCycle } from '../lib/watch/cycle.ts';
+import { memoOf } from '../lib/watch/options.ts';
+import { alive } from './helpers/alive.mjs';
+import { bash, BRANCH, cleanReview, CODE, FAILS, GATE, HANG, report, teamScript, TEST } from './helpers/build-rig.mjs';
+import { commitFiles } from './helpers/card-repo.mjs';
+import { fix, RUN_TEST, session } from './helpers/fix-sessions.mjs';
+import { gate } from './helpers/role-rig.mjs';
+import {
+  filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
+} from './helpers/team-watcher.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
+import { waitFor } from './helpers/wait-for.mjs';
+import { count, git, setup, sleep, story } from './helpers/watch-setup.mjs';
+
+afterEach(stopWatchers);
+
+const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
+
+describe('a finished pull request that breaks', () => {
+  const FIX = ['engineer card', 'reviewer card', 'qa card', 'check card'];
+  const secondCheck = (ranGate) => report(1,
+    ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', `- ${ranGate} — it runs`]);
+  const scriptWith = (engineer, itsGate = GATE) => {
+    const script = teamScript('KAN-1', { gate: itsGate, work: { 'engineer card': engineer, 'reviewer card': session(...cleanReview) } });
+    return { ...script, 'KAN-1 check card': [script['KAN-1 check card'], session(bash(itsGate), secondCheck(itsGate))] };
+  };
+  const readyToMerge = (t) => waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
+
+  async function finishedCard(engineer, { itsGate = GATE } = {}) {
+    const t = await setup({ cards: [story()], gates: itsGate, script: scriptWith(engineer, itsGate) });
+    const watcher = watch(t);
+    await readyToMerge(t);
+    return { t, watcher };
+  }
+
+  test('with red CI is a draft while the team fixes it, and is ready again after that', async () => {
+    const letItFix = join(tempDir('temper-gate-'), 'fix-now');
+    const waits = { sh: `while [ ! -e '${letItFix}' ]; do sleep 0.01; done` };
+    const { t } = await finishedCard([waits, ...fix(2)]);
+    setPullRequest(t, { checks: ['fail'] });
+    await roleStarted(t, 'engineer card');
+    assert.equal(pullRequests(t)[0].draft, true);
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.equal(t.assignee('s'), 'u_bot');
+    setPullRequest(t, { checks: ['pass'] });
+    writeFileSync(letItFix, '');
+    await inColumn(t, 'In Review');
+    await readyToMerge(t);
+    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
+    assert.deepEqual(pullRequests(t).map(({ draft, state }) => ({ draft, state })), [{ draft: false, state: 'OPEN' }]);
+    assert.deepEqual(t.needsYou('s'), []);
+    assert.deepEqual(filesAt(t, BRANCH).filter((file) => file.startsWith('.scratch/')), []);
+  });
+
+  test('and lands with a gate that fails on main too is Blocked, with no second fix', async () => {
+    const broken = join(tempDir('temper-gate-'), 'broken');
+    const { t } = await finishedCard(fix(2), {
+      itsGate: `node -e "if (process.cwd().includes('/land/') && require('fs').existsSync('${broken}')) throw new Error('red at the land')"`,
+    });
+    setPullRequest(t, { checks: ['fail'] });
+    await roleStarted(t, 'engineer card');
+    writeFileSync(broken, '');
+    await inColumn(t, 'Blocked');
+    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
+    assert.match(t.needsYou('s')[0], /this gate fails on main too/);
+    await sleep(300);
+    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
+    assert.equal(t.columnNow('s'), 'Blocked');
+  });
+
+  test('with red CI that is red on main too is Blocked, and goes on once main is right', async () => {
+    const { t } = await finishedCard([HANG]);
+    const { remote, seed } = t.repos['o/app'];
+    const main = git(['--git-dir', remote, 'rev-parse', 'main']);
+    t.setGh({ commits: { [main]: { checks: ['fail'] } } });
+    setPullRequest(t, { checks: ['fail'] });
+    await inColumn(t, 'Blocked');
+    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
+    assert.match(t.needsYou('s')[0], /The check CI 1 failed on the pull request .*, and it fails on main too/);
+    const fixedMain = commitFiles(seed, { 'fixed.txt': 'right\n' });
+    git(['-C', seed, 'push', '-q', 'origin', 'main']);
+    setPullRequest(t, { checks: ['pass'] });
+    await t.move('s', 'In Progress');
+    await inColumn(t, 'In Review');
+    await readyToMerge(t);
+    assert.ok(git(['--git-dir', remote, 'log', '--format=%H', BRANCH]).split('\n').includes(fixedMain), 'the newest main');
+    assert.deepEqual(rolesThatRan(t), TEAM);
+  });
+
+  test('by a conflict with main keeps the commit that the user pushed', async () => {
+    const solve = session(
+      { sh: `! git merge -q origin/main && git checkout -q --ours ${CODE}` }, bash(`git add ${CODE} && git commit -qm 'fix: merge main'`),
+      bash(RUN_TEST), report(3),
+    );
+    const { t } = await finishedCard(solve);
+    const { remote, seed } = t.repos['o/app'];
+    const theirs = join(t.base, 'the-users-clone');
+    git(['clone', '-q', '-b', BRANCH, remote, theirs]);
+    const usersCommit = commitFiles(theirs, { 'lib/user.ts': 'export const theirs = 1;\n' });
+    git(['-C', theirs, 'push', '-q']);
+    const newestMain = commitFiles(seed, { [CODE]: 'something else\n' });
+    git(['-C', seed, 'push', '-q', 'origin', 'main']);
+    await waitFor(() => rolesThatRan(t).length === TEAM.length + FIX.length, 'the fix to be checked');
+    await inColumn(t, 'In Review');
+    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
+    const history = git(['--git-dir', remote, 'log', '--format=%H', BRANCH]).split('\n');
+    assert.ok(history.includes(usersCommit), "the user's commit");
+    assert.ok(history.includes(newestMain), 'the newest main');
+  });
+
+  test('waits while another card is built, and goes before the next one in Ready', async () => {
+    const t = await setup({ cards: [story(), story({ key: 'b' }), story({ key: 'c' })], gates: GATE });
+    const { closed, open } = gate(t);
+    const script = { ...scriptWith([HANG]), 'KAN-2 architect card': [closed, FAILS] };
+    writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
+    watch(t);
+    await readyToMerge(t);
+    const tickets = () => t.calls().map(({ env }) => env.TEMPER_CARD);
+    await waitFor(() => tickets().includes('KAN-2'), 'the second card to be built');
+    setPullRequest(t, { checks: ['fail'] });
+    await inColumn(t, 'In Progress');
+    await sleep(300);
+    assert.equal(tickets().at(-1), 'KAN-2');
+    open();
+    await roleStarted(t, 'engineer card');
+    assert.equal(tickets().includes('KAN-3'), false);
+    assert.equal(t.columnNow('c'), 'Ready');
+  });
+});
+
+describe('a card that temper holds, whose pull request breaks', () => {
+  const PLAN = [{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }];
+  const EVENTS = TEAM.map((worker) => {
+    const [role, task] = worker.split(' ');
+    const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,
+      summary: 'Did the job.', fields: {}, proof: [], findings: [], previous: [] };
+    return { kind: 'round', handoff, startCommit: '', endCommit: '' };
+  });
+
+  // As its team leaves it, with no session run. `poll` is one cycle of the watcher that holds it.
+  async function heldCard() {
+    const t = await setup({ cards: [story({ column: 'In Review' })], gates: GATE,
+      script: teamScript('KAN-1', { work: { 'engineer card': [HANG] } }) });
+    const { id, projectId } = t.tasks.s;
+    const host = t.hosts['o/app'];
+    host.fetch();
+    host.ensureClone(t.clone(), 'main');
+    const names = cardNames(await t.card('s'));
+    const worktree = makeWorktree({ host, clone: t.clone(), main: 'main' }, names);
+    commitFiles(worktree.path, { [CODE]: 'export const done = 1;\n' });
+    host.pushBranch(t.clone(), BRANCH);
+    const pullRequest = { number: 1, url: 'https://github.com/o/app/pull/1' };
+    t.setGh({ prs: [{ ...pullRequest, head: BRANCH, base: 'main', state: 'OPEN', draft: false, checks: ['pass'] }] });
+    const prs = prStore(join(t.state, 'prs.json'));
+    prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase: 'review' });
+    mkdirSync(join(t.state, 'cards'), { recursive: true });
+    writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
+    const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
+    memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false });
+    const poll = () => runCycle(t.opts);
+    return { t, poll, pollUntil: (isTrue, what) => waitFor(async () => (await poll(), isTrue()), what) };
+  }
+
+  // Sent to its fix, which waits for the end of the pause.
+  async function sentToFix() {
+    const held = await heldCard();
+    const { t, poll } = held;
+    writePause(t.home, 'update');
+    setPullRequest(t, { checks: ['fail'] });
+    await poll();
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.match(t.events(), /KAN-1 watch: back to the team/);
+    return held;
+  }
+
+  for (const [state, column] of [['MERGED', 'Done'], ['CLOSED', 'Backlog']]) {
+    test(`and is ${state} while the Engineer works: the role stops, with its history on the card`, async () => {
+      const { t, pollUntil } = await heldCard();
+      setPullRequest(t, { checks: ['fail'] });
+      await pollUntil(() => /^the Engineer is at work$/.test(now(t)), 'STATUS to name the Engineer');
+      await roleStarted(t, 'engineer card');
+      setPullRequest(t, { state });
+      await pollUntil(() => t.columnNow('s') === column, `the card in ${column}`);
+      await pollUntil(() => t.status().current === null, 'the build to be let go');
+      assert.equal(alive(t.calls().at(-1).pid), false);
+      assert.match(t.comment('s', 'REPORTS'), /, from the Engineer[^]*exit: .*stopped by temper/);
+      assert.equal(count(t.comment('s', 'REPORTS'), 'exit: '), 1);
+      assert.deepEqual(t.needsYou('s'), []);
+    });
+  }
+
+  test('is not fixed when the user moves its card to Backlog first', async () => {
+    const { t, poll } = await sentToFix();
+    await t.move('s', 'Backlog');
+    clearPause(t.home);
+    for (let polls = 0; polls < 3; polls++) await poll();
+    assert.equal(t.status().watcherPaused, null);
+    assert.equal(t.columnNow('s'), 'Backlog');
+    assert.deepEqual(rolesThatRan(t), []);
+    assert.equal(pullRequests(t)[0].draft, false);
+    assert.deepEqual(t.needsYou('s'), []);
+  });
+
+  test('is Blocked by a temper that restarted after it was sent to its fix', async () => {
+    const { t } = await sentToFix();
+    clearPause(t.home);
+    watch(t);
+    await inColumn(t, 'Blocked');
+    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
+    assert.match(t.needsYou('s')[0], /already In Progress when temper came to it.*until TEMPER-126 is done/);
+    assert.deepEqual(rolesThatRan(t), []);
+  });
+});

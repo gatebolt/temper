@@ -6,14 +6,13 @@ import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { runWatcher } from '../lib/watch.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
-import { bash, BRANCH, cleanReview, CODE, COST, FAILS, GATE, HANG, report, teamScript } from './helpers/build-rig.mjs';
-import { commitFiles } from './helpers/card-repo.mjs';
-import { fix, RUN_TEST, session } from './helpers/fix-sessions.mjs';
-import { gate } from './helpers/role-rig.mjs';
+import { BRANCH, CODE, COST, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
 import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
+import {
+  filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
+} from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
 const GATE_SCRIPT = 'scripts/changed-files.mjs';
@@ -29,35 +28,9 @@ const WORKTREE = join('.claude', 'worktrees', 'kan-1-export-csv');
 const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
 const ARCHITECT_HANGS = teamScript('KAN-1', { work: { 'architect card': [HANG] } });
 
-const watchers = new Set();
-afterEach(async () => { for (const watcher of [...watchers]) await watcher.stop().catch(() => {}); });
-
-function watch(t, opts = {}) {
-  const controller = new AbortController();
-  const ended = runWatcher({ ...t.opts, pollMs: () => 50, ...opts, signal: controller.signal,
-    limits: { ...t.opts.limits, backoffMs: 100, backoffMaxMs: 100, ...opts.limits } });
-  ended.catch(() => {});
-  const watcher = {
-    ended,
-    async stop() {
-      watchers.delete(watcher);
-      controller.abort();
-      await ended;
-    },
-  };
-  watchers.add(watcher);
-  return watcher;
-}
+afterEach(stopWatchers);
 
 const worktreeOf = (t) => join(t.clone(), WORKTREE);
-const rolesThatRan = (t) => t.prompts().map((prompt) => /\/handoffs\/([^./]+)\.([^./]+)\.r/.exec(prompt)).map(([, task, role]) => `${role} ${task}`);
-const roleStarted = (t, role) => waitFor(() => rolesThatRan(t).includes(role), `${role} to start`);
-const inColumn = (t, column, key = 's') => waitFor(() => t.columnNow(key) === column, `${key} in ${column}`);
-const now = (t, key = 's') => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment(key, 'STATUS'))?.[1];
-const pullRequests = (t) => t.ghState().prs;
-const filesAt = (t, ref) => git(['--git-dir', t.repos['o/app'].remote, 'ls-tree', '-r', '--name-only', ref]).split('\n');
-
-const TEAM = ['architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card'];
 
 function assertBuiltOnce(t) {
   assert.deepEqual(rolesThatRan(t), TEAM);
@@ -592,167 +565,5 @@ describe('STATUS after the team is done', () => {
     await inColumn(t, 'In Review');
     assert.equal(t.needsYou('s').length, 1);
     assert.equal(t.calls().length, TEAM.length);
-  });
-});
-
-describe('a finished pull request that breaks', () => {
-  const FIX = ['engineer card', 'reviewer card', 'qa card', 'check card'];
-  const secondCheck = (ranGate) => report(1,
-    ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', `- ${ranGate} — it runs`]);
-  const scriptWith = (engineer, itsGate = GATE) => {
-    const script = teamScript('KAN-1', { gate: itsGate, work: { 'engineer card': engineer, 'reviewer card': session(...cleanReview) } });
-    return { ...script, 'KAN-1 check card': [script['KAN-1 check card'], session(bash(itsGate), secondCheck(itsGate))] };
-  };
-  const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
-  const readyToMerge = (t) => waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
-
-  async function finishedCard(engineer, { itsGate = GATE } = {}) {
-    const t = await setup({ cards: [story()], gates: itsGate, script: scriptWith(engineer, itsGate) });
-    const watcher = watch(t);
-    await readyToMerge(t);
-    return { t, watcher };
-  }
-
-  // Sent to its fix, which waits for the end of the pause.
-  async function sentToFix(engineer) {
-    const { t, watcher } = await finishedCard(engineer);
-    writePause(t.home, 'update');
-    await waitFor(() => t.status().watcherPaused !== null, 'the pause');
-    setPullRequest(t, { checks: ['fail'] });
-    await waitFor(() => t.events().includes('KAN-1 watch: back to the team'), 'the card to go back');
-    return { t, watcher };
-  }
-
-  test('with red CI is a draft while the team fixes it, and is ready again after that', async () => {
-    const letItFix = join(tempDir('temper-gate-'), 'fix-now');
-    const waits = { sh: `while [ ! -e '${letItFix}' ]; do sleep 0.01; done` };
-    const { t } = await finishedCard([waits, ...fix(2)]);
-    setPullRequest(t, { checks: ['fail'] });
-    await roleStarted(t, 'engineer card');
-    assert.equal(pullRequests(t)[0].draft, true);
-    assert.equal(t.columnNow('s'), 'In Progress');
-    assert.equal(t.assignee('s'), 'u_bot');
-    setPullRequest(t, { checks: ['pass'] });
-    writeFileSync(letItFix, '');
-    await inColumn(t, 'In Review');
-    await readyToMerge(t);
-    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
-    assert.deepEqual(pullRequests(t).map(({ draft, state }) => ({ draft, state })), [{ draft: false, state: 'OPEN' }]);
-    assert.deepEqual(t.needsYou('s'), []);
-    assert.deepEqual(filesAt(t, BRANCH).filter((file) => file.startsWith('.scratch/')), []);
-  });
-
-  test('and lands with a gate that fails on main too is Blocked, with no second fix', async () => {
-    const broken = join(tempDir('temper-gate-'), 'broken');
-    const { t } = await finishedCard(fix(2), {
-      itsGate: `node -e "if (process.cwd().includes('/land/') && require('fs').existsSync('${broken}')) throw new Error('red at the land')"`,
-    });
-    setPullRequest(t, { checks: ['fail'] });
-    await roleStarted(t, 'engineer card');
-    writeFileSync(broken, '');
-    await inColumn(t, 'Blocked');
-    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /this gate fails on main too/);
-    await sleep(300);
-    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
-    assert.equal(t.columnNow('s'), 'Blocked');
-  });
-
-  test('with red CI that is red on main too is Blocked, and goes on once main is right', async () => {
-    const { t } = await finishedCard([HANG]);
-    const { remote, seed } = t.repos['o/app'];
-    const main = git(['--git-dir', remote, 'rev-parse', 'main']);
-    t.setGh({ commits: { [main]: { checks: ['fail'] } } });
-    setPullRequest(t, { checks: ['fail'] });
-    await inColumn(t, 'Blocked');
-    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /The check CI 1 failed on the pull request .*, and it fails on main too/);
-    const fixedMain = commitFiles(seed, { 'fixed.txt': 'right\n' });
-    git(['-C', seed, 'push', '-q', 'origin', 'main']);
-    setPullRequest(t, { checks: ['pass'] });
-    await t.move('s', 'In Progress');
-    await inColumn(t, 'In Review');
-    await readyToMerge(t);
-    assert.ok(git(['--git-dir', remote, 'log', '--format=%H', BRANCH]).split('\n').includes(fixedMain), 'the newest main');
-    assert.deepEqual(rolesThatRan(t), TEAM);
-  });
-
-  test('by a conflict with main keeps the commit that the user pushed', async () => {
-    const solve = session(
-      { sh: `! git merge -q origin/main && git checkout -q --ours ${CODE}` }, bash(`git add ${CODE} && git commit -qm 'fix: merge main'`),
-      bash(RUN_TEST), report(3),
-    );
-    const { t } = await finishedCard(solve);
-    const { remote, seed } = t.repos['o/app'];
-    const theirs = join(t.base, 'the-users-clone');
-    git(['clone', '-q', '-b', BRANCH, remote, theirs]);
-    const usersCommit = commitFiles(theirs, { 'lib/user.ts': 'export const theirs = 1;\n' });
-    git(['-C', theirs, 'push', '-q']);
-    const newestMain = commitFiles(seed, { [CODE]: 'something else\n' });
-    git(['-C', seed, 'push', '-q', 'origin', 'main']);
-    await waitFor(() => rolesThatRan(t).length === TEAM.length + FIX.length, 'the fix to be checked');
-    await inColumn(t, 'In Review');
-    assert.deepEqual(rolesThatRan(t), [...TEAM, ...FIX]);
-    const history = git(['--git-dir', remote, 'log', '--format=%H', BRANCH]).split('\n');
-    assert.ok(history.includes(usersCommit), "the user's commit");
-    assert.ok(history.includes(newestMain), 'the newest main');
-  });
-
-  test('waits while another card is built, and goes before the next one in Ready', async () => {
-    const t = await setup({ cards: [story(), story({ key: 'b' }), story({ key: 'c' })], gates: GATE });
-    const { closed, open } = gate(t);
-    const script = { ...scriptWith([HANG]), 'KAN-2 architect card': [closed, FAILS] };
-    writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
-    watch(t);
-    await readyToMerge(t);
-    const tickets = () => t.calls().map(({ env }) => env.TEMPER_CARD);
-    await waitFor(() => tickets().includes('KAN-2'), 'the second card to be built');
-    setPullRequest(t, { checks: ['fail'] });
-    await inColumn(t, 'In Progress');
-    await sleep(300);
-    assert.equal(tickets().at(-1), 'KAN-2');
-    open();
-    await roleStarted(t, 'engineer card');
-    assert.equal(tickets().includes('KAN-3'), false);
-    assert.equal(t.columnNow('c'), 'Ready');
-  });
-
-  for (const [state, column] of [['MERGED', 'Done'], ['CLOSED', 'Backlog']]) {
-    test(`and is ${state} while the Engineer works: the role stops, with its history on the card`, async () => {
-      const { t } = await finishedCard([HANG]);
-      setPullRequest(t, { checks: ['fail'] });
-      await roleStarted(t, 'engineer card');
-      await waitFor(() => /^the Engineer is at work$/.test(now(t)), 'STATUS to name the Engineer');
-      setPullRequest(t, { state });
-      await inColumn(t, column);
-      await waitFor(() => t.status().current === null, 'the build to be let go');
-      assert.equal(alive(t.calls().at(-1).pid), false);
-      assert.match(t.comment('s', 'REPORTS'), /, from the Engineer[^]*exit: .*stopped by temper/);
-      assert.equal(count(t.comment('s', 'REPORTS'), 'exit: '), TEAM.length + 1);
-      assert.deepEqual(t.needsYou('s'), []);
-    });
-  }
-
-  test('is not fixed when the user moves its card to Backlog first', async () => {
-    const { t } = await sentToFix([HANG]);
-    await t.move('s', 'Backlog');
-    clearPause(t.home);
-    await waitFor(() => t.status().watcherPaused === null, 'the end of the pause');
-    await sleep(300);
-    assert.equal(t.columnNow('s'), 'Backlog');
-    assert.deepEqual(rolesThatRan(t), TEAM);
-    assert.equal(pullRequests(t)[0].draft, false);
-    assert.deepEqual(t.needsYou('s'), []);
-  });
-
-  test('is Blocked by a temper that restarted after it was sent to its fix', async () => {
-    const { t, watcher } = await sentToFix([HANG]);
-    await watcher.stop();
-    clearPause(t.home);
-    watch(t);
-    await inColumn(t, 'Blocked');
-    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /already In Progress when temper came to it.*until TEMPER-126 is done/);
-    assert.deepEqual(rolesThatRan(t), TEAM);
   });
 });
