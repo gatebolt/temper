@@ -1,0 +1,41 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-32",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-engineer-off-plan",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "reviewer",
+      "to": "engineer",
+      "about": {
+        "role": null,
+        "task": 1,
+        "round": 2
+      },
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "README.md:19",
+          "text": "the merge of main lost the line `MIT`, which main has under this heading"
+        }
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-off-plan.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}
