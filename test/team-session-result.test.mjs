@@ -87,13 +87,19 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 
 function roundOf(startCommit, facts = {}) {
   return {
-    startCommit, main: { atStart: startCommit, now: startCommit }, earlierSessionIds: [], criteria: ['C1'],
+    startCommit, main: { atStart: startCommit, now: startCommit }, reviewed: null, earlierSessionIds: [], criteria: ['C1'],
     designFiles: null, testFiles: [TEST], ...facts,
   };
 }
 
+function reviewedIn({ invocation: { reviewRange } }) {
+  if (reviewRange === null) return null;
+  const [from, to] = reviewRange.split('..');
+  return { from, to, main: { atStart: from, now: from } };
+}
+
 async function resultOf(t, order, actions, facts) {
-  const round = roundOf(startCommitOf(t), facts);
+  const round = roundOf(startCommitOf(t), { reviewed: reviewedIn(order), ...facts });
   const end = await ended(await t.start([...actions, RESULT], order));
   return readSessionResult(t.options, order, end, round);
 }
@@ -683,7 +689,7 @@ describe('the files a role answers for', { concurrency: 4 }, () => {
     assertAccepted(await resultFor('export.sh'), 'reviewer');
     assert.deepEqual(await resultFor('later.sh'), {
       kind: 'refused',
-      refused: 'reviewer handoff: findings: R1 is in later.sh, which the reviewed range does not change',
+      refused: 'reviewer handoff: findings: R1 is in later.sh, which the reviewed work does not change',
     });
   });
 });

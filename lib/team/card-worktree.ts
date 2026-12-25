@@ -48,8 +48,9 @@ export type CardWorktree = {
   // Its text when it was last in the branch, up to that commit. Each Check takes .scratch/ out.
   lastText(file: string, upTo: string): string | null;
   filesAt(commit: string): Set<string>;
-  // The newest main commit in the branch. The mirror says what main is, as a role can move the clone's refs.
-  mainInBranch(): string;
+  // The newest main commit in the branch, or in the branch as it was at that commit. The mirror says what main is, as a
+  // role can move the clone's refs.
+  mainInBranch(at?: string): string;
 };
 
 type WorktreeGit = (...args: string[]) => string;
@@ -95,7 +96,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
   const refuseUnsafe = () => refuseUnsafeWorktree(ctx, worktree);
   const git: WorktreeGit = (...args) => runGit(['-C', worktree.path, ...args], { maxBuffer: Infinity });
   const isOnBranch = () => git('branch', '--show-current').trim() === branch;
-  const mainInBranch = () => git('merge-base', 'HEAD', fetchedMain(ctx)).trim();
+  const mainInBranch = (at = 'HEAD') => git('merge-base', at, fetchedMain(ctx)).trim();
 
   return {
     path: worktree.path,
@@ -136,9 +137,9 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', commit)));
     },
-    mainInBranch() {
+    mainInBranch(at) {
       refuseUnsafe();
-      return mainInBranch();
+      return mainInBranch(at);
     },
   };
 }

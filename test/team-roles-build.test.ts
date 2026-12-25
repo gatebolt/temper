@@ -289,7 +289,7 @@ test('Reviewer: a diff other than the range to review is refused naming both', (
 
 test('Reviewer: a blocking finding in an unchanged file is refused', () => {
   const read = review([`diff: ${RANGE}`, 'verdict: blocking', 'findings:', '- blocking: R1 lib/rows.ts:3 wrong']);
-  assertReviewRefused(read, 'findings: R1 is in lib/rows.ts, which the reviewed range does not change');
+  assertReviewRefused(read, 'findings: R1 is in lib/rows.ts, which the reviewed work does not change');
 });
 
 test('Reviewer: a finding location written with ./ matches the changed file', () => {

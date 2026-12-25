@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { CardWorktree } from './card-worktree.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
-import { finishedTasks, isDecision, startedTasks, type Progress } from './core/decisions/history.ts';
+import {
+  finishedTasks,
+  isDecision,
+  startedTasks,
+  type AcceptedRound,
+  type Progress,
+} from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
@@ -105,7 +111,7 @@ export function resultOfRound(
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const facts = factsOf(card, round, progress.plan, worktree.mainInBranch());
+    const facts = factsOf(card, round, progress.plan, worktree);
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning =
@@ -167,16 +173,21 @@ function factsOf(
   card: CardOnTeam,
   { step, startCommit, mainAtStart, failedTries }: Round,
   plan: readonly PlanTask[] | null,
-  mainNow: string,
+  worktree: CardWorktree,
 ): RoundFacts {
   return {
     startCommit,
-    main: { atStart: mainAtStart, now: mainNow },
+    main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: failedTries.map(({ sessionId }) => sessionId),
     criteria: card.criteria,
     designFiles: card.designFiles,
     testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
   };
+}
+
+function reviewedWork({ startCommit: from, endCommit: to }: AcceptedRound, worktree: CardWorktree) {
+  return { from, to, main: { atStart: worktree.mainInBranch(from), now: worktree.mainInBranch(to) } };
 }
 
 function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {

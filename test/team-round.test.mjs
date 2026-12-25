@@ -190,6 +190,36 @@ test("the Reviewer gets the Engineer's commits and report", () => {
   assert.equal(order.invocation.engineerHandoff, '.scratch/kan-12-export-csv/handoffs/1.engineer.r1.engineer-1.md');
 });
 
+describe("the Reviewer of a conflict that the Engineer solved", { concurrency: 2 }, () => {
+  const conflict = { kind: 'landing-failed', failure: { reason: 'conflict', files: [CODE] } };
+
+  async function reviewWithFindingIn(file) {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, { [CODE]: 'the work of the card\n' });
+    const startCommit = t.worktree.head();
+    t.pushToMain({ [CODE]: 'the work of main\n', 'lib/from-main.ts': 'only on main\n' });
+    assert.throws(() => git(t.worktree.path, 'merge', '-q', 'origin/main'));
+    const endCommit = commitFiles(t.worktree.path, { [CODE]: 'both\n' }, 'solve the conflict');
+    const solved = { ...roundBy('engineer'), startCommit, endCommit };
+    const events = [...DOCUMENTED, conflict, solved];
+    const actionsFor = sessionWith((order) => exampleFor(order)
+      .replace('about: task card,', 'about: the whole card,').replace(`${CODE}:12`, `${file}:1`));
+    return (await play(t, nextStep({ ...PLANNED, events }), { events, actionsFor })).result;
+  }
+
+  test('may block on the file in conflict', async () => {
+    const result = await reviewWithFindingIn(CODE);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for a finding in a file that only main changed', async () => {
+    assert.deepEqual(await reviewWithFindingIn('lib/from-main.ts'), {
+      kind: 'refused',
+      refused: 'reviewer handoff: findings: R1 is in lib/from-main.ts, which the reviewed work does not change',
+    });
+  });
+});
+
 test('an order says what the card and the step say', () => {
   const t = cardAtWork();
   const { step, order } = orderRound(t.card, ENGINEER, t.worktree);
