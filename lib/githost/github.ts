@@ -89,6 +89,7 @@ const OUT_OF_REACH = new RegExp([
   'i/o timeout', 'handshake timeout', 'deadline exceeded', '(operation|connection) timed out',
   'connection (refused|reset)', 'network is unreachable', 'broken pipe', String.raw`\bEOF\b`,
 ].join('|'), 'i');
+const NO_LOG = /failed to get run log: HTTP 410\b|log not found/;
 const NO_DRAFTS = /Draft pull requests are not supported in this repository/;
 // Only what git gives as the reason, in brackets after the branch, up to a ref it quotes: a branch is named after its
 // card's title.
@@ -167,7 +168,7 @@ export type GitHost = {
   ciFor(checks: FailedCheck[], sha: string): Ci;
   headSha(number: number | string): string;
   failedLog(branch: string, headSha: string): string;
-  jobLog(id: number): string;
+  jobLog(id: number): string | null;
 };
 
 export function githubHost({
@@ -276,8 +277,15 @@ export function githubHost({
   const withJobs = (run: WorkflowRun) => ({ run,
     jobs: everyPage<{ jobs: Job[] }>(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).flatMap(({ jobs }) => jobs) });
   const workflowName = (id: number) => json<{ name: string }>(['api', `repos/${repo}/actions/workflows/${id}`]).name;
-  const endOfLog = (args: string[]) =>
-    run(['run', 'view', ...args, '--repo', repo, '--log-failed']).split('\n').slice(-LOG_LINES).join('\n');
+  // Null when GitHub has no log, as for one that has expired.
+  const endOfLog = (args: string[]) => {
+    try {
+      return run(['run', 'view', ...args, '--repo', repo, '--log-failed']).split('\n').slice(-LOG_LINES).join('\n');
+    } catch (err) {
+      if (NO_LOG.test(stderrOf(err))) return null;
+      throw err;
+    }
+  };
 
   return {
     repo,
@@ -369,7 +377,7 @@ export function githubHost({
         '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
       const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
       if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
-      return endOfLog([String(found.databaseId)]);
+      return endOfLog([String(found.databaseId)]) ?? '(GitHub has no log of the failed run)';
     },
     jobLog: (id: number) => endOfLog(['--job', String(id)]),
   };

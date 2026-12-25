@@ -10,8 +10,8 @@ type RunWithJobs = { run: WorkflowRun; jobs: Job[] };
 export type Ci = { runs: RunWithJobs[]; statuses: Status[] };
 
 const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
-// GitHub cancels the jobs beside one that failed.
-const JOB_RED = RUN_RED.filter((conclusion) => conclusion !== 'cancelled');
+// A cancelled run or job shows nothing: GitHub cancels the jobs beside one that failed.
+const RED_RESULT = RUN_RED.filter((conclusion) => conclusion !== 'cancelled');
 const WORST_FIRST: Bucket[] = ['fail', 'pending', 'pass', 'skipping'];
 const STATUS_BUCKET: Record<string, Bucket> = { success: 'pass', pending: 'pending', failure: 'fail', error: 'fail' };
 
@@ -43,7 +43,7 @@ export function ciOutcome(buckets: Bucket[]) {
 // with no failed job, as one that could not start, has no `job`, and no log to show.
 export type FailedCheck = { name: string; workflowId: number | null; job: string | null; jobId: number | null };
 
-const hasFailed = (job: Job) => bucketOf(job, JOB_RED) === 'fail';
+const hasFailed = (job: Job) => bucketOf(job, RED_RESULT) === 'fail';
 
 export function failedChecksOf({ runs, statuses }: Ci, workflowName: (id: number) => string): FailedCheck[] {
   const ofRuns = runs.filter(({ run }) => runBucket(run) === 'fail').flatMap(({ run, jobs }): FailedCheck[] => {
@@ -87,8 +87,8 @@ function bucketOnMain(check: FailedCheck, { runs, statuses }: Ci): Bucket {
 function bucketInRun({ job }: FailedCheck, { run, jobs }: RunWithJobs): Bucket {
   const ofRun = runBucket(run);
   // A run that failed by one of its jobs did start.
-  if (job === null) return ofRun === 'fail' && jobs.some(hasFailed) ? 'pass' : ofRun;
-  const found = jobs.filter(({ name }) => name === job).map((same) => bucketOf(same, JOB_RED));
+  if (job === null) return ofRun === 'fail' && jobs.some(hasFailed) ? 'pass' : bucketOf(run, RED_RESULT);
+  const found = jobs.filter(({ name }) => name === job).map((same) => bucketOf(same, RED_RESULT));
   // While a run goes on, GitHub may not list every job yet.
   if (found.length === 0) return ofRun === 'pending' ? 'pending' : 'skipping';
   return WORST_FIRST.find((bucket) => found.includes(bucket)) as Bucket;

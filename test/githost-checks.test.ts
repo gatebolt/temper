@@ -56,3 +56,13 @@ test('a job that has failed counts on main though its run goes on', () => {
   const main = onlyRun(runOf(GOING_ON), ended('test', 'failure'));
   assert.deepEqual(compareWithMain([TEST], main), { kind: 'fails-too', check: TEST });
 });
+
+test("a run that was cancelled on main is no result: the one before it counts, or else the check is the card's own", () => {
+  const cancelled = runOf({ conclusion: 'cancelled' });
+  const failed = failedIn(onlyRun(cancelled));
+  assert.equal(failed.length, 1, 'on the card it is red, as before');
+  assert.deepEqual(compareWithMain(failed, onlyRun(cancelled)), { kind: 'card-only' });
+  const earlier = runOf({ conclusion: 'startup_failure', run_started_at: '2026-12-24T09:00:00Z' });
+  const main = { runs: [cancelled, earlier].map((run) => ({ run, jobs: [] })), statuses: [] };
+  assert.deepEqual(compareWithMain(failed, main), { kind: 'fails-too', check: failed[0] });
+});

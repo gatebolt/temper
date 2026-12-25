@@ -92,7 +92,7 @@ const mainCommit = (mirror: string, main: string) =>
   runGit(['--git-dir', mirror, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${main}^{commit}`]).trim();
 
 const logOf = (host: GitHost, { name, jobId }: FailedCheck) =>
-  (jobId === null ? `(GitHub has no log of ${name})` : host.jobLog(jobId));
+  (jobId === null ? null : host.jobLog(jobId)) ?? `(GitHub has no log of ${name})`;
 
 // Merges origin/<main> into the PR's branch, in a scratch clone fetched from the host's mirror, so nothing a card
 // wrote in the clone reaches the push. Returns 'current', 'updated', or the files in conflict.

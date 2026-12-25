@@ -426,6 +426,32 @@ describe('a check that failed on the pull request', () => {
     assert.doesNotMatch(log, /no space/);
   });
 
+  const redOnMain = { runs: [runOf(5, 'CI', [ended('test', 'failure')])] };
+  for (const noLog of ['failed to get run log: HTTP 410', 'log not found: 77000']) {
+    test(`and on main too Blocks the card at once when gh says "${noLog}"`, async () => {
+      const t = await withRedJobs(redOnMain);
+      t.setGh({ fail: { 'run view': noLog } });
+      await assertBlockedFor(t, 'CI / test');
+      assert.ok(t.comments().some((text) => text.includes('(GitHub has no log of CI / test)')), t.comments().join('\n'));
+    });
+  }
+
+  test('and on main too waits for the next poll when GitHub is down as temper asks for the log', async () => {
+    const t = await withRedJobs(redOnMain);
+    t.setGh({ fail: { 'run view': 'failed to get run log: HTTP 502' } });
+    await assert.rejects(t.upkeep(), { name: 'HostError', kind: 'transient' });
+    assert.equal((await t.getCard()).column, 'In Review');
+    t.setGh({ fail: {} });
+    await assertBlockedFor(t, 'CI / test');
+  });
+
+  test('on the card only goes to its fix though GitHub has no log, and the note says so', async () => {
+    const t = await withRedJobs({});
+    t.setGh({ fail: { 'run view': 'failed to get run log: HTTP 410' } });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { log }]) => log), ['(GitHub has no log of the failed run)']);
+  });
+
   test('and passes when it is run again, while temper waits for main, is ready to merge', async () => {
     const t = await withRedJobs({ runs: [runOf(5, 'CI', [goingOn('test')])] });
     assert.equal(await t.upkeep(), 'waiting');
