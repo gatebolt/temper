@@ -20,7 +20,7 @@ export type Expert = (typeof EXPERTS)[number];
 type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 // Who hears it is known only from the next step, as a card can stop between two roles.
 type Reply = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
-type ExpertAnswer = Pick<Reply, 'answer' | 'notes'>;
+type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 type RoundAtWork = { asker: Worker | null; replies: readonly Reply[]; soFar: RoundSoFar | null };
 type Waiting = { question: OpenQuestion; asking: RoundAtWork };
@@ -140,7 +140,7 @@ function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Rep
 }
 
 // The Researcher's report has no answer key: it recommends, and the role that asked decides.
-function answerIn({ role, fields }: DoneHandoff): ExpertAnswer {
+export function answerIn({ role, fields }: DoneHandoff): ExpertAnswer {
   const isResearcher = role === 'researcher';
   const answer = isResearcher ? fields.recommendation : fields.answer;
   const notes = isResearcher ? fields.research : null;

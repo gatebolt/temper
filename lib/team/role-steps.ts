@@ -10,13 +10,20 @@ import { handoffPathFor } from './core/card-files.ts';
 import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
-import { roleAtWork } from './core/parties.ts';
+import { atLineStart } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
 import { researchNotesIn } from './core/roles/researcher.ts';
 import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
+import {
+  missingInWords,
+  missingSteps,
+  resultInWords,
+  roleEnded,
+  roleStarts,
+  roundEndInWords,
+} from './core/ticket/story-changes.ts';
 import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
@@ -24,7 +31,7 @@ import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
-import { isUnaccepted, reasonOf, whyTryAgain } from './session-result.ts';
+import { isUnaccepted, reasonOf, redactedAll, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
   o: CycleOptions;
@@ -109,7 +116,7 @@ function verdictOn(
   const why = whyTryAgain(result);
   if (failedTries.length === 0) return { problem: null, retryReason: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(roleAtWork(step), tries, branch), retryReason: null };
+  return { problem: refusedTwice(step, tries, branch), retryReason: null };
 }
 
 export async function saveRole(
@@ -120,12 +127,15 @@ export async function saveRole(
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
+  const worker = workerOf(round);
   const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,
-      worker: workerOf(round),
-      cameTo: ended.stoppedByWatcher ? 'was stopped by temper' : resultInWords(result),
+      worker,
+      end: ended.stoppedByWatcher
+        ? `${atLineStart(worker)}: was stopped by temper`
+        : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
       ending: [

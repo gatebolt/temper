@@ -67,7 +67,7 @@ test('a question that only the user can answer stops the card with who asked and
   const { phase, changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
   assert.deepEqual(phase, { kind: 'closing' });
   const text = needsYouText(changes.ending.needs);
-  assert.match(text, /The Engineer \(task 1, round 1\) asked you a question, and temper cannot get it answered yet:/);
+  assert.match(text, /\*\*What happened:\*\* The Engineer \(task 1\) asks you:/);
   assert.match(text, /^Is .* right\?$/m);
   assert.doesNotMatch(text, /hunter/);
   assert.equal(turnInWords({ kind: 'ask-question', question: { handoff: asked.handoff, askedOf: 'user', whyUser: null } }),

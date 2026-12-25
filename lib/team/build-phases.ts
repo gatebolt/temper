@@ -9,10 +9,8 @@ import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
-import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
-import { roleAtWork } from './core/parties.ts';
+import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
-import type { QuestionHandoff } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
@@ -20,7 +18,7 @@ import { makeNewCard } from './new-card.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { reasonOf, redacted } from './session-result.ts';
+import { reasonOf, redactedAll } from './session-result.ts';
 import { startFix } from './start-fix.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
@@ -131,7 +129,7 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'ask-user':
       return askUser(build, step);
     case 'ask-question':
-      return stopForQuestion(build, step.question.handoff);
+      return blocked(questionForUser(redactedAll(step.question, build.o)));
   }
 }
 
@@ -177,21 +175,10 @@ function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>
   return blocked(whatWasTried(redactedAll(step, o), branch));
 }
 
-function stopForQuestion({ o, branch }: Build, { questions, ...asker }: QuestionHandoff): Advance {
-  const happened = `${roleAtWork(asker)} asked you a question, and temper cannot get it answered yet`;
-  return blocked(stopped(withDetails(happened, redactedAll(questions, o)), branch));
-}
-
 // Notes, decisions and answers quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
   const { note, decision, answers } = step;
   return { ...step, ...redactedAll({ note, decision, answers }, o) };
-}
-
-function redactedAll<T extends object>(quoted: T, o: CycleOptions): T {
-  return JSON.parse(
-    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, o) : value)),
-  );
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {

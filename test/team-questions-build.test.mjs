@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync } from 'node:fs';
+import { after, before, describe, test } from 'node:test';
+import { designPath, planPath } from '../lib/team/core/card-files.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { roleSessionFiles } from '../lib/team/role-command.ts';
+import { assertStopped, claimed, count, sessionIds } from './helpers/build-checks.mjs';
+import {
+  closeBuildRigs, CODE, commit, COST, FAILS, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
+  workOnTwoTasks,
+} from './helpers/build-rig.mjs';
+import { git } from './helpers/card-repo.mjs';
+import { assertReadyToLand, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+
+before(openBuildRigs);
+after(closeBuildRigs);
+
+const SLUG = 'kan-1-export-csv';
+const QUESTION = 'Which columns? A: all (recommended), B: the first';
+const ANSWER = 'All of them, in the order of the table.';
+const ANSWER_REPORT = { architect: 1, 'tech-lead': 2 };
+
+const exampleOf = (role, n) => ROLE_SPECS[role].examples[n].text;
+// Replaces the lines of the role's n-th example that `pattern` finds.
+const edit = (role, n, pattern, text) => [pattern.exec(exampleOf(role, n))[0], text];
+const asks = (role, to, question = QUESTION) =>
+  report(0, edit(role, 0, /^to: .*/m, `to: ${to}`), edit(role, 0, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `question: ${question}`));
+const asksFirst = (to, question) => [session(asks('engineer', to, question)), session(...GOOD_WORK['engineer 1'])];
+const answers = (role, answer = ANSWER, ...keys) => {
+  const n = ANSWER_REPORT[role];
+  return report(n, edit(role, n, /^answer: .*/m, [`answer: ${answer}`, ...keys].join('\n')));
+};
+const architects = (...answering) => [session(...GOOD_WORK['architect card']), ...answering];
+const stepsIn = (t) => t.comment('STATUS').split('\n').filter((line) => line.startsWith('- '));
+const stepWith = (t, text) => {
+  const steps = stepsIn(t).filter((line) => line.includes(text));
+  assert.equal(steps.length, 1, `${text} in\n${stepsIn(t).join('\n')}`);
+  return steps[0];
+};
+const localFilesOf = (t, sessionId) => readdirSync(t.o.paths.cards).filter((name) => name.startsWith(sessionId));
+
+test('the Architect answers the Engineer, who goes on, and the card is ready to land without the user', async () => {
+  const [ask, goOn] = asksFirst('architect');
+  const t = await claimed({ work: {
+    'architect card': architects(session(answers('architect'))),
+    'engineer 1': [
+      [{ sh: 'mkdir -p lib && echo x > lib/left.txt' }, ...ask],
+      [{ sh: 'git rm -q lib/left.txt && git commit -qm "chore: drop it"' }, ...goOn],
+    ],
+  } });
+  await t.pollUntil(() => sessionsBy(t, 'architect', 'card').length === 2, 'the Architect to answer');
+  const [askerId] = sessionsBy(t, 'engineer', 1);
+  assert.ok(existsSync(roleSessionFiles(t.o, askerId).snapshots));
+  assert.equal(git(t.worktree, 'show', 'HEAD~1:lib/left.txt'), 'x');
+  assert.equal(git(t.worktree, 'log', '-1', '--skip=1', '--format=%s'), 'chore(KAN-1): save the unfinished work of the Engineer (task 1)');
+
+  await assertReadyToLand(t);
+  assert.deepEqual(rolesThatRan(t), [
+    'architect card', 'tech-lead card', 'engineer 1', 'architect card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card',
+    'check card',
+  ]);
+  const cost = `$${COST.toFixed(2)}`;
+  assert.ok(stepWith(t, ' asked ').endsWith(` The Engineer (task 1) asked the Architect: ${QUESTION} ${cost}`));
+  assert.ok(stepWith(t, ' answered ').endsWith(` The Architect answered the Engineer (task 1): ${ANSWER} ${cost}`));
+  assert.match(t.comment('STATUS'), new RegExp(`Cost so far:\\*\\* \\$${(9 * COST).toFixed(2)}`));
+  const [, goingOnId] = sessionsBy(t, 'engineer', 1);
+  assert.ok(noteFileOf(t, goingOnId).includes(ANSWER));
+  for (const id of sessionIds(t)) assert.deepEqual(localFilesOf(t, id), []);
+});
+
+test('a file that the Architect adds to the design in its answer may be changed by the Engineer', async () => {
+  const design = designPath(SLUG);
+  const extra = 'lib/export/quote.ts';
+  const changesDesign = [
+    { sh: `echo '- ${extra} — new — quotes a field' >> ${design}` }, commit(design), answers('architect', ANSWER, `design: ${design}`, 'files: 3'),
+  ];
+  const [ask] = asksFirst('architect');
+  const [writeTest, runTest, writeCode, , , itsReport] = GOOD_WORK['engineer 1'];
+  const work = [writeTest, runTest, writeCode, { sh: `echo 'export {};' > ${extra}` }, runTest, commit(CODE, TEST, extra), itsReport];
+  const t = await claimed({ work: {
+    'architect card': architects(session(...changesDesign)), 'engineer 1': [ask, session(...work)], 'reviewer 1': [HANG],
+  } });
+  await t.untilRunning('reviewer 1');
+  assert.equal(sessionsBy(t, 'engineer', 1).length, 2);
+});
+
+test('a plan that the Tech lead changes in its answer is the plan that the team goes on with', async () => {
+  const plan = planPath(SLUG);
+  const work = workOnTwoTasks();
+  const changesPlan = [
+    { sh: `awk '/^### Task 2/ { second = 1 } second { sub("Sonnet", "Opus") } { print }' ${plan} > plan.new && mv plan.new ${plan}` },
+    commit(plan), answers('tech-lead', ANSWER, 'points: 3', `plan: ${plan}`, 'tasks: 2'),
+  ];
+  const t = await claimed({ work: {
+    ...work, 'tech-lead card': [work['tech-lead card'], session(...changesPlan)], 'engineer 1': asksFirst('tech-lead'),
+    'engineer 2': [HANG],
+  } });
+  await t.untilRunning('engineer 2');
+  assert.match(t.comment('STATUS'), /The Engineer \(task 1\) asked the Tech lead: /);
+  assert.match(t.comment('STATUS'), /The Engineer \(task 2\) starts, on Opus: /);
+});
+
+test('an expert may ask another one before it answers', async () => {
+  const copy = `.scratch/${SLUG}/research/sources/README.md`;
+  const notes = `.scratch/${SLUG}/research/columns.md`;
+  const research = [
+    { sh: `mkdir -p $(dirname ${copy}) && cp README.md ${copy} && echo '# Columns' > ${notes}` }, commit(copy, notes),
+    report(0, ...[
+      [/^to: .*/m, 'to: architect'], [/^research: .*/m, `research: ${notes}`], [/^recommendation: .*/m, 'recommendation: Take all.'],
+      [/^sources:\n(?:- .*\n)+/m, `sources:\n- README.md:1 — ${copy}:1 — "# a repo"\n`],
+    ].map(([pattern, text]) => edit('researcher', 0, pattern, text))),
+  ];
+  const t = await claimed({ work: {
+    'architect card': architects(session(asks('architect', 'researcher', 'What is usual?')), session(answers('architect'))),
+    'researcher card': session(...research), 'engineer 1': asksFirst('architect'), 'reviewer 1': [HANG],
+  } });
+  await t.untilRunning('reviewer 1');
+  assert.deepEqual(rolesThatRan(t).slice(2, -1), ['engineer 1', 'architect card', 'researcher card', 'architect card', 'engineer 1']);
+  stepWith(t, 'The Architect asked the Researcher: What is usual?');
+  stepWith(t, 'The Researcher answered the Architect: Take all.');
+  stepWith(t, `The Architect answered the Engineer (task 1): ${ANSWER}`);
+});
+
+describe('an expert that gives no answer stops the card, and both roles are named', { concurrency: 2 }, () => {
+  const BOTH = 'The Architect \\(the whole card, round 2\\), who was answering the Engineer \\(task 1\\),';
+  for (const [what, tries, reason] of [
+    ['when it crashes', [[{ stderr: 'it broke' }, FAILS]], 'stopped before it was done'],
+    ['when its answer is refused twice', [1, 2].map(() => session(answers('architect', ANSWER, 'colour: red'))),
+      'had two tries, and neither gave a report that temper can accept:\n```text\ntry 1: .*colour.*\ntry 2: .*colour'],
+  ]) {
+    test(what, async () => {
+      const t = await claimed({ work: { 'architect card': architects(...tries), 'engineer 1': asksFirst('architect') } });
+      await assertStopped(t, new RegExp(`${BOTH} ${reason}`));
+      stepWith(t, 'The Engineer (task 1) asked the Architect: ');
+    });
+  }
+});
+
+test('secrets in a question and its answer are on neither the card nor in the notes', async () => {
+  const withMarkup = 'pass*word[1]';
+  const t = await claimed({ work: {
+    'architect card': architects(session(answers('architect', `use ${SECRET} and ${withMarkup}`))),
+    'engineer 1': asksFirst('architect', `Is ${SECRET} right, or ${withMarkup}?`), 'reviewer 1': [HANG],
+  } });
+  t.m.secrets.push(withMarkup);
+  await t.untilRunning('reviewer 1');
+  assert.match(stepWith(t, ' asked '), /asked the Architect: Is \\\*\\\*\\\* right, or \\\*\\\*\\\*\?/);
+  assert.match(stepWith(t, ' answered '), /answered the Engineer \(task 1\): use \\\*\\\*\\\* and \\\*\\\*\\\*/);
+  const told = [sessionsBy(t, 'architect', 'card')[1], sessionsBy(t, 'engineer', 1)[1]].map((id) => noteFileOf(t, id));
+  assert.match(told[0], /Is \*\*\* right, or \*\*\*\?/);
+  assert.match(told[1], /use \*\*\* and \*\*\*/);
+  for (const text of [JSON.stringify(t.fake.requests.map(({ body }) => body)), ...told]) assert.doesNotMatch(text, /hunter|pass\W+word/);
+});
+
+test('the cost limit, reached between a question and its answer, stops the card', async () => {
+  const t = await claimed({ limits: { cardCostLimitUsd: 3 * COST }, work: { 'engineer 1': asksFirst('architect') } });
+  await assertStopped(t, /The card has reached its cost limit: cost \$0\.75 of \$0\.75\./);
+  assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);
+  stepWith(t, 'The Engineer (task 1) asked the Architect: ');
+});
+
+test('a question for the user stops the card with the question and how to answer', async () => {
+  const t = await claimed({ work: { 'engineer 1': asksFirst('user') } });
+  await t.finish();
+  assert.equal(await t.column(), 'Blocked');
+  assert.deepEqual(t.needsYou().map((text) => text.slice(text.indexOf('**What happened:**')).trimEnd()), [[
+    '**What happened:** The Engineer (task 1) asks you:',
+    '```text', QUESTION, '```',
+    '**What you can do:**',
+    '- A (recommended): comment `Answer: ...` on this card with your answer. The Engineer goes on with it.',
+    '- B: move the card to Ready without an answer: the Engineer decides itself, or asks again.',
+    '- C: move the card to Backlog to leave it for later.',
+  ].join('\n')]);
+  stepWith(t, `The Engineer (task 1) asked you: ${QUESTION}`);
+  assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);
+  assert.equal(count(t.comment('REPORTS'), 'How the session ended:'), 3);
+});
+
+for (const to of ['architect', 'user']) {
+  test(`unfinished files that git can't save stop the card with git's reason, asked of the ${to}`, async () => {
+    const [ask] = asksFirst(to);
+    const replaceFolder = { sh: 'mv docs "$TMPDIR/moved-$$" && ln -s "$TMPDIR/moved-$$" docs' };
+    const t = await claimed({ files: { 'docs/a.md': 'a\n' }, work: { 'engineer 1': [replaceFolder, ...ask] } });
+    await assertStopped(t, /temper could not use the worktree:\n```text\nerror: 'docs\/a\.md' is beyond a symbolic link\n```/);
+    assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);
+    stepWith(t, 'The Engineer (task 1) asked ');
+  });
+}

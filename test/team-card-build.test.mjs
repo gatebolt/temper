@@ -338,10 +338,6 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
     ['dies', [{ stderr: `it broke with ${SECRET}` }, { exit: 3 }], /stopped before it was done:\n```text\nit broke with \*\*\*/],
     ['makes the git config unsafe', [...SKILLS, ...architect, { sh: 'git config filter.x.clean /bin/x' }, DONE],
       /git config has filter\.x\.clean/],
-    ['asks a question', [
-      report(0, ['to: watcher', 'to: user'], ['design: .scratch/export-csv/design.md\nfiles: 4', 'question: Which columns?']), DONE,
-    ],
-      /asked you a question.*:\n```text\nWhich columns\?/],
     ['is stuck', [
       { bash: 'false' }, report(0, ['design: .scratch/export-csv/design.md\nfiles: 4', 'command: false\nstuck: it exits 1']), DONE,
     ],
@@ -356,22 +352,6 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
       assert.equal(JSON.stringify(t.fake.requests.map(({ body }) => body)).includes('hunter'), false);
     });
   }
-});
-
-test('an Engineer that asks with files not committed gets them saved, and its local files stay on the VM', async () => {
-  const work = [
-    'commit: 4f1c2ab', 'test-failed-before-code:', '- node --test test/export-csv.test.ts — 1 fail, toCsv is not defined',
-    'test-passed-after-code:', '- node --test test/export-csv.test.ts — 3 pass',
-  ].join('\n');
-  const asks = report(0, ['to: watcher', 'to: architect'], [work, 'question: Which columns?']);
-  const t = await claimed({ work: { 'engineer 1': [{ bash: 'echo x > left.txt' }, asks, DONE] } });
-  await assertStopped(t, /asked the Architect a question.*:\n```text\nWhich columns\?/);
-  assert.equal(git(t.worktree, 'log', '-1', '--format=%s'), 'chore(KAN-1): save the unfinished work of the Engineer (task 1)');
-  assert.equal(git(t.worktree, 'show', 'HEAD:left.txt'), 'x');
-  const [architect, , engineer] = sessionIds(t);
-  assert.deepEqual(localFilesOf(t, architect), []);
-  assert.ok(existsSync(roleSessionFiles(t.o, engineer).snapshots));
-  assert.ok(t.uploads().includes(`${engineer}.log.md`));
 });
 
 test('a role that cannot be started for good stops the card, and says so on the ticket', async () => {

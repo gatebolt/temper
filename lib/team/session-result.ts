@@ -85,6 +85,12 @@ export function redacted(text: string, { secrets }: ResultOptions): string {
   return redact(text, withJsonForms(secrets()));
 }
 
+export function redactedAll<T extends object>(quoted: T, options: ResultOptions): T {
+  return JSON.parse(
+    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, options) : value)),
+  );
+}
+
 // Redacted first: the first line of a secret with several lines is no longer that secret.
 export function reasonOf(err: unknown, options: ResultOptions): string {
   return firstLine(redacted(unredactedFailureText(err), options));

@@ -1,10 +1,11 @@
 import { COLUMN } from '../../../workflow.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
-import { partyInWords, roleAtWork } from '../parties.ts';
+import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
+import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
 
 const MOST_POINTS = 5;
@@ -12,6 +13,7 @@ const MOST_POINTS = 5;
 const LONGEST_REASON = 3_000;
 // A loop tries five things at most: four rounds that failed and a decision. Five of these fit there too.
 const LONGEST_TRY = 1_250;
+const LONGEST_QUESTION = 6_000;
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
@@ -44,16 +46,33 @@ const ALREADY_IN_PROGRESS: NeedsYou = {
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
-  const happened = whatWentWrong(roleAtWork(step), result, errorText);
+  const happened = whatWentWrong(whoStopped(step), result, errorText);
   return happened === null ? null : stopped(happened, branch);
 }
 
-export function refusedTwice(who: string, tries: readonly FailedTry[], branch: string): NeedsYou {
+export function refusedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
   const reasons = tries.map(({ why }, index) => `try ${index + 1}: ${cutTo(LONGEST_REASON, why)}`);
   return stopped(
-    withDetails(`${who} had two tries, and neither gave a report that temper can accept`, reasons),
+    withDetails(`${whoStopped(step)} had two tries, and neither gave a report that temper can accept`, reasons),
     branch,
   );
+}
+
+// The question is cut to size here, so it must be redacted already.
+export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
+  const { role, task, to, questions } = handoff;
+  const asker = partyInWords(role);
+  const asked = withDetails(`${atLineStart(workerInWords({ role, task }))} asks you`, [
+    cutTo(LONGEST_QUESTION, questions.join('\n')),
+  ]);
+  return {
+    happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
+    options: [
+      `comment \`Answer: ...\` on this card with your answer. ${atLineStart(asker)} goes on with it.`,
+      `move the card to ${COLUMN.ready} without an answer: ${asker} decides itself, or asks again.`,
+      `move the card to ${COLUMN.backlog} to leave it for later.`,
+    ],
+  };
 }
 
 // `tried` is cut to size here, so it must be redacted already.
@@ -212,6 +231,11 @@ function notYet(what: string, ticket: string): NeedsYou {
   };
 }
 
+function whoStopped(step: RoleStep): string {
+  const who = roleAtWork(step);
+  return step.note?.reason === 'question' ? `${who}, who was answering ${askerInWords(step.note)},` : who;
+}
+
 function whatWentWrong(who: string, result: SettledResult, errorText: string): string | null {
   switch (result.kind) {
     case 'accepted':
@@ -228,10 +252,7 @@ function whatWentWrong(who: string, result: SettledResult, errorText: string): s
 function problemReported(who: string, handoff: Handoff): string | null {
   switch (handoff.kind) {
     case 'question':
-      return withDetails(
-        `${who} asked ${partyInWords(handoff.to)} a question, and temper cannot get it answered yet`,
-        handoff.questions,
-      );
+      return null;
     case 'stuck':
       return withDetails(`${who} got stuck. This is the command that failed, and its error`, [
         `command: ${handoff.command}`,

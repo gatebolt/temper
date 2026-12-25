@@ -1,9 +1,10 @@
 import type { KeyRecord } from '../../../keys.ts';
 import type { LandingFailure, Progress } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
+import { answerIn } from '../decisions/questions.ts';
 import { asPlainText } from '../markdown.ts';
-import { atLineStart, partyInWords, workerInWords } from '../parties.ts';
-import type { SessionResult } from '../types.ts';
+import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
+import type { Note, SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
@@ -19,7 +20,7 @@ type RoleStart = Attachments & {
 type RoleEnd = Attachments & {
   at: number;
   worker: string;
-  cameTo: string;
+  end: string;
   cost: StepCost;
   report: string | null;
   ending: string[];
@@ -54,6 +55,19 @@ export function turnInWords(step: Step): string {
 export function turnAfterInWords(progress: Progress, step: Step): string {
   const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
+}
+
+// `result` must be redacted already: escaping its markup can hide a secret.
+export function roundEndInWords(worker: string, note: Note | null, result: SessionResult): string {
+  const who = atLineStart(worker);
+  const handoff = result.kind === 'accepted' ? result.handoff : null;
+  if (handoff?.kind === 'question') {
+    return `${who} asked ${partyInWords(handoff.to)}: ${asPlainText(handoff.questions.join(' '))}`;
+  }
+  if (handoff?.kind === 'done' && note?.reason === 'question') {
+    return `${who} answered ${askerInWords(note)}: ${asPlainText(answerIn(handoff).answer)}`;
+  }
+  return `${who}: ${resultInWords(result)}`;
 }
 
 export function resultInWords(result: SessionResult): string {
@@ -157,11 +171,11 @@ export function roleNotStarted(
 
 export function roleEnded(
   { steps, reports }: CardStory,
-  { at, worker, cameTo, cost, report, ending, links, missing, next }: RoleEnd,
+  { at, worker, end, cost, report, ending, links, missing, next }: RoleEnd,
 ): Partial<CardStory> {
   return {
     ...waitingFor(next),
-    steps: [...steps, { at, text: `${atLineStart(worker)}: ${cameTo}`, cost }, ...missingSteps(at, missing)],
+    steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
     reports: [...reports, { at, from: worker, text: report, ending, links }],
   };
 }

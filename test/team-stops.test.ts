@@ -3,13 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
+import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
-import type { Note, Party, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
+import type { Note, Party, QuestionHandoff, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -18,7 +19,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { refusedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, refusedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -156,12 +157,6 @@ for (const [what, role, result, happened] of [
     `The Check (the whole card, round 1) ended, but temper could not check its report:\n${fenced('fatal: bad object HEAD')}`,
   ],
   [
-    'a question',
-    'engineer',
-    report('engineer', { to: 'user' }, ['question:', '- Which separator?', '- Is a header needed?']),
-    `The Engineer (task 1, round 1) asked you a question, and temper cannot get it answered yet:\n${fenced('Which separator?', 'Is a header needed?')}`,
-  ],
-  [
     'a stuck role',
     'qa',
     report('qa', {}, ['command: pnpm dev', 'stuck: port 3000 is taken', 'exit 1']),
@@ -177,7 +172,7 @@ const tryOf = (sessionId: string, why: string) => ({ sessionId, why });
 
 test('the card stops after two refused tries, with both reasons in order', () => {
   const tries = [tryOf('s1', 'colour: unknown key'), tryOf('s2', 'it ended without writing a report')];
-  assert.deepEqual(refusedTwice('The Architect (the whole card, round 1)', tries, BRANCH), {
+  assert.deepEqual(refusedTwice(stepOf('architect'), tries, BRANCH), {
     happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced('try 1: colour: unknown key', 'try 2: it ended without writing a report')}`,
     options: OPTIONS,
   });
@@ -185,7 +180,7 @@ test('the card stops after two refused tries, with both reasons in order', () =>
 
 test('a very long first reason leaves room for the second one in NEEDS YOU', () => {
   const tries = [tryOf('s1', 'a long line\n'.repeat(2_000)), tryOf('s2', 'the second reason')];
-  const text = needsYouText(refusedTwice('The Architect', tries, BRANCH));
+  const text = needsYouText(refusedTwice(stepOf('architect'), tries, BRANCH));
   assert.match(
     text,
     /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
@@ -242,11 +237,65 @@ test('the card stops after a session that died, with its error', () => {
   });
 });
 
-test('a question for another role names that role', () => {
-  const question = report('engineer', { to: 'architect' }, ['question: Which file?']);
+for (const to of ['architect', 'user'] as const) {
+  test(`a question for ${to} is no stop by itself, as the next step says who answers`, () => {
+    assert.equal(stopFor('engineer', report('engineer', { to }, ['question: Which file?'])), null);
+  });
+}
+
+const QUESTION_NOTE: Note = {
+  from: 'engineer',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which file?'],
+};
+const ANSWERING = { ...stepOf('architect'), round: 2, note: QUESTION_NOTE };
+const BOTH = 'The Architect (the whole card, round 2), who was answering the Engineer (task 2),';
+
+test('a stop of an expert that was answering names the role that asked too', () => {
+  const died = stopAfter(ANSWERING, { kind: 'died' }, '', BRANCH);
+  assert.equal(died?.happened, `${BOTH} stopped before it was done, and gave no error.`);
+  const refused = refusedTwice(ANSWERING, [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH);
+  assert.match(refused.happened, /^The Architect .*, who was answering the Engineer \(task 2\), had two tries/);
+});
+
+function openQuestion(
+  changes: Partial<OpenQuestion> = {},
+  questions = ['Which file? A: csv.ts, B: rows.ts'],
+): OpenQuestion {
+  const name = { role: 'engineer', task: 2, round: 1, sessionId: 's1' } as const;
+  const handoff = { ...name, kind: 'question', summary: 'Asked.', to: 'user', questions } as const;
+  return { handoff, askedOf: 'user', whyUser: null, ...changes };
+}
+
+const WAYS_TO_ANSWER = [
+  'comment `Answer: ...` on this card with your answer. The Engineer goes on with it.',
+  'move the card to Ready without an answer: the Engineer decides itself, or asks again.',
+  'move the card to Backlog to leave it for later.',
+];
+
+test('a question for the user is shown in full, with the ways to answer it', () => {
+  assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?'])), {
+    happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
+    options: WAYS_TO_ANSWER,
+  });
+});
+
+test('a question that was for a colleague says why it came to the user, however long it is', () => {
+  const { handoff } = openQuestion();
+  const whyUser = '3 questions about task 2 were already asked';
+  const redirected = openQuestion({ handoff: { ...handoff, to: 'architect' }, whyUser });
+  const because = `This was for the Architect, but ${whyUser}.`;
   assert.equal(
-    stopFor('engineer', question)?.happened,
-    `The Engineer (task 1, round 1) asked the Architect a question, and temper cannot get it answered yet:\n${fenced('Which file?')}`,
+    questionForUser(redirected).happened,
+    `The Engineer (task 2) asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}\n${because}`,
+  );
+  const long: QuestionHandoff = { ...handoff, to: 'architect', questions: ['a long question '.repeat(1_000)] };
+  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser })));
+  assert.ok(
+    text.includes(`\n… cut to fit\n\`\`\`\n${because}\n**What you can do:**\n- A (recommended): comment`),
+    text,
   );
 });
 
@@ -344,7 +393,8 @@ test('no NEEDS YOU advises deleting anything', () => {
   const card = { type: 'story', isAlone: true, column: 'Ready' };
   const every: Record<Exclude<keyof typeof stops, 'withDetails'>, (NeedsYou | null)[]> = {
     stopAfter: [stopFor('architect', { kind: 'died' })],
-    refusedTwice: [refusedTwice('The Architect', [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
+    questionForUser: [questionForUser(openQuestion())],
+    refusedTwice: [refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)],
     whatWasTried: [whatWasTried(ASKED, BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
     stoppedUntilMainIsRight: [stops.stoppedUntilMainIsRight('It failed.', BRANCH)],

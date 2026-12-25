@@ -1,6 +1,6 @@
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
-import type { Progress } from './core/decisions/history.ts';
+import type { CardEvent, Progress } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
@@ -10,7 +10,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
-import { workerOf } from './round.ts';
+import { soFarOf, workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
@@ -121,7 +121,14 @@ function withoutSecrets({ title, work }: NewCard, o: CycleOptions): NewCard {
   return { title: redacted(title, o), work: redacted(work, o) };
 }
 
-function progressAfter(progress: Progress, { round, accepted, plan }: EndedRole): Progress {
+function progressAfter(progress: Progress, role: EndedRole): Progress {
+  return { plan: role.plan ?? progress.plan, events: [...progress.events, eventOf(role)] };
+}
+
+function eventOf({ round, result, accepted }: EndedRole): CardEvent {
+  if (result.kind === 'accepted' && result.handoff.kind === 'question') {
+    return { kind: 'asked', handoff: result.handoff, soFar: soFarOf(round) };
+  }
   if (accepted === null) throw new Error(`${workerOf(round)} ended well, but left no accepted report`);
-  return { plan: plan ?? progress.plan, events: [...progress.events, { kind: 'round', ...accepted }] };
+  return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
 }

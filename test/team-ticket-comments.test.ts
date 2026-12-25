@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
-import { missingSteps } from '../lib/team/core/ticket/story-changes.ts';
+import { missingSteps, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
+import type { DoneHandoff, Note, QuestionHandoff, SessionResult } from '../lib/team/core/types.ts';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
 const ROOM = 9_900;
@@ -390,5 +391,73 @@ for (const [reportedError, expected] of [
 ] as const) {
   test(`an ending with reportedError ${reportedError} and no error text says so`, () => {
     assert.equal(sessionEnding({ ...ENDED, reportedError })[1], expected);
+  });
+}
+
+const QUESTION_NOTE: Note = {
+  from: 'engineer',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which file?'],
+};
+const NAME = { task: 'card', round: 2, sessionId: 's1', summary: 'Did it.' } as const;
+
+function acceptedDone(role: DoneHandoff['role'], fields: DoneHandoff['fields']): SessionResult {
+  const handoff: DoneHandoff = { ...NAME, kind: 'done', role, fields, proof: [], findings: [], previous: [] };
+  return { kind: 'accepted', handoff, failedGates: [] };
+}
+
+function acceptedQuestion(to: QuestionHandoff['to'], ...questions: string[]): SessionResult {
+  return { kind: 'accepted', handoff: { ...NAME, kind: 'question', role: 'engineer', to, questions }, failedGates: [] };
+}
+
+for (const [what, worker, note, result, expected] of [
+  [
+    'a question for a colleague',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('architect', 'Which file?', 'Which name?'),
+    'The Engineer (task 2) asked the Architect: Which file? Which name?',
+  ],
+  [
+    'a question for the user',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('user', 'Which file?'),
+    'The Engineer (task 2) asked you: Which file?',
+  ],
+  [
+    'an answer',
+    'the Architect',
+    QUESTION_NOTE,
+    acceptedDone('architect', { answer: 'csv.ts.' }),
+    'The Architect answered the Engineer (task 2): csv.ts.',
+  ],
+  [
+    "the Researcher's recommendation",
+    'the Researcher',
+    QUESTION_NOTE,
+    acceptedDone('researcher', { recommendation: 'csv.ts.', research: 'notes.md' }),
+    'The Researcher answered the Engineer (task 2): csv.ts.',
+  ],
+  [
+    'markup in a question, which cannot pass as a link of temper',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('architect', 'Is [this](https://x.test) `it`?'),
+    'The Engineer (task 2) asked the Architect: Is \\[this\\](https://x.test) \\`it\\`?',
+  ],
+  [
+    'an expert that died before it answered',
+    'the Architect',
+    QUESTION_NOTE,
+    { kind: 'died' },
+    'The Architect: stopped before it was done',
+  ],
+  ['any other round', 'the Architect', null, acceptedDone('architect', {}), 'The Architect: Did it.'],
+] satisfies [string, string, Note | null, SessionResult, string][]) {
+  test(`STATUS tells ${what}`, () => {
+    assert.equal(roundEndInWords(worker, note, result), expected);
   });
 }
