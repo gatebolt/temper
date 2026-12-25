@@ -360,11 +360,11 @@ export function githubHost({
       const isSameWorkflow = (r: WorkflowRun) => checks.some(({ workflowId }) => workflowId === r.workflow_id);
       return { runs: runsOn(sha).filter(isSameWorkflow).map(withJobs), statuses: statusesOn(sha) };
     },
-    // Null when GitHub has no log, as for one that has expired.
+    // Null when GitHub has no log, as for one that has expired or a failed job in which no step failed.
     jobLog(id: number) {
       try {
         const log = run(['run', 'view', '--job', String(id), '--repo', repo, '--log-failed']);
-        return log.split('\n').slice(-LOG_LINES).join('\n');
+        return log.trim() === '' ? null : log.split('\n').slice(-LOG_LINES).join('\n');
       } catch (err) {
         if (NO_LOG.test(stderrOf(err))) return null;
         throw err;

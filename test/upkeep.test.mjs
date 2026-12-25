@@ -233,6 +233,7 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\nCI / test\n\ntest\tstep\tFAIL: *** wrong\n```'));
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
+  assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
   assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to In Progress`));
   const before = t.comments().length;
   assert.equal(await t.upkeep(), 'skipped', 'a Blocked PR is not blocked again every cycle');
@@ -465,6 +466,14 @@ describe('a check that failed on the pull request', () => {
     assert.equal(await t.upkeep(), 'fixing');
     assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]),
       [[['Style', 'CI / test', 'ci/ext'], 'test\tstep\tFAIL: thing is wrong']]);
+  });
+
+  test('on the card only comes with the log of the next check when gh prints nothing for the first', async () => {
+    const t = await withRedJobs({});
+    t.setGh({ jobLogs: { 77000: '', 79000: 'lint\tstep\tFAIL: a long line' } });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]),
+      [[['CI / test', 'Style / lint'], 'lint\tstep\tFAIL: a long line']]);
   });
 
   test('on the card only is told by the run that failed, not by one that passed when it ran again', async () => {

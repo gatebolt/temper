@@ -552,6 +552,11 @@ test('github host: jobLog returns the end of the log of that job', () => {
   assert.deepEqual([tail.length, tail.at(-1)], [200, 'line 300']);
 });
 
+test('github host: jobLog is null when gh prints nothing, as for a failed job with no failed step', () => {
+  const { host } = ghFixture({ jobLogs: { 42: '', 43: '\n' } });
+  assert.deepEqual([host.jobLog(42), host.jobLog(43)], [null, null]);
+});
+
 test('github host: jobLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);

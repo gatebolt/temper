@@ -182,7 +182,8 @@ async function followRedCi({
   if (await sendToFix(card, { reason: 'ci-failed', commit: head, checks, log })) return 'fixing';
   await showFailure(namesAndLog(checks, log));
   await blockFor(pullRequestStopped(
-    `CI failed on the pull request ${rec.url}. The comment above names the checks that failed, and has the end of a log.`,
+    `CI failed on the pull request ${rec.url}. The comment above names the checks that failed, and has the end of a log, `
+    + 'if GitHub has one.',
     rec.branch));
   say('CI red — blocked');
   return 'blocked';
