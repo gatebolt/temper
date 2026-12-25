@@ -60,6 +60,20 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
   assert.doesNotMatch(text, /hunter/);
 });
 
+test('a question that only the user can answer stops the card with who asked and what, with secrets out', async () => {
+  const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [] };
+  const asked = { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar };
+  const { phase, changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
+  assert.deepEqual(phase, { kind: 'closing' });
+  const text = needsYouText(changes.ending.needs);
+  assert.match(text, /The Engineer \(task 1, round 1\) asked you a question, and temper cannot get it answered yet:/);
+  assert.match(text, /^Is .* right\?$/m);
+  assert.doesNotMatch(text, /hunter/);
+  assert.equal(turnInWords({ kind: 'ask-question', question: { handoff: asked.handoff, askedOf: 'user', whyUser: null } }),
+    "temper asks you the Engineer's question");
+});
+
 test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {
   const built = [
     roundBy('architect'), roundBy('tech-lead'), roundBy('engineer', 1), roundBy('reviewer', 1), roundBy('tech-writer'),

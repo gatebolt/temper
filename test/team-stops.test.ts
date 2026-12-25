@@ -41,6 +41,8 @@ function stepOf(role: Role): RoleStep {
     note: null,
     decision: null,
     reviewed: null,
+    answers: [],
+    soFar: null,
   };
 }
 

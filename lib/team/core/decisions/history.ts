@@ -2,7 +2,7 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, Role, TaskRef } from '../types.ts';
+import type { DoneHandoff, FailedTry, QuestionHandoff, Role, TaskRef } from '../types.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
@@ -11,8 +11,23 @@ export type LandingFailure =
   | { reason: 'conflict'; files: [string, ...string[]] };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
+export type RoundSoFar = {
+  startCommit: string;
+  sessions: readonly [string, ...string[]]; // oldest first
+  refusedTries: readonly FailedTry[];
+};
 export type CardEvent =
-  RoundEvent | LandingFailed | { kind: 'base-merged' } | { kind: 'scratch-cleared' } | { kind: 'ready-to-merge' };
+  | RoundEvent
+  | LandingFailed
+  | { kind: 'base-merged' }
+  | { kind: 'scratch-cleared' }
+  | { kind: 'ready-to-merge' }
+  | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar }
+  // An expert's answer, never a decision.
+  | ({ kind: 'answered' } & AcceptedRound)
+  | { kind: 'stopped'; soFar: RoundSoFar | null }
+  | { kind: 'user-answered'; answer: string }
+  | { kind: 'retried' };
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
@@ -24,6 +39,13 @@ export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef
   return events.flatMap((event, at) =>
     event.kind === 'round' && event.handoff.role === role && event.handoff.task === task ? [{ at, round: event }] : [],
   );
+}
+
+export function nextRoundNumber(events: readonly CardEvent[], role: Role, task: TaskRef): number {
+  const answers = events.filter(
+    (event) => event.kind === 'answered' && event.handoff.role === role && event.handoff.task === task,
+  );
+  return roundsOf(events, role, task).length + answers.length + 1;
 }
 
 export function lastRound(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound | null {
@@ -65,7 +87,13 @@ export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: n
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null);
+  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerAsked(events, n));
+}
+
+function hasEngineerAsked(events: readonly CardEvent[], task: TaskRef): boolean {
+  return events.some(
+    (event) => event.kind === 'asked' && event.handoff.role === 'engineer' && event.handoff.task === task,
+  );
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {
@@ -117,6 +145,10 @@ export function isBaseMergedSinceLastChange(events: readonly CardEvent[]): boole
 
 // The Check itself runs after the clear-out, and landing takes its report out.
 export function isScratchClearedForCheck(events: readonly CardEvent[]): boolean {
-  const lastNotes = events.findLastIndex((event) => event.kind === 'round' && event.handoff.role !== 'check');
-  return events.findLastIndex(({ kind }) => kind === 'scratch-cleared') > lastNotes;
+  return events.findLastIndex(({ kind }) => kind === 'scratch-cleared') > events.findLastIndex(leavesNotes);
+}
+
+function leavesNotes(event: CardEvent): boolean {
+  if (event.kind === 'round') return event.handoff.role !== 'check';
+  return event.kind === 'asked' || event.kind === 'answered';
 }

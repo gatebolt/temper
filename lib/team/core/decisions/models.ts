@@ -1,9 +1,10 @@
 import type { PlanTask } from '../plan.ts';
 import type { Model, Role } from '../types.ts';
 
-export type CardRole = Extract<Role, 'architect' | 'tech-lead' | 'tech-writer' | 'qa' | 'check'>;
+export type CardRole = Extract<Role, 'researcher' | 'architect' | 'tech-lead' | 'tech-writer' | 'qa' | 'check'>;
 
 const ROLE_MODELS: Record<CardRole, Model> = {
+  researcher: 'Sonnet',
   architect: 'Opus',
   'tech-lead': 'Opus',
   'tech-writer': 'Sonnet',

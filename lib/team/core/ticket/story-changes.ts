@@ -1,7 +1,7 @@
 import type { KeyRecord } from '../../../keys.ts';
 import type { LandingFailure, Progress } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
-import { atLineStart, workerInWords } from '../parties.ts';
+import { atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import type { SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
@@ -45,6 +45,8 @@ export function turnInWords(step: Step): string {
       return 'temper runs the gates';
     case 'ask-user':
       return 'temper asks you how to go on';
+    case 'ask-question':
+      return `temper asks you ${partyInWords(step.question.handoff.role)}'s question`;
   }
 }
 

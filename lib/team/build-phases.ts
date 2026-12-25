@@ -10,7 +10,9 @@ import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { roleAtWork } from './core/parties.ts';
 import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import type { QuestionHandoff } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
@@ -128,6 +130,8 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
       return askUser(build, step);
+    case 'ask-question':
+      return stopForQuestion(build, step.question.handoff);
   }
 }
 
@@ -171,6 +175,11 @@ async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Ad
 
 function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
   return blocked(whatWasTried(redactedAll(step, o), branch));
+}
+
+function stopForQuestion({ o, branch }: Build, { questions, ...asker }: QuestionHandoff): Advance {
+  const happened = `${roleAtWork(asker)} asked you a question, and temper cannot get it answered yet`;
+  return blocked(stopped(withDetails(happened, redactedAll(questions, o)), branch));
 }
 
 // Notes and decisions quote reports, landing logs and file names.

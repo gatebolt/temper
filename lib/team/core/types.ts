@@ -124,6 +124,14 @@ export type Decision = {
   newCard: string | null;
 };
 export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision;
+export type Answered = {
+  reason: 'answered';
+  from: Party;
+  to: Role;
+  about: About;
+  questions: Questions | null; // null: the card stopped without a question
+  answer: string | null; // null: the user moved the card to Ready without one
+};
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }
   | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }
