@@ -130,7 +130,7 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 
 A command that must fail is one command, with no `&&` except after its leading `cd`.
 
-When the fix needs a file that the design does not name, do not ask a question. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.
+When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give outside-design alone, with one line for each file. The Architect then decides, and a new round goes on from there.
 
 Each test-failed-before-code command names a file listed under your task's `- Tests:` in the plan, and that file has changed before the command runs, or the test already failed before your first edit to code. List each command, written the same, under test-passed-after-code too. With no such command, give a no-failing-test line for every finding.
 
