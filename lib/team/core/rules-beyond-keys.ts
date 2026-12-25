@@ -22,19 +22,28 @@ import type { Invocation, KeyRule, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
-  'Your note starts with the answer to what you asked. Go on with your own job, which stands under it. Files that you had not committed are in the newest commit on the branch.';
+  'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
 function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
   return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}. ${kept}`;
 }
 
-function answeredRule({ retryNotes }: Invocation): string {
+function gotAnswerRule({ retryNotes }: Invocation): string {
   return retryNotes.some((note) => note.reason === 'answered') ? ANSWERED_RULE : '';
 }
 
-function noNewTaskRule({ note }: Invocation): string {
-  if (note?.reason !== 'question' || note.about.task !== 'card') return '';
+function isAskedAboutWholeCard({ note }: Invocation): boolean {
+  return note?.reason === 'question' && note.about.task === 'card';
+}
+
+function planKept(invocation: Invocation): string {
+  const kept = 'Keep a finished task as it is. Keep the number of a task that has been started';
+  return isAskedAboutWholeCard(invocation) ? `${kept}.` : `${kept}, and add a new task at the end.`;
+}
+
+function noNewTaskRule(invocation: Invocation): string {
+  if (!isAskedAboutWholeCard(invocation)) return '';
   return 'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
 }
 
@@ -135,12 +144,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   'tech-lead': (invocation) =>
     paragraphs(
       `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
-      answeringRule(
-        invocation,
-        'plan',
-        'points and the keys its value calls for',
-        'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
-      ),
+      answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
     ),
   engineer: (invocation) =>
@@ -169,7 +173,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
 };
 
 export function rulesBeyondKeys(invocation: Invocation): string {
-  return paragraphs(answeredRule(invocation), roleRules(invocation));
+  return paragraphs(gotAnswerRule(invocation), roleRules(invocation));
 }
 
 function roleRules(invocation: Invocation): string {

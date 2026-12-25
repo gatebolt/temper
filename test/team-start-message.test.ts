@@ -648,9 +648,9 @@ function answeredAsker(role: Role, task: Invocation['task'], round: number): Ans
 }
 
 const ANSWERED_RULE =
-  'Your note starts with the answer to what you asked. Go on with your own job, which stands under it. Files that you had not committed are in the newest commit on the branch.';
+  'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
-test('a role with an answer has the same starting lines and keys as without, and is told to go on', () => {
+test('a role with an answer has the same starting lines and keys as without, and is told to use it', () => {
   for (const role of ROLES) {
     for (const { facts, task, round } of ROLE_SPECS[role].examples) {
       const { cardType, note, gates } = facts;
@@ -680,6 +680,8 @@ test('a Tech lead asked about the whole card is told to add no task to the plan'
   });
   const block = (note: Note) => rulesBlock(invocation('tech-lead', { note, notePath: 'n.md' }));
   assert.ok(block(asks('card')).includes(NO_NEW_TASK));
+  assert.doesNotMatch(block(asks('card')), /add a new task at the end/);
+  assert.match(block(asks(2)), /add a new task at the end/);
   assert.ok(!block(asks(2)).includes(NO_NEW_TASK));
   assert.ok(!block({ ...decisionNeeded, to: 'tech-lead', about: asks('card').about }).includes(NO_NEW_TASK));
 });

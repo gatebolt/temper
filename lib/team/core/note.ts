@@ -47,15 +47,9 @@ export function noteText(note: Note): string {
 }
 
 export function noteFileText(note: Note | null, retryNotes: readonly RetryNote[]): string | null {
-  const reasons = answersFirst(retryNotes.toReversed()).map(retryNoteText);
+  const reasons = retryNotes.toReversed().map(retryNoteText);
   const parts = note === null ? reasons : [...reasons, noteText(note)];
   return parts.length === 0 ? null : parts.join('\n\n');
-}
-
-// An answer is what the role waited for, so it stands above a second try that came after it.
-function answersFirst(newestFirst: readonly RetryNote[]): RetryNote[] {
-  const isAnswer = (note: RetryNote) => note.reason === 'answered';
-  return [...newestFirst.filter(isAnswer), ...newestFirst.filter((note) => !isAnswer(note))];
 }
 
 function noteFirstLine(note: Note): string {

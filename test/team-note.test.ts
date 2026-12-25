@@ -332,11 +332,15 @@ test('of two answers the newest stands on top', () => {
   assert.equal(noteFileText(null, [answered, newer]), `${retryNoteText(newer)}\n\n${retryNoteText(answered)}`);
 });
 
-test('an answer stands above a refused report, that above the decision, and that above the job note', () => {
+test('an answer that came after a refused report and a decision stands above both', () => {
   assert.equal(
-    noteFileText(reviewNote, [answered, decided, refused]),
+    noteFileText(reviewNote, [decided, refused, answered]),
     [...answeredLines, '', ...refusedLines, '', ...decidedLines, '', noteText(reviewNote)].join('\n'),
   );
+});
+
+test('a report refused after an answer stands above that answer', () => {
+  assert.equal(noteFileText(null, [answered, refused]), [...refusedLines, '', ...answeredLines].join('\n'));
 });
 
 test('an answer of several lines stays in its own line', () => {
