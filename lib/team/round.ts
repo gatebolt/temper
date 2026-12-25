@@ -56,6 +56,7 @@ export type Round = {
   failedTries: readonly RefusedTry[]; // oldest first
   earlierSessions: readonly string[]; // oldest first, with those of the failed tries
 };
+type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
@@ -88,7 +89,15 @@ export function soFarOf({ step, order, startCommit, failedTries, earlierSessions
 // Files that the role may not commit stay as they are, and stop the card.
 export function saveUnfinishedWork(round: Round, worktree: CardWorktree): string | null {
   if (strayCommitProblem(round.step.role, worktree.changedFiles()) !== null) return null;
-  return worktree.saveUnfinished(workerOf(round));
+  return worktree.saveUnfinished(workerOf(round), changedDraftOf(round, worktree));
+}
+
+// The next role's report is refused for a design or a plan that is not committed, so the draft must be.
+function changedDraftOf({ step, order }: Round, worktree: CardWorktree): string | null {
+  const own = planningFilesOf(order.invocation.slug).find(({ owner }) => owner === step.role);
+  if (own === undefined) return null;
+  const onDisk = worktree.readOnDisk(own.file);
+  return onDisk === null || onDisk === worktree.lastText(own.file, 'HEAD') ? null : own.file;
 }
 
 // `why` is committed as it is, so it must be redacted already.
@@ -242,10 +251,7 @@ function planningFilesProblem(
 ): Refusal | null {
   const { step, startCommit } = round;
   if (!isAnswered(step.note)) return null;
-  for (const planningFile of [
-    { key: 'design', owner: 'architect', file: designPath(slug) },
-    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
-  ] as const) {
+  for (const planningFile of planningFilesOf(slug)) {
     const changedByExpert = lastExpertChange(events, step, planningFile.key);
     const known =
       changedByExpert === null
@@ -257,8 +263,15 @@ function planningFilesProblem(
   return null;
 }
 
+function planningFilesOf(slug: string): PlanningFile[] {
+  return [
+    { key: 'design', owner: 'architect', file: designPath(slug) },
+    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
+  ];
+}
+
 function planningFileProblem(
-  { key, owner, file }: { key: 'design' | 'plan'; owner: Role; file: string },
+  { key, owner, file }: PlanningFile,
   known: { commit: string; when: string },
   { role, fields }: DoneHandoff,
   worktree: CardWorktree,

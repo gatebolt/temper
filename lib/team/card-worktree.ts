@@ -171,11 +171,11 @@ function branchChanges(
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
     },
-    saveUnfinished(worker) {
+    saveUnfinished(worker, draft) {
       refuseUnsafeCommit();
-      // git add looks into a nested repo for changes, which runs the programs that repo's config names.
-      git('update-index', '--add', '--remove', '--', ...changesOutsideScratch(git));
-      if (changesOutsideScratch(git).length === 0) return null;
+      const files = draft === null ? changesOutsideScratch(git) : [...changesOutsideScratch(git), draft];
+      stage(folder, files);
+      if (git('diff-index', '--cached', '--ignore-submodules=none', '--name-only', 'HEAD') === '') return null;
       gitAsUser('commit', '-q', '-m', message(`save the unfinished work of ${worker}`));
       return git('rev-parse', 'HEAD').trim();
     },
@@ -185,6 +185,12 @@ function branchChanges(
 function stageScratchAsAt(git: WorktreeGit, base: string): void {
   git('reset', '-q');
   git('restore', `--source=${base}`, '--staged', '--', SCRATCH);
+}
+
+// git add looks into a nested repo for changes, which runs the programs that repo's config names.
+function stage(folder: string, files: readonly string[]): void {
+  const names = files.map((file) => `${file}\0`).join('');
+  runGit(['-C', folder, 'update-index', '--add', '--remove', '-z', '--stdin'], { input: names });
 }
 
 function trustedPathOf(ctx: Ctx, worktree: MadeWorktree): string | null {

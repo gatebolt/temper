@@ -1062,6 +1062,14 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
   ];
   const answersAlone = (...work) => answersWith(['answer: In lib/rows.ts.'], ...work);
   const edit = (file, text) => [writeFile(file, text), commitOnly(file)];
+  const RESEARCH_FILE = `.scratch/${SLUG}/research/sources/readme.md`;
+  const researched = (...work) => [
+    { sh: `mkdir -p .scratch/${SLUG}/research/sources && cp README.md ${RESEARCH_FILE}` }, commitOnly(RESEARCH_FILE), ...work,
+  ];
+  const RESEARCH_KEYS = [
+    'topic: Quotes', `research: .scratch/${SLUG}/research/quotes.md`,
+    'sources:', `- README.md:1 — ${RESEARCH_FILE}:1 — "# a repo"`, 'options:', '- one', '- two', 'recommendation: one',
+  ];
 
   const cardWithPlanning = () => {
     const t = cardAtWork();
@@ -1224,15 +1232,6 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     const PLAN_KEYS = [`plan: ${PLAN_FILE}`, 'points: 3', 'tasks: 1', 'answer: Quote it.'];
     const DESIGN_KEYS = [`design: ${DESIGN_FILE}`, 'files: 3', 'answer: Quote it.'];
     const NEW_PLAN = planText({ files: `${CODE}, ${TEST}, ${ROWS}` });
-    const RESEARCH_FILE = `.scratch/${SLUG}/research/sources/readme.md`;
-    const researched = (...work) => [
-      { sh: `mkdir -p .scratch/${SLUG}/research/sources && cp README.md ${RESEARCH_FILE}` }, commitOnly(RESEARCH_FILE), ...work,
-    ];
-    const RESEARCH_KEYS = [
-      'topic: Quotes', `research: .scratch/${SLUG}/research/quotes.md`,
-      'sources:', `- README.md:1 — ${RESEARCH_FILE}:1 — "# a repo"`, 'options:', '- one', '- two', 'recommendation: one',
-    ];
-
     for (const [what, role, fields, work, file, problem] of [
       ['a new design that is not committed', 'architect', DESIGN_KEYS, [writeFile(DESIGN_FILE, WIDER_DESIGN)], DESIGN_FILE,
         'its text on disk is not committed: commit it with git add -f'],
@@ -1338,10 +1337,51 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       assert.equal(again.result.kind, 'accepted', JSON.stringify(again.result));
     });
 
-    test('is refused for a plan that it changed before its question, and does not report', async () => {
-      const { result } = await decideAfter(answersAlone(), { before: edit(PLAN_FILE, `${planText()}\n\nMore.`) });
-      assert.equal(result.kind, 'refused', JSON.stringify(result));
-      assert.match(result.refused, /plan\.md: it changed, but the report has no plan key/);
+    for (const [how, before] of [
+      ['committed', edit(PLAN_FILE, `${planText()}\n\nMore.`)], ['left on disk', [writeFile(PLAN_FILE, `${planText()}\n\nMore.`)]],
+    ]) {
+      test(`is refused for a plan that it ${how} before its question and does not report, and the Architect is not`, async () => {
+        const { result } = await decideAfter(answersAlone(), { before });
+        assert.equal(result.kind, 'refused', JSON.stringify(result));
+        assert.match(result.refused, /plan\.md: it changed, but the report has no plan key/);
+      });
+    }
+  });
+
+  describe('with a draft that is not committed', { concurrency: 2 }, () => {
+    const report = (order) => handOver(order, exampleFor(order));
+
+    test('of the plan is saved before the Architect starts, and is there when the Tech lead goes on', async () => {
+      const t = cardAtWork();
+      commitFiles(t.worktree.path, { [DESIGN_FILE]: `${DESIGN}\n` });
+      const { saved, events } = await askAndAnswer(t, DESIGNED, {
+        plan: null, asker: asksOf('architect', writeFile(PLAN_FILE, planText())), expert: answersAlone(),
+      });
+      assert.equal(git(t.worktree.path, 'show', '--format=', '--name-only', saved), PLAN_FILE);
+      const { result, plan } = await playNext(t, { plan: null, events }, report, { ...t.card, designFiles: [CODE, TEST] });
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      assert.deepEqual(plan, [TASK]);
+    });
+
+    test('of the design is saved before the Researcher starts, and is there when the Architect goes on', async () => {
+      const t = cardAtWork();
+      const { saved, events } = await askAndAnswer(t, [], {
+        plan: null, asker: asksOf('researcher', ...loadSkills('architect'), writeFile(DESIGN_FILE, DESIGN)),
+        expert: answersWith(RESEARCH_KEYS, ...researched()),
+      });
+      assert.equal(git(t.worktree.path, 'show', '--format=', '--name-only', saved), DESIGN_FILE);
+      const { result, designFiles } = await playNext(t, { plan: null, events }, report);
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      assert.deepEqual(designFiles, [CODE, TEST]);
+    });
+
+    test('makes no commit when the file is as the branch last had it, also after a clear-out', () => {
+      const t = cardWithPlanning();
+      t.worktree.clearScratch();
+      const round = orderRound(t.card, TECH_LEAD, t.worktree);
+      const before = t.worktree.head();
+      assert.equal(saveUnfinishedWork(round, t.worktree), null);
+      assert.equal(t.worktree.head(), before);
     });
   });
 });

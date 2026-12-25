@@ -1,7 +1,7 @@
 import { researchNotePath, sourceCopiesDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { SOURCE } from '../sources.ts';
-import type { Fields, HandoffFacts, KeyRule, RoleSpec } from '../types.ts';
+import type { Fields, HandoffFacts, KeyRule, RoleSpec, SessionResult } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
 export const FEWEST_OPTIONS = 2;
@@ -13,6 +13,11 @@ const KEYS: readonly KeyRule[] = [
   { key: 'options', shape: 'list', required: true },
   { key: 'recommendation', shape: 'value', required: true },
 ];
+
+export function researchNotesIn(result: SessionResult): string[] {
+  if (result.kind !== 'accepted' || result.handoff.kind !== 'done' || result.handoff.role !== 'researcher') return [];
+  return [String(result.handoff.fields.research)];
+}
 
 function optionsProblem(fields: Fields): string | null {
   return itemsOf(fields.options).length >= FEWEST_OPTIONS

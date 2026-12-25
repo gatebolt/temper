@@ -15,6 +15,7 @@ import { newStory } from '../lib/team/core/ticket/story.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { saveRole } from '../lib/team/role-steps.ts';
 import { sessionFiles } from '../lib/team/session-files.ts';
+import { commitFiles } from './helpers/card-repo.mjs';
 import { bootBoard } from './helpers/board-fixture.mjs';
 import { makeRepo } from './helpers/git-fixture.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
@@ -175,6 +176,46 @@ test("another role's session does not attach the Researcher's sources again", as
   await files.attachHistory(order);
   assert.deepEqual(names(), [`${sessionId}.log.md`, `${sessionId}.jsonl.gz`]);
 });
+
+const NOTES = `.scratch/${SLUG}/research/quotes.md`;
+
+async function attachNotes(named, committed = { [NOTES]: `use ${SECRET}\n` }) {
+  const t = await setUp({ role: 'researcher' });
+  commitFiles(t.worktree, committed);
+  return { ...t, ...(await t.files.attachHistory(t.order, [named])) };
+}
+
+test("the Researcher's notes are attached as committed, without the secret", async () => {
+  const { worktree, order, files } = await setUp({ role: 'researcher', sources: { 'page.html': 'x' } });
+  commitFiles(worktree, { [NOTES]: `use ${SECRET}\n` });
+  writeFileSync(join(worktree, NOTES), 'changed');
+  const { links, missing } = await files.attachHistory(order, [NOTES]);
+  assert.deepEqual(names().slice(2), ['source-page.html', 'source-quotes.md']);
+  assert.deepEqual(links, uploaded());
+  assert.deepEqual(missing, []);
+  assert.equal(textOf('source-quotes.md'), 'use ***\n');
+});
+
+test("notes named as a session's log, or as a link, never pass as one on the card", async () => {
+  const forged = `${randomUUID()}.log.md`;
+  const { sessionId, links } = await attachNotes(`.scratch/${SLUG}/research/${forged}`, { [`.scratch/${SLUG}/research/${forged}`]: 'x' });
+  assert.equal(names().at(-1), `source-${forged}`);
+  const reports = [{ at: 0, from: 'the Researcher', text: null, ending: [], links }];
+  const comments = ticketComments({ ...newStory(0), reports }, 9_900).map(({ text }) => text);
+  assert.deepEqual(attachedSessions(comments).map(({ id }) => id), [sessionId]);
+});
+
+for (const [what, named, name, reason] of [
+  ['that are not committed', `.scratch/${SLUG}/research/gone.md`, 'source-gone.md', 'it is not committed'],
+  ['outside the research folder', 'README.md', 'source-README.md', `it is not in .scratch/${SLUG}/research/`],
+  ['that lead out of the research folder', `.scratch/${SLUG}/research/../../../README.md`, 'source-README.md', `it is not in .scratch/${SLUG}/research/`],
+]) {
+  test(`notes ${what} are missing, with the reason`, async () => {
+    const { worktree, missing } = await attachNotes(named);
+    assert.deepEqual(missing, [missingFile(name, reason, join(worktree, named))]);
+    assert.equal(names().length, 2);
+  });
+}
 
 async function setUpQa(shots) {
   const t = await setUp({ role: 'qa' });
@@ -380,26 +421,29 @@ test('deleting the local copies keeps the kept transcript, and is fine with none
   assert.equal(readFileSync(kept, 'utf8'), LOG);
 });
 
+async function saveRoleOf({ options, card, files, order }, result, { getsAnotherTry = false, earlierSessions = [] } = {}) {
+  const work = {
+    o: options, m: { version: null, timeEntries: new Map() }, card, branch: 'b', files,
+    ticket: { story: () => newStory(0), write: async () => {} },
+  };
+  const round = { step: { role: order.invocation.role, task: 1 }, order, failedTries: [], earlierSessions };
+  const ended = {
+    exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '', usage: null, versions: null,
+    context: { peakTokens: 0, windowTokens: null, compactions: [] }, keys: [], startedAt: 0, endedAt: 1,
+  };
+  const ctx = { board: { timeEntry: async () => {} } };
+  await saveRole(work, ctx, { round, ended, result, report: null, log: null }, { next: null, getsAnotherTry, isLastChance: false });
+}
+
 describe('the local files of a round', () => {
   const REPORT = { role: 'engineer', task: 1, round: 1, summary: 'Did it.', fields: {}, questions: ['Which?'] };
   async function save(kind, { getsAnotherTry = false } = {}) {
     const t = await setUp({ stderr: 'oops\n' });
-    const { options, card, files, order, sessionId } = t;
+    const { options, sessionId } = t;
     const earlier = roleSessionFiles(options, 'an-earlier-session');
     for (const file of [earlier.stderr, earlier.snapshots]) writeFileSync(file, 'x\n');
-    const work = {
-      o: options, m: { version: null, timeEntries: new Map() }, card, branch: 'b', files,
-      ticket: { story: () => newStory(0), write: async () => {} },
-    };
-    const step = { role: 'engineer', task: 1 };
-    const round = { step, order, failedTries: [], earlierSessions: ['an-earlier-session'] };
-    const ended = {
-      exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '', usage: null, versions: null,
-      context: { peakTokens: 0, windowTokens: null, compactions: [] }, keys: [], startedAt: 0, endedAt: 1,
-    };
     const result = kind === 'refused' ? { kind, refused: 'no' } : { kind: 'accepted', handoff: { ...REPORT, kind }, failedGates: [] };
-    const ctx = { board: { timeEntry: async () => {} } };
-    await saveRole(work, ctx, { round, ended, result, report: null, log: null }, { next: null, getsAnotherTry, isLastChance: false });
+    await saveRoleOf(t, result, { getsAnotherTry, earlierSessions: ['an-earlier-session'] });
     assert.ok(names().includes(`${sessionId}.log.md`));
     return [t.local.stderr, t.local.snapshots, earlier.stderr, earlier.snapshots].filter(existsSync).length;
   }
@@ -415,4 +459,12 @@ describe('the local files of a round', () => {
   test('stay while it gets another try', async () => {
     assert.equal(await save('refused', { getsAnotherTry: true }), 4);
   });
+});
+
+test("the notes that a Researcher's report names are attached when its round is saved", async () => {
+  const t = await setUp({ role: 'researcher' });
+  commitFiles(t.worktree, { [NOTES]: 'notes\n' });
+  const handoff = { kind: 'done', role: 'researcher', task: 'card', round: 1, summary: 'Did it.', fields: { research: NOTES } };
+  await saveRoleOf(t, { kind: 'accepted', handoff, failedGates: [] });
+  assert.equal(names().at(-1), 'source-quotes.md');
 });

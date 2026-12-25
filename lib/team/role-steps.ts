@@ -13,6 +13,7 @@ import { noteFileText } from './core/note.ts';
 import { roleAtWork } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
+import { researchNotesIn } from './core/roles/researcher.ts';
 import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
@@ -148,7 +149,8 @@ async function attachHistory(
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
-    return { ...(await files.attachHistory(round.order, screenshotsIn(result))), isWhole: true };
+    const named = [...screenshotsIn(result), ...researchNotesIn(result)];
+    return { ...(await files.attachHistory(round.order, named)), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;
     const name = `the history of ${workerOf(round)}`;

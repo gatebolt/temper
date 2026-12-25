@@ -12,6 +12,8 @@ import {
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { cardNames, existingBranch, makeWorktree } from '../lib/team/card-worktree.ts';
+import { reasonOf } from '../lib/team/session-result.ts';
+import { worktreeProblem } from '../lib/team/temper-steps.ts';
 import {
   cardRepo,
   commitFiles,
@@ -22,6 +24,7 @@ import {
   write,
 } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { makeRepo } from './helpers/git-fixture.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 const CARD = { ticket: 'KAN-12', title: 'Export the list as CSV' };
@@ -539,7 +542,7 @@ test('unfinished work is saved in one commit as the user, with new, changed, sta
   });
   rmSync(join(worktree.path, 'gone.txt'));
   git(worktree.path, 'add', 'staged.txt');
-  const saved = worktree.saveUnfinished('the Engineer (task 1)');
+  const saved = worktree.saveUnfinished('the Engineer (task 1)', null);
   assert.equal(saved, worktree.head());
   assert.deepEqual(subjects(worktree.path), ['chore(KAN-12): save the unfinished work of the Engineer (task 1)']);
   assert.equal(git(worktree.path, 'log', '-1', '--format=%an <%ae>'), 'The user <user@example.com>');
@@ -552,11 +555,11 @@ test('unfinished work is saved in one commit as the user, with new, changed, sta
 test('with nothing unfinished there is no commit, also when a staged change was undone on disk', () => {
   const { worktree } = cardAtWork();
   const before = worktree.head();
-  assert.equal(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  assert.equal(worktree.saveUnfinished('the Engineer (task 1)', null), null);
   write(worktree.path, { 'README.md': 'staged\n' });
   git(worktree.path, 'add', 'README.md');
   write(worktree.path, { 'README.md': '# a repo\n' });
-  assert.equal(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  assert.equal(worktree.saveUnfinished('the Engineer (task 1)', null), null);
   assert.equal(worktree.head(), before);
   assert.deepEqual(worktree.changedFiles(), []);
 });
@@ -568,10 +571,53 @@ test('a merge that is not finished is saved as a merge, so that main still count
   host.fetch();
   host.fetchInto(clone);
   assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
-  worktree.saveUnfinished('the Engineer (task 1)');
+  worktree.saveUnfinished('the Engineer (task 1)', null);
   assert.equal(worktree.mainInBranch(), newest);
   assert.match(worktree.read('README.md'), /<<<<<<</);
   assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('a draft in .scratch/ is saved with the other files in one commit, though git ignores it, and alone among its neighbours', () => {
+  const { worktree } = cardAtWork({ files: { '.gitignore': '.scratch/\n' } });
+  const draft = `.scratch/${SLUG}/plan.md`;
+  write(worktree.path, { [draft]: 'a draft\n', [`.scratch/${SLUG}/other.md`]: 'x\n', 'left.txt': 'left\n' });
+  assert.equal(worktree.saveUnfinished('the Tech lead', draft), worktree.head());
+  assert.deepEqual(git(worktree.path, 'show', '--format=', '--name-only', 'HEAD').split('\n'), [draft, 'left.txt']);
+  assert.equal(subjects(worktree.path).length, 1);
+});
+
+test('more file names than fit in one command are saved', () => {
+  const { worktree } = cardAtWork();
+  const folder = Array.from({ length: 3 }, () => 'long'.repeat(50)).join('/');
+  const files = Object.fromEntries(Array.from({ length: 4_000 }, (_, n) => [`${folder}/${n}.txt`, '']));
+  assert.ok(Object.keys(files).join(' ').length > 2 * 1024 * 1024);
+  write(worktree.path, files);
+  assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)', null), null);
+  assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('a tracked folder replaced by a link is not saved, and the reason names its file', () => {
+  const { base, worktree } = cardAtWork({ files: { 'docs/a.md': 'a\n' } });
+  const before = worktree.head();
+  renameSync(join(worktree.path, 'docs'), join(base, 'moved'));
+  symlinkSync(join(base, 'moved'), join(worktree.path, 'docs'));
+  assert.throws(() => worktree.saveUnfinished('the Engineer (task 1)', null), (err) => {
+    assert.equal(reasonOf(err, { secrets: () => [] }), "error: 'docs/a.md' is beyond a symbolic link");
+    return true;
+  });
+  assert.equal(worktree.head(), before);
+});
+
+test('a new nested repo is not saved, and the card says that it is not committed', () => {
+  const { worktree } = cardAtWork();
+  const before = worktree.head();
+  makeRepo(join(worktree.path, 'nested'), { files: { 'a.txt': 'a\n' } });
+  assert.equal(worktree.saveUnfinished('the Engineer (task 1)', null), null);
+  assert.equal(worktree.head(), before);
+  assert.equal(
+    worktreeProblem(worktree, 'the Engineer (task 1)'),
+    'After the Engineer (task 1), these files are changed but not committed:\n```text\nnested/\n```',
+  );
 });
 
 test('a nested repo with a new commit is saved as that commit, and no program that it names runs', () => {
@@ -582,7 +628,7 @@ test('a nested repo with a new commit is saved as that commit, and no program th
   const moved = git(nested, 'commit-tree', '-m', 'moved', 'HEAD^{tree}');
   git(nested, 'update-ref', 'HEAD', moved);
   assert.deepEqual(worktree.changedFiles(), ['nested']);
-  assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)'), null);
+  assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)', null), null);
   assert.equal(git(worktree.path, 'rev-parse', 'HEAD:nested'), moved);
   assert.equal(ran(), false);
 });
@@ -610,7 +656,7 @@ test("temper's commits run no hook, neither the repo's own nor a planted one", (
   assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
   worktree.clearScratch();
   write(worktree.path, { 'left.txt': 'left\n' });
-  assert.notEqual(worktree.saveUnfinished('QA'), null);
+  assert.notEqual(worktree.saveUnfinished('QA', null), null);
   assert.equal(subjects(worktree.path).length, 4);
   assert.equal(existsSync(join(worktree.path, 'hook-ran')), false);
 });
@@ -623,7 +669,7 @@ const OPERATIONS = {
   mergeBase: (worktree) => worktree.mergeBase(),
   takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
-  saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)'),
+  saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)', null),
   read: (worktree) => worktree.read('README.md'),
   filesAt: (worktree) => worktree.filesAt('HEAD'),
   readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
