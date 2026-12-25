@@ -60,8 +60,29 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
   assert.doesNotMatch(text, /hunter/);
 });
 
+test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {
+  const built = [
+    roundBy('architect'), roundBy('tech-lead'), roundBy('engineer', 1), roundBy('reviewer', 1), roundBy('tech-writer'),
+    { kind: 'base-merged' }, roundBy('qa'), { kind: 'scratch-cleared' }, roundBy('check'),
+  ];
+  const nothingToFix = roundBy('engineer', 'card', { fields: { 'nothing-to-fix': 'by chance' } });
+  // The secret starts before the place where the log is cut, and ends after it.
+  const log = `${SECRET} ${'y'.repeat(1_150)}\n${'x'.repeat(8)}`;
+  const redCi = (error) => ({ kind: 'landing-failed', failure: { reason: 'ci-failed', commit: 'c1',
+    checks: ['CI / test', 'ci/ext'], log: `${'an old line\n'.repeat(500)}${log}\n${error}` } });
+  const { changes } = await advance(
+    buildWith([...built, redCi('first error'), nothingToFix, redCi('second error'),
+      roundBy('tech-lead', 'card', { fields: { answer: 'Run it once more.' } }), nothingToFix, redCi('third error')]),
+    {},
+  );
+  const text = needsYouText(changes.ending.needs);
+  for (const error of ['first', 'second', 'third']) assert.match(text, new RegExp(`\n${error} error\n`));
+  assert.equal(text.match(/CI failed on commit c1: CI \/ test, ci\/ext\n/g)?.length, 3);
+  assert.doesNotMatch(text, /hunter|secret/);
+});
+
 test('STATUS says that the user is asked next', () => {
-  assert.equal(turnInWords({ kind: 'ask-user', what: 'It failed', tried: ['once'] }), 'temper asks you how to go on');
+  assert.equal(turnInWords({ kind: 'ask-user', what: 'It failed', tried: [{ text: 'once', log: null }] }), 'temper asks you how to go on');
 });
 
 test('a mirror that must be repaired before main can be asked Blocks the card, with the gate that failed', async () => {

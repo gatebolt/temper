@@ -186,9 +186,9 @@ const ASKED: Extract<Step, { kind: 'ask-user' }> = {
   kind: 'ask-user',
   what: 'QA has failed 3 times in a row on the whole card, the last time after a decision',
   tried: [
-    'QA (round 1):\nC1 fail — it is empty',
-    'The Tech lead decided:\nQuote it.',
-    'QA (round 3):\nC1 fail — a comma',
+    { text: 'QA (round 1):\nC1 fail — it is empty', log: null },
+    { text: 'The Tech lead decided:\nQuote it.', log: null },
+    { text: 'QA (round 3):\nC1 fail — a comma', log: null },
   ],
 };
 
@@ -200,10 +200,29 @@ test('the user is told each thing that was tried, in order, and what to do with 
 });
 
 test('five very long tries all have room in NEEDS YOU', () => {
-  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => `try number ${n}\n${'a long line\n'.repeat(2_000)}`);
+  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => ({
+    text: `try number ${n}\n${'a long line\n'.repeat(2_000)}`,
+    log: null,
+  }));
   const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
   for (const n of [1, 2, 3, 4, 5]) assert.match(text, new RegExp(`^try number ${n}$`, 'm'));
   assert.equal(text.match(/… cut to fit/g)?.length, 5);
+});
+
+test('five failed CI runs all have room in NEEDS YOU, each with its checks and the last line of its log', () => {
+  const log = (n: number) => `${'a long line\n'.repeat(2_000)}error number ${n}`;
+  const names = Array.from({ length: 200 }, (_, i) => `CI / shard ${i}`).join(', ');
+  const [first, ...later] = [1, 2, 3, 4, 5].map((n) => ({ text: `commit c${n}: ${names}`, log: log(n) }));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.match(text, new RegExp(`^commit c${n}: CI / shard 0, CI / shard 1,`, 'm'));
+    assert.match(text, new RegExp(`a long line\nerror number ${n}$`, 'm'));
+  }
+});
+
+test('a short log of failed CI is shown whole', () => {
+  const { happened } = whatWasTried({ ...ASKED, tried: [{ text: 'CI failed: CI / test', log: 'not ok 1' }] }, BRANCH);
+  assert.equal(happened, `${ASKED.what}:\n${fenced('CI failed: CI / test', 'not ok 1')}`);
 });
 
 test('the card stops after a session that died, with its error', () => {

@@ -20,7 +20,7 @@ const fixed = (id: string): PreviousAnswer => ({ id, status: 'fixed', text: '' }
 const landing = (failure: LandingFailure): FailedWork => ({ kind: 'landing-failed', failure });
 
 const GATE = landing({ reason: 'land-failed', detail: 'pnpm test failed' });
-const RED_CI = landing({ reason: 'ci-failed', commit: 'c1', log: 'not ok 1' });
+const RED_CI = landing({ reason: 'ci-failed', commit: 'c1', checks: ['CI / test'], log: 'not ok 1' });
 const CONFLICT = landing({ reason: 'conflict', files: ['lib/a.ts'] });
 const READY: CardEvent = { kind: 'ready-to-merge' };
 const FIX = roundBy('engineer');

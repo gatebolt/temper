@@ -34,7 +34,6 @@ const MIRROR_CONFIG: Record<string, string[]> = {
 const MIRROR_REDIRECTS = ['objects/info/alternates', 'commondir', 'gitdir', 'info/grafts'];
 // A config bigger than this is not one `git init` wrote.
 const MIRROR_CONFIG_MAX = 4096;
-const RUNS_SEARCHED = 20;
 const PRS_SEARCHED = 100;
 
 const realOrSelf = (p: string) => { try { return realpathSync(p); } catch { return p; } };
@@ -167,7 +166,6 @@ export type GitHost = {
   failedChecks(sha: string): FailedCheck[];
   ciFor(checks: FailedCheck[], sha: string): Ci;
   headSha(number: number | string): string;
-  failedLog(branch: string, headSha: string): string;
   jobLog(id: number): string | null;
 };
 
@@ -277,15 +275,6 @@ export function githubHost({
   const withJobs = (run: WorkflowRun) => ({ run,
     jobs: everyPage<{ jobs: Job[] }>(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).flatMap(({ jobs }) => jobs) });
   const workflowName = (id: number) => json<{ name: string }>(['api', `repos/${repo}/actions/workflows/${id}`]).name;
-  // Null when GitHub has no log, as for one that has expired.
-  const endOfLog = (args: string[]) => {
-    try {
-      return run(['run', 'view', ...args, '--repo', repo, '--log-failed']).split('\n').slice(-LOG_LINES).join('\n');
-    } catch (err) {
-      if (NO_LOG.test(stderrOf(err))) return null;
-      throw err;
-    }
-  };
 
   return {
     repo,
@@ -371,14 +360,15 @@ export function githubHost({
       const isSameWorkflow = (r: WorkflowRun) => checks.some(({ workflowId }) => workflowId === r.workflow_id);
       return { runs: runsOn(sha).filter(isSameWorkflow).map(withJobs), statuses: statusesOn(sha) };
     },
-    // The newest failed run of that commit: with several workflows the newest run is often one that passed.
-    failedLog(branch: string, headSha: string) {
-      const runs = json<{ databaseId: number; conclusion: string; headSha: string }[]>(['run', 'list', '--repo', repo, '--branch', branch,
-        '--json', 'databaseId,conclusion,headSha', '--limit', String(RUNS_SEARCHED)]);
-      const found = runs.find((r) => r.conclusion === 'failure' && r.headSha === headSha);
-      if (!found) return `(no failed run log found on ${branch} at ${headSha} in its last ${RUNS_SEARCHED} runs)`;
-      return endOfLog([String(found.databaseId)]) ?? '(GitHub has no log of the failed run)';
+    // Null when GitHub has no log, as for one that has expired.
+    jobLog(id: number) {
+      try {
+        const log = run(['run', 'view', '--job', String(id), '--repo', repo, '--log-failed']);
+        return log.split('\n').slice(-LOG_LINES).join('\n');
+      } catch (err) {
+        if (NO_LOG.test(stderrOf(err))) return null;
+        throw err;
+      }
     },
-    jobLog: (id: number) => endOfLog(['--job', String(id)]),
   };
 }

@@ -76,7 +76,7 @@ function namedValueLines(note: UnlistedNote): string[] {
     case 'land-failed':
       return [`detail: ${note.detail}`];
     case 'ci-failed':
-      return [`log: ${note.log}`];
+      return [...listLines('checks', note.checks), `log: ${note.log}`];
     case 'answer':
       return [...questionLines(note.questions), `answer: ${note.answer}`];
     case 'wip-saved':

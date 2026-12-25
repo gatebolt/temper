@@ -19,7 +19,10 @@ import { failuresIn, findingsStillOpen, judgeInWords, type Streak } from './loop
 
 const QA_LEVEL: QaLevel = 1;
 
+// A log is kept for its end, where the error is.
+export type Tried = { text: string; log: string | null };
 type Fixer = Pick<HandoffName, 'role' | 'task' | 'round'>;
+type RedCi = Extract<LandingFailure, { reason: 'ci-failed' }>;
 
 export function engineerNote(failed: FailedWork, round: number): Note {
   if (failed.kind === 'landing-failed') return landingNote(failed.failure, round);
@@ -61,9 +64,9 @@ export function whatFailedAgain(streak: Streak): string {
   return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
 }
 
-export function whatWasTriedIn({ earlier, last, decision }: Streak): [string, ...string[]] {
-  const decided = decision === null ? [] : [decisionInWords(decision.round.handoff)];
-  return atLeastOne([...earlier.map(({ event }) => failureInWords(event)), ...decided, failureInWords(last.event)]);
+export function whatWasTriedIn({ earlier, last, decision }: Streak): [Tried, ...Tried[]] {
+  const decided = decision === null ? [] : [{ text: decisionInWords(decision.round.handoff), log: null }];
+  return atLeastOne([...earlier.map(({ event }) => failedTry(event)), ...decided, failedTry(last.event)]);
 }
 
 function whyDecide(streak: Streak): string {
@@ -78,9 +81,17 @@ function failuresInWords(streak: Streak): string {
   return `${judgeInWords(judge)} ${failed} ${failuresIn(streak)} times in a row on ${taskText(task)}`;
 }
 
-function failureInWords(failed: FailedWork): string {
-  const lines = openLines(failed).join('\n');
-  return failed.kind === 'landing-failed' ? lines : `${roleAtWork(failed.handoff)}:\n${lines}`;
+function failedTry(failed: FailedWork): Tried {
+  if (failed.kind === 'landing-failed') {
+    const { failure } = failed;
+    if (failure.reason === 'ci-failed') return { text: redChecks(failure), log: failure.log };
+    return { text: landingLines(failure).join('\n'), log: null };
+  }
+  return { text: `${roleAtWork(failed.handoff)}:\n${openLines(failed).join('\n')}`, log: null };
+}
+
+function redChecks({ commit, checks }: RedCi): string {
+  return `CI failed on commit ${commit}: ${checks.join(', ')}`;
 }
 
 function decisionInWords(handoff: DoneHandoff): string {
@@ -100,7 +111,7 @@ function landingLines(failure: LandingFailure): string[] {
     case 'land-failed':
       return [`landing failed: ${failure.detail}`];
     case 'ci-failed':
-      return [`CI failed on commit ${failure.commit}: ${failure.log}`];
+      return [`${redChecks(failure)}\n${failure.log}`];
     case 'conflict':
       return failure.files.map((file) => `conflict in ${file}`);
   }
@@ -137,7 +148,7 @@ function landingNote(failure: LandingFailure, round: number): Note {
     case 'land-failed':
       return { ...header, reason: failure.reason, detail: failure.detail };
     case 'ci-failed':
-      return { ...header, reason: failure.reason, log: failure.log };
+      return { ...header, reason: failure.reason, checks: failure.checks, log: failure.log };
     case 'conflict':
       return { ...header, reason: failure.reason, files: failure.files };
   }

@@ -150,7 +150,7 @@ const TWO_FINDINGS: Note = {
   ],
 };
 const CONFLICT: Note = { ...toEngineer, reason: 'conflict', files: ['lib/csv.ts'] };
-const CI_FAILED: Note = { ...toEngineer, reason: 'ci-failed', log: 'one test timed out' };
+const CI_FAILED: Note = { ...toEngineer, reason: 'ci-failed', checks: ['CI / test'], log: 'one test timed out' };
 const NO_TEST = 'no-failing-test:';
 const RENAME = '- R2 — a rename changes no behaviour';
 const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';

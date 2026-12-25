@@ -91,8 +91,8 @@ const texts: readonly [string, Note, string][] = [
   ],
   [
     'a ci-failed note',
-    { ...header, reason: 'ci-failed', log: 'not ok 1\n  expected: 2\ndone' },
-    `CI failed:\n${headerText}\nlog: not ok 1\n  expected: 2\ndone`,
+    { ...header, reason: 'ci-failed', checks: ['CI / test', 'ci/ext'], log: 'not ok 1\n  expected: 2\ndone' },
+    `CI failed:\n${headerText}\nchecks:\n- CI / test\n- ci/ext\nlog: not ok 1\n  expected: 2\ndone`,
   ],
   [
     'a conflict note',

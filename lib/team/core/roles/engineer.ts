@@ -187,7 +187,13 @@ const reviewNote: Note = {
 
 const conflictNote: Note = { ...fixNoteHeader, from: 'watcher', reason: 'conflict', files: ['lib/export/csv.ts'] };
 
-const ciNote: Note = { ...fixNoteHeader, from: 'watcher', reason: 'ci-failed', log: 'no space left on device' };
+const ciNote: Note = {
+  ...fixNoteHeader,
+  from: 'watcher',
+  reason: 'ci-failed',
+  checks: ['CI / test'],
+  log: 'no space left on device',
+};
 
 export const engineer: RoleSpec = {
   role: 'engineer',

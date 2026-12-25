@@ -7,7 +7,7 @@ import type { DoneHandoff, Role, TaskRef } from '../types.ts';
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
-  | { reason: 'ci-failed'; commit: string; log: string }
+  | { reason: 'ci-failed'; commit: string; checks: [string, ...string[]]; log: string }
   | { reason: 'conflict'; files: [string, ...string[]] };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };

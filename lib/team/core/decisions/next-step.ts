@@ -30,6 +30,7 @@ import {
   qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
+  type Tried,
 } from './step-notes.ts';
 
 export type RoleStep = {
@@ -48,7 +49,7 @@ export type Step =
   | { kind: 'merge-base' }
   | { kind: 'clear-scratch' }
   | { kind: 'land' }
-  | { kind: 'ask-user'; what: string; tried: readonly [string, ...string[]] };
+  | { kind: 'ask-user'; what: string; tried: readonly [Tried, ...Tried[]] };
 
 type Events = readonly CardEvent[];
 type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;

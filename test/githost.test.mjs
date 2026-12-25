@@ -403,29 +403,6 @@ test('github host: headSha is the head commit of the pull request', () => {
   assert.equal(host.headSha(7), 'a'.repeat(40));
 });
 
-test('github host: failedLog returns the last failed run log tail', () => {
-  const log = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 42, log, headSha: 'aaa' } } });
-  const tail = host.failedLog('feat/x', 'aaa').split('\n');
-  assert.equal(tail.length, 200);
-  assert.equal(tail.at(-1), 'line 300');
-  assert.match(host.failedLog('none', 'aaa'), /no failed run log found on none/);
-});
-
-test('github host: failedLog skips runs that passed, and runs of any other commit', () => {
-  const { host, calls } = ghFixture({ runs: { 'feat/x': [
-    { id: 3, log: 'lint passed', conclusion: 'success', headSha: 'bbb' },
-    { id: 2, log: 'FAIL: new test', conclusion: 'failure', headSha: 'bbb' },
-    { id: 1, log: 'FAIL: old test', conclusion: 'failure', headSha: 'aaa' },
-  ], 'feat/y': [{ id: 9, log: 'ok', conclusion: 'success' }] } });
-  assert.equal(host.failedLog('feat/x', 'bbb'), 'FAIL: new test');
-  assert.equal(host.failedLog('feat/x', 'aaa'), 'FAIL: old test');
-  assert.match(host.failedLog('feat/x', 'ccc'), /no failed run log found on feat\/x at ccc/);
-  assert.match(host.failedLog('feat/y', 'aaa'), /no failed run log found on feat\/y/);
-  const list = calls().find((c) => c[0] === 'run' && c[1] === 'list');
-  assert.ok(list.includes('databaseId,conclusion,headSha'), JSON.stringify(list));
-});
-
 test('github host: gh and network git failures are HostErrors; a non-fast-forward push is rejected', () => {
   const { host, setState, seed, clone } = ghFixture();
   setState({ fail: { 'pr create': 'HTTP 502: Bad Gateway' } });
@@ -575,11 +552,11 @@ test('github host: jobLog returns the end of the log of that job', () => {
   assert.deepEqual([tail.length, tail.at(-1)], [200, 'line 300']);
 });
 
-test('github host: failedLog survives a log over 1 MiB', () => {
+test('github host: jobLog survives a log over 1 MiB', () => {
   const log = Array.from({ length: 40000 }, (_, i) => `line ${i + 1} ${'x'.repeat(40)}`).join('\n');
   assert.ok(log.length > 1024 * 1024);
-  const { host } = ghFixture({ runs: { 'feat/x': { id: 1, log, headSha: 'aaa' } } });
-  const tail = host.failedLog('feat/x', 'aaa').split('\n');
+  const { host } = ghFixture({ jobLogs: { 42: log } });
+  const tail = host.jobLog(42).split('\n');
   assert.equal(tail.length, 200);
   assert.match(tail.at(-1), /^line 40000 /);
 });

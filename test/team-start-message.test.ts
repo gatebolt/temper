@@ -256,7 +256,7 @@ test('a chore engineer is not told about a failing test', () => {
 test('an Engineer on a fix round may give a reason in place of a failing test', () => {
   const block = rulesBlock(
     invocation('engineer', {
-      note: { ...noteTo('engineer'), reason: 'ci-failed', log: 'timed out' },
+      note: { ...noteTo('engineer'), reason: 'ci-failed', checks: ['CI / test'], log: 'timed out' },
       notePath: '.scratch/export-csv/note.md',
     }),
   );

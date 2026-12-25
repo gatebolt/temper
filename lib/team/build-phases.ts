@@ -164,22 +164,19 @@ async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Ad
 }
 
 function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
-  return blocked(whatWasTried({ ...step, tried: redactedEach(step.tried, o) }, branch));
+  return blocked(whatWasTried(redactedAll(step, o), branch));
 }
 
 // Notes and decisions quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
   const { note, decision } = step;
-  const quoted: Pick<RoleStep, 'note' | 'decision'> = JSON.parse(
-    JSON.stringify({ note, decision }, (_key, value: unknown) =>
-      typeof value === 'string' ? redacted(value, o) : value,
-    ),
-  );
-  return { ...step, ...quoted };
+  return { ...step, ...redactedAll({ note, decision }, o) };
 }
 
-function redactedEach([first, ...later]: readonly [string, ...string[]], o: CycleOptions): [string, ...string[]] {
-  return [redacted(first, o), ...later.map((text) => redacted(text, o))];
+function redactedAll<T extends object>(quoted: T, o: CycleOptions): T {
+  return JSON.parse(
+    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, o) : value)),
+  );
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {

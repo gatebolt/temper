@@ -44,7 +44,7 @@ export type Note = NoteHeader &
     | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]]; findings: Finding[] }
     | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
     | { reason: 'land-failed'; detail: string }
-    | { reason: 'ci-failed'; log: string }
+    | { reason: 'ci-failed'; checks: [string, ...string[]]; log: string }
     | { reason: 'conflict'; files: [string, ...string[]] }
     | { reason: 'answer'; questions: Questions; answer: string }
     | { reason: 'qa-level'; level: QaLevel }

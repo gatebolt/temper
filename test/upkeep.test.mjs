@@ -21,6 +21,8 @@ const git = (args) =>
 const PROJECT = 'project/kan-1-ship-it';
 const URL = 'https://github.com/o/app/pull/1';
 const HEAD = 'a'.repeat(40);
+const ended = (name, conclusion) => ({ name, status: 'completed', conclusion });
+const RED_RUN = { id: 77, workflow_id: 1, event: 'push', ...ended('CI', 'failure'), jobs: [{ id: 77000, ...ended('test', 'failure') }] };
 
 let fake;
 afterEach(async () => { await fake?.close(); fake = undefined; });
@@ -34,7 +36,7 @@ function commitFile(dir, file, text, message) {
 
 // A bare repo stands in for GitHub, with PR #1 open from the card's branch to main. `kind` 'ticket' is a parentless
 // card on its own branch; 'project' is Initiative KAN-1 on PROJECT. The clone has the branch in a worktree.
-async function setup({ kind = 'ticket', column = 'In Progress', labels = [], checks = [], phase = 'ci' } = {}) {
+async function setup({ kind = 'ticket', column = 'In Progress', labels = [], checks = [], runs = [], phase = 'ci' } = {}) {
   const lines = [];
   const booted = await bootBoard(TOKEN, { prefix: 'temper-upkeep-', events: (l) => lines.push(l) });
   ({ fake } = booted);
@@ -69,12 +71,10 @@ process.exit(r.status ?? 1);
 `);
   const stateFile = join(base, 'gh-state.json');
   const gh = fakeGh(join(base, 'bin'), stateFile, {
-    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, title: 't', body: 'b',
+    prs: [{ number: 1, head: branch, base: 'main', url: URL, state: 'OPEN', checks, runs, title: 't', body: 'b',
       headSha: HEAD }],
-    runs: { [branch]: [
-      { id: 78, log: 'FAIL: a commit that is not the head', headSha: 'b'.repeat(40) },
-      { id: 77, log: 'test\tstep\tFAIL: thing is wrong', headSha: HEAD },
-    ] },
+    workflows: { 1: 'CI' },
+    jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong' },
   });
   const host = githubHost({ repo: 'o/app', remote, gh, mirror: join(base, 'mirror.git'),
     env: { ...fakeGhEnv(stateFile), PATH: `${join(base, 'gitbin')}:${process.env.PATH}` } });
@@ -226,11 +226,11 @@ test('pending waits', async () => {
 });
 
 test('red posts the failed log without its secrets, and Blocks the card once', async () => {
-  const t = await setup({ column: 'In Review', checks: ['pass', 'fail'] });
+  const t = await setup({ column: 'In Review', checks: ['pass'], runs: [RED_RUN] });
   assert.equal(await t.upkeep({ secrets: () => ['thing is'] }), 'blocked');
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(t.prs.get(t.card.id).phase, 'blocked');
-  const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\ntest\tstep\tFAIL: *** wrong\n```'));
+  const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\nCI / test\n\ntest\tstep\tFAIL: *** wrong\n```'));
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
   assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to In Progress`));
@@ -240,9 +240,9 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
 });
 
 test('a push right after the checks were read does not change which log is posted', async () => {
-  const t = await setup({ checks: ['fail'] });
+  const t = await setup({ runs: [RED_RUN] });
   // GitHub still knows the older commit's checks.
-  t.setGh({ commits: { [HEAD]: { checks: ['fail'] } } });
+  t.setGh({ commits: { [HEAD]: { runs: [RED_RUN] } } });
   const checks = (head) => {
     const outcome = t.host.checks(head);
     t.setPr({ headSha: 'c'.repeat(40) });
@@ -253,33 +253,33 @@ test('a push right after the checks were read does not change which log is poste
 });
 
 test('a long log of a failed CI keeps its end', async () => {
-  const t = await setup({ checks: ['fail'] });
+  const t = await setup({ runs: [RED_RUN] });
   const log = `${'x'.repeat(12_000)}\nthe reason`;
-  assert.equal(await t.upkeep({ host: { ...t.host, failedLog: () => log } }), 'blocked');
-  assert.ok(t.comments().some((c) => c.includes('CI failed:') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
+  assert.equal(await t.upkeep({ host: { ...t.host, jobLog: () => log } }), 'blocked');
+  assert.ok(t.comments().some((c) => c.includes('CI failed:\n\n```\nCI / test\n\nxxx') && c.includes('x\nthe reason\n```')), t.comments().join('\n').slice(-300));
 });
 
 // What the watcher gives upkeep for a card that temper holds.
 const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
 
 test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
-  const t = await setup({ column: 'In Review', phase: 'review', checks: ['fail'] });
+  const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
   const sent = [];
   const secret = 'a-long-secret';
   // Cut before it is redacted, the log would start in the middle of the secret.
-  const failedLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
+  const jobLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
   const before = t.comments();
-  assert.equal(await t.upkeep({ host: { ...t.host, failedLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
-  const [[ticket, { reason, commit, log }], ...more] = sent;
-  assert.deepEqual([ticket, reason, commit, more], ['KAN-1', 'ci-failed', HEAD, []]);
+  assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
+  const [[ticket, { reason, commit, checks, log }], ...more] = sent;
+  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test'], []]);
   assert.equal(log, `${'x'.repeat(8_990)}the reason`);
   assert.deepEqual(t.comments(), before);
 });
 
 describe('a check that failed on the pull request', () => {
-  const ended = (name, conclusion) => ({ name, status: 'completed', conclusion });
   const goingOn = (name) => ({ name, status: 'in_progress', conclusion: null });
   const FAILED_RUN = 77;
+  const NO_LOG = '(GitHub has no log of these checks)';
   const WORKFLOWS = { 1: 'CI', 2: 'Style' };
   const runOf = (id, workflow, given, changes = {}) => {
     const jobs = given.map((job, i) => ({ id: id * 1000 + i, ...job }));
@@ -295,9 +295,7 @@ describe('a check that failed on the pull request', () => {
     const t = await setup({ column: 'In Review', phase: 'review' });
     t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('build', 'success')]),
       runOf(79, 'Style', [ended('lint', 'failure')])] });
-    t.setGh({ workflows: WORKFLOWS, jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 79000: 'lint\tstep\tFAIL: a long line' }, runs: { [t.branch]: [
-      { id: 79, log: 'lint\tstep\tFAIL: a long line', headSha: HEAD }, { id: FAILED_RUN, log: 'test\tstep\tFAIL: thing is wrong', headSha: HEAD },
-    ] } });
+    t.setGh({ workflows: WORKFLOWS, jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 79000: 'lint\tstep\tFAIL: a long line' } });
     setMain(t, main);
     const sent = [];
     return { ...t, sent, upkeep: (over) => t.upkeep({ ...holdingTheCard(sent), ...over }) };
@@ -419,7 +417,7 @@ describe('a check that failed on the pull request', () => {
   test('shows its own log, though another job of the same run failed too', async () => {
     const t = await withRedJobs({ runs: [runOf(5, 'CI', [ended('test', 'failure')])] });
     t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('zip', 'failure')])] });
-    t.setGh({ runs: { [t.branch]: { id: FAILED_RUN, headSha: HEAD, log: 'test\tstep\tFAIL: thing is wrong\nzip\tstep\tFAIL: no space' } } });
+    t.setGh({ jobLogs: { 77000: 'test\tstep\tFAIL: thing is wrong', 77001: 'zip\tstep\tFAIL: no space' } });
     await assertBlockedFor(t, 'CI / test');
     const log = t.comments().find((text) => text.includes('CI failed:'));
     assert.match(log, /FAIL: thing is wrong\n```/);
@@ -449,7 +447,43 @@ describe('a check that failed on the pull request', () => {
     const t = await withRedJobs({});
     t.setGh({ fail: { 'run view': 'failed to get run log: HTTP 410' } });
     assert.equal(await t.upkeep(), 'fixing');
-    assert.deepEqual(t.sent.map(([, { log }]) => log), ['(GitHub has no log of the failed run)']);
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['CI / test', 'Style / lint'], NO_LOG]]);
+  });
+
+  test('on the card only can be a commit status: the fix is told its name', async () => {
+    const t = await withRedJobs({});
+    t.setPr({ runs: [], statuses: [{ context: 'ci/ext', state: 'failure' }] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['ci/ext'], NO_LOG]]);
+  });
+
+  test('on the card only can be a job that timed out, beside a status: the fix gets both names and the log', async () => {
+    const t = await withRedJobs({});
+    const timedOut = { ...runOf(FAILED_RUN, 'CI', [ended('test', 'timed_out')]), conclusion: 'timed_out' };
+    const notStarted = { ...runOf(80, 'Style', []), conclusion: 'startup_failure' };
+    t.setPr({ runs: [notStarted, timedOut], statuses: [{ context: 'ci/ext', state: 'failure' }] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]),
+      [[['Style', 'CI / test', 'ci/ext'], 'test\tstep\tFAIL: thing is wrong']]);
+  });
+
+  test('on the card only is told by the run that failed, not by one that passed when it ran again', async () => {
+    const t = await withRedJobs({});
+    t.setPr({ runs: [runOf(81, 'CI', [ended('test', 'success')]), runOf(79, 'Style', [ended('lint', 'failure')]),
+      runOf(FAILED_RUN, 'CI', [ended('test', 'failure')])] });
+    assert.equal(await t.upkeep(), 'fixing');
+    assert.deepEqual(t.sent.map(([, { checks, log }]) => [checks, log]), [[['Style / lint'], 'lint\tstep\tFAIL: a long line']]);
+  });
+
+  test('is still named, without secrets, when hundreds failed and the log is long', async () => {
+    const t = await setup({ phase: 'review' });
+    const statuses = Array.from({ length: 300 }, (_, i) => ({ context: `ci/${TOKEN}/a-rather-long-name-${i}`, state: 'failure' }));
+    t.setPr({ runs: [RED_RUN], statuses });
+    const jobLog = () => `${'x'.repeat(12_000)}\nthe reason`;
+    assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [TOKEN] }), 'blocked');
+    const comment = t.comments().find((text) => text.includes('CI failed:'));
+    assert.match(comment, /CI \/ test\nci\/\*\*\*\/a-rather-long-name-0\n[^]*xxx\nthe reason\n```/);
+    assert.ok(comment.length < 9_100, String(comment.length));
   });
 
   test('and passes when it is run again, while temper waits for main, is ready to merge', async () => {

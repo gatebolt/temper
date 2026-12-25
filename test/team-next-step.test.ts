@@ -52,7 +52,7 @@ const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome => ({
 });
 const ANSWER = 'Quote the field in csv.ts, not in rows.ts.';
 const NOTHING_TO_FIX: Outcome = { fields: { 'nothing-to-fix': 'the runner had no disk space' } };
-const CI_FAILED: LandingFailure = { reason: 'ci-failed', commit: 'c1', log: 'no space left' };
+const CI_FAILED: LandingFailure = { reason: 'ci-failed', commit: 'c1', checks: ['CI / test', 'ci/ext'], log: 'no space left' };
 const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnpm test failed' };
 const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
 
@@ -347,7 +347,11 @@ for (const [what, script, note] of [
     { landings: [GATE_FAILED] },
     { from: 'watcher', reason: 'land-failed', detail: 'pnpm test failed' },
   ],
-  ['the log of red CI', { landings: [CI_FAILED] }, { from: 'watcher', reason: 'ci-failed', log: 'no space left' }],
+  [
+    'the checks of red CI and a log',
+    { landings: [CI_FAILED] },
+    { from: 'watcher', reason: 'ci-failed', checks: ['CI / test', 'ci/ext'], log: 'no space left' },
+  ],
   ['the files in conflict', { landings: [CONFLICT] }, { from: 'watcher', reason: 'conflict', files: ['lib/a.ts'] }],
 ] satisfies [string, Script, object][]) {
   test(`the Engineer's note for the whole card has ${what}`, () => {
@@ -803,7 +807,7 @@ test('docs that fail QA twice: the Tech lead decides, and the Tech writer goes o
 
 for (const [what, failure, open] of [
   ['a gate', GATE_FAILED, ['landing failed: pnpm test failed']],
-  ['CI', CI_FAILED, ['CI failed on commit c1: no space left']],
+  ['CI', CI_FAILED, ['CI failed on commit c1: CI / test, ci/ext\nno space left']],
   ['a conflict', CONFLICT, ['conflict in lib/a.ts']],
 ] satisfies [string, LandingFailure, string[]][]) {
   test(`the second failed landing in a row, by ${what}, goes to the Tech lead`, () => {
@@ -838,10 +842,10 @@ test('a finding after the decision asks the user, with each round and the decisi
     kind: 'ask-user',
     what: 'The Reviewer has blocked 3 times in a row on task 1, the last time after a decision',
     tried: [
-      'The Reviewer (task 1, round 1):\nblocking: R1 lib/a.ts:3 R1 is wrong',
-      'The Reviewer (task 1, round 2):\nblocking: R1 lib/a.ts:3 R1 is wrong',
-      `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`,
-      'The Reviewer (task 1, round 3):\nblocking: R3 lib/a.ts:3 R3 is wrong',
+      { text: 'The Reviewer (task 1, round 1):\nblocking: R1 lib/a.ts:3 R1 is wrong', log: null },
+      { text: 'The Reviewer (task 1, round 2):\nblocking: R1 lib/a.ts:3 R1 is wrong', log: null },
+      { text: `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`, log: null },
+      { text: 'The Reviewer (task 1, round 3):\nblocking: R3 lib/a.ts:3 R3 is wrong', log: null },
     ],
   });
 });
@@ -849,10 +853,10 @@ test('a finding after the decision asks the user, with each round and the decisi
 test('a landing that fails after the decision asks the user, whatever failed before', () => {
   const { asked } = follow(oneTask, { landings: [GATE_FAILED, CI_FAILED, CONFLICT] });
   assert.deepEqual(asked?.tried, [
-    'landing failed: pnpm test failed',
-    'CI failed on commit c1: no space left',
-    `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`,
-    'conflict in lib/a.ts',
+    { text: 'landing failed: pnpm test failed', log: null },
+    { text: 'CI failed on commit c1: CI / test, ci/ext', log: 'no space left' },
+    { text: `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`, log: null },
+    { text: 'conflict in lib/a.ts', log: null },
   ]);
 });
 

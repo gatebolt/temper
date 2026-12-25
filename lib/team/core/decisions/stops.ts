@@ -2,9 +2,10 @@ import { COLUMN } from '../../../workflow.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { partyInWords, roleAtWork } from '../parties.ts';
-import { cutTo, type NeedsYou } from '../ticket/needs-you.ts';
+import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
+import type { Tried } from './step-notes.ts';
 
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
@@ -57,7 +58,13 @@ export function refusedTwice(who: string, tries: readonly FailedTry[], branch: s
 
 // `tried` is cut to size here, so it must be redacted already.
 export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
-  return stopped(withDetails(what, [tried.map((text) => cutTo(LONGEST_TRY, text)).join('\n\n')]), branch);
+  return stopped(withDetails(what, [tried.map(tryInShort).join('\n\n')]), branch);
+}
+
+function tryInShort({ text, log }: Tried): string {
+  if (log === null) return cutTo(LONGEST_TRY, text);
+  const what = cutTo(LONGEST_TRY / 2, text);
+  return `${what}\n${cutToEnd(LONGEST_TRY - what.length, log)}`;
 }
 
 export function stopped(happened: string, branch: string): NeedsYou {

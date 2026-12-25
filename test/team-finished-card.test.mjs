@@ -21,7 +21,7 @@ before(openBuildRigs);
 after(closeBuildRigs);
 
 const LOG = 'not ok 1 - a comma splits the field\n\n  expected: 2\n- actual: 3';
-const CI_FAILED = { reason: 'ci-failed', commit: 'c'.repeat(40), log: LOG };
+const CI_FAILED = { reason: 'ci-failed', commit: 'c'.repeat(40), checks: ['CI / test'], log: LOG };
 const PULL_HEAD = 'pull/1/head';
 const NOTHING_TO_FIX = session(report(4));
 const TEAM = ['architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card'];
@@ -117,7 +117,7 @@ describe('a finished pull request with red CI', { concurrency: 3 }, () => {
     assert.match(t.comment('STATUS'), /a draft again/);
     await assertReadyToLand(t);
     assert.deepEqual(fixRoles(t), ['engineer card', 'reviewer card', 'qa card', 'check card']);
-    assert.ok(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]).endsWith(`\nlog: ${LOG}`));
+    assert.ok(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]).endsWith(`\nchecks:\n- CI / test\nlog: ${LOG}`));
     assert.equal(t.comments().filter((text) => text.includes('**STATUS**')).length, 1, 'the story of the card goes on');
     assert.doesNotMatch(t.comment('STATUS'), /don't merge yet/);
   });
@@ -146,7 +146,7 @@ describe('a finished pull request with red CI', { concurrency: 3 }, () => {
     await assertReadyToLand(t);
     assert.deepEqual(fixRoles(t), ['engineer card', 'tech-lead card', 'engineer card']);
     const note = noteFileOf(t, sessionsBy(t, 'tech-lead', 'card')[1]);
-    assert.ok(note.endsWith(`\nopen:\n- CI failed on commit ${CI_FAILED.commit}: ${LOG.replaceAll('\n', '\n  ')}`), note);
+    assert.ok(note.endsWith(`\nopen:\n- CI failed on commit ${CI_FAILED.commit}: CI / test\n  ${LOG.replaceAll('\n', '\n  ')}`), note);
     await breaks(t);
     await t.claim();
     await t.finish();
