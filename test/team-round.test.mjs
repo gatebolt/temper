@@ -785,6 +785,37 @@ describe('an Engineer who merges main on a fix round', { concurrency: 5 }, () =>
     });
   }
 
+  async function changeBehaviourToo(orderOfWork) {
+    const t = cardAtWork();
+    const testOf = (version) => `import { version } from '../${CODE}';\nif (version !== ${version}) throw new Error('not yet');`;
+    commitFiles(t.worktree.path, { [CODE]: 'export const version = 1;\n', [TEST]: testOf(1) });
+    const theirs = 'export const theirs = 1;';
+    t.pushToMain({ [CODE]: `${theirs}\n` });
+    const failsFirst = [writeFile(TEST, testOf(2)), bash(`node --test ${TEST}`), commitOnly(TEST)];
+    const solves = [{ sh: '! git merge -q origin/main' }, writeFile(CODE, `export const version = 1;\n${theirs}`), commitOnly(CODE)];
+    const note = { from: 'watcher', to: 'engineer', about: { role: null, task: 1, round: 2 }, reason: 'conflict', files: [CODE] };
+    const { result } = await play(t, { ...ENGINEER, round: 2, note }, {
+      plan: [TASK],
+      actionsFor: (order) => [
+        ...loadSkills('engineer'), ...orderOfWork({ failsFirst, solves }),
+        writeFile(CODE, `export const version = 2;\n${theirs}`), commitOnly(CODE), bash(`node --test ${TEST}`),
+        ...handOver(order, exampleFor(order, 2).replace('- R2 —', '- the whole round —')),
+      ],
+    });
+    return result;
+  }
+
+  test('may change behaviour too, with a test that failed before the merge', async () => {
+    const result = await changeBehaviourToo(({ failsFirst, solves }) => [...failsFirst, ...solves]);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('is refused for a test that failed only after the solved conflict', async () => {
+    const { kind, refused } = await changeBehaviourToo(({ failsFirst, solves }) => [...solves, ...failsFirst]);
+    assert.equal(kind, 'refused');
+    assert.ok(refused.includes(CODE), refused);
+  });
+
   test('is refused for a file outside the design that main did not change', async () => {
     const result = await mergeMain({
       fromMain: MAIN_CHANGES_CODE, why: { reason: 'conflict', files: [CODE] },

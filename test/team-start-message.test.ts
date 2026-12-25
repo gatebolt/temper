@@ -654,7 +654,7 @@ test('an Engineer who solves a conflict is told that a file changed on both side
 test('an Engineer who solves a conflict is told, and shown, that this alone needs no failing test', () => {
   const block = rulesBlock(invocation('engineer', withConflict));
   const rule =
-    'Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a no-failing-test line for the whole round. If you also change behaviour, a failing test still comes first.';
+    'Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a no-failing-test line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.';
   assert.ok(block.includes(rule), block);
   const [, example] = block.split('A finished handoff looks like this:');
   assert.match(example, /^no-failing-test:\n- the whole round — only the conflict was solved$/m);
