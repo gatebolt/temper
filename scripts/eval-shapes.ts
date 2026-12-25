@@ -40,13 +40,15 @@ const isAbout: Test = (value) =>
 
 const HEADER_FIELDS: Record<HeaderKey, Test> = { from: isOneOf(PARTIES), to: isOneOf(ROLES), about: isAbout };
 
-const NOTE_FIELDS: Record<Note['reason'], Record<string, Test>> = {
+type FieldsOf<Reason extends Note['reason']> = Exclude<keyof Extract<Note, { reason: Reason }>, 'reason' | HeaderKey>;
+
+const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> } = {
   'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
   'docs-blocking': { findings: isFilledFindingList },
   'qa-failed': { level: isQaLevel, failures: isFilledTextList, findings: isFindingList },
   'check-blocking': { findings: isFilledFindingList },
   'land-failed': { detail: isText },
-  'ci-failed': { log: isText },
+  'ci-failed': { checks: isFilledTextList, log: isText },
   conflict: { files: isFilledTextList },
   answer: { questions: isFilledTextList, answer: isText },
   'qa-level': { level: isQaLevel },

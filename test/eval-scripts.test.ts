@@ -113,6 +113,12 @@ for (const [what, findings] of [
   });
 }
 
+test('a case file takes a note about red CI, with the checks that failed', () => {
+  const note: Note = { ...header, reason: 'ci-failed', checks: ['CI / test'], log: 'one test failed' };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 test('a case file takes a note that asks for a decision', () => {
   const note: Note = { ...header, to: 'architect', reason: 'decision-needed', why: 'R1 is still open', open: ['R1'] };
   const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
@@ -122,6 +128,7 @@ test('a case file takes a note that asks for a decision', () => {
 for (const [what, note] of [
   ['that asks for a decision on nothing', { ...header, reason: 'decision-needed', why: 'it failed', open: [] }],
   ["without its reason's own fields", { ...header, reason: 'answer' }],
+  ['about red CI that names no check', { ...header, reason: 'ci-failed', log: 'one test failed' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
   ['from a party that does not exist', { ...answerNote, from: 'manager' }],
   ['to someone who is not a role', { ...answerNote, to: 'user' }],
