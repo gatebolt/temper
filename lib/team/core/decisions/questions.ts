@@ -66,6 +66,7 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'scratch-cleared':
       return state;
     case 'round':
+      return afterRound(state, event.handoff);
     case 'landing-failed':
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };
@@ -77,7 +78,7 @@ function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { ki
   const { role, task, round } = handoff;
   const expected = waiting.at(-1)?.question.askedOf ?? role;
   if (expected !== role) {
-    throw new Error(`the role ${role} asked a question, but the next word was for: ${expected}`);
+    throw new Error(`the role ${role} asked a question, but temper was waiting for: ${expected}`);
   }
   const whyUser = whyNoExpert(state, handoff);
   const askedOf = whyUser === null ? whoAnswers(handoff) : 'user';
@@ -103,6 +104,12 @@ function whoAnswers({ role, to }: QuestionHandoff): Expert | 'user' {
   const expert = EXPERTS.find((party) => party === to);
   if (expert !== undefined) return expert;
   throw new Error(`the role ${role} asked ${to}, but only ${EXPERTS.join(', ')} and the user answer questions`);
+}
+
+function afterRound(state: State, { role }: DoneHandoff): State {
+  const open = state.waiting.at(-1);
+  if (open === undefined) return { ...state, goingOn: NEW_ROUND };
+  throw new Error(`the role ${role} ended its round, but temper was waiting for: ${open.question.askedOf}`);
 }
 
 function afterExpert(state: State, handoff: DoneHandoff): State {

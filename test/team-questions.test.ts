@@ -12,7 +12,8 @@ import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/
 import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
-import type { HandoffName, Party } from '../lib/team/core/types.ts';
+import type { PlanTask } from '../lib/team/core/plan.ts';
+import type { HandoffName, Model, Party } from '../lib/team/core/types.ts';
 import {
   accepted,
   ANSWER,
@@ -28,6 +29,7 @@ import {
   NEEDS_README,
   NOTHING_TO_FIX,
   type Outcome,
+  planned,
   STILL_R1,
   testedAs,
   twoTasks,
@@ -45,19 +47,22 @@ const during = (name: string, { order, events }: Walk): CardEvent[] => {
   return events.slice(0, order.indexOf(name));
 };
 
-function soFarOf({ role, task, round }: Worker): RoundSoFar {
-  const name = `${role} ${task} r${round}`;
+function soFarOf(step: RoleStep): RoundSoFar {
+  const { model, reason } = step;
+  const name = nameOf(step);
   return {
     startCommit: `before ${name}`,
     sessions: [`${name} s1`],
     refusedTries: [{ sessionId: 's0', why: 'no key' }],
+    model,
+    reason,
   };
 }
 
-function asks(worker: Worker, to: Party, question = QUESTION): AskedEvent {
-  const { role, task, round } = worker;
+function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
+  const { role, task, round } = asker;
   const handoff = { kind: 'question', role, task, round, sessionId: 's1', summary: 'Asked.' } as const;
-  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(worker) };
+  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker) };
 }
 
 function answers(expert: RoleStep, answer = REPLY): CardEvent {
@@ -65,12 +70,12 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
   return { kind: 'answered', ...accepted(expert, { fields: { [key]: answer } }) };
 }
 
-function stepAfter(events: readonly CardEvent[]): Step {
-  return nextStep({ plan: twoTasks, events });
+function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
+  return nextStep({ plan, events });
 }
 
-function roleAfter(events: readonly CardEvent[]): RoleStep {
-  const step = stepAfter(events);
+function roleAfter(events: readonly CardEvent[], plan = twoTasks): RoleStep {
+  const step = stepAfter(events, plan);
   assert.ok(step.kind === 'run', step.kind);
   return step;
 }
@@ -222,8 +227,8 @@ test('a question for the user has no reason why a colleague did not get it', () 
   });
 });
 
-function askedThreeTimes(events: readonly CardEvent[]): CardEvent[] {
-  return [1, 2, 3].reduce((sofar: CardEvent[]) => askedAndAnswered(sofar, 'architect'), [...events]);
+function askedThreeTimes(before: readonly CardEvent[]): CardEvent[] {
+  return [1, 2, 3].reduce((events: CardEvent[]) => askedAndAnswered(events, 'architect'), [...before]);
 }
 
 for (const [name, about] of [
@@ -354,8 +359,37 @@ test('what follows an answer is the role that asked, and what follows a question
   assert.equal(turnAfter(forUser, nextStep(forUser)), null);
 });
 
+for (const [name, changedPlan, modelNow] of [
+  ['engineer 2 r1', [planned(1, 'Haiku'), planned(2, 'Haiku')], 'Haiku'],
+  ['engineer card r1', [planned(1, 'Haiku'), planned(2, 'Haiku')], 'Sonnet'],
+  ['reviewer 1 r1', [planned(1, 'Opus'), planned(2, 'Opus')], 'Opus'],
+] satisfies [string, PlanTask[], Model][]) {
+  test(`${name} keeps its model and the reason for it when the answer changes the plan`, () => {
+    const events = during(name, FAILED_REVIEW);
+    const before = roleAfter(events);
+    assert.notEqual(before.model, modelNow);
+    assert.equal(roleAfter(events, changedPlan).model, modelNow);
+    const after = roleAfter(askedAndAnswered(events, 'tech-lead'), changedPlan);
+    assert.deepEqual([nameOf(after), after.model, after.reason], [name, before.model, before.reason]);
+  });
+}
+
+const WITH_TASK_3 = [...twoTasks, planned(3, 'Sonnet')];
+
+test('an Engineer on task 2 goes on with it when the answer adds a task after it', () => {
+  assert.equal(nameOf(roleAfter(askedAndAnswered(BEFORE_TASK_2, 'tech-lead'), WITH_TASK_3)), 'engineer 2 r1');
+});
+
+test('an answer that adds a task while the whole card is fixed is a mistake in temper', () => {
+  const answered = askedAndAnswered(during('engineer card r1', FAILED_REVIEW), 'tech-lead');
+  assert.throws(() => stepAfter(answered, WITH_TASK_3), {
+    message:
+      'The Engineer (the whole card, round 1) got an answer, but the next step is for another: The Engineer (task 3, round 1)',
+  });
+});
+
 test('an answer for a role that is not next is a mistake in temper', () => {
-  const askedTooLate = [...BEFORE_TASK_2, asks({ role: 'reviewer', task: 1, round: 1 }, 'architect')];
+  const askedTooLate = [...BEFORE_TASK_2, asks({ ...ENGINEER, role: 'reviewer', task: 1 }, 'architect')];
   assert.throws(() => stepAfter([...askedTooLate, answers(roleAfter(askedTooLate))]), {
     message:
       'The Reviewer (task 1, round 1) got an answer, but the next step is for another: The Engineer (task 2, round 1)',
@@ -376,7 +410,12 @@ for (const [what, events, message] of [
   [
     'a question by a role that is not the one asked',
     [...ENGINEER_ASKED, asks(ENGINEER, 'tech-lead')],
-    'the role engineer asked a question, but the next word was for: architect',
+    'the role engineer asked a question, but temper was waiting for: architect',
+  ],
+  [
+    'a round that ends while a question is open',
+    [...ENGINEER_ASKED, { kind: 'round', ...accepted(ENGINEER) }],
+    'the role engineer ended its round, but temper was waiting for: architect',
   ],
   [
     'a question for a role that answers none',

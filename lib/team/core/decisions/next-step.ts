@@ -79,7 +79,7 @@ const WHY_DECIDE = 'a fix did not help, so someone senior decides';
 const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect decides';
 
 const NO_NOTE: NoteForRound = () => null;
-const NEW_ROUND = { decision: null, reviewed: null, answers: [], soFar: null };
+const FIRST_SESSION = { decision: null, reviewed: null, answers: [], soFar: null };
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -89,7 +89,9 @@ export function nextStep({ plan, events }: Progress): Step {
   const { open, soFar } = talk;
   if (open?.askedOf === 'user') return { kind: 'ask-question', question: open };
   const step = open === null ? stepWithoutQuestion({ plan, events }) : expertStep(events, open.handoff, open.askedOf);
-  return step.kind === 'run' ? { ...step, answers: answersFor(step, talk), soFar } : step;
+  if (step.kind !== 'run') return step;
+  const { model, reason } = soFar ?? step;
+  return { ...step, model, reason, answers: answersFor(step, talk), soFar };
 }
 
 function expertStep(events: Events, handoff: OpenQuestion['handoff'], expert: Expert): RoleStep {
@@ -246,7 +248,7 @@ function checkStep(events: Events): Step | null {
 function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {
   const round = nextRoundNumber(events, role, 'card');
   const choice = { model: roleModel(role), reason: MODEL_REASONS[role] };
-  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), ...NEW_ROUND };
+  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), ...FIRST_SESSION };
 }
 
 function engineerStep(
@@ -263,7 +265,7 @@ function engineerStep(
     round,
     ...choose(round),
     note: noteFor(round),
-    ...NEW_ROUND,
+    ...FIRST_SESSION,
   };
 }
 
@@ -275,7 +277,7 @@ function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep 
   const [first, ...later] = roundsToReview(events, task);
   const reviewed = { ...(later.at(-1) ?? first), startCommit: first.startCommit };
   const choice = { model: reviewerModel(engineer), reason: strongerThan('the Engineer', engineer) };
-  const step: RoleStep = { kind: 'run', role: 'reviewer', task, round, ...choice, note, ...NEW_ROUND, reviewed };
+  const step: RoleStep = { kind: 'run', role: 'reviewer', task, round, ...choice, note, ...FIRST_SESSION, reviewed };
   return isAgain ? toldOfMovedWork(events, 'reviewer', step) : step;
 }
 

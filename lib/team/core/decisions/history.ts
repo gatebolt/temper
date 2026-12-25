@@ -2,7 +2,7 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, FailedTry, QuestionHandoff, Role, TaskRef } from '../types.ts';
+import type { DoneHandoff, FailedTry, Model, QuestionHandoff, Role, TaskRef } from '../types.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
@@ -15,6 +15,9 @@ export type RoundSoFar = {
   startCommit: string;
   sessions: readonly [string, ...string[]]; // oldest first
   refusedTries: readonly FailedTry[];
+  // As at the start of the round: an answer can change the plan, which chooses the model.
+  model: Model;
+  reason: string;
 };
 export type CardEvent =
   | RoundEvent
