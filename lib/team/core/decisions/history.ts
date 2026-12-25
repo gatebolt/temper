@@ -54,13 +54,14 @@ export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' 
 // A decision is about the failure right before it, so one that comes after another failure is not about this one.
 // A fix that is sent up can bring a second decision on the same failure.
 export function newestDecisionAfter(events: readonly CardEvent[], failedAt: number): PlacedRound | null {
-  let newest: PlacedRound | null = null;
-  for (const [at, event] of events.entries()) {
-    if (at <= failedAt) continue;
-    if (event.kind === 'round' && isDecision(event.handoff)) newest = { at, round: event };
-    if (isFailure(event)) break;
-  }
-  return newest;
+  return roundsUntilNextFailure(events, failedAt).findLast(({ round }) => isDecision(round.handoff)) ?? null;
+}
+
+export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: number): PlacedRound[] {
+  const next = events.findIndex((event, at) => at > failedAt && isFailure(event));
+  return events
+    .slice(0, next === -1 ? events.length : next)
+    .flatMap((event, at) => (at > failedAt && event.kind === 'round' ? [{ at, round: event }] : []));
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {

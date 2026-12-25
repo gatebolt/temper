@@ -959,3 +959,20 @@ for (const [role, task, finding, first] of [
 test('a judge is not told of a decision that made no card', () => {
   assert.equal(stepNamed('reviewer 1 r2', follow(oneTask, { rounds: OFF_PLAN })).decision, null);
 });
+
+test('a file sent up for a later review does not bring the docs of an earlier QA back to the Architect', () => {
+  const walk = follow(oneTask, {
+    rounds: {
+      ...QA_FAILED_BOTH.rounds,
+      'reviewer card r1': found(blockingFinding('R1')),
+      'engineer card r2': NEEDS_README,
+    },
+  });
+  assert.deepEqual(orderAfter('engineer card r2', walk).slice(0, 5), [
+    'architect card r2',
+    'engineer card r3',
+    'reviewer card r2',
+    'tech-writer card r2',
+    'merge-base',
+  ]);
+});

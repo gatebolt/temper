@@ -143,8 +143,7 @@ function isFixOwed(failure: PlacedFailure, built: PlacedRound | null): boolean {
   return isLater(failure, built) || (built !== null && isSentUp(built.round));
 }
 
-// Whether the Reviewer looks at a round that had nothing to fix. After red CI there is nothing to look at, and after a
-// new card it is for whoever found the work.
+// After red CI there is nothing to review. After a new card, only a Reviewer who found the work looks again.
 function isForReviewer(events: Events, failure: PlacedFailure | null, task: TaskRef): boolean {
   if (failure?.event.kind === 'landing-failed' && failure.event.failure.reason === 'ci-failed') return false;
   if (failure === null || !movedWork(newestDecisionAfter(events, failure.at))) {

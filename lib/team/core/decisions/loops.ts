@@ -6,7 +6,7 @@ import {
   isFailure,
   isLater,
   isSentUp,
-  roundsOf,
+  roundsUntilNextFailure,
   type CardEvent,
   type FailedWork,
   type PlacedFailure,
@@ -64,7 +64,9 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
     throw new Error(`${judgeInWords(judge)} has not failed on ${taskText(task)}, so nothing is to be fixed`);
   }
   const decision = failures.map(({ at }) => newestDecisionAfter(events, at)).find((made) => made !== null) ?? null;
-  const sentUp = roundsOf(events, 'engineer', task).filter((built) => isLater(built, last) && isSentUp(built.round));
+  const sentUp = roundsUntilNextFailure(events, last.at).filter(
+    ({ round }) => round.handoff.task === task && isSentUp(round),
+  );
   return { judge, task, earlier: failures.slice(0, -1), last, decision, sentUp };
 }
 
