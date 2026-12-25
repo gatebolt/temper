@@ -52,7 +52,10 @@ function wholeCardFixRule({ task }: Invocation): string {
 
 function conflictRule({ note, base }: Invocation): string {
   if (note?.reason !== 'conflict') return '';
-  return `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`;
+  return [
+    `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`,
+    `You may put right a file that was changed both on this card and on \`${base}\`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.`,
+  ].join(' ');
 }
 
 function testOrderRules(invocation: Invocation): string {

@@ -644,10 +644,17 @@ test('an Engineer who solves a conflict is told to merge what GitHub has of the 
   assert.doesNotMatch(block, /origin\/main/);
 });
 
+test('an Engineer who solves a conflict is told that a file changed on both sides needs no design', () => {
+  const block = rulesBlock(invocation('engineer', { ...withConflict, base: 'develop' }));
+  const rule =
+    "You may put right a file that was changed both on this card and on `develop`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.";
+  assert.ok(block.includes(rule), block);
+});
+
 test('no other note tells the Engineer to merge', () => {
   const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
   for (const changes of [{}, { ...withConflict, note: landFailed }]) {
-    assert.doesNotMatch(rulesBlock(invocation('engineer', changes)), /git merge/);
+    assert.doesNotMatch(rulesBlock(invocation('engineer', changes)), /git merge|do not ask the Architect/);
   }
 });
 
