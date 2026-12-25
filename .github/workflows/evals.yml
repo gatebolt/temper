@@ -1,10 +1,13 @@
+# DISABLED: this workflow runs no evals, because each run spends API credits.
+# Run them on your own machine instead, on a Claude subscription, with `pnpm evals`: see "The role evals" in the README.
+# To enable it: put back the two triggers and the job's condition, commented out below, and add API credits.
 name: Evals
 
 on:
-  pull_request:
-    branches: ["**"]
-  push:
-    branches: [main]
+  # pull_request:
+  #   branches: ["**"]
+  # push:
+  #   branches: [main]
   workflow_dispatch:
     inputs:
       case:
@@ -21,7 +24,8 @@ concurrency:
 
 jobs:
   evals:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: false
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 45
     strategy:
