@@ -820,8 +820,8 @@ first time:
 - **Minor findings** never start a fix. They go into the pull request's description.
 - **What fails on main too.** When a gate fails, in the Check or at landing, temper runs the
   gates a second time, on main. If a gate or a GitHub check fails on main too, the card goes
-  straight to Blocked, as a fix on the card's branch can't help. It also does when temper
-  can't tell whether the gate fails there.
+  straight to Blocked, as a fix on the card's branch can't help. The card also goes to Blocked
+  when temper can't tell whether the gate fails there.
 - **Red CI that needs no change.** When CI failed by chance, the Engineer can say that there
   is nothing to fix. Then only landing runs again.
 - **A finished pull request.** Before a fix, temper takes the newest branch from GitHub, with
@@ -830,7 +830,8 @@ first time:
   yet. If GitHub refuses the draft for a reason temper doesn't know, the card goes
   straight to Blocked with GitHub's exact message.
 - **After a restart.** temper keeps finished cards in memory only. After a restart, such as
-  an update, a finished pull request that breaks goes to Blocked until TEMPER-126.
+  an update, a finished pull request that breaks, or a landing that fails, goes to Blocked
+  until TEMPER-126.
 
 #### What the card tells you
 
@@ -863,8 +864,9 @@ do. Every commit stays on its branch. These stop a card:
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
-- **The finished pull request:** a GitHub check fails on main too, something breaks after a
-  restart, GitHub refuses to make it a draft again, or temper keeps failing to follow it.
+- **After a restart:** a finished pull request breaks, or a landing fails.
+- **The finished pull request:** a GitHub check fails on main too, GitHub refuses to make it
+  a draft again, or temper keeps failing to follow it.
 - **The run:** the card reaches its [cost limit](#budgets), or the watcher stops.
 
 What you can do depends on where it stopped:
@@ -1354,7 +1356,7 @@ flowchart TD
     upkeep -- conflict with main --> broken
     broken -- no: the team fixes it --> team
     broken -- yes --> blocked
-    team -. "a role stops, or a fix fails<br/>after somebody senior decided" .-> blocked
+    team -. "a role or a step stops, or a fix fails<br/>after somebody senior decided" .-> blocked
     land -. the push is refused .-> blocked
     blocked --> you
 
@@ -1584,7 +1586,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 29 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 31 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1593,7 +1595,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 87 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 93 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
