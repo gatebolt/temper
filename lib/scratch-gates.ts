@@ -1,4 +1,3 @@
-// A scratch clone that nothing a card left behind reaches, and the gates run in it.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';

@@ -1,4 +1,3 @@
-// A card worked on step by step by nextStep, with what each round and each landing came to.
 import assert from 'node:assert/strict';
 import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
@@ -96,8 +95,7 @@ function eventAfter(
   }
 }
 
-// Works on the card until it is ready to merge or the user is asked. The script says what a round or a landing came to, if it did not pass,
-// and which decision changed the plan.
+// The script says what a round or a landing came to, if it did not pass, and which decision changed the plan.
 export function follow(plan: PlanTask[], script: Script = {}): Walk {
   const landings = [...(script.landings ?? [])];
   let newestPlan = plan;

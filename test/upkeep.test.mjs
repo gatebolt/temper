@@ -291,7 +291,6 @@ describe('a check that failed on the pull request', () => {
   };
   const setMain = (t, commit) => t.setGh({ commits: { [t.onRemote('refs/heads/main')]: commit } });
 
-  // The pull request's jobs lint and test have failed, each in a run of its own.
   async function withRedJobs(main) {
     const t = await setup({ column: 'In Review', phase: 'review' });
     t.setPr({ runs: [runOf(FAILED_RUN, 'CI', [ended('test', 'failure'), ended('build', 'success')]),

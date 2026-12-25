@@ -9,8 +9,8 @@ import { failureForTheWatcher } from './team/failures.ts';
 import { gateCommands } from './temper-md.ts';
 import { firstLine } from './watch/text.ts';
 
-// Whether gates that failed on a card fail on main's newest commit too. `beforeTheyRun` is called only when gates are to
-// run there. It throws what is no answer: GitHub or Kaneo out of reach, a mirror to be repaired, or a stop by temper.
+// `beforeTheyRun` is called only when gates are to run on main. askMain throws what is no answer: GitHub or Kaneo out of
+// reach, a mirror to be repaired, or a stop by temper.
 export async function askMain(
   runner: GateRunner, main: string, failed: readonly string[], beforeTheyRun: () => void | Promise<void>,
 ): Promise<MainAnswer> {

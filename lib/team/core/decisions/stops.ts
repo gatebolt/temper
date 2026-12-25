@@ -71,7 +71,6 @@ export function stopped(happened: string, branch: string): NeedsYou {
   return { happened, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
-// For a gate that fails on main too.
 export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
   const mainFirst = 'put the gate right on main first';
   return {
@@ -109,7 +108,6 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   };
 }
 
-// For a check that fails on main too.
 export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
   return {
     happened,

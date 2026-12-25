@@ -37,7 +37,6 @@ export function standingOnGithub(ctx: Ctx, commit: string, branch: string): 'the
 
 export const branchIsGone = (branch: string): string => `The branch ${branch} is no longer on GitHub.`;
 
-// The clone's own commit when GitHub has nothing newer.
 export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
   ctx.host.fetch();
   if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };

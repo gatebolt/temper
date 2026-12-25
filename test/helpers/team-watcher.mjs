@@ -1,4 +1,3 @@
-// A real watcher that builds cards of watch-setup with a whole team, and what a test sees of them.
 import { runWatcher } from '../../lib/watch.ts';
 import { waitFor } from './wait-for.mjs';
 import { git } from './watch-setup.mjs';

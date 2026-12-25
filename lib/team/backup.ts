@@ -34,7 +34,7 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
   let isPushed = false;
   let isPrSettled = false;
 
-  // Its pull request may be merged, or the user gave it up.
+  // A branch that is gone may have been merged, or given up by the user.
   function refuseToMakeItAgain(): void {
     if (pushed === null && pullRequest.tracked() === null) return;
     host.fetch();

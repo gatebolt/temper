@@ -24,7 +24,6 @@ export function failureToFix({ isToFix, progress }: FinishedCard): LandingFailur
   return isToFix && last?.kind === 'landing-failed' ? last.failure : null;
 }
 
-// For a card that landed, or that waits for the user.
 export function dropFix(finishedCards: Map<string, FinishedCard>, cardId: string): void {
   const finished = finishedCards.get(cardId);
   if (finished !== undefined) finished.isToFix = false;

@@ -351,7 +351,6 @@ describe('a finished card that temper holds', () => {
 
   const GATE_FAILED = { reason: 'land-failed', detail: 'gate failed: pnpm test' };
 
-  // The gates fail, once the user has moved the card to `column`.
   async function landWhileTheUserMovesItTo(column) {
     const land = async ({ card, sendToFix, block }) => {
       await t.move('s', column);
@@ -477,7 +476,6 @@ describe('a finished card that temper holds', () => {
     assert.equal(t.held(), undefined);
   });
 
-  // Six polls over half an hour.
   async function pollForHalfAnHour(t) {
     const began = Date.now();
     for (let minute = 5; minute <= 30; minute += 5) {

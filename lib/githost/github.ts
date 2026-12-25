@@ -355,7 +355,6 @@ export function githubHost({
       const failed = newestRuns(runsOn(sha)).filter((r) => runBucket(r) === 'fail');
       return failedChecksOf({ runs: failed.map(withJobs), statuses: statusesOn(sha) }, workflowName);
     },
-    // What another commit's CI says of the same checks: every run of their workflows, and every status.
     ciFor(checks: FailedCheck[], sha: string) {
       const isSameWorkflow = (r: WorkflowRun) => checks.some(({ workflowId }) => workflowId === r.workflow_id);
       return { runs: runsOn(sha).filter(isSameWorkflow).map(withJobs), statuses: statusesOn(sha) };

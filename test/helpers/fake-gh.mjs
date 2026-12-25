@@ -88,7 +88,6 @@ else if (a === 'api') {
     inPages('statuses', bySha(route[1])?.statuses ?? []);
   } else { process.stderr.write('fake gh: unsupported api ' + b + '\\n'); process.exit(2); }
 } else if (a === 'run' && b === 'view' && opt('--job')) {
-  // state.jobLogs[id]: the log of one job.
   out(state.jobLogs[opt('--job')]);
 } else { process.stderr.write('fake gh: unsupported ' + argv.join(' ') + '\\n'); process.exit(2); }
 `;

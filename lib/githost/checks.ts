@@ -1,8 +1,6 @@
-// CI on a commit, from what GitHub says of its Actions runs, their jobs and the commit's statuses.
-
 export type Bucket = 'pending' | 'fail' | 'pass' | 'skipping';
 type Outcome = { status: string; conclusion: string | null };
-// Not its `name`, which can be a title of that run alone. A run that is started again keeps its id.
+// Not its `name`, which can be a title of that run alone.
 export type WorkflowRun = Outcome & { id: number; workflow_id: number; event: string; run_started_at: string };
 export type Job = Outcome & { id: number; name: string };
 export type Status = { context: string; state: string };
@@ -74,7 +72,7 @@ export function compareWithMain(failed: FailedCheck[], main: Ci): ComparedWithMa
   return goesOn === undefined ? { kind: 'card-only' } : { kind: 'main-goes-on', check: goesOn };
 }
 
-// The newest result counts, whatever started its run.
+// The newest result counts, whatever started its run. A run that is started again keeps its id.
 function bucketOnMain(check: FailedCheck, { runs, statuses }: Ci): Bucket {
   if (check.workflowId === null) {
     const status = statuses.find(({ context }) => context === check.name);
