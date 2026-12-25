@@ -9,7 +9,6 @@ export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
   | { reason: 'ci-failed'; commit: string; checks: [string, ...string[]]; log: string }
   | { reason: 'conflict'; files: [string, ...string[]] };
-export type CommitRange = { from: string; to: string };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
 // With how many answers the round had before it, which gives its place among them.
@@ -33,9 +32,7 @@ export type CardEvent =
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
   | { kind: 'user-answered'; answer: string }
-  | { kind: 'retried' }
-  // What the user committed or merged while the card was stopped.
-  | ({ kind: 'others-committed' } & CommitRange);
+  | { kind: 'retried' };
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
@@ -110,15 +107,6 @@ export function lastExpertChange(
   if (askedAt === -1) return null;
   const answers = events.slice(askedAt).flatMap((event) => (event.kind === 'answered' ? [event] : []));
   return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
-}
-
-// For a round that began at that commit. Only one that stopped or asked can have others' commits in it.
-export function commitsOfOthers(events: readonly CardEvent[], startCommit: string): CommitRange[] {
-  const pausedAt = events.findIndex(
-    (event) => (event.kind === 'asked' || event.kind === 'stopped') && event.soFar?.startCommit === startCommit,
-  );
-  if (pausedAt === -1) return [];
-  return events.slice(pausedAt).flatMap((event) => (event.kind === 'others-committed' ? [event] : []));
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {

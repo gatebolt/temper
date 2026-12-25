@@ -19,7 +19,7 @@ import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from 
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
-import { takeUp } from './take-up.ts';
+import { startFix } from './start-fix.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -30,8 +30,7 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
     case 'claiming':
       return moveToInProgress(build, ctx);
     case 'starting-fix':
-    case 'going-on':
-      return takeUp(build, ctx, phase);
+      return startFix(build, ctx, phase);
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
@@ -97,9 +96,7 @@ async function install(build: Build): Promise<Advance> {
   const { o, card, ticket, installCommand } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
   await ticket.write({ now, next: 'the Architect' });
-  if (installCommand === null) {
-    return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
-  }
+  if (installCommand === null) return { phase: { kind: 'between', lastAtWork: 'the checkout' } };
   const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
   const started = startInstall(o, order);
   return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
@@ -110,7 +107,7 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
   await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
-  return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
+  return { phase: { kind: 'between', lastAtWork: 'the install' } };
 }
 
 async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
@@ -132,13 +129,8 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'ask-user':
       return askUser(build, step);
     case 'ask-question':
-      return askQuestion(build, step);
+      return blocked(questionForUser(redactedAll(step.question, build.o)));
   }
-}
-
-function askQuestion({ o }: Build, { question }: Extract<Step, { kind: 'ask-question' }>): Advance {
-  const needs = questionForUser(redactedAll(question, o));
-  return { phase: { kind: 'closing' }, changes: { ending: { kind: 'block', needs, asksUser: true } } };
 }
 
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {

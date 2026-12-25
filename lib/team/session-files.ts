@@ -16,7 +16,6 @@ export type SessionFiles = {
   attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
   // `named` are the files that QA's or the Researcher's report names.
   attachHistory(order: RoleOrder, named?: readonly string[]): Promise<Attached>;
-  // Leaves what is not on the card yet, or can't be.
   deleteLocalCopies(sessionId: string): void;
 };
 
@@ -76,14 +75,7 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
     attachHistory: (order, named = []) =>
       attachOnce(histories, order.invocation.sessionId, () => historyFiles(options, order, named)),
     deleteLocalCopies(sessionId) {
-      const history = histories.get(sessionId);
-      if (history === undefined || history.waiting.length > 0) return;
-      try {
-        deleteUnlessMissing(roleSessionFiles(options, sessionId), history.missing);
-      } catch (err) {
-        const reason = reasonOf(err, options);
-        options.post(`${card.ticket} watch: note — the files of session ${sessionId} are still on the VM: ${reason}`);
-      }
+      deleteUnlessMissing(roleSessionFiles(options, sessionId), histories.get(sessionId)?.missing ?? []);
     },
   };
 }

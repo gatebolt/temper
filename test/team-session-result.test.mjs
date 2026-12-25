@@ -87,7 +87,7 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 
 function roundOf(startCommit, facts = {}) {
   return {
-    startCommit, main: { atStart: startCommit, now: startCommit }, reviewed: null, byOthers: [], earlierSessionIds: [], criteria: ['C1'],
+    startCommit, main: { atStart: startCommit, now: startCommit }, reviewed: null, earlierSessionIds: [], criteria: ['C1'],
     designFiles: null, testFiles: [TEST], ...facts,
   };
 }

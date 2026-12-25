@@ -53,7 +53,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
 
   return {
     tell,
-    isHeld: ({ id }) => m.finishedCards.has(id) || m.stoppedCards.has(id),
+    isHeld: ({ id }) => m.finishedCards.has(id),
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
       await block(o, ctx, card, needs);

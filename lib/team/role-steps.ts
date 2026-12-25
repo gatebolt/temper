@@ -28,7 +28,7 @@ import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, saveUnfinishedWork, soFarOf, workerOf, type Round } from './round.ts';
+import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
 import { isUnaccepted, reasonOf, redactedAll, whyTryAgain } from './session-result.ts';
@@ -123,12 +123,12 @@ export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, isLastChance }: { next: string | null; isLastChance: boolean },
+  { next, getsAnotherTry, isLastChance }: { next: string | null; getsAnotherTry: boolean; isLastChance: boolean },
 ): Promise<NeedsYou | null> {
-  const { o, m, card, branch, ticket, files } = work;
-  const { round, ended, result, report, accepted } = role;
+  const { o, m, card, branch, ticket } = work;
+  const { round, ended, result, report } = role;
   const worker = workerOf(round);
-  const { links, missing } = await attachHistory(work, role, isLastChance);
+  const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,
@@ -149,7 +149,7 @@ export async function saveRole(
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // A later session of the same round may prove its work with what this one ran.
-  if (accepted !== null) for (const sessionId of soFarOf(round).sessions) files.deleteLocalCopies(sessionId);
+  if (isWhole && !getsAnotherTry && !hasAsked(result)) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 
@@ -157,15 +157,25 @@ async function attachHistory(
   { o, files }: RoleWork,
   { round, result, log }: EndedRole,
   isLastChance: boolean,
-): Promise<Attached> {
+): Promise<Attached & { isWhole: boolean }> {
   try {
     const named = [...screenshotsIn(result), ...researchNotesIn(result)];
-    return await files.attachHistory(round.order, named);
+    return { ...(await files.attachHistory(round.order, named)), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;
     const name = `the history of ${workerOf(round)}`;
     const missing = [{ name, reason: reasonOf(err, o), keptAt: log, refused: false }];
-    return { links: [], missing };
+    return { links: [], missing, isWhole: false };
+  }
+}
+
+function deleteLocalCopies({ o, card, files }: RoleWork, { order, earlierSessions }: Round): void {
+  for (const sessionId of [...earlierSessions, order.invocation.sessionId]) {
+    try {
+      files.deleteLocalCopies(sessionId);
+    } catch (err) {
+      o.post(`${card.ticket} watch: note — the files of session ${sessionId} are still on the VM: ${reasonOf(err, o)}`);
+    }
   }
 }
 

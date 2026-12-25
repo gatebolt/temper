@@ -21,15 +21,13 @@ import { workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
-import { deleteRoundFiles, type StoppedCard } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
-type TakenUp = Pick<StoppedCard, 'names' | 'onTeam' | 'worktree' | 'progress' | 'story' | 'installCommand'>;
 
 const WAITS_FOR_THE_NEXT_TICK: readonly Phase['kind'][] = ['installing', 'between', 'running', 'trying-again'];
 const RELEASES_THE_CARD: readonly Phase['kind'][] = ['closing', 'finished'];
-const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', 'going-on', ...RELEASES_THE_CARD];
+const NOT_PUSHED_BY_A_POLL: readonly Phase['kind'][] = ['starting-fix', ...RELEASES_THE_CARD];
 // A build with an ending goes through these, so that the ticket has everything before the card is let go.
 const ON_THE_WAY_OUT: readonly Phase['kind'][] = [
   'not-started',
@@ -45,28 +43,20 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
 
 // Goes on from what the card's last build left, in the same worktree, so nothing is installed again.
 export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
-  const story = savedStory(o, card.ticket) ?? newStory(o.now());
-  const build = buildInWorktree(o, m, ctx, card, { ...finished, story, installCommand: null });
-  return runBuild(ctx, { ...build, phase: { kind: 'starting-fix' }, isInstalled: true, prUrl: story.prUrl });
-}
-
-export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {
-  const { headAtStop, isInstalled, newCard, prUrl, files } = stopped;
-  const build = buildInWorktree(o, m, ctx, card, stopped);
-  return runBuild(ctx, { ...build, phase: { kind: 'going-on' }, headAtStop, isInstalled, newCard, prUrl, files });
-}
-
-function buildInWorktree(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, taken: TakenUp): Build {
-  const { names, onTeam, worktree, progress, story, installCommand } = taken;
+  const { names, onTeam, worktree, progress } = finished;
   const { criteria, gates } = onTeam;
-  return {
-    ...newBuild(o, m, ctx, card, { names, criteria, settings: { install: installCommand, gates } }),
+  const build = newBuild(o, m, ctx, card, { names, criteria, settings: { install: null, gates } });
+  const story = savedStory(o, card.ticket) ?? build.ticket.story();
+  return runBuild(ctx, {
+    ...build,
     ticket: cardTicket(o, ctx.board, card, story),
+    phase: { kind: 'starting-fix' },
     onTeam,
     progress,
     worktree,
     backup: comparison(ctx, card, worktree, prStore(o.paths.prs)),
-  };
+    prUrl: story.prUrl,
+  });
 }
 
 function runBuild(claimedOn: Ctx, build: Build): CardBuild {
@@ -108,10 +98,6 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, events: [] },
-    openRound: null,
-    isInstalled: false,
-    newCard: null,
-    headAtStop: null,
     ending: null,
     unsaved: null,
     column: card.column,
@@ -310,7 +296,6 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
     accountForDeletedCard(build, ctx, phase);
   }
   const lastPush = pushCommits(build);
-  deleteRoundFiles(build);
   build.phase = { kind: 'finished' };
   const said = [`deleted from the board; what its last role did is in ${o.paths.state}.`, whatIsNotOnGithub(lastPush)];
   o.post(`${card.ticket} watch: note — ${said.filter((text) => text !== null).join(' ')}`);

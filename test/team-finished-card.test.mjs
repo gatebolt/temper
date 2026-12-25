@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
@@ -10,7 +9,6 @@ import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { markReadyToMerge } from '../lib/team/finished-cards.ts';
-import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -110,18 +108,13 @@ test('landing knows whether temper still holds the card', async () => {
 const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
 const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request, then move the card to Ready`);
 
-function assertHeldForUser(t) {
-  assert.equal(held(t), undefined);
-  assert.equal(t.m.stoppedCards.get(t.task.id).wayOn, 'ready');
-}
-
 async function assertNeverStarted(t, reason, whatToDo = PUT_IT_RIGHT) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
   assert.match(t.needsYou()[0], whatToDo);
-  assertHeldForUser(t);
+  assert.equal(held(t).isToFix, false);
   assert.deepEqual(rolesThatRan(t), []);
 }
 
@@ -191,7 +184,7 @@ test('a Check inside a fix with a gate that fails on main too Blocks the card, w
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /this gate fails on main too, so temper starts no fix: node red\.mjs/);
   assert.deepEqual(rolesThatRan(t), ['engineer card', 'reviewer card', 'qa card', 'check card']);
-  assertHeldForUser(t);
+  assert.equal(held(t).isToFix, false);
 });
 
 test('the files of a conflict are redacted in the note', async () => {
@@ -257,21 +250,6 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     fails(t, 'pr ready', null);
     assert.equal(await t.poll(), 'finished');
     assert.equal(asked(), 1);
-  });
-
-  test('and starts once the user has put the cause right and brings the card on', async () => {
-    const t = await brokenCardWithNoSessions({ work: { 'engineer card': [HANG] } });
-    t.writeInWorktree({ 'lib/left.ts': 'left over' });
-    await t.claim();
-    await assertNeverStarted(t, /temper did not start the fix/);
-    rmSync(join(t.worktree, 'lib/left.ts'));
-    const { stoppedCards } = t.m;
-    stoppedCards.set(t.task.id, goOnWith(stoppedCards.get(t.task.id), 'ready'));
-    await t.usersBoard.moveCard(t.task.id, 'In Progress');
-    await t.claim();
-    await t.untilRunning('engineer card');
-    assert.equal(isDraft(t), true);
-    assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /checks:\n- CI \/ test/);
   });
 
   test('as the watcher stops first', async () => {

@@ -167,7 +167,6 @@ export function memoOf(opts: WatchOptions): Memo {
       current: null,
       build: null,
       finishedCards: new Map(),
-      stoppedCards: new Map(),
       settings: null,
       ctxs: null,
       timeEntries: new Map(),

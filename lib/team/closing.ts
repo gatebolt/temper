@@ -7,9 +7,7 @@ import { keepBothFirst, othersPushed, othersPushedAndLeftToUser } from './core/d
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { dropFix } from './finished-cards.ts';
-import { saveUnfinishedWork, workerOf } from './round.ts';
 import { reasonOf } from './session-result.ts';
-import { deleteRoundFiles, hold } from './stopped-cards.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
 
@@ -51,51 +49,34 @@ export const movedTo = (column: string): Ending => ({ kind: 'leave', why: `the c
 
 export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   const { o, card, ticket } = build;
-  const notSaved = saveFilesOfOpenRound(build);
   const lastPush = pushCommits(build);
   const column = await ctx.board.columnOf(card.id);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);
-    deleteRoundFiles(build);
     return FINISHED;
   }
   await ticket.hideRole();
   const ending = isWhereTemperPutIt(build, column) ? build.ending : movedTo(column);
   if (ending === null) throw new Error('the build is closing, but nothing says why');
-  await endAs(ending, build, ctx, { lastPush, notSaved });
+  await endAs(ending, build, ctx, lastPush);
   return FINISHED;
 }
 
-// The next session goes on with them, and only a clean worktree is gone on with.
-function saveFilesOfOpenRound({ o, openRound, worktree }: Build): string | null {
-  if (openRound === null || worktree === null) return null;
-  try {
-    saveUnfinishedWork(openRound, worktree);
-    return null;
-  } catch (err) {
-    return `temper could not save the unfinished files of ${workerOf(openRound)}: ${reasonOf(err, o)}`;
-  }
-}
-
-type LastWork = { lastPush: BackupResult; notSaved: string | null };
-
-async function endAs(ending: Ending, build: Build, ctx: Ctx, { lastPush, notSaved }: LastWork): Promise<void> {
+async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
   const { o, m, card, ticket, unsaved } = build;
   const { prUrl } = lastPush;
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (ending.kind === 'block') {
     const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
-    const also = [isAllWritten ? null : unsaved, notSaved, notOnGithub].filter((text) => text !== null);
+    const also = [isAllWritten ? null : unsaved, notOnGithub].filter((text) => text !== null);
     const needs = lastPush.othersPushed ? withCommitsKept(build, ending.needs) : ending.needs;
     await block(o, ctx, card, { ...needs, also });
     dropFix(m.finishedCards, card.id);
-    hold(m, ctx, { ...build, prUrl }, needs.wayOn);
     return;
   }
   const steps = notOnGithub === null ? {} : alsoTold(ticket.story(), o.now(), notOnGithub);
   await ticket.tryToWrite({ ...temperStopped(`as ${ending.why}`), prUrl, ...steps });
   await leaveWithUser(o, ctx, card);
-  deleteRoundFiles(build);
 }
 
 export function whatIsNotOnGithub({ isPushed, waiting, refused }: BackupResult): string | null {

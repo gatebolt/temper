@@ -6,7 +6,6 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
-import type { CommitRange } from './core/decisions/history.ts';
 import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
@@ -27,7 +26,7 @@ import {
   changedByCardAndMain,
   mainChangesNotTaken,
   ownChanges,
-  withoutCommitsOfOthers,
+  type CommitRange,
   type MainInBranch,
 } from './own-changes.ts';
 import { roleSessionFiles, type RoleOrder } from './role-command.ts';
@@ -41,8 +40,6 @@ export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
   main: MainInBranch;
-  // While the card was stopped in this round, oldest first.
-  byOthers: readonly CommitRange[];
   reviewed: ReviewedWork | null;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
@@ -144,18 +141,13 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
 
 function filesOf({ worktree, round }: Session): FilesOfRound {
   const { startCommit, main, reviewed } = round;
-  const committedFiles = namesOf(changesOfRound({ worktree, round }, 'HEAD'));
+  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main));
   return {
     changedFiles: reviewed === null ? committedFiles : filesToReview(worktree, reviewed),
     committedFiles,
     // Only a merge made in this round leaves files to solve.
     changedByCardAndMain: main.now === main.atStart ? [] : changedByCardAndMain(worktree, startCommit, main),
   };
-}
-
-function changesOfRound({ worktree, round }: Pick<Session, 'worktree' | 'round'>, to: string): FileChange[] {
-  const { startCommit: from, main, byOthers } = round;
-  return withoutCommitsOfOthers(worktree, ownChanges(worktree, { from, to }, main), { from, to }, byOthers);
 }
 
 function filesToReview(worktree: string, { main, ...range }: ReviewedWork): string[] {
@@ -242,7 +234,7 @@ function runOf(
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {
-  const sinceStart = changesOfRound({ worktree, round }, tree);
+  const sinceStart = ownChanges(worktree, { from: round.startCommit, to: tree }, round.main);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

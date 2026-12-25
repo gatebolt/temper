@@ -65,7 +65,6 @@ function stateAfter(state: State, event: CardEvent): State {
     // temper's own steps end no role's round: the Check gets its answer after the clear-out.
     case 'base-merged':
     case 'scratch-cleared':
-    case 'others-committed':
       return state;
     case 'round':
       return afterRound(state, event.handoff);
