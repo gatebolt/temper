@@ -865,8 +865,11 @@ do. Every commit stays on its branch. These stop a card:
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
 - **After a restart:** a finished pull request breaks, or a landing fails.
-- **The finished pull request:** a GitHub check fails on main too, GitHub refuses to make it
-  a draft again, or temper keeps failing to follow it.
+- **The finished pull request:** a GitHub check fails on main too, or temper keeps failing
+  to follow it.
+- **The start of a fix:** the branch was deleted on GitHub, the card's worktree has files
+  left over that aren't committed or are in the way of your commits, or GitHub refuses to
+  make the pull request a draft again.
 - **The run:** the card reaches its [cost limit](#budgets), or the watcher stops.
 
 What you can do depends on where it stopped:
@@ -876,10 +879,10 @@ What you can do depends on where it stopped:
   - To finish it, work in your own clone and not on the watcher's machine, as a role can
     write git hooks there. First take temper's notes out of `.scratch/`, which stay on the
     branch until the team is done. On the branch, run the commands below, then commit and push.
-    They put `.scratch/` back as it is on main, also when main has nothing there. Then
-    mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to
-    Done when you merge. In Ready or In Progress, temper only blocks it again. If there is
-    no draft, open a pull request, and move the card to Done once it is merged.
+    They put `.scratch/` back as it is on main, also when main has nothing there. If the
+    pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it
+    moves to Done when you merge. In Ready or In Progress, temper only blocks it again. If
+    there is no open pull request, open one, and move the card to Done once it is merged.
 
     ```sh
     git fetch origin HEAD
@@ -888,6 +891,8 @@ What you can do depends on where it stopped:
 
   - To start again, make a new card with the same type and description, and move that one
     to Ready. The old card's branch keeps its commits.
+- **The branch is gone from GitHub.** Restore it first, with the button on its pull
+  request. Then finish the card yourself, or start again, both as above.
 - **Somebody else pushed to the branch.** Keep both sets of commits: the comment gives
   the commands to run on the VM, as the watcher's user. They run no git hooks, which a
   role can write there, so do nothing else in that worktree. Then finish the work from
@@ -901,6 +906,8 @@ What you can do depends on where it stopped:
 - **Its finished pull request broke after a restart**, on red CI or a conflict. Fix it on the
   branch, push, and move the card to In Progress: temper follows the pull request again. Or
   close the pull request, and the card moves to Backlog.
+- **Its landing failed after a restart.** Finish the card yourself, or start again, both as
+  above.
 
 When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop.
 temper tries GitHub again on every round. With Kaneo down, it waits 65 seconds, then

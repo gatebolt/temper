@@ -5,10 +5,11 @@ import { unredactedFailureText } from '../watch/text.ts';
 import type { Ctx } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import { nextStep } from './core/decisions/next-step.ts';
-import { stopped, withDetails } from './core/decisions/stops.ts';
+import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix } from './finished-cards.ts';
+import { branchesOnGithub } from './mirror-git.ts';
 
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
 
@@ -37,7 +38,10 @@ async function takeUp(build: Build, ctx: Ctx, phase: PhaseOf<'starting-fix'>): P
   if (pullRequest !== null && ctx.host.prState(pullRequest.number) !== 'open') return { phase };
   const worktree = worktreeOf(build);
   const taken = worktree.takeFromGithub();
-  if (taken !== null) return blocked(stopped(`temper did not start the fix. ${taken.cannot}`, branch));
+  if (taken !== null) {
+    const whatToDo = branchesOnGithub(ctx).includes(branch) ? stopped : stoppedUntilBranchIsBack;
+    return blocked(whatToDo(`temper did not start the fix. ${taken.cannot}`, branch));
+  }
   const now = draftAgain(ctx.host, pullRequest);
   await assignBot(o, ctx, card);
   await ticket.write({

@@ -97,11 +97,15 @@ function branchIsDeleted(t) {
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
 
-async function assertNeverStarted(t, reason) {
+const FINISH_YOURSELF = new RegExp(`- A \\(recommended\\): finish it yourself from the branch ${BRANCH}, [^]*If the pull request is a draft, mark it ready\\. Then merge it\\. [^]*If there is no open pull request, open one`);
+const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request\\. Then finish it yourself`);
+
+async function assertNeverStarted(t, reason, whatToDo = FINISH_YOURSELF) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
+  assert.match(t.needsYou()[0], whatToDo);
   assert.equal(held(t).isToFix, false);
   assert.deepEqual(rolesThatRan(t), []);
 }
@@ -197,7 +201,7 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     userPushes(t, { 'user.txt': 'theirs\n' });
     commitFiles(t.worktree, { 'mine.txt': 'mine\n' });
     await t.claim();
-    await assertNeverStarted(t, /each have commits that the other lacks[^]*keep both: .* pull --no-rebase/);
+    await assertNeverStarted(t, /each have commits that the other lacks[^]*keep both: .* pull --no-rebase/, /- A \(recommended\): keep both: /);
     assert.match(t.needsYou()[0], /The newest commits are only in temper's clone, not on GitHub/);
   });
 
@@ -205,7 +209,7 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     const t = await brokenCardWithNoSessions();
     branchIsDeleted(t);
     await t.claim();
-    await assertNeverStarted(t, /temper did not start the fix\. The branch \S+ is no longer on GitHub\./);
+    await assertNeverStarted(t, /temper did not start the fix\. The branch \S+ is no longer on GitHub\./, RESTORE_FIRST);
     assert.deepEqual(t.branches(), ['main', PULL_HEAD]);
     assert.doesNotMatch(t.needsYou()[0], /only in temper's clone/);
   });
@@ -215,7 +219,7 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     branchIsDeleted(t);
     commitFiles(t.worktree, { 'mine.txt': 'mine\n' });
     await t.claim();
-    await assertNeverStarted(t, /no longer on GitHub\.[^]*The newest commits are only in temper's clone, not on GitHub/);
+    await assertNeverStarted(t, /no longer on GitHub\.[^]*The newest commits are only in temper's clone, not on GitHub/, RESTORE_FIRST);
     assert.deepEqual(t.branches(), ['main', PULL_HEAD]);
   });
 

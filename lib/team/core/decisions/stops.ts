@@ -83,6 +83,14 @@ export function stoppedUntilMainIsRight(happened: string, branch: string): Needs
   };
 }
 
+export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
+  const restoreIt = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
+  return {
+    happened,
+    options: [`${restoreIt}. Then ${finishFrom(`the branch ${branch}`)}`, `start again: ${NEW_CARD}`],
+  };
+}
+
 export function notStarted(happened: string): NeedsYou {
   return { happened, options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF] };
 }
@@ -182,9 +190,9 @@ function finishFrom(branch: string): string {
   return [
     `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
     `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
-    `Then mark the draft pull request ready and merge it`,
+    `If the pull request is a draft, mark it ready. Then merge it`,
     `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
-    `If there is no draft, open a pull request, and move the card to ${COLUMN.done} once it is merged`,
+    `If there is no open pull request, open one, and move the card to ${COLUMN.done} once it is merged`,
   ].join('. ');
 }
 

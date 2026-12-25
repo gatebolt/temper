@@ -26,7 +26,7 @@ const NOTES_OUT =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
 const finishFrom = (branch: string) =>
   `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, as a role can write git hooks there. If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\`, then commit and push. ` +
-  'Then mark the draft pull request ready and merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no draft, open a pull request, and move the card to Done once it is merged';
+  'If the pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no open pull request, open one, and move the card to Done once it is merged';
 const OPTIONS = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
 
 function stepOf(role: Role): RoleStep {
@@ -338,6 +338,7 @@ test('no NEEDS YOU advises deleting anything', () => {
     whatWasTried: [whatWasTried(ASKED, BRANCH)],
     stopped: [stopped('It failed.', BRANCH)],
     stoppedUntilMainIsRight: [stops.stoppedUntilMainIsRight('It failed.', BRANCH)],
+    stoppedUntilBranchIsBack: [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)],
     notStarted: [stops.notStarted('It failed.')],
     worktreeFolderTaken: [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')],
     pullRequestStopped: [stops.pullRequestStopped('It failed.', BRANCH)],
