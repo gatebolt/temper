@@ -4,6 +4,17 @@ The header, "Handing back to temper", Global Constraints and working rules are t
 
 **Goal:** Ordinary comments on a finished pull request reach the team, and the pull request says who does what, what changed and how it ended.
 
+## How a task is built and tested
+
+Decided by the user on 2026-12-26, as task 7 took over three hours, and two thirds of its building went into test runs. It wins over every other line about tests in this plan.
+
+1. **Before any code,** a fresh reviewer attacks the task's design on paper: for each step that writes, what if Kaneo or GitHub fails or loses the reply, the user moves the card at that moment, temper restarts, or one card fails for ever? The design is corrected first.
+2. **In a round,** the builder runs only the test files with its new or changed tests, and those that test the same behaviour directly: a few minutes.
+3. **The wide set** (every test file that names a changed file) runs once for each task, by the controller, beside the last review. What fails goes to the builder with the review's findings.
+4. **Only serious findings start a fix round,** at most two. Minor ones go on the list for the whole-branch review.
+5. **Test files run 14 at a time** on this Mac: `fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`.
+6. **The card documents the testing:** what ran, with numbers, what the reviews found, and what was not run.
+
 ## Code design
 
 ```
