@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { isFollowedOnGithub, prStore } from '../prs.ts';
+import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
@@ -15,8 +15,8 @@ export function asPicked(o: Options, m: Memo, cards: Card[]) {
   const onPr = ({ id, column }: Card) => {
     const rec = records.get(id);
     if (rec === undefined) return false;
-    if (column === COLUMN.ready) return isFollowedOnGithub(rec);
-    return column === COLUMN.inProgress && (isFollowedOnGithub(rec) || rec.failure !== undefined);
+    if (column === COLUMN.ready) return isNoLongerTeamsDraft(rec);
+    return column === COLUMN.inProgress && (isNoLongerTeamsDraft(rec) || rec.failure !== undefined);
   };
   return cards.map((c) => (onPr(c) || isToTakeUp(o, m, c) ? { ...c, column: COLUMN.inReview } : c));
 }
@@ -31,7 +31,7 @@ export function isToTakeUp(o: Options, m: Memo, card: Card): boolean {
 
 export function isWithLandingOrUpkeep(o: Options, { id, labels }: Card): boolean {
   const pullRequest = prStore(o.paths.prs).get(id);
-  return labels.includes(LABEL.readyToLand) || (pullRequest !== null && isFollowedOnGithub(pullRequest));
+  return labels.includes(LABEL.readyToLand) || (pullRequest !== null && isNoLongerTeamsDraft(pullRequest));
 }
 
 const queueOf = (o: Options, m: Memo, ctx: Ctx, current: string | undefined) =>

@@ -1,4 +1,4 @@
-import { isFollowedOnGithub, prStore } from '../prs.ts';
+import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import type { UpkeepResult } from '../upkeep.ts';
@@ -138,7 +138,7 @@ const isBackInReady = ({ column, labels }: Card) => column === COLUMN.ready && !
 
 function isToFollowAgain({ cards }: Ctx, rec: PrRecord): boolean {
   const card = cards.find(({ id }) => id === rec.cardId);
-  return rec.phase === 'blocked' || (isFollowedOnGithub(rec) && card !== undefined && isBackInReady(card));
+  return rec.phase === 'blocked' || (isNoLongerTeamsDraft(rec) && card !== undefined && isBackInReady(card));
 }
 
 // The pull request of a card that the user moved out of Blocked or to Ready, to go on with it, waits on CI again.

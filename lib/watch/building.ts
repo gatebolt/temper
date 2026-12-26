@@ -51,7 +51,7 @@ export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<
   const failed = new Set<string>();
   for (;;) {
     const picked = pickAcross(
-      ctxs.map(({ projectId, cards }) => ({ projectId, cards: without(failed, asPicked(o, m, cards)) })),
+      ctxs.map(({ projectId, cards }) => ({ projectId, cards: withFailedInReview(failed, asPicked(o, m, cards)) })),
       m.lastBoard,
     );
     if (!picked) return 'idle';
@@ -66,8 +66,7 @@ export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<
   return 'ran';
 }
 
-// They stay in the list, as other cards can wait for them.
-const without = (failed: ReadonlySet<string>, cards: Card[]) =>
+const withFailedInReview = (failed: ReadonlySet<string>, cards: Card[]) =>
   cards.map((card) => (failed.has(card.id) ? { ...card, column: COLUMN.inReview } : card));
 
 // False when Kaneo failed on this card.
