@@ -14,6 +14,7 @@ import {
   ciOutcome, failedChecksOf, newestRuns, runBucket, statusBucket,
   type Ci, type FailedCheck, type Job, type Status, type WorkflowRun,
 } from './checks.ts';
+import { conversationOn, type Conversation } from './conversation.ts';
 
 const CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'];
 // GitHub's branches as the mirror last fetched them, and as a clone or scratch clone sees them.
@@ -102,7 +103,7 @@ const pushFailureKind = (err: unknown): HostErrorKind => {
   return DECLINED.test(said) ? 'declined' : 'transient';
 };
 
-const draftFailureKind = (err: unknown): HostErrorKind => (OUT_OF_REACH.test(stderrOf(err)) ? 'transient' : 'refused');
+const refusedUnlessOutOfReach = (err: unknown): HostErrorKind => (OUT_OF_REACH.test(stderrOf(err)) ? 'transient' : 'refused');
 
 // A mirror holding what the watcher didn't write: no GitHub call is made until it is removed, and the watcher
 // rebuilds it. Not a HostError, which is GitHub having a bad moment.
@@ -167,6 +168,7 @@ export type GitHost = {
   ciFor(checks: FailedCheck[], sha: string): Ci;
   headSha(number: number | string): string;
   jobLog(id: number): string | null;
+  conversation: Conversation;
 };
 
 export function githubHost({
@@ -340,7 +342,7 @@ export function githubHost({
       run(['pr', 'ready', String(number), '--repo', repo]);
     },
     markDraft(number: number) {
-      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo'], undefined, draftFailureKind);
+      runForDraft(['pr', 'ready', String(number), '--repo', repo, '--undo'], undefined, refusedUnlessOutOfReach);
     },
     prState(number: number | string) {
       const { state } = json<{ state: 'OPEN' | 'MERGED' | 'CLOSED' }>(['pr', 'view', String(number), '--repo', repo, '--json', 'state']);
@@ -369,5 +371,10 @@ export function githubHost({
         throw err;
       }
     },
+    conversation: conversationOn(repo, {
+      read: (args) => run(args),
+      write: (args, input) => run(args, input, refusedUnlessOutOfReach),
+      everyPage,
+    }),
   };
 }

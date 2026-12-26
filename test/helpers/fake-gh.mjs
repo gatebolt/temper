@@ -61,20 +61,53 @@ else if (a === 'api') {
   const bySha = (sha) => state.prs.find((p) => shaOf(p) === sha) ?? state.commits?.[sha];
   const everyRun = [...state.prs, ...Object.values(state.commits ?? {})].flatMap(({ runs = [] }) => runs);
   // A list comes in pages of per_page, 30 when it is not given: only the first, unless gh is asked for them all.
-  const inPages = (key, list) => {
+  const inPages = (key, list) => inPagesOf((page) => ({ [key]: page }), list);
+  const inBarePages = (list) => inPagesOf((page) => page, list);
+  const inPagesOf = (pageWith, list) => {
     const size = Number(new URLSearchParams(b.split('?')[1]).get('per_page') ?? 30);
-    const pages = [{ [key]: list.slice(0, size) }];
-    for (let at = size; at < list.length; at += size) pages.push({ [key]: list.slice(at, at + size) });
+    const pages = [pageWith(list.slice(0, size))];
+    for (let at = size; at < list.length; at += size) pages.push(pageWith(list.slice(at, at + size)));
     if (!argv.includes('--paginate')) out(pages[0]);
     else if (argv.includes('--slurp')) out(pages);
     else pages.forEach(out);
   };
-  if (route[0] === 'pulls') {
-    const p = state.prs.find((x) => x.number === Number(route[1]));
+  const numbered = () => state.prs.find((x) => x.number === Number(route[1]));
+  // A pull request's comments, reviews and lineComments are as GitHub gives them.
+  if (route[0] === 'pulls' && route[2] === 'reviews') inBarePages(numbered().reviews ?? []);
+  else if (route[0] === 'pulls' && route[2] === 'comments') {
+    // GitHub says line 1 of a comment on a whole file.
+    inBarePages((numbered().lineComments ?? []).map((c) => (
+      c.subject_type === 'file' ? { ...c, line: 1, original_line: 1 } : c)));
+  } else if (route[0] === 'issues' && route[2] === 'comments' && opt('--method') === 'POST') {
+    const p = numbered();
+    const { body } = JSON.parse(fs.readFileSync(0, 'utf8'));
+    const now = new Date().toISOString().replace(/\\.\\d+/, '');
+    p.comments = [...(p.comments ?? []), { id: 9000 + (p.comments ?? []).length, body, created_at: now,
+      user: { login: state.login ?? 'owner', type: 'User' } }];
+    p.updatedAt = now;
+    save();
+    // state.postAnswerLost: GitHub has the comment, but gh never hears so.
+    if (state.postAnswerLost) {
+      process.stderr.write('Post "https://api.github.com/' + b + '": unexpected EOF\\n');
+      process.exit(1);
+    }
+    if (!argv.includes('--silent')) out(p.comments.at(-1));
+  } else if (route[0] === 'issues' && route[2] === 'comments') inBarePages(numbered().comments ?? []);
+  else if (route[0] === 'collaborators') {
+    // state.permissions[login]: a login that is not in it is nobody GitHub knows.
+    const permission = state.permissions?.[route[1]];
+    if (!permission) {
+      process.stderr.write('gh: ' + route[1] + ' is not a user (HTTP 404)\\n');
+      process.exit(1);
+    }
+    out(opt('--jq') === '.permission' ? permission + '\\n' : { permission });
+  } else if (route[0] === 'pulls') {
+    const p = numbered();
     if (opt('--method') === 'PATCH') {
       Object.assign(p, JSON.parse(fs.readFileSync(0, 'utf8')));
       save();
-    } else out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
+    } else if (opt('--jq') === '.updated_at') out(p.updatedAt + '\\n');
+    else out(argv.includes('--jq') ? shaOf(p) + '\\n' : { head: { sha: shaOf(p) } });
   } else if (route[0] === 'actions' && route[3] === 'jobs') {
     inPages('jobs', everyRun.find(({ id }) => id === Number(route[2]))?.jobs ?? []);
   } else if (route[0] === 'actions' && route[1] === 'workflows') {

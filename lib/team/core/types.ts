@@ -54,6 +54,13 @@ export type Note = NoteHeader &
     | { reason: 'question'; questions: Questions }
     | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
   );
+export type PrComment = {
+  id: string; // 'comment-12', 'review-12' or 'line-12': GitHub numbers each of its three lists by itself
+  author: string;
+  text: string;
+  place: { file: string; line: number | null } | null; // line null: on the whole file
+};
+export type CommentAnswer = { n: number; kind: 'change' | 'no change' | 'unclear'; words: string }; // n counts from 1
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type HandoffStart = HandoffName & { summary: string };
 export type DoneHandoff = HandoffStart & {
