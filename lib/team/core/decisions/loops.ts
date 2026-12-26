@@ -98,7 +98,6 @@ function isAnswerForFixer(events: readonly CardEvent[], at: number): boolean {
   return next === undefined || !isDecision(next.handoff);
 }
 
-// The place of what last went wrong: a failure, or a fix that was sent up.
 function troubleAt({ last, sentUp }: Pick<Streak, 'last' | 'sentUp'>): number {
   return sentUp.at(-1)?.at ?? last.at;
 }

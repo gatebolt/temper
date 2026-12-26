@@ -713,7 +713,6 @@ const isBetweenRounds = (step: Step) =>
   step.kind === 'run' ? step.soFar === null : step.kind !== 'ask-user' && step.kind !== 'ask-question';
 const isByUser = ({ kind }: CardEvent) => kind === 'retried' || kind === 'user-answered';
 
-// Gives the kind of the step that ended the history.
 function playHistory(seed: number): Step['kind'] {
   const chance = chanceFrom(seed);
   const events: CardEvent[] = [];

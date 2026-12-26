@@ -28,7 +28,6 @@ export type StoppedCard = {
   // Knows which files are only on the VM.
   files: SessionFiles;
   wayOn: HeldFor;
-  // As on the build.
   answersBefore: Answers | null;
 };
 type Holding = Pick<Memo, 'stoppedCards' | 'finishedCards'>;

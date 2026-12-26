@@ -30,7 +30,6 @@ const move = (t, column) => t.usersBoard.moveCard(t.task.id, column);
 const now = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))?.[1];
 const engineers = (t) => sessionsBy(t, 'engineer', 1);
 
-// The user moves the card just before temper asks for the first time where it is.
 function userMovesAtTheNextLook(t, column) {
   const { board } = t.ctx;
   const { columnOf } = board;

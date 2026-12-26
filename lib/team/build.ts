@@ -12,7 +12,6 @@ import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
-// Why the build ends: it stops and the card waits for the user, or the user moved the card or ended its pull request.
 export type Ending =
   { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; column: string } | { kind: 'pull-request-ended'; why: string };
 export type Phase =

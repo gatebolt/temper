@@ -6,7 +6,7 @@ import { git } from './card-repo.mjs';
 
 export const session = (...actions) => [...SKILLS, ...actions, DONE];
 
-// Replaces what `pattern` finds in that example of the role.
+// A pair for report(): what `pattern` finds in that example of the role, and the text to put there instead.
 export const edit = (role, pattern, text, example = 0) => [pattern.exec(ROLE_SPECS[role].examples[example].text)[0], text];
 export const QUESTION = 'Which columns? A: all (recommended), B: the first';
 export const ANSWER = 'All of them, in the order of the table.';
