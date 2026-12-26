@@ -1577,8 +1577,6 @@ but only a real run can settle them:
 5. `EnterWorktree` works when called from inside a plugin command.
 6. A run posts its progress lines unprompted. `/temper:review` on any branch is
    the cheapest check.
-7. The team takes a card all the way from Ready to a pull request. That has not had
-   its live test on the VM yet.
 
 ## Not supported
 
