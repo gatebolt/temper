@@ -481,6 +481,7 @@ describe('a finished card that temper holds', () => {
     const t = await finished({ card: { column: 'Backlog' }, checks: ['fail'] });
     for (let i = 0; i < 2; i += 1) await t.poll();
     assert.deepEqual([await t.column('s'), t.phase(), t.newEvents()], ['Backlog', 'blocked', []]);
+    assert.ok(!t.comments('s').some((text) => text.includes('CI failed:')));
     await t.move('s', 'Ready');
     await t.poll();
     await assertSentToFix(t, 'ci-failed');
