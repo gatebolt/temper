@@ -1,14 +1,26 @@
-import { COMMENTS } from '../roles/comment-answers.ts';
+import { COMMENTS, commentAnswersIn } from '../roles/comment-answers.ts';
 import type { PrComment, RequestedChange } from '../types.ts';
 import { roundsOf, type CardEvent, type PlacedRound } from './history.ts';
 
 type Events = readonly CardEvent[];
 type CommentSet = { at: number; comments: readonly PrComment[]; report: PlacedRound | null };
+// `at` is the place of the Tech lead's report that asks for them.
+export type PlacedChanges = { at: number; changes: [RequestedChange, ...RequestedChange[]] };
 
 // Null when the Tech lead has answered them, or when there are none.
 export function commentsToRead(events: Events): readonly PrComment[] | null {
   const set = newestSet(events);
   return set !== null && set.report === null ? set.comments : null;
+}
+
+export function changesToMake(events: Events): PlacedChanges | null {
+  const set = newestSet(events);
+  if (set === null || set.report === null) return null;
+  const { at, round } = set.report;
+  const [first, ...others] = commentAnswersIn(round.handoff)
+    .filter(({ kind }) => kind === 'change')
+    .map(({ n, words }) => requestedChange(set.comments[n - 1], { n, decided: words }));
+  return first === undefined ? null : { at, changes: [first, ...others] };
 }
 
 export function openComments(events: Events): readonly PrComment[] | null {

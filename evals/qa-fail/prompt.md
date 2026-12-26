@@ -109,6 +109,8 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 After `summary:`, the handoff holds only these keys and their `- ` items, nothing else. Say anything else in `summary:` itself.
 The last line is `done`, alone.
 
+People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/shout-flag/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
 Give "level: 1", the level the note asks for. Save each screenshot at `.scratch/shout-flag/qa/<file-name>`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as `c2-`.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:

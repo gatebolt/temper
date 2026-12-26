@@ -18,7 +18,7 @@ import type {
   Role,
   TaskRef,
 } from '../types.ts';
-import { requestedChange } from './comment-round.ts';
+import { requestedChange, type PlacedChanges } from './comment-round.ts';
 import { isLater, type AcceptedRound, type FailedWork, type LandingFailure } from './history.ts';
 import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
@@ -54,6 +54,11 @@ export function commentsNote(comments: readonly PrComment[], round: number): Not
   const numbered = comments.map((comment, index) => requestedChange(comment, { n: index + 1, decided: null }));
   const header: NoteHeader = { from: 'user', to: 'tech-lead', about: workOf('card', round) };
   return { ...header, reason: 'changes-requested', comments: atLeastOne(numbered) };
+}
+
+export function changesNote({ changes }: PlacedChanges, round: number): Note {
+  const header: NoteHeader = { from: 'tech-lead', to: 'engineer', about: workOf('card', round) };
+  return { ...header, reason: 'changes-requested', comments: changes };
 }
 
 export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {

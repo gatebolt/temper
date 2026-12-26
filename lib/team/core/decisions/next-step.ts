@@ -5,7 +5,7 @@ import { newCardIn } from '../roles/architect.ts';
 import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Answered, Decision, Fields, Model, Note, Role, TaskRef } from '../types.ts';
-import { commentsToRead } from './comment-round.ts';
+import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
   hasDoneCardStep,
@@ -33,6 +33,7 @@ import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type 
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
 import { answersFor, questionNote, talkIn, type Expert, type OpenQuestion } from './questions.ts';
 import {
+  changesNote,
   commentsNote,
   decisionFor,
   decisionNeededNote,
@@ -111,6 +112,7 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   return (
     commentsStep(events) ??
     taskStep(plan, events) ??
+    changesStep(plan, events) ??
     cardFixStep(plan, events) ??
     docsStep(events) ??
     qaStep(events) ??
@@ -169,6 +171,12 @@ function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
     if (step !== null) return step;
   }
   return null;
+}
+
+function changesStep(plan: readonly PlanTask[], events: Events): Step | null {
+  const asked = changesToMake(events);
+  if (asked === null || !isLater(asked, lastRound(events, 'engineer', 'card'))) return null;
+  return engineerStep(events, 'card', cardEngineer(plan), (round) => changesNote(asked, round));
 }
 
 function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {

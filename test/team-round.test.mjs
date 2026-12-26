@@ -713,6 +713,16 @@ describe('a round about comments that changes the plan or the design', { concurr
     example: ROLE_SPECS['tech-lead'].examples.findIndex(({ facts }) => facts.note?.reason === 'changes-requested'),
   };
 
+  const [first] = comments;
+  const ENGINEER_ON_COMMENTS = {
+    step: {
+      ...ENGINEER, task: 'card', round: 2,
+      note: { from: 'tech-lead', to: 'engineer', about, reason: 'changes-requested', comments: [{ ...first, decided: 'it says "Download"' }] },
+    },
+    work: testFirst(CODE, TEST),
+    example: ROLE_SPECS.engineer.examples.findIndex(({ facts }) => facts.note?.reason === 'changes-requested'),
+  };
+
   const cardWithPlanning = () => {
     const t = cardAtWork();
     commitFiles(t.worktree.path, PLANNING);
@@ -725,7 +735,7 @@ describe('a round about comments that changes the plan or the design', { concurr
   ];
 
   for (const file of Object.keys(PLANNING)) {
-    for (const by of [TECH_LEAD_ON_COMMENTS]) {
+    for (const by of [TECH_LEAD_ON_COMMENTS, ENGINEER_ON_COMMENTS]) {
       test(`is refused when the ${by.step.role} changes ${file}, until it is put back`, async () => {
         const t = cardWithPlanning();
         const known = { ...PLANNED, events: READY_TO_BUILD };

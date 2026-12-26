@@ -1,4 +1,4 @@
-import { notePathFor, screenshotsDir, sourceCopiesDir } from './card-files.ts';
+import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
@@ -33,6 +33,13 @@ const ANSWER_COMMENTS_RULE = [
   "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.",
   "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
 ].join(' ');
+
+const MAKE_CHANGES_RULE =
+  "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
+
+function changesAskedForRule({ slug }: Pick<Invocation, 'slug'>): string {
+  return `People can ask for changes on the pull request once the card is built. A report of the Tech lead in \`${scratchDir(slug)}handoffs/\` then has a \`${COMMENTS.key}\` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.`;
+}
 
 function isAboutComments({ note }: Invocation): boolean {
   return note?.reason === 'changes-requested';
@@ -69,6 +76,7 @@ function reviewerRules(review: Review): string {
     `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
     reviewOfFixRules(review),
     movedWorkRule(review),
+    review.task === 'card' ? changesAskedForRule(review) : '',
     `When the range holds a merge of \`origin/${base}\`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only \`${base}\` changed.`,
   );
 }
@@ -160,6 +168,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   engineer: (invocation) =>
     paragraphs(
       wholeCardFixRule(invocation),
+      isAboutComments(invocation) ? MAKE_CHANGES_RULE : '',
       conflictRule(invocation),
       outsideDesignRule(invocation),
       testOrderRules(invocation),
@@ -170,10 +179,12 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   qa: ({ note, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
-    return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
+    const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
+    return paragraphs(changesAskedForRule({ slug }), levelAndShots);
   },
-  check: ({ gates, base, retryNotes }) =>
+  check: ({ gates, base, retryNotes, slug }) =>
     paragraphs(
+      changesAskedForRule({ slug }),
       movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
       gates.length === 0

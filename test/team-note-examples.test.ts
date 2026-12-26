@@ -47,6 +47,7 @@ const EVERY_NOTE = [
   'architect: no note',
   'check: check-blocking',
   'check: no note',
+  'engineer: changes-requested',
   'engineer: check-blocking',
   'engineer: ci-failed',
   'engineer: conflict',

@@ -67,7 +67,10 @@ const REASON_FOR_ROUND: TextFormat = {
 function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
   const isChore = cardType === 'chore';
   if (!isFixRound(note)) return isChore ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
-  return fixRoundKeys(note, retryNotes, isChore ? [] : failedOrWhyNot(note));
+  const testKeys = isChore ? [] : failedOrWhyNot(note);
+  // What people ask for on the pull request is work to do, with no failure to send up or to explain away.
+  if (note?.reason === 'changes-requested') return [COMMIT, ...testKeys, TEST_PASSED];
+  return fixRoundKeys(note, retryNotes, testKeys);
 }
 
 function failedOrWhyNot(note: Note | null): KeyRule[] {
@@ -131,7 +134,8 @@ function designProblem({ changedFiles, changedByCardAndMain, designFiles, note }
   const heldToDesign = changedFiles.filter((file) => !merged.includes(file));
   const outside = fileOutsideDesign(heldToDesign, designFiles);
   if (outside === undefined) return null;
-  const wayOn = isFixRound(note) ? `put it back, and give ${OUTSIDE_DESIGN.key} alone` : 'ask the Architect';
+  const maySendUp = isFixRound(note) && note?.reason !== 'changes-requested';
+  const wayOn = maySendUp ? `put it back, and give ${OUTSIDE_DESIGN.key} alone` : 'ask the Architect';
   return `${outside} is outside the design: ${wayOn}`;
 }
 
@@ -201,6 +205,20 @@ const conflictHandoff = [
   '',
 ].join('\n');
 
+const commentHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: The button now says "Download", with a test that failed first.',
+  'commit: 9c4d7b3',
+  'test-failed-before-code:',
+  '- node --test test/export-csv.test.ts — 1 fail, the button says "Export"',
+  'test-passed-after-code:',
+  '- node --test test/export-csv.test.ts — 5 pass',
+  'done',
+  '',
+].join('\n');
+
 const nothingToFixHandoff = [
   'from: engineer',
   'to: watcher',
@@ -246,6 +264,22 @@ const ciNote: Note = {
   log: 'no space left on device',
 };
 
+const commentNote: Note = {
+  from: 'tech-lead',
+  to: 'engineer',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'changes-requested',
+  comments: [
+    {
+      n: 1,
+      author: 'ana',
+      text: 'The button should say "Download"',
+      place: { file: 'lib/export/csv.ts', line: 12 },
+      decided: 'the button\'s text becomes "Download"',
+    },
+  ],
+};
+
 export const engineer: RoleSpec = {
   role: 'engineer',
   skills: ['superpowers:test-driven-development', 'temper:stack-skills'],
@@ -257,6 +291,7 @@ export const engineer: RoleSpec = {
     { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' }, task: 1, round: 1 },
     { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote }, task: 1, round: 2 },
     { text: conflictHandoff, facts: { ...STORY_FACTS, note: conflictNote }, task: 1, round: 2 },
+    { text: commentHandoff, facts: { ...STORY_FACTS, note: commentNote }, task: 'card', round: 1 },
     {
       text: nothingToFixHandoff,
       facts: { ...STORY_FACTS, note: ciNote, changedFiles: [], committedFiles: [] },

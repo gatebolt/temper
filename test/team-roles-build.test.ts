@@ -160,6 +160,12 @@ const TWO_FINDINGS: Note = {
 };
 const CONFLICT: Note = { ...toEngineer, reason: 'conflict', files: ['lib/csv.ts'] };
 const CI_FAILED: Note = { ...toEngineer, reason: 'ci-failed', checks: ['CI / test'], log: 'one test timed out' };
+const CHANGES: Note = {
+  ...toEngineer,
+  from: 'tech-lead',
+  reason: 'changes-requested',
+  comments: [{ n: 2, author: 'ana', text: 'Use a tab', place: null, decided: 'the separator becomes a tab' }],
+};
 const NO_TEST = 'no-failing-test:';
 const RENAME = '- R2 — a rename changes no behaviour';
 const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';
@@ -177,6 +183,7 @@ const DECIDED: RetryNote = {
   newCard: null,
 };
 const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
+const COMMENT_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
 
 for (const [what, lines, changes] of [
@@ -196,6 +203,17 @@ for (const [what, lines, changes] of [
     SOLVED_CONFLICT,
     { ...DOCS_FROM_BOTH, changedFiles: ['README.md', 'lib/csv.ts'] },
   ],
+  [
+    'a change that a comment asked for, with a failing test',
+    [COMMIT, ...TEST_FAILED, ...TEST_PASSED],
+    { note: CHANGES },
+  ],
+  [
+    'a change that a comment asked for, with a reason for the whole round',
+    [COMMIT, NO_TEST, '- the whole round — only a doc changed', ...TEST_PASSED],
+    { note: CHANGES },
+  ],
+  ['a change that a comment asked for on a chore', [COMMIT, ...TEST_PASSED], { note: CHANGES, cardType: 'chore' }],
   ['nothing to fix after red CI, without commit or tests', [NOTHING_TO_FIX], UNTOUCHED],
   [
     'nothing to fix after a decision that made a new card',
@@ -294,6 +312,36 @@ for (const [what, lines, changes, reason] of [
     [NOTHING_TO_FIX],
     { ...UNTOUCHED, note: CONFLICT },
     `unknown key nothing-to-fix; the keys are ${FIX_KEYS}`,
+  ],
+  [
+    'a change that a comment asked for, with no test and no reason',
+    [COMMIT, ...TEST_PASSED],
+    { note: CHANGES },
+    'no-failing-test: the whole round has no test and no reason',
+  ],
+  [
+    'a file outside the design for a comment',
+    [COMMIT, ...TEST_FAILED, ...TEST_PASSED],
+    { note: CHANGES, changedFiles: ['README.md', 'lib/csv.ts'] },
+    'README.md is outside the design: ask the Architect',
+  ],
+  [
+    'a file sent up for a comment',
+    SENT_UP,
+    { ...UNTOUCHED, note: CHANGES },
+    `unknown key outside-design; the keys are ${COMMENT_KEYS}`,
+  ],
+  [
+    'nothing to fix for a comment',
+    [NOTHING_TO_FIX],
+    { ...UNTOUCHED, note: CHANGES },
+    `unknown key nothing-to-fix; the keys are ${COMMENT_KEYS}`,
+  ],
+  [
+    'a failing test for a comment on a chore',
+    [COMMIT, ...TEST_FAILED, ...TEST_PASSED],
+    { note: CHANGES, cardType: 'chore' },
+    'unknown key test-failed-before-code; the keys are commit, test-passed-after-code',
   ],
 ] satisfies [string, string[], Partial<HandoffFacts>, string][]) {
   test(`Engineer on a fix round: ${what} is refused`, () => {

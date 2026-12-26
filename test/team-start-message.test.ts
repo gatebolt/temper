@@ -133,7 +133,7 @@ test('each role that reads the design or the plan is told where they are, and QA
     rulesBlock(invocation('tech-lead')),
     /Research notes, if any, are in `\.scratch\/export-csv\/research\/`\./,
   );
-  assert.doesNotMatch(rulesBlock(invocation('qa')), /design|plan\.md/);
+  assert.doesNotMatch(rulesBlock(invocation('qa')), /design\.md|plan\.md/);
 });
 
 test('a key with choices lists them', () => {
@@ -818,4 +818,30 @@ test('a Tech lead with comments is told how to answer them, and not how to write
   );
   assert.doesNotMatch(block, /give each task these lines|^- (points|plan|tasks|split|answer)\b/m);
   assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /Answer each comment/);
+});
+
+test('an Engineer with changes to make is told to make each one, and to ask for a file outside the design', () => {
+  const block = rulesBlock(invocation('engineer', withComments('engineer')));
+  const rule =
+    "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.match(block, /^- commit, required: /m);
+  assert.match(block, /^- test-failed-before-code .*, optional: /m);
+  assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
+  assert.match(block, /^- test-passed-after-code .*, required: /m);
+  assert.match(block, /give a no-failing-test line for the whole round\./);
+  assert.doesNotMatch(block, /outside-design|nothing-to-fix/);
+  assert.doesNotMatch(rulesBlock(invocation('engineer', { task: 'card' })), /Make each change that the note lists/);
+});
+
+test('whoever judges the whole card is told that the changes asked for on the pull request are part of it', () => {
+  const rule =
+    'People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/export-csv/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.';
+  const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
+  for (const role of ['qa', 'check', 'reviewer'] as const) assert.ok(isTold(invocation(role, { task: 'card' })), role);
+  assert.ok(isTold(REVIEW_OF_A_FIX));
+  assert.ok(!isTold(invocation('reviewer', { task: 2 })));
+  for (const role of ['engineer', 'tech-lead', 'tech-writer', 'architect'] as const) {
+    assert.ok(!isTold(invocation(role, { task: 'card' })), role);
+  }
 });

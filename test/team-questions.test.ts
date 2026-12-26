@@ -15,6 +15,7 @@ import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
+import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
 import type { CommentAnswer, Fields, HandoffName, Model, Party } from '../lib/team/core/types.ts';
 import {
   accepted,
@@ -669,6 +670,7 @@ function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Ou
     return answersComments(...note.comments.map(() => oneOf(ANSWER_KINDS)));
   }
   if (role === 'engineer') {
+    if (note?.reason === 'changes-requested') return {};
     if (note?.reason === 'ci-failed' && happens(0.3)) return NOTHING_TO_FIX;
     return note !== null && happens(0.2) ? NEEDS_README : {};
   }
@@ -718,7 +720,7 @@ function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | nul
   assert.deepEqual([nameOf(next), next.note], [nameOf(step), step.note]);
 }
 
-type CardHistory = { events: CardEvent[]; comments: string[]; shown: Set<string> };
+type CardHistory = { events: CardEvent[]; comments: string[]; shown: Set<string>; built: Set<string> };
 
 function maybeComment({ events, comments }: CardHistory, chance: Chance): void {
   if (!chance.happens(0.3)) return;
@@ -742,9 +744,15 @@ function land(history: CardHistory, step: Step, chance: Chance, isEarly: boolean
   return 'goes on';
 }
 
-function noteWhatIsShown({ shown }: CardHistory, { role, note }: RoleStep): void {
-  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return;
-  for (const { text } of note.comments) shown.add(text);
+function noteWhatIsShown({ shown, built }: CardHistory, { role, note }: RoleStep): void {
+  if (note?.reason !== 'changes-requested') return;
+  for (const { text } of note.comments) (role === 'tech-lead' ? shown : built).add(text);
+}
+
+function changesAskedForIn(event: CardEvent, step: Step): string[] {
+  if (event.kind !== 'round' || step.kind !== 'run' || step.note?.reason !== 'changes-requested') return [];
+  const changed = commentAnswersIn(event.handoff).filter(({ kind }) => kind === 'change');
+  return step.note.comments.filter(({ n }) => changed.some((answer) => answer.n === n)).map(({ text }) => text);
 }
 
 const isBetweenRounds = (step: Step) =>
@@ -753,8 +761,9 @@ const isByUser = ({ kind }: CardEvent) => kind === 'retried' || kind === 'user-a
 
 function playHistory(seed: number): Step['kind'] {
   const chance = chanceFrom(seed);
-  const history: CardHistory = { events: [], comments: [], shown: new Set() };
-  const { events, comments, shown } = history;
+  const history: CardHistory = { events: [], comments: [], shown: new Set(), built: new Set() };
+  const { events, comments, shown, built } = history;
+  const toBuild = new Set<string>();
   while (events.length - events.findLastIndex(isByUser) <= MOST_STEPS_ALONE) {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const plan = isPlanned ? twoTasks : null;
@@ -769,11 +778,13 @@ function playHistory(seed: number): Step['kind'] {
     if (step.kind === 'land') {
       if (land(history, step, chance, isEarly) === 'goes on') continue;
       assert.deepEqual([...shown], comments, 'the Tech lead has seen every comment');
+      assert.deepEqual([...built], [...toBuild], 'the Engineer has got every change, and nothing else');
       return step.kind;
     }
     const event = randomEvent(step, chance, isEarly);
     if (event === null) return step.kind;
     events.push(event);
+    for (const text of changesAskedForIn(event, step)) toBuild.add(text);
     if (step.kind === 'ask-user') assert.equal(nextStep({ plan, events }).kind, 'run', 'the user has said what to do');
   }
   throw new Error(`no end after ${MOST_STEPS_ALONE} steps without the user`);

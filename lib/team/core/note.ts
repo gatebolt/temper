@@ -37,6 +37,7 @@ const FIX_ROUND_REASONS: readonly Note['reason'][] = [
   'land-failed',
   'ci-failed',
   'conflict',
+  'changes-requested',
 ];
 
 export function isFixRound(note: Note | null): boolean {

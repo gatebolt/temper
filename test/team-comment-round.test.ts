@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commentsToRead, openComments } from '../lib/team/core/decisions/comment-round.ts';
+import { changesToMake, commentsToRead, openComments } from '../lib/team/core/decisions/comment-round.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import type { HandoffName, Party, PrComment } from '../lib/team/core/types.ts';
 import {
   accepted,
   answersComments,
+  asksFor,
+  blockingFinding,
+  CI_FAILED,
   commented,
   follow,
+  found,
   GATE_FAILED,
   nameOf,
+  NOTHING_TO_FIX,
+  orderAfter,
+  stepNamed,
+  STILL_R1,
+  testedAs,
   twoTasks,
   type Script,
 } from './helpers/follow-card.ts';
@@ -199,4 +208,146 @@ test('after two failed landings and a decision, the first failed landing after t
   const { order, roleSteps } = goOn([...failedTwice, commented(BUTTON)], script);
   assert.deepEqual(order.slice(0, 4), ['tech-lead card r3', 'clear-scratch', 'land', 'engineer card r3']);
   assert.deepEqual([roleSteps[1].note?.reason, roleSteps[1].decision], ['land-failed', null]);
+});
+
+const ONE_OF_THREE: Script = {
+  rounds: { 'tech-lead card r2': answersComments('no change', 'change', 'unclear') },
+};
+const THREE_COMMENTED = [...READY, commented(BUTTON, JSON_FILE, README)];
+
+test('one change among three goes to the Engineer alone, and then through every judge of the whole card', () => {
+  const walk = goOn(THREE_COMMENTED, ONE_OF_THREE);
+  assert.deepEqual(walk.order, [
+    'tech-lead card r2',
+    'engineer card r1',
+    'reviewer card r1',
+    'merge-base',
+    'qa card r2',
+    'clear-scratch',
+    'check card r2',
+    'land',
+  ]);
+  assert.deepEqual(stepNamed('engineer card r1', walk).note, {
+    from: 'tech-lead',
+    to: 'engineer',
+    about: { role: null, task: 'card', round: 1 },
+    reason: 'changes-requested',
+    comments: [{ n: 2, author: 'ana', text: JSON_FILE.text, place: null, decided: 'what comes of comment 2' }],
+  });
+});
+
+test('the changes to make are those of the newest set of comments, and stand at the report that asks for them', () => {
+  const answered = [...THREE_COMMENTED, done(roleAfter(THREE_COMMENTED), ONE_OF_THREE.rounds?.['tech-lead card r2'])];
+  assert.equal(changesToMake(THREE_COMMENTED), null);
+  assert.deepEqual(changesToMake(answered), {
+    at: answered.length - 1,
+    changes: [{ n: 2, author: 'ana', text: JSON_FILE.text, place: null, decided: 'what comes of comment 2' }],
+  });
+  assert.equal(changesToMake([...answered, commented(BUTTON)]), null);
+  assert.equal(changesToMake(goOn([...READY, commented(BUTTON)], NONE_TO_CHANGE).events), null);
+});
+
+for (const [what, earlier] of [
+  ['with no earlier fix of the whole card', follow(twoTasks)],
+  ['after an earlier fix of the whole card', follow(twoTasks, { landings: [GATE_FAILED] })],
+  [
+    'after an earlier round with nothing to fix',
+    follow(twoTasks, { landings: [CI_FAILED], rounds: { 'engineer card r1': NOTHING_TO_FIX } }),
+  ],
+] satisfies [string, ReturnType<typeof follow>][]) {
+  test(`the Reviewer gets the range of this round alone, ${what}`, () => {
+    const { roleSteps } = goOn([...earlier.events, commented(BUTTON)]);
+    const engineer = roleSteps.find(({ role }) => role === 'engineer');
+    const reviewer = roleSteps.find(({ role }) => role === 'reviewer');
+    assert.ok(engineer !== undefined && reviewer?.reviewed);
+    const { startCommit, endCommit } = reviewer.reviewed;
+    assert.deepEqual([startCommit, endCommit], [`before ${nameOf(engineer)}`, `after ${nameOf(engineer)}`]);
+  });
+}
+
+const BEFORE_ENGINEER = [...BEFORE_TECH_LEAD, done(roleAfter(BEFORE_TECH_LEAD))];
+
+test('the Engineer asks the Architect for a file, and goes on in the same round', () => {
+  const before = roleAfter(BEFORE_ENGINEER);
+  assert.equal(nameOf(before), 'engineer card r1');
+  const asked = [...BEFORE_ENGINEER, asks(before, 'architect')];
+  const goesOn = roleAfter([...asked, answers(roleAfter(asked))]);
+  assert.equal(goesOn.answers.length, 1);
+  assert.deepEqual(goesOn, { ...before, answers: goesOn.answers, soFar: soFarOf(before) });
+});
+
+for (const [what, said] of WORDS_OF_THE_USER) {
+  test(`an Engineer that stopped on a comment goes on after ${what} with the same round and note`, () => {
+    const before = roleAfter(BEFORE_ENGINEER);
+    assert.equal(before.role, 'engineer');
+    const goesOn = roleAfter([...BEFORE_ENGINEER, { kind: 'stopped', soFar: soFarOf(before) }, said]);
+    assert.deepEqual(goesOn, { ...before, answers: goesOn.answers, soFar: soFarOf(before) });
+  });
+}
+
+const FAILS_TWICE: Record<string, Script> = {
+  'the Reviewer': {
+    landings: [GATE_FAILED],
+    rounds: { 'reviewer card r1': found(blockingFinding('R1')), 'reviewer card r2': STILL_R1 },
+  },
+  QA: { rounds: { 'qa card r1': testedAs('fail', 'pass'), 'qa card r2': testedAs('fail', 'pass') } },
+  'the Check': { rounds: { 'check card r1': asksFor('tech-lead', 'K1'), 'check card r2': asksFor('tech-lead', 'K2') } },
+};
+
+// True without `commented` in streakOf, as each of them has passed before the card is finished.
+for (const [judge, role, fails] of [
+  ['the Reviewer', 'reviewer', found(blockingFinding('R1'))],
+  ['QA', 'qa', testedAs('fail', 'pass')],
+  ['the Check', 'check', asksFor('tech-lead', 'K1')],
+] as const) {
+  test(`after two failures by ${judge} and a decision, its first failure after the comments is a plain fix`, () => {
+    const { events } = follow(twoTasks, FAILS_TWICE[judge]);
+    assert.ok(events.some((event) => event.kind === 'round' && event.handoff.fields.answer !== undefined));
+    const before = [...events, commented(BUTTON)];
+    const judged = goOn(before).roleSteps.find((step) => step.role === role);
+    assert.ok(judged !== undefined);
+    const walk = goOn(before, { rounds: { [nameOf(judged)]: fails } });
+    const [next] = orderAfter(nameOf(judged), walk);
+    assert.match(next, /^engineer card /);
+    assert.equal(stepNamed(next, walk).decision, null);
+  });
+}
+
+test('after two failed landings and a decision, a change whose landing fails gets a plain fix', () => {
+  const before = [...TWO_FAILED_LANDINGS.events.slice(0, -1), commented(BUTTON)];
+  const walk = goOn(before, { landings: [GATE_FAILED] });
+  const [next] = orderAfter('land', walk);
+  assert.equal(next, 'engineer card r4');
+  assert.equal(stepNamed(next, walk).decision, null);
+});
+
+test('three rounds of comments, each with a change, never ask the user', () => {
+  let events = READY;
+  for (const comment of [BUTTON, JSON_FILE, README]) {
+    const walk = goOn([...events, commented(comment)]);
+    assert.equal(walk.asked, null);
+    assert.equal(walk.roleSteps.filter(({ role }) => role === 'engineer').length, 1);
+    assert.deepEqual(textsIn(walk.roleSteps[1]), [comment.text]);
+    events = walk.events;
+  }
+});
+
+test('no finished task is opened again for a change', () => {
+  const { roleSteps } = goOn([...READY, commented(BUTTON)]);
+  assert.ok(roleSteps.some(({ role }) => role === 'engineer'));
+  assert.deepEqual([...new Set(roleSteps.map(({ task }) => task))], ['card']);
+});
+
+test('the Engineer is said to be next while the Tech lead reads the comments', () => {
+  const next = turnAfter({ plan: twoTasks, events: BEFORE_TECH_LEAD }, roleAfter(BEFORE_TECH_LEAD));
+  assert.ok(next?.kind === 'run');
+  assert.equal(nameOf(next), 'engineer card r1');
+});
+
+test('the Tech lead takes over nothing from a fix that had stopped before the comments came', () => {
+  const failed: CardEvent[] = [...LANDED_BEFORE_CI, { kind: 'landing-failed', failure: GATE_FAILED }];
+  const stopped: CardEvent = { kind: 'stopped', soFar: soFarOf(roleAfter(failed)) };
+  const step = roleAfter([...failed, stopped, { kind: 'user-answered', answer: 'Go on.' }, commented(BUTTON)]);
+  assert.equal(nameOf(step), 'tech-lead card r2');
+  assert.deepEqual([step.answers, step.soFar], [[], null]);
 });
