@@ -208,12 +208,27 @@ describe('a new comment on a finished pull request', () => {
       moveNow(t, 'Testing');
       return readAll(number);
     };
-    await polls(poll, 3);
-    assert.deepEqual([t.columnNow('s'), newEventsOf(t), repliesOn(t)], ['Testing', [], []]);
+    // Three times, as the same updated_at is read twice.
+    for (let times = 0; times < 3; times += 1) {
+      await polls(poll, 2);
+      assert.deepEqual([t.columnNow('s'), newEventsOf(t), repliesOn(t)], ['Testing', [], []]);
+      await t.move('s', 'In Review');
+    }
     conversation.comments = readAll;
-    await t.move('s', 'In Review');
     await poll();
     assert.deepEqual([t.columnNow('s'), takenOf(t)], ['In Progress', [['comment-1']]]);
+  });
+
+  test('is not taken again when the user deletes the reply to it', async () => {
+    const { t, poll, pollUntil } = await commentedCard({ work: NOTHING_TO_CHANGE });
+    comments(t, 1, BUTTON);
+    await pollUntil(() => momentsOn(t).includes('ready'), 'the last reply');
+    setPullRequest(t, { comments: pullRequests(t)[0].comments.slice(0, 1), updatedAt: 'without the replies' });
+    await polls(poll, 3);
+    const before = readsOfComments(t);
+    await polls(poll, 2);
+    assert.equal(readsOfComments(t), before);
+    assert.deepEqual([techLeadsOf(t), takenOf(t), repliesOn(t)], [1, [['comment-1']], []]);
   });
 
   test('has the commits that the user pushed in the branch before the Tech lead starts', async () => {
@@ -339,6 +354,22 @@ describe('after a restart', () => {
     await staysAsItIs(held, ['read', 'ready']);
     assert.equal(t.columnNow('s'), 'In Review');
   });
+
+  for (const [what, options, changes] of [
+    ['a pull request that is left to the user', { card: { column: 'Blocked' }, phase: 'blocked' }, {}],
+    ["a project's pull request", { card: { column: 'In Progress' }, phase: 'building' }, { kind: 'project' }],
+  ]) {
+    test(`nothing is said on ${what}`, async () => {
+      const { t, poll } = await pausedCard(options);
+      prStore(join(t.state, 'prs.json')).update(t.tasks.s.id, changes);
+      comments(t, 1, BUTTON);
+      comments(t, 2, mark('read', 'comment-1'), { login: 'owner' });
+      comments(t, 3, WHY_NOT_JSON);
+      restart(t);
+      await polls(poll, 3);
+      assert.deepEqual([momentsOn(t), readsOfUpdatedAt(t)], [['read'], 0]);
+    });
+  }
 
   test('a comment that only a stop has named gets one reply', async () => {
     const held = await commentedCard();

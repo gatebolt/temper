@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
 import { replyAfterBlock, replyAfterMove, replyAfterRole } from '../lib/team/pull-request-replies.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { BRANCH, cleanReview, CODE, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, CODE, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import { answers, asks, decides, fix, session } from './helpers/fix-sessions.mjs';
@@ -18,7 +18,6 @@ import { now, pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, git } from './helpers/watch-setup.mjs';
 
 const BUTTON = 'The button should say "Download"';
-const READY_TO_MERGE = 'the pull request is ready to merge';
 const CHANGE = 'change — the button says "Download"';
 const NO_CHANGE = 'no change — the design asks for it';
 const [CHANGED, FIXED] = ['changed-9c4d7b3', 'changed-7a3c9e2'];

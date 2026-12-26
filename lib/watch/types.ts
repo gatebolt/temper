@@ -99,8 +99,8 @@ export type Memo = {
   stoppedCards: Map<string, StoppedCard>;
   // By card id, oldest first: what is still to be said on its pull request.
   prReplies: Map<string, PrReply[]>;
-  // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also at
-  // the poll after that, as a comment can come within the same second as a read.
+  // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also
+  // at the poll after that, as a comment can come within the same second as a read.
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
   // By card id: STATUS says that temper goes on with the card, and it has not started yet.
   saidToGoOn: Set<string>;
