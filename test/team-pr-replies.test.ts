@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isPosted, type Promised } from '../lib/team/core/pull-request/new-comments.ts';
+import {
+  changedReply,
+  placeLostReply,
+  readReply,
+  readyReply,
+  restartedReply,
+  stoppedReply,
+} from '../lib/team/core/pull-request/replies.ts';
+import { isByTemper, markIn, type Moment, type PrReply } from '../lib/team/core/pull-request/reply-mark.ts';
+import type { CommentAnswer, PrComment } from '../lib/team/core/types.ts';
+
+const BUTTON: PrComment = { id: 'comment-1', author: 'ana', text: 'The button should say "Download"', place: null };
+const JSON_FILE: PrComment = {
+  id: 'line-2',
+  author: 'ana',
+  text: 'Why not JSON?',
+  place: { file: 'lib/export/csv.ts', line: 12 },
+};
+const MOVE: PrComment = { id: 'review-3', author: 'ben', text: 'Move the button', place: null };
+const THREE = [BUTTON, JSON_FILE, MOVE];
+const THREE_ANSWERS: CommentAnswer[] = [
+  { n: 1, kind: 'change', words: 'the button\'s text becomes "Download"' },
+  { n: 2, kind: 'no change', words: 'the design asks for a CSV file' },
+  { n: 3, kind: 'unclear', words: 'which of the two buttons do you mean?' },
+];
+const THREE_READ = `> The button should say "Download"
+
+🔧 temper: Tech lead: the button's text becomes "Download". The Engineer makes this change.
+
+> lib/export/csv.ts:12: Why not JSON?
+
+🔧 temper: Tech lead: no change needed: the design asks for a CSV file.
+
+> Move the button
+
+🔧 temper: Tech lead: which of the two buttons do you mean? Please answer in a new comment.
+
+Don't merge yet.`;
+
+const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
+const CHANGE = { summary: 'the button now says "Download"', commit: COMMIT };
+const STOP = { nth: 2, ticket: 'TEMPER-9', happened: 'QA failed three times', needed: 'say what to do' };
+const promised = (comments: readonly PrComment[], isChanged: boolean): Promised => ({
+  ids: comments.map(({ id }) => id),
+  isChanged,
+});
+const withoutMark = ({ text, mark }: PrReply) => {
+  assert.ok(text.endsWith(`\n\n${mark}`));
+  return text.slice(0, -`\n\n${mark}`.length);
+};
+
+const RESTARTED =
+  "🔧 temper: temper has restarted since it finished this pull request, so it can't act on this. " +
+  'Make the change on the branch yourself, or make a new card for it.';
+
+type Case = { name: string; reply: PrReply; moment: Moment; text: string };
+const casesFor = (comments: readonly PrComment[], read: string, quotes: string): Case[] => [
+  { name: 'read', reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)), moment: 'read', text: read },
+  {
+    name: 'changed',
+    reply: changedReply(comments, CHANGE),
+    moment: 'changed-abc1234',
+    text: '🔧 temper: Engineer: the button now says "Download" (abc1234).',
+  },
+  {
+    name: 'ready after a change',
+    reply: readyReply(promised(comments, true)),
+    moment: 'ready',
+    text: '🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.',
+  },
+  {
+    name: 'ready without a change',
+    reply: readyReply(promised(comments, false)),
+    moment: 'ready',
+    text: '🔧 temper: nothing was changed. Ready to merge.',
+  },
+  {
+    name: 'stopped',
+    reply: stoppedReply(comments, STOP),
+    moment: 'stopped-2',
+    text:
+      '🔧 temper: the team has stopped: QA failed three times. ' +
+      "What is needed, on the card TEMPER-9: say what to do. Don't merge yet.",
+  },
+  {
+    name: 'restarted',
+    reply: restartedReply(comments),
+    moment: 'restarted',
+    text: `${quotes}\n\n${RESTARTED}`,
+  },
+  {
+    name: 'place lost',
+    reply: placeLostReply(promised(comments, true)),
+    moment: 'restarted',
+    text:
+      '🔧 temper: temper has restarted and lost its place in this change. ' +
+      "The card says what you can do. Don't merge yet.",
+  },
+];
+
+const ONE_READ = `> The button should say "Download"
+
+🔧 temper: Tech lead: the button's text becomes "Download". The Engineer makes this change.
+
+Don't merge yet.`;
+const ONE_QUOTE = '> The button should say "Download"';
+const THREE_QUOTES = `${ONE_QUOTE}\n\n> lib/export/csv.ts:12: Why not JSON?\n\n> Move the button`;
+
+for (const [comments, cases] of [
+  [[BUTTON], () => casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
+  [THREE, () => casesFor(THREE, THREE_READ, THREE_QUOTES)],
+] as const) {
+  for (const index of [0, 1, 2, 3, 4, 5, 6]) {
+    test(`reply ${index + 1} to ${comments.length} comment(s): its exact text, and a mark that is read back`, () => {
+      const { name, reply, moment, text } = cases()[index];
+      assert.equal(withoutMark(reply), text, name);
+      assert.deepEqual(markIn(reply.text), { moment, ids: comments.map(({ id }) => id) }, name);
+      assert.equal(isByTemper(reply.text), true, name);
+    });
+  }
+}
+
+const readOne = (text: string, answer: Omit<CommentAnswer, 'n'>, place: PrComment['place'] = null) =>
+  readReply([{ ...BUTTON, text, place }], [{ n: 1, ...answer }]);
+
+test('without a change, the pull request does not say to wait', () => {
+  assert.equal(
+    withoutMark(readOne('Why?', { kind: 'no change', words: 'the design asks for it' })),
+    '> Why?\n\n🔧 temper: Tech lead: no change needed: the design asks for it.',
+  );
+});
+
+test('the answers in another order give the same reply', () => {
+  assert.deepEqual(readReply(THREE, THREE_ANSWERS.toReversed()), readReply(THREE, THREE_ANSWERS));
+});
+
+test('a comment that has no answer is an error, not left out', () => {
+  assert.throws(() => readReply(THREE, THREE_ANSWERS.slice(0, 2)), /P3 has no answer/);
+});
+
+test('a comment on a whole file is quoted with the file alone', () => {
+  const reply = readOne('split this', { kind: 'no change', words: 'no' }, { file: 'lib/a.ts', line: null });
+  assert.ok(reply.text.startsWith('> lib/a.ts: split this\n'));
+});
+
+test("a role's words that end their own sentence get no second full stop", () => {
+  const read = (kind: CommentAnswer['kind'], words: string) => withoutMark(readOne('x', { kind, words }));
+  assert.match(read('change', 'it becomes blue.'), /: it becomes blue\. The Engineer/);
+  assert.match(read('no change', 'it is blue.'), /: it is blue\.$/);
+  assert.match(read('no change', 'is it not blue?'), /: is it not blue\?$/);
+  assert.match(read('unclear', 'say which button'), /: say which button\. Please/);
+  assert.match(changedReply([BUTTON], { ...CHANGE, summary: 'it is blue.' }).text, /: it is blue \(abc1234\)\.\n/);
+  const stopped = stoppedReply([BUTTON], { ...STOP, happened: 'QA failed.', needed: 'which one?' });
+  assert.match(stopped.text, /stopped: QA failed\. What is needed, on the card TEMPER-9: which one\? Don't merge/);
+});
+
+test('a quote is cut at 300 characters and words at 1,000, before their markup is escaped', () => {
+  const long = '*'.repeat(2_000);
+  const escaped = (length: number) => `${'\\*'.repeat(length)} … cut to fit`;
+  assert.equal(
+    withoutMark(readOne(long, { kind: 'no change', words: long })),
+    `> ${escaped(300)}\n\n🔧 temper: Tech lead: no change needed: ${escaped(1_000)}.`,
+  );
+  const asIs = '*'.repeat(300);
+  assert.ok(restartedReply([{ ...BUTTON, text: asIs }]).text.startsWith(`> ${'\\*'.repeat(300)}\n\n`));
+  assert.ok(changedReply([BUTTON], { ...CHANGE, summary: long }).text.includes(`${escaped(1_000)} (abc1234).`));
+  const stopped = stoppedReply([BUTTON], { ...STOP, happened: long, needed: long }).text;
+  assert.equal(stopped.split(`: ${escaped(1_000)}.`).length, 3);
+});
+
+// GitHub refuses a comment of more than 65,536 characters.
+test('very many comments are cut to fit, but the mark and "Don\'t merge yet." stay', () => {
+  const markup = '*'.repeat(1_000);
+  const many = Array.from({ length: 120 }, (_, i) => ({ ...BUTTON, id: `comment-${i + 1}`, text: markup }));
+  const read = readReply(
+    many,
+    many.map((_, i) => ({ n: i + 1, kind: 'change', words: markup })),
+  );
+  assert.ok(withoutMark(read).endsWith("\n… cut to fit\n\nDon't merge yet."));
+  assert.equal(withoutMark(read).length, 60_000 + "\n… cut to fit\n\nDon't merge yet.".length);
+  const restarted = restartedReply(many);
+  assert.ok(withoutMark(restarted).endsWith(`\n… cut to fit\n\n${RESTARTED}`));
+  for (const reply of [read, restarted]) {
+    assert.ok(reply.text.length < 65_536);
+    assert.equal(markIn(reply.text)?.ids.length, 120);
+  }
+});
+
+for (const [what, text, shown] of [
+  ['the end of an HTML comment', 'a --> b <!-- c', 'a --> b \\<!-- c'],
+  ['a backtick fence', '```\ncode\n```', '\\`\\`\\` code \\`\\`\\`'],
+  ['a tilde fence', '~~~\ncode', '\\~\\~\\~ code'],
+  ['a new line', 'a\n\nb\r\nc', 'a b c'],
+  ['a lone carriage return', 'a\r\r@bob', 'a @\u200Bbob'],
+  ['a mention', '@bob', '@\u200Bbob'],
+  ['a mention written as a named character', '&commat;bob', '\\&commat;bob'],
+  ['a mention written as a numbered character', '&#x40;bob &#64;bob', '\\&#x40;bob \\&#\u200B64;bob'],
+  ['an issue', '#12', '#\u200B12'],
+  ['an issue written as a named character', '&num;1', '\\&num;1'],
+  ['an escape before a character', '\\&num;1', '\\\\\\&num;1'],
+  ['a whole mark', '<!-- temper:pr-reply ready line-9 -->', '\\<!-- temper:pr-reply ready line-9 -->'],
+] as const) {
+  test(`${what} is only text in a comment, a file's name or a role's words`, () => {
+    const place = { file: text, line: 3 };
+    const ids = ['comment-1'];
+    const inQuote = readOne(text, { kind: 'no change', words: text }, place);
+    assert.equal(withoutMark(inQuote), `> ${shown}:3: ${shown}\n\n🔧 temper: Tech lead: no change needed: ${shown}.`);
+    const others = [
+      changedReply([BUTTON], { ...CHANGE, summary: text }),
+      stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
+      restartedReply([{ ...BUTTON, text }]),
+    ];
+    for (const reply of others) assert.ok(reply.text.includes(shown));
+    for (const reply of [inQuote, ...others]) {
+      assert.deepEqual(markIn(reply.text)?.ids, ids);
+      assert.equal(isByTemper(reply.text), true);
+    }
+  });
+}
+
+test('a reply that is among the comments again is posted, one for another commit or stop is not', () => {
+  const asComment = ({ text }: PrReply): PrComment => ({ id: 'comment-50', author: 'ana', text, place: null });
+  const changed = changedReply(THREE, CHANGE);
+  const stopped = stoppedReply(THREE, STOP);
+  const all = [...THREE, asComment(changed), asComment(stopped), asComment(restartedReply(THREE))];
+  for (const reply of [changed, stopped, restartedReply(THREE)]) assert.equal(isPosted(all, reply), true);
+  assert.equal(isPosted(all, changedReply(THREE, { ...CHANGE, commit: 'f'.repeat(40) })), false);
+  assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, nth: 3 })), false);
+  assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS)), false);
+});
