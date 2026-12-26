@@ -194,6 +194,7 @@ export function alsoTold({ steps }: CardStory, at: number, texts: readonly strin
   return { steps: [...steps, ...texts.map((text) => plainStep(at, text))] };
 }
 
+// `missing` must be redacted already: escaping its markup can hide a secret.
 export function missingSteps(at: number, missing: readonly Missing[]): CardStory['steps'] {
   return missing.map((file) => plainStep(at, asPlainText(missingInWords(file))));
 }

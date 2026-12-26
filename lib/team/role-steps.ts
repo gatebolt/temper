@@ -60,7 +60,7 @@ export async function announceRole(work: RoleWork, round: Round, next: string): 
   const { step, order } = round;
   const { sessionId, note, retryNotes } = order.invocation;
   const startMessage = roleStartMessage(order.invocation);
-  const { links, missing } = await files.attachStartMessage({ sessionId, startMessage });
+  const { links, missing } = redactedAll(await files.attachStartMessage({ sessionId, startMessage }), o);
   const refused = refusedFiles(missing, work.branch);
   if (refused !== null) {
     await ticket.write({ steps: [...ticket.story().steps, ...missingSteps(o.now(), missing)] });
@@ -128,7 +128,7 @@ export async function saveRole(
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
   const worker = workerOf(round);
-  const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
+  const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,

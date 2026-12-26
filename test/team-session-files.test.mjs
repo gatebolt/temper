@@ -217,6 +217,13 @@ for (const [what, named, name, reason] of [
   });
 }
 
+test('notes with a secret in their path that has a slash in it are named without any part of it', async () => {
+  const { options, order, files } = await setUp({ role: 'researcher' });
+  options.secrets = () => ['pass/word'];
+  const { missing } = await files.attachHistory(order, [`.scratch/${SLUG}/research/pass/word.md`]);
+  assert.deepEqual(missing.map(({ name }) => name), ['source-***.md']);
+});
+
 async function setUpQa(shots) {
   const t = await setUp({ role: 'qa' });
   mkdirSync(join(t.worktree, SHOTS), { recursive: true });

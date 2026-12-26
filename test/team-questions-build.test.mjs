@@ -115,19 +115,23 @@ test('a plan that the Tech lead changes in its answer is the plan that the team 
   assert.match(t.comment('STATUS'), /The Engineer \(task 2\) starts, on Opus: /);
 });
 
-test('an expert may ask another one before it answers', async () => {
-  const copy = `.scratch/${SLUG}/research/sources/README.md`;
-  const notes = `.scratch/${SLUG}/research/columns.md`;
-  const research = [
-    { sh: `mkdir -p $(dirname ${copy}) && cp README.md ${copy} && echo '# Columns' > ${notes}` }, commit(copy, notes),
+const RESEARCH = `.scratch/${SLUG}/research/`;
+const researches = (notes, ...committed) => {
+  const copy = `${RESEARCH}sources/README.md`;
+  return session(
+    { sh: `mkdir -p $(dirname ${copy}) && cp README.md ${copy} && echo '# Columns' > '${notes}'` }, commit(copy, ...committed),
     report(0, ...[
       [/^to: .*/m, 'to: architect'], [/^research: .*/m, `research: ${notes}`], [/^recommendation: .*/m, 'recommendation: Take all.'],
       [/^sources:\n(?:- .*\n)+/m, `sources:\n- README.md:1 — ${copy}:1 — "# a repo"\n`],
     ].map(([pattern, text]) => edit('researcher', pattern, text))),
-  ];
+  );
+};
+
+test('an expert may ask another one before it answers', async () => {
+  const notes = `${RESEARCH}columns.md`;
   const t = await claimed({ work: {
     'architect card': architects(session(asks('architect', 'researcher', 'What is usual?')), session(answers('architect'))),
-    'researcher card': session(...research), 'engineer 1': asksFirst('architect'), 'reviewer 1': [HANG],
+    'researcher card': researches(notes, notes), 'engineer 1': asksFirst('architect'), 'reviewer 1': [HANG],
   } });
   await t.untilRunning('reviewer 1');
   assert.deepEqual(rolesThatRan(t).slice(2, -1), ['engineer 1', 'architect card', 'researcher card', 'architect card', 'engineer 1']);
@@ -149,6 +153,19 @@ describe('an expert that gives no answer stops the card, and both roles are name
       stepWith(t, 'The Engineer (task 1) asked the Architect: ');
     });
   }
+});
+
+test('a secret with markup in the name of a file that was not saved is not on the card', async () => {
+  const withMarkup = 'pass*word[1]';
+  const t = await claimed({ work: {
+    'architect card': [session(asks('architect', 'researcher')), [HANG]],
+    'researcher card': researches(`${RESEARCH}${withMarkup}.md`),
+  } });
+  t.m.secrets.push(withMarkup);
+  await t.pollUntil(() => sessionsBy(t, 'architect', 'card').length === 2, 'the Researcher to answer');
+  const step = stepWith(t, 'is not attached: it is not committed.');
+  assert.match(step, /source-\\\*\\\*\\\*\.md is not attached/);
+  assert.match(step, /It is kept at .*\/research\/\\\*\\\*\\\*\.md/);
 });
 
 test('secrets in a question and its answer are on neither the card nor in the notes', async () => {

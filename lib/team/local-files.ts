@@ -167,7 +167,7 @@ function sourceFiles(options: Options, { invocation, worktree }: RoleOrder): Loc
 
 function notesFiles(options: Options, { invocation, worktree }: RoleOrder, notes: readonly string[]): LocalFile[] {
   return notes.map((file) => {
-    const name = sourceName(options, fileName(file));
+    const name = `${SOURCE_PREFIX}${fileName(redact(file, withJsonForms(options.secrets())))}`;
     const read = () => redactedParts(options, name, committedNotes(worktree, invocation.slug, file), ANY_BYTES);
     return { name, keptAt: path.join(worktree, file), read };
   });
