@@ -13,7 +13,7 @@ import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
-import type { FinishedCard } from './finished-cards.ts';
+import { progressToGoOn, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
@@ -45,8 +45,11 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
 type LeftByLastBuild = Pick<StoppedCard, 'names' | 'onTeam' | 'worktree' | 'progress' | 'wasOnGithub'>;
 
 export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
-  const build = buildAgain(o, m, ctx, card, { ...finished, wasOnGithub: true });
-  return runBuild(ctx, { ...build, phase: { kind: 'taking-up', what: 'fix' } });
+  // Landing pushes a branch that could not be pushed before.
+  const wasOnGithub = finished.wasOnGithub || prStore(o.paths.prs).get(card.id) !== null;
+  const build = buildAgain(o, m, ctx, card, { ...finished, progress: progressToGoOn(finished), wasOnGithub });
+  const phase = { kind: 'taking-up', what: finished.isToFix ? 'fix' : 'card' } as const;
+  return runBuild(ctx, { ...build, phase, tipAtLastStop: finished.tipAtHandOver });
 }
 
 export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {

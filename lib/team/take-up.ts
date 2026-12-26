@@ -10,7 +10,6 @@ import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
 import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
-import { dropFix } from './finished-cards.ts';
 
 type TakingUp = PhaseOf<'taking-up'>;
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
@@ -36,7 +35,8 @@ export async function takeUp(build: Build, ctx: Ctx, phase: TakingUp): Promise<A
   }
 }
 
-// The mark comes off last: until then a failure leaves the card waiting for its fix.
+// finishedCards lets go of the card last: until then a failure leaves it waiting there. After that only the build
+// knows how far the card is.
 async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Advance> {
   const { o, m, card, ticket, branch } = build;
   const pullRequest = prStore(o.paths.prs).get(card.id);
@@ -58,7 +58,7 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
     ...temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))),
     isTooEarlyToMerge: now === 'no-drafts',
   });
-  dropFix(m.finishedCards, card.id);
+  m.finishedCards.delete(card.id);
   const newBackup = build.startBackup(worktree, wasOnGithub);
   return { phase: whereItStopped(build), changes: { progress, tipAtLastStop: null, backup: newBackup } };
 }

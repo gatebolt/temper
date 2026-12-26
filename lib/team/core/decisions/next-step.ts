@@ -7,7 +7,7 @@ import type { Answered, Decision, Fields, Model, Note, Role, TaskRef } from '../
 import {
   changedNothing,
   hasDoneCardStep,
-  isBaseMergedSinceLastChange,
+  isBaseMergedAfter,
   isFailing,
   isLater,
   isSentUp,
@@ -15,8 +15,10 @@ import {
   lastChangeAt,
   lastFailureForEngineer,
   lastRound,
+  lastStopAt,
   newestDecisionAfter,
   nextRoundNumber,
+  openDoubt,
   roundsToReview,
   type AcceptedRound,
   type CardEvent,
@@ -107,7 +109,8 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
     cardFixStep(plan, events) ??
     docsStep(events) ??
     qaStep(events) ??
-    checkStep(events) ?? { kind: 'land' }
+    checkStep(events) ??
+    landStep(events)
   );
 }
 
@@ -229,20 +232,36 @@ function docsStep(events: Events): Step | null {
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
   if (tested === null || tested.at <= lastChangeAt(events)) {
-    return isBaseMergedSinceLastChange(events) ? cardStep(events, 'qa', qaLevelNote) : { kind: 'merge-base' };
+    return isBaseMergedAfter(events, lastChangeAt(events))
+      ? cardStep(events, 'qa', qaLevelNote)
+      : { kind: 'merge-base' };
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
   return null;
 }
 
 function checkStep(events: Events): Step | null {
+  const doubt = openDoubt(events);
+  // What the user put right on main has to reach the branch.
+  if (doubt !== null && !isBaseMergedAfter(events, doubt.at)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
   const checked = lastRound(events, 'check', 'card');
-  if (checked === null) return cardStep(events, 'check', NO_NOTE);
-  const { handoff } = checked.round;
-  if (checked.at > lastChangeAt(events) && !isFailing(handoff)) return null;
-  const again = cardStep(events, 'check', (round) => ownFindingsNote(handoff, round));
-  return isFailing(handoff) ? toldOfMovedWork(events, 'check', again) : again;
+  if (doubt === null && hasPassedSinceLastChange(events, checked)) return null;
+  const last = (doubt ?? checked)?.round.handoff;
+  const step = cardStep(events, 'check', (round) => (last === undefined ? null : ownFindingsNote(last, round)));
+  const hasFailed = checked !== null && isFailing(checked.round.handoff);
+  return hasFailed ? toldOfMovedWork(events, 'check', step) : step;
+}
+
+function hasPassedSinceLastChange(events: Events, checked: PlacedRound | null): boolean {
+  return checked !== null && checked.at > lastChangeAt(events) && !isFailing(checked.round.handoff);
+}
+
+// What stopped the card after the Check can have been put right on main.
+function landStep(events: Events): Step {
+  const stop = { at: lastStopAt(events) };
+  const hasStopped = isLater(stop, lastRound(events, 'check', 'card'));
+  return { kind: hasStopped && !isBaseMergedAfter(events, stop.at) ? 'merge-base' : 'land' };
 }
 
 function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {

@@ -11,6 +11,8 @@ export type LandingFailure =
   | { reason: 'conflict'; files: [string, ...string[]] };
 export type CommitRange = { from: string; to: string };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
+// The Check found a gate that fails, and nobody knows that the card broke it.
+type GateInDoubt = { kind: 'gate-in-doubt' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
 // With how many answers the round had before it, which gives its place among them.
 export type RefusedTry = FailedTry & { answersBefore: number };
@@ -24,6 +26,7 @@ export type RoundSoFar = {
 };
 export type CardEvent =
   | RoundEvent
+  | GateInDoubt
   | LandingFailed
   | { kind: 'base-merged' }
   | { kind: 'scratch-cleared' }
@@ -50,14 +53,30 @@ export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef
 }
 
 export function nextRoundNumber(events: readonly CardEvent[], role: Role, task: TaskRef): number {
-  const answers = events.filter(
-    (event) => event.kind === 'answered' && event.handoff.role === role && event.handoff.task === task,
+  const others = events.filter(
+    (event) =>
+      (event.kind === 'answered' || event.kind === 'gate-in-doubt') &&
+      event.handoff.role === role &&
+      event.handoff.task === task,
   );
-  return roundsOf(events, role, task).length + answers.length + 1;
+  return roundsOf(events, role, task).length + others.length + 1;
 }
 
 export function lastRound(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound | null {
   return roundsOf(events, role, task).at(-1) ?? null;
+}
+
+// Null once the Check has ended a round after it.
+export function openDoubt(events: readonly CardEvent[]): PlacedRound | null {
+  const doubts = events.flatMap((event, at) => (event.kind === 'gate-in-doubt' ? [{ at, round: event }] : []));
+  const newest = doubts.at(-1) ?? null;
+  return isLater(newest, lastRound(events, 'check', 'card')) ? newest : null;
+}
+
+export function blamedOnCard({ plan, events }: Progress): Progress {
+  const last = events.at(-1);
+  if (last?.kind !== 'gate-in-doubt') throw new Error('no gate is in doubt, so none can be blamed on the card');
+  return { plan, events: [...events.slice(0, -1), { ...last, kind: 'round' }] };
 }
 
 export function isLater(one: { at: number } | null, other: { at: number } | null): boolean {
@@ -194,11 +213,15 @@ function isRoundPausedAt(events: readonly CardEvent[], at: number): boolean {
 }
 
 function endsRound({ kind }: CardEvent): boolean {
-  return kind === 'round' || kind === 'landing-failed';
+  return kind === 'round' || kind === 'gate-in-doubt' || kind === 'landing-failed';
 }
 
-export function isBaseMergedSinceLastChange(events: readonly CardEvent[]): boolean {
-  return events.findLastIndex(({ kind }) => kind === 'base-merged') > lastChangeAt(events);
+export function isBaseMergedAfter(events: readonly CardEvent[], at: number): boolean {
+  return events.findLastIndex(({ kind }) => kind === 'base-merged') > at;
+}
+
+export function lastStopAt(events: readonly CardEvent[]): number {
+  return events.findLastIndex(({ kind }) => kind === 'stopped');
 }
 
 // The Check itself runs after the clear-out, and landing takes its report out.

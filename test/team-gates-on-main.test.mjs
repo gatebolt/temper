@@ -102,6 +102,55 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
   });
 });
 
+describe('a card that stopped as a gate fails on main', { concurrency: 2 }, () => {
+  const stillBlocking = session(bash(RED), report(1,
+    ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gateLines([RED])],
+    ['verdict: clean', 'verdict: blocking\nask: architect'], ['- K1 fixed', '- K1 still — the gate fails'],
+    ['findings: none', `findings:\n- blocking: K1 ${CODE}:1 the gate fails`]));
+  const goesOn = async (t) => {
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+  };
+
+  test('lands once main is right: the Check runs again on the newest main, and no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ 'red.mjs': '' });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 1);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+    assert.match(noteFileOf(t, sessionsBy(t, 'check', 'card')[1]), /K1/);
+  });
+
+  test('is Blocked again when main is not right yet, also with no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED), stillBlocking]);
+    await assertBlocked(t, /this gate fails on main too/);
+    await goesOn(t);
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.equal(t.needsYou().length, 2);
+    assert.match(t.needsYou()[1], /this gate fails on main too/);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+  });
+});
+
+test('from the end of the Check until main has answered, STATUS never promises the Engineer', async () => {
+  const t = await withCheck(HANGS_ON_MAIN, [RED]);
+  await t.untilRunning('check card');
+  const { board } = t.ctx;
+  const { editComment } = board;
+  const saidNext = [];
+  board.editComment = (id, text) => {
+    saidNext.push(.../\*\*Next:\*\* .*/.exec(text) ?? []);
+    return editComment(id, text);
+  };
+  await t.pollUntil(() => now(t) === LOOKS_AT_MAIN, 'the gates to run on main');
+  assert.match(saidNext.at(-1), /a fix by the team, or your turn if it fails there too/);
+  assert.doesNotMatch(saidNext.join('\n'), /the Engineer|merges the base branch/);
+});
+
 describe('while the gates run on main', { concurrency: 2 }, () => {
   async function atMain() {
     const t = await withCheck(HANGS_ON_MAIN, [RED]);

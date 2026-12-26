@@ -149,8 +149,8 @@ describe('a card that temper holds, whose pull request breaks', () => {
   });
 
   // As its team leaves it, with no session run. `poll` is one cycle of the watcher that holds it.
-  async function heldCard() {
-    const t = await setup({ cards: [story({ column: 'In Review' })], gates: GATE,
+  async function heldCard({ card = { column: 'In Review' }, phase = 'review', gates = GATE, files = {}, others = [] } = {}) {
+    const t = await setup({ cards: [story(card), ...others], gates, files,
       script: teamScript('KAN-1', { work: { 'engineer card': [HANG] } }) });
     const { id, projectId } = t.tasks.s;
     const host = t.hosts['o/app'];
@@ -163,11 +163,12 @@ describe('a card that temper holds, whose pull request breaks', () => {
     const pullRequest = { number: 1, url: 'https://github.com/o/app/pull/1' };
     t.setGh({ prs: [{ ...pullRequest, head: BRANCH, base: 'main', state: 'OPEN', draft: false, checks: ['pass'] }] });
     const prs = prStore(join(t.state, 'prs.json'));
-    prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase: 'review' });
+    prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase });
     mkdirSync(join(t.state, 'cards'), { recursive: true });
     writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
     const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
-    memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false });
+    memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
+      tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: true });
     const poll = () => runCycle(t.opts);
     return { t, poll, pollUntil: (isTrue, what) => waitFor(async () => (await poll(), isTrue()), what) };
   }
@@ -225,6 +226,66 @@ describe('a card that temper holds, whose pull request breaks', () => {
     for (let polls = 0; polls < 3; polls++) await poll();
     assert.equal(t.comments('s').filter((text) => text.includes("An answer can't bring this card on")).length, 1);
     assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
+  });
+
+  describe('and whose landing stops as a gate is red on main', () => {
+    const RED = 'node red.mjs';
+    const GOES_ON = /Moved to In Progress\n\nGoing on where it stopped$/;
+
+    async function stoppedAtLanding(options) {
+      const held = await heldCard({ card: { column: 'In Progress', labels: ['ready-to-land'] }, phase: 'building', gates: RED,
+        files: { 'red.mjs': 'process.exitCode = 1;\n' }, ...options });
+      const { t, pollUntil } = held;
+      await pollUntil(() => t.columnNow('s') === 'Blocked', 'the landing to stop');
+      assert.match(t.needsYou('s')[0], /this gate fails on main too/);
+      return held;
+    }
+    function putMainRight(t) {
+      const { seed } = t.repos['o/app'];
+      commitFiles(seed, { 'red.mjs': '' });
+      git(['-C', seed, 'push', '-q', 'origin', 'main']);
+    }
+
+    test('it lands from Ready once main is right, with no role', async () => {
+      const { t, pollUntil } = await stoppedAtLanding();
+      putMainRight(t);
+      await t.move('s', 'Ready');
+      await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Review', 1]);
+      assert.equal(t.comments('s').filter((text) => GOES_ON.test(text)).length, 1);
+      assert.deepEqual(rolesThatRan(t), []);
+      assert.equal(pullRequests(t).length, 1);
+    });
+
+    test('it goes on from In Progress too', async () => {
+      const { t, pollUntil } = await stoppedAtLanding();
+      putMainRight(t);
+      await t.move('s', 'In Progress');
+      await pollUntil(() => t.columnNow('s') === 'In Review', 'the card to land');
+      assert.equal(t.needsYou('s').length, 1);
+      assert.deepEqual(rolesThatRan(t), []);
+    });
+
+    test('it is not Blocked when Kaneo refuses its move out of Ready, and the next card starts', async () => {
+      const { t, poll } = await stoppedAtLanding({ others: [story({ key: 'b' })] });
+      await t.move('s', 'Ready');
+      fake.state.failOnce.push('PUT task');
+      await poll();
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, t.columnNow('b')], ['Ready', 1, 'In Progress']);
+      await poll();
+      assert.equal(t.columnNow('s'), 'In Progress');
+    });
+  });
+
+  test('and that the user puts in Ready before it landed is left to landing first, and then goes on', async () => {
+    const { t, poll } = await heldCard({ card: { column: 'Ready', labels: ['ready-to-land'] }, phase: 'building' });
+    await poll();
+    assert.deepEqual([t.columnNow('s'), t.labelsNow('s').includes('ready-to-land')], ['Ready', false]);
+    assert.equal(now(t), 'temper has stopped, as the card was moved to Ready');
+    await poll();
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+    assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);
   });
 
   test('is Blocked by a temper that restarted after it was sent to its fix', async () => {

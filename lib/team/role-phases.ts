@@ -5,7 +5,14 @@ import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
-import { atWork, roleNotStarted, savingHistory, turnAfterInWords, turnInWords } from './core/ticket/story-changes.ts';
+import {
+  atWork,
+  looksAtMain,
+  roleNotStarted,
+  savingHistory,
+  turnAfterInWords,
+  turnInWords,
+} from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
@@ -14,7 +21,7 @@ import { soFarOf, workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
-type AfterRole = { next: string; advance: Advance };
+type AfterRole = { next: string | null; advance: Advance };
 
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const refused = await announceRole(build, round, turnAfterInWords(build.progress, round.step));
@@ -83,6 +90,7 @@ function eventOf({ round, result, accepted }: EndedRole): CardEvent | null {
     return { kind: 'asked', handoff: result.handoff, soFar: soFarOf(round) };
   }
   if (accepted === null) return null;
+  if (failedGatesOf(result).length > 0) return { kind: 'gate-in-doubt', ...accepted };
   return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
 }
 
@@ -113,16 +121,23 @@ function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): A
 
 function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | null {
   if (build.ending !== null) return null;
-  return { next: turnInWords(nextStep(build.progress)), advance: { phase: phaseAfter(build, ctx, role) } };
+  const phase = phaseAfter(build, ctx, role);
+  const isAskingMain = phase.kind === 'asking-main';
+  const next = isAskingMain ? looksAtMain(build.onTeam.base).next : turnInWords(nextStep(build.progress));
+  return { next, advance: { phase } };
 }
 
 function phaseAfter({ o, card, onTeam, newCard }: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
   if (newCard !== null) return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
-  const failed = result.kind === 'accepted' ? result.failedGates : [];
+  const failed = failedGatesOf(result);
   if (failed.length === 0) return { kind: 'between', lastAtWork };
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });
   return { kind: 'asking-main', question, failed: failed.join(', '), lastAtWork };
+}
+
+function failedGatesOf(result: EndedRole['result']): readonly string[] {
+  return result.kind === 'accepted' ? result.failedGates : [];
 }
 
 function withoutSecrets({ title, work }: NewCard, o: CycleOptions): NewCard {

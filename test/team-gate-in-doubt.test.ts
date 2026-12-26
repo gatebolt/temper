@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { blamedOnCard, type CardEvent } from '../lib/team/core/decisions/history.ts';
+import { whatNow } from '../lib/team/core/decisions/loops.ts';
+import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { findingIdsOf } from '../lib/team/core/note.ts';
+import {
+  accepted,
+  asksFor,
+  blockingFinding,
+  eventAfter,
+  follow,
+  found,
+  MAKES_CARD,
+  nameOf,
+  NEEDS_README,
+  type Script,
+  twoTasks,
+} from './helpers/follow-card.ts';
+
+const BLOCKS = asksFor('architect', 'K1');
+const STOPPED: CardEvent[] = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
+const MERGED: CardEvent = { kind: 'base-merged' };
+const CONFLICTS: CardEvent = { kind: 'landing-failed', failure: { reason: 'conflict', files: ['lib/a.ts'] } };
+const FROM_THE_FIX_TO_QA = ['engineer card r1', 'reviewer card r1', 'merge-base', 'qa card r2', 'clear-scratch'];
+
+function eventsBefore(name: string, script: Script = {}): CardEvent[] {
+  const { order, events } = follow(twoTasks, script);
+  assert.ok(order.includes(name), `${name} is not in ${order.join(', ')}`);
+  return events.slice(0, order.indexOf(name));
+}
+
+function roleAfter(events: readonly CardEvent[]): RoleStep {
+  const step = nextStep({ plan: twoTasks, events });
+  assert.ok(step.kind === 'run', step.kind);
+  return step;
+}
+
+function orderUntilLanding(before: readonly CardEvent[]): string[] {
+  const events = [...before];
+  const order: string[] = [];
+  while (order.at(-1) !== 'land') {
+    assert.ok(order.length < 20, order.join(', '));
+    const step = nextStep({ plan: twoTasks, events });
+    assert.ok(step.kind !== 'ask-user' && step.kind !== 'ask-question', step.kind);
+    order.push(nameOf(step));
+    events.push(eventAfter(step, {}, undefined));
+  }
+  return order;
+}
+
+const withDoubt = (before: readonly CardEvent[]): CardEvent[] => [
+  ...before,
+  { kind: 'gate-in-doubt', ...accepted(roleAfter(before), BLOCKS) },
+];
+
+const CHECKED = eventsBefore('land');
+const IN_DOUBT = withDoubt(eventsBefore('check card r1'));
+
+test('a Check with a gate in doubt runs again after main is merged, with its own findings and no Engineer', () => {
+  assert.deepEqual(orderUntilLanding([...IN_DOUBT, ...STOPPED]), ['merge-base', 'check card r2', 'land']);
+  const again = roleAfter([...IN_DOUBT, ...STOPPED, MERGED]);
+  assert.deepEqual([findingIdsOf(again.note), again.decision], [['K1'], null]);
+});
+
+test('a gate that is in doubt again brings the same steps again', () => {
+  const twice = withDoubt([...IN_DOUBT, ...STOPPED, MERGED]);
+  assert.deepEqual(orderUntilLanding([...twice, ...STOPPED]), ['merge-base', 'check card r3', 'land']);
+});
+
+test('a gate in doubt does not count as a failure of the card', () => {
+  const before = [...IN_DOUBT, ...STOPPED, MERGED];
+  const failed: CardEvent[] = [...before, { kind: 'round', ...accepted(roleAfter(before), BLOCKS) }];
+  assert.equal(whatNow(failed, 'check', 'card'), 'fix');
+});
+
+test('a gate in doubt after a Check that failed leaves that failure fixed', () => {
+  const doubted = withDoubt(eventsBefore('check card r2', { rounds: { 'check card r1': BLOCKS } }));
+  assert.deepEqual(orderUntilLanding([...doubted, ...STOPPED]), ['merge-base', 'check card r3', 'land']);
+  assert.equal(roleAfter([...doubted, ...STOPPED, MERGED]).decision, null);
+});
+
+test('the Check that found the work of a new card is still told of it after a gate in doubt', () => {
+  const rounds = {
+    'check card r1': found(blockingFinding('K1')),
+    'engineer card r1': NEEDS_README,
+    'architect card r2': MAKES_CARD,
+  };
+  const doubted = withDoubt(eventsBefore('check card r2', { rounds }));
+  const { decision } = roleAfter([...doubted, ...STOPPED, MERGED]);
+  assert.deepEqual([decision?.to, decision?.newCard], ['check', 'Tidy the readme — it is out of date']);
+});
+
+test('main that conflicts when it is merged for a gate in doubt gets a fix, and then the Check runs again', () => {
+  const order = orderUntilLanding([...IN_DOUBT, ...STOPPED, CONFLICTS]);
+  assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r2', 'land']);
+});
+
+test('code that others commit during a Check that ends with a gate in doubt is tested and checked once', () => {
+  const before = eventsBefore('check card r1');
+  const { model, reason } = roleAfter(before);
+  const soFar = { startCommit: 'c0', sessions: ['s1'] as const, refusedTries: [], model, reason };
+  const byOthers: CardEvent = { kind: 'others-committed', from: 'c1', to: 'c2' };
+  const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers]);
+  const order = ['merge-base', 'qa card r2', 'clear-scratch', 'check card r2', 'land'];
+  assert.deepEqual(orderUntilLanding([...doubted, ...STOPPED]), order);
+});
+
+test('a gate that fails on the card only makes the doubted Check a failed one, and the Engineer starts', () => {
+  const { plan, events } = blamedOnCard({ plan: twoTasks, events: IN_DOUBT });
+  assert.equal(plan, twoTasks);
+  assert.equal(events.length, IN_DOUBT.length);
+  const engineer = roleAfter(events);
+  assert.deepEqual([nameOf(engineer), findingIdsOf(engineer.note)], ['engineer card r1', ['K1']]);
+  assert.throws(() => blamedOnCard({ plan: twoTasks, events: CHECKED }), /no gate is in doubt/);
+});
+
+test('a card that stopped after its last Check merges main once before it lands', () => {
+  assert.deepEqual(orderUntilLanding(CHECKED), ['land']);
+  assert.deepEqual(orderUntilLanding([...CHECKED, ...STOPPED]), ['merge-base', 'land']);
+});
+
+test('main that conflicts before the landing gets a fix', () => {
+  const order = orderUntilLanding([...CHECKED, ...STOPPED, CONFLICTS]);
+  assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r2', 'land']);
+});
+
+test('a card that stopped before its last Check lands without another merge', () => {
+  const before = eventsBefore('check card r1');
+  assert.deepEqual(orderUntilLanding([...before, ...STOPPED]), ['check card r1', 'land']);
+});

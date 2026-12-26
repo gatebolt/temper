@@ -16,6 +16,9 @@ export type PrRecord = {
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
 
+// The pull request of any other card is still its team's draft.
+export const isFollowedOnGithub = ({ phase }: PrRecord): boolean => phase !== 'building';
+
 export function prStore(file: string) {
   const read = (): PrRecord[] => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []);
   // Written whole or not at all: a crash mid-write leaves the old file.

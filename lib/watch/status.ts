@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { prStore } from '../prs.ts';
+import { isFollowedOnGithub, prStore } from '../prs.ts';
 import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
@@ -14,9 +14,17 @@ export function asPicked(o: Options, m: Memo, cards: Card[]) {
       .map((r) => r.cardId),
   );
   const onPr = (c: Card) => waiting.has(c.id) && c.column === COLUMN.inProgress;
-  // The next poll takes it up and moves it to In Progress.
-  const isToTakeUp = (c: Card) => m.stoppedCards.has(c.id) && c.column === COLUMN.ready;
-  return cards.map((c) => (onPr(c) || isToTakeUp(c) ? { ...c, column: COLUMN.inReview } : c));
+  return cards.map((c) => (onPr(c) || isToTakeUp(o, m, c) ? { ...c, column: COLUMN.inReview } : c));
+}
+
+// A card that temper knows, in Ready: the next poll moves it to In Progress, where it goes on.
+export function isToTakeUp(o: Options, m: Memo, { id, column, labels }: Card): boolean {
+  if (column !== COLUMN.ready) return false;
+  if (m.stoppedCards.has(id)) return true;
+  // Landing takes its label off first.
+  if (!m.finishedCards.has(id) || labels.includes(LABEL.readyToLand)) return false;
+  const pullRequest = prStore(o.paths.prs).get(id);
+  return pullRequest === null || !isFollowedOnGithub(pullRequest);
 }
 
 const queueOf = (o: Options, m: Memo, ctx: Ctx, current: string | undefined) =>

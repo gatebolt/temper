@@ -83,7 +83,7 @@ export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   };
 }
 
-function eventAfter(
+export function eventAfter(
   step: Exclude<Step, ForUser>,
   { rounds = {} }: Script,
   failure: LandingFailure | undefined,

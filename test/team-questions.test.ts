@@ -692,6 +692,9 @@ function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | n
     case 'run':
       if (mayAsk && chance.happens(0.25)) return asks(step, chance.oneOf(MAY_ASK[step.role]));
       if (step.note?.reason === 'question') return answers(step);
+      if (step.role === 'check' && chance.happens(0.2)) {
+        return { kind: 'gate-in-doubt', ...accepted(step, asksFor('architect', 'K1')) };
+      }
       return { kind: 'round', ...accepted(step, randomOutcome(step, chance)) };
   }
 }
@@ -733,7 +736,7 @@ function playHistory(seed: number): Step['kind'] {
   throw new Error(`no end after ${MOST_STEPS_ALONE} steps without the user`);
 }
 
-test(`${HISTORIES} random histories with questions, stops, retries and commits of others each end at landing or at the user`, () => {
+test(`${HISTORIES} random histories with questions, stops, retries, gates in doubt and commits of others each end at landing or at the user`, () => {
   const endings = new Set<Step['kind']>();
   for (let seed = 1; seed <= HISTORIES; seed++) {
     try {

@@ -267,7 +267,8 @@ describe('a finished card that temper holds', () => {
     const opts = { ...t.opts, fetch };
     const { finishedCards } = memoOf(opts);
     const { id } = t.tasks.s;
-    if (isHeld) finishedCards.set(id, { onTeam: {}, names: {}, worktree: {}, progress: { plan: PLAN, events }, isToFix: false });
+    if (isHeld) finishedCards.set(id, { onTeam: {}, names: {}, worktree: {}, progress: { plan: PLAN, events }, isToFix: false,
+      tipAtHandOver: { commit: null }, wasOnGithub: true });
     return {
       ...t, setPr, opts,
       setKaneo: (picks) => { refuses = picks; },

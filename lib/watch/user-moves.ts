@@ -8,6 +8,7 @@ import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
 import { block } from './block.ts';
 import { onCard } from './forbidden.ts';
+import { isToTakeUp } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // Only moves the cards: each goes on when it is claimed, and In Progress is claimed before Ready.
@@ -21,10 +22,9 @@ export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Pr
 }
 
 async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
-  const stopped = m.stoppedCards.get(card.id);
-  const isReady = stopped !== undefined && card.column === COLUMN.ready;
+  const isReady = isToTakeUp(o, m, card);
   if (!isReady && card.column !== COLUMN.blocked) return;
-  const answersBefore = stopped?.answersBefore ?? null;
+  const answersBefore = m.stoppedCards.get(card.id)?.answersBefore ?? null;
   if (answersBefore !== null) {
     const isAnswered = answersIn(await ctx.board.comments(card), botId(o), answersBefore).length > 0;
     if (isAnswered || isReady) await moveToInProgress(o, m, ctx, card, isAnswered);

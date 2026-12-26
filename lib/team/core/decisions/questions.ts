@@ -68,6 +68,7 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'others-committed':
       return state;
     case 'round':
+    case 'gate-in-doubt':
       return afterRound(state, event.handoff);
     case 'landing-failed':
     case 'ready-to-merge':

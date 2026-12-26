@@ -6,7 +6,7 @@ import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './b
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
-import type { CardEvent } from './core/decisions/history.ts';
+import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
@@ -156,7 +156,7 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
 }
 
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
-  const { o, ticket, branch, onTeam, progress } = build;
+  const { o, ticket, branch, onTeam } = build;
   const { base: main } = onTeam;
   const answer = answerOf(phase.question, o);
   if (answer === 'running') {
@@ -167,9 +167,10 @@ async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<
   if (stop !== null) {
     return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
   }
+  const progress = blamedOnCard(build.progress);
   const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
-  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork } };
+  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork }, changes: { progress } };
 }
 
 // What would fail at every poll, as a mirror to be repaired, is an answer too: the card then says which gate failed.
@@ -238,7 +239,9 @@ async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
   const lastPush = pushCommits(build);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
-  const finished = { onTeam, names, worktree, progress, isToFix: false };
+  const tipAtHandOver = { commit: worktree.tip() };
+  const wasOnGithub = build.backup?.wasOnGithub() ?? false;
+  const finished = { onTeam, names, worktree, progress, isToFix: false, tipAtHandOver, wasOnGithub };
   await handToLanding(o, m, ctx, { card, ticket, prUrl: lastPush.prUrl, finished });
   return { phase: { kind: 'finished' } };
 }
