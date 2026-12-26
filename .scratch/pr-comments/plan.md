@@ -250,6 +250,8 @@ Read the newest handover on TEMPER-125 first. Then go by this order: it wins ove
 6. **The pull request,** with a short text: one sentence, 3 or 4 bullets, one line on the gates. The rulings and the test record go on the card. The user merges.
 7. **CI:** when a job takes over 240 seconds, raise the number of splits in `ci.yml` (now 16).
 
+8. **At the end, say on TEMPER-139 and in the handover what this order saved,** with times: how often the full suite ran, when type and lint errors were found, and whether the session was compacted. TEMPER-139 brings the order into temper's own skills, and waits for this.
+
 When the session is compacted: finish the step, write the handover, and stop, also in the middle of the live test.
 
 ### Task A: Read and post a pull request's comments, and the reply texts (old 10 and 12, planned: 245 lines)
