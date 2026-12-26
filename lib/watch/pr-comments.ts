@@ -1,11 +1,12 @@
 import type { Card } from '../board.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { commentsToRead } from '../team/core/decisions/comment-round.ts';
+import type { WorkForTeam } from '../team/core/decisions/history.ts';
 import { isPosted, newComments, promisedComments, withWaiting } from '../team/core/pull-request/new-comments.ts';
 import { placeLostReply, readyReply, restartedReply } from '../team/core/pull-request/replies.ts';
 import { markIn, type PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
-import { takenComments } from '../team/finished-cards.ts';
+import { takenComments, type FinishedCard } from '../team/finished-cards.ts';
 import { queueReply, redactedComments } from '../team/pull-request-replies.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { isFollowed, type CardSpeaker } from './card-speaker.ts';
@@ -31,24 +32,39 @@ export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpea
 
 async function takeNew(following: Following, card: Card, rec: PrRecord): Promise<boolean> {
   const { o, m, speaker } = following;
-  if (rec.kind !== 'ticket') return false;
+  if (rec.kind !== 'ticket' || isWithTeamOrUser(following, card)) return false;
   const finished = m.finishedCards.get(card.id);
-  if (isKnown(following, card) && (finished === undefined || !isFollowed(card))) return false;
-  const events = finished?.progress.events ?? [];
-  const unread = commentsToRead(events) ?? [];
+  const { unread, taken } = commentsSoFar(finished);
   const conversation = conversationOf(following, rec);
   if (unread.length === 0 && conversation.isReadAlready) return false;
   const all = conversation.comments();
-  const fresh = redactedComments(newComments(all, takenComments(events)), o);
-  const [first, ...others] = [...unread, ...fresh];
-  if (finished !== undefined && first !== undefined) {
-    return speaker.sendToTeam(card, { kind: 'commented', comments: [first, ...others] });
-  }
+  const fresh = redactedComments(newComments(all, taken), o);
+  const work = finished === undefined ? null : workFrom([...unread, ...fresh]);
+  if (work !== null) return speaker.sendToTeam(card, work);
   if (fresh.length > 0) queueReply(m, card.id, restartedReply(fresh));
-  const promised = promisedComments(all);
-  if (rec.phase === 'review' && promised !== null) queueReply(m, card.id, readyReply(promised));
+  if (rec.phase === 'review') sayReady(m, card, all);
   conversation.noteAsRead();
   return false;
+}
+
+// Its comments wait until the card is finished and back in In Progress or In Review.
+function isWithTeamOrUser(following: Following, card: Card): boolean {
+  return isKnown(following, card) && !(following.m.finishedCards.has(card.id) && isFollowed(card));
+}
+
+// None after a restart.
+function commentsSoFar(finished: FinishedCard | undefined): { unread: readonly PrComment[]; taken: string[] } {
+  const events = finished?.progress.events ?? [];
+  return { unread: commentsToRead(events) ?? [], taken: takenComments(events) };
+}
+
+function workFrom([first, ...others]: readonly PrComment[]): WorkForTeam | null {
+  return first === undefined ? null : { kind: 'commented', comments: [first, ...others] };
+}
+
+function sayReady(m: Memo, card: Card, all: readonly PrComment[]): void {
+  const promised = promisedComments(all);
+  if (promised !== null) queueReply(m, card.id, readyReply(promised));
 }
 
 // Landing goes on after a restart with a card that waits for it, so that one is not lost.
