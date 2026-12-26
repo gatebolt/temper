@@ -10,6 +10,7 @@ import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
@@ -39,7 +40,7 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
     case 'installing':
       return lookAtInstall(build, phase);
     case 'between':
-      return takeNextStep(build, phase);
+      return takeNextStep(build, ctx, phase);
     case 'asking-main':
       return lookAtMain(build, phase);
     case 'handing-over':
@@ -104,12 +105,18 @@ function takeMainForInstall(build: Build, ctx: Ctx): Advance {
     const what = `temper could not merge ${onTeam.base} into the branch before the install, as these files conflict`;
     return blocked(stopped(withDetails(what, conflicts), branch));
   }
+  const settings = settingsOnMain(build, ctx);
+  if ('happened' in settings) return blocked(settings);
+  return { phase: { kind: 'checked-out', isMainNewer: false }, changes: settings };
+}
+
+// For each merge of main, so that the team works with the gates that its branch then has.
+function settingsOnMain({ branch, onTeam }: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
   const settings = readRepoSettings(ctx.host, ctx.main);
   if ('refused' in settings) {
-    return blocked(stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch));
+    return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }
-  const changes = { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates } };
-  return { phase: { kind: 'checked-out', isMainNewer: false }, changes };
+  return { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates } };
 }
 
 async function install(build: Build): Promise<Advance> {
@@ -132,7 +139,7 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
   return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
 }
 
-async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
+async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
   const { branch, progress } = build;
   const worktree = worktreeOf(build);
   const problem = worktreeProblem(worktree, lastAtWork);
@@ -142,7 +149,7 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'run':
       return orderRole(build, step);
     case 'merge-base':
-      return mergeNewestBase(build, worktree);
+      return mergeNewestBase(build, ctx, worktree);
     case 'clear-scratch':
       worktree.clearScratch();
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
@@ -183,11 +190,18 @@ function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnsw
   }
 }
 
-async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {
+async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): Promise<Advance> {
   const { base } = build.onTeam;
   const [conflict, ...others] = worktree.mergeBase().conflicts;
   if (conflict === undefined) {
-    return finishOwnStep(build, { kind: 'base-merged' }, `temper merged ${base} into the branch`);
+    const settings = settingsOnMain(build, ctx);
+    if ('happened' in settings) return blocked(settings);
+    const { phase, changes } = await finishOwnStep(
+      build,
+      { kind: 'base-merged' },
+      `temper merged ${base} into the branch`,
+    );
+    return { phase, changes: { ...changes, ...settings } };
   }
   const files: [string, ...string[]] = [conflict, ...others];
   const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;

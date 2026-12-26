@@ -71,9 +71,9 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     assert.equal(lookedAtMain(t), false);
   });
 
-  test('with a gate that main no longer has gets a fix, and no gate runs on main', async () => {
+  test('with a gate that main has lost since the Check started gets a fix, and no gate runs on main', async () => {
     const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED)]);
-    await t.untilRunning('engineer 1');
+    await t.untilRunning('check card');
     t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
     const said = new Set();
     await t.pollUntil(() => said.add(now(t)) && rolesThatRan(t).includes('engineer card'), 'the fix');
@@ -120,6 +120,35 @@ describe('a card that stopped as a gate fails on main', { concurrency: 2 }, () =
     assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
     assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
     assert.match(noteFileOf(t, sessionsBy(t, 'check', 'card')[1]), /K1/);
+  });
+
+  test('lands once its Gates line is put right on main: the Check runs the new gates, and no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [GATE, RED], [blockingCheck(GATE, RED), cleanCheckOf(GATE)]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 1);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+  });
+
+  test('stops with what is wrong when temper.md on main can no longer be read, and lands once that is right', async () => {
+    const t = await withCheck(RED_ON_BOTH, [GATE, RED], [blockingCheck(GATE, RED), cleanCheckOf(GATE)]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ '.claude/temper.md': '- Install: none\n' });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[1], /The repo is not ready for temper:\n```text\n.*no "- Gates:" line/);
+    assert.equal(t.m.stoppedCards.get(t.task.id).wayOn, 'ready');
+    assert.deepEqual(rolesThatRan(t), TO_THE_CHECK);
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 2);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
   });
 
   test('is Blocked again when main is not right yet, also with no Engineer', async () => {
