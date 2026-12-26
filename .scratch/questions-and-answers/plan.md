@@ -35,13 +35,13 @@ Decided by the user on 2026-12-26, as task 7 took over three hours, and two thir
 2. **In a round,** the builder runs only the test files with its new or changed tests, and those that test the same behaviour directly: a few minutes.
 3. **The wide set** (every test file that names a changed file) runs once for each task, by the controller, beside the last review. What fails goes to the builder with the review's findings.
 4. **Only serious findings start a fix round,** at most two. Minor ones go on the list for the whole-branch review.
-5. **Test files run 14 at a time** on this Mac: `fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`.
+5. **Test files run 14 at a time** on this Mac: `PATH="$(dirname "$(xcrun -f git)"):$PATH" fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`.
 6. **The card documents the testing:** what ran, with numbers, what the reviews found, and what was not run.
 
 ## Global Constraints
 
 - Checks inside a task: only the closely related test files, as "How a task is built and tested" says; never a gate command or the full suite. The controller runs every gate once, after the last task.
-- Test files run 14 at a time: `fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`. The shell's own Node is 22, which is too old.
+- Test files run 14 at a time: `PATH="$(dirname "$(xcrun -f git)"):$PATH" fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`. The shell's own Node is 22, which is too old.
 - Work only in this worktree. Never `git stash`, never push, never dispatch a subagent from a task.
 - Code reads clearly without comments, names say what they do, conventions are followed, nothing is invented. No eslint-disable, no shims, no compatibility with old data, no toggle. Any breach blocks.
 - `lib/team/**` and `lib/watch/**`: 400 lines a file, 60 a function, complexity 12. `lib/team/core/**` does no I/O.

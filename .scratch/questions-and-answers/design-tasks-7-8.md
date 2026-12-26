@@ -1,6 +1,6 @@
 # Architect: the design of tasks 7 and 8
 
-These are decisions. They win over the task briefs, handover-4 and ruling E where they differ. Read at db84d923, and again at 07b0943c and b8de90ba after task 7's reviews; nothing was run. Paths are under `lib/`.
+These are decisions. They win over the task briefs, handover-4 and ruling E where they differ. Task 7 is built and approved (3dab5d31). Read again at 8120646e after the attack on task 8; nothing was run. Paths are under `lib/`.
 ## The idea in five lines
 1. The word of the user (`user-answered` or `retried`) is added in one place: `claimCard`, in the same turn as the card leaves `stoppedCards`. No poll adds events.
 2. The poll (`user-moves.ts`) only writes STATUS and moves a held card to In Progress. In Progress is picked before Ready (`workflow.ts` tiersOf), so the card goes before new cards.
@@ -44,7 +44,8 @@ These are decisions. They win over the task briefs, handover-4 and ruling E wher
 - It "stands" only when the bot has made no later move on the card. So a person's own Blocked card gets nothing, nor does one that never could go on. A pull request stop says `follows the pull request again`: it survives a restart and gets nothing.
 - An `Answer:` where none can help (way on `ready` or `none`, or after the new NEEDS YOU) gets one plain reply. It is said already when the newest reply of the bot is later than the newest answer. It keeps reading the card alone, now and in 8b: for a card not held there is nothing else, each NEEDS YOU is newer than what was used before it, and a mistake here costs one comment, never an answer.
 **6. STATUS** is written by `user-moves.ts` with `continueStory`, before the move. Texts below. Don't call `nextStep` there: a throw would stop the whole watcher at every poll. *Known limit:* when the user drags the card to In Progress while another is built, STATUS says so only when the card starts.
-- **STATUS doesn't promise a start that no longer comes (8b).** `Memo.saidToGoOn: Set<string>` has the ids of the cards whose STATUS says that temper goes on. `moveToInProgress` adds the id before it writes `goesOnSoon`; the claim takes it out where the card stops being held.
+- **STATUS doesn't promise a start that no longer comes (8b).** `Memo.saidToGoOn: Set<string>` has the ids of the cards whose STATUS says that temper goes on. `moveToInProgress` adds the id before it writes `goesOnSoon`, and `send` in `card-speaker.ts` adds it as its last step ("temper will fix it"; in 8c). The claim takes it out, for a stopped and for a finished card, in the same turn as it makes the build.
+- **Landing and upkeep write their own STATUS.** When the card has the label `ready-to-land`, or its record is followed (`isFollowedOnGithub`), `lookAtHeld` takes the id out and writes nothing. This comes before the next rule.
 - `lookAtHeld` puts STATUS right when the id is in the set and the card neither goes on in this poll nor is in In Progress. In Blocked: `temperStopped('and the card waits for you')`. In any other column: `temperStopped('as the card was moved to <column>')`. Only then does it take the id out, so a failed write is made again.
 - This is the one place that writes it: the claim still gives null and writes nothing, and `canStillMove` no longer writes. So STATUS is right at the next poll, with one write for each such move and no extra request at other polls. *Why in 8b: the text is wrong until then, but nothing is lost or started, and 8a first adds finished cards, which need the same.*
 **7. Kaneo's limit.** Held cards in Blocked: one request each a poll. Other Blocked cards with a type (no Initiatives): one card a board a poll, by a cursor in memory, `Memo.blockedCursor: Map<projectId, number>`. `scanCursor` and `handledComments` are both used by `follow-ups.ts` for Done cards: don't touch them. *Why: a cursor needs no file.*
@@ -60,19 +61,30 @@ These are decisions. They win over the task briefs, handover-4 and ruling E wher
 **9. Done with no pull request stays held.** `letGoOfEndedCards` becomes `letGoOfDeletedCards` and looks only for deleted cards. *Why: decision 6 says Done → Ready goes on, with no exception for a pull request; it costs a little memory until a restart.* The task 6 test "is moved to Done with no pull request" changes to: kept, and Ready goes on.
 **10. The ending knows.** `leave` is the user's move (`movedTo`) and is held. A new kind, `pull-request-ended`, comes only from `CardBuild.letGo`, which only upkeep calls: nothing saved, not held, local files deleted, as today. Saving would make a commit that GitHub lacks, and `whyKept` (upkeep.ts) would then keep the worktree for ever. A deleted card stays as it is: `close` and `finishDeletedCard` delete its files.
 **11. In the event list.** A Check's round with a gate that fails is recorded as `gate-in-doubt`, not `round`. So no rule can take it for a failure of the card, however the build ends meanwhile. Only main's answer `card-only` turns it into a `round`, and then the Engineer starts as today. In doubt means: merge main, then the Check again with its own findings. This also holds when main could not be asked. Landing: a card that stopped after its last Check merges main before it lands. *Why: TEMPER-126 saves the list, and nothing is kept beside it.*
-**12. Closed in task 8.** `FinishedCard` gets the branch's tip at the handover, and `fixBuild` passes it on as `tipAtLastStop`. `withCodeOfOthers` and `hold` do the rest, also for a start refused after taking the code. *Why: about 6 lines; and Ready on a stopped landing would open the gap wider.* Main merged by upkeep counts as changed code too: at worst one QA and one Check more.
-**13. Upkeep in Done:**
-- `upkeepPr`: directly after the `if (hasEnded) {...}` block, before the line with `'building'`: `if (card.column === COLUMN.done) return 'skipped';`. In the `hasEnded` block, `to` is Done when merged or when the card is in Done; return `to === COLUMN.done ? 'done' : 'backlog'`. The clean-up is `forget()`, unchanged.
-- `followAgain`: Done is not followed, so nothing changes. `landAll`: `landCard` already skips a card in Done and takes its label off. New: after the gates and before `host.push` in `pushTicket`, read `board.columnOf(card.id)`. In Done, throw `MovedToDone` (this is directly before the push), handled in `landFailure` beside `PullRequestEnded` as `waiting`, with STATUS `temperStopped('as the card was moved to Done')`; the next poll takes the label off.
-- `upkeepFailed` and a red landing: both go through `CardSpeaker.block`. It writes STATUS, then reads the column directly before `block`; in Done it writes that other STATUS and does not move the card.
+**12. Closed in task 8.** `FinishedCard` gets the branch's tip at the handover, and `fixBuild` passes it on as `tipAtLastStop`. `withCodeOfOthers` and `hold` do the rest, also for a start refused after taking the code. *Why: about 6 lines; and Ready on a stopped landing would open the gap wider.* Main merged by upkeep counts as changed code too: at worst one QA and one Check more. `FinishedCard` also keeps `wasOnGithub`, read from the backup after the last push, and `fixBuild` no longer says `true` for every card.
+**13. The user's move wins before anything leaves the VM.** One question in each of the three places that push.
+- **The build** asks `isInDone(build, board)` in `closing.ts`: `columnOf` is Done. When that read fails: is `build.ending` a `leave` to Done? So the newest column wins, and an outage of Kaneo still lets the commits go to GitHub, as today. It is asked by all three pushes of a build that goes on or ends:
+  - `backUpWhileBuilding`, after the check of `NOT_PUSHED_BY_A_POLL`: in Done, return and set nothing. It covers the poll's first step, the naps of `backOff`, and the phases `ended` and `saving`.
+  - `close` and `handOver`, through `pushUnlessDone`: in Done it only compares with GitHub. Both keep their order: first the push, then `close` reads the column as today.
+  - The board must be the newest one: a client keeps its key, and the key is swapped. `runBuild` keeps `let { board } = claimedOn`, and `tick` sets it from `newest`.
+  - The comparison runs **through `pushCommits`**, `pushCommits({ ...build, backup: comparison(...) })`, which catches an unsafe clone and any git failure. Without a worktree: `pushCommits(build)`, which pushes nothing then. *Why: a throw in `closing` would stop the whole watcher at every poll.*
+  - A deleted card still gets its last push (`finishDeletedCard`), as today.
+- **Landing** has one rule, the one `landCard` starts with: a card outside `LANDABLE` (In Progress, Testing) is left where it is. `movedAwayTo(land)` gives `columnOf` when it is not null and not in `LANDABLE`, else null. It is asked twice:
+  - as the last line of `gate`, so before each of the three pushes (ticket, project card, Initiative's fix): it throws `MovedAway`. `landCard` catches it first, before `alreadyMerged` and `landFailure`.
+  - before `leaveToUser`, after `sendToFix` gave false: so a red gate doesn't Block a card that the user moved.
+  - Both then call `leaveWhereMoved(land, column)`, taken out of the start of `landCard`: STATUS `temperStopped('as the card was moved to <column>')`, label off, `skip`. The card stays in `finishedCards`; Ready goes on as in table B, merges main and runs the gates again.
+  - Ready has no exception: the next poll takes the card up. In Review with a red gate still goes back to the team, as `sendToFix` comes first (tested today).
+- **Upkeep**, `upkeepPr`: directly after the `if (hasEnded) {...}` block, before the line with `'building'`: `if (card.column === COLUMN.done) return 'skipped';`. In the `hasEnded` block, `to` is Done when merged or when the card is in Done; return `to === COLUMN.done ? 'done' : 'backlog'`. The clean-up is `forget()`, unchanged.
+- `CardSpeaker.block` writes STATUS, then reads the column directly before `block`; in Done it writes `as the card was moved to Done` and does not move the card. This is for `upkeepFailed` and `blockFor`.
 - Two moves in `upkeepPr` read `board.columnOf` again directly before them: to In Review (Done now: return `'skipped'`, record unchanged) and, after `stopBuild`, which can take long, the one at the end of the pull request (`to` is worked out from what was read).
-- Backlog with a finished pull request stays as today (upkeep goes on): the spec lets go of the pull request only for Done.
-**14. No file needs a split.** See the line counts. `land.ts` (over 700) is not under the cap and gets about 10 lines.
-**15. Task 7 is one commit, task 8 is two.** Ready without an answer moves from task 8 to task 7, as it is the same code (replaces ruling E).
+- `followAgain`: Done is not followed, so nothing changes. Backlog with a pull request that upkeep follows stays as today: the spec lets go of the pull request only for Done.
+**14. No file needs a split.** See the line counts. `land.ts` (over 700) is not under the cap and gets about 16 lines.
+**15. Task 7 is one commit, task 8 is three.** 8b would be over 100 lines, so it is cut where the build ends and landing begins. Ready without an answer moves from task 8 to task 7, as it is the same code (replaces ruling E).
 - 7: `feat(TEMPER-125): go on when the user answers`
 - 8a: `feat(TEMPER-125): go on from a gate that is red on main` (questions 11, 12, and Ready for a finished card)
-- 8b: `feat(TEMPER-125): follow the user's moves on the board` (Backlog, Done, upkeep, following again)
-One review for 8a and 8b together.
+- 8b: `feat(TEMPER-125): hold a card that the user moves, and push nothing in done` (the build, the hold, STATUS)
+- 8c: `feat(TEMPER-125): let the user's moves win in landing and upkeep` (landing, upkeep, following again, `CardSpeaker`)
+One review for all three together.
 ## Table A: a held card (`stoppedCards`), never the card of `m.build`
 "Answers": as decision 1 counts them. "answer" in the column wayOn means that `answersBefore` is not null. A card with no type label is left alone in every row.
 
@@ -100,7 +112,8 @@ One review for 8a and 8b together.
 | the same | Ready | the same; the next poll moves it to In Progress and it goes on |
 | the same | In Progress | nothing: it is there |
 | the same, no worktree yet | any of these | not held; Ready builds it from the start |
-| finished, waits for a fix or stopped at landing (record `building` or none) | Backlog, Done, In Review | nothing; stays in `finishedCards` |
+| finished, has the label (its gates run, or landing waits) | any column but In Progress and Testing | nothing is pushed and it is not Blocked: STATUS, label off, stays in `finishedCards`; In Review with a red gate: the fix, as today |
+| finished, waits for a fix or stopped at landing (record `building` or none) | Backlog, Done, In Review | STATUS if it promised to go on (6); stays in `finishedCards` |
 | the same | Ready, then In Progress | move with `Going on where it stopped`; then its fix, or merge main and land |
 | finished, record `ci`, `review` or `blocked` | Done | upkeep skips it until its pull request ends |
 | the same | Backlog | as today |
@@ -108,47 +121,27 @@ One review for 8a and 8b together.
 | the same | In Progress, In Review | as today |
 | any with an open pull request, in Done | – | merged or closed: clean-up, let go, stays in Done |
 ## Interfaces
+Those of task 7 are in the code. New in task 8:
 ```ts
-// board.ts
-export type Comment = { ...; userId?: string | null };
-export const sortByCreated: (comments: readonly Comment[]) => Comment[];
 // prs.ts
 export const isFollowedOnGithub: (rec: PrRecord) => boolean;         // phase is not 'building'
-// team/core/ticket/needs-you.ts
-export const NEEDS_YOU = '✋ **NEEDS YOU**';
-export function optionsIn(needsYou: string): string;                 // after the last '**What you can do:**'
-// team/core/decisions/ways-on.ts: wayOnOptions uses the same two constants
-export function promisesToGoOn(options: string): boolean;
-// team/core/decisions/stops.ts
-export function placeLostByRestart(): NeedsYou;                      // wayOn placeLost
-// team/core/ticket/story-changes.ts
-export function goesOnSoon(isAnswered: boolean, building: string | null): Pick<CardStory, 'now' | 'next'>;
-// watch/answers.ts (pure)
-export const ANSWER_CANNOT_HELP: string;
-export type Answers = ReadonlyMap<string, string>;                   // by comment id; the comment's whole text
-export function answersNow(comments: readonly Comment[], botId: string): Answers;
-export function answersIn(comments: readonly Comment[], botId: string, before: Answers): string[];   // trimmed, oldest first
-export function standingNeedsYou(comments: readonly Comment[], botId: string): string | null;
-export function isAnswerIgnored(comments: readonly Comment[], botId: string): boolean;
-// watch/forbidden.ts: false when Kaneo failed on this card
-export async function onCard(o: CycleOptions, ticket: string, fn: () => Promise<void>): Promise<boolean>;
-// watch/status.ts
-export function asPicked(o: Options, m: Memo, cards: Card[]): Card[];
-// watch/user-moves.ts
-export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void>;
 // team/stopped-cards.ts
-export function goOnWith(stopped: StoppedCard, answers: readonly string[]): StoppedCard;  // none: Ready
-// StoppedCard and Build both get: answersBefore: Answers | null; null: temper did not ask for an answer
 export type HeldFor = WayOn | 'user-moved';                         // StoppedCard.wayOn, and the last argument of hold (8b)
-export async function letGoOfDeletedCards(o: CycleOptions, m: Holding, ctx: Ctx): Promise<void>;
 // team/finished-cards.ts
-export type FinishedCard = { ...; tipAtHandOver: BranchTip };
+export type FinishedCard = { ...; tipAtHandOver: BranchTip; wasOnGithub: boolean };
 export function progressToGoOn(finished: FinishedCard): Progress;    // isToFix: as it is; else + stopped (soFar null), retried
 // team/build.ts
 export type Ending =
   | { kind: 'block'; needs: NeedsYou }
   | { kind: 'leave'; column: string }
   | { kind: 'pull-request-ended'; why: string };
+// team/closing.ts
+export async function isInDone(build: Build, board: Board): Promise<boolean>;
+export async function pushUnlessDone(build: Build, ctx: Ctx): Promise<BackupResult>;
+// land.ts, not exported
+class MovedAway extends Error { column: string }
+async function movedAwayTo(land: Land): Promise<string | null>;
+async function leaveWhereMoved(land: Land, column: string): Promise<LandResult>;
 // team/core/decisions/history.ts, in CardEvent
   // The Check found a gate that fails, and nobody knows that the card broke it.
   | ({ kind: 'gate-in-doubt' } & AcceptedRound)
@@ -156,15 +149,15 @@ export function blamedOnCard(progress: Progress): Progress;          // the last
 ```
 **answers.ts.** An answer: content matches `/^\s*answer:\s*(\S[^]*)$/i`, not by the bot. `answersIn` gives the texts that decision 1 counts. `standingNeedsYou`: the newest NEEDS YOU, or null when a later comment of the bot is a move (`movedTo(content) !== null`). `isAnswerIgnored`: a NEEDS YOU stands, and an answer is later than it and than the bot's newest plain reply. So a used answer on a card that the user later puts in Blocked gets no reply.
 **user-moves.ts.** For each card of `ctx.cards` except `m.build`'s: held in `stoppedCards` as table A; in `finishedCards` and Ready, without a followed record, the same move; in `finishedCards` and Blocked, only the plain reply. Then one card of the others in Blocked: `promisesToGoOn(optionsIn(standing))` gives `block(o, ctx, card, placeLostByRestart())`, else the plain reply if `isAnswerIgnored`. The plain reply is `board.comment`. After a move set `card.column = COLUMN.inProgress`. Each card runs in `onCard` (7a). Before a move or a `block` the column is read again (2). It runs in `respondToBoardMoves`, after `letGoOfDeletedCards`.
-**claim.ts.** In this order: label `ready-to-land` gives null; stopped and In Progress: read answers if `answersBefore` is not null, then as decision 2; finished and In Progress: read the column again as for a stopped one, then `fixBuild` (no longer only `isToFix`; `asPicked` keeps followed ones away). `fixBuild` uses `progressToGoOn` and `tipAtHandOver`; when `isToFix` is false its phase is `{ kind: 'taking-up', what: 'card' }`.
+**claim.ts.** In this order: label `ready-to-land` gives null; stopped and In Progress: read answers if `answersBefore` is not null, then as decision 2; finished and In Progress: read the column again and call `resetAnswered(o, [card])` as for a stopped one, then `fixBuild` (no longer only `isToFix`; `asPicked` keeps followed ones away). `fixBuild` uses `progressToGoOn` and `tipAtHandOver`; when `isToFix` is false its phase is `{ kind: 'taking-up', what: 'card' }`.
 **status.ts.** `asPicked` shows as In Review: a card in `stoppedCards` in Ready (task 7); a card in `finishedCards` in Ready, and a followed card in Ready as well as in In Progress (8a). Without this it is claimed and Blocked with "already has the branch".
 **pr-upkeep.ts.** Follow again when the record is `blocked`, or is `ci`/`review` and the card in `ctx.cards` is in Ready. For Ready the order is STATUS, record to `ci`, `columnOf` (no longer Ready: don't move, go on with what the column is), move. Then set the column in `ctx.cards`. `upkeepAll` already keeps one failing card from the others. `isSentToFix` becomes: phase `building` and the card is in `stoppedCards` or `finishedCards`. Otherwise an answered card that waits in In Progress is Blocked after 15 minutes without GitHub.
-**closing.ts.** `leaveWorktree` for every ending but `pull-request-ended`. When the ending is `leave` to Done, use `comparison(...).run()` (backup.ts) in place of `pushCommits`. `isWhereTemperPutIt` is true for `pull-request-ended`, so a move doesn't replace that ending. A `leave` tells in STATUS also what could not be saved or is not committed (the same list as `block`), then `leaveWithUser`, then `hold(m, ctx, build, 'user-moved')`, which copies `answersBefore`: it is not null when the user's move came between two tries to ask. That is no `ready`: no NEEDS YOU of this stop is on the card, so an answer used long ago must get no plain reply. In `stopNow`, `pull-request-ended` takes the place of `leave`.
+**closing.ts.** `leaveWorktree` for every ending but `pull-request-ended`. The push is `pushUnlessDone` (13). `isWhereTemperPutIt` is true for `pull-request-ended`, so a move doesn't replace that ending. A `leave` tells in STATUS also what could not be saved or is not committed (the same list as `block`), then `leaveWithUser`, then `hold(m, ctx, build, 'user-moved')`, which copies `answersBefore`: it is not null when the user's move came between two tries to ask. That is no `ready`: no NEEDS YOU of this stop is on the card, so an answer used long ago must get no plain reply. In `stopNow`, `pull-request-ended` takes the place of `leave`.
 **next-step.ts.**
 - `checkStep`: `doubted` is the newest `gate-in-doubt`, if later than the last Check `round`. With one: `merge-base` unless `base-merged` is later than it; then `clear-scratch` if needed; then the Check with `ownFindingsNote(doubted)`. It never counts as passed. Call `toldOfMovedWork` only when the last Check `round` failed, as `streakOf` throws without a failure.
 - `land` becomes `landStep`: `merge-base` when the last `stopped` is later than both the last Check `round` and the last `base-merged`; else `land`.
-- `nextRoundNumber` counts `gate-in-doubt` too, or two reports get one file name. `questions.ts` treats it like `round`.
-**role-phases.ts, build-phases.ts.** `eventOf` gives `gate-in-doubt` when `result.failedGates` is not empty. `nextStepAfter` takes `next` from `looksAtMain(base)` when the next phase is `asking-main`. `lookAtMain` on null (card-only) uses `blamedOnCard(progress)` for the text and in `changes`. `handOver` sets `tipAtHandOver: { commit: worktree.tip() }`, after `clearScratch`.
+- `nextRoundNumber` counts `gate-in-doubt` too, or two reports get one file name. `endsRound` (history.ts) knows it too, or commits of the user count too late. `questions.ts` treats it like `round`.
+**role-phases.ts, build-phases.ts.** `eventOf` gives `gate-in-doubt` when `result.failedGates` is not empty. `nextStepAfter` takes `next` from `looksAtMain(base)` when the next phase is `asking-main`. `lookAtMain` on null (card-only) uses `blamedOnCard(progress)` for the text and in `changes`. `handOver` sets `tipAtHandOver: { commit: worktree.tip() }`, after `clearScratch`, and `wasOnGithub`, after the push.
 ## Exact texts on the card
 | Where | Text |
 |---|---|
@@ -184,36 +177,34 @@ export function blamedOnCard(progress: Progress): Progress;          // the last
 ## Files and expected lines (before → after)
 | Commit | Files |
 |---|---|
-| 7, fixes 2 | `answers.ts` 58→50, `closing.ts` 144→149, `build.ts` 88→91, `card-build.ts` 360→361, `stopped-cards.ts` 107→111, `ways-on.ts` −4, `user-moves.ts`, `claim.ts`, `building.ts`, `forbidden.ts` +0; about 25 in all |
 | 8a | `history.ts` 212→228, `next-step.ts` 309→326, `questions.ts` 160→161, `role-phases.ts` 130→134, `build-phases.ts` 244→248, `finished-cards.ts` 37→48, `card-build.ts` 361→365, `claim.ts` 84→88, `user-moves.ts` 84→90, `status.ts` 77→79, `prs.ts` +2 |
-| 8b | `build.ts` 91→93, `closing.ts` 149→165, `card-build.ts` →367, `stopped-cards.ts` +2, `user-moves.ts` 90→98, `claim.ts` +1, `types.ts` +2, `options.ts` +1, `pr-upkeep.ts` 143→157, `card-speaker.ts` 72→78, `upkeep.ts` +10, `land.ts` +10 |
-Task 7 is built, but for the row above; about 160 lines for task 8. `round.ts` (360) is not changed. If `card-build.ts` would pass 380, stop and report.
+| 8b, about 55 lines | `build.ts` 91→93, `closing.ts` 149→176, `card-build.ts` →373, `build-phases.ts` +0, `stopped-cards.ts` +2, `user-moves.ts` 90→101, `claim.ts` +2, `types.ts` +2, `options.ts` +1 |
+| 8c, about 50 lines | `pr-upkeep.ts` 143→157, `card-speaker.ts` 72→80, `upkeep.ts` +10, `land.ts` +16 |
+`round.ts` (360) is not changed. If `card-build.ts` would pass 380, stop and report.
 ## Tests to add to those of the briefs
-**Task 7:** those of 07b0943c and f63eebce are in the repo and stay, but for the ones named below. Still to add:
-- after review 2, through the real cycle, each ending with a look at what the role got and how many sessions ran:
-  - the reviewer's N1: the same question twice, one 503 at the comment of the second NEEDS YOU: the card waits in Blocked. The same with the user's drag to In Progress in place of temper's move, and with the reply to `Going on with your answer` lost.
-  - an answer after a first telling whose reply was lost, at the move, at the comment and at both: used once. With the user's drag to In Progress before the second telling: used once.
-  - a second answer while the role works, then a new question, also with equal text: not used, the card waits.
-  - `Answer:` on a `ready` stop, Ready, then a question: not used, the card waits.
-  - reading the comments before the question fails once: asked at the next poll, and the next answer is used.
-  - pure: an answer in `answersBefore` doesn't count, with a changed text it does; times, texts of the bot and moves change nothing. The tests of `answersIn` that count from a NEEDS YOU go.
-  - the reviewer's N2: KAN-1 fails at the claim, KAN-2 and three APP cards in Ready: the boards take turns.
+**Task 7:** in the repo (3dab5d31).
 **Task 8a**
 - pure: `gate-in-doubt` gives merge-base, clear-scratch, Check round 2 with its findings; no failure counted by `whatNow`; red again: the same again; after an earlier failed Check and after a new card, `toldOfMovedWork` still works; `card-only` starts the Engineer as before. The random test gets the new event.
 - whole: red on main at the Check, main put right, Ready: no Engineer, lands. Main not right: Blocked again.
 - landing red on main, Ready: main is merged, no role runs, it lands. Main conflicts then: the Engineer.
 - the user pushed code to a finished card: with nothing to fix, and with a stopped landing, QA and the Check run before it lands; also after a start that was refused after taking the code. Nobody pushed: no extra round.
-- FinishedCards built by hand in tests get `tipAtHandOver` (watch-finished-card, team-finished-card).
+- FinishedCards built by hand in tests get `tipAtHandOver` and `wasOnGithub` (watch-finished-card, team-finished-card).
 **Task 8b**
-- each row of table B, and Backlog while a held card is taken up: its answer is still given after Ready.
+- each row of table B for a card being built, and Backlog while a held card is taken up: its answer is still given after Ready.
 - a question told once with its reply lost, then the user moves the card to Ready or Backlog, with an answer and without: with one it is used once; without one the question is asked again.
 - moved to Backlog while main is asked about a gate: after Ready main is merged and the Check runs, no Engineer.
-- Done while a role works: no push after the move, the history is on the card, the unpushed commits are told; Ready then goes on and pushes.
-- Done during the gates of landing, green and red: no push, not Blocked, stays in Done.
-- upkeep that fails for 15 minutes leaves a card in Done there.
+- Done while a role works, **through the real cycle** (`runCycle`), with a commit made since the last poll: no push after the move, the history is on the card, the unpushed commits are told; Ready then goes on and pushes.
+- the same with Kaneo down at the save, over two polls and a nap of `backOff`; Done while the build closes with a question; Done just before `handOver`; Done after the watcher's key was swapped: no push in any of them.
+- Kaneo down and the card not in Done: the commits still go to GitHub.
+- Done with a clone whose git config is unsafe: held, STATUS says why, the next card starts.
+- red on main, Ready, lands, In Review: STATUS still says ready to merge two polls later; the same with the label still on when the user moves it to Ready.
 - pull request closed while the role works: nothing saved, not held, worktree gone.
 - a used answer, the user drags to In Progress and later to Blocked: held, no plain reply and no restart message; after a real restart, one message.
 - a card that waits its turn in In Progress, dragged to Backlog, to Done and back to Blocked without an answer, and one moved between temper's move and the claim: STATUS says so at the next poll, once, also when Kaneo refused the first write; the polls after it write nothing. The same for a finished card. The task 7 tests that expect this STATUS in the same poll now expect it at the next.
+**Task 8c**
+- each row of table B for a finished card; one that waits for its fix, moved to Backlog: STATUS says that temper has stopped, and Ready starts the fix.
+- moved to Backlog, Done, In Review and Ready while the real `landCard` runs its gates, green: no push, not marked ready, label off, stays there; Ready then lands. Red: the same for Backlog, Done and Ready. One project card and one Initiative's fix in Backlog: not pushed. "that the user moved to Backlog while its gates ran is Blocked" (`watch-upkeep.test.mjs`) goes, as its fake landing Blocks by itself.
+- upkeep that fails for 15 minutes leaves a card in Done there.
 - set to Done at the moment upkeep moves it to In Review, Blocks it, or ends its pull request: it stays in Done.
 - a finished card in Ready whose move is refused: the next card starts, and the watcher pauses between polls.
 - a finished card, In Review → Ready, also after a restart: followed again, not claimed, not Blocked; also when Kaneo fails between STATUS, record and move.
@@ -229,21 +220,25 @@ Task 7 is built, but for the row above; about 160 lines for task 8. `round.ts` (
 9. Code that others push to a finished card gets a new QA and Check; main merged by upkeep counts too. If wrong: one field.
 10. Backlog doesn't let go of a finished pull request, as the spec says it only of Done. If wrong: one condition.
 11. Kaneo failing on one card, with an answer, leaves only that card out. If wrong: one list of statuses.
+12. A card that the user moves while landing runs its gates is not pushed, also in In Review and Ready; Ready then runs the gates again. It is the rule landing starts with. If wrong: one set of columns.
+13. While a card is built, each poll asks Kaneo where the card is before it pushes: one request more. If Kaneo doesn't answer, temper pushes. If wrong: one condition.
 **Known limits, for the handover:**
-- A move by the user in the moment before temper's own write can be undone (decision 2). A push by upkeep that has started when the user moves to Done still happens. `close` and `sendToFix` have the older, somewhat longer gap: one STATUS write.
+- A move by the user in the moment before temper's own write can be undone (decision 2). The same holds for a push that starts in the moment after the column was read, or while Kaneo is down. `close` and `sendToFix` have the older, somewhat longer gap: one STATUS write.
 - `Answer:` on a stop with way on `ready`, moved to Ready before the next poll: the role doesn't get it and nothing is said. NEEDS YOU didn't ask for it.
+- CI that turns red just as the user moves the card to Done: the comment `CI failed` is still written on the card.
+- `Answer:` written while a held card is in Done counts after Ready, and `followUps` also makes a follow-up card of it.
+- A card moved to Ready when only the reply to its question was lost is asked the question once more.
 - A card that makes Kaneo not answer at all looks like an outage, so it still stops the cycle.
 - After a restart, a held card that `blockUntyped` had Blocked says only at Ready that its place is lost.
-**For task 9 (README):** Ready, Backlog, Done and `Answer:`; Backlog is the column to wait in; what a restart does.
+**For task 9 (README):** Ready, Backlog, Done and `Answer:`; Backlog is the column to wait in; what a restart does; write `Answer:` in Blocked, as a comment in Done makes a follow-up card.
 **For the user:** nothing. **For a card:** the one below; the older gap is closed in 8a.
 **Not checked:** how Kaneo's editor stores `Answer:` when the user makes it bold or a list (session D's live test shows it); whether a test other than those named reads STATUS's "Next" while main is asked.
-## Changes after task 7's review 1 (built in f63eebce)
-The column is read again (2), `onCard` and the claim that picks again (7a), `lookAtHeld`. For task 8: `user-moved`, the column read again in `followAgain`, `CardSpeaker.block`, `upkeepPr` and the claim of a finished card, `asPicked` for finished cards in Ready, and `saidToGoOn` (6). Its rule for which answers count is replaced below.
-## Changes after task 7's review 2 (what the builder of the last fixes does)
-1. **Important 1:** decision 1 as it now stands. `closing.ts`: the one line before `block`. `build.ts`, `newBuild` in `card-build.ts`, `stopped-cards.ts`: `answersBefore`. `answers.ts`: `answersNow` and the new `answersIn`; `isToldAgain`, `textOf` go. `ways-on.ts`: `offersAnAnswer` goes, with its test. `user-moves.ts`, `claim.ts`: read when `answersBefore` is not null.
-2. **Important 2, confirmed:** in `claimNext`, set `m.lastBoard` only after `claim` gave true.
-3. **Minor 2:** the new log line (Exact texts). It is true in every case. The NEEDS YOU that is missing when a Block moved the card and its comment failed is older: it is in the card for Grilling.
-4. **Plain reply:** no change, now or in 8b (5). **Minor 1 and 3:** in 8b, `saidToGoOn` (6).
+## Changes after the attack on task 8 (for the builders of 8b and 8c)
+1. **S1, right, and there is a third push:** `handOver` (`build-phases.ts`). All go through `isInDone` (13). The attack's `claimedOn.board` can have an old key, so the newest board is used.
+2. **S2, right:** the comparison runs through `pushCommits` (13).
+3. **S3, right, both paths:** `saidToGoOn` (6).
+4. **S4, right:** neither spec nor decisions make an exception for landing, and story 45 says that the move wins. Simpler than proposed: no exception for Ready, and one check in `gate` for all three kinds of landing (13). `MovedToDone` is gone.
+5. **Minor, taken:** the fix that no longer comes (6); the three for 8a (11, 12, `claim.ts`). **Known limits:** CI red at the move to Done, `Answer:` in Done, the question asked twice. **Left as they are:** the half-written lockfile, `reviewRecord`, STATUS's words after Done.
 ## A card to post in Grilling, linked to TEMPER-125 (type Improvement)
 **Title:** One card that Kaneo keeps failing on must not stop the watcher
 **Description:** TEMPER-125 leaves a card out when Kaneo answers with an error for it alone: at the board moves and at the claim. Other steps still end the whole cycle, on every board, at every poll: `followUps` (`lib/watch/follow-ups.ts`), `rollUps`, `resumeInitiatives`, `projectBlocks` and `handBackLeftovers`. A build also waits for ever when Kaneo gives 5xx for its own card only, and no other card starts. To settle: `followUps` makes a card and then links it, so trying again after a failed link makes the card twice; that has to be right before its failures are left out. How long may a build wait for its own card while Kaneo answers for others, and what then? What of a card for which Kaneo gives no answer at all? When temper Blocks a card (no type label, or at the claim) and only the comment fails, the card stands in Blocked with no NEEDS YOU, and nobody says why: how is that told later? Done when a test for each step shows that a card on another board still starts.
