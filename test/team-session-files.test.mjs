@@ -217,11 +217,25 @@ for (const [what, named, name, reason] of [
   });
 }
 
-test('notes with a secret in their path that has a slash in it are named without any part of it', async () => {
-  const { options, order, files } = await setUp({ role: 'researcher' });
+for (const secret of ['pass/word', 'pass//word', 'pass/./word', 'pass/x/../word']) {
+  test(`notes that are missing, with the secret ${secret} in their path, are named without any part of it`, async () => {
+    const { options, order, files, worktree } = await setUp({ role: 'researcher' });
+    options.secrets = () => [secret];
+    const { missing } = await files.attachHistory(order, [`.scratch/${SLUG}/research/${secret}.md`]);
+    assert.deepEqual(missing.map(({ name, keptAt }) => ({ name, keptAt })), [
+      { name: 'source-***.md', keptAt: join(worktree, `.scratch/${SLUG}/research/***.md`) },
+    ]);
+  });
+}
+
+test('notes with a secret in their path are found and attached, without it in their name', async () => {
+  const { options, order, files, worktree } = await setUp({ role: 'researcher' });
   options.secrets = () => ['pass/word'];
-  const { missing } = await files.attachHistory(order, [`.scratch/${SLUG}/research/pass/word.md`]);
-  assert.deepEqual(missing.map(({ name }) => name), ['source-***.md']);
+  const named = `.scratch/${SLUG}/research/pass/word.md`;
+  commitFiles(worktree, { [named]: '# Quotes\n' });
+  const { missing } = await files.attachHistory(order, [named]);
+  assert.deepEqual(missing, []);
+  assert.equal(textOf('source-***.md'), '# Quotes\n');
 });
 
 async function setUpQa(shots) {
