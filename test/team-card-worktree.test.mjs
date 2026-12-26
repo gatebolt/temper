@@ -678,15 +678,98 @@ test('a file too large to look for markers in is not taken for solved', () => {
   assert.throws(() => worktree.undoConflict(), /large\.txt is too large/);
 });
 
+// Compressed data has such lines by chance.
+const BINARY = Buffer.from('\0\x01\x02\n< \x03\n=\n> \x04\n', 'latin1');
+
+test('a binary file with lines like short markers is no conflict, and is saved', () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, { 'photo.heic': BINARY });
+  worktree.undoConflict();
+  worktree.saveUnfinished('the Engineer (task 1)', null);
+  assert.deepEqual(readFileSync(join(worktree.path, 'photo.heic')), BINARY);
+  assert.deepEqual([...worktree.filesAt('HEAD')], ['README.md', 'photo.heic']);
+});
+
+test('a merge that is solved stays solved when main brings a binary file with lines like short markers', () => {
+  const { worktree, newest, merge } = mergeInConflict({ mainFiles: { 'photo.heic': BINARY } });
+  merge();
+  solveWithoutCommit(worktree, 'both\n');
+  worktree.undoConflict();
+  worktree.saveUnfinished('the Engineer (task 1)', null);
+  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.read('README.md'), 'both\n');
+});
+
+const SCRATCH_FILE = '.scratch/x.md';
+
+function scratchFileInConflict() {
+  const repo = mergeInConflict({
+    files: { [SCRATCH_FILE]: 'start\n' },
+    myFiles: { [SCRATCH_FILE]: 'mine\n' },
+    mainFiles: { [SCRATCH_FILE]: 'theirs\n' },
+  });
+  const { worktree, merge } = repo;
+  merge();
+  assert.equal(worktree.readOnDisk(SCRATCH_FILE), MARKED);
+  solveWithoutCommit(worktree, 'both\n');
+  return repo;
+}
+
+for (const [what, leave] of [
+  ['left in conflict', () => {}],
+  ['staged with its markers', ({ path }) => git(path, 'add', '-f', SCRATCH_FILE)],
+]) {
+  test(`a merge with a .scratch/ file ${what} is taken back`, () => {
+    const { worktree, mine } = scratchFileInConflict();
+    leave(worktree);
+    assertTakenBack(worktree, mine);
+    assert.equal(worktree.saveUnfinished('the Engineer (task 1)', null), null);
+    assert.equal(worktree.read(SCRATCH_FILE), 'mine\n');
+  });
+}
+
+test('a .scratch/ file staged with its markers and solved on disk only is not saved, and git says why', () => {
+  const { worktree } = scratchFileInConflict();
+  git(worktree.path, 'add', '-f', SCRATCH_FILE);
+  write(worktree.path, { [SCRATCH_FILE]: 'both\n' });
+  assert.throws(() => worktree.undoConflict(), /\.scratch\/x\.md' not uptodate/);
+  assert.equal(worktree.readOnDisk(SCRATCH_FILE), 'both\n');
+});
+
+test("a role's note in .scratch/ that quotes a conflict is none when no merge is under way, also when staged", () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, { '.scratch/plan.md': MARKED, '.scratch/staged.md': MARKED });
+  git(worktree.path, 'add', '-f', '.scratch/staged.md');
+  worktree.undoConflict();
+  assert.equal(worktree.readOnDisk('.scratch/staged.md'), MARKED);
+});
+
+test("a role's note in .scratch/ that quotes a conflict and is not staged leaves a solved merge as it is", () => {
+  const { worktree, newest, merge } = mergeInConflict();
+  merge();
+  solveWithoutCommit(worktree, 'both\n');
+  write(worktree.path, { '.scratch/plan.md': MARKED });
+  worktree.undoConflict();
+  worktree.saveUnfinished('the Engineer (task 1)', null);
+  assert.equal(worktree.mainInBranch(), newest);
+});
+
+test('short markers with the line ends of Windows and no line between the two sides are still a conflict', () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, { 'a.txt': '<<< HEAD\r\nmine\r\ntheirs\r\n>>> origin/main\r\n' });
+  assert.throws(() => worktree.undoConflict(), /MERGE_HEAD missing/);
+});
+
 test('text that only looks like conflict markers is no conflict', () => {
   const { worktree } = cardAtWork();
   write(worktree.path, {
     'diff.txt': '1c1\n< a\n---\n> b\n',
     'closed-first.txt': '>>>>>>> b\n=======\n<<<<<<< a\n',
     'sizes.txt': '<<< a\n=====\n>>>> b\n',
+    'prose.txt': '< HEAD of the list\n> quote\n',
   });
   worktree.undoConflict();
-  assert.deepEqual(worktree.changedFiles(), ['closed-first.txt', 'diff.txt', 'sizes.txt']);
+  assert.deepEqual(worktree.changedFiles(), ['closed-first.txt', 'diff.txt', 'prose.txt', 'sizes.txt']);
 });
 
 test('conflict markers are looked for in a large file without holding up the watcher', () => {

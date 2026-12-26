@@ -1,4 +1,4 @@
-import { lstatSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
@@ -42,7 +42,7 @@ type Committing = {
 };
 
 const SCRATCH = '.scratch';
-const TOO_LARGE = new Set<string | undefined>(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
+const TOO_LARGE = new Set(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
   const name = slugOf(title, 'card');
@@ -211,14 +211,22 @@ function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, me
 function filesInConflict(folder: string, git: WorktreeGit): string[] {
   const unmerged = nulSeparated(git('diff', '--name-only', '--diff-filter=U', '-z', IGNORE_NESTED_CHANGES));
   const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(textInside(folder, file) ?? ''));
-  return [...new Set([...unmerged, ...marked])];
+  return [...new Set([...unmerged, ...marked, ...markedInStagedScratch(git)])];
+}
+
+// A commit takes what is staged in .scratch/ too. With no merge under way, markers there are a role's own quote.
+function markedInStagedScratch(git: WorktreeGit): string[] {
+  if (!existsSync(git('rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD').trim())) return [];
+  const flags = ['--cached', '--name-only', '--diff-filter=AMT', '--ignore-submodules=all', '-z'];
+  const staged = nulSeparated(git('diff-index', ...flags, 'HEAD', '--', SCRATCH));
+  return staged.filter((file) => hasConflictMarkers(git('cat-file', 'blob', `:${file}`)));
 }
 
 function textInside(folder: string, file: string): string | null {
   try {
     return readInside(folder, file).toString();
   } catch (err) {
-    const { code } = err as NodeJS.ErrnoException;
+    const { code = '' } = err as NodeJS.ErrnoException;
     if (TOO_LARGE.has(code)) throw new Error(`${file} is too large to read`, { cause: err });
     return null;
   }
