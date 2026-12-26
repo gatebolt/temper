@@ -18,3 +18,5 @@ For the whole-branch review of session G: decide each one, as "fix now", "later,
 | 11 | C | `lib/watch/pr-comments.ts:39` | With `unread.length === 0 &&` taken out, no test fails. The condition is right and needed |
 | 12 | C | `test/vm-lock.test.ts` | Not from this branch. In the full run of session F the file stopped as a whole after 124 ms, with no cause in the output. Alone it then passed 123 times of 123. Cause not found: does it come back in session G's full run? |
 | 13 | C | stop replies | A stop at the cost limit shows the amount spent on the pull request. Not a secret, but public on a public repo |
+| 14 | C | `lib/team/card-build.ts:294` | The stop "could not make and link the new card" quotes the Architect's title in its first line, so a role's own words reach the pull request. Redacted and escaped, but against ruling 21's rule: move the title to the details |
+| 15 | C | `lib/upkeep.ts:189` | No test holds the line break in the plain "CI failed" stop. One assertion in `test/upkeep.test.mjs`, "red posts the failed log …", would |
