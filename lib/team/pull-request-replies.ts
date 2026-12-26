@@ -9,7 +9,7 @@ import { changedReply, readReply, stoppedReply } from './core/pull-request/repli
 import type { PrReply } from './core/pull-request/reply-mark.ts';
 import { COMMENTS, commentAnswersIn } from './core/roles/comment-answers.ts';
 import { COMMIT } from './core/roles/field-checks.ts';
-import { inOneLine, type NeedsYou } from './core/ticket/needs-you.ts';
+import { inPublic, type NeedsYou } from './core/ticket/needs-you.ts';
 import type { DoneHandoff, PrComment } from './core/types.ts';
 import { redacted, redactedAll } from './session-result.ts';
 
@@ -43,7 +43,7 @@ function replyTo(comments: readonly PrComment[], handoff: DoneHandoff, o: CycleO
 }
 
 export function replyAfterBlock(on: OnCard, events: Events, { happened, wayOn }: NeedsYou): void {
-  replyAfterStop(on, events, { happened: inOneLine(redacted(happened, on.o)), needed: NEEDED[wayOn] });
+  replyAfterStop(on, events, { happened: inPublic(redacted(happened, on.o)), needed: NEEDED[wayOn] });
 }
 
 // In Ready the next poll goes on by itself, and in Done nothing is posted.

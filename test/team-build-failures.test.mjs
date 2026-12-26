@@ -465,7 +465,7 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     refuseEdits(t, TOO_LARGE, (text) => text.includes('was stopped by temper'));
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card, and keeps its log at /);
+    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card: too large; its log is kept at /);
   });
 
   // As the watcher stops a build when it ends itself: it has no listing to look the card up in.

@@ -175,7 +175,7 @@ async function followRedCi({
     await showFailure(endOf(logOf(host, check) ?? `(GitHub has no log of ${check.name})`));
     await blockFor(pullRequestStoppedUntilMainIsRight(
       `The check ${check.name} failed on the pull request ${rec.url}, and it fails on ${main} too, so temper starts no `
-      + 'fix. The end of its log is in the comment above.'));
+      + 'fix.\nThe end of its log is in the comment above.'));
     say(`${check.name} is red on ${main} too — blocked`);
     return 'blocked';
   }
@@ -186,7 +186,7 @@ async function followRedCi({
   if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
   await showFailure(namesAndLog(checks, log));
   await blockFor(pullRequestStopped(
-    `CI failed on the pull request ${rec.url}. The comment above names the checks that failed, and has the end of a log, `
+    `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the end of a log, `
     + 'if GitHub has one.',
     rec.branch));
   say('CI red — blocked');

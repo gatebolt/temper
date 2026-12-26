@@ -239,7 +239,7 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
   }
   if (phase.kind === 'closing') throw err;
   if (build.ending !== null) return goOnWithout(build, err);
-  const happened = withDetails(whatFailed(phase), [reasonOf(err, o)]);
+  const happened = withDetails(whatFailed(phase), [reasonOf(err, o), ...whereItsLogIs(phase)]);
   build.ending = { kind: 'block', needs: needsAfter(build, happened) };
   if (phase.kind === 'saving') build.ticket.keepUnwritten();
   if (phase.kind === 'claiming' || ON_THE_WAY_OUT.includes(phase.kind)) build.phase = { kind: 'closing' };
@@ -265,7 +265,7 @@ async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unk
 // The build has its ending already, so what failed is one more thing to tell.
 function goOnWithout(build: Build, err: unknown): void {
   const { phase, o, card, ticket } = build;
-  const failed = `${whatFailed(phase)}: ${reasonOf(err, o)}`;
+  const failed = [`${whatFailed(phase)}: ${reasonOf(err, o)}`, ...whereItsLogIs(phase)].join('; ');
   o.post(`${card.ticket} watch: note — ${failed}`);
   ticket.keepUnwritten();
   // The closing puts the label and STATUS right. The history is still to be saved.
@@ -291,9 +291,13 @@ function whatFailed(phase: Phase): string {
   if (phase.kind === 'trying-again') return `temper could not give ${workerOf(phase.round)} a second try`;
   if (phase.kind === 'making-card') return `temper could not make and link the new card "${phase.wanted.title}"`;
   if (phase.kind !== 'saving') return 'temper could not go on with the card';
-  const { round, log } = phase.role;
-  const kept = log === null ? 'there is no copy of its log' : `keeps its log at ${log}`;
-  return `temper could not put all of the history of ${workerOf(round)} on the card, and ${kept}`;
+  return `temper could not put all of the history of ${workerOf(phase.role.round)} on the card`;
+}
+
+function whereItsLogIs(phase: Phase): string[] {
+  if (phase.kind !== 'saving') return [];
+  const { log } = phase.role;
+  return [log === null ? 'there is no copy of its log' : `its log is kept at ${log}`];
 }
 
 async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void> {

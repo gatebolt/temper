@@ -3,12 +3,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
+import { markIn } from '../lib/team/core/pull-request/reply-mark.ts';
 import { replyAfterBlock, replyAfterMove, replyAfterRole } from '../lib/team/pull-request-replies.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { BRANCH, CODE, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
+import { bash, BRANCH, CODE, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
-import { answers, asks, decides, fix, session } from './helpers/fix-sessions.mjs';
+import { answers, asks, decides, edit, fix, session } from './helpers/fix-sessions.mjs';
 import {
   answersComments, commentedCard, comments, failsAt, idsOn, makesChange, momentsOn, NOTHING_TO_CHANGE, ONE_CHANGE, POSTING, READING,
   repliesOn, TECH_LEAD_HANGS,
@@ -19,7 +20,9 @@ import { BOT_PASSWORD, git } from './helpers/watch-setup.mjs';
 
 const BUTTON = 'The button should say "Download"';
 const CHANGE = 'change — the button says "Download"';
+const CHANGED_REPORT = 6;
 const NO_CHANGE = 'no change — the design asks for it';
+const TEAM_IS_DONE = '🔧 temper: the team is done. Ready to merge.';
 const [CHANGED, FIXED] = ['changed-9c4d7b3', 'changed-7a3c9e2'];
 
 const polls = async (poll, times) => { for (let i = 0; i < times; i += 1) await poll(); };
@@ -74,6 +77,33 @@ describe('the pull request says', () => {
     await pollUntil(hasReply(t, 'stopped'), 'the stop reply');
     assert.deepEqual(momentsOn(t), ['read', 'stopped']);
     assert.match(repliesOn(t)[1], /^🔧 temper: the team has stopped: The Engineer .*What is needed, on the card KAN-1: put right what its NEEDS YOU names, then move it to Ready\. Don't merge yet\./);
+  });
+
+  test('that the team is done, when only red CI was fixed after a comment that needs no change', async () => {
+    const { t, poll, pollUntil } = await backInReview({
+      ...NOTHING_TO_CHANGE, 'engineer card': fix(3), 'reviewer card': ONE_CHANGE['reviewer card'],
+    });
+    setPullRequest(t, { checks: ['fail'] });
+    await poll();
+    assert.deepEqual([momentsOn(t), waitingOf(t)], [['read'], []]);
+    await pollUntil(() => timesRun(t, 'engineer card') === 1, 'the Engineer to fix it');
+    setPullRequest(t, { checks: ['pass'] });
+    await pollUntil(hasReply(t, 'ready'), 'the last reply');
+    assert.deepEqual(momentsOn(t), ['read', 'ready']);
+    assert.ok(repliesOn(t)[1].startsWith(TEAM_IS_DONE), repliesOn(t)[1]);
+  });
+
+  test('that the team is done, when the reply about the change was lost at a restart', async () => {
+    const { t, pollUntil } = await commented(ONE_CHANGE);
+    await pollUntil(hasReply(t, 'read'), 'the first reply');
+    failsAt(t, POSTING);
+    await pollUntil(() => t.labelsNow('s').includes('ready-to-land'), 'the card to wait for landing');
+    assert.deepEqual(waitingOf(t).map(({ mark }) => markIn(mark).moment), [CHANGED]);
+    t.opts = { ...t.opts };
+    failsAt(t);
+    await pollUntil(hasReply(t, 'ready'), 'the last reply');
+    assert.deepEqual(momentsOn(t), ['read', 'ready']);
+    assert.ok(repliesOn(t)[1].startsWith(TEAM_IS_DONE), repliesOn(t)[1]);
   });
 
   test('nothing about a decision after two failed fixes, and the card goes on', async () => {
@@ -277,7 +307,8 @@ describe('a team that stops', () => {
     await polls(poll, 2);
     assert.equal(t.needsYou('s').length, 2);
     assert.deepEqual(momentsOn(t), ['stopped', 'stopped']);
-    assert.match(repliesOn(t)[0], /: The check CI 1 failed on the pull request .*, and it fails on main too, so temper starts no fix\./);
+    assert.match(repliesOn(t)[0], /: The check CI 1 failed on the pull request .*, and it fails on main too, so temper starts no fix\. See the card\. What is needed/);
+    assert.doesNotMatch(repliesOn(t)[0], /comment above/);
   });
 
   test('as the user moves the card to Done while it lands says nothing', async () => {
@@ -314,6 +345,36 @@ describe('a team that stops', () => {
       assert.deepEqual(momentsOn(t), []);
     });
   }
+
+  test('a stuck role gives neither its command nor a path', async () => {
+    const command = 'git -C /home/temper/clones/app commit -m x';
+    const { t, poll, pollUntil } = await commented({ ...ONE_CHANGE, 'engineer card': session(bash(command), report(CHANGED_REPORT,
+      edit('engineer', /(?<=\n)commit: [^]*(?=\ndone\n$)/, `command: ${command}\nstuck: cannot change to /home/temper/clones/app`, CHANGED_REPORT))) });
+    await pollUntil(isBlocked(t), 'the team to stop');
+    await poll();
+    assert.match(t.needsYou('s')[0], /command: git -C \/home\/temper/);
+    assert.deepEqual(momentsOn(t), ['read', 'stopped']);
+    const stop = repliesOn(t)[1];
+    assert.ok(stop.startsWith('🔧 temper: the team has stopped: The Engineer (the whole card, round 1) got stuck. '
+      + 'This is the command that failed, and its error: see the card. What is needed, '), stop);
+    assert.doesNotMatch(stop, /git -C|\/home/);
+  });
+
+  test('a role whose history the card refuses gives no path of its log', async () => {
+    const { t, poll, pollUntil } = await commented(NOTHING_TO_CHANGE);
+    const send = t.fetch;
+    t.fetch = async (url, request) => {
+      const isRefused = request?.body?.includes?.('**STATUS**') && request.body.includes('The Tech lead: ');
+      return isRefused ? new Response(JSON.stringify({ message: 'too large' }), { status: 413 }) : send(url, request);
+    };
+    await pollUntil(isBlocked(t), 'the team to stop');
+    await poll();
+    assert.match(t.needsYou('s')[0], /on the card:\n```text\n.*too large.*\nits log is kept at \/.*\n```/);
+    assert.deepEqual(momentsOn(t), ['read', 'stopped']);
+    const stop = repliesOn(t)[1];
+    assert.ok(stop.includes('temper could not put all of the history of the Tech lead on the card: see the card. What is needed, '), stop);
+    assert.doesNotMatch(stop, /its log|\/cards\//);
+  });
 
   test("as others have pushed gives neither the worktree's path nor a git command", async () => {
     const { t, poll, pollUntil } = await commentedCard();
@@ -379,9 +440,21 @@ describe('which reply is owed', () => {
 
   test('a stop gives what happened on one line, without secrets', () => {
     const { on, waiting } = onCard();
-    replyAfterBlock(on, [COMMENTED], needs('ready', `It failed:\n\`\`\`text\nwith ${SECRET}\nmore\n\`\`\``));
-    assert.match(waiting()[0].text, /stopped: It failed: with \\\*\\\*\\\*\. What/);
+    replyAfterBlock(on, [COMMENTED], needs('ready', `QA used ${SECRET}. It failed:\n\`\`\`text\nwith this\nmore\n\`\`\``));
+    assert.match(waiting()[0].text, /stopped: QA used \\\*\\\*\\\*\. It failed: see the card\. What is needed/);
   });
+
+  for (const [what, happened, told] of [
+    ['one line', 'QA failed three times.', 'QA failed three times.'],
+    ['a first line with a colon', 'QA failed:\n```text\nno room\n```', 'QA failed: see the card.'],
+    ['a first line with a full stop', 'CI failed.\nThe comment above has its log.', 'CI failed. See the card.'],
+  ]) {
+    test(`what happened is told by its first line, and points to the card when there is more: ${what}`, () => {
+      const { on, waiting } = onCard();
+      replyAfterBlock(on, [COMMENTED], needs('ready', happened));
+      assert.ok(waiting()[0].text.startsWith(`🔧 temper: the team has stopped: ${told} What is needed, `), waiting()[0].text);
+    });
+  }
 
   test('nothing is owed when no comment is open', () => {
     const { on, waiting } = onCard();

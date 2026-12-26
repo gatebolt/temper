@@ -75,7 +75,7 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
     name: 'ready without a change',
     reply: readyReply(promised(comments, false)),
     moment: 'ready',
-    text: '🔧 temper: nothing was changed. Ready to merge.',
+    text: '🔧 temper: the team is done. Ready to merge.',
   },
   {
     name: 'stopped',

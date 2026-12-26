@@ -38,7 +38,7 @@ export function changedReply(comments: Comments, { summary, commit }: { summary:
 }
 
 export function readyReply({ ids, isChanged }: Promised): PrReply {
-  const outcome = isChanged ? 'the Reviewer, QA and the Check have passed the change.' : 'nothing was changed.';
+  const outcome = isChanged ? 'the Reviewer, QA and the Check have passed the change.' : 'the team is done.';
   return marked({ moment: 'ready', ids }, [`${TEMPER_SPEAKS} ${outcome} Ready to merge.`]);
 }
 

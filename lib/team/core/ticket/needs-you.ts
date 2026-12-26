@@ -55,3 +55,10 @@ export function inOneLine(happened: string): string {
   const detail = rest.find((line) => line.trim() !== '' && !line.startsWith('```'));
   return detail === undefined ? what : `${what} ${detail}`;
 }
+
+// The lines after the first can hold what a role, git, a gate or GitHub said, and only the card may show that.
+export function inPublic(happened: string): string {
+  const [what, ...rest] = happened.split('\n');
+  if (rest.length === 0) return what;
+  return what.endsWith(':') ? `${what} see the card` : `${what} See the card.`;
+}

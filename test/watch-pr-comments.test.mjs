@@ -102,7 +102,7 @@ describe('a new comment on a finished pull request', () => {
 
   test('by temper itself starts no round', async () => {
     const { t, poll } = await pausedCard();
-    comments(t, 1, '🔧 temper: nothing was changed. Ready to merge.', { login: 'owner' });
+    comments(t, 1, '🔧 temper: the team is done. Ready to merge.', { login: 'owner' });
     await polls(poll, 2);
     assert.deepEqual([t.columnNow('s'), newEventsOf(t)], ['In Review', []]);
   });
@@ -444,7 +444,7 @@ describe('the whole way, from a comment to "Ready to merge"', () => {
   const CHANGE_ANSWER = '🔧 temper: Tech lead: the button says "Download". The Engineer makes this change.';
   const CHANGED = '🔧 temper: Engineer: The button now says "Download", with a test that failed first (9c4d7b3).';
   const PASSED = '🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.';
-  const NOTHING_CHANGED = '🔧 temper: nothing was changed. Ready to merge.';
+  const TEAM_IS_DONE = '🔧 temper: the team is done. Ready to merge.';
   const DONT_MERGE = "Don't merge yet.";
   const hasReplies = (t, times) => () => repliesOn(t).length === times;
 
@@ -484,7 +484,7 @@ describe('the whole way, from a comment to "Ready to merge"', () => {
     await polls(poll, 3);
     assert.deepEqual(repliesOn(t), [
       post(quoted(WHY_NOT_JSON), '🔧 temper: Tech lead: no change needed: the design asks for it.', marked('read', 'comment-1')),
-      post(NOTHING_CHANGED, marked('ready', 'comment-1')),
+      post(TEAM_IS_DONE, marked('ready', 'comment-1')),
     ]);
     assert.deepEqual(rolesThatRan(t), ['tech-lead card']);
     assert.deepEqual([t.columnNow('s'), pullRequests(t)[0].draft], ['In Review', false]);
@@ -516,7 +516,7 @@ describe('the whole way, from a comment to "Ready to merge"', () => {
     await pollUntil(hasReplies(t, 2), 'the round to be over');
     assert.equal(repliesOn(t)[0], post(quoted('Move the button up'),
       '🔧 temper: Tech lead: which of the two buttons do you mean? Please answer in a new comment.', marked('read', 'comment-1')));
-    assert.equal(repliesOn(t)[1], post(NOTHING_CHANGED, marked('ready', 'comment-1')));
+    assert.equal(repliesOn(t)[1], post(TEAM_IS_DONE, marked('ready', 'comment-1')));
     assert.deepEqual(t.needsYou('s'), [], 'the card asks nothing');
     comments(t, 2, 'the top one');
     await pollUntil(techLeadStarts(t, 2), 'the second round');
