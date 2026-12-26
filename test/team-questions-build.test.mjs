@@ -3,7 +3,6 @@ import { existsSync, readdirSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { designPath, planPath } from '../lib/team/core/card-files.ts';
-import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { assertStopped, claimed, count, refuseEdits, sessionIds } from './helpers/build-checks.mjs';
 import {
@@ -11,27 +10,15 @@ import {
   workOnTwoTasks,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
-import { assertReadyToLand, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import {
+  ANSWER, answers, asks, asksFirst, assertReadyToLand, edit, noteFileOf, QUESTION, session, sessionsBy,
+} from './helpers/fix-sessions.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
 
 const SLUG = 'kan-1-export-csv';
-const QUESTION = 'Which columns? A: all (recommended), B: the first';
-const ANSWER = 'All of them, in the order of the table.';
 const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'comments are refused' });
-const ANSWER_REPORT = { architect: 1, 'tech-lead': 2 };
-
-const exampleOf = (role, n) => ROLE_SPECS[role].examples[n].text;
-// Replaces the lines of the role's n-th example that `pattern` finds.
-const edit = (role, n, pattern, text) => [pattern.exec(exampleOf(role, n))[0], text];
-const asks = (role, to, question = QUESTION) =>
-  report(0, edit(role, 0, /^to: .*/m, `to: ${to}`), edit(role, 0, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `question: ${question}`));
-const asksFirst = (to, question) => [session(asks('engineer', to, question)), session(...GOOD_WORK['engineer 1'])];
-const answers = (role, answer = ANSWER, ...keys) => {
-  const n = ANSWER_REPORT[role];
-  return report(n, edit(role, n, /^answer: .*/m, [`answer: ${answer}`, ...keys].join('\n')));
-};
 const architects = (...answering) => [session(...GOOD_WORK['architect card']), ...answering];
 const stepsIn = (t) => t.comment('STATUS').split('\n').filter((line) => line.startsWith('- '));
 const stepWith = (t, text) => {
@@ -79,7 +66,7 @@ const PLAN = planPath(SLUG);
 const EXTRA = 'lib/export/quote.ts';
 const addsToDesign = (to) => {
   const { report: n, edits } = answers('architect', ANSWER, `design: ${DESIGN}`, 'files: 3');
-  const answer = report(n, ...edits, edit('architect', n, /^to: .*/m, `to: ${to}`));
+  const answer = report(n, ...edits, edit('architect', /^to: .*/m, `to: ${to}`, n));
   return session({ sh: `echo '- ${EXTRA} — new — quotes a field' >> ${DESIGN}` }, commit(DESIGN), answer);
 };
 const buildsWithExtra = () => {
@@ -136,7 +123,7 @@ test('an expert may ask another one before it answers', async () => {
     report(0, ...[
       [/^to: .*/m, 'to: architect'], [/^research: .*/m, `research: ${notes}`], [/^recommendation: .*/m, 'recommendation: Take all.'],
       [/^sources:\n(?:- .*\n)+/m, `sources:\n- README.md:1 — ${copy}:1 — "# a repo"\n`],
-    ].map(([pattern, text]) => edit('researcher', 0, pattern, text))),
+    ].map(([pattern, text]) => edit('researcher', pattern, text))),
   ];
   const t = await claimed({ work: {
     'architect card': architects(session(asks('architect', 'researcher', 'What is usual?')), session(answers('architect'))),

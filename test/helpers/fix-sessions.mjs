@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
 import { sessionIds } from './build-checks.mjs';
-import { bash, CODE, commit, DONE, report, rolesThatRan, SKILLS, TEST, writeFile } from './build-rig.mjs';
+import { bash, CODE, commit, DONE, GOOD_WORK, report, rolesThatRan, SKILLS, TEST, writeFile } from './build-rig.mjs';
 import { git } from './card-repo.mjs';
 
 export const session = (...actions) => [...SKILLS, ...actions, DONE];
 
+// Replaces what `pattern` finds in that example of the role.
 export const edit = (role, pattern, text, example = 0) => [pattern.exec(ROLE_SPECS[role].examples[example].text)[0], text];
-export const asksUser = (role, question = 'Which columns?') =>
-  report(0, edit(role, /^to: .*/m, 'to: user'), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `question: ${question}`));
+export const QUESTION = 'Which columns? A: all (recommended), B: the first';
+export const ANSWER = 'All of them, in the order of the table.';
+const ANSWER_REPORT = { architect: 1, 'tech-lead': 2 };
+export const asks = (role, to, question = QUESTION) =>
+  report(0, edit(role, /^to: .*/m, `to: ${to}`), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `question: ${question}`));
+export const asksUser = (role, question = 'Which columns?') => asks(role, 'user', question);
+export const asksFirst = (to, question) => [session(asks('engineer', to, question)), session(...GOOD_WORK['engineer 1'])];
+export const answers = (role, answer = ANSWER, ...keys) => {
+  const example = ANSWER_REPORT[role];
+  return report(example, edit(role, /^answer: .*/m, [`answer: ${answer}`, ...keys].join('\n'), example));
+};
 
 export const codeOf = (version) => `export const toCsv = (row: string[]) => row.join(',');\nexport const version = ${version};`;
 export const testOf = (version) => `import assert from 'node:assert/strict';

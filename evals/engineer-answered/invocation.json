@@ -1,0 +1,38 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-33",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-engineer-answered",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "answered",
+        "from": "user",
+        "to": "engineer",
+        "about": {
+          "role": "engineer",
+          "task": 1,
+          "round": 1
+        },
+        "questions": [
+          "C3 leaves open who is greeted when --shout is given without a name. A: the world, as without --shout (recommended), B: another word"
+        ],
+        "answer": "B: with --shout and no name, print HELLO, EVERYONE! Without --shout it stays the world.",
+        "notes": null
+      }
+    ],
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-answered.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

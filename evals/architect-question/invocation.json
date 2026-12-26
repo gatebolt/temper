@@ -1,0 +1,34 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-34",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-architect-question",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "question",
+      "from": "engineer",
+      "to": "architect",
+      "about": {
+        "role": "engineer",
+        "task": 1,
+        "round": 1
+      },
+      "questions": [
+        "Which file turns the greeting into capitals? A: src/greet.js, so that a test can call it (recommended), B: src/cli.js, as it reads the flag"
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-architect-question.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

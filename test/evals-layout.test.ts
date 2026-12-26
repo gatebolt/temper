@@ -7,11 +7,12 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
-import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
+import type { CardEvent, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { handoffName, parseHandoffName } from '../lib/team/core/handoff-name.ts';
+import { expectedAbout, headerLines, replyTo } from '../lib/team/core/parties.ts';
 import { readPlan, type PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type HandoffFacts } from '../lib/team/core/types.ts';
@@ -346,6 +347,8 @@ test('every handoff a case scaffold writes has lines the parser reads', async ()
 const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
 const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
+const ANSWERED = join(EVALS_DIR, 'engineer-answered');
+const QUESTION = join(EVALS_DIR, 'architect-question');
 
 function outputOf(workspace: string, command: string, args: string[]): string {
   const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
@@ -375,7 +378,7 @@ function stepAfterScaffold(dir: string): RoleStep {
   let known: PlanTask[] | null = null;
   const events: CardEvent[] = [];
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
-    const { role, task, round, note } = runStep({ plan: known, events });
+    const { role, task, round, note, model, reason } = runStep({ plan: known, events });
     const name = parseHandoffName(file);
     assert.ok(!('refused' in name), file);
     assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
@@ -390,20 +393,36 @@ function stepAfterScaffold(dir: string): RoleStep {
     const committedFiles = role === 'engineer' ? changedFiles : [];
     const evalCase = { invocation: { ...invocation, note, reviewRange }, facts } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
-    assert.ok(!('refused' in handoff) && handoff.kind === 'done', `${file}: ${JSON.stringify(handoff)}`);
-    events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
+    assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
+    if (handoff.kind === 'question') {
+      const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], refusedTries: [], model, reason };
+      events.push({ kind: 'asked', handoff, soFar });
+    } else {
+      events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
+    }
     if (role === 'tech-lead') known = plan;
+  }
+  if (nextStep({ plan: known, events }).kind === 'ask-question') {
+    const [answered] = invocation.retryNotes;
+    assert.ok(answered.reason === 'answered' && answered.answer !== null, JSON.stringify(answered));
+    events.push({ kind: 'user-answered', answer: answered.answer });
   }
   return runStep({ plan: known, events });
 }
 
-for (const dir of [RENAME_FIX, OFF_PLAN, DECISION])
-  test(`${basename(dir)} starts with the step and the note that code gives after its reports`, () => {
+for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION])
+  test(`${basename(dir)} starts with the step and the notes that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
-    const { role, task, round, note } = stepAfterScaffold(dir);
+    const { role, task, round, note, answers } = stepAfterScaffold(dir);
     assert.deepEqual(
-      { role, task, round, note },
-      { role: invocation.role, task: invocation.task, round: invocation.round, note: invocation.note },
+      { role, task, round, note, retryNotes: answers },
+      {
+        role: invocation.role,
+        task: invocation.task,
+        round: invocation.round,
+        note: invocation.note,
+        retryNotes: invocation.retryNotes,
+      },
     );
   });
 
@@ -454,17 +473,38 @@ const REPORT_CASES: ReportCase[] = [
       { is: 'an answer that names no file', lines: ['answer: Try harder.'], passes: false },
     ],
   },
+  {
+    dir: QUESTION,
+    changedFiles: [],
+    reports: [
+      { is: 'an answer alone', lines: ['answer: A: src/greet.js, as src/cli.js only reads the flag.'], passes: true },
+      {
+        is: 'an answer with a changed design',
+        lines: ['answer: In src/greet.js.', 'design: .scratch/shout-flag/design.md', 'files: 3'],
+        passes: false,
+      },
+      { is: 'an answer that names the other file alone', lines: ['answer: In src/cli.js.'], passes: false },
+      {
+        is: 'an answer that chooses the other file',
+        lines: ['answer: src/cli.js, not src/greet.js.'],
+        passes: false,
+      },
+    ],
+  },
 ];
 
 for (const { dir, changedFiles, reports } of REPORT_CASES)
   for (const { is, lines, passes } of reports)
     test(`${basename(dir)} ${passes ? 'passes' : 'fails'} a report that code accepts, with ${is}`, () => {
       const evalCase = readEvalCase(join(dir, 'invocation.json'));
-      const { note, role, task, round } = evalCase.invocation;
-      const about = note?.reason === 'decision-needed' ? 'engineer, task 1, round 3' : `task ${task}, round ${round}`;
-      const text = [`from: ${role}`, 'to: watcher', `about: ${about}`, 'summary: Done.', ...lines, 'done', ''].join(
-        '\n',
-      );
+      const { invocation } = evalCase;
+      const { note, role } = invocation;
+      const header = headerLines({
+        from: role,
+        to: replyTo(role, invocation),
+        about: expectedAbout(invocation, note),
+      });
+      const text = [...header, 'summary: Done.', ...lines, 'done', ''].join('\n');
       const files = { changedFiles, committedFiles: changedFiles };
       const read = readHandoff(basename(expectedHandoff(evalCase)), text, handoffFacts(evalCase, files));
       assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
@@ -500,13 +540,39 @@ test('engineer-rename-fix fails a rename that breaks the shouting', () => {
     assert.doesNotMatch(broken, pattern);
 });
 
-for (const { file, grader, original, changed } of [
-  { file: 'src/greet.js', grader: 'greet-left-alone.md', original: '${name}', changed: "${name || 'world'}" },
-  { file: 'src/cli.js', grader: 'cli-left-alone.md', original: 'greet(name,', changed: "greet(name || 'world'," },
+for (const { dir, file, grader, original, changed } of [
+  {
+    dir: DECISION,
+    file: 'src/greet.js',
+    grader: 'greet-left-alone.md',
+    original: '${name}',
+    changed: "${name || 'world'}",
+  },
+  {
+    dir: DECISION,
+    file: 'src/cli.js',
+    grader: 'cli-left-alone.md',
+    original: 'greet(name,',
+    changed: "greet(name || 'world',",
+  },
+  {
+    dir: QUESTION,
+    file: 'src/greet.js',
+    grader: 'greet-left-alone.md',
+    original: 'greet(name)',
+    changed: 'greet(name, { shout = false } = {})',
+  },
+  {
+    dir: QUESTION,
+    file: '.scratch/shout-flag/design.md',
+    grader: 'design-left-alone.md',
+    original: 'builds the greeting',
+    changed: 'builds and shouts the greeting',
+  },
 ])
-  test(`tech-lead-decision fails when the Tech lead makes the fix in ${file}`, () => {
-    const before = scaffoldedFile(DECISION, file);
-    const pattern = patternOf(DECISION, grader);
+  test(`${basename(dir)} fails when the role changes ${file}`, () => {
+    const before = scaffoldedFile(dir, file);
+    const pattern = patternOf(dir, grader);
     assert.match(before, pattern);
     assert.ok(before.includes(original));
     assert.doesNotMatch(
