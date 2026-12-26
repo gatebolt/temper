@@ -208,6 +208,9 @@ Not in the docs:
 11. Comments on a project's pull request are not read (TEMPER-110). If wrong: one condition.
 12. The rules for reading comments go in the rules block, as the Tech lead's brief has 499 of its 500 words. If wrong: move the text.
 13. What the user asks for in a comment is part of the card and wins where it differs from it, for QA, the Check and the Reviewer of the whole card. If wrong: one rule text.
+14. The answer to an "unclear" comes with a pointer to the Tech lead's earlier reports and notes on disk, not with their text in the new note. If wrong: earlier questions go in the note.
+15. Comments that nobody has read keep `ready-to-merge` out of the events, although the pull request is ready. If wrong: one condition.
+16. `stopped-<n>` counts every stop of the card, not only those since the comments. If wrong: one count.
 
 Known limits: an approval with a text such as "LGTM" is a comment, so it starts a round. The proof of a failing test counts only in the plan's test files, as in every fix of the whole card: with a new test file the Engineer gives the reason instead. A comment is not read while its card is in Blocked, Backlog or Done.
 
@@ -319,6 +322,10 @@ comments:
 
 > Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc. Say no change when nothing must change, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.
 
+A second paragraph of the same rule, with the card's scratch folder filled in (`scratchDir`). The files are no longer in the branch by then, but they stay in the worktree:
+
+> A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list `<scratch folder>/handoffs/`. Your earlier reports are named `card.tech-lead.r<round>.<session>.md`, and those about comments have a `comments` key. The file with the same name in `<scratch folder>/notes/` has the comments that the report answers. P1 there is not the P1 of your note.
+
 **The rule for QA, the Check, and the Reviewer when the task is the whole card** (`changesAskedForRule` in `rules-beyond-keys.ts`), with the folder and key filled in:
 
 > People can ask for changes on the pull request once the card is built. A report of the Tech lead in `<scratch folder>/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
@@ -352,6 +359,7 @@ comments:
 - each refusal above, and the three kinds accepted
 - a plan changed in this round is refused
 - contract: the rules block shows an example that is accepted for this note, for both roles (`noteOfTheExample` takes `comments` from the example's note)
+- the Tech lead's rules name both folders of the card, with this note only
 - the rule for QA, the Check and the Reviewer is there for the whole card, and not for a task's Reviewer; the sentences about docs are in both roles' rules
 
 **Commits**
@@ -362,20 +370,21 @@ comments:
 
 **Files**
 - New: `lib/watch/pr-comments.ts`, `lib/team/pull-request-replies.ts`, `evals/tech-lead-three-comments/`
-- Change: `lib/team/finished-cards.ts`, `role-phases.ts`, `closing.ts`, `core/ticket/story-changes.ts`; `lib/watch/card-speaker.ts`, `pr-upkeep.ts`, `types.ts`, `options.ts`; `lib/upkeep.ts`; `README.md`
-- Tests: new `test/watch-pr-comments.test.mjs`, `test/team-pr-replies-build.test.mjs`; `test/upkeep.test.mjs`, `test/team-finished-card.test.mjs`
+- Change: `lib/land.ts`, `lib/team/finished-cards.ts`, `role-phases.ts`, `closing.ts`, `core/ticket/story-changes.ts`; `lib/watch/card-speaker.ts`, `pr-upkeep.ts`, `types.ts`, `options.ts`; `lib/upkeep.ts`; `README.md`
+- Tests: new `test/watch-pr-comments.test.mjs`, `test/team-pr-replies-build.test.mjs`; `test/upkeep.test.mjs`, `test/watch-upkeep.test.mjs`, `test/land.test.mjs`, `test/team-finished-card.test.mjs`
 
-**Consumes:** all that A and B produce; `heldCard` in `test/helpers/finished-card.mjs`; `takeUp`, which already takes the newest branch and makes the draft.
+**Consumes:** all that A and B produce, with the signatures above, which are those that were built. `host.conversation` has the three calls, and each throws a `HostError` when GitHub fails. `readReply` throws when a comment has no answer, which an accepted report rules out. `stoppedReply` doesn't escape `ticket`. Also `heldCard` in `test/helpers/finished-card.mjs`; `takeUp`, which already takes the newest branch and makes the draft.
 
 **Produces**
 
 ```ts
 // lib/team/finished-cards.ts, in place of markToFix and failureToFix
 export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }>;
-export function markToGoOn(finished: FinishedCard, work: WorkForTeam): void; // a newer failure replaces only a failure
+// A newer failure replaces only a failure. Of comments, only those whose id is in no event yet are added, and no event when there are none.
+export function markToGoOn(finished: FinishedCard, work: WorkForTeam): void;
 export function workToGoOn(finished: FinishedCard): WorkForTeam | null;
 // lib/watch/card-speaker.ts: sendToFix becomes
-  sendToTeam(card: Card, work: WorkForTeam): Promise<boolean>;
+  sendToTeam(card: Card, work: WorkForTeam): Promise<boolean>; // land.ts and upkeep.ts give { kind: 'landing-failed', failure }
 // lib/watch/types.ts: Memo gains
   prReplies: Map<string, PrReply[]>;                                    // by card id, oldest first: not posted yet
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
@@ -394,13 +403,21 @@ export function postReplies(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): 
 
 **When**
 - `postReplies` runs for each record before its upkeep. It reads the comments, posts in order what is not there by its mark, and drops what is. A failure is one note in the log, and the rest waits for the next poll. It never throws. In Done, or once the pull request has ended, what waits is dropped.
-- `takeNew` is called in `upkeepPr` after `finishSending` and before main is merged, for records of kind `ticket` in `ci` or `review`. `taken` is every id in the held card's `commented` events. Held: `sendToTeam`, also when no comment is new but `commentsToRead(finished.progress.events)` is not null. Not held, after a restart: `restartedReply`, and upkeep goes on.
-- `replyAfterRole` runs in `endRole`, once for each report: `readReply` after the Tech lead's, `changedReply` after an Engineer round with a commit, both only while `openComments` is not null. The commits go to GitHub at the start of the next poll, before the reply.
-- `replyAfterStop` runs in `endAs` after the card is told: for `block`, and for `leave` to any column but Done. `nth` is the number of `stopped` events since the comments, plus 1. `CardSpeaker.block` does the same for a stop at landing or in upkeep. `happened` is `inOneLine`, `needed` is the first option.
+- `takeNew` is called in `upkeepPr` after `finishSending` and before main is merged, for records of kind `ticket` in `ci` or `review`. In this order:
+  1. `unread` is `commentsToRead(finished.progress.events) ?? []` of the held card. This doesn't ask GitHub, and doesn't depend on `updated_at`.
+  2. With nothing unread, and `updated_at` the same at the last two polls: false.
+  3. Read the comments. `newComments(all, taken)` works on them as GitHub gave them; `taken` is every id in the held card's `commented` events.
+  4. Redact the new ones: `author`, `text` and `place`, never `id`.
+  5. Held, with anything unread or new: `sendToTeam` with `[...unread, ...new]`. Not held, after a restart, and anything new: `restartedReply`, and upkeep goes on. A held card in another column is not a restart: false, and nothing is said.
+  6. Last, note `updated_at` in `conversationsRead`, but not when a new comment was neither sent nor given a reply: it must be read again at the next poll.
+- **Unread comments and `ready-to-merge`.** A send can fail, or be dropped by `dropFix`, after `commented` was added. So `markReadyToMerge` adds no `ready-to-merge` while `commentsToRead` is not null. Then `nextStep` gives the Tech lead and `openComments` the comments, with no `stopped` or `retried` added.
+- **Redaction.** Ids and marks are matched on the raw comments before anything is redacted, and ids are never redacted, so a secret can't break the match. A finished `PrReply` is never redacted again, as that could change its mark.
+- `replyAfterRole` runs in `endRole`, once for each report: `readReply` after the Tech lead's, `changedReply` after an Engineer round with a commit, both only while `openComments` is not null. `openComments` gets the events with the new one added, as `build.progress` doesn't have it yet. The commit is the last one in the report's `commit`. The commits go to GitHub at the start of the next poll, before the reply.
+- `replyAfterStop` runs in `endAs` after the card is told: for `block`, and for `leave` to any column but Done. `nth` is the number of `stopped` events on the card, plus 1. `CardSpeaker.block` does the same for a stop at landing or in upkeep. `happened` is `inOneLine`, `needed` is the first option.
 - `sayReady` runs when upkeep gives `review`, and whenever `takeNew` has read a pull request in `review` and found nothing new: `readyReply` when `promisedComments` is not null. The second is for a `read` reply that GitHub took late. It reads the pull request, not the events, so it also works after a restart.
 - `sayPlaceLost` runs in `upkeepPr` where a record in `building` is skipped, when temper neither holds nor builds the card: `placeLostReply` when `promisedComments` is not null.
 - A reply whose mark waits in `prReplies` already is not added again.
-- Everything is redacted (`redactedAll`) before it goes to `replies.ts`.
+- Summaries, answers and stops are redacted (`redactedAll`) before they go to `replies.ts`, and comments once more, as a secret can have become known since: again without their ids.
 
 **New comments (old 13):**
 - a comment on a pull request in review brings the card to In Progress, the pull request to draft and the Tech lead to work
@@ -410,13 +427,18 @@ export function postReplies(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): 
 - Kaneo fails while the card is sent: it is sent at the next poll, with the same comments once
 - the pull request is merged or closed meanwhile: the card ends as today, and no reply is posted
 - the card in Done or Backlog: nothing is read; back from Backlog, the comment is taken up
+- Kaneo fails while a comment is sent, and the send is dropped; the checks then turn green: no `ready-to-merge` in the events, the Tech lead gets the comment at the next poll though `updated_at` is the same, and its reply is posted
+- the same with a newer comment: both are in one note, each once
+- a held card that the user moved to Testing just before the send: no reply, and the comment is taken up once the card is back, though `updated_at` is the same
+- a secret in a comment's text and one in its file name: neither is in the events, the note, the card or the reply, and the comment is not new again at the next poll
+- a secret that is part of an id or of a mark changes neither
 - commits that the user pushed are in the branch before the Tech lead starts
 - after a restart: one reply and no more, also after a second restart; a round that was half done is closed once
 
 **Replies (old 14):**
 - after the Tech lead, after each Engineer round with a commit, when ready, when stopped, in that order
 - GitHub down at each of these: the build goes on, and the replies come in order once it is back
-- a post whose answer was lost is not made again
+- a post whose answer was lost (`postAnswerLost`): the next poll reads the comments again, finds the mark and drops the reply; GitHub has it once after three polls
 - GitHub down from the Tech lead's report until the checks are green: `read`, `changed` and `ready` all come, in order
 - stopped twice in one round: two replies; ready once, also when main is merged again later
 - a repo without drafts: "Don't merge yet" on the pull request and in STATUS
@@ -425,6 +447,7 @@ export function postReplies(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): 
 **The whole way, the README and the eval (old 15):**
 - the whole watcher, from a comment to "Ready to merge", with the exact comments on the pull request
 - the same with nothing to change
+- an "unclear", then the user's answer "the top one": the Tech lead's start message names both folders, the earlier report and note are there in the worktree, and the change is made
 - the eval `tech-lead-three-comments`: a change, no change, unclear
 - the README: how to comment, whose comments count, that an edit doesn't, what each reply means, what happens after a restart
 
