@@ -291,7 +291,6 @@ export const engineer: RoleSpec = {
     { text: choreHandoff, facts: { ...STORY_FACTS, cardType: 'chore' }, task: 1, round: 1 },
     { text: fixHandoff, facts: { ...STORY_FACTS, note: reviewNote }, task: 1, round: 2 },
     { text: conflictHandoff, facts: { ...STORY_FACTS, note: conflictNote }, task: 1, round: 2 },
-    { text: commentHandoff, facts: { ...STORY_FACTS, note: commentNote }, task: 'card', round: 1 },
     {
       text: nothingToFixHandoff,
       facts: { ...STORY_FACTS, note: ciNote, changedFiles: [], committedFiles: [] },
@@ -304,5 +303,6 @@ export const engineer: RoleSpec = {
       task: 1,
       round: 2,
     },
+    { text: commentHandoff, facts: { ...STORY_FACTS, note: commentNote }, task: 'card', round: 1 },
   ],
 };
