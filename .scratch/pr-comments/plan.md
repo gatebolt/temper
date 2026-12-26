@@ -116,6 +116,7 @@ export function commentAnswersProblem(handoff: DoneHandoff, note: Note | null): 
 
 // lib/team/core/decisions/comment-round.ts (B)
 export type PlacedChanges = { at: number; changes: [RequestedChange, ...RequestedChange[]] };
+// All three work from one set: every comment since the Tech lead's last report on comments. P1, P2 mean the same in the note, the report and the replies.
 export function commentsToRead(events: readonly CardEvent[]): readonly PrComment[] | null; // the Tech lead has not answered them
 export function changesToMake(events: readonly CardEvent[]): PlacedChanges | null; // `at`: the Tech lead's report. null: none asked for
 export function openComments(events: readonly CardEvent[]): readonly PrComment[] | null; // no ready-to-merge since they came
@@ -137,7 +138,7 @@ It is only ever added to a finished card, so no question is open and no round is
 
 | What | After `commented` |
 |---|---|
-| fix rounds, senior decisions, landing failures (`streakOf` in `loops.ts`) | a streak begins after the later of the last pass and the last `commented`, for every judge |
+| fix rounds, senior decisions, landing failures (`streakOf` in `loops.ts`) | `commented` counts as the user's answer does: the failures, decisions and files sent up before it no longer count. The newest failure itself stays in the streak, also when it is older than the comments, so that it can still be fixed (`answeredAt` in `streakOf`) |
 | question counts (`talkIn`) | `askedAbout: []`, `goingOn: NEW_ROUND`; what waits is left as it is |
 | round numbers (`nextRoundNumber`) and with them the Engineer's model | go on counting: they name files and reports, so they must stay unique |
 | finished tasks, plan, design | stay finished and unchanged |
@@ -145,12 +146,15 @@ It is only ever added to a finished card, so no question is open and no round is
 | landing | always runs again. The Tech lead's notes are taken out of the branch first (`clear-scratch`) |
 | `turnAfter` | the Tech lead's step is taken to ask for a change, so STATUS says that the Engineer is next |
 
+`passed` in `next-step.ts` fills `comments` for this note with one `change` for each comment, so that `turnAfter` finds the Engineer.
+
 `nextStep` asks in this order, after the check that there is a plan: `commentsToRead` → the Tech lead; `taskStep`; `changesToMake` later than the Engineer's last round on the whole card → the Engineer; then as today. A failure after that is a fix round as today.
 
 **A change that touches a finished task** is work on the whole card, like a fix after landing. No task is opened again, so the rules for finished tasks are never asked.
 - The Engineer: `task: 'card'`, the next round number, the note `Changes requested:` with the Tech lead's words and the comments. It may touch every file in the design, and every task's test files count as proof.
 - The Reviewer: `task: 'card'`, the range from that round's start commit to its end; after a blocked review, from the first round since the last clean one (`roundsToReview`).
 - QA tries the whole card at level 1 after main is merged in. The Check reads the whole branch against main.
+- QA, the Check and the Reviewer of the whole card get one more rule: the Tech lead's reports with a `comments` key are part of the card, and win where they differ from it.
 - A file outside the design: the Tech lead asks the Architect before it answers. The Engineer asks the Architect too, as on a first build: `outside-design` is not offered with this note, as it needs a failure to belong to.
 
 **A comment round that asks, stops, is held, tried again or moved** needs nothing new: the Tech lead's step is worked out from the same list, with the same round, below the answer. An `unclear` is never a question on the card. In Done nothing more is posted.
@@ -203,6 +207,7 @@ Not in the docs:
 10. Replies that wait for GitHub are kept in memory only. After a restart, `placeLostReply` closes what was promised. If wrong: a field in `prs.json`.
 11. Comments on a project's pull request are not read (TEMPER-110). If wrong: one condition.
 12. The rules for reading comments go in the rules block, as the Tech lead's brief has 499 of its 500 words. If wrong: move the text.
+13. What the user asks for in a comment is part of the card and wins where it differs from it, for QA, the Check and the Reviewer of the whole card. If wrong: one rule text.
 
 Known limits: an approval with a text such as "LGTM" is a comment, so it starts a round. The proof of a failing test counts only in the plan's test files, as in every fix of the whole card: with a new test file the Engineer gives the reason instead. A comment is not read while its card is in Blocked, Backlog or Done.
 
@@ -310,13 +315,17 @@ comments:
 
 `on ...` and `decided:` are left out when there is none. A comment's later lines are indented (`listLines`).
 
-**The Tech lead's report.** With this note `comments` is its only key, with items `<id> — change|no change|unclear — <one sentence>`. Refused: a comment left out, given twice or not in the note; any other key, `plan` too. `planningFilesProblem` in `round.ts` also looks at this report, so a plan or design changed without a word is refused. Rules text:
+**The Tech lead's report.** With this note `comments` is its only key, with items `<id> — change|no change|unclear — <one sentence>`. Refused: a comment left out, given twice or not in the note; any other key, `plan` too. `planningFilesProblem` in `round.ts` also looks at this report, so a plan or design changed without a word is refused; the same goes for the Engineer in this round. The rule that tells how to write a plan's tasks is left out for this note. Rules text:
 
-> Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when code or tests must change, and say what the result is. Say no change when nothing must change, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.
+> Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc. Say no change when nothing must change, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.
 
-**The Engineer's report.** `isFixRound` is true for this note, so `no-failing-test` for the whole round is allowed. `outside-design` and `nothing-to-fix` are not offered, and `designProblem` says "ask the Architect" here. Rules text:
+**The rule for QA, the Check, and the Reviewer when the task is the whole card** (`changesAskedForRule` in `rules-beyond-keys.ts`), with the folder and key filled in:
 
-> Make each change that the note lists. When one needs a file that the design doesn't name, ask the Architect.
+> People can ask for changes on the pull request once the card is built. A report of the Tech lead in `<scratch folder>/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
+**The Engineer's report.** Its keys for this note are `[COMMIT, ...failedOrWhyNot(note), TEST_PASSED]`, and for a chore `[COMMIT, TEST_PASSED]`. `isFixRound` is true for this note, so `no-failing-test` for the whole round is allowed. `outside-design` and `nothing-to-fix` are not offered, and `designProblem` says "ask the Architect" here. Rules text:
+
+> Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.
 
 **Tests of the next step** (`test/team-comment-round.test.ts`):
 - comments on a finished card bring the Tech lead, with all of them in the note, also when landing passed but CI had not
@@ -327,20 +336,23 @@ comments:
 - the Tech lead asks the Architect, and goes on in the same round with the answer and the comments
 - the Engineer asks the Architect for a file, and goes on in the same round
 - stopped, then an answer or a retry: the same role, round and note again
-- after two failed fixes and a decision before the comments, the first failure after them is a plain fix: for the Reviewer, QA, the Check and landing
+- after two failed fixes and a decision before the comments, the first failure after them is a plain fix: for the Reviewer, QA, the Check and landing. Only landing with no `ready-to-merge` before the comments tests the new code in `loops.ts`; the others are true today
+- a landing failure, then comments, then "no change": the failure is fixed, and nothing throws
+- comments that were never read are in the next note too, with the newer ones
 - three questions before the comments don't count after them
 - three rounds of comments, each with a change, never ask the user
 - a second set of comments is a round of its own, and the first set is not in its note
 - finished tasks stay finished
 - `turnAfter` the Tech lead's step is the Engineer
 - `openComments` is null after `ready-to-merge`, and not after a stop
-- random histories with `commented` at any finished point never throw, get stuck or go round for ever
+- random histories with `commented` at any finished point, also right after a landing failure and twice in a row, show every comment to the Tech lead, and never throw, get stuck or go round for ever
 
 **Tests of the note and the reports:**
 - the note's text for both readers, with a comment of several lines
 - each refusal above, and the three kinds accepted
 - a plan changed in this round is refused
-- contract: the rules block shows an example that is accepted for this note, for both roles
+- contract: the rules block shows an example that is accepted for this note, for both roles (`noteOfTheExample` takes `comments` from the example's note)
+- the rule for QA, the Check and the Reviewer is there for the whole card, and not for a task's Reviewer; the sentences about docs are in both roles' rules
 
 **Commits**
 1. `feat(TEMPER-125): let the tech lead answer each comment on a pull request`
@@ -382,7 +394,7 @@ export function postReplies(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): 
 
 **When**
 - `postReplies` runs for each record before its upkeep. It reads the comments, posts in order what is not there by its mark, and drops what is. A failure is one note in the log, and the rest waits for the next poll. It never throws. In Done, or once the pull request has ended, what waits is dropped.
-- `takeNew` is called in `upkeepPr` after `finishSending` and before main is merged, for records of kind `ticket` in `ci` or `review`. `taken` is every id in the held card's `commented` events. Held: `sendToTeam`. Not held, after a restart: `restartedReply`, and upkeep goes on.
+- `takeNew` is called in `upkeepPr` after `finishSending` and before main is merged, for records of kind `ticket` in `ci` or `review`. `taken` is every id in the held card's `commented` events. Held: `sendToTeam`, also when no comment is new but `commentsToRead(finished.progress.events)` is not null. Not held, after a restart: `restartedReply`, and upkeep goes on.
 - `replyAfterRole` runs in `endRole`, once for each report: `readReply` after the Tech lead's, `changedReply` after an Engineer round with a commit, both only while `openComments` is not null. The commits go to GitHub at the start of the next poll, before the reply.
 - `replyAfterStop` runs in `endAs` after the card is told: for `block`, and for `leave` to any column but Done. `nth` is the number of `stopped` events since the comments, plus 1. `CardSpeaker.block` does the same for a stop at landing or in upkeep. `happened` is `inOneLine`, `needed` is the first option.
 - `sayReady` runs when upkeep gives `review`, and whenever `takeNew` has read a pull request in `review` and found nothing new: `readyReply` when `promisedComments` is not null. The second is for a `read` reply that GitHub took late. It reads the pull request, not the events, so it also works after a restart.
