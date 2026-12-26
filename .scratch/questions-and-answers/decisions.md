@@ -94,3 +94,7 @@ This slice changes all four: a card in Done stays there, and its open pull reque
 **Rulings by Claude:**
 - temper still notices when the user merges or closes that pull request, only to clean up its own worktree and branch on the VM. If wrong: one condition.
 - When the user moves the card out of Done again, to Ready, temper takes it up where it stopped, if it has not restarted. If wrong: one condition.
+
+---
+
+**Grill decision 7 (user, from the grill of 4.6 part 1, noted 2026-12-26): Backlog holds a finished card.** A finished card that the user moves to Backlog while its pull request waits for GitHub's checks stays there, also when the checks turn green. This overrules ruling 10 of design-tasks-7-8.md.

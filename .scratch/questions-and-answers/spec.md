@@ -127,7 +127,7 @@ After a restart
 
 **What each stop allows** is one table: by `Answer:`, by Ready, or by neither. NEEDS YOU gets its options from the same table, so the text can't promise what the code doesn't do.
 
-**Reading answers.** Only on a card in Blocked. A comment counts when it starts with `Answer:` in any case, is newer than the card's last stop, has text after the word, and is not by the bot. Several are given oldest first.
+**Reading answers.** Only on a card in Blocked. A comment counts when it starts with `Answer:` in any case, has text after the word, is not by the bot, and was written or changed after temper asked: temper remembers the `Answer:` comments that were there just before it first tried to ask. Several are given oldest first.
 
 **Board moves.** Ready goes on, with one more try for the role that stopped. Backlog stops the role, saves its history and holds the card. Done does the same and lets go of the pull request: no merge of main, no push, no reply, no move. temper then only watches for it to be merged or closed, to clean up.
 

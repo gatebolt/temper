@@ -74,10 +74,10 @@ These are decisions. They win over the task briefs, handover-4 and ruling E wher
   - before `leaveToUser`, after `sendToFix` gave false: so a red gate doesn't Block a card that the user moved.
   - Both then call `leaveWhereMoved(land, column)`, taken out of the start of `landCard`: STATUS `temperStopped('as the card was moved to <column>')`, label off, `skip`. The card stays in `finishedCards`; Ready goes on as in table B, merges main and runs the gates again.
   - Ready has no exception: the next poll takes the card up. In Review with a red gate still goes back to the team, as `sendToFix` comes first (tested today).
-- **Upkeep**, `upkeepPr`: directly after the `if (hasEnded) {...}` block, before the line with `'building'`: `if (card.column === COLUMN.done) return 'skipped';`. In the `hasEnded` block, `to` is Done when merged or when the card is in Done; return `to === COLUMN.done ? 'done' : 'backlog'`. The clean-up is `forget()`, unchanged.
-- `CardSpeaker.block` writes STATUS, then reads the column directly before `block`; in Done it writes `as the card was moved to Done` and does not move the card. This is for `upkeepFailed` and `blockFor`.
-- Two moves in `upkeepPr` read `board.columnOf` again directly before them: to In Review (Done now: return `'skipped'`, record unchanged) and, after `stopBuild`, which can take long, the one at the end of the pull request (`to` is worked out from what was read).
-- `followAgain`: Done is not followed, so nothing changes. Backlog with a pull request that upkeep follows stays as today: the spec lets go of the pull request only for Done.
+- **Upkeep**, `upkeepPr`: directly after the `if (hasEnded) {...}` block, before the line with `'building'`: `if (card.column === COLUMN.done) return 'skipped';`. In the `hasEnded` block, `to` is Done when merged or when the card is in Done; return `to === COLUMN.done ? 'done' : 'backlog'`. The clean-up is `forget()`, unchanged. A card in Backlog is on hold (grill decision 7): STATUS once, record to `blocked`, `'skipped'`. This comes after the line with `'building'`.
+- `CardSpeaker.block` writes STATUS, then reads the column directly before `block`; in Done or Backlog it writes `as the card was moved to <column>` and does not move the card. This is for `upkeepFailed` and `blockFor`.
+- Two moves in `upkeepPr` read `board.columnOf` again directly before them: to In Review (Done or Backlog now: return `'skipped'`, record unchanged) and, after `stopBuild`, which can take long, the one at the end of the pull request (`to` is worked out from what was read).
+- `followAgain`: Done is not followed, so nothing changes. A card on hold in Backlog has the record `blocked`, so Ready, In Progress and In Review follow it again. `send` in `card-speaker.ts` reads the column directly before its move to In Progress: when the user moved the card meanwhile, it stays there, and Ready starts the fix.
 **14. No file needs a split.** See the line counts. `land.ts` (over 700) is not under the cap and gets about 16 lines.
 **15. Task 7 is one commit, task 8 is three.** 8b would be over 100 lines, so it is cut where the build ends and landing begins. Ready without an answer moves from task 8 to task 7, as it is the same code (replaces ruling E).
 - 7: `feat(TEMPER-125): go on when the user answers`
@@ -116,7 +116,7 @@ One review for all three together.
 | finished, waits for a fix or stopped at landing (record `building` or none) | Backlog, Done, In Review | STATUS if it promised to go on (6); stays in `finishedCards` |
 | the same | Ready, then In Progress | move with `Going on where it stopped`; then its fix, or merge main and land |
 | finished, record `ci`, `review` or `blocked` | Done | upkeep skips it until its pull request ends |
-| the same | Backlog | as today |
+| the same | Backlog | on hold: STATUS once, record `blocked`, no push and no move, until its pull request ends or the user moves it |
 | the same | Ready | `followAgain`: STATUS, record to `ci`, move to In Progress; also after a restart |
 | the same | In Progress, In Review | as today |
 | any with an open pull request, in Done | – | merged or closed: clean-up, let go, stays in Done |
@@ -218,12 +218,12 @@ export function blamedOnCard(progress: Progress): Progress;          // the last
 7. A Check with a gate that fails on main, or that main can't tell about, is no failure of the card. If wrong: one event kind.
 8. A card stopped after its last Check merges main before it lands, with no new QA or Check, as upkeep does. If wrong: one step.
 9. Code that others push to a finished card gets a new QA and Check; main merged by upkeep counts too. If wrong: one field.
-10. Backlog doesn't let go of a finished pull request, as the spec says it only of Done. If wrong: one condition.
+10. Overruled by the user (grill decision 7): Backlog holds a finished card too. It stays there when its checks turn green, and gets no push and no fix.
 11. Kaneo failing on one card, with an answer, leaves only that card out. If wrong: one list of statuses.
 12. A card that the user moves while landing runs its gates is not pushed, also in In Review and Ready; Ready then runs the gates again. It is the rule landing starts with. If wrong: one set of columns.
 13. While a card is built, each poll asks Kaneo where the card is before it pushes: one request more. If Kaneo doesn't answer, temper pushes. If wrong: one condition.
 **Known limits, for the handover:**
-- A move by the user in the moment before temper's own write can be undone (decision 2). The same holds for a push that starts in the moment after the column was read, or while Kaneo is down. `close` and `sendToFix` have the older, somewhat longer gap: one STATUS write.
+- A move by the user in the moment before temper's own write can be undone (decision 2). The same holds for a push that starts in the moment after the column was read, or while Kaneo is down. `close` has the older, somewhat longer gap: one STATUS write.
 - `Answer:` on a stop with way on `ready`, moved to Ready before the next poll: the role doesn't get it and nothing is said. NEEDS YOU didn't ask for it.
 - CI that turns red just as the user moves the card to Done: the comment `CI failed` is still written on the card.
 - `Answer:` written while a held card is in Done counts after Ready, and `followUps` also makes a follow-up card of it.
