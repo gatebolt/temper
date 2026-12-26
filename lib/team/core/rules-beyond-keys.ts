@@ -34,6 +34,11 @@ const ANSWER_COMMENTS_RULE = [
   "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
 ].join(' ');
 
+function earlierAnswersRule({ slug }: Pick<Invocation, 'slug'>): string {
+  const scratch = scratchDir(slug);
+  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note.`;
+}
+
 const MAKE_CHANGES_RULE =
   "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
 
@@ -161,7 +166,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   'tech-lead': (invocation) =>
     paragraphs(
-      isAboutComments(invocation) ? ANSWER_COMMENTS_RULE : PLAN_LINES_RULE,
+      isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
       answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
     ),

@@ -820,6 +820,16 @@ test('a Tech lead with comments is told how to answer them, and not how to write
   assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /Answer each comment/);
 });
 
+test('a Tech lead with comments is told where its earlier questions and the comments they were about are', () => {
+  const rule =
+    'A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list `.scratch/export-csv/handoffs/`. Your earlier reports are named `card.tech-lead.r<round>.<session>.md`, and those about comments have a `comments` key. The file with the same name in `.scratch/export-csv/notes/` has the comments that the report answers. P1 there is not the P1 of your note.';
+  const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
+  assert.ok(isTold(invocation('tech-lead', withComments('tech-lead'))));
+  assert.ok(!isTold(invocation('tech-lead')));
+  assert.ok(!isTold(invocation('tech-lead', { note: questionNote('tech-lead'), notePath: 'n.md', retryNotes: [] })));
+  assert.ok(!isTold(invocation('engineer', withComments('engineer'))));
+});
+
 test('an Engineer with changes to make is told to make each one, and to ask for a file outside the design', () => {
   const block = rulesBlock(invocation('engineer', withComments('engineer')));
   const rule =
