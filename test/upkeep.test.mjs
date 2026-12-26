@@ -169,6 +169,37 @@ test('closed unmerged goes to Backlog', async () => {
   assert.deepEqual(t.prs.all(), []);
 });
 
+test('a card in Done stays there, untouched, until its pull request ends', async () => {
+  const t = await setup({ column: 'Done', runs: [RED_RUN] });
+  moveMain(t);
+  assert.equal(await t.upkeep(), 'skipped');
+  assert.deepEqual([t.told, t.pushes().length, t.prs.get(t.card.id).phase], [[], 0, 'ci']);
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep(), 'done');
+  assert.equal((await t.getCard()).column, 'Done');
+  assert.equal(existsSync(t.worktree), false);
+  assert.deepEqual(t.prs.all(), []);
+});
+
+test('a card that is moved to Done just before it goes to In Review stays there', async () => {
+  const t = await setup({ checks: ['pass'] });
+  const columnOf = async (id) => {
+    await t.board.moveCard(id, 'Done');
+    return t.board.columnOf(id);
+  };
+  assert.equal(await t.upkeep({ board: { ...t.board, columnOf } }), 'skipped');
+  assert.equal((await t.getCard()).column, 'Done');
+  assert.deepEqual([t.told, t.prs.get(t.card.id).phase], [[], 'ci']);
+});
+
+test('a card that is moved to Done while its build is stopped for a closed pull request stays there', async () => {
+  const t = await setup();
+  t.setPr({ state: 'CLOSED' });
+  assert.equal(await t.upkeep({ stopBuild: () => t.board.moveCard(t.card.id, 'Done') }), 'done');
+  assert.equal((await t.getCard()).column, 'Done');
+  assert.deepEqual(t.prs.all(), []);
+});
+
 test('green moves to In Review with the link', async () => {
   const t = await setup({ checks: ['pass', 'skipping'] });
   assert.equal(await t.upkeep(), 'review');

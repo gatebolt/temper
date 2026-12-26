@@ -87,6 +87,15 @@ class PullRequestEnded extends Error {
   }
 }
 
+class MovedAway extends Error {
+  declare column: string;
+  constructor(column: string) {
+    super(`card is ${column}`);
+    this.name = 'MovedAway';
+    this.column = column;
+  }
+}
+
 function configRefusal(cwd: string, host: GitHost) {
   const why = distrustedConfig(cwd, host.remote);
   return why ? new Refusal(`clone ${why}`) : null;
@@ -247,8 +256,15 @@ function remoteSha(land: Land, scratch: string, branch: string) {
   }
 }
 
+// The column that the user moved the card to, or null while it can still land.
+async function movedAwayTo({ board, card }: Land): Promise<string | null> {
+  const column = await board.columnOf(card.id);
+  return column === null || LANDABLE.has(column) ? null : column;
+}
+
 // Main's Gates: line, and the card's own when it changes it, on `branch` checked out in the scratch clone. What is
-// pushed after is what was gated: a gate runs the card's code, which could commit or switch branches.
+// pushed after is what was gated: a gate runs the card's code, which could commit or switch branches. Gates can run
+// for long, so the last thing before a push is to ask where the card is.
 async function gate(land: Land, scratch: string, branch: string) {
   const { main, sg } = land;
   const found = gatesOnMain(scratch, main);
@@ -281,6 +297,8 @@ async function gate(land: Land, scratch: string, branch: string) {
     try { moved = sg(scratch, ['rev-parse', `refs/heads/${branch}`]) !== tip; } catch { moved = true; }
   }
   if (moved) throw new Refusal(`the gates moved ${branch} or HEAD in the scratch clone`);
+  const column = await movedAwayTo(land);
+  if (column !== null) throw new MovedAway(column);
 }
 
 function rebaseOnto(target: string, scratch: string, sg: Sg) {
@@ -560,6 +578,14 @@ async function leaveToUser(land: Land, refusal: Refusal, branch: string | null):
   return { ok: false, reason };
 }
 
+async function leaveWhereMoved({ tell, board, card, step }: Land, column: string): Promise<LandResult> {
+  await tell(card, temperStopped(`as the card was moved to ${column}`));
+  await board.unlabel(card.id, LABEL.readyToLand);
+  const reason = `card is ${column}`;
+  step('skipped', reason);
+  return { ok: false, reason, skip: true };
+}
+
 type Waiting = { reason: string; inWords: (reason: string) => Partial<CardStory> };
 
 // GitHub, Kaneo or the network having a bad moment, or a mirror the watcher must rebuild: the card stays labelled and
@@ -646,10 +672,7 @@ export async function landCard({
       }
       if (mergeSha) return finishProject(land, branch, mergeSha);
     }
-    await tell(card, temperStopped(`as the card was moved to ${card.column}`));
-    await board.unlabel(card.id, LABEL.readyToLand);
-    step('skipped', `card is ${card.column}`);
-    return { ok: false, reason: `card is ${card.column}`, skip: true };
+    return leaveWhereMoved(land, card.column);
   }
 
   let branch: string | null = null;
@@ -658,6 +681,7 @@ export async function landCard({
   let refusal: Refusal | null | undefined = null;
   let waiting: Waiting | null | undefined = null;
   let aborted = false;
+  let movedTo: string | null = null;
   let kind: 'initiative' | 'ticket' | 'project' | null = null;
   try {
     kind = kindOf();
@@ -675,6 +699,7 @@ export async function landCard({
     }
   } catch (err) {
     if (err instanceof Aborted) aborted = true;
+    else if (err instanceof MovedAway) movedTo = err.column;
     else if (err instanceof Refusal) refusal = err;
     else {
       // Unless the merge did reach the project branch after all.
@@ -686,6 +711,7 @@ export async function landCard({
   } finally {
     cleanUp();
   }
+  if (movedTo !== null) return leaveWhereMoved(land, movedTo);
   if (waiting) {
     step('waiting', waiting.reason);
     const reason = redact(waiting.reason, withJsonForms(secrets()));
@@ -699,6 +725,8 @@ export async function landCard({
   }
   if (refusal) {
     if (refusal.failure !== null && await sendToFix(card, refusal.failure)) return { ok: false, reason: refusal.message };
+    movedTo = await movedAwayTo(land);
+    if (movedTo !== null) return leaveWhereMoved(land, movedTo);
     return leaveToUser(land, refusal, branch);
   }
   if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);

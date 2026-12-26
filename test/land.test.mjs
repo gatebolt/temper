@@ -696,13 +696,47 @@ test('a project card that changes a file Claude Code loads is Blocked, the proje
   assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
 });
 
-test('an Initiative fix is gated and pushed onto its project branch', async () => {
+// The user moves the card to Backlog while the gates run.
+const movedToBacklog = ({ board }) => ({
+  ...board,
+  columnOf: async (id) => {
+    await board.moveCard(id, 'Backlog');
+    return board.columnOf(id);
+  },
+});
+
+test('a project card that is moved away while its gates run is not merged', async () => {
+  const t = await setup({ kind: 'project' });
+  const before = t.onRemote(`refs/heads/${PROJECT}`);
+  const result = await t.land({ board: movedToBacklog(t) });
+  assert.deepEqual([result.ok, result.skip], [false, true]);
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
+  const { column, labels } = await t.getCard();
+  assert.deepEqual([column, labels.includes('ready-to-land')], ['Backlog', false]);
+  assert.equal(t.told.at(-1), 'temper has stopped, as the card was moved to Backlog');
+});
+
+async function initiativeWithFix() {
   const t = await setup({ kind: 'project' });
   await t.board.label(t.initiative.id, 'ready-to-land');
   git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
   const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
   git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
   commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
+  return { t, fix };
+}
+
+test('an Initiative that is moved away while the gates of its fix run gets no push', async () => {
+  const { t } = await initiativeWithFix();
+  const before = t.onRemote(`refs/heads/${PROJECT}`);
+  const result = await t.land({ card: await t.board.getCard(t.initiative.id), board: movedToBacklog(t) });
+  assert.deepEqual([result.ok, result.skip], [false, true]);
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
+  assert.equal((await t.board.getCard(t.initiative.id)).column, 'Backlog');
+});
+
+test('an Initiative fix is gated and pushed onto its project branch', async () => {
+  const { t, fix } = await initiativeWithFix();
   t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 9,
     url: 'https://github.com/o/app/pull/9', branch: PROJECT, kind: 'project' });
   t.prs.update(t.initiative.id, { phase: 'review' });

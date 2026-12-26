@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
-import { prStore } from '../lib/prs.ts';
-import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
-import { newStory } from '../lib/team/core/ticket/story.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
-import { bash, BRANCH, cleanReview, CODE, FAILS, GATE, HANG, report, teamScript, TEST } from './helpers/build-rig.mjs';
+import { bash, BRANCH, cleanReview, CODE, FAILS, GATE, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
+import { heldCard, setPullRequest } from './helpers/finished-card.mjs';
 import { fix, RUN_TEST, session } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import {
@@ -23,8 +21,6 @@ import { waitFor } from './helpers/wait-for.mjs';
 import { count, fake, git, setup, sleep, story } from './helpers/watch-setup.mjs';
 
 afterEach(stopWatchers);
-
-const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
 
 describe('a finished pull request that breaks', () => {
   const FIX = ['engineer card', 'reviewer card', 'qa card', 'check card'];
@@ -140,39 +136,6 @@ describe('a finished pull request that breaks', () => {
 });
 
 describe('a card that temper holds, whose pull request breaks', () => {
-  const PLAN = [{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }];
-  const EVENTS = TEAM.map((worker) => {
-    const [role, task] = worker.split(' ');
-    const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,
-      summary: 'Did the job.', fields: {}, proof: [], findings: [], previous: [] };
-    return { kind: 'round', handoff, startCommit: '', endCommit: '' };
-  });
-
-  // As its team leaves it, with no session run. `poll` is one cycle of the watcher that holds it.
-  async function heldCard({ card = { column: 'In Review' }, phase = 'review', gates = GATE, files = {}, others = [] } = {}) {
-    const t = await setup({ cards: [story(card), ...others], gates, files,
-      script: teamScript('KAN-1', { work: { 'engineer card': [HANG] } }) });
-    const { id, projectId } = t.tasks.s;
-    const host = t.hosts['o/app'];
-    host.fetch();
-    host.ensureClone(t.clone(), 'main');
-    const names = cardNames(await t.card('s'));
-    const worktree = makeWorktree({ host, clone: t.clone(), main: 'main' }, names);
-    commitFiles(worktree.path, { [CODE]: 'export const done = 1;\n' });
-    host.pushBranch(t.clone(), BRANCH);
-    const pullRequest = { number: 1, url: 'https://github.com/o/app/pull/1' };
-    t.setGh({ prs: [{ ...pullRequest, head: BRANCH, base: 'main', state: 'OPEN', draft: false, checks: ['pass'] }] });
-    const prs = prStore(join(t.state, 'prs.json'));
-    prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase });
-    mkdirSync(join(t.state, 'cards'), { recursive: true });
-    writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
-    const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
-    memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
-      tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: true });
-    const poll = () => runCycle(t.opts);
-    return { t, poll, pollUntil: (isTrue, what) => waitFor(async () => (await poll(), isTrue()), what) };
-  }
-
   // Sent to its fix, which waits for the end of the pause.
   async function sentToFix() {
     const held = await heldCard();
@@ -201,8 +164,8 @@ describe('a card that temper holds, whose pull request breaks', () => {
     });
   }
 
-  test('is not fixed when the user moves its card to Backlog first', async () => {
-    const { t, poll } = await sentToFix();
+  test('is not fixed when the user moves its card to Backlog first, and Ready brings the fix', async () => {
+    const { t, poll, pollUntil } = await sentToFix();
     await t.move('s', 'Backlog');
     clearPause(t.home);
     for (let polls = 0; polls < 3; polls++) await poll();
@@ -210,6 +173,9 @@ describe('a card that temper holds, whose pull request breaks', () => {
     assert.equal(t.columnNow('s'), 'Backlog');
     assert.deepEqual(rolesThatRan(t), []);
     assert.equal(pullRequests(t)[0].draft, false);
+    assert.equal(now(t), 'temper has stopped, as the card was moved to Backlog');
+    await t.move('s', 'Ready');
+    await pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the fix to start');
     assert.deepEqual(t.needsYou('s'), []);
   });
 

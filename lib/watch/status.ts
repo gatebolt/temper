@@ -5,15 +5,19 @@ import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
 
 // A ticket stays In Progress while its PR waits on CI, on a human, or on upkeep that has still to settle it: nothing
-// of it is left to build, so to the pick it is In Review.
+// of it is left to build, so to the pick it is In Review. In Ready, upkeep follows it again.
 export function asPicked(o: Options, m: Memo, cards: Card[]) {
-  const waiting = new Set(
+  const records = new Map(
     prStore(o.paths.prs)
       .all()
-      .filter((r) => r.failure || ['ci', 'review', 'blocked'].includes(r.phase))
-      .map((r) => r.cardId),
+      .map((r) => [r.cardId, r]),
   );
-  const onPr = (c: Card) => waiting.has(c.id) && c.column === COLUMN.inProgress;
+  const onPr = ({ id, column }: Card) => {
+    const rec = records.get(id);
+    if (rec === undefined) return false;
+    if (column === COLUMN.ready) return isFollowedOnGithub(rec);
+    return column === COLUMN.inProgress && (isFollowedOnGithub(rec) || rec.failure !== undefined);
+  };
   return cards.map((c) => (onPr(c) || isToTakeUp(o, m, c) ? { ...c, column: COLUMN.inReview } : c));
 }
 

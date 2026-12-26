@@ -63,7 +63,7 @@ test('a card Blocked for failing upkeep and moved out of Blocked is followed on 
   await runCycle(t.opts);
   assert.deepEqual(seen, ['blocked', 'ci']);
   assert.equal(JSON.parse(readFileSync(file, 'utf8'))[0].failure, undefined);
-  assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — moved out of Blocked to In Review/);
+  assert.match(t.events(), /KAN-1 watch: following https:\/\/github\.com\/o\/app\/pull\/1 again — the card was moved to In Review/);
 });
 
 // One watcher for 20 minutes, with the build that it holds.
@@ -108,6 +108,14 @@ test('failing upkeep never Blocks a card that waits to land', async () => {
     assert.deepEqual(t.needsYou('s'), []);
     await fake.close();
   }
+});
+
+test('failing upkeep leaves a card that the user put in Done there', async () => {
+  const t = await setup({ cards: [story({ column: 'Done' })], upkeep: async () => { throw new Error('gh: HTTP 502'); } });
+  blockedPr(t, 's', 'ci');
+  await pollFor20Minutes(t);
+  assert.equal(await t.column('s'), 'Done');
+  assert.deepEqual(t.needsYou('s'), []);
 });
 
 test('failing upkeep of a draft leaves its card alone where the build or the user put it', async () => {
@@ -367,11 +375,11 @@ describe('a finished card that temper holds', () => {
     await assertSentToFix(await landWhileTheUserMovesItTo('In Review'), 'land-failed');
   });
 
-  test('that the user moved to Backlog while its gates ran is Blocked with the reason, and waits for no fix', async () => {
-    const t = await landWhileTheUserMovesItTo('Backlog');
-    assert.equal(await t.column('s'), 'Blocked');
-    assert.match(t.needsYou('s')[0], /gate failed: pnpm test/);
-    assert.equal(t.said()[0], 'temper has stopped, and the card waits for you');
+  test('that the user moved to Done just before it was to be Blocked stays there, and waits for no fix', async () => {
+    const t = await landWhileTheUserMovesItTo('Done');
+    assert.equal(await t.column('s'), 'Done');
+    assert.deepEqual(t.needsYou('s'), []);
+    assert.equal(t.said()[0], 'temper has stopped, as the card was moved to Done');
     assert.deepEqual(t.newEvents(), []);
     assert.equal(t.held().isToFix, false);
   });

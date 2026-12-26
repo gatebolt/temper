@@ -16,6 +16,7 @@ export type CardSpeaker = {
   tell(card: Card, changes: Partial<CardStory>): Promise<void>;
   // False after a restart: temper then cannot go on with the card.
   isHeld(card: Card): boolean;
+  // A card in Done stays there, and nobody is asked.
   block(card: Card, needs: NeedsYou): Promise<void>;
   // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
   // moved it out of In Progress and In Review: the caller then Blocks it.
@@ -49,6 +50,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     if (card.labels.includes(LABEL.readyToLand)) await ctx.board.unlabel(card.id, LABEL.readyToLand);
     prStore(o.paths.prs).update(card.id, { phase: 'building', noneSeen: 0 });
     o.post(`${card.ticket} watch: back to the team — ${whatBroke(failure)}`);
+    m.saidToGoOn.add(card.id);
   }
 
   return {
@@ -56,7 +58,11 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     isHeld: ({ id }) => m.finishedCards.has(id) || m.stoppedCards.has(id),
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
-      await block(o, ctx, card, needs);
+      if ((await ctx.board.columnOf(card.id)) === COLUMN.done) {
+        await tell(card, temperStopped(`as the card was moved to ${COLUMN.done}`));
+      } else {
+        await block(o, ctx, card, needs);
+      }
       dropFix(m.finishedCards, card.id);
     },
     async sendToFix({ id }, failure) {

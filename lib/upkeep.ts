@@ -220,16 +220,19 @@ export async function upkeepPr({
   }
   if (hasEnded) {
     const merged = state === 'merged';
-    const to = merged ? COLUMN.done : COLUMN.backlog;
     await tell(card, pullRequestEnded(state));
     // Before the move, or landing would give the move as the reason why temper stopped.
     if (card.labels.includes(LABEL.readyToLand)) await board.unlabel(card.id, LABEL.readyToLand);
-    if (card.column !== to) {
+    // The build can take long to stop, and the user may have moved the card.
+    const column = await board.columnOf(card.id);
+    const to = merged || column === COLUMN.done ? COLUMN.done : COLUMN.backlog;
+    if (column !== null && column !== to) {
       await board.moveCard(card.id, to, merged ? `Merged: ${rec.url}` : `PR closed without merging: ${rec.url}`);
     }
     forget();
-    return merged ? 'done' : 'backlog';
+    return to === COLUMN.done ? 'done' : 'backlog';
   }
+  if (card.column === COLUMN.done) return 'skipped';
 
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
@@ -264,6 +267,7 @@ export async function upkeepPr({
   const noneSeen = checks === 'none' && rec.phase === 'ci' ? (rec.noneSeen ?? 0) + 1 : 0;
   if (rec.phase === 'ci' && (checks === 'green' || noneSeen >= 2)) {
     if (card.column !== COLUMN.inReview) {
+      if ((await board.columnOf(card.id)) === COLUMN.done) return 'skipped';
       await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${checks === 'green' ? 'CI green' : 'no CI'}`);
       await handBack(card);
     }
