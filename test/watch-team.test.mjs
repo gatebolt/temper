@@ -278,7 +278,7 @@ for (const [state, column, why] of [
   test(`a draft that is ${state} while a role works: the role is stopped before the card moves and the worktree goes`, async () => {
     const t = await setup({ cards: [story()], gates: GATE });
     const cleaned = join(t.base, 'cleaned');
-    const work = { 'architect card': [{ bash: 'git commit -q --allow-empty -m "feat: one"' }, { onTerm: { file: cleaned, ms: 200 } }, HANG] };
+    const work = { 'architect card': [{ onTerm: { file: cleaned, ms: 200 } }, { bash: 'git commit -q --allow-empty -m "feat: one"' }, HANG] };
     writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
     watch(t);
     await waitFor(() => pullRequests(t).length === 1, 'the draft');
