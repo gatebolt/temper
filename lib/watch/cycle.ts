@@ -40,7 +40,7 @@ async function refreshIfDirty(ctx: Ctx) {
 // Before any PR is followed.
 async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   resetAnswered(o, ctx.cards);
-  await letGoOfDeletedCards(m, ctx);
+  await letGoOfDeletedCards(o, m, ctx);
   await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
   await resumeInitiatives(ctx);

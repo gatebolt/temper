@@ -1,5 +1,6 @@
 import { createdAtMs, MARKER, MOVE_MARKER, movedTo, sortByCreated, type Comment } from '../board.ts';
-import { NEEDS_YOU } from '../team/core/ticket/needs-you.ts';
+import { offersAnAnswer } from '../team/core/decisions/ways-on.ts';
+import { NEEDS_YOU, optionsIn } from '../team/core/ticket/needs-you.ts';
 import { COLUMN } from '../workflow.ts';
 
 export const ANSWER_CANNOT_HELP = "An answer can't bring this card on. Do what its last NEEDS YOU comment says.";
@@ -12,11 +13,12 @@ const isNeedsYou = ({ content }: Comment) => STARTS_OF_NEEDS_YOU.some((start) =>
 const isPlainReply = ({ content }: Comment) => content === `${MARKER} ${ANSWER_CANNOT_HELP}`;
 const answerOf = ({ content }: Comment) => ANSWER.exec(content)?.[1].trim();
 
-// Those since the last NEEDS YOU, oldest first.
+// Those since the last stop that offers an answer, oldest first.
 export function answersIn(comments: readonly Comment[], botId: string): string[] {
-  const needsYou = newestOfBot(comments, botId, isNeedsYou);
-  if (needsYou === undefined) return [];
-  return answersNotBefore(needsYou, comments, botId).flatMap((comment) => answerOf(comment) ?? []);
+  const asked = ofBot(comments, botId).filter((c) => isNeedsYou(c) && offersAnAnswer(optionsIn(c.content)));
+  const lastStop = asked.findLast((needsYou, index) => !isToldAgain(needsYou, asked[index - 1]));
+  if (lastStop === undefined) return [];
+  return answersNotBefore(lastStop, comments, botId).flatMap((comment) => answerOf(comment) ?? []);
 }
 
 // Null too when temper has moved the card since.
@@ -31,12 +33,22 @@ export function isAnswerIgnored(comments: readonly Comment[], botId: string): bo
   return lastSaid !== undefined && answersNotBefore(lastSaid, comments, botId).length > 0;
 }
 
+// When Kaneo loses the reply to a NEEDS YOU, the same stop is told again, without a move.
+function isToldAgain({ content }: Comment, before: Comment | undefined): boolean {
+  return content.startsWith(MARKER) && before !== undefined && textOf(content) === textOf(before.content);
+}
+
+const textOf = (needsYou: string) => needsYou.slice(needsYou.indexOf(NEEDS_YOU));
+
+const ofBot = (comments: readonly Comment[], botId: string) =>
+  sortByCreated(comments).filter(({ userId }) => userId === botId);
+
 function newestOfBot(
   comments: readonly Comment[],
   botId: string,
   isWanted: (comment: Comment) => boolean,
 ): Comment | undefined {
-  return sortByCreated(comments).findLast((comment) => comment.userId === botId && isWanted(comment));
+  return ofBot(comments, botId).findLast(isWanted);
 }
 
 // At equal times the answer counts as later: better to take one early than to lose it.

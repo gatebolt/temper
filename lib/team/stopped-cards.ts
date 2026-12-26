@@ -1,4 +1,5 @@
-import type { Ctx, Memo } from '../watch/types.ts';
+import { onCard } from '../watch/forbidden.ts';
+import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { BranchTip, Build } from './build.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
@@ -69,12 +70,13 @@ function progressAtStop({ progress: { plan, events }, openRound }: Build): Progr
   return { plan, events: [...events, { kind: 'stopped', soFar: openRound === null ? null : soFarOf(openRound) }] };
 }
 
-export async function letGoOfDeletedCards(m: Holding, ctx: Ctx): Promise<void> {
-  for (const [cardId, { projectId }] of m.stoppedCards) {
-    if (projectId !== ctx.projectId) continue;
+export async function letGoOfDeletedCards(o: CycleOptions, m: Holding, ctx: Ctx): Promise<void> {
+  for (const [cardId, { projectId, names }] of m.stoppedCards) {
+    if (projectId !== ctx.projectId || ctx.cards.some(({ id }) => id === cardId)) continue;
     // A listing comes in pages, and a card can fall between two of them.
-    const isListed = ctx.cards.some(({ id }) => id === cardId);
-    if (!isListed && (await ctx.board.columnOf(cardId)) === null) letGo(m, cardId);
+    await onCard(o, names.ticket, async () => {
+      if ((await ctx.board.columnOf(cardId)) === null) letGo(m, cardId);
+    });
   }
 }
 

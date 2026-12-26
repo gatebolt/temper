@@ -23,8 +23,6 @@ import { goOnWith, type StoppedCard } from './stopped-cards.ts';
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
   if (card.labels.includes(LABEL.readyToLand)) return null;
   const stopped = m.stoppedCards.get(card.id);
-  // Moved there during this poll: the next one takes it up.
-  if (stopped !== undefined && card.column === COLUMN.ready) return null;
   if (stopped !== undefined && card.column === COLUMN.inProgress) return claimStopped(o, m, ctx, card, stopped);
   const finished = m.finishedCards.get(card.id);
   if (finished?.isToFix && card.column === COLUMN.inProgress) return fixBuild(o, m, ctx, card, finished);
@@ -39,9 +37,17 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
   return cardBuild(o, m, ctx, card, facts);
 }
 
-async function claimStopped(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): Promise<CardBuild> {
+async function claimStopped(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  stopped: StoppedCard,
+): Promise<CardBuild | null> {
   const botId = o.keys.botUser()!.id;
   const answers = stopped.wayOn === 'answer' ? answersIn(await ctx.board.comments(card), botId) : [];
+  // The user may have moved it since the board was read: then the next poll sees where it is.
+  if ((await ctx.board.columnOf(card.id)) !== COLUMN.inProgress) return null;
   // No request after this one: a failure in between would lose the card, which is no longer held.
   // The move out of Blocked can be from this poll, which reset the budgets before it.
   resetAnswered(o, [card]);

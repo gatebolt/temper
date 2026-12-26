@@ -6,7 +6,7 @@ import { readJson, writeJson } from './json-file.ts';
 
 // A ticket stays In Progress while its PR waits on CI, on a human, or on upkeep that has still to settle it: nothing
 // of it is left to build, so to the pick it is In Review.
-export function asPicked(o: Options, cards: Card[]) {
+export function asPicked(o: Options, m: Memo, cards: Card[]) {
   const waiting = new Set(
     prStore(o.paths.prs)
       .all()
@@ -14,11 +14,13 @@ export function asPicked(o: Options, cards: Card[]) {
       .map((r) => r.cardId),
   );
   const onPr = (c: Card) => waiting.has(c.id) && c.column === COLUMN.inProgress;
-  return cards.map((c) => (onPr(c) ? { ...c, column: COLUMN.inReview } : c));
+  // The next poll takes it up and moves it to In Progress.
+  const isToTakeUp = (c: Card) => m.stoppedCards.has(c.id) && c.column === COLUMN.ready;
+  return cards.map((c) => (onPr(c) || isToTakeUp(c) ? { ...c, column: COLUMN.inReview } : c));
 }
 
-const queueOf = (o: Options, ctx: Ctx, current: string | undefined) =>
-  buildQueue(asPicked(o, ctx.cards))
+const queueOf = (o: Options, m: Memo, ctx: Ctx, current: string | undefined) =>
+  buildQueue(asPicked(o, m, ctx.cards))
     .map((c) => c.ticket)
     .filter((t) => t !== current);
 
@@ -42,7 +44,7 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
   const all = ctxs.flatMap((c) => c.cards);
   return {
-    queue: ctxs.flatMap((c) => queueOf(o, c, currentCard(m)?.ticket)),
+    queue: ctxs.flatMap((c) => queueOf(o, m, c, currentCard(m)?.ticket)),
     prs: prStore(o.paths.prs)
       .all()
       .map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),

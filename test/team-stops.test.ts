@@ -5,7 +5,7 @@ import { before, test } from 'node:test';
 import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
-import { promisesToGoOn, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import { offersAnAnswer, promisesToGoOn, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
@@ -567,7 +567,9 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
   test(`${name}: its NEEDS YOU ${promises ? 'promises' : 'does not promise'} to go on, which a restart breaks`, () => {
     for (const needs of everyNeed) {
       assert.ok(needs);
-      assert.equal(promisesToGoOn(optionsIn(needsYouText(needs))), promises);
+      const options = optionsIn(needsYouText(needs));
+      assert.equal(promisesToGoOn(options), promises);
+      assert.equal(offersAnAnswer(options), wayOn === 'answer');
     }
   });
 }

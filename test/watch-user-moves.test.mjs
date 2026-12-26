@@ -13,7 +13,7 @@ import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { now, rolesThatRan } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, MIN, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { count, fake, MIN, sessionTickets, setup, story, TOKEN } from './helpers/watch-setup.mjs';
 
 const ANSWER = 'Answer: Name and price.';
 const WITH_ANSWER = '🔀 temper: Moved to In Progress\n\nGoing on with your answer';
@@ -28,14 +28,30 @@ const isHeld = (t) => memoOf(t.opts).stoppedCards.has(t.tasks.s.id);
 const timesSaid = (t, text, key = 's') => t.comments(key).filter((comment) => comment === text).length;
 const statusLine = (t) => /\*\*Now:\*\* [^\n]*/.exec(t.comment('s', 'STATUS'))[0];
 
+// `t.kaneoAnswers(method, path, body)` can give another answer than Kaneo's, or do something before it.
+async function watched(options) {
+  const t = await setup(options);
+  t.kaneoAnswers = () => null;
+  t.opts.fetch = async (url, init = {}) =>
+    (await t.kaneoAnswers(init.method ?? 'GET', new URL(url).pathname.replace('/api', ''), String(init.body))) ?? globalThis.fetch(url, init);
+  return t;
+}
+const fails = (status) => new Response(JSON.stringify({ message: `it is ${status}` }), { status });
+
 // The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting.
-async function heldCard(ending = ASKS, { cards = [], work = {} } = {}) {
-  const t = await setup({ cards: [story(), ...cards] });
+async function heldCard(ending = ASKS, { cards = [], other = [], work = {} } = {}) {
+  const t = await watched({ cards: [story(), ...cards], other });
   write(t.base, { 'script.json': JSON.stringify({ ...teamScript('KAN-1', { work: { 'architect card': [ending, [HANG]] } }), ...work }) });
   await pollUntil(t, () => t.columnNow('s') === 'Blocked', 'the card to stop');
   assert.equal(isHeld(t), true);
   writePause(t.home, 'user');
   return t;
+}
+
+function takeTypeOff(t) {
+  const { taskLabels } = fake.state;
+  const [label] = taskLabels.splice(taskLabels.findIndex(({ taskId }) => taskId === t.tasks.s.id), 1);
+  return () => taskLabels.push(label);
 }
 
 const startsAgain = async (t) => {
@@ -89,7 +105,7 @@ describe('a held card in Blocked', () => {
     await t.say('s', ANSWER);
     for (const request of ['PUT comment', 'PUT task']) {
       fake.state.failOnce.push(request);
-      await assert.rejects(poll(t), { status: 503 });
+      await poll(t);
       assert.equal(t.columnNow('s'), 'Blocked');
     }
     await polls(t, 2);
@@ -102,7 +118,7 @@ describe('a held card in Blocked', () => {
     const t = await heldCard();
     await t.say('s', ANSWER);
     fake.state.failOnce.push('POST comment');
-    await assert.rejects(poll(t), { status: 503 });
+    await poll(t);
     assert.equal(t.columnNow('s'), 'In Progress');
     await startsAgain(t);
     assert.equal(timesSaid(t, WITH_ANSWER), 0);
@@ -124,13 +140,30 @@ describe('a held card in Blocked', () => {
 
   test('that lost its type label is not moved to where nothing would pick it', async () => {
     const t = await heldCard();
-    const { taskLabels } = fake.state;
-    taskLabels.splice(taskLabels.findIndex(({ taskId }) => taskId === t.tasks.s.id), 1);
+    takeTypeOff(t);
     await t.move('s', 'Ready');
     await poll(t);
     assert.equal(t.columnNow('s'), 'Blocked');
     assert.match(t.needsYou('s').at(-1), /This card has no type label/);
   });
+
+  for (const [what, goOn] of [['', () => {}], [' and the card to Ready', (t) => t.move('s', 'Ready')]]) {
+    test(`that got its answer without a type label goes on with it once the user puts the label back${what}`, async () => {
+      const t = await heldCard();
+      const putTypeBack = takeTypeOff(t);
+      await t.say('s', ANSWER);
+      await poll(t);
+      await t.move('s', 'Ready');
+      await poll(t);
+      assert.match(t.needsYou('s').at(-1), /This card has no type label/);
+      putTypeBack();
+      await goOn(t);
+      await poll(t);
+      assert.equal(timesSaid(t, WITH_ANSWER), 1);
+      await startsAgain(t);
+      assert.match(t.comment('s', 'NOTES'), /Name and price\./);
+    });
+  }
 });
 
 describe('a held card that the user moves', () => {
@@ -178,6 +211,138 @@ describe('a held card that the user moves', () => {
     await t.move('s', 'Blocked');
     await poll(t);
     assert.equal(t.columnNow('s'), 'In Progress');
+  });
+});
+
+describe('a move that the user makes at the same moment stays', () => {
+  // The user moves the card just before Kaneo answers the first request that `isTheMoment` picks.
+  function userMovesAt(t, column, isTheMoment) {
+    t.kaneoAnswers = async (method, path) => {
+      if (!isTheMoment(method, path)) return null;
+      t.kaneoAnswers = () => null;
+      await t.move('s', column);
+      return null;
+    };
+  }
+  const readsComments = (t) => (method, path) => method === 'GET' && path === `/comment/${t.tasks.s.id}`;
+
+  async function goesOnFromReady(t) {
+    await t.move('s', 'Ready');
+    await startsAgain(t);
+    assert.match(t.comment('s', 'NOTES'), /Name and price\./);
+  }
+
+  for (const column of ['Backlog', 'Done']) {
+    test(`to ${column}, while temper takes up the answer`, async () => {
+      const t = await heldCard();
+      await t.say('s', ANSWER);
+      userMovesAt(t, column, (method, path) => method === 'PUT' && path.startsWith('/comment/'));
+      clearPause(t.home);
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), isHeld(t), t.calls().length], [column, true, 1]);
+      assert.equal(now(t), `temper has stopped, as the card was moved to ${column}`);
+      assert.equal(timesSaid(t, WITH_ANSWER), 0);
+      await goesOnFromReady(t);
+    });
+
+    test(`to ${column}, while temper claims the card`, async () => {
+      const t = await heldCard();
+      await t.say('s', ANSWER);
+      await poll(t);
+      assert.equal(t.columnNow('s'), 'In Progress');
+      userMovesAt(t, column, readsComments(t));
+      clearPause(t.home);
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), isHeld(t), t.calls().length], [column, true, 1]);
+      await goesOnFromReady(t);
+    });
+  }
+
+  test('to Done, while temper looks at a card that it does not hold', async () => {
+    const t = await watched({ cards: [story({ column: 'Blocked' })] });
+    fake.state.comments.push({
+      id: 'asked', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stopped('It failed.', 'feat/x'))}`,
+    });
+    userMovesAt(t, 'Done', readsComments(t));
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Done', 1]);
+  });
+});
+
+describe('a card that Kaneo keeps failing on is left out', () => {
+  const NOTE = 'KAN-1 watch: note — Kaneo fails on this card, so temper leaves it out and tries again at the next poll: ';
+  const OTHER = { other: [story({ key: 'b' })], work: teamScript('APP-1', { work: { 'architect card': [FAILS] } }) };
+  const card = (t) => t.tasks.s.id;
+  const refusesMove = (t) => (method, path) => (method === 'PUT' && path === `/task/status/${card(t)}` ? fails(400) : null);
+  const refusesInProgress = (t) => (method, path, body) => {
+    const { slug } = fake.state.columns.find(({ projectId, name }) => projectId === t.tasks.s.projectId && name === 'In Progress');
+    return body.includes(slug) ? refusesMove(t)(method, path) : null;
+  };
+  const failsAtComments = (t, status = 500) => (method, path) =>
+    (method === 'GET' && path === `/comment/${card(t)}` ? fails(status) : null);
+  const isNotListed = (t) => async (method, path) => {
+    if (method === 'GET' && path === `/task/${card(t)}`) return fails(500);
+    if (path !== `/task/tasks/${t.kan.project.id}`) return null;
+    const list = await (await globalThis.fetch(`${fake.url}/api${path}`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+    for (const column of list.data.columns) column.tasks = column.tasks.filter(({ id }) => id !== card(t));
+    return new Response(JSON.stringify(list));
+  };
+
+  async function answered() {
+    const t = await heldCard(ASKS, OTHER);
+    await t.say('s', ANSWER);
+    return t;
+  }
+  const goesOn = (t) => pollUntil(t, () => sessionTickets(t).filter((ticket) => ticket === 'KAN-1').length === 2, 'the card to go on');
+  const notHeld = async (needs) => {
+    const t = await watched({ cards: [story({ column: needs === null ? 'Ready' : 'Blocked' })], other: OTHER.other, script: OTHER.work });
+    if (needs === null) takeTypeOff(t);
+    else fake.state.comments.push({
+      id: 'asked', taskId: card(t), userId: 'u_bot', createdAt: new Date().toISOString(),
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(needs)}`,
+    });
+    return t;
+  };
+  const isTold = (text) => (t) => pollUntil(t, () => t.needsYou('s').some((said) => said.includes(text)), 'the user to be told');
+
+  for (const [what, begin, failure, isRightAgain] of [
+    ['when it moves a held card from Blocked', answered, refusesMove, goesOn],
+    ['when it moves a held card from Ready', async () => { const t = await answered(); await t.move('s', 'Ready'); return t; }, refusesInProgress, goesOn],
+    ['when it reads the comments of a held card in Blocked', answered, failsAtComments, goesOn],
+    ['when it claims a held card', async () => { const t = await answered(); await poll(t); return t; }, failsAtComments, goesOn],
+    ['when a held card is not in the list', answered, isNotListed, goesOn],
+    ['when it reads the comments of a card that it does not hold', () => notHeld(stopped('It failed.', 'feat/x')), failsAtComments,
+      isTold('temper has restarted since it asked')],
+    ['when it Blocks a card with no type label', () => notHeld(null), refusesMove, isTold('This card has no type label')],
+  ]) {
+    test(`${what}: a card on another board is built, and this one goes on later`, async () => {
+      const t = await begin();
+      t.kaneoAnswers = failure(t);
+      clearPause(t.home);
+      await pollUntil(t, () => t.columnNow('b') === 'Blocked', 'the other card to be built');
+      await polls(t, 4);
+      assert.equal(await poll(t), 'idle', 'no loop without a pause');
+      assert.equal(count(t.events(), NOTE), 1);
+      assert.ok(t.needsYou('s').length <= 1, 'nothing more is said on the card');
+      t.kaneoAnswers = () => null;
+      await isRightAgain(t);
+    });
+  }
+
+  test('but not when its rights, its key or its whole answer are what is missing', async () => {
+    const t = await heldCard();
+    t.kaneoAnswers = failsAtComments(t, 403);
+    await poll(t);
+    assert.match(t.status().skipped[0].reason, /Kaneo refused a request \(403\)/);
+    t.kaneoAnswers = failsAtComments(t, 401);
+    await assert.rejects(poll(t), { status: 401 });
+    t.kaneoAnswers = (...request) => {
+      if (failsAtComments(t)(...request) !== null) throw new TypeError('ECONNRESET');
+      return null;
+    };
+    await assert.rejects(poll(t), { status: 0 });
+    assert.equal(count(t.events(), NOTE), 0);
   });
 });
 

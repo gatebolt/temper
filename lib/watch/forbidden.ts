@@ -1,6 +1,7 @@
 import { KaneoError } from '../kaneo.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import type { Skipped } from './bot-rights.ts';
+import { firstLine } from './text.ts';
 
 export function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes }: Skipped) {
   if (m.skipped.get(projectId)?.reason !== reason) o.post(`watch: skipped — ${name}: ${reason}`);
@@ -30,6 +31,23 @@ export async function onBoard(o: CycleOptions, m: Memo, ctx: Ctx, fn: () => Prom
     if (!isForbidden(err)) throw err;
     ctx.refused = true;
     forbidden(o, m, ctx);
+    return false;
+  }
+}
+
+// No answer at all, the watcher's key, the bot's rights and the limit on requests are never about one card.
+const NOT_ABOUT_ONE_CARD: readonly number[] = [0, 401, 403, 429];
+
+// Runs what the cycle does for one card; false when Kaneo failed on it, and the others go on without it.
+export async function onCard(o: CycleOptions, ticket: string, fn: () => Promise<void>): Promise<boolean> {
+  try {
+    await fn();
+    return true;
+  } catch (err) {
+    if (!(err instanceof KaneoError) || NOT_ABOUT_ONE_CARD.includes(err.status)) throw err;
+    o.noteOnce(
+      `${ticket} watch: note — Kaneo fails on this card, so temper leaves it out and tries again at the next poll: ${firstLine(err)}`,
+    );
     return false;
   }
 }

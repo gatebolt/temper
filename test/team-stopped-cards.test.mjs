@@ -635,17 +635,6 @@ describe('the claim of a held card', { concurrency: 3 }, () => {
     assert.equal(t.needsYou().length, 1);
   });
 
-  test('leaves a card that was moved to Ready during the poll for the next one', async () => {
-    const t = await asked();
-    await t.usersBoard.moveCard(t.task.id, 'Ready');
-    assert.equal(await t.claim(), null);
-    assert.deepEqual([await t.column(), t.needsYou().length], ['Ready', 1]);
-    await polled(t);
-    assert.equal(await t.column(), 'In Progress');
-    assert.notEqual(await t.claim(), null);
-    await engineerGoesOn(t);
-  });
-
   test('does not give an answer again that was used before the user moved the card away', async () => {
     const t = await asked();
     const beforeAnswer = held(t);
