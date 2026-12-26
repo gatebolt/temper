@@ -492,13 +492,15 @@ describe('a card that Kaneo keeps failing on is left out', () => {
     assert.deepEqual(sessionTickets(t), ['KAN-1', 'APP-1', 'KAN-2', 'APP-2', 'APP-3']);
   });
 
-  test('but not when its rights, its key or its whole answer are what is missing', async () => {
+  test('but not when its rights, its key or its whole answer are missing, or it gets too many requests', async () => {
     const t = await heldCard();
     t.kaneoAnswers = failsAtComments(t, 403);
     await poll(t);
     assert.match(t.status().skipped[0].reason, /Kaneo refused a request \(403\)/);
     t.kaneoAnswers = failsAtComments(t, 401);
     await assert.rejects(poll(t), { status: 401 });
+    t.kaneoAnswers = failsAtComments(t, 429);
+    await assert.rejects(poll(t), { status: 429 });
     t.kaneoAnswers = (...request) => {
       if (failsAtComments(t)(...request) !== null) throw new TypeError('ECONNRESET');
       return null;
