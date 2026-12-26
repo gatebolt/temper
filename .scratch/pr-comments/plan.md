@@ -86,6 +86,7 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation;
 // lib/team/core/pull-request/reply-mark.ts (A)
 export type Moment = 'read' | `changed-${string}` | 'ready' | `stopped-${number}` | 'restarted';
 export type ReplyMark = { moment: Moment; ids: readonly string[] };
+export type PrReply = { mark: string; text: string }; // `text` ends with `mark`
 export function markText(mark: ReplyMark): string;
 export function markIn(text: string): ReplyMark | null;
 export function isByTemper(text: string): boolean;
@@ -97,7 +98,6 @@ export function promisedComments(all: readonly PrComment[]): Promised | null;
 export function isPosted(all: readonly PrComment[], reply: PrReply): boolean;
 
 // lib/team/core/pull-request/replies.ts (A). Every text given must be redacted already: it is cut to size here.
-export type PrReply = { mark: string; text: string }; // `text` ends with `mark`
 type Comments = readonly PrComment[];
 export function readReply(comments: Comments, answers: readonly CommentAnswer[]): PrReply;
 export function changedReply(comments: Comments, change: { summary: string; commit: string }): PrReply;
@@ -162,7 +162,7 @@ It is only ever added to a finished card, so no question is open and no round is
 ```
 
 - `<moment>` is `read`, `changed-<commit, 7 characters>`, `ready`, `stopped-<n>` or `restarted`. The ids are those of the round's comments, in order. So each reply has a mark of its own, and the same mark is never posted twice.
-- A comment is temper's when it starts with `🔧 temper:`, or when it starts with `>` and its last line is a whole mark. Only a whole mark on the last line names ids. A comment by temper is never new.
+- A comment is temper's when it starts with `🔧 temper:`, or when it starts with `>` and its last line is a whole mark. Only a whole mark on the last line names ids. A comment by temper is never new. `newComments`, `promisedComments` and `isPosted` read marks only from comments that are `isByTemper`.
 - The account doesn't tell them apart, as both use the user's. Marks count only from people with write access, so a stranger's mark does nothing.
 - A quoted mark starts with `>`, and a mark with words after it is not the last line: neither is a mark. Words before a pasted reply make it the user's comment. Someone with write access who writes a whole mark by hand only silences the comments that it names.
 - Quoted text goes on one line with its markup escaped (`asPlainText`), so it can't hold the last line or open an HTML comment.
@@ -171,10 +171,10 @@ It is only ever added to a finished card, so no question is open and no round is
 **GitHub.** Read in this order:
 1. `GET repos/{repo}/pulls/{n}`: `updated_at`, before the comments. When it equals the one of the last two polls, nothing else is read. So a comment that comes within the same second as a read is found at the next poll.
 2. `GET repos/{repo}/pulls/{n}/reviews`: those with text and not `PENDING`. The token is the user's, so the user's own unsent review is in the list.
-3. `GET repos/{repo}/issues/{n}/comments`, and `GET repos/{repo}/pulls/{n}/comments` with `path` and `line`, or `original_line` when `line` is null, as on an outdated comment. Those whose `pull_request_review_id` is a `PENDING` review are left out.
-4. `GET repos/{repo}/collaborators/{login}/permission`, once for each author in a read: `permission` is `admin` or `write` (GitHub gives `maintain` as `write`). HTTP 404 means no rights. Authors that are null or of type `Bot` are left out before this.
+3. `GET repos/{repo}/issues/{n}/comments`, and `GET repos/{repo}/pulls/{n}/comments` with `path`, and `line: null` when `subject_type` is `file` (GitHub gives those `line: 1`); else `line`, or `original_line` when `line` is null, as on an outdated comment. A line comment counts only when its `pull_request_review_id` is null or is that of a review in step 2's answer that is not `PENDING`. One left out by this is found at the next poll, as `updated_at` was read first.
+4. `GET repos/{repo}/collaborators/{login}/permission`, once for each author in a read: `permission` is `admin` or `write` (GitHub gives `maintain` as `write`). HTTP 404 means no rights: it is recognised by `(HTTP 404)` in the thrown error's `stderr`, which `HostError` keeps. `conversation.ts` imports nothing from `github.ts`. Authors that are null or of type `Bot` are left out before this.
 
-All lists go through `everyPage` with `per_page=100`, and are put in order by `submitted_at` or `created_at`. A reply is posted with `POST repos/{repo}/issues/{n}/comments`, its body on stdin.
+All lists go through `everyPage` with `per_page=100`, and are put in order by `submitted_at` or `created_at`; the sort is stable and compares time only. A reply is posted with `POST repos/{repo}/issues/{n}/comments`, its body on stdin.
 
 Sources: [issue comments](https://docs.github.com/en/rest/issues/comments), [reviews](https://docs.github.com/en/rest/pulls/reviews), [review comments](https://docs.github.com/en/rest/pulls/comments), [permission of a user](https://docs.github.com/en/rest/collaborators/collaborators), [rights of a fine-grained token](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens): "Pull requests" is enough for all but the permission, which needs "Metadata: read". GitHub also wants push access for that one, which the watcher's token has.
 
@@ -231,8 +231,10 @@ When a session's context is compacted: finish the step in progress, write the ha
 
 **The conversation (old 10)**, against the fake `gh`:
 - an ordinary comment, a review's text and a comment on a line come oldest first, each with its own kind of id
-- a review without text, or one not sent yet, gives nothing, and neither do that review's line comments
-- an outdated line comment has its original line, and one on a whole file has none
+- a review without text gives nothing itself, but its line comments count
+- a review not sent yet gives nothing, and neither do its line comments, nor those of a review that is not in the list of reviews just read
+- three comments of the same second keep GitHub's order
+- an outdated line comment has its original line; one with `subject_type: 'file'` has none, though the fake gives it `line: 1` and `original_line: 1`, as GitHub does
 - all of 101 comments are read, in each of the three lists
 - a bot, a deleted account, an author with read rights and one that GitHub answers 404 for are left out; `admin` and `write` count
 - rights are asked once for each author; any other failure there is thrown
@@ -242,7 +244,7 @@ When a session's context is compacted: finish the step in progress, write the ha
 **What is new (old 10)**, pure:
 - a comment is new until a mark or `taken` names it
 - temper's replies are never new: by the start alone, and by the mark when a quote stands first
-- a mark that is quoted, or has words after it, names nothing; words before a pasted reply make it a new comment
+- a mark that is quoted, or has words after it, names nothing; words before a pasted reply make it a new comment, and change nothing in `promisedComments`
 - `\r\n` and blank lines after the mark make no difference
 - `promisedComments` gives the ids of the newest `read`, and whether a `changed` came after it; null once a `ready` or `restarted` names them; a `stopped` leaves them promised
 
@@ -271,13 +273,14 @@ Don't merge yet.
 | `readyReply`, changed | `🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.` |
 | `readyReply`, not changed | `🔧 temper: nothing was changed. Ready to merge.` |
 | `stoppedReply` | `🔧 temper: the team has stopped: <happened>. What is needed, on the card <ticket>: <needed>. Don't merge yet.` |
-| `restartedReply` | each comment quoted, then `🔧 temper: temper has restarted since it finished this pull request, so it can't act on this. Make the change on the branch yourself, or make a new card for it.` |
+| `restartedReply` | each comment quoted, with a blank line after each quote, then `🔧 temper: temper has restarted since it finished this pull request, so it can't act on this. Make the change on the branch yourself, or make a new card for it.` |
 | `placeLostReply` | `🔧 temper: temper has restarted and lost its place in this change. The card says what you can do. Don't merge yet.` |
 
 - each text above, with one comment and with three
 - a role's words that end in a full stop, or in `?`, get no second one
-- a quote is cut at 300 characters and a role's words at 1,000, before the markup is escaped; the whole text at 60,000, and the mark is still its last line
-- `-->`, a code fence, a new line, `@name` and `#12` in a comment or in a role's words can't break the mark, end the quote or notify anybody
+- a quote is cut at 300 characters and a role's words at 1,000, before the markup is escaped; the answers at 60,000, and `Don't merge yet.` and the mark are added after that cut
+- the answers in reverse order give the same reply: `readReply` follows the order of `comments` and finds each answer by its `n`
+- `-->`, a code fence (``` or `~~~`), a new line, a lone `\r`, `@name`, `&commat;name`, `&num;1` and `#12` in a comment or in a role's words can't break the mark, end the quote or notify anybody
 - contract: for every reply, `markIn(text)` gives the moment and ids that went in, and `isByTemper(text)` is true
 - contract: a reply that is among the comments again is `isPosted`, and one for another commit or stop is not
 
