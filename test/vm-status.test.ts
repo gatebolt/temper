@@ -1373,8 +1373,8 @@ test('what is open, in plain words', async () => {
   t.report({
     ...REPORT,
     current: { ticket: 'LINK-20', phase: 'land', startedAt: '2026-12-17T10:30:00.000Z' },
-    prs: [pr('LINK-1', 'ci'), pr('LINK-3', 'blocked'), pr('LINK-20', 'building'), pr(null, 'review')],
-    blocked: [],
+    prs: [pr('LINK-1', 'ci'), pr('LINK-3', 'blocked'), pr('LINK-4', 'blocked'), pr('LINK-20', 'building'), pr(null, 'review')],
+    blocked: ['LINK-3'],
     paused: ['LINK-9'],
   });
   assert.equal(
@@ -1384,9 +1384,10 @@ test('what is open, in plain words', async () => {
   Next:      LINK-21, LINK-22
   Open PRs:  LINK-1, waiting for CI
              LINK-3, needs you: its card is Blocked
+             LINK-4, left to you: move its card to Ready to have it followed again
              LINK-20, being built
              https://github.com/a/b/pull/3, waiting for your review
-  Blocked:   none
+  Blocked:   LINK-3
   Paused:    LINK-9`,
   );
 });

@@ -10,6 +10,7 @@ export type PrRecord = {
   branch: string;
   kind: 'ticket' | 'project';
   // 'building': a card build's draft that landing has not taken up yet, even once the build has ended.
+  // 'blocked': left to the user, also on hold in Backlog.
   phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
   // The upkeep failure repeating now.

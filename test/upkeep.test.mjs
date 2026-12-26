@@ -181,15 +181,70 @@ test('a card in Done stays there, untouched, until its pull request ends', async
   assert.deepEqual(t.prs.all(), []);
 });
 
-test('a card that is moved to Done just before it goes to In Review stays there', async () => {
-  const t = await setup({ checks: ['pass'] });
-  const columnOf = async (id) => {
-    await t.board.moveCard(id, 'Done');
-    return t.board.columnOf(id);
-  };
-  assert.equal(await t.upkeep({ board: { ...t.board, columnOf } }), 'skipped');
-  assert.equal((await t.getCard()).column, 'Done');
-  assert.deepEqual([t.told, t.prs.get(t.card.id).phase], [[], 'ci']);
+for (const column of ['Done', 'Backlog']) {
+  test(`a card that is moved to ${column} just before it goes to In Review stays there`, async () => {
+    const t = await setup({ checks: ['pass'] });
+    const columnOf = async (id) => {
+      await t.board.moveCard(id, column);
+      return t.board.columnOf(id);
+    };
+    assert.equal(await t.upkeep({ board: { ...t.board, columnOf } }), 'skipped');
+    assert.equal((await t.getCard()).column, column);
+    assert.deepEqual([t.told, t.prs.get(t.card.id).phase], [[], 'ci']);
+  });
+}
+
+describe('a card in Backlog', () => {
+  const ON_HOLD = 'temper has stopped, as the card was moved to Backlog';
+  const phaseOf = (t) => t.prs.get(t.card.id).phase;
+
+  for (const [what, options, mainMoves = () => {}] of [
+    ['with green checks', { checks: ['pass'] }],
+    ['with red checks', { runs: [RED_RUN] }],
+    ['with no checks', { checks: [] }],
+    ['in review, when main moves', { phase: 'review', checks: ['pass'] }, moveMain],
+    ['in review, when main conflicts with it', { phase: 'review', checks: ['pass'] }, (t) => moveMain(t, 'thing.txt', 'other\n')],
+    ['that is an Initiative', { kind: 'project', checks: ['pass'] }],
+  ]) {
+    test(`is on hold: ${what}`, async () => {
+      const t = await setup({ column: 'Backlog', ...options });
+      mainMoves(t);
+      const before = t.comments();
+      const neverFixed = { sendToFix: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on') };
+      assert.deepEqual([await t.upkeep(neverFixed), await t.upkeep(neverFixed)], ['skipped', 'skipped']);
+      assert.deepEqual(t.told, [ON_HOLD]);
+      assert.deepEqual([t.pushes(), t.comments()], [[], before]);
+      assert.deepEqual([(await t.getCard()).column, phaseOf(t)], ['Backlog', 'blocked']);
+    });
+  }
+
+  for (const [state, did, column] of [['MERGED', 'done', 'Done'], ['CLOSED', 'backlog', 'Backlog']]) {
+    test(`on hold still ends with its pull request when that is ${state}`, async () => {
+      const t = await setup({ column: 'Backlog', checks: ['pass'] });
+      await t.upkeep();
+      assert.equal(phaseOf(t), 'blocked');
+      t.setPr({ state });
+      assert.equal(await t.upkeep(), did);
+      assert.equal((await t.getCard()).column, column);
+      assert.equal(t.comments().some((c) => c.includes('Moved to')), state === 'MERGED');
+      assert.equal(existsSync(t.worktree), false);
+      assert.deepEqual(t.prs.all(), []);
+    });
+  }
+
+  test('that waits to land is left to landing', async () => {
+    const t = await setup({ column: 'Backlog', labels: ['ready-to-land'], checks: ['pass'] });
+    assert.equal(await t.upkeep(), 'skipped');
+    assert.deepEqual([t.told, phaseOf(t)], [[], 'ci']);
+  });
+
+  test('has its STATUS written again when Kaneo did not take it', async () => {
+    const t = await setup({ column: 'Backlog', checks: ['pass'] });
+    await assert.rejects(t.upkeep({ tell: async () => { throw new Error('Kaneo is down'); } }), /Kaneo is down/);
+    assert.equal(phaseOf(t), 'ci');
+    await t.upkeep();
+    assert.deepEqual([t.told, phaseOf(t)], [[ON_HOLD], 'blocked']);
+  });
 });
 
 test('a card that is moved to Done while its build is stopped for a closed pull request stays there', async () => {

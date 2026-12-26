@@ -7,7 +7,7 @@ import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { temperStopped, waitsForFix, whatBroke } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
 import { dropFix, failureToFix, markToFix, type FinishedCard } from '../team/finished-cards.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN, KEPT_BY_USER, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
@@ -16,7 +16,7 @@ export type CardSpeaker = {
   tell(card: Card, changes: Partial<CardStory>): Promise<void>;
   // False after a restart: temper then cannot go on with the card.
   isHeld(card: Card): boolean;
-  // A card in Done stays there, and nobody is asked.
+  // A card in Backlog or Done stays there, and nobody is asked.
   block(card: Card, needs: NeedsYou): Promise<void>;
   // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
   // moved it out of In Progress and In Review: the caller then Blocks it.
@@ -33,6 +33,9 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   const heldCard = (card: Card) => (isFollowed(card) ? m.finishedCards.get(card.id) : undefined);
   const tell: CardSpeaker['tell'] = (card, changes) => continueStory(o, ctx.board, card, changes);
 
+  // The user may have moved it while STATUS was written, and then it stays where they put it.
+  const isStillThere = async ({ id, column }: Card) => (await ctx.board.columnOf(id)) === column;
+
   async function finishSending(card: Card): Promise<boolean> {
     const finished = heldCard(card);
     const failure = finished === undefined ? null : failureToFix(finished);
@@ -44,7 +47,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   // The label and the record come last: they bring landing or upkeep back here when Kaneo fails before.
   async function send(card: Card, { progress }: FinishedCard, failure: LandingFailure): Promise<void> {
     await tell(card, waitsForFix(failure, nextStep(progress)));
-    if (card.column !== COLUMN.inProgress) {
+    if (card.column !== COLUMN.inProgress && (await isStillThere(card))) {
       await ctx.board.moveCard(card.id, COLUMN.inProgress, `Back to the team: ${whatBroke(failure)}`);
     }
     if (card.labels.includes(LABEL.readyToLand)) await ctx.board.unlabel(card.id, LABEL.readyToLand);
@@ -58,8 +61,9 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     isHeld: ({ id }) => m.finishedCards.has(id) || m.stoppedCards.has(id),
     async block(card, needs) {
       await tell(card, temperStopped('and the card waits for you'));
-      if ((await ctx.board.columnOf(card.id)) === COLUMN.done) {
-        await tell(card, temperStopped(`as the card was moved to ${COLUMN.done}`));
+      const column = await ctx.board.columnOf(card.id);
+      if (column !== null && KEPT_BY_USER.has(column)) {
+        await tell(card, temperStopped(`as the card was moved to ${column}`));
       } else {
         await block(o, ctx, card, needs);
       }

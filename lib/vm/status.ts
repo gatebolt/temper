@@ -152,6 +152,9 @@ function building(vm: Vm, current: Partial<CurrentCard> | null | undefined, stat
 }
 
 function prState({ ticket, phase }: OpenPr, ticketBeingBuilt: string | undefined, blocked: readonly string[]) {
+  if (phase === 'blocked' && ticket !== null && !blocked.includes(ticket)) {
+    return 'left to you: move its card to Ready to have it followed again';
+  }
   if (phase !== 'building') return PR_STATES[phase] ?? phase;
   if (ticket === null) return 'a draft';
   if (blocked.includes(ticket)) return 'a draft; its card is Blocked';

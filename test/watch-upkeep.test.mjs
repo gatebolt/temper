@@ -110,13 +110,15 @@ test('failing upkeep never Blocks a card that waits to land', async () => {
   }
 });
 
-test('failing upkeep leaves a card that the user put in Done there', async () => {
-  const t = await setup({ cards: [story({ column: 'Done' })], upkeep: async () => { throw new Error('gh: HTTP 502'); } });
-  blockedPr(t, 's', 'ci');
-  await pollFor20Minutes(t);
-  assert.equal(await t.column('s'), 'Done');
-  assert.deepEqual(t.needsYou('s'), []);
-});
+for (const column of ['Done', 'Backlog']) {
+  test(`failing upkeep leaves a card that the user put in ${column} there`, async () => {
+    const t = await setup({ cards: [story({ column })], upkeep: async () => { throw new Error('gh: HTTP 502'); } });
+    blockedPr(t, 's', 'ci');
+    await pollFor20Minutes(t);
+    assert.equal(await t.column('s'), column);
+    assert.deepEqual(t.needsYou('s'), []);
+  });
+}
 
 test('failing upkeep of a draft leaves its card alone where the build or the user put it', async () => {
   for (const column of ['Blocked', 'Backlog']) {
@@ -258,7 +260,8 @@ describe('a finished card that temper holds', () => {
     git(['-C', seed, 'push', '-q', 'origin', `${branch}:refs/heads/${branch}`]);
   }
 
-  // The watcher is paused, so it claims nothing. `setKaneo(refuses)` makes Kaneo answer 503 to the requests it picks.
+  // The watcher is paused, so it claims nothing. `setKaneo(refuses)` makes Kaneo answer 503 to the requests it picks,
+  // and can do something before Kaneo gets a request.
   async function finished({ card = { column: 'In Review' }, phase = 'review', checks = ['pass'], isHeld = true, events = BUILT, ...rest } = {}) {
     const t = await setup({ cards: [story(card)], ...rest });
     commitTo(t, PR_BRANCH, 'thing.txt', 'ours\n');
@@ -270,7 +273,7 @@ describe('a finished card that temper holds', () => {
     writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
     writePause(t.home, 'update');
     let refuses = () => false;
-    const fetch = async (url, init) => (refuses(init?.method ?? 'GET', String(url), init?.body)
+    const fetch = async (url, init) => (await refuses(init?.method ?? 'GET', String(url), init?.body)
       ? new Response('{"message":"down"}', { status: 503 }) : globalThis.fetch(url, init));
     const opts = { ...t.opts, fetch };
     const { finishedCards } = memoOf(opts);
@@ -375,13 +378,125 @@ describe('a finished card that temper holds', () => {
     await assertSentToFix(await landWhileTheUserMovesItTo('In Review'), 'land-failed');
   });
 
-  test('that the user moved to Done just before it was to be Blocked stays there, and waits for no fix', async () => {
-    const t = await landWhileTheUserMovesItTo('Done');
-    assert.equal(await t.column('s'), 'Done');
-    assert.deepEqual(t.needsYou('s'), []);
-    assert.equal(t.said()[0], 'temper has stopped, as the card was moved to Done');
-    assert.deepEqual(t.newEvents(), []);
-    assert.equal(t.held().isToFix, false);
+  for (const column of ['Done', 'Backlog']) {
+    test(`that the user moved to ${column} just before it was to be Blocked stays there, and waits for no fix`, async () => {
+      const t = await landWhileTheUserMovesItTo(column);
+      assert.equal(await t.column('s'), column);
+      assert.deepEqual(t.needsYou('s'), []);
+      assert.equal(t.said()[0], `temper has stopped, as the card was moved to ${column}`);
+      assert.deepEqual(t.newEvents(), []);
+      assert.equal(t.held().isToFix, false);
+    });
+  }
+
+  const statusEdits = () => fake.requests.filter(({ method, path, body }) =>
+    method === 'PUT' && path.includes('/comment/') && body.content.includes('**STATUS**')).length;
+  const promisesFix = (url, body) => url.includes('/comment/') && String(body).includes('will fix it');
+
+  function userMovesWhenAFixIsPromised(t, column) {
+    t.setKaneo(async (_method, url, body) => {
+      if (!promisesFix(url, body)) return false;
+      t.setKaneo(() => false);
+      await t.move('s', column);
+      return false;
+    });
+  }
+
+  async function landsWithARedGate() {
+    const land = async ({ card, sendToFix }) => {
+      await t.move('s', 'In Review');
+      assert.equal(await sendToFix(card, GATE_FAILED), true);
+      return { ok: false, reason: GATE_FAILED.detail };
+    };
+    const t = await finished({ card: landingCard, phase: 'building', land });
+    return t;
+  }
+
+  for (const column of ['Backlog', 'Done']) {
+    for (const [what, start] of [['red CI', () => finished({ checks: ['fail'] })], ['a red gate at landing', landsWithARedGate]]) {
+      test(`that the user moves to ${column} while STATUS says that a fix comes for ${what} stays there, and Ready brings the fix`, async () => {
+        const t = await start();
+        userMovesWhenAFixIsPromised(t, column);
+        await t.poll();
+        assert.equal(await t.column('s'), column);
+        assert.ok(!t.comments('s').some((text) => /Moved to In Progress|CI failed:/.test(text)), t.comments('s').join('\n'));
+        assert.deepEqual(t.needsYou('s'), []);
+        assert.ok(!t.labelsNow('s').includes('ready-to-land'));
+        assert.deepEqual([t.phase(), t.held().isToFix], ['building', true]);
+        for (let i = 0; i < 3; i += 1) await t.poll();
+        assert.equal(t.said()[0], `temper has stopped, as the card was moved to ${column}`);
+        assert.equal(statusEdits(), 1);
+        await t.move('s', 'Ready');
+        await t.poll();
+        assert.equal(await t.column('s'), 'In Progress');
+        assert.equal(t.held().isToFix, true);
+      });
+    }
+  }
+
+  test('is sent on when Kaneo cannot say where it is just before the move', async () => {
+    const t = await finished({ checks: ['fail'] });
+    // The last comment that is written with STATUS.
+    const writesReports = (url, body) => url.includes('/comment/') && String(body).includes('**REPORTS**');
+    let isToldAll = false;
+    let refused = 0;
+    t.setKaneo((method, url, body) => {
+      isToldAll ||= writesReports(url, body);
+      const isRefused = isToldAll && refused === 0 && method === 'GET' && url.endsWith(`/task/${t.tasks.s.id}`);
+      if (isRefused) refused += 1;
+      return isRefused;
+    });
+    await t.poll();
+    assert.equal(refused, 1);
+    assert.equal(await t.column('s'), 'In Review');
+    assert.deepEqual([t.phase(), t.newEvents().length], ['review', 1]);
+    await t.poll();
+    await assertSentToFix(t, 'ci-failed');
+  });
+
+  for (const isHeld of [true, false]) {
+    for (const column of ['Ready', 'In Progress', 'In Review']) {
+      test(`on hold in Backlog says so once, and goes on from ${column}${isHeld ? '' : ', also after a restart'}`, async () => {
+        const t = await finished({ card: { column: 'In Progress' }, phase: 'ci', isHeld });
+        await t.poll();
+        assert.equal(await t.column('s'), 'In Review');
+        assert.equal(t.said()[0], 'the pull request is ready to merge');
+        await t.move('s', 'Backlog');
+        const before = statusEdits();
+        for (let i = 0; i < 3; i += 1) await t.poll();
+        assert.equal(await t.column('s'), 'Backlog');
+        assert.equal(t.said()[0], 'temper has stopped, as the card was moved to Backlog');
+        assert.equal(statusEdits() - before, 1);
+        assert.equal(t.events().split('\n').filter((line) => line.includes('on hold')).length, 1);
+        await t.move('s', column);
+        for (let i = 0; i < 3; i += 1) await t.poll();
+        assert.equal(await t.column('s'), 'In Review');
+        assert.equal(t.said()[0], 'the pull request is ready to merge');
+        assert.deepEqual([t.needsYou('s'), t.calls()], [[], []]);
+      });
+    }
+  }
+
+  test('with red CI on hold gets its fix only once it is back', async () => {
+    const t = await finished({ card: { column: 'Backlog' }, checks: ['fail'] });
+    for (let i = 0; i < 2; i += 1) await t.poll();
+    assert.deepEqual([await t.column('s'), t.phase(), t.newEvents()], ['Backlog', 'blocked', []]);
+    await t.move('s', 'Ready');
+    await t.poll();
+    await assertSentToFix(t, 'ci-failed');
+  });
+
+  test('half sent to its fix and then put on hold is still sent on from Ready', async () => {
+    const t = await finished({ checks: ['fail'] });
+    t.setKaneo(isMove);
+    await t.poll();
+    t.setKaneo(() => false);
+    await t.move('s', 'Backlog');
+    await t.poll();
+    assert.deepEqual([await t.column('s'), t.phase(), t.held().isToFix], ['Backlog', 'blocked', true]);
+    await t.move('s', 'Ready');
+    await t.poll();
+    await assertSentToFix(t, 'ci-failed');
   });
 
   test('has no event yet when Kaneo cannot say where the card is', async () => {
@@ -440,7 +555,7 @@ describe('a finished card that temper holds', () => {
   }
 
   test('is not pulled back when the user has moved it elsewhere: it is Blocked as before', async () => {
-    const t = await finished({ card: { column: 'Backlog' }, checks: ['fail'] });
+    const t = await finished({ card: { column: 'Testing' }, checks: ['fail'] });
     await t.poll();
     assert.equal(await t.column('s'), 'Blocked');
     assert.deepEqual(t.newEvents(), []);
