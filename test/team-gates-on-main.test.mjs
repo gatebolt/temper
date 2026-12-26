@@ -5,7 +5,7 @@ import { assertStopped, claimed, WHY } from './helpers/build-checks.mjs';
 import {
   bash, cleanReview, closeBuildRigs, CODE, GATE, openBuildRigs, report, rolesThatRan, SECRET,
 } from './helpers/build-rig.mjs';
-import { assertReadyToLand, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import { assertReadyToLand, cleanCheckOf, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -26,11 +26,9 @@ const gateLines = (gates) => gates.map((gate) => `- ${gate} — it ran`).join('\
 const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines(gates)],
   ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
-const cleanCheck = (...gates) => session(...gates.map(bash), report(1,
-  ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gateLines(gates)]));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 
-const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheck(...gates)], files = {}) => claimed({
+const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
   files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
   work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
 });

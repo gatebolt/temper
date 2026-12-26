@@ -216,6 +216,33 @@ describe('a held card that the user moves', () => {
   });
 });
 
+describe('a held card that waits for its turn in In Progress, and that the user moves', () => {
+  const statusEdits = () => fake.requests.filter(({ method, path }) => method === 'PUT' && path.includes('/comment/')).length;
+
+  for (const [column, said] of [
+    ['Backlog', 'temper has stopped, as the card was moved to Backlog'],
+    ['Done', 'temper has stopped, as the card was moved to Done'],
+    ['Blocked', 'temper has stopped, and the card waits for you'],
+  ]) {
+    test(`to ${column} has that on STATUS after one write, also when Kaneo refused the first one`, async () => {
+      const t = await heldCard();
+      await t.move('s', 'Ready');
+      await poll(t);
+      assert.equal(now(t), 'temper goes on with this card');
+      await t.move('s', column);
+      fake.state.failOnce.push('PUT comment');
+      await poll(t);
+      assert.equal(now(t), 'temper goes on with this card');
+      await poll(t);
+      assert.equal(now(t), said);
+      const before = statusEdits();
+      await polls(t, 3);
+      assert.equal(statusEdits(), before);
+      assert.deepEqual([t.columnNow('s'), isHeld(t)], [column, true]);
+    });
+  }
+});
+
 describe('an answer is used once,', () => {
   const NEW_ANSWER = 'Answer: Only the date.';
   // The watcher polls again after an outage.
@@ -373,6 +400,7 @@ describe('a move that the user makes at the same moment stays', () => {
       clearPause(t.home);
       await polls(t, 3);
       assert.deepEqual([t.columnNow('s'), isHeld(t), t.calls().length], [column, true, 1]);
+      assert.equal(now(t), `temper has stopped, as the card was moved to ${column}`);
       await goesOnFromReady(t);
     });
   }

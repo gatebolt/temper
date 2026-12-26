@@ -96,6 +96,8 @@ export type Memo = {
   // By card id.
   finishedCards: Map<string, FinishedCard>;
   stoppedCards: Map<string, StoppedCard>;
+  // By card id: STATUS says that temper goes on with the card, and it has not started yet.
+  saidToGoOn: Set<string>;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;
   settings: WatchSettings | null;

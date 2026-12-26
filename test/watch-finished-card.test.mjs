@@ -251,10 +251,43 @@ describe('a card that temper holds, whose pull request breaks', () => {
       putMainRight(t);
       await t.move('s', 'Ready');
       await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
-      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Review', 1]);
+      await staysReadyToMerge(t);
+      assert.equal(t.needsYou('s').length, 1);
       assert.equal(t.comments('s').filter((text) => GOES_ON.test(text)).length, 1);
       assert.deepEqual(rolesThatRan(t), []);
       assert.equal(pullRequests(t).length, 1);
+    });
+
+    for (const column of ['Backlog', 'Done', 'Blocked']) {
+      test(`it says that temper stopped once the user moves it from In Progress to ${column} before it starts`, async () => {
+        const { t, poll } = await stoppedAtLanding();
+        writePause(t.home, 'user');
+        await t.move('s', 'Ready');
+        await poll();
+        assert.equal(now(t), 'temper goes on with this card');
+        await t.move('s', column);
+        await poll();
+        assert.equal(now(t), column === 'Blocked'
+          ? 'temper has stopped, and the card waits for you' : `temper has stopped, as the card was moved to ${column}`);
+        assert.equal(t.columnNow('s'), column);
+      });
+    }
+
+    test('it is held when the user drags it to In Progress and, while a role works, to Blocked: no restart is told', async () => {
+      const { t, poll, pollUntil } = await stoppedAtLanding();
+      writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work: { 'qa card': [HANG] } })));
+      const theirs = join(t.base, 'the-users-clone');
+      git(['clone', '-q', '-b', BRANCH, t.repos['o/app'].remote, theirs]);
+      commitFiles(theirs, { 'lib/user.ts': 'export const theirs = 1;\n' });
+      git(['-C', theirs, 'push', '-q']);
+      await t.move('s', 'In Progress');
+      await pollUntil(() => rolesThatRan(t).includes('qa card'), 'QA to start');
+      await t.move('s', 'Blocked');
+      await pollUntil(() => t.status().current === null, 'QA to stop');
+      for (let polls = 0; polls < 3; polls += 1) await poll();
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
+      assert.equal(now(t), 'temper has stopped, as the card was moved to Blocked');
+      assert.equal(memoOf(t.opts).stoppedCards.has(t.tasks.s.id), true);
     });
 
     test('it goes on from In Progress too', async () => {
@@ -277,14 +310,21 @@ describe('a card that temper holds, whose pull request breaks', () => {
     });
   });
 
-  test('and that the user puts in Ready before it landed is left to landing first, and then goes on', async () => {
-    const { t, poll } = await heldCard({ card: { column: 'Ready', labels: ['ready-to-land'] }, phase: 'building' });
+  const staysReadyToMerge = async (t) => {
+    for (let polls = 0; polls < 2; polls += 1) await runCycle(t.opts);
+    assert.deepEqual([t.columnNow('s'), now(t)], ['In Review', 'the pull request is ready to merge']);
+  };
+
+  test('and that the user puts in Ready before it landed is left to landing first, and then goes on and lands', async () => {
+    const { t, poll, pollUntil } = await heldCard({ card: { column: 'Ready', labels: ['ready-to-land'] }, phase: 'building' });
     await poll();
     assert.deepEqual([t.columnNow('s'), t.labelsNow('s').includes('ready-to-land')], ['Ready', false]);
     assert.equal(now(t), 'temper has stopped, as the card was moved to Ready');
     await poll();
     assert.equal(t.columnNow('s'), 'In Progress');
     assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+    await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
+    await staysReadyToMerge(t);
     assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);
   });
 

@@ -1,8 +1,10 @@
+import type { Board } from '../board.ts';
+import { prStore } from '../prs.ts';
 import { answersNow } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
-import type { BackupResult } from './backup.ts';
+import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, BranchTip, Build, Ending, WorktreeAtStop } from './build.ts';
 import {
   filesNotCommitted,
@@ -29,6 +31,23 @@ export function pushCommits({ o, backup, prUrl }: Build): BackupResult {
   }
 }
 
+// Without an answer from Kaneo it is where it was last seen, so that an outage does not keep commits from GitHub.
+export async function isInDone({ card, ending }: Build, board: Board): Promise<boolean> {
+  try {
+    return (await board.columnOf(card.id)) === COLUMN.done;
+  } catch {
+    return ending?.kind === 'leave' && ending.column === COLUMN.done;
+  }
+}
+
+// In Done it only says what GitHub lacks.
+export async function pushUnlessDone(build: Build, ctx: Ctx): Promise<BackupResult> {
+  const { o, card, worktree, backup } = build;
+  if (worktree === null || !(await isInDone(build, ctx.board))) return pushCommits(build);
+  const wasOnGithub = backup?.wasOnGithub() ?? false;
+  return pushCommits({ ...build, backup: comparison(ctx, card, worktree, prStore(o.paths.prs), wasOnGithub) });
+}
+
 export function keepEverybodysCommits(build: Build, happened: string): NeedsYou {
   return othersPushed(happened, build.branch, folderToKeepThemIn(build));
 }
@@ -50,17 +69,18 @@ function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
 
 // A move that Kaneo made and could not confirm is temper's own, not the user's.
 export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: string): boolean {
+  if (ending?.kind === 'pull-request-ended') return true;
   if (columnNow === column || columnNow === COLUMN.inProgress) return true;
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
-export const movedTo = (column: string): Ending => ({ kind: 'leave', why: `the card was moved to ${column}` });
+export const movedTo = (column: string): Ending => ({ kind: 'leave', column });
 
 export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   const { o, card, ticket } = build;
   // Once: at a later try, the user may have changed the worktree already.
-  if (build.ending?.kind === 'block') build.atStop ??= leaveWorktree(build);
-  const lastPush = pushCommits(build);
+  if (build.ending?.kind !== 'pull-request-ended') build.atStop ??= leaveWorktree(build);
+  const lastPush = await pushUnlessDone(build, ctx);
   const column = await ctx.board.columnOf(card.id);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);
@@ -107,31 +127,48 @@ function filesLeft({ o, worktree }: Build): WorktreeAtStop['notCommitted'] {
 }
 
 async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
-  const { o, m, card, ticket, unsaved, atStop } = build;
   const { prUrl } = lastPush;
-  const notOnGithub = whatIsNotOnGithub(lastPush);
-  if (ending.kind === 'block') {
-    const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
-    const needs = lastPush.othersPushed ? withCommitsKept(build, ending.needs) : ending.needs;
-    const also = [
-      isAllWritten ? null : unsaved,
-      notOnGithub,
-      atStop?.whyNotSaved ?? null,
-      notCommittedInWords(build, needs.wayOn),
-    ];
-    // Once: at a later try the question can be on the card already, and its answer too.
-    if (needs.wayOn === 'answer') {
-      build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
+  switch (ending.kind) {
+    case 'block':
+      return blockAndHold(ending.needs, build, ctx, lastPush);
+    case 'leave': {
+      const why = `the card was moved to ${ending.column}`;
+      await leaveCard(build, ctx, { why, prUrl, left: whatIsLeft(build, lastPush, 'ready') });
+      return hold(build.m, ctx, build, 'user-moved');
     }
-    await block(o, ctx, card, { ...needs, also: also.filter((text) => text !== null) });
-    hold(m, ctx, build, needs.wayOn);
-    return;
+    case 'pull-request-ended':
+      await leaveCard(build, ctx, { why: ending.why, prUrl, left: textsIn([whatIsNotOnGithub(lastPush)]) });
+      return deleteLocalFiles(build);
   }
-  const steps = notOnGithub === null ? {} : alsoTold(ticket.story(), o.now(), notOnGithub);
-  await ticket.tryToWrite({ ...temperStopped(`as ${ending.why}`), prUrl, ...steps });
-  await leaveWithUser(o, ctx, card);
-  deleteLocalFiles(build);
 }
+
+async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+  const { o, m, card, ticket, unsaved } = build;
+  const { prUrl } = lastPush;
+  const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
+  const needs = lastPush.othersPushed ? withCommitsKept(build, stop) : stop;
+  const notSaved = textsIn([isAllWritten ? null : unsaved]);
+  // Once: at a later try the question can be on the card already, and its answer too.
+  if (needs.wayOn === 'answer') {
+    build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
+  }
+  await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
+  hold(m, ctx, build, needs.wayOn);
+}
+
+type Leaving = { why: string; prUrl: string | null; left: readonly string[] };
+
+async function leaveCard({ o, card, ticket }: Build, ctx: Ctx, { why, prUrl, left }: Leaving): Promise<void> {
+  await ticket.tryToWrite({ ...temperStopped(`as ${why}`), prUrl, ...alsoTold(ticket.story(), o.now(), left) });
+  await leaveWithUser(o, ctx, card);
+}
+
+function whatIsLeft(build: Build, lastPush: BackupResult, wayOn: WayOn): string[] {
+  const whyNotSaved = build.atStop?.whyNotSaved ?? null;
+  return textsIn([whatIsNotOnGithub(lastPush), whyNotSaved, notCommittedInWords(build, wayOn)]);
+}
+
+const textsIn = (texts: readonly (string | null)[]): string[] => texts.filter((text) => text !== null);
 
 function notCommittedInWords({ worktree, atStop }: Build, wayOn: WayOn): string | null {
   if (worktree === null || atStop === null) return null;

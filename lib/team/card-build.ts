@@ -7,7 +7,14 @@ import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket, savedStory } from './card-ticket.ts';
 import type { CardNames } from './card-types.ts';
-import { isWhereTemperPutIt, keepEverybodysCommits, movedTo, pushCommits, whatIsNotOnGithub } from './closing.ts';
+import {
+  isInDone,
+  isWhereTemperPutIt,
+  keepEverybodysCommits,
+  movedTo,
+  pushCommits,
+  whatIsNotOnGithub,
+} from './closing.ts';
 import { leftToUser, notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -93,11 +100,11 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
       phase: phaseInWords(build.phase),
       startedAt,
     }),
-    backUp: async () => backUpWhileBuilding(build),
+    backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
     stop: (newest, happened) =>
       stopNow(build, newest, { kind: 'block', needs: needsAfter(build, happened, leftToUser) }),
-    letGo: (newest, why) => stopNow(build, newest, { kind: 'leave', why }),
+    letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
   };
 }
 
@@ -132,10 +139,10 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
   };
 }
 
-function backUpWhileBuilding(build: Build): void {
+async function backUpWhileBuilding(build: Build, { board }: Ctx): Promise<void> {
   const { o, card, branch, phase } = build;
   // A card that is taken up first gets what the user pushed. The closing makes the last push itself.
-  if (NOT_PUSHED_BY_A_POLL.includes(phase.kind)) return;
+  if (NOT_PUSHED_BY_A_POLL.includes(phase.kind) || (await isInDone(build, board))) return;
   const { prUrl, waiting, refused, othersPushed } = pushCommits(build);
   build.prUrl = prUrl;
   if (waiting !== null) {
@@ -159,7 +166,7 @@ async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   // Before Kaneo is asked anything, as it may not answer.
   await stopWhoeverIsAtWork(build.phase);
   if (await finishIfCardIsGone(build, ctx, columnOrLastKnown)) return;
-  await startEnding(build, ctx, ending.kind === 'leave' ? ending : (build.ending ?? ending));
+  await startEnding(build, ctx, ending.kind === 'pull-request-ended' ? ending : (build.ending ?? ending));
   while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
     try {
       enter(build, await advance(build, ctx, { isLastChance: true }));

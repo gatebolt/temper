@@ -52,6 +52,7 @@ async function claimStopped(
   // The move out of Blocked can be from this poll, which reset the budgets before it.
   resetAnswered(o, [card]);
   m.stoppedCards.delete(card.id);
+  m.saidToGoOn.delete(card.id);
   return heldBuild(o, m, ctx, card, goOnWith(stopped, answers));
 }
 
@@ -65,6 +66,7 @@ async function claimFinished(
   if (!(await isStillInProgress(ctx, card))) return null;
   // The move can be from this poll, which reset the budgets before it.
   resetAnswered(o, [card]);
+  m.saidToGoOn.delete(card.id);
   return fixBuild(o, m, ctx, card, finished);
 }
 

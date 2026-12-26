@@ -5,7 +5,7 @@ import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
-import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
+import { close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
@@ -236,7 +236,7 @@ async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
   const worktree = worktreeOf(build);
   worktree.clearScratch();
   // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
-  const lastPush = pushCommits(build);
+  const lastPush = await pushUnlessDone(build, ctx);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
   const tipAtHandOver = { commit: worktree.tip() };

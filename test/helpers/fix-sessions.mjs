@@ -22,6 +22,10 @@ export const fix = (version, ...edits) => session(
   report(2, ['no-failing-test:\n- R2 — a rename changes no behaviour\n', ''], ...edits),
 );
 
+// Answers the finding K1 of the Check before it.
+export const cleanCheckOf = (...gates) => session(...gates.map(bash), report(1,
+  ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gates.map((gate) => `- ${gate} — it ran`).join('\n')]));
+
 const DECISION = 3;
 export const decides = (answer) =>
   session(report(DECISION, ['Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.', answer]));

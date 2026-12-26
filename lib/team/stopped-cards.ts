@@ -11,6 +11,8 @@ import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';
 import type { SessionFiles } from './session-files.ts';
 
+// 'user-moved': temper asked nothing, as the user moved the card while it was built.
+export type HeldFor = WayOn | 'user-moved';
 // A card that waits for the user. The watcher holds it in memory only.
 export type StoppedCard = {
   projectId: string;
@@ -25,14 +27,14 @@ export type StoppedCard = {
   wasOnGithub: boolean;
   // Knows which files are only on the VM.
   files: SessionFiles;
-  wayOn: WayOn;
+  wayOn: HeldFor;
   // As on the build.
   answersBefore: Answers | null;
 };
 type Holding = Pick<Memo, 'stoppedCards' | 'finishedCards'>;
 
 // `wayOn` is that of the NEEDS YOU on the card, which can differ from that of the build's ending.
-export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ctx, build: Build, wayOn: WayOn): void {
+export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ctx, build: Build, wayOn: HeldFor): void {
   const { card, onTeam, names, worktree, isInstalled, newCard, files, backup, atStop, answersBefore } = build;
   if (worktree === null || wayOn === 'none') {
     dropFix(finishedCards, card.id);

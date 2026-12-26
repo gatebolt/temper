@@ -8,7 +8,7 @@ import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
 import { block } from './block.ts';
 import { onCard } from './forbidden.ts';
-import { isToTakeUp } from './status.ts';
+import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // Only moves the cards: each goes on when it is claimed, and In Progress is claimed before Ready.
@@ -23,34 +23,53 @@ export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Pr
 
 async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   const isReady = isToTakeUp(o, m, card);
-  if (!isReady && card.column !== COLUMN.blocked) return;
-  const answersBefore = m.stoppedCards.get(card.id)?.answersBefore ?? null;
-  if (answersBefore !== null) {
-    const isAnswered = answersIn(await ctx.board.comments(card), botId(o), answersBefore).length > 0;
-    if (isAnswered || isReady) await moveToInProgress(o, m, ctx, card, isAnswered);
-  } else if (isReady) await moveToInProgress(o, m, ctx, card, false);
-  else await replyToIgnoredAnswer(o, ctx, card, await ctx.board.comments(card));
+  const isBlocked = card.column === COLUMN.blocked;
+  const stopped = m.stoppedCards.get(card.id);
+  const answersBefore = stopped?.answersBefore ?? null;
+  const isAnswered =
+    (isReady || isBlocked) &&
+    answersBefore !== null &&
+    answersIn(await ctx.board.comments(card), botId(o), answersBefore).length > 0;
+  if (isReady || isAnswered) {
+    await moveToInProgress(o, m, ctx, card, isAnswered);
+    return;
+  }
+  await takeBackThatItGoesOn(o, m, ctx, card);
+  if (isBlocked && answersBefore === null && stopped?.wayOn !== 'user-moved') {
+    await replyToIgnoredAnswer(o, ctx, card, await ctx.board.comments(card));
+  }
+}
+
+// Landing and upkeep write their own STATUS.
+async function takeBackThatItGoesOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
+  if (!m.saidToGoOn.has(card.id)) return;
+  if (!isWithLandingOrUpkeep(o, card)) {
+    if (card.column === COLUMN.inProgress) return;
+    const why =
+      card.column === COLUMN.blocked ? 'and the card waits for you' : `as the card was moved to ${card.column}`;
+    await continueStory(o, ctx.board, card, temperStopped(why));
+  }
+  m.saidToGoOn.delete(card.id);
 }
 
 async function moveToInProgress(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, isAnswered: boolean): Promise<void> {
   const { build } = m;
   const beingBuilt = build === null || build.isFinished() ? null : build.card.ticket;
+  // Before STATUS is written, as Kaneo may write it without an answer.
+  m.saidToGoOn.add(card.id);
   await continueStory(o, ctx.board, card, goesOnSoon(isAnswered, beingBuilt));
   const why = isAnswered ? 'Going on with your answer' : 'Going on where it stopped';
-  if (!(await canStillMove(o, ctx, card))) return;
+  if (!(await canStillMove(ctx, card))) return;
   await ctx.board.moveCard(card.id, COLUMN.inProgress, why);
   card.column = COLUMN.inProgress;
 }
 
 // The user may have moved the card since the board was read, and then it stays where they put it.
-async function canStillMove(o: CycleOptions, ctx: Ctx, card: Card): Promise<boolean> {
+async function canStillMove(ctx: Ctx, card: Card): Promise<boolean> {
   const column = await ctx.board.columnOf(card.id);
   if (column === card.column || column === COLUMN.ready) return true;
   if (column === null) return false;
   card.column = column;
-  if (column !== COLUMN.inProgress) {
-    await continueStory(o, ctx.board, card, temperStopped(`as the card was moved to ${column}`));
-  }
   return false;
 }
 

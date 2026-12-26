@@ -190,8 +190,8 @@ export function temperDid({ steps }: CardStory, at: number, text: string, next: 
   return { ...waitingFor(next), steps: [...steps, plainStep(at, text)] };
 }
 
-export function alsoTold({ steps }: CardStory, at: number, text: string): Pick<CardStory, 'steps'> {
-  return { steps: [...steps, plainStep(at, text)] };
+export function alsoTold({ steps }: CardStory, at: number, texts: readonly string[]): Pick<CardStory, 'steps'> {
+  return { steps: [...steps, ...texts.map((text) => plainStep(at, text))] };
 }
 
 export function missingSteps(at: number, missing: readonly Missing[]): CardStory['steps'] {

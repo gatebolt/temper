@@ -18,13 +18,16 @@ export function asPicked(o: Options, m: Memo, cards: Card[]) {
 }
 
 // A card that temper knows, in Ready: the next poll moves it to In Progress, where it goes on.
-export function isToTakeUp(o: Options, m: Memo, { id, column, labels }: Card): boolean {
+export function isToTakeUp(o: Options, m: Memo, card: Card): boolean {
+  const { id, column } = card;
   if (column !== COLUMN.ready) return false;
-  if (m.stoppedCards.has(id)) return true;
   // Landing takes its label off first.
-  if (!m.finishedCards.has(id) || labels.includes(LABEL.readyToLand)) return false;
+  return m.stoppedCards.has(id) || (m.finishedCards.has(id) && !isWithLandingOrUpkeep(o, card));
+}
+
+export function isWithLandingOrUpkeep(o: Options, { id, labels }: Card): boolean {
   const pullRequest = prStore(o.paths.prs).get(id);
-  return pullRequest === null || !isFollowedOnGithub(pullRequest);
+  return labels.includes(LABEL.readyToLand) || (pullRequest !== null && isFollowedOnGithub(pullRequest));
 }
 
 const queueOf = (o: Options, m: Memo, ctx: Ctx, current: string | undefined) =>
