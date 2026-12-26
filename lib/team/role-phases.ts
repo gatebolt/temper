@@ -15,6 +15,7 @@ import {
 } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
+import { replyAfterRole } from './pull-request-replies.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
 import { soFarOf, workerOf } from './round.ts';
@@ -68,7 +69,10 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   const team = { card: build.onTeam, progress: build.progress, worktree: worktreeOf(build), repo: ctx.host.repo };
   const role = settleEndedRole(build, team, round, ended);
   const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
-  return { phase: { kind: 'ended', role }, changes: { ending, ...afterReport(build, role) } };
+  const changes = afterReport(build, role);
+  // The build itself gets these events only once this advance is entered.
+  if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
+  return { phase: { kind: 'ended', role }, changes: { ending, ...changes } };
 }
 
 // Before the history is saved, so that whatever stops the card then, what the role reported still counts.

@@ -4,18 +4,28 @@ import { isByTemper, markIn, markText, type PrReply, type ReplyMark } from './re
 export type Promised = { ids: readonly string[]; isChanged: boolean };
 
 export function newComments(all: readonly PrComment[], taken: readonly string[]): PrComment[] {
-  const known = new Set([...taken, ...marksOfReplies(all).flatMap(({ ids }) => ids)]);
+  const answered = marksOfReplies(all).filter(({ moment }) => !moment.startsWith('stopped-'));
+  const known = new Set([...taken, ...answered.flatMap(({ ids }) => ids)]);
   return all.filter(({ id, text }) => !isByTemper(text) && !known.has(id));
 }
 
 export function promisedComments(all: readonly PrComment[]): Promised | null {
   const marks = marksOfReplies(all);
-  const newestRead = marks.findLastIndex(({ moment }) => moment === 'read');
-  if (newestRead === -1) return null;
-  const { ids } = marks[newestRead];
-  const later = marks.slice(newestRead + 1);
-  if (later.some((mark) => closesPromise(mark, ids))) return null;
-  return { ids, isChanged: later.some(({ moment }) => moment.startsWith('changed-')) };
+  const open = marks.flatMap(({ moment, ids }, at) => {
+    const isClosed = marks.slice(at + 1).some((mark) => closesPromise(mark, ids));
+    return moment === 'read' && !isClosed ? [{ at, ids }] : [];
+  });
+  if (open.length === 0) return null;
+  const sinceOldest = marks.slice(open[0].at + 1);
+  return {
+    ids: open.flatMap(({ ids }) => ids),
+    isChanged: sinceOldest.some(({ moment }) => moment.startsWith('changed-')),
+  };
+}
+
+// The waiting replies come after the posted comments, as if they were posted already.
+export function withWaiting(posted: readonly PrComment[], waiting: readonly PrReply[]): PrComment[] {
+  return [...posted, ...waiting.map(({ mark, text }) => ({ id: mark, author: 'temper', text, place: null }))];
 }
 
 export function isPosted(all: readonly PrComment[], { mark }: PrReply): boolean {

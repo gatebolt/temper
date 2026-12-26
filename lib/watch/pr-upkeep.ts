@@ -14,7 +14,7 @@ import { handBack } from './assignment.ts';
 import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
 import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
 import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
-import { prComments } from './pr-comments.ts';
+import { postReplies, prComments } from './pr-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
@@ -37,6 +37,8 @@ export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
     }
+    // After upkeep, which can have made "Ready to merge" untrue.
+    postReplies(o, m, ctx, rec);
   }
 }
 
@@ -79,8 +81,11 @@ function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepRes
     letGo(m, cardId);
     return;
   }
+  if (did !== 'review') return;
+  // So that the next poll reads the pull request, and says there that it is ready.
+  m.conversationsRead.delete(cardId);
   const finished = m.finishedCards.get(cardId);
-  if (finished !== undefined && did === 'review') markReadyToMerge(finished);
+  if (finished !== undefined) markReadyToMerge(finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {

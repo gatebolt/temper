@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isPosted, newComments, promisedComments } from '../lib/team/core/pull-request/new-comments.ts';
+import { isPosted, newComments, promisedComments, withWaiting } from '../lib/team/core/pull-request/new-comments.ts';
 import { isByTemper, markIn, markText, type Moment } from '../lib/team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../lib/team/core/types.ts';
 
@@ -86,11 +86,39 @@ test('nothing is promised before a reply says that comments were read', () => {
   assert.equal(promisedComments([FIRST, reply('stopped-1', 'comment-1')]), null);
 });
 
-test('what is promised is the newest set of comments read, and whether a change came after it', () => {
+test('what is promised is every set of comments read and not closed, and whether a change came after the oldest', () => {
   const first = [reply('read', 'comment-1'), reply('changed-abc1234', 'comment-1')];
   assert.deepEqual(promisedComments(first), { ids: ['comment-1'], isChanged: true });
   const second = [...first, quotingReply('read', 'review-1', 'line-1')];
-  assert.deepEqual(promisedComments(second), { ids: ['review-1', 'line-1'], isChanged: false });
+  assert.deepEqual(promisedComments(second), { ids: ['comment-1', 'review-1', 'line-1'], isChanged: true });
+});
+
+test('a set that is closed is promised no more, nor is the change that was made for it', () => {
+  const closed = [reply('read', 'comment-1'), reply('changed-abc1234', 'comment-1'), reply('ready', 'comment-1')];
+  assert.deepEqual(promisedComments([...closed, reply('read', 'line-1')]), { ids: ['line-1'], isChanged: false });
+});
+
+test('one ready that names two promised sets closes both', () => {
+  const read = [reply('read', 'comment-1'), reply('read', 'line-1')];
+  assert.equal(promisedComments([...read, reply('ready', 'comment-1', 'line-1')]), null);
+});
+
+test('a stop answers nothing: its comments are new until another reply names them', () => {
+  const stopped = [FIRST, reply('stopped-1766750400000', 'comment-1')];
+  assert.deepEqual(newComments(stopped, []), [FIRST]);
+  assert.deepEqual(newComments(stopped, ['comment-1']), []);
+  assert.deepEqual(newComments([...stopped, reply('restarted', 'comment-1')], []), []);
+});
+
+test('a reply that waits counts as posted already, after all the others', () => {
+  const mark = markText({ moment: 'restarted', ids: ['comment-1'] });
+  const waiting = { mark, text: `> please change it\n\n🔧 temper: words.\n\n${mark}` };
+  const all = withWaiting([reply('read', 'comment-1'), FIRST, SECOND], [waiting]);
+  assert.equal(all.length, 4);
+  assert.equal(all.at(-1)?.text, waiting.text);
+  assert.deepEqual(newComments(all, []), [SECOND]);
+  assert.equal(promisedComments(all), null);
+  assert.equal(isPosted(all, waiting), true);
 });
 
 for (const moment of ['ready', 'restarted'] as const) {

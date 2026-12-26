@@ -639,6 +639,26 @@ test('new comments are looked for after what was half sent, and before main is m
   assert.deepEqual(t.pushes(), []);
 });
 
+for (const [what, options] of [
+  ['a draft that is being built', { phase: 'building' }],
+  ['a pull request that is left to the user', { column: 'Blocked', phase: 'blocked' }],
+  ['a card that waits to land', { labels: ['ready-to-land'] }],
+]) {
+  test(`${what} is left alone, but for what a restart lost: its comments are never taken`, async () => {
+    const t = await setup(options);
+    const asked = [];
+    const did = await t.upkeep({
+      takeNew: () => assert.fail('comments taken'), sayPlaceLost: (card, rec) => { asked.push([card.ticket, rec.phase]); },
+    });
+    assert.deepEqual([did, asked], ['skipped', [['KAN-1', options.phase ?? 'ci']]]);
+  });
+}
+
+test('what a restart lost is not said on the pull request of a card in Done', async () => {
+  const t = await setup({ column: 'Done', phase: 'building' });
+  assert.equal(await t.upkeep({ sayPlaceLost: () => assert.fail('said') }), 'skipped');
+});
+
 test('a pull request merged while its card is on its way to a fix still ends the card', async () => {
   const t = await setup({ column: 'In Review', phase: 'review' });
   t.setPr({ state: 'MERGED' });

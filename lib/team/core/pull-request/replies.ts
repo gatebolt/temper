@@ -44,9 +44,9 @@ export function readyReply({ ids, isChanged }: Promised): PrReply {
 
 export function stoppedReply(
   comments: Comments,
-  { nth, ticket, happened, needed }: { nth: number; ticket: string; happened: string; needed: string },
+  { at, ticket, happened, needed }: { at: number; ticket: string; happened: string; needed: string },
 ): PrReply {
-  return marked({ moment: `stopped-${nth}`, ids: idsOf(comments) }, [
+  return marked({ moment: `stopped-${at}`, ids: idsOf(comments) }, [
     `${TEMPER_SPEAKS} the team has stopped: ${sentence(happened)} ` +
       `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`,
   ]);
@@ -55,7 +55,7 @@ export function stoppedReply(
 export function restartedReply(comments: Comments): PrReply {
   return marked({ moment: 'restarted', ids: idsOf(comments) }, [
     cutTo(LONGEST_BODY, paragraphs(comments.map(quoted))),
-    `${TEMPER_SPEAKS} temper has restarted since it finished this pull request, so it can't act on this. ` +
+    `${TEMPER_SPEAKS} temper has restarted, so it can't act on this. ` +
       'Make the change on the branch yourself, or make a new card for it.',
   ]);
 }

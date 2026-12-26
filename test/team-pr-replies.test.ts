@@ -42,7 +42,7 @@ Don't merge yet.`;
 
 const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
 const CHANGE = { summary: 'the button now says "Download"', commit: COMMIT };
-const STOP = { nth: 2, ticket: 'TEMPER-9', happened: 'QA failed three times', needed: 'say what to do' };
+const STOP = { at: 1_766_750_400_000, ticket: 'TEMPER-9', happened: 'QA failed three times', needed: 'say what to do' };
 const promised = (comments: readonly PrComment[], isChanged: boolean): Promised => ({
   ids: comments.map(({ id }) => id),
   isChanged,
@@ -53,7 +53,7 @@ const withoutMark = ({ text, mark }: PrReply) => {
 };
 
 const RESTARTED =
-  "🔧 temper: temper has restarted since it finished this pull request, so it can't act on this. " +
+  "🔧 temper: temper has restarted, so it can't act on this. " +
   'Make the change on the branch yourself, or make a new card for it.';
 
 type Case = { name: string; reply: PrReply; moment: Moment; text: string };
@@ -80,7 +80,7 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
   {
     name: 'stopped',
     reply: stoppedReply(comments, STOP),
-    moment: 'stopped-2',
+    moment: 'stopped-1766750400000',
     text:
       '🔧 temper: the team has stopped: QA failed three times. ' +
       "What is needed, on the card TEMPER-9: say what to do. Don't merge yet.",
@@ -228,6 +228,6 @@ test('a reply that is among the comments again is posted, one for another commit
   const all = [...THREE, asComment(changed), asComment(stopped), asComment(restartedReply(THREE))];
   for (const reply of [changed, stopped, restartedReply(THREE)]) assert.equal(isPosted(all, reply), true);
   assert.equal(isPosted(all, changedReply(THREE, { ...CHANGE, commit: 'f'.repeat(40) })), false);
-  assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, nth: 3 })), false);
+  assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, at: STOP.at + 1 })), false);
   assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS)), false);
 });

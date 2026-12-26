@@ -7,6 +7,7 @@ import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { goesBackToTeam, temperStopped, whyBackToTeam } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
 import { dropFix, markToGoOn, workToGoOn, type FinishedCard } from '../team/finished-cards.ts';
+import { replyAfterBlock } from '../team/pull-request-replies.ts';
 import { COLUMN, KEPT_BY_USER, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -66,6 +67,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
         await tell(card, temperStopped(`as the card was moved to ${column}`));
       } else {
         await block(o, ctx, card, needs);
+        replyAfterBlock({ o, m, card }, m.finishedCards.get(card.id)?.progress.events ?? [], needs);
       }
       dropFix(m.finishedCards, card.id);
     },

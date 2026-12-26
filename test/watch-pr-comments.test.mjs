@@ -3,13 +3,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
+import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { HANG, teamScript } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import {
-  answersComments, commentedCard, comments, commentsOnLine, failsAt, READING, readsOfComments,
+  answersComments, commentedCard, comments, commentsOnLine, failsAt, idsOn, momentsOn, ONE_CHANGE, POSTING, READING, readsOfComments,
   readsOfUpdatedAt, repliesOn, userPushes,
 } from './helpers/pr-conversation.mjs';
 import { gate } from './helpers/role-rig.mjs';
@@ -224,8 +225,8 @@ describe('a new comment on a finished pull request', () => {
 
 describe('a card whose comments were taken, but not sent', () => {
   // As the move failed and the user then moved the card to Testing.
-  async function droppedSend() {
-    const held = await pausedCard({ phase: 'ci' });
+  async function droppedSend(options) {
+    const held = await pausedCard({ phase: 'ci', ...options });
     const { t, poll } = held;
     const letMovesThrough = refuseMoves(t);
     comments(t, 1, BUTTON);
@@ -246,11 +247,133 @@ describe('a card whose comments were taken, but not sent', () => {
     assert.equal(count(noteOf(t), BUTTON), 1);
   });
 
+  test('has the reply of the Tech lead posted', async () => {
+    const { t, pollUntil } = await droppedSend({ work: { ...ONE_CHANGE, 'engineer card': [HANG] } });
+    await pollUntil(() => repliesOn(t).length > 0, 'the reply');
+    assert.deepEqual([momentsOn(t), idsOn(t)], [['read'], [['comment-1']]]);
+  });
+
   test('is sent with a newer comment too, in one note that has each once', async () => {
     const { t, pollUntil } = await droppedSend();
     comments(t, 2, WHY_NOT_JSON);
     await pollUntil(techLeadStarts(t), 'the Tech lead to start');
     assert.deepEqual([count(noteOf(t), BUTTON), count(noteOf(t), WHY_NOT_JSON)], [1, 1]);
+  });
+});
+
+describe('after a restart', () => {
+  const restart = (t) => { t.opts = { ...t.opts }; };
+  const mark = (moment, ...ids) => `🔧 temper: words.\n\n${markText({ moment, ids })}`;
+  const CANNOT_ACT = "🔧 temper: temper has restarted, so it can't act on this. "
+    + 'Make the change on the branch yourself, or make a new card for it.';
+  const PLACE_LOST = /^🔧 temper: temper has restarted and lost its place in this change\. The card says what you can do\. Don't merge yet\./;
+
+  // Two polls each, as the reply itself changes updated_at.
+  async function staysAsItIs({ t, poll }, moments) {
+    await polls(poll, 2);
+    assert.deepEqual(momentsOn(t), moments);
+    restart(t);
+    await polls(poll, 3);
+    assert.deepEqual(momentsOn(t), moments, 'also after a second restart');
+  }
+
+  test('a new comment on a pull request in review gets one reply', async () => {
+    const held = await commentedCard();
+    const { t, poll } = held;
+    restart(t);
+    comments(t, 1, BUTTON);
+    await poll();
+    assert.deepEqual(repliesOn(t), [`> ${BUTTON}\n\n${CANNOT_ACT}\n\n${markText({ moment: 'restarted', ids: ['comment-1'] })}`]);
+    await staysAsItIs(held, ['restarted']);
+    assert.deepEqual([t.columnNow('s'), rolesThatRan(t)], ['In Review', []]);
+  });
+
+  async function engineerAtWork() {
+    const held = await commentedCard({ work: { ...ONE_CHANGE, 'engineer card': [HANG] } });
+    comments(held.t, 1, BUTTON);
+    await held.pollUntil(() => rolesThatRan(held.t).includes('engineer card') && momentsOn(held.t).length === 1, 'the Engineer');
+    return held;
+  }
+
+  test('a round that was half done is closed once', async () => {
+    const held = await engineerAtWork();
+    restart(held.t);
+    await staysAsItIs(held, ['read', 'restarted']);
+    assert.match(repliesOn(held.t)[1], PLACE_LOST);
+    assert.equal(held.t.columnNow('s'), 'Blocked');
+  });
+
+  test('a comment that the Tech lead was still reading gets one reply', async () => {
+    const held = await commentedCard();
+    const { t, pollUntil } = held;
+    comments(t, 1, BUTTON);
+    await pollUntil(techLeadStarts(t), 'the Tech lead to start');
+    restart(t);
+    await staysAsItIs(held, ['restarted']);
+    assert.ok(repliesOn(t)[0].startsWith(`> ${BUTTON}\n\n${CANNOT_ACT}`));
+  });
+
+  test('a comment that came while the Engineer worked gets its own reply, and nothing is read after that', async () => {
+    const held = await engineerAtWork();
+    const { t, poll } = held;
+    comments(t, 2, WHY_NOT_JSON);
+    restart(t);
+    await polls(poll, 3);
+    assert.deepEqual([momentsOn(t), idsOn(t).slice(1)], [['read', 'restarted', 'restarted'], [['comment-1'], ['comment-2']]]);
+    assert.match(repliesOn(t)[1], PLACE_LOST);
+    const before = [readsOfUpdatedAt(t), readsOfComments(t)];
+    await polls(poll, 2);
+    assert.deepEqual([readsOfUpdatedAt(t) - before[0], readsOfComments(t) - before[1]], [2, 0]);
+    await staysAsItIs(held, ['read', 'restarted', 'restarted']);
+  });
+
+  test('a card that waits to land is not lost: it lands, and is ready to merge', async () => {
+    const held = await commentedCard({ card: { column: 'In Progress', labels: ['ready-to-land'] }, phase: 'building' });
+    const { t, pollUntil } = held;
+    comments(t, 1, BUTTON);
+    comments(t, 2, mark('read', 'comment-1'), { login: 'owner' });
+    restart(t);
+    await pollUntil(() => momentsOn(t).length === 2, 'the last reply');
+    await staysAsItIs(held, ['read', 'ready']);
+    assert.equal(t.columnNow('s'), 'In Review');
+  });
+
+  test('a comment that only a stop has named gets one reply', async () => {
+    const held = await commentedCard();
+    const { t, poll } = held;
+    comments(t, 1, BUTTON);
+    comments(t, 2, mark('stopped-1766750400000', 'comment-1'), { login: 'owner' });
+    restart(t);
+    await poll();
+    await staysAsItIs(held, ['stopped', 'restarted']);
+  });
+
+  test('each comment is quoted once when the first reply cannot be posted before a second comment comes', async () => {
+    const held = await commentedCard();
+    const { t, poll } = held;
+    restart(t);
+    comments(t, 1, BUTTON);
+    failsAt(t, POSTING);
+    await polls(poll, 2);
+    comments(t, 2, WHY_NOT_JSON);
+    await poll();
+    failsAt(t);
+    await poll();
+    assert.deepEqual(idsOn(t), [['comment-1'], ['comment-2']]);
+    assert.deepEqual([count(repliesOn(t).join(''), BUTTON), count(repliesOn(t).join(''), WHY_NOT_JSON)], [1, 1]);
+    await staysAsItIs(held, ['restarted', 'restarted']);
+  });
+
+  test('a place that was lost while GitHub fails is said once, at the next poll that works', async () => {
+    const held = await engineerAtWork();
+    const { t, poll } = held;
+    restart(t);
+    failsAt(t, READING);
+    await polls(poll, 2);
+    assert.deepEqual(momentsOn(t), ['read']);
+    failsAt(t);
+    await poll();
+    await staysAsItIs(held, ['read', 'restarted']);
   });
 });
 
@@ -265,6 +388,8 @@ test("a secret in a comment's text and in its file's name is in none of what tem
   assert.equal(techLeadsOf(t), 1, 'the comments are not new again');
   assert.deepEqual(takenOf(t), [['comment-1', 'line-2']]);
   assert.match(noteOf(t), /The password is \*\*\*[^]*lib\/\*\*\*\.ts:3/);
+  assert.deepEqual(momentsOn(t), ['read', 'ready']);
+  assert.match(repliesOn(t)[0], /> The password is \\\*\\\*\\\*[^]*> lib\/\\\*\\\*\\\*\.ts:3: and here/);
   for (const text of [JSON.stringify(newEventsOf(t)), ...t.comments('s'), ...repliesOn(t), t.events()]) {
     assert.ok(!text.includes(BOT_PASSWORD), text);
   }
