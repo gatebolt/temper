@@ -178,11 +178,20 @@ export function keepBothFirst(needs: NeedsYou, branch: string, worktree: string 
 export function filesNotCommitted(files: readonly string[], worktree: string, wayOn: WayOn): string {
   const names = files.join(', ');
   if (wayOn === 'none') return `These files in \`${worktree}\` are not committed: ${names}.`;
+  return `${cleanUpFirst('these files', worktree, wayOn)} The files: ${names}.`;
+}
+
+export function filesNotRead(why: string, worktree: string, wayOn: WayOn): string {
+  if (wayOn === 'none') return `temper could not read which files in \`${worktree}\` are changed: ${why}.`;
+  return `${cleanUpFirst('any changed files', worktree, wayOn)} temper could not read which files are changed: ${why}.`;
+}
+
+function cleanUpFirst(files: string, worktree: string, wayOn: 'answer' | 'ready'): string {
   const before = wayOn === 'answer' ? 'answer or move the card' : 'move the card';
   return (
-    `Before you ${before} to ${COLUMN.ready}, commit these files in \`${worktree}\` or move them out of there, ` +
+    `Before you ${before} to ${COLUMN.ready}, commit ${files} in \`${worktree}\` or move them out of there, ` +
     `as temper goes on only from a clean worktree. Commit with \`${GIT_WITHOUT_HOOKS} commit\`, ` +
-    `${ROLES_CAN_WRITE_HOOKS}. The files: ${names}.`
+    `${ROLES_CAN_WRITE_HOOKS}.`
   );
 }
 

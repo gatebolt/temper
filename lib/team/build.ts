@@ -15,10 +15,8 @@ import type { Round } from './round.ts';
 export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };
 export type Phase =
   | { kind: 'claiming' }
-  // A finished card that broke, before its fix has touched anything.
-  | { kind: 'taking-up'; what: 'fix' }
-  // A stopped card, before anything is done to it.
-  | { kind: 'taking-up'; what: 'card'; tipAtStop: string | null }
+  // A finished card that broke, or a stopped card, before anything is done to it.
+  | { kind: 'taking-up'; what: 'fix' | 'card' }
   | { kind: 'claimed' }
   // `isMainNewer`: the install failed before, and what the user put right can be on main.
   | { kind: 'checked-out'; isMainNewer: boolean }
@@ -41,7 +39,13 @@ export type Phase =
 export type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 
 // What the last role left in the worktree, once temper has saved what it could.
-export type WorktreeAtStop = { tip: string | null; notCommitted: readonly string[]; whyNotSaved: string | null };
+export type WorktreeAtStop = {
+  tip: BranchTip;
+  notCommitted: readonly string[] | { unread: string };
+  whyNotSaved: string | null;
+};
+// The newest commit of the card's branch. Unknown when the clone could not be read.
+export type BranchTip = { commit: string | null };
 
 type Changing = {
   onTeam: CardOnTeam;
@@ -52,6 +56,9 @@ type Changing = {
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.
   newCard: NewCard | null;
+  // Of a stopped card, until `progress` has what others committed since then. However often the card stops before
+  // that, their commits still count from here.
+  tipAtLastStop: BranchTip | null;
   atStop: WorktreeAtStop | null;
   ending: Ending | null;
   // What the last role's save could not put on the card. The closing tries once more.

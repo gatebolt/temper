@@ -10,7 +10,7 @@ import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  bash, BRANCH, cleanReview, closeBuildRigs, CODE, commit, COST, FAILS, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan,
+  bash, BRANCH, cleanReview, closeBuildRigs, CODE, commit, COST, FAILS, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan,
   teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
@@ -27,7 +27,7 @@ const ANSWER = 'All of them, in the order of the table.';
 const answer = (...answers) => ({ answers });
 const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'Kaneo is down' });
 
-const edit = (role, pattern, text) => [pattern.exec(ROLE_SPECS[role].examples[0].text)[0], text];
+const edit = (role, pattern, text, example = 0) => [pattern.exec(ROLE_SPECS[role].examples[example].text)[0], text];
 const asksUser = (role) =>
   report(0, edit(role, /^to: .*/m, 'to: user'), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, 'question: Which columns?'));
 const ENGINEER_ASKS = [session(asksUser('engineer')), session(...GOOD_WORK['engineer 1'])];
@@ -347,8 +347,83 @@ describe('code that the user commits while the card is stopped', { concurrency: 
     const strays = [writeFile('lib/stray.ts', 'x'), commit('lib/stray.ts'), bash('git config filter.x.clean cat'), FAILS];
     const t = await claimed({ work: { 'reviewer 1': [strays, session(...cleanReview), session(...cleanReview)] } });
     await stops(t, /git config has filter\.x/);
-    assert.equal(held(t).tipAtStop, null);
+    assert.equal(held(t).tipAtStop.commit, null);
     git(t.clone, 'config', '--unset', 'filter.x.clean');
+    await goesOn(t, READY);
+    await stops(t, /undo your changes to lib\/stray\.ts with/);
+    assert.equal(held(t).progress.events.filter(({ kind }) => kind === 'others-committed').length, 1);
+  });
+});
+
+describe('code that the user commits is not forgotten when the card does not go on at first', { concurrency: 3 }, () => {
+  const THEIRS = { 'lib/user.ts': 'export const theirs = 1;\n' };
+  const LEFT = 'lib/left.ts';
+  const removeLeftFile = (t) => rmSync(join(t.worktree, LEFT));
+
+  async function stopsAfterTheCheck() {
+    const [ran, itsReport] = GOOD_WORK['check card'];
+    const nextReport = report(1, edit('check', /- pnpm typecheck[^]*?(?=\n(?!- ))/, `- ${GATE} — it runs`, 1));
+    const checks = [session(ran, writeFile(LEFT, 'x'), itsReport), session(ran, nextReport)];
+    const qa = session(...GOOD_WORK['qa card']);
+    const t = await claimed({ work: { 'check card': checks, 'qa card': [qa, qa] } });
+    await stops(t, /After the Check, these files are changed but not committed/);
+    return t;
+  }
+
+  async function landsAfterQaAndTheCheck(t) {
+    await lands(t);
+    assert.deepEqual(rolesThatRan(t).slice(-3), ['check card', 'qa card', 'check card']);
+  }
+
+  for (const [howOften, refusals] of [['once', 1], ['twice', 2]]) {
+    test(`as files are changed, ${howOften}: QA and the Check see it before it lands`, async () => {
+      const t = await stopsAfterTheCheck();
+      userCommits(t, THEIRS);
+      for (let i = 0; i < refusals; i += 1) {
+        await goesOn(t, READY);
+        await stops(t, /temper did not go on with the card\. These files/);
+      }
+      removeLeftFile(t);
+      await goesOn(t, READY);
+      await landsAfterQaAndTheCheck(t);
+    });
+  }
+
+  test('as GitHub refuses the draft after temper took the code: QA and the Check see it before it lands', async () => {
+    const t = await stopsAfterTheCheck();
+    removeLeftFile(t);
+    const theirs = userPushes(t, THEIRS);
+    t.github.setState({ fail: { 'pr ready': 'GraphQL: something is not allowed' } });
+    await goesOn(t, READY);
+    await stops(t, /temper could not go on with the card:\n```text\n.*something is not allowed/);
+    assert.ok(isInWorktree(t, theirs));
+    t.github.setState({ fail: {} });
+    await goesOn(t, READY);
+    await landsAfterQaAndTheCheck(t);
+  });
+
+  test('and the Reviewer that goes on is not told to undo it', async () => {
+    const t = await claimed({ work: { 'reviewer 1': [[FAILS], session(...cleanReview)] } });
+    await stops(t, /The Reviewer .* stopped before it was done/);
+    userCommits(t, THEIRS);
+    t.writeInWorktree({ [LEFT]: 'x' });
+    await goesOn(t, READY);
+    await stops(t, /temper did not go on with the card\. These files/);
+    removeLeftFile(t);
+    await goesOn(t, READY);
+    await lands(t);
+    assert.equal(sessionsBy(t, 'reviewer', 1).length, 2);
+  });
+
+  test('and stays unknown when the clone could not be read at the first stop, though it can be at the next', async () => {
+    const strays = [writeFile('lib/stray.ts', 'x'), commit('lib/stray.ts'), bash('git config filter.x.clean cat'), FAILS];
+    const t = await claimed({ work: { 'reviewer 1': [strays, session(...cleanReview), session(...cleanReview)] } });
+    await stops(t, /git config has filter\.x/);
+    git(t.clone, 'config', '--unset', 'filter.x.clean');
+    t.writeInWorktree({ [LEFT]: 'x' });
+    await goesOn(t, READY);
+    await stops(t, /temper did not go on with the card\. These files/);
+    removeLeftFile(t);
     await goesOn(t, READY);
     await stops(t, /undo your changes to lib\/stray\.ts with/);
     assert.equal(held(t).progress.events.filter(({ kind }) => kind === 'others-committed').length, 1);
@@ -372,6 +447,16 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
     await stops(t, /stopped before it was done/);
     assert.match(t.needsYou()[0], /temper could not save what the Engineer \(task 1\) left unfinished: error: 'docs\/a\.md' is beyond a symbolic link/);
     assert.match(t.needsYou()[0], /The files: [^\n]*docs/);
+  });
+
+  test('cannot be named when no role is at work and the worktree cannot be read, and that is said', async () => {
+    const t = await claimed({ files: withInstall('git config filter.x.clean cat') });
+    await stops(t, /git config has filter\.x/);
+    assert.deepEqual(t.ran(), []);
+    assert.match(
+      t.needsYou()[0],
+      /\*\*Also:\*\* [^\n]*Before you move the card to Ready, commit any changed files in `[^\n`]*kan-1-export-csv`[^\n]*temper could not read which files are changed: [^\n]*filter\.x/,
+    );
   });
 
   // The Engineer has a commit of its own on the README when main changes it too.
@@ -466,6 +551,33 @@ describe('what a role reported before a stop that had another reason', { concurr
     await lands(t);
     const { stderr, snapshots } = roleSessionFiles(t.o, sessionsBy(t, 'engineer', 1)[0]);
     assert.deepEqual([existsSync(stderr), existsSync(snapshots)], [true, false]);
+  });
+});
+
+describe('a card that is deleted after it went on leaves no local files', { concurrency: 2 }, () => {
+  const isDeleted = async () => null;
+
+  test('when a role is at work again', async () => {
+    const t = await claimed({ work: { 'engineer 1': [ENGINEER_ASKS[0], [HANG]] } });
+    await stops(t, /asks you/);
+    await goesOn(t, answer(ANSWER));
+    await t.pollUntil(() => sessionsBy(t, 'engineer', 1).length === 2, 'the Engineer to go on');
+    assert.notDeepEqual(sessionIds(t).flatMap((id) => localFilesOf(t, id)), []);
+    t.ctx.board.columnOf = isDeleted;
+    t.ctx.cards = [];
+    assert.equal(await t.build.tick(t.ctx), 'finished');
+    assert.deepEqual(sessionIds(t).flatMap((id) => localFilesOf(t, id)), []);
+  });
+
+  test('when temper is about to say why it stopped again', async () => {
+    const t = await claimed({ work: { 'engineer 1': [ENGINEER_ASKS[0], [FAILS]] } });
+    await stops(t, /asks you/);
+    await goesOn(t, answer(ANSWER));
+    t.ctx.board.columnOf = isDeleted;
+    await t.finish();
+    assert.match(t.posts.join('\n'), /deleted from the board before temper could say why it stopped/);
+    assert.equal(sessionsBy(t, 'engineer', 1).length, 2);
+    assert.deepEqual(sessionIds(t).flatMap((id) => localFilesOf(t, id)), []);
   });
 });
 

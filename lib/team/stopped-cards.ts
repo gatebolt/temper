@@ -1,7 +1,7 @@
 import { prStore } from '../prs.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
-import type { Build } from './build.ts';
+import type { BranchTip, Build } from './build.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
 import { talkIn } from './core/decisions/questions.ts';
@@ -18,9 +18,8 @@ export type StoppedCard = {
   names: CardNames;
   worktree: CardWorktree;
   progress: Progress;
-  // The newest commit of its branch, which tells the commits of others from those of the team. Null when the clone could
-  // not be read.
-  tipAtStop: string | null;
+  // Tells the commits of others from those of the team.
+  tipAtStop: BranchTip;
   isInstalled: boolean;
   newCard: NewCard | null;
   wasOnGithub: boolean;
@@ -45,7 +44,7 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
     names,
     worktree,
     progress: progressAtStop(build),
-    tipAtStop: atStop?.tip ?? null,
+    tipAtStop: atStop?.tip ?? { commit: null },
     isInstalled,
     newCard,
     wasOnGithub: backup?.wasOnGithub() ?? false,

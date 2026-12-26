@@ -484,7 +484,21 @@ test('files that are not committed are named, with what to do about them before 
   }
 });
 
-const TEXTS = ['withDetails', 'filesNotCommitted'] as const;
+test('files that cannot be read are told, with what to do about them before the card can go on', () => {
+  const cleanUp =
+    'commit any changed files in `/clone/wt` or move them out of there, as temper goes on only from a clean worktree. ' +
+    'Commit with `git -c core.hooksPath=/dev/null commit`, as a role can write git hooks there. ';
+  const why = 'temper could not read which files are changed: it is gone.';
+  for (const [wayOn, text] of [
+    ['ready', `Before you move the card to Ready, ${cleanUp}${why}`],
+    ['answer', `Before you answer or move the card to Ready, ${cleanUp}${why}`],
+    ['none', 'temper could not read which files in `/clone/wt` are changed: it is gone.'],
+  ] satisfies [WayOn, string][]) {
+    assert.equal(stops.filesNotRead('it is gone', '/clone/wt', wayOn), text);
+  }
+});
+
+const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead'] as const;
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
 const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', { kind: 'died' })]],

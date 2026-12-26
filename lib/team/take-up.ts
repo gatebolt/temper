@@ -50,7 +50,7 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
     const whatToDo = canBeRestored ? stoppedUntilBranchIsBack : stopped;
     return blocked(whatToDo(`${NOT_STARTED[phase.what]}. ${taken.cannot}`, branch));
   }
-  const progress = phase.what === 'card' ? withCodeOfOthers(build.progress, phase.tipAtStop, worktree) : build.progress;
+  const progress = withCodeOfOthers(build, worktree);
   const now = draftAgain(ctx.host, pullRequest);
   await assignBot(o, ctx, card);
   const did = phase.what === 'card' ? GOES_ON : FIX_STARTS[now];
@@ -59,14 +59,16 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
     isTooEarlyToMerge: now === 'no-drafts',
   });
   dropFix(m.finishedCards, card.id);
-  return { phase: whereItStopped(build), changes: { progress, backup: build.startBackup(worktree, wasOnGithub) } };
+  const newBackup = build.startBackup(worktree, wasOnGithub);
+  return { phase: whereItStopped(build), changes: { progress, tipAtLastStop: null, backup: newBackup } };
 }
 
 // With no tip to compare with, all of it is tested and checked, and nothing in it is taken for the work of others.
-function withCodeOfOthers(progress: Progress, tipAtStop: string | null, worktree: CardWorktree): Progress {
+function withCodeOfOthers({ progress, tipAtLastStop }: Build, worktree: CardWorktree): Progress {
+  if (tipAtLastStop === null) return progress;
   const to = worktree.tip();
-  const from = tipAtStop ?? to;
-  if (tipAtStop !== null && !worktree.isCodeChanged(from, to)) return progress;
+  const from = tipAtLastStop.commit ?? to;
+  if (tipAtLastStop.commit !== null && !worktree.isCodeChanged(from, to)) return progress;
   return { plan: progress.plan, events: [...progress.events, { kind: 'others-committed', from, to }] };
 }
 

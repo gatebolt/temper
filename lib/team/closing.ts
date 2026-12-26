@@ -2,8 +2,14 @@ import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { BackupResult } from './backup.ts';
-import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
-import { filesNotCommitted, keepBothFirst, othersPushed, othersPushedAndLeftToUser } from './core/decisions/stops.ts';
+import type { Advance, BranchTip, Build, Ending, WorktreeAtStop } from './build.ts';
+import {
+  filesNotCommitted,
+  filesNotRead,
+  keepBothFirst,
+  othersPushed,
+  othersPushedAndLeftToUser,
+} from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
@@ -57,6 +63,7 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   const column = await ctx.board.columnOf(card.id);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);
+    deleteLocalFiles(build);
     return FINISHED;
   }
   await ticket.hideRole();
@@ -67,13 +74,8 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
 }
 
 function leaveWorktree(build: Build): WorktreeAtStop {
-  const { worktree } = build;
   const whyNotSaved = saveOpenRound(build);
-  return {
-    tip: unlessItFails(() => worktree?.tip()) ?? null,
-    notCommitted: unlessItFails(() => worktree?.changedFiles()) ?? [],
-    whyNotSaved,
-  };
+  return { tip: build.tipAtLastStop ?? tipOfBranch(build), notCommitted: filesLeft(build), whyNotSaved };
 }
 
 function saveOpenRound({ o, worktree, openRound }: Build): string | null {
@@ -87,11 +89,19 @@ function saveOpenRound({ o, worktree, openRound }: Build): string | null {
 }
 
 // NEEDS YOU says why the card stopped, whatever else cannot be read then.
-function unlessItFails<T>(read: () => T): T | null {
+function tipOfBranch({ worktree }: Build): BranchTip {
   try {
-    return read();
+    return { commit: worktree?.tip() ?? null };
   } catch {
-    return null;
+    return { commit: null };
+  }
+}
+
+function filesLeft({ o, worktree }: Build): WorktreeAtStop['notCommitted'] {
+  try {
+    return worktree?.changedFiles() ?? [];
+  } catch (err) {
+    return { unread: reasonOf(err, o) };
   }
 }
 
@@ -119,8 +129,10 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
 }
 
 function notCommittedInWords({ worktree, atStop }: Build, wayOn: WayOn): string | null {
-  if (worktree === null || atStop === null || atStop.notCommitted.length === 0) return null;
-  return filesNotCommitted(atStop.notCommitted, worktree.path, wayOn);
+  if (worktree === null || atStop === null) return null;
+  const { notCommitted } = atStop;
+  if ('unread' in notCommitted) return filesNotRead(notCommitted.unread, worktree.path, wayOn);
+  return notCommitted.length === 0 ? null : filesNotCommitted(notCommitted, worktree.path, wayOn);
 }
 
 export function whatIsNotOnGithub({ isPushed, waiting, refused }: BackupResult): string | null {

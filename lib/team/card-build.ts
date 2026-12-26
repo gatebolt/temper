@@ -21,7 +21,7 @@ import { workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
-import type { StoppedCard } from './stopped-cards.ts';
+import { deleteLocalFiles, type StoppedCard } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
@@ -50,10 +50,10 @@ export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finishe
 }
 
 export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {
-  const { tipAtStop, isInstalled, newCard, files } = stopped;
+  const { tipAtStop: tipAtLastStop, isInstalled, newCard, files } = stopped;
   const build = buildAgain(o, m, ctx, card, stopped);
-  const phase = { kind: 'taking-up', what: 'card', tipAtStop } as const;
-  return runBuild(ctx, { ...build, phase, isInstalled, newCard, files });
+  const phase = { kind: 'taking-up', what: 'card' } as const;
+  return runBuild(ctx, { ...build, phase, tipAtLastStop, isInstalled, newCard, files });
 }
 
 // Goes on from what the card's last build left, in the same worktree, so nothing that worked is installed again.
@@ -116,6 +116,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     installCommand: settings.install,
     isInstalled: false,
     newCard: null,
+    tipAtLastStop: null,
     atStop: null,
     ending: null,
     unsaved: null,
@@ -318,6 +319,7 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
   build.phase = { kind: 'finished' };
   const said = [`deleted from the board; what its last role did is in ${o.paths.state}.`, whatIsNotOnGithub(lastPush)];
   o.post(`${card.ticket} watch: note — ${said.filter((text) => text !== null).join(' ')}`);
+  deleteLocalFiles(build);
 }
 
 function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {
