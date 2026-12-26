@@ -666,8 +666,7 @@ function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Ou
     return note !== null && happens(0.2) ? NEEDS_README : {};
   }
   if (!happens(0.3)) return {};
-  if (role === 'qa')
-    return testedAs(...oneOf([['fail', 'pass'] as const, ['pass', 'fail'] as const, ['fail', 'fail'] as const]));
+  if (role === 'qa') return oneOf([testedAs('fail', 'pass'), testedAs('pass', 'fail'), testedAs('fail', 'fail')]);
   if (role === 'check') return asksFor(oneOf(['architect', 'tech-lead']), 'K1');
   if (role === 'tech-writer') return found(blockingFinding('W1'));
   if (role === 'reviewer') return oneOf([found(blockingFinding('R1')), STILL_R1]);

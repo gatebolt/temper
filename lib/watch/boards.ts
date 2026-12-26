@@ -7,7 +7,7 @@ import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
 import { block } from './block.ts';
 import { WatchRefused } from './refusals.ts';
-import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
+import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { rightsProblem } from './bot-rights.ts';
 import { forbidden, isForbidden, onCard, skip } from './forbidden.ts';
 import { openClone } from './clone.ts';

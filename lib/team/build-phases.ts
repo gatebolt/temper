@@ -36,7 +36,7 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
-      return phase.isMainNewer ? takeMainForInstall(build, ctx) : install(build);
+      return prepareWorktree(build, ctx, phase);
     case 'installing':
       return lookAtInstall(build, phase);
     case 'between':
@@ -95,6 +95,10 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
     phase: { kind: 'checked-out', isMainNewer: false },
     changes: { worktree, backup: build.startBackup(worktree, false) },
   };
+}
+
+async function prepareWorktree(build: Build, ctx: Ctx, { isMainNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
+  return isMainNewer ? takeMainForInstall(build, ctx) : install(build);
 }
 
 // A lockfile, the Install line or the gates can have changed on main.

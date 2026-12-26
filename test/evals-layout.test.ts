@@ -192,7 +192,9 @@ test("the second-try case gives the reason that code gives for the first try's r
     whySkillsWereLost: null,
     withoutSecrets: (text) => text,
   });
-  assert.deepEqual(problem, { refused: evalCase.invocation.retryNotes[0].why });
+  const [retryNote] = evalCase.invocation.retryNotes;
+  assert.ok(retryNote.reason === 'handoff-refused');
+  assert.deepEqual(problem, { refused: retryNote.why });
 });
 
 test('the engineer passes test-failed-alone only when the test failed in a call of its own', () => {

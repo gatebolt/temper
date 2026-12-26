@@ -1373,7 +1373,13 @@ test('what is open, in plain words', async () => {
   t.report({
     ...REPORT,
     current: { ticket: 'LINK-20', phase: 'land', startedAt: '2026-12-17T10:30:00.000Z' },
-    prs: [pr('LINK-1', 'ci'), pr('LINK-3', 'blocked'), pr('LINK-4', 'blocked'), pr('LINK-20', 'building'), pr(null, 'review')],
+    prs: [
+      pr('LINK-1', 'ci'),
+      pr('LINK-3', 'blocked'),
+      pr('LINK-4', 'blocked'),
+      pr('LINK-20', 'building'),
+      pr(null, 'review'),
+    ],
     blocked: ['LINK-3'],
     paused: ['LINK-9'],
   });

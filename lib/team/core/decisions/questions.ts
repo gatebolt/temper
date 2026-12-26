@@ -24,6 +24,7 @@ type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 type RoundAtWork = { asker: Worker | null; replies: readonly Reply[]; soFar: RoundSoFar | null };
 type Waiting = { question: OpenQuestion; asking: RoundAtWork };
+type WorkEvent = Exclude<CardEvent, { kind: 'asked' | 'answered' | 'user-answered' | 'retried' }>;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
 
 export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user'; whyUser: string | null };
@@ -60,6 +61,13 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...afterUser(state, event.answer), askedAbout: [] };
     case 'retried':
       return afterUser(state, null);
+    default:
+      return afterWork(state, event);
+  }
+}
+
+function afterWork(state: State, event: WorkEvent): State {
+  switch (event.kind) {
     case 'stopped':
       return { ...state, goingOn: withNewTries({ ...state.goingOn, soFar: event.soFar ?? state.goingOn.soFar }) };
     // temper's own steps end no role's round: the Check gets its answer after the clear-out.
