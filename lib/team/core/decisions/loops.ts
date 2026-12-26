@@ -21,8 +21,8 @@ type Loop = {
   sameFindingCounts: boolean;
   decider: (last: FailedWork) => Decider;
 };
-// A judge's failures on one piece of work since it last passed or the user answered, and the decision made about them,
-// if there is one.
+// A judge's failures on one piece of work since it last passed, or since the user answered or commented, and the
+// decision made about them, if there is one. `last` can be older than a comment, as it still has to be fixed.
 export type Streak = {
   judge: Judge;
   task: TaskRef;
@@ -77,7 +77,10 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
   );
   const decisions = failures.flatMap(({ at }) => newestDecisionAfter(events, at) ?? []);
   const newest = troubleAt({ last, sentUp });
-  const answeredAt = events.findLastIndex((_, at) => at < newest && isAnswerForFixer(events, at));
+  const answeredAt = Math.max(
+    events.findLastIndex(({ kind }) => kind === 'commented'),
+    events.findLastIndex((_, at) => at < newest && isAnswerForFixer(events, at)),
+  );
   const sinceAnswer = <T extends { at: number }>(placed: readonly T[]) => placed.filter(({ at }) => at > answeredAt);
   const streak: Streak = {
     judge,

@@ -53,6 +53,7 @@ export type Note = NoteHeader &
     | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
     | { reason: 'question'; questions: Questions }
     | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
+    | { reason: 'changes-requested'; comments: [RequestedChange, ...RequestedChange[]] }
   );
 export type PrComment = {
   id: string; // 'comment-12', 'review-12' or 'line-12': GitHub numbers each of its three lists by itself
@@ -61,6 +62,7 @@ export type PrComment = {
   place: { file: string; line: number | null } | null; // line null: on the whole file
 };
 export type CommentAnswer = { n: number; kind: 'change' | 'no change' | 'unclear'; words: string }; // n counts from 1
+export type RequestedChange = Omit<PrComment, 'id'> & { n: number; decided: string | null }; // decided null: the Tech lead still has to decide
 export type PreviousAnswer = { id: string; status: 'fixed' | 'still'; text: string };
 export type HandoffStart = HandoffName & { summary: string };
 export type DoneHandoff = HandoffStart & {

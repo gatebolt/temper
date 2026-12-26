@@ -2,7 +2,16 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, FailedTry, HandoffName, Model, QuestionHandoff, Role, TaskRef } from '../types.ts';
+import type {
+  DoneHandoff,
+  FailedTry,
+  HandoffName,
+  Model,
+  PrComment,
+  QuestionHandoff,
+  Role,
+  TaskRef,
+} from '../types.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
@@ -31,6 +40,8 @@ export type CardEvent =
   | { kind: 'base-merged' }
   | { kind: 'scratch-cleared' }
   | { kind: 'ready-to-merge' }
+  // Only ever on a finished card.
+  | { kind: 'commented'; comments: readonly [PrComment, ...PrComment[]] }
   | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar }
   // An expert's answer, never a decision.
   | ({ kind: 'answered' } & AcceptedRound)

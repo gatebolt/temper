@@ -697,6 +697,52 @@ describe('a decision that hides a changed plan or design', { concurrency: 4 }, (
   });
 });
 
+describe('a round about comments that changes the plan or the design', { concurrency: 4 }, () => {
+  const SLUG = 'kan-12-export-csv';
+  const PLANNING = { [designPath(SLUG)]: `${DESIGN}\n`, [planPath(SLUG)]: `${planText()}\n` };
+  const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
+  const comments = [
+    { n: 1, author: 'ana', text: 'The button should say "Download"', place: null, decided: null },
+    { n: 2, author: 'ana', text: 'Why not JSON?', place: null, decided: null },
+    { n: 3, author: 'ana', text: 'Move the button', place: null, decided: null },
+  ];
+  const about = { role: null, task: 'card', round: 2 };
+  const TECH_LEAD_ON_COMMENTS = {
+    step: { ...TECH_LEAD, round: 2, note: { from: 'user', to: 'tech-lead', about, reason: 'changes-requested', comments } },
+    work: [],
+    example: ROLE_SPECS['tech-lead'].examples.findIndex(({ facts }) => facts.note?.reason === 'changes-requested'),
+  };
+
+  const cardWithPlanning = () => {
+    const t = cardAtWork();
+    commitFiles(t.worktree.path, PLANNING);
+    t.worktree.clearScratch();
+    return t;
+  };
+  const reports = ({ step, work, example }, ...planningWork) => (order) => [
+    ...loadSkills(step.role), ...work, ...planningWork,
+    ...handOver(order, exampleFor(order, example).replace(/^about: .*$/m, 'about: the whole card, round 2')),
+  ];
+
+  for (const file of Object.keys(PLANNING)) {
+    for (const by of [TECH_LEAD_ON_COMMENTS]) {
+      test(`is refused when the ${by.step.role} changes ${file}, until it is put back`, async () => {
+        const t = cardWithPlanning();
+        const known = { ...PLANNED, events: READY_TO_BUILD };
+        const edit = [writeFile(file, `${PLANNING[file]}\nMore.`), commitOnly(file)];
+        const first = await play(t, by.step, { ...known, actionsFor: reports(by, ...edit) });
+        assert.deepEqual(first.result, {
+          kind: 'refused', refused: `${file}: it changed, but this round leaves it as it is: ${PUT_BACK}`,
+        });
+        const putBack = [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
+        const again = secondTry(first.round, whyTryAgain(first.result), t.worktree);
+        const { result } = await playRound(t, again, { ...known, actionsFor: reports(by, ...putBack) });
+        assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      });
+    }
+  }
+});
+
 for (const [what, plan] of [['no plan', null], ['a plan without the task', [{ ...TASK, n: 2 }]]]) {
   test(`an Engineer's round with ${what} is temper's mistake, not the Engineer's`, async () => {
     const t = cardAtWork();

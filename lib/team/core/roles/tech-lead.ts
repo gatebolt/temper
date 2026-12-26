@@ -1,7 +1,8 @@
 import { planPath } from '../card-files.ts';
 import { SPLIT_PIECE } from '../split.ts';
-import type { HandoffFacts, KeyCondition, KeyRule, Note, RoleSpec } from '../types.ts';
+import type { HandoffFacts, KeyCondition, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
 import { withAnswer } from './answer.ts';
+import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -16,6 +17,10 @@ const KEYS: readonly KeyRule[] = [
   { key: 'tasks', shape: 'value', required: PLANNED, valueFormat: COUNT },
   { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE },
 ];
+
+function keys({ note }: RoleContext): readonly KeyRule[] {
+  return note?.reason === 'changes-requested' ? [COMMENTS] : withAnswer(KEYS, note);
+}
 
 const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [], committedFiles: [] };
 
@@ -95,17 +100,49 @@ const changedPlanHandoff = [
   '',
 ].join('\n');
 
+const commentsNote: Note = {
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'changes-requested',
+  comments: [
+    {
+      n: 1,
+      author: 'ana',
+      text: 'The button should say "Download"',
+      place: { file: 'lib/export/csv.ts', line: 12 },
+      decided: null,
+    },
+    { n: 2, author: 'ana', text: 'Why not JSON?', place: null, decided: null },
+    { n: 3, author: 'ana', text: 'Move the button up', place: null, decided: null },
+  ],
+};
+
+const commentsHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: Answered the three comments; one of them is a change.',
+  'comments:',
+  '- P1 — change — the button\'s text becomes "Download"',
+  '- P2 — no change — the design asks for a CSV file',
+  '- P3 — unclear — which of the two buttons do you mean?',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
   findingPrefix: null,
-  keys: ({ note }) => withAnswer(KEYS, note),
-  validate: () => null,
+  keys,
+  validate: (handoff, { note }) => commentAnswersProblem(handoff, note),
   examples: [
     { text: planHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: splitHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...planFacts, note: planQuestion }, task: 'card', round: 1 },
     { text: decisionHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: changedPlanHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
+    { text: commentsHandoff, facts: { ...planFacts, note: commentsNote }, task: 'card', round: 2 },
   ],
 };

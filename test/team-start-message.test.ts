@@ -794,3 +794,28 @@ test('an Engineer who fixes the whole card may prove it with the tests of any ta
   assert.ok(taskFix.includes(ofOwnTask), taskFix);
   assert.ok(!taskFix.includes(ofAnyTask), taskFix);
 });
+
+function withComments(role: 'tech-lead' | 'engineer') {
+  const isDecided = role === 'engineer';
+  const note: Note = {
+    ...noteTo(role),
+    from: isDecided ? 'tech-lead' : 'user',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'changes-requested',
+    comments: [{ n: 1, author: 'ana', text: 'Fix it', place: null, decided: isDecided ? 'it is fixed' : null }],
+  };
+  return { task: 'card', round: 2, note, notePath: 'n.md', retryNotes: [] } as const;
+}
+
+test('a Tech lead with comments is told how to answer them, and not how to write a plan', () => {
+  const block = rulesBlock(invocation('tech-lead', withComments('tech-lead')));
+  const rule =
+    "Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc. Say no change when nothing must change, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.";
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.match(
+    block,
+    /^- comments, required: "comments:" then "- <id> — change\|no change\|unclear — <one sentence>" lines$/m,
+  );
+  assert.doesNotMatch(block, /give each task these lines|^- (points|plan|tasks|split|answer)\b/m);
+  assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /Answer each comment/);
+});

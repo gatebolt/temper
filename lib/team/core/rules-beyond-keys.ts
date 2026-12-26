@@ -7,6 +7,7 @@ import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
+import { COMMENTS } from './roles/comment-answers.ts';
 import {
   NOTHING_TO_FIX,
   OUTSIDE_DESIGN,
@@ -23,6 +24,19 @@ import type { Invocation, KeyRule, Role } from './types.ts';
 const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
+
+const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`;
+const ANSWER_COMMENTS_RULE = [
+  `Answer each comment of the note once, under ${COMMENTS.key}. Your sentence is shown on the pull request, so write it for the reader.`,
+  'Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc.',
+  'Say no change when nothing must change, and give the reason.',
+  "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.",
+  "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
+].join(' ');
+
+function isAboutComments({ note }: Invocation): boolean {
+  return note?.reason === 'changes-requested';
+}
 
 function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
@@ -139,7 +153,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   'tech-lead': (invocation) =>
     paragraphs(
-      `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
+      isAboutComments(invocation) ? ANSWER_COMMENTS_RULE : PLAN_LINES_RULE,
       answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
     ),
