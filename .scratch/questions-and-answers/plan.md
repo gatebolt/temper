@@ -34,7 +34,7 @@ every gate command in `.claude/temper.md` once; not an implementer.
 ## Global Constraints
 
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
-- Test files run 8 at a time: `fnm exec --using=26 node --test --test-concurrency=8 test/<file> ...`. The shell's own Node is 22, which is too old.
+- Test files run 14 at a time: `fnm exec --using=26 node --test --test-concurrency=14 test/<file> ...`. The shell's own Node is 22, which is too old.
 - Work only in this worktree. Never `git stash`, never push, never dispatch a subagent from a task.
 - Code reads clearly without comments, names say what they do, conventions are followed, nothing is invented. No eslint-disable, no shims, no compatibility with old data, no toggle. Any breach blocks.
 - `lib/team/**` and `lib/watch/**`: 400 lines a file, 60 a function, complexity 12. `lib/team/core/**` does no I/O.
