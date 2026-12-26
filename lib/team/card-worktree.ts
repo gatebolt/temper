@@ -41,7 +41,8 @@ type Committing = {
 };
 
 const SCRATCH = '.scratch';
-const CONFLICT_MARKERS = /^<{7} [^]*^>{7} /m;
+const LIKE_CONFLICT_MARKERS = /^<+ [^]*^>+ /m;
+const USUAL_MARKER_SIZE = 7;
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
   const name = slugOf(title, 'card');
@@ -209,13 +210,22 @@ function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, me
 // A role can stage a file with its conflict markers still in it, and then git takes the conflict for solved.
 function filesInConflict(folder: string, git: WorktreeGit): string[] {
   const unmerged = nulSeparated(git('diff', '--name-only', '--diff-filter=U', '-z', IGNORE_NESTED_CHANGES));
-  const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(folder, file));
+  const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(folder, file, git));
   return [...new Set([...unmerged, ...marked])];
 }
 
-function hasConflictMarkers(folder: string, file: string): boolean {
+function hasConflictMarkers(folder: string, file: string, git: WorktreeGit): boolean {
   const text = textInside(folder, file);
-  return text !== null && CONFLICT_MARKERS.test(text);
+  if (text === null || !LIKE_CONFLICT_MARKERS.test(text)) return false;
+  const size = conflictMarkerSize(file, git);
+  return new RegExp(`^<{${size}} [^]*^>{${size}} `, 'm').test(text);
+}
+
+// As git reads it: whatever is no size counts as not set.
+function conflictMarkerSize(file: string, git: WorktreeGit): number {
+  const [, , value] = nulSeparated(git('check-attr', '-z', 'conflict-marker-size', '--', file));
+  const size = Number.parseInt(value, 10);
+  return size > 0 ? size : USUAL_MARKER_SIZE;
 }
 
 function textInside(folder: string, file: string): string | null {

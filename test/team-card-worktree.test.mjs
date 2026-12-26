@@ -567,7 +567,7 @@ test('with nothing unfinished there is no commit, also when a staged change was 
 const MARKED = '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> origin/main\n';
 
 // Main and the card both changed the README. `mainFiles` come in with the merge.
-function mergeInConflict({ files, mainFiles = {} } = {}) {
+function mergeInConflict({ files, mainFiles = {}, marked = MARKED } = {}) {
   const repo = cardAtWork({ files: { 'README.md': '# a repo\n', ...files } });
   const { host, clone, worktree, pushFiles } = repo;
   const mine = commitFiles(worktree.path, { 'README.md': 'mine\n' });
@@ -578,9 +578,23 @@ function mergeInConflict({ files, mainFiles = {} } = {}) {
     ...repo, mine, newest,
     merge() {
       assert.throws(() => git(worktree.path, 'merge', '-q', 'origin/main'));
-      assert.equal(readFileSync(join(worktree.path, 'README.md'), 'utf8'), MARKED);
+      assert.equal(readFileSync(join(worktree.path, 'README.md'), 'utf8'), marked);
     },
   };
+}
+
+for (const size of [3, 12]) {
+  test(`staged markers of ${size} characters, which the repo asks for, are still a conflict`, () => {
+    const marked = MARKED.replace(/([<=>])\1{6}/g, (marker) => marker[0].repeat(size));
+    const files = { '.gitattributes': `*.md conflict-marker-size=${size}\n` };
+    const { worktree, mine, merge } = mergeInConflict({ files, marked });
+    merge();
+    git(worktree.path, 'add', 'README.md');
+    worktree.undoConflict();
+    assert.equal(worktree.head(), mine);
+    assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
+    assert.deepEqual(worktree.changedFiles(), []);
+  });
 }
 
 test('a merge that is solved but not committed is saved as a merge, so that main still counts as merged', () => {
