@@ -706,10 +706,10 @@ every round, also while a card is being built.
   A finished pull request that [needs a fix](#when-something-goes-wrong) comes before any
   new card. So does a card that goes on after your answer or a move to Ready. Both wait
   for the card being built.
-  After a restart, a card found In Progress that has no finished pull request to follow
-  goes to Blocked first: temper cannot carry on with a half-built card then until
-  [TEMPER-126](#what-temper-builds-today), which adds carrying on after a crash or a
-  restart.
+  A card found In Progress that temper neither builds nor holds, as after a restart or
+  when you drag a new card there, goes to Blocked first. temper cannot carry on with a
+  half-built card after a restart until [TEMPER-126](#what-temper-builds-today), which
+  adds carrying on after a crash or a restart.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -1013,7 +1013,7 @@ request also ends a build.
   times in a row over at least 15 minutes (a token missing a permission, say), its
   card goes to Blocked with a NEEDS YOU comment naming the error, and the error
   is no longer logged every cycle. Fix the cause and move the card to Ready: the
-  watcher follows the PR again. A card in Backlog or Done stays there instead. While
+  watcher follows the PR again. A card in Backlog or Done stays there. While
   the team is still building the card, the build goes on instead.
 - **Keeping PRs current.** When main moves, the watcher merges main into the finished
   PR's branch and pushes. It never rebases or force-pushes. A conflict sends the card
