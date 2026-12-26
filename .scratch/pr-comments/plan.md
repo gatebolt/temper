@@ -54,7 +54,7 @@ upkeep of a finished pull request (lib/watch/pr-comments.ts)
 | `lib/upkeep.ts`, `watch/pr-upkeep.ts`, `watch/types.ts`, `watch/options.ts`, `role-phases.ts`, `closing.ts` | call the two new modules at the right moments | C | 36 | 294 → 298, 165 → 172, 148 → 153, 189 → 191, 145 → 148, 187 → 190 |
 | `README.md`, `evals/tech-lead-three-comments/` | docs, one eval | C | 28 | |
 
-Paths that start with `core/` are under `lib/team/`, and bare names are in `lib/team/`. No file passes 400 lines, so none needs a split. `card-build.ts` (371) and `core/decisions/stops.ts` (354) don't change.
+Paths that start with `core/` are under `lib/team/`, and bare names are in `lib/team/`. No file passes 400 lines, so none needs a split. `card-build.ts` goes from 371 to 375 in task C, and `core/ticket/needs-you.ts` from 57 to 65. `core/decisions/stops.ts` (354) doesn't change.
 
 **Planned: about 850 lines of code (A 245, B 270, C 335, shared docs in C). Times 2.5: about 2,125.** C grew from 305 when its design was attacked. The earlier 490 left out the mark, the note's rules and examples, the replies that wait when GitHub is down, and the way back to the team. Tests are not counted.
 
@@ -216,8 +216,9 @@ Not in the docs:
 18. "Ready to merge" is worked out in one place, from the pull request, at the poll after the checks are green. If wrong: one call in `upkeep.ts`.
 19. Replies are posted after a card's upkeep, not before, so that a "Ready to merge" that upkeep has just made untrue is never posted. If wrong: the order of two lines.
 20. No reply is ever given up because GitHub refuses it: it waits, and the log says so once. Without the right to post, all later ones would fail too, and they come in order once the token is right. If wrong: one condition.
-21. A stop reply says what is needed in one of three fixed sentences and points to NEEDS YOU, as its options can hold paths and commands of the VM. If wrong: one table.
+21. A stop reply says what is needed in one of three fixed sentences and points to NEEDS YOU, as its options can hold paths and commands of the VM. If wrong: one table. For the same reason it gives only the first line of what happened. If wrong: one function.
 22. In Done, waiting replies are kept, not dropped, in case the card comes back. If wrong: one condition.
+23. Without a `changed` reply, "Ready to merge" says only that the team is done, not that nothing was changed: a fix that no comment asked for, or a reply lost at a restart, leaves no `changed` there. With one, "have passed the change" is always true: a change reaches landing only through the Reviewer, QA and the Check. If wrong: one text.
 
 Known limits: an approval with a text such as "LGTM" is a comment, so it starts a round. The proof of a failing test counts only in the plan's test files, as in every fix of the whole card: with a new test file the Engineer gives the reason instead. A comment is not read while its card is in Testing, Blocked, Backlog or Done. A `changed` reply can name a commit that GitHub gets a little later, when a push fails and the post doesn't. "Have passed the change" speaks of the team's change, not of commits that the user pushed later. When replies could not be posted before a restart, a change that was made can get "temper has restarted". When a pull request whose round is over breaks before its "Ready to merge" was posted, or breaks after a restart, only the card says so. With a token of a GitHub App temper wouldn't see its own replies: it needs the user's.
 
@@ -307,7 +308,7 @@ Don't merge yet.
 | `readReply` | as above; `Don't merge yet.` only when there is a change |
 | `changedReply` | `🔧 temper: Engineer: <summary> (<commit>).` |
 | `readyReply`, changed | `🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.` |
-| `readyReply`, not changed | `🔧 temper: nothing was changed. Ready to merge.` |
+| `readyReply`, no `changed` reply known | `🔧 temper: the team is done. Ready to merge.` |
 | `stoppedReply` | `🔧 temper: the team has stopped: <happened>. What is needed, on the card <ticket>: <needed>. Don't merge yet.` |
 | `restartedReply` | each comment quoted, with a blank line after each quote, then `🔧 temper: temper has restarted since it finished this pull request, so it can't act on this. Make the change on the branch yourself, or make a new card for it.` |
 | `placeLostReply` | `🔧 temper: temper has restarted and lost its place in this change. The card says what you can do. Don't merge yet.` |
@@ -409,6 +410,7 @@ A second paragraph of the same rule, with the card's scratch folder filled in (`
 - `newComments`: a `stopped` mark doesn't make its comments known. The other moments do.
 - `withWaiting` is new.
 - `stoppedReply`: `nth` becomes `at`, the time of the stop in milliseconds, so the mark is `stopped-<at>`. `STOP` in `test/team-pr-replies.test.ts` changes with it.
+- `readyReply` without a change says "the team is done." in place of "nothing was changed."
 - `restartedReply` says "temper has restarted, so it can't act on this.", without "since it finished this pull request": the pull request can be half-built. `RESTARTED` in the same test changes.
 
 **Produces**
@@ -490,12 +492,19 @@ export function postReplies(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): 
 
 | Stop | `happened` | `needed`, after "What is needed, on the card KAN-1: " |
 |---|---|---|
-| `wayOn` is `answer` | `inOneLine` of the redacted `happened` | `a comment there that starts with "Answer:", as its NEEDS YOU says` |
+| `wayOn` is `answer` | `inPublic` of the redacted `happened` | `a comment there that starts with "Answer:", as its NEEDS YOU says` |
 | `ready` | the same | `put right what its NEEDS YOU names, then move it to Ready` |
 | `none` | the same | `its NEEDS YOU says what you can do` |
 | moved by the user | `the card was moved to <column>` | `move it to Ready, and the team goes on` |
 
-The options of NEEDS YOU are not quoted, as they can hold a path on the VM and git commands.
+The options of NEEDS YOU are not quoted, as they can hold a path on the VM and git commands. Of `happened`, only the first line is, as the lines after it hold what a role, git, a gate or GitHub said. `inPublic(happened)` is new in `core/ticket/needs-you.ts`, beside `inOneLine`, which stays for the log:
+- one line: that line, as it is;
+- more lines, and the first ends with `:`: the first line and ` see the card`;
+- more lines, and the first ends otherwise: the first line and ` See the card.`
+
+So a first line may hold only what everybody may read. Two kinds of stop break that today, and are put right where they are written:
+- `whatFailed` in `card-build.ts` gives the place of a role's log on the VM in its first line. It now says only `temper could not put all of the history of <worker> on the card`. A new `whereItsLogIs(phase): string[]` gives `its log is kept at <path>` or `there is no copy of its log` for the phase `saving`, and nothing for the others. `waitOrEnd` puts it in the details, after the reason; `goOnWithout` puts it after the reason, with `; ` between them.
+- The two stops for red CI in `lib/upkeep.ts` speak of "the comment above", which is on the card. That sentence starts on a line of its own (`\n` in place of the space before "The end of its log" and "The comment above").
 
 **Redaction.** Ids and marks are matched on the raw comments before anything is redacted, and ids are never redacted, so a secret can't break the match. The report and the stop are redacted (`redactedAll`, `redacted`) before they go to `replies.ts`, and comments once more, as a secret can have become known since. A finished `PrReply` is never redacted again, as that could change its mark.
 
@@ -544,17 +553,38 @@ The options of NEEDS YOU are not quoted, as they can hold a path on the VM and g
 - stopped twice in one round: two replies, from the build and also from upkeep (CI red on main too, twice)
 - moved to Backlog while a role works: the stop reply names the column; moved to Ready or Done, or to Done during landing: none
 - a stop because others pushed: neither the worktree's path nor a git command is in the reply
+- a stuck role: "The Engineer (the whole card, round 2) got stuck. This is the command that failed, and its error: see the card.", without the command, its path and its error
+- Kaneo refuses for good to take a role's history, in a comment round: the stop reply has no path; NEEDS YOU has the log's place in its details
+- `inPublic`: one line, a first line with a colon, and one with a full stop
+- a comment that needs no change, then red CI at the poll at which `ready` is queued: the Engineer fixes it, and the last reply is "the team is done. Ready to merge."
+- a change whose `changed` reply still waits when temper restarts, with `ready-to-land` on the card: `read`, then "the team is done. Ready to merge."
 - ready once, also when main is merged again later
 - a repo without drafts: "Don't merge yet" on the pull request and in STATUS
 - a secret in a comment, a summary or a stop is not in the reply
 
 **The whole way, the README and the eval (old 15):**
 - the whole watcher, from a comment to "Ready to merge", with the exact comments on the pull request
-- the same with nothing to change
+- the same with nothing to change: it ends with "the team is done. Ready to merge."
 - a change, and during the work a comment that needs none: one "Ready to merge" at the end, which says "have passed the change" and names both
 - an "unclear", then the user's answer "the top one": the Tech lead's start message names both folders, the earlier report and note are there in the worktree, and the change is made
 - the eval `tech-lead-three-comments`: a change, no change, unclear
 - the README: how to comment, whose comments count, that an edit doesn't, what each reply means, what happens after a restart, and that the first start with this version answers the old comments on every open pull request once with "temper has restarted"
+
+**Fix round 1, after review 1.** The rules are above; this is all that changes, about 20 lines.
+- Code: `core/pull-request/replies.ts` (one text), `core/ticket/needs-you.ts` (`inPublic`), `lib/team/pull-request-replies.ts` (`inPublic` for `inOneLine`), `lib/team/card-build.ts` (`whatFailed`, `whereItsLogIs`), `lib/upkeep.ts` (two line breaks).
+- README, the table of replies. The row `… Ready to merge.`: "The team is done, and GitHub's checks have passed, if the repo has any." The row `the team has stopped`: "The card needs you. The reply says in one line what happened. The card's NEEDS YOU has the rest, and what you can do." The sentence below the table: "The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply that the team has stopped or lost its place."
+- Tests that change:
+  - `test/team-pr-replies.test.ts`: the text of `readyReply` without a change.
+  - `test/watch-pr-comments.test.mjs`: the constant `NOTHING_CHANGED` becomes `TEAM_IS_DONE` with the new text, used in "with nothing to change, only the Tech lead works" and "an unclear comment is asked about, …"; and the comment by temper itself that quotes the old text.
+  - `test/team-pr-replies-build.test.mjs`: "a stop gives what happened on one line, without secrets" expects `It failed: see the card. What is needed`, with the secret now in the first line, so that redaction is still tested. "in upkeep, as CI is red on main too, says so each time" also expects `starts no fix. See the card. What is needed`, and no "comment above".
+  - `test/team-build-failures.test.mjs`: "that the ticket refuses for good says in NEEDS YOU what is missing" expects `on the card: too large; its log is kept at `.
+- New tests, in `test/team-pr-replies-build.test.mjs`:
+  - "a stuck role gives neither its command nor a path"
+  - "a role whose history the card refuses gives no path of its log" (through the watcher: Kaneo answers 413 to a STATUS that has `The Tech lead: `)
+  - "what happened is told by its first line, and points to the card when there is more" (the three cases of `inPublic`)
+  - "that the team is done, when only red CI was fixed after a comment that needs no change"
+  - "that the team is done, when the reply about the change was lost at a restart"
+- Commit: `fix(TEMPER-125): say only what is true and public on the pull request`
 
 **Commits**
 1. `feat(TEMPER-125): take comments on a finished pull request to the team`
