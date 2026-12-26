@@ -97,8 +97,10 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToFix: async () => false,
+    sendToTeam: async () => false,
     finishSending: async () => false,
+    takeNew: async () => false,
+    sayPlaceLost: () => {},
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
@@ -210,7 +212,8 @@ describe('a card in Backlog', () => {
       const t = await setup({ column: 'Backlog', ...options });
       mainMoves(t);
       const before = t.comments();
-      const neverFixed = { sendToFix: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on') };
+      const neverFixed = { sendToTeam: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on'),
+        takeNew: () => assert.fail('comments taken') };
       assert.deepEqual([await t.upkeep(neverFixed), await t.upkeep(neverFixed)], ['skipped', 'skipped']);
       assert.deepEqual(t.told, [ON_HOLD]);
       assert.deepEqual([t.pushes(), t.comments()], [[], before]);
@@ -347,7 +350,7 @@ test('a long log of a failed CI keeps its end', async () => {
 });
 
 // What the watcher gives upkeep for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return true; } });
 
 test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
@@ -617,6 +620,22 @@ test('a card on its way to a fix is only sent on: no merge of main, and no look 
   moveMain(t);
   const host = { ...t.host, checks: () => assert.fail('asked for checks') };
   assert.equal(await t.upkeep({ host, finishSending: async () => true }), 'fixing');
+  assert.deepEqual(t.pushes(), []);
+});
+
+test('new comments are looked for after what was half sent, and before main is merged and CI is asked', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t);
+  const asked = [];
+  const speaker = (isHalfSent) => ({
+    finishSending: async () => { asked.push('half sent'); return isHalfSent; },
+    takeNew: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
+  });
+  const host = { ...t.host, checks: () => assert.fail('looked at CI') };
+  assert.equal(await t.upkeep({ host, ...speaker(true) }), 'fixing');
+  assert.deepEqual(asked.splice(0), ['half sent']);
+  assert.equal(await t.upkeep({ host, ...speaker(false) }), 'fixing');
+  assert.deepEqual(asked, ['half sent', 'comments of KAN-1 on #1']);
   assert.deepEqual(t.pushes(), []);
 });
 

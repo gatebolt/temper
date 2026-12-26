@@ -1,12 +1,12 @@
 import type { Card } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { continueStory } from '../team/card-ticket.ts';
-import type { LandingFailure } from '../team/core/decisions/history.ts';
+import type { WorkForTeam } from '../team/core/decisions/history.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
-import { temperStopped, waitsForFix, whatBroke } from '../team/core/ticket/story-changes.ts';
+import { goesBackToTeam, temperStopped, whyBackToTeam } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
-import { dropFix, failureToFix, markToFix, type FinishedCard } from '../team/finished-cards.ts';
+import { dropFix, markToGoOn, workToGoOn, type FinishedCard } from '../team/finished-cards.ts';
 import { COLUMN, KEPT_BY_USER, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -18,10 +18,10 @@ export type CardSpeaker = {
   isHeld(card: Card): boolean;
   // A card in Backlog or Done stays there, and nobody is asked.
   block(card: Card, needs: NeedsYou): Promise<void>;
-  // Back to the team, with a failure that has no secrets in it. False when temper does not hold the card, or the user
-  // moved it out of In Progress and In Review: the caller then Blocks it.
-  sendToFix(card: Card, failure: LandingFailure): Promise<boolean>;
-  // For a card that Kaneo kept from being sent. False when the card is not on its way to a fix.
+  // Back to the team, with work that has no secrets in it. False when temper does not hold the card, or the user moved
+  // it out of In Progress and In Review: the caller then Blocks it for a failure, and leaves comments for later.
+  sendToTeam(card: Card, work: WorkForTeam): Promise<boolean>;
+  // For a card that Kaneo kept from being sent. False when the card is not on its way to the team.
   finishSending(card: Card): Promise<boolean>;
 };
 
@@ -38,21 +38,21 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
 
   async function finishSending(card: Card): Promise<boolean> {
     const finished = heldCard(card);
-    const failure = finished === undefined ? null : failureToFix(finished);
-    if (finished === undefined || failure === null) return false;
-    await send(card, finished, failure);
+    const work = finished === undefined ? null : workToGoOn(finished);
+    if (finished === undefined || work === null) return false;
+    await send(card, finished, work);
     return true;
   }
 
   // The label and the record come last: they bring landing or upkeep back here when Kaneo fails before.
-  async function send(card: Card, { progress }: FinishedCard, failure: LandingFailure): Promise<void> {
-    await tell(card, waitsForFix(failure, nextStep(progress)));
+  async function send(card: Card, { progress }: FinishedCard, work: WorkForTeam): Promise<void> {
+    await tell(card, goesBackToTeam(work, nextStep(progress)));
     if (card.column !== COLUMN.inProgress && (await isStillThere(card))) {
-      await ctx.board.moveCard(card.id, COLUMN.inProgress, `Back to the team: ${whatBroke(failure)}`);
+      await ctx.board.moveCard(card.id, COLUMN.inProgress, `Back to the team: ${whyBackToTeam(work)}`);
     }
     if (card.labels.includes(LABEL.readyToLand)) await ctx.board.unlabel(card.id, LABEL.readyToLand);
     prStore(o.paths.prs).update(card.id, { phase: 'building', noneSeen: 0 });
-    o.post(`${card.ticket} watch: back to the team — ${whatBroke(failure)}`);
+    o.post(`${card.ticket} watch: back to the team — ${whyBackToTeam(work)}`);
     m.saidToGoOn.add(card.id);
   }
 
@@ -69,12 +69,12 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
       }
       dropFix(m.finishedCards, card.id);
     },
-    async sendToFix({ id }, failure) {
+    async sendToTeam({ id }, work) {
       // The user may have moved it since the caller read it, as gates can run for long.
       const card = await ctx.board.getCard(id);
       const finished = heldCard(card);
       if (finished === undefined) return false;
-      if (!finished.isToFix) markToFix(finished, failure);
+      if (!finished.isToFix) markToGoOn(finished, work);
       return finishSending(card);
     },
     finishSending,

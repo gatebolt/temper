@@ -96,6 +96,9 @@ export type Memo = {
   // By card id.
   finishedCards: Map<string, FinishedCard>;
   stoppedCards: Map<string, StoppedCard>;
+  // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also at
+  // the poll after that, as a comment can come within the same second as a read.
+  conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
   // By card id: STATUS says that temper goes on with the card, and it has not started yet.
   saidToGoOn: Set<string>;
   // By project id: which Blocked card that temper does not hold is read next.

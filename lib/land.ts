@@ -621,7 +621,7 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {}, secrets, tell, block, isHeld, sendToFix,
+  events = () => {}, secrets, tell, block, isHeld, sendToTeam,
   gatesCommand = GATES_COMMAND, env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
@@ -724,7 +724,10 @@ export async function landCard({
     return { ok: false, reason: 'stopped', aborted: true };
   }
   if (refusal) {
-    if (refusal.failure !== null && await sendToFix(card, refusal.failure)) return { ok: false, reason: refusal.message };
+    const { failure } = refusal;
+    if (failure !== null && await sendToTeam(card, { kind: 'landing-failed', failure })) {
+      return { ok: false, reason: refusal.message };
+    }
     movedTo = await movedAwayTo(land);
     if (movedTo !== null) return leaveWhereMoved(land, movedTo);
     return leaveToUser(land, refusal, branch);

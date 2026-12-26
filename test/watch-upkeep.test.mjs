@@ -302,6 +302,7 @@ describe('a finished card that temper holds', () => {
     assert.ok(!t.labelsNow('s').includes('ready-to-land'));
   }
 
+  const broke = (failure) => ({ kind: 'landing-failed', failure });
   const isMove = (method, url) => method === 'PUT' && url.includes('/task/status/');
 
   test('goes back to In Progress on red CI, and is then left alone', async () => {
@@ -346,9 +347,9 @@ describe('a finished card that temper holds', () => {
 
   test('is sent on from landing after Kaneo failed halfway, and its gates do not run again', async () => {
     let lands = 0;
-    const land = async ({ card, sendToFix }) => {
+    const land = async ({ card, sendToTeam }) => {
       lands += 1;
-      await sendToFix(card, { reason: 'land-failed', detail: 'gate failed: pnpm test' });
+      await sendToTeam(card, broke({ reason: 'land-failed', detail: 'gate failed: pnpm test' }));
       return { ok: false, reason: 'gate failed: pnpm test' };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
@@ -364,9 +365,9 @@ describe('a finished card that temper holds', () => {
   const GATE_FAILED = { reason: 'land-failed', detail: 'gate failed: pnpm test' };
 
   async function landWhileTheUserMovesItTo(column) {
-    const land = async ({ card, sendToFix, block }) => {
+    const land = async ({ card, sendToTeam, block }) => {
       await t.move('s', column);
-      if (!(await sendToFix(card, GATE_FAILED))) await block(card, stopped(GATE_FAILED.detail, PR_BRANCH));
+      if (!(await sendToTeam(card, broke(GATE_FAILED)))) await block(card, stopped(GATE_FAILED.detail, PR_BRANCH));
       return { ok: false, reason: GATE_FAILED.detail };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
@@ -403,9 +404,9 @@ describe('a finished card that temper holds', () => {
   }
 
   async function landsWithARedGate() {
-    const land = async ({ card, sendToFix }) => {
+    const land = async ({ card, sendToTeam }) => {
       await t.move('s', 'In Review');
-      assert.equal(await sendToFix(card, GATE_FAILED), true);
+      assert.equal(await sendToTeam(card, broke(GATE_FAILED)), true);
       return { ok: false, reason: GATE_FAILED.detail };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
@@ -501,9 +502,9 @@ describe('a finished card that temper holds', () => {
   });
 
   test('has no event yet when Kaneo cannot say where the card is', async () => {
-    const land = async ({ card, sendToFix }) => {
+    const land = async ({ card, sendToTeam }) => {
       t.setKaneo(() => true);
-      await sendToFix(card, GATE_FAILED);
+      await sendToTeam(card, broke(GATE_FAILED));
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
     await t.poll().catch(() => {});
@@ -513,10 +514,10 @@ describe('a finished card that temper holds', () => {
 
   test('that lands after all, half sent and moved to Testing, waits for no fix any more', async () => {
     let lands = 0;
-    const land = async ({ card, sendToFix }) => {
+    const land = async ({ card, sendToTeam }) => {
       lands += 1;
       if (lands > 1) return { ok: true };
-      await sendToFix(card, GATE_FAILED);
+      await sendToTeam(card, broke(GATE_FAILED));
       return { ok: false, reason: GATE_FAILED.detail };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });

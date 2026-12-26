@@ -50,6 +50,8 @@ export type CardEvent =
   | { kind: 'retried' }
   // Code that others committed while the card was stopped.
   | ({ kind: 'others-committed' } & CommitRange);
+// What sends a finished card back to the team.
+export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }>;
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.

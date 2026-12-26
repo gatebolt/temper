@@ -13,7 +13,7 @@ import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { stopped, stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
-import { markReadyToMerge } from '../lib/team/finished-cards.ts';
+import { markReadyToMerge, markToGoOn, takenComments, workToGoOn } from '../lib/team/finished-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -84,7 +84,7 @@ const assertHeldOnce = (t, wayOn = 'ready') =>
   assert.deepEqual([held(t), t.m.stoppedCards.get(t.task.id)?.wayOn], [undefined, wayOn], 'as a stopped card only');
 async function breaks(t, failure = CI_FAILED) {
   const card = await t.ctx.board.getCard(t.task.id);
-  assert.equal(await cardSpeaker(t.o, t.m, t.ctx).sendToFix(card, failure), true);
+  assert.equal(await cardSpeaker(t.o, t.m, t.ctx).sendToTeam(card, { kind: 'landing-failed', failure }), true);
 }
 async function brokenCard(options) {
   const t = await finished(options);
@@ -108,6 +108,54 @@ function branchIsDeleted(t) {
   git(t.host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
+
+describe('what sends a finished card back to the team', () => {
+  const comment = (id) => ({ id, author: 'ana', text: `please change ${id}`, place: null });
+  const [FIRST, SECOND, THIRD] = ['comment-1', 'line-2', 'review-3'].map(comment);
+  const commented = (...comments) => ({ kind: 'commented', comments });
+  const failed = (detail) => ({ kind: 'landing-failed', failure: { reason: 'land-failed', detail } });
+  const finishedWith = (...events) => ({ progress: { plan: PLAN, events }, isToFix: false });
+  const goesOnWith = (finished, work) => {
+    markToGoOn(finished, work);
+    assert.equal(finished.isToFix, true);
+    return finished.progress.events;
+  };
+
+  test('is added to its events, and a failure takes the place of one that nobody worked on', () => {
+    const READY = { kind: 'ready-to-merge' };
+    assert.deepEqual(goesOnWith(finishedWith(READY), commented(FIRST, SECOND)), [READY, commented(FIRST, SECOND)]);
+    assert.deepEqual(goesOnWith(finishedWith(READY, failed('one')), failed('two')), [READY, failed('two')]);
+    assert.deepEqual(goesOnWith(finishedWith(commented(FIRST)), failed('two')), [commented(FIRST), failed('two')]);
+  });
+
+  test('has only the comments that are in no event yet', () => {
+    const finished = finishedWith(commented(FIRST), failed('one'), commented(SECOND));
+    assert.deepEqual(goesOnWith(finished, commented(FIRST, SECOND, THIRD)).slice(3), [commented(THIRD)]);
+    assert.deepEqual(takenComments(finished.progress.events), ['comment-1', 'line-2', 'review-3']);
+  });
+
+  test('adds no event when all the comments are in the events, and the card goes to the team all the same', () => {
+    const finished = finishedWith(commented(FIRST, SECOND));
+    assert.deepEqual(goesOnWith(finished, commented(SECOND)), [commented(FIRST, SECOND)]);
+    assert.deepEqual(workToGoOn(finished), commented(FIRST, SECOND));
+  });
+
+  test('is the last event, for as long as the card is on its way', () => {
+    const finished = finishedWith(commented(FIRST));
+    assert.equal(workToGoOn(finished), null);
+    markToGoOn(finished, failed('one'));
+    assert.deepEqual(workToGoOn(finished), failed('one'));
+    finished.progress.events = [...finished.progress.events, { kind: 'retried' }];
+    assert.equal(workToGoOn(finished), null);
+  });
+
+  test('keeps the card from being ready to merge while its comments are unread', () => {
+    const finished = finishedWith(...EVENTS);
+    markToGoOn(finished, commented(FIRST));
+    markReadyToMerge(finished);
+    assert.deepEqual([finished.progress.events, finished.isToFix], [[...EVENTS, commented(FIRST)], false]);
+  });
+});
 
 test('landing knows whether temper still holds the card', async () => {
   const t = await brokenCardWithNoSessions();

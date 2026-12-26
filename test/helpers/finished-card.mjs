@@ -25,9 +25,10 @@ const EVENTS = TEAM.map((worker) => {
 // `t.fetch` between the watcher and Kaneo.
 export async function heldCard({
   card = { column: 'In Review' }, phase = 'review', gates = GATE, files = {}, others = [], isDraft = false,
+  work = { 'engineer card': [HANG] },
 } = {}) {
   const t = await setup({ cards: [story(card), ...others], gates, files,
-    script: teamScript('KAN-1', { work: { 'engineer card': [HANG] } }) });
+    script: teamScript('KAN-1', { work }) });
   t.fetch = globalThis.fetch;
   t.opts.fetch = (...request) => t.fetch(...request);
   const { id, projectId } = t.tasks.s;
