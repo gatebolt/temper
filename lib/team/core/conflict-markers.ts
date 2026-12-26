@@ -1,5 +1,5 @@
 const USUAL_MARKER_SIZE = 7;
-const MARKER_LINE = /^(<+(?= )|=+(?=\r?$)|>+(?= ))( HEAD\b)?/gm;
+const MARKER_LINE = /^(<+(?= )|=+(?=\r?$)|>+(?= ))( (?:HEAD|ours)\b)?/gm;
 
 // The repo can ask for markers of any size, and the merge itself can change that or rename the file it was asked for.
 // So a short marker is known by its label or by the line between the two sides, never by the size asked for now.

@@ -623,14 +623,22 @@ for (const [what, mainFiles] of [['in conflict too', markerSize(12)], ['edited a
   });
 }
 
-test('staged markers without the line between the two sides are still a conflict', () => {
-  const { worktree, mine, merge } = mergeInConflict({
-    files: markerSize(3), mainFiles: markerSize(12), marked: markedWith(3),
+for (const [what, marked, writeAgain] of [
+  ['git merge', markedWith(3), () => {}],
+  ['git checkout --conflict', '<<< ours\nmine\n===\ntheirs\n>>> theirs\n',
+    ({ path }) => git(path, 'checkout', '-q', '--conflict=merge', '--', 'README.md')],
+]) {
+  test(`staged markers of ${what} without the line between the two sides are still a conflict`, () => {
+    const { worktree, mine, merge } = mergeInConflict({ files: markerSize(3), marked: markedWith(3) });
+    merge();
+    writeAgain(worktree);
+    assert.equal(worktree.readOnDisk('README.md'), marked);
+    solveWithoutCommit(worktree, marked.replace('===\n', ''));
+    write(worktree.path, markerSize(12));
+    git(worktree.path, 'add', '.gitattributes');
+    assertTakenBack(worktree, mine);
   });
-  merge();
-  solveWithoutCommit(worktree, markedWith(3).replace('===\n', ''));
-  assertTakenBack(worktree, mine);
-});
+}
 
 test('staged markers are still a conflict in a file that each side gave another name', () => {
   const lines = (changed) => `${'same\n'.repeat(20)}${changed}\n${'same\n'.repeat(20)}`;
