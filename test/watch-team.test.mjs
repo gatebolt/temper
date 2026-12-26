@@ -360,6 +360,7 @@ test('a 403 on what the build writes skips its board, and the card goes on once 
   assert.doesNotMatch(t.events(), /watch: waiting/);
   fake.state.commentRefusal = null;
   await inColumn(t, 'Blocked');
+  await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
   stoppedByItself(t);
 });
 
@@ -467,6 +468,7 @@ test('a role works on while its board sits the cycles out, and its card goes on'
   writeFileSync(join(t.clone(), 'left-by-a-role.txt'), 'x');
   await waitFor(() => /watch: waiting — KAN .*uncommitted changes/.test(t.events()), 'the board to be skipped');
   await inColumn(t, 'Blocked');
+  await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
   assert.match(t.needsYou('s')[0], /The Architect .* stopped before it was done/);
 });
 
