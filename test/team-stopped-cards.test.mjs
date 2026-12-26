@@ -4,17 +4,16 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
-import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
+import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, cleanReview, closeBuildRigs, CODE, commit, COST, FAILS, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan,
   teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
-import { codeOf, noteFileOf, RUN_TEST, session, sessionsBy, testOf } from './helpers/fix-sessions.mjs';
+import { asksUser, codeOf, edit, noteFileOf, RUN_TEST, session, sessionsBy, testOf } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -22,14 +21,11 @@ import { waitFor } from './helpers/wait-for.mjs';
 before(openBuildRigs);
 after(closeBuildRigs);
 
-const READY = 'ready';
+const READY = [];
 const ANSWER = 'All of them, in the order of the table.';
-const answer = (...answers) => ({ answers });
+const answer = (...answers) => answers.map((text) => `Answer: ${text}`);
 const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'Kaneo is down' });
 
-const edit = (role, pattern, text, example = 0) => [pattern.exec(ROLE_SPECS[role].examples[example].text)[0], text];
-const asksUser = (role) =>
-  report(0, edit(role, /^to: .*/m, 'to: user'), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, 'question: Which columns?'));
 const ENGINEER_ASKS = [session(asksUser('engineer')), session(...GOOD_WORK['engineer 1'])];
 
 const held = (t) => t.m.stoppedCards.get(t.task.id);
@@ -44,7 +40,7 @@ async function stops(t, reason) {
 }
 
 async function goesOn(t, said) {
-  t.m.stoppedCards.set(t.task.id, goOnWith(held(t), said));
+  for (const text of said) await t.say(text);
   await t.usersBoard.moveCard(t.task.id, 'In Progress');
   assert.notEqual(await t.claim(), null);
 }
@@ -144,20 +140,6 @@ describe('a stopped card', { concurrency: 3 }, () => {
     assert.equal(await t.column(), 'Blocked');
     assert.equal(isHeld(), false);
     for (const id of sessionIds(t)) assert.deepEqual(localFilesOf(t, id), []);
-  });
-
-  test('that is built anew lets go of what was held of it', async () => {
-    const t = await claimed({ work: { 'architect card': [[bash('pwd'), FAILS], [HANG]] } });
-    await stops(t, /The Architect .* stopped before it was done/);
-    const [first] = sessionIds(t);
-    assert.notDeepEqual(localFilesOf(t, first), []);
-    await t.usersBoard.moveCard(t.task.id, 'Ready');
-    git(t.clone, 'worktree', 'remove', '--force', t.worktree);
-    git(t.clone, 'branch', '-D', BRANCH);
-    git(t.host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
-    assert.notEqual(await t.claim(), null);
-    assert.equal(held(t), undefined);
-    assert.deepEqual(localFilesOf(t, first), []);
   });
 
   test('makes the new card that could not be made before', async () => {
@@ -612,5 +594,77 @@ describe('nothing is done twice', { concurrency: 2 }, () => {
     assert.ok(isInWorktree(t, theirs));
     assert.equal(count(t.comment('STATUS'), 'temper goes on with the card'), 1);
     assert.equal(t.needsYou().length, 1);
+  });
+});
+
+describe('the claim of a held card', { concurrency: 3 }, () => {
+  const polled = async (t) => {
+    t.ctx.cards = await t.ctx.board.listCards();
+    await takeUpStoppedCards(t.o, t.m, t.ctx);
+  };
+  const asked = async (work = {}) => {
+    const t = await claimed({ work: { 'engineer 1': [ENGINEER_ASKS[0], [HANG]], ...work } });
+    await stops(t, /asks you/);
+    return t;
+  };
+  const engineerGoesOn = (t) => t.pollUntil(() => sessionsBy(t, 'engineer', 1).length === 2, 'the Engineer to go on');
+  const noteOfEngineer = (t) => noteFileOf(t, sessionsBy(t, 'engineer', 1)[1]);
+
+  test('gives the role the answers from before and after the move, in order', async () => {
+    const t = await asked();
+    await t.say('Answer: Name and date.');
+    await polled(t);
+    assert.equal(await t.column(), 'In Progress');
+    await t.say('answer: And the price.');
+    assert.notEqual(await t.claim(), null);
+    await engineerGoesOn(t);
+    assert.match(noteOfEngineer(t), /answer: Name and date\.\s+And the price\./);
+  });
+
+  test('loses nothing when the answers cannot be read, and starts the card once', async () => {
+    const t = await asked();
+    await t.say(`Answer: ${ANSWER}`);
+    await polled(t);
+    t.fake.state.failOnce.push('GET comment');
+    await assert.rejects(t.claim(), { status: 503 });
+    assert.notEqual(held(t), undefined);
+    assert.notEqual(await t.claim(), null);
+    assert.equal(held(t), undefined);
+    await engineerGoesOn(t);
+    assert.equal(count(noteOfEngineer(t), ANSWER), 1);
+    assert.equal(t.needsYou().length, 1);
+  });
+
+  test('leaves a card that was moved to Ready during the poll for the next one', async () => {
+    const t = await asked();
+    await t.usersBoard.moveCard(t.task.id, 'Ready');
+    assert.equal(await t.claim(), null);
+    assert.deepEqual([await t.column(), t.needsYou().length], ['Ready', 1]);
+    await polled(t);
+    assert.equal(await t.column(), 'In Progress');
+    assert.notEqual(await t.claim(), null);
+    await engineerGoesOn(t);
+  });
+
+  test('does not give an answer again that was used before the user moved the card away', async () => {
+    const t = await asked();
+    const beforeAnswer = held(t);
+    await t.say(`Answer: ${ANSWER}`);
+    await polled(t);
+    assert.notEqual(await t.claim(), null);
+    await engineerGoesOn(t);
+    await t.build.stop(t.ctx, WHY);
+    const { plan, events } = beforeAnswer.progress;
+    const answered = { kind: 'user-answered', answer: ANSWER };
+    t.m.stoppedCards.set(t.task.id, {
+      ...beforeAnswer, wayOn: 'ready', progress: { plan, events: [...events, answered, events.at(-1)] },
+      tipAtStop: { commit: git(t.worktree, 'rev-parse', 'HEAD') },
+    });
+    await t.usersBoard.moveCard(t.task.id, 'Ready');
+    await polled(t);
+    assert.match(t.comments().at(-1), /Moved to In Progress\n\nGoing on where it stopped$/);
+    assert.notEqual(await t.claim(), null);
+    await t.pollUntil(() => sessionsBy(t, 'engineer', 1).length === 3, 'the Engineer to go on');
+    assert.equal(count(noteFileOf(t, sessionsBy(t, 'engineer', 1)[2]), ANSWER), 1);
   });
 });

@@ -50,7 +50,6 @@ test('while a card is held, a pause is acknowledged, and the watcher stops witho
 
 for (const [what, end] of [
   ['is deleted', (t) => fake.state.tasks.splice(fake.state.tasks.findIndex(({ id }) => id === t.tasks.s.id), 1)],
-  ['is moved to Done with no pull request', (t) => t.move('s', 'Done')],
   ['is on a board that is no longer watched',
     (t) => write(t.home, { '.config/temper/watch.json': JSON.stringify({ watch: ['Home/app'] }) })],
 ]) {
@@ -65,6 +64,19 @@ for (const [what, end] of [
     assert.deepEqual(filesOnVm(), []);
   });
 }
+
+test('a held card that is moved to Done with no pull request is kept, and Ready goes on with it', async () => {
+  const { t, isHeld } = await withHeldCard();
+  writePause(t.home, 'user');
+  assert.deepEqual(t.ghState().prs, []);
+  await t.move('s', 'Done');
+  await runCycle(t.opts);
+  assert.equal(isHeld(), true);
+  await t.move('s', 'Ready');
+  await runCycle(t.opts);
+  assert.equal(t.columnNow('s'), 'In Progress');
+  assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+});
 
 test('a held card in Done is kept while its pull request is open, and let go once that is merged', async () => {
   const { t, isHeld, filesOnVm } = await withHeldCard({ commits: [writeFile('.scratch/x.md', 'x'), commit('.scratch/x.md')] });

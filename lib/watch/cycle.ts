@@ -1,4 +1,4 @@
-import { letGoOfEndedCards } from '../team/stopped-cards.ts';
+import { letGoOfDeletedCards } from '../team/stopped-cards.ts';
 import { COLUMN } from '../workflow.ts';
 import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
 import { resolveClaude } from './refusals.ts';
@@ -13,6 +13,7 @@ import { blockUntyped, openBoards, refresh } from './boards.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
 import { landAll } from './landing.ts';
+import { takeUpStoppedCards } from './user-moves.ts';
 import { followUps } from './follow-ups.ts';
 import { rollUps } from './roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './initiatives.ts';
@@ -39,7 +40,8 @@ async function refreshIfDirty(ctx: Ctx) {
 // Before any PR is followed.
 async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   resetAnswered(o, ctx.cards);
-  await letGoOfEndedCards(o, m, ctx);
+  await letGoOfDeletedCards(m, ctx);
+  await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
   await resumeInitiatives(ctx);
   await projectBlocks(o, ctx);

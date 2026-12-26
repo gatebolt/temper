@@ -91,8 +91,8 @@ async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec
 
 const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.cardId && !build.isFinished();
 
-const isSentToFix = ({ finishedCards }: Memo, { cardId, phase }: PrRecord) =>
-  phase === 'building' && finishedCards.get(cardId)?.isToFix === true;
+const waitsForTeam = ({ finishedCards, stoppedCards }: Memo, { cardId, phase }: PrRecord) =>
+  phase === 'building' && (finishedCards.has(cardId) || stoppedCards.has(cardId));
 
 const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
 
@@ -104,8 +104,8 @@ async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, re
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
-  // While its card is built, or waits for its fix, the team goes on, and its next push tries GitHub again.
-  if (isBeingBuilt(m, rec) || isSentToFix(m, rec) || !isLasting(failure, o.now())) return;
+  // While its card is built or is still to go on, the team is not done, and its next push tries GitHub again.
+  if (isBeingBuilt(m, rec) || waitsForTeam(m, rec) || !isLasting(failure, o.now())) return;
   try {
     const card = await ctx.board.getCard(rec.cardId);
     // Landing says on the card what it waits for, and waits an outage out.

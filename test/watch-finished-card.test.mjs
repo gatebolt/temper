@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -18,7 +20,7 @@ import {
 } from './helpers/team-watcher.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, git, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { count, fake, git, setup, sleep, story } from './helpers/watch-setup.mjs';
 
 afterEach(stopWatchers);
 
@@ -208,6 +210,21 @@ describe('a card that temper holds, whose pull request breaks', () => {
     assert.deepEqual(rolesThatRan(t), []);
     assert.equal(pullRequests(t)[0].draft, false);
     assert.deepEqual(t.needsYou('s'), []);
+  });
+
+  test('and that waits in Blocked is not told of a restart, and an answer gets one plain reply', async () => {
+    const { t, poll } = await heldCard();
+    await t.move('s', 'Blocked');
+    fake.state.comments.push({
+      id: 'needs-you', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH))}`,
+    });
+    await poll();
+    assert.equal(t.needsYou('s').length, 1);
+    await t.say('s', 'Answer: go on');
+    for (let polls = 0; polls < 3; polls++) await poll();
+    assert.equal(t.comments('s').filter((text) => text.includes("An answer can't bring this card on")).length, 1);
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
   });
 
   test('is Blocked by a temper that restarted after it was sent to its fix', async () => {

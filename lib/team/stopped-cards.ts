@@ -1,6 +1,4 @@
-import { prStore } from '../prs.ts';
-import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN } from '../workflow.ts';
+import type { Ctx, Memo } from '../watch/types.ts';
 import type { BranchTip, Build } from './build.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
@@ -53,11 +51,12 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
   });
 }
 
-export function goOnWith(stopped: StoppedCard, said: { answers: string[] } | 'ready'): StoppedCard {
-  if (said === 'ready' && hasUntoldQuestion(stopped)) return stopped;
+// No answers: the user moved the card without one.
+export function goOnWith(stopped: StoppedCard, answers: readonly string[]): StoppedCard {
+  const isAnswered = answers.length > 0;
+  if (!isAnswered && hasUntoldQuestion(stopped)) return stopped;
   const { plan, events } = stopped.progress;
-  const word: CardEvent =
-    said === 'ready' ? { kind: 'retried' } : { kind: 'user-answered', answer: said.answers.join('\n\n') };
+  const word: CardEvent = isAnswered ? { kind: 'user-answered', answer: answers.join('\n\n') } : { kind: 'retried' };
   return { ...stopped, progress: { plan, events: [...events, word] } };
 }
 
@@ -70,13 +69,12 @@ function progressAtStop({ progress: { plan, events }, openRound }: Build): Progr
   return { plan, events: [...events, { kind: 'stopped', soFar: openRound === null ? null : soFarOf(openRound) }] };
 }
 
-export async function letGoOfEndedCards(o: CycleOptions, m: Holding, ctx: Ctx): Promise<void> {
+export async function letGoOfDeletedCards(m: Holding, ctx: Ctx): Promise<void> {
   for (const [cardId, { projectId }] of m.stoppedCards) {
     if (projectId !== ctx.projectId) continue;
     // A listing comes in pages, and a card can fall between two of them.
-    const column = ctx.cards.find(({ id }) => id === cardId)?.column ?? (await ctx.board.columnOf(cardId));
-    const isDone = column === COLUMN.done && prStore(o.paths.prs).get(cardId) === null;
-    if (column === null || isDone) letGo(m, cardId);
+    const isListed = ctx.cards.some(({ id }) => id === cardId);
+    if (!isListed && (await ctx.board.columnOf(cardId)) === null) letGo(m, cardId);
   }
 }
 

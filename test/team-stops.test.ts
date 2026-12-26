@@ -5,12 +5,12 @@ import { before, test } from 'node:test';
 import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
-import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import { promisesToGoOn, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { needsYouText, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
+import { needsYouText, optionsIn, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
 import type { Note, Party, QuestionHandoff, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
@@ -506,6 +506,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
   refusedTwice: ['answer', [refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
+  placeLostByRestart: ['none', [stops.placeLostByRestart()]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
@@ -554,6 +555,37 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
     }
   });
 }
+
+const FOLLOWS_A_PULL_REQUEST: readonly string[] = [
+  'pullRequestStopped',
+  'pullRequestStoppedUntilMainIsRight',
+  'pullRequestNotFollowed',
+];
+
+for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
+  const promises = wayOn !== 'none' && !FOLLOWS_A_PULL_REQUEST.includes(name);
+  test(`${name}: its NEEDS YOU ${promises ? 'promises' : 'does not promise'} to go on, which a restart breaks`, () => {
+    for (const needs of everyNeed) {
+      assert.ok(needs);
+      assert.equal(promisesToGoOn(optionsIn(needsYouText(needs))), promises);
+    }
+  });
+}
+
+test('what has happened is no promise, though it quotes one', () => {
+  const quoted = needsYouText(questionForUser(openQuestion()));
+  const needs = stops.leftToUser(`It said:\n${quoted}`, BRANCH);
+  assert.equal(promisesToGoOn(optionsIn(needsYouText(needs))), false);
+});
+
+test('a card whose place a restart lost is finished by hand or started again', () => {
+  assert.deepEqual(stops.placeLostByRestart(), {
+    happened:
+      "temper has restarted since it asked, and lost its place in this card. It cannot go on with a half-built card until TEMPER-126 is done (a card on temper's own board).",
+    wayOn: 'none',
+    options: [finishFrom("the card's branch"), START_AGAIN],
+  });
+});
 
 test('no NEEDS YOU advises deleting anything', () => {
   for (const needs of Object.values(EVERY_STOP).flatMap(([, everyNeed]) => everyNeed)) {

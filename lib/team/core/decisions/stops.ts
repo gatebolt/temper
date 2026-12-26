@@ -114,6 +114,14 @@ export function leftToUser(happened: string, branch: string): NeedsYou {
   return { happened, wayOn: WAY_ON.placeLost, options: finishOrStartAgain(`the branch ${branch}`) };
 }
 
+export function placeLostByRestart(): NeedsYou {
+  return {
+    happened: `temper has restarted since it asked, and lost its place in this card. It cannot go on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
+    wayOn: WAY_ON.placeLost,
+    options: finishOrStartAgain("the card's branch"),
+  };
+}
+
 export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
   return goesOn('redOnMain', happened, 'temper', branch, { beforeReady: 'put the gate right on main first' });
 }

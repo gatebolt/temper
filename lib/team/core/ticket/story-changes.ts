@@ -102,6 +102,12 @@ export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
   return { now: `temper has stopped, ${why}`, next: null };
 }
 
+export function goesOnSoon(isAnswered: boolean, building: string | null): Pick<CardStory, 'now' | 'next'> {
+  const goesOn = `${isAnswered ? 'temper has your answer, and goes' : 'temper goes'} on with this card`;
+  const now = building === null ? goesOn : `${goesOn} after ${building}, which is being built`;
+  return { now, next: 'temper goes on where it stopped' };
+}
+
 export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
 }

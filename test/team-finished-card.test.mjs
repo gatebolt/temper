@@ -11,7 +11,6 @@ import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { stopped } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { markReadyToMerge } from '../lib/team/finished-cards.ts';
-import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -119,7 +118,6 @@ test('a fix that could not start goes on once that is put right', async () => {
   await t.claim();
   await assertNeverStarted(t, /temper did not start the fix/);
   rmSync(join(t.worktree, 'lib', 'left.ts'));
-  t.m.stoppedCards.set(t.task.id, goOnWith(t.m.stoppedCards.get(t.task.id), 'ready'));
   await t.usersBoard.moveCard(t.task.id, 'In Progress');
   await t.claim();
   await t.untilRunning('engineer card');

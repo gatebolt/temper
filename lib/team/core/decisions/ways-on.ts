@@ -26,6 +26,8 @@ export const WAY_ON = {
 export type Stop = keyof typeof WAY_ON;
 export type Wording = { withoutAnswer?: string; beforeReady?: string };
 
+const COMMENT_AN_ANSWER = 'comment `Answer: ...`';
+const GOES_ON = 'goes on where it stopped';
 const FOR_LATER = `move the card to ${COLUMN.backlog} to leave it for later.`;
 
 export function wayOnOptions(
@@ -39,13 +41,18 @@ export function wayOnOptions(
   switch (wayOn) {
     case 'answer':
       return [
-        `comment \`Answer: ...\` on this card with your answer. ${atLineStart(who)} goes on with it.`,
+        `${COMMENT_AN_ANSWER} on this card with your answer. ${atLineStart(who)} goes on with it.`,
         `move the card to ${COLUMN.ready} without an answer: ${who} ${withoutAnswer}.`,
         FOR_LATER,
       ];
     case 'ready':
-      return [`${beforeReady}, then move the card to ${COLUMN.ready}: ${who} goes on where it stopped.`, FOR_LATER];
+      return [`${beforeReady}, then move the card to ${COLUMN.ready}: ${who} ${GOES_ON}.`, FOR_LATER];
     case 'none':
       return [];
   }
+}
+
+// A promise that temper cannot keep once it has restarted.
+export function promisesToGoOn(options: string): boolean {
+  return options.includes(COMMENT_AN_ANSWER) || options.includes(GOES_ON);
 }

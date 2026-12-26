@@ -190,6 +190,7 @@ export async function setup({
     columnNow: (key) => fake.state.columns.find((c) => c.projectId === tasks[key].projectId && c.slug === cardOf(key).status).name,
     labelsNow: (key) => fake.state.taskLabels.filter((l) => l.taskId === tasks[key].id).map(({ name }) => name),
     comment: (key, title) => t.comments(key).filter((text) => text.includes(`**${title}**`)).join('\n'),
+    say: (key, text) => client.request('POST', `/comment/${tasks[key].id}`, { content: text }),
     needsYou: (key) => t.comments(key).filter((text) => text.includes('**NEEDS YOU**')),
     setGh: (changes, repo = 'o/app') => {
       keepPullHeads(repos[repo].remote, changes.prs ?? []);

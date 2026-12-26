@@ -1,5 +1,6 @@
 import type { Card } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
+import { answersIn } from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
@@ -16,18 +17,15 @@ import { failureForTheWatcher } from './failures.ts';
 import { dropFix } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
-import { letGo } from './stopped-cards.ts';
+import { goOnWith, type StoppedCard } from './stopped-cards.ts';
 
 // Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
   if (card.labels.includes(LABEL.readyToLand)) return null;
   const stopped = m.stoppedCards.get(card.id);
-  if (stopped !== undefined && card.column === COLUMN.inProgress) {
-    // When temper itself moved it out of Blocked, no poll has seen that yet.
-    resetAnswered(o, [card]);
-    m.stoppedCards.delete(card.id);
-    return heldBuild(o, m, ctx, card, stopped);
-  }
+  // Moved there during this poll: the next one takes it up.
+  if (stopped !== undefined && card.column === COLUMN.ready) return null;
+  if (stopped !== undefined && card.column === COLUMN.inProgress) return claimStopped(o, m, ctx, card, stopped);
   const finished = m.finishedCards.get(card.id);
   if (finished?.isToFix && card.column === COLUMN.inProgress) return fixBuild(o, m, ctx, card, finished);
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
@@ -37,9 +35,18 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
     dropFix(m.finishedCards, card.id);
     return null;
   }
-  letGo(m, card.id);
   writeJson(cardFile(o, card.ticket), loadCardState(o, card));
   return cardBuild(o, m, ctx, card, facts);
+}
+
+async function claimStopped(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): Promise<CardBuild> {
+  const botId = o.keys.botUser()!.id;
+  const answers = stopped.wayOn === 'answer' ? answersIn(await ctx.board.comments(card), botId) : [];
+  // No request after this one: a failure in between would lose the card, which is no longer held.
+  // The move out of Blocked can be from this poll, which reset the budgets before it.
+  resetAnswered(o, [card]);
+  m.stoppedCards.delete(card.id);
+  return heldBuild(o, m, ctx, card, goOnWith(stopped, answers));
 }
 
 function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | NeedsYou {

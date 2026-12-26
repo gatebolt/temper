@@ -96,6 +96,8 @@ export type Memo = {
   // By card id.
   finishedCards: Map<string, FinishedCard>;
   stoppedCards: Map<string, StoppedCard>;
+  // By project id: which Blocked card that temper does not hold is read next.
+  blockedCursor: Map<string, number>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   timeEntries: Parameters<typeof timeAndCostTable>[2];
