@@ -7,6 +7,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -566,11 +567,14 @@ test('with nothing unfinished there is no commit, also when a staged change was 
 
 const MARKED = '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> origin/main\n';
 
+const markedWith = (size) => MARKED.replace(/([<=>])\1{6}/g, (marker) => marker[0].repeat(size));
+const markerSize = (size) => ({ '.gitattributes': size === null ? '' : `*.md conflict-marker-size=${size}\n` });
+
 // Main and the card both changed the README. `mainFiles` come in with the merge.
-function mergeInConflict({ files, mainFiles = {}, marked = MARKED } = {}) {
+function mergeInConflict({ files, myFiles = {}, mainFiles = {}, marked = MARKED } = {}) {
   const repo = cardAtWork({ files: { 'README.md': '# a repo\n', ...files } });
   const { host, clone, worktree, pushFiles } = repo;
-  const mine = commitFiles(worktree.path, { 'README.md': 'mine\n' });
+  const mine = commitFiles(worktree.path, { 'README.md': 'mine\n', ...myFiles });
   const newest = pushFiles({ 'README.md': 'theirs\n', ...mainFiles });
   host.fetch();
   host.fetchInto(clone);
@@ -583,19 +587,114 @@ function mergeInConflict({ files, mainFiles = {}, marked = MARKED } = {}) {
   };
 }
 
-for (const size of [3, 12]) {
-  test(`staged markers of ${size} characters, which the repo asks for, are still a conflict`, () => {
-    const marked = MARKED.replace(/([<=>])\1{6}/g, (marker) => marker[0].repeat(size));
-    const files = { '.gitattributes': `*.md conflict-marker-size=${size}\n` };
-    const { worktree, mine, merge } = mergeInConflict({ files, marked });
+for (const [atStart, mine, theirs, written] of [
+  [3, 3, 3, 3], [12, 12, 12, 12],
+  [7, 7, 12, 7], [7, 12, 7, 12], [12, 12, 7, 12], [12, 7, 12, 7], [10, 10, 12, 10], [10, 12, 10, 12],
+  [3, 3, 12, 3], [3, 12, 3, 12], [12, 12, 3, 12], [12, 3, 12, 3],
+  [null, null, 12, 7], [null, 12, null, 12], [null, null, 3, 7], [null, 3, null, 3],
+  [12, 12, null, 12], [12, null, 12, 7], [3, 3, null, 3], [3, null, 3, 7],
+]) {
+  const sizes = `${atStart ?? 'none'} at the start, ${mine ?? 'none'} on the branch, ${theirs ?? 'none'} on main`;
+  test(`staged markers are still a conflict, whatever size the repo asks for: ${sizes}`, () => {
+    const { worktree, mine: before, merge } = mergeInConflict({
+      files: markerSize(atStart), myFiles: markerSize(mine), mainFiles: markerSize(theirs), marked: markedWith(written),
+    });
     merge();
     git(worktree.path, 'add', 'README.md');
-    worktree.undoConflict();
-    assert.equal(worktree.head(), mine);
-    assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
-    assert.deepEqual(worktree.changedFiles(), []);
+    assertTakenBack(worktree, before);
   });
 }
+
+function assertTakenBack(worktree, before) {
+  worktree.undoConflict();
+  assert.equal(worktree.head(), before);
+  assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
+  assert.deepEqual(worktree.changedFiles(), []);
+}
+
+for (const [what, mainFiles] of [['in conflict too', markerSize(12)], ['edited after the merge', {}]]) {
+  test(`staged markers are still a conflict with a .gitattributes that was ${what}`, () => {
+    const options = { files: markerSize(5), myFiles: markerSize(3), mainFiles, marked: markedWith(3) };
+    const { worktree, mine, merge } = mergeInConflict(options);
+    merge();
+    write(worktree.path, markerSize(12));
+    git(worktree.path, 'add', '.gitattributes', 'README.md');
+    assertTakenBack(worktree, mine);
+  });
+}
+
+test('staged markers without the line between the two sides are still a conflict', () => {
+  const { worktree, mine, merge } = mergeInConflict({
+    files: markerSize(3), mainFiles: markerSize(12), marked: markedWith(3),
+  });
+  merge();
+  solveWithoutCommit(worktree, markedWith(3).replace('===\n', ''));
+  assertTakenBack(worktree, mine);
+});
+
+test('staged markers are still a conflict in a file that each side gave another name', () => {
+  const lines = (changed) => `${'same\n'.repeat(20)}${changed}\n${'same\n'.repeat(20)}`;
+  const { host, clone, worktree, pushFiles } = cardAtWork({
+    files: { '.gitattributes': 'old.md conflict-marker-size=3\n', 'old.md': lines('start') },
+  });
+  const { path } = worktree;
+  git(path, 'mv', 'old.md', 'mine.txt');
+  const mine = commitFiles(path, { 'mine.txt': lines('mine') });
+  git(path, 'checkout', '-q', '--detach', 'origin/main');
+  git(path, 'mv', 'old.md', 'theirs.txt');
+  commitFiles(path, { 'theirs.txt': lines('theirs') });
+  git(path, 'push', '-q', host.remote, 'HEAD:refs/heads/main');
+  git(path, 'checkout', '-q', worktree.branch);
+  host.fetch();
+  host.fetchInto(clone);
+  assert.throws(() => git(path, 'merge', '-q', 'origin/main'));
+  assert.match(readFileSync(join(path, 'mine.txt'), 'utf8'), /^<<<< HEAD:mine\.txt$/m);
+  git(path, 'add', '-A');
+  worktree.undoConflict();
+  assert.equal(worktree.head(), mine);
+  assert.deepEqual(worktree.changedFiles(), []);
+});
+
+test('staged markers are still a conflict in a file that is not UTF-8', () => {
+  const utf16 = (text) => Buffer.from(`\ufeff${text}`, 'utf16le');
+  const { worktree } = cardAtWork();
+  write(worktree.path, { 'a.txt': utf16(MARKED) });
+  git(worktree.path, 'add', 'a.txt');
+  assert.throws(() => worktree.undoConflict(), /MERGE_HEAD missing/);
+});
+
+test('a file too large to look for markers in is not taken for solved', () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, { 'large.txt': MARKED });
+  truncateSync(join(worktree.path, 'large.txt'), 600 * 1024 * 1024);
+  assert.throws(() => worktree.undoConflict(), /large\.txt is too large/);
+});
+
+test('text that only looks like conflict markers is no conflict', () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, {
+    'diff.txt': '1c1\n< a\n---\n> b\n',
+    'closed-first.txt': '>>>>>>> b\n=======\n<<<<<<< a\n',
+    'sizes.txt': '<<< a\n=====\n>>>> b\n',
+  });
+  worktree.undoConflict();
+  assert.deepEqual(worktree.changedFiles(), ['closed-first.txt', 'diff.txt', 'sizes.txt']);
+});
+
+test('conflict markers are looked for in a large file without holding up the watcher', () => {
+  const { worktree } = cardAtWork();
+  const ofTwoMegabytes = (piece) => piece.repeat(2_000_000 / piece.length);
+  for (const text of [
+    ofTwoMegabytes('< a\n'), ofTwoMegabytes('> b\n'), ofTwoMegabytes('> b\n') + ofTwoMegabytes('< a\n'),
+    ofTwoMegabytes('<'), ofTwoMegabytes(`${'<'.repeat(999)}\n`), ofTwoMegabytes('< a > b '),
+  ]) {
+    write(worktree.path, { 'large.txt': text });
+    const start = performance.now();
+    worktree.undoConflict();
+    const seconds = (performance.now() - start) / 1000;
+    assert.ok(seconds < 10, `${JSON.stringify(text.slice(0, 8))}… took ${seconds.toFixed(1)} s`);
+  }
+});
 
 test('a merge that is solved but not committed is saved as a merge, so that main still counts as merged', () => {
   const { worktree, newest, merge } = mergeInConflict();

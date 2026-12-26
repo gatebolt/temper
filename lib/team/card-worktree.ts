@@ -8,6 +8,7 @@ import { slugOf } from '../watch/project-branch.ts';
 import type { Ctx } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import type { CardNames, CardWorktree } from './card-types.ts';
+import { hasConflictMarkers } from './core/conflict-markers.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import {
@@ -41,8 +42,7 @@ type Committing = {
 };
 
 const SCRATCH = '.scratch';
-const LIKE_CONFLICT_MARKERS = /^<+ [^]*^>+ /m;
-const USUAL_MARKER_SIZE = 7;
+const TOO_LARGE = new Set<string | undefined>(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
   const name = slugOf(title, 'card');
@@ -210,28 +210,16 @@ function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, me
 // A role can stage a file with its conflict markers still in it, and then git takes the conflict for solved.
 function filesInConflict(folder: string, git: WorktreeGit): string[] {
   const unmerged = nulSeparated(git('diff', '--name-only', '--diff-filter=U', '-z', IGNORE_NESTED_CHANGES));
-  const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(folder, file, git));
+  const marked = changesOutsideScratch(git).filter((file) => hasConflictMarkers(textInside(folder, file) ?? ''));
   return [...new Set([...unmerged, ...marked])];
-}
-
-function hasConflictMarkers(folder: string, file: string, git: WorktreeGit): boolean {
-  const text = textInside(folder, file);
-  if (text === null || !LIKE_CONFLICT_MARKERS.test(text)) return false;
-  const size = conflictMarkerSize(file, git);
-  return new RegExp(`^<{${size}} [^]*^>{${size}} `, 'm').test(text);
-}
-
-// As git reads it: whatever is no size counts as not set.
-function conflictMarkerSize(file: string, git: WorktreeGit): number {
-  const [, , value] = nulSeparated(git('check-attr', '-z', 'conflict-marker-size', '--', file));
-  const size = Number.parseInt(value, 10);
-  return size > 0 ? size : USUAL_MARKER_SIZE;
 }
 
 function textInside(folder: string, file: string): string | null {
   try {
     return readInside(folder, file).toString();
-  } catch {
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (TOO_LARGE.has(code)) throw new Error(`${file} is too large to read`, { cause: err });
     return null;
   }
 }
