@@ -1,0 +1,18 @@
+# Minor findings of tasks A, B and C
+
+For the whole-branch review of session G: decide each one, as "fix now", "later, on a card" or "harmless", in one pass. None of them started a fix round.
+
+| # | Task | Where | Finding |
+|---|---|---|---|
+| 1 | A | `core/pull-request/replies.ts:13` | The mark isn't counted in the 60,000 characters. About 300 comments in one round pass GitHub's limit of 65,536, and a refused reply holds up the later ones (ruling 20) |
+| 2 | A | `core/pull-request/reply-mark.ts:5` | Repeats the marker of `lib/board.ts:47`; no test ties the two together |
+| 3 | A | `test/githost-conversation.test.mjs` | No test goes from a lost post to reading it again. Task C should have closed this: check |
+| 4 | A | `test/team-pr-replies.test.ts` | The names of the loop tests give a number, not the reply |
+| 5 | B | `core/rules-beyond-keys.ts` | The Engineer isn't told where to give the reason for a change in a doc that stands beside a change in code |
+| 6 | B | `test/team-comment-round.test.ts:148` | No test has two failures, a decision and a third failure, and then comments. The code is right |
+| 7 | B | `scripts/eval-shapes.ts:40` | Any value is accepted as a comment's line |
+| 8 | B | `core/rules-beyond-keys.ts:40` | QA isn't told to skip a refused report of the Tech lead |
+| 9 | B | `core/rules-beyond-keys.ts` | The Tech writer, and the role that decides after a failed fix, don't get ruling 13's text |
+| 10 | B | `core/note.ts` | A comment's line that starts with `decided:` looks like the Tech lead's in the note. Only people with write access can write it |
+
+Task C's are added after its review.

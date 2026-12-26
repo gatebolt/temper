@@ -228,10 +228,29 @@ Regrouped by the user on 2026-12-26: six tasks became three. The old numbers sta
 | Session | Work | Ends with |
 |---|---|---|
 | E | tasks A and B | a handover on TEMPER-125. No gates, no push, no pull request |
-| F | task C | a handover on TEMPER-125 |
-| G | gates, whole-branch review on the most capable model, evals, live test | the pull request |
+| F | task C, then typecheck, lint and the full test suite in place of C's wide set (user, 2026-12-26) | a handover on TEMPER-125 |
+| G | whole-branch review on the most capable model, evals, live test, gates on the final code | the pull request |
 
 When a session's context is compacted: finish the step in progress, write the handover and stop.
+
+### Session G, step by step
+
+Agreed with the user on 2026-12-26, so that the slow steps run once. In part 1 the full suite ran three times at about 20 minutes, the type check first ran at the very end, and the session was compacted during the live test.
+
+Read the newest handover on TEMPER-125 first. Then go by this order: it wins over the order in `temper:work-feature` B5 to B7, but no check is left out.
+
+1. **Start:** `git fetch`. When main has moved, merge it in now, before the review.
+2. **Whole-branch review** by a fresh helper on the most capable model, from 46788d42 to the head. It also decides every line of `minor-findings.md`.
+3. **One wave of fixes,** at most two rounds, with the closely related tests only. Then `temper:check`'s panel, and its fixes: at most two rounds.
+4. **Side by side, once the code stands still:**
+   - the evals on this Mac: `pnpm evals` on Node 26, on the user's subscription, never in CI;
+   - the live test, by a helper of its own from `live-test.md`. The session doesn't follow it step by step: it reads the report, and looks at the real pull request and card itself.
+   Don't run the full suite beside the evals: both load the Mac.
+5. **All gates once, on the final code:** the Gates line of `.claude/temper.md`, on Node 26, with the test suite as plain `pnpm test`. When a fix comes after this, run them again. A fix in `lib` after the live test: say on the card what the live test didn't see, or repeat that part.
+6. **The pull request,** with a short text: one sentence, 3 or 4 bullets, one line on the gates. The rulings and the test record go on the card. The user merges.
+7. **CI:** when a job takes over 240 seconds, raise the number of splits in `ci.yml` (now 16).
+
+When the session is compacted: finish the step, write the handover, and stop, also in the middle of the live test.
 
 ### Task A: Read and post a pull request's comments, and the reply texts (old 10 and 12, planned: 245 lines)
 
