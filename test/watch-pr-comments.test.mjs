@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
 import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { HANG, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, CODE, GATE, GOOD_WORK, HANG, teamScript } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
+import { cleanCheckOf, session } from './helpers/fix-sessions.mjs';
 import {
-  answersComments, commentedCard, comments, commentsOnLine, failsAt, idsOn, momentsOn, ONE_CHANGE, POSTING, READING, readsOfComments,
+  answersComments, commentedCard, comments, commentsOnLine, failsAt, idsOn, momentsOn, NOTHING_TO_CHANGE, ONE_CHANGE, POSTING, READING, readsOfComments,
   readsOfUpdatedAt, repliesOn, userPushes,
 } from './helpers/pr-conversation.mjs';
 import { gate } from './helpers/role-rig.mjs';
-import { now, pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
-import { BOT_PASSWORD, fake } from './helpers/watch-setup.mjs';
+import { filesAt, now, pullRequests, rolesThatRan, TEAM, watch } from './helpers/team-watcher.mjs';
+import { waitFor } from './helpers/wait-for.mjs';
+import { BOT_PASSWORD, fake, setup, story } from './helpers/watch-setup.mjs';
 
 const BUTTON = 'The button should say "Download"';
 const WHY_NOT_JSON = 'Why not JSON?';
@@ -28,6 +30,8 @@ const recordOf = (t) => prStore(join(t.state, 'prs.json')).get(t.tasks.s.id);
 const newEventsOf = (t) => heldOf(t).progress.events.slice(7);
 const commentsIn = (events) => events.flatMap((event) => (event.kind === 'commented' ? [event.comments.map(({ id }) => id)] : []));
 const takenOf = (t) => commentsIn(newEventsOf(t));
+const worktreeOf = (t) => join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
+const setScript = (t, work) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
 const noteOf = (t) => t.comment('s', 'NOTES');
 const count = (text, part) => text.split(part).length - 1;
 const techLeadsOf = (t) => rolesThatRan(t).filter((role) => role === 'tech-lead card').length;
@@ -106,8 +110,7 @@ describe('a new comment on a finished pull request', () => {
   test('that is written while the team works is not read, and starts the next round once the card is finished again', async () => {
     const { t, poll, pollUntil } = await commentedCard();
     const { closed, open } = gate(t);
-    const work = { 'tech-lead card': [[closed, ...answersComments('no change — the design asks for it')], [HANG]] };
-    writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
+    setScript(t, { 'tech-lead card': [[closed, ...NOTHING_TO_CHANGE['tech-lead card']], [HANG]] });
     comments(t, 1, BUTTON);
     await pollUntil(techLeadStarts(t), 'the Tech lead to start');
     comments(t, 2, WHY_NOT_JSON);
@@ -218,8 +221,7 @@ describe('a new comment on a finished pull request', () => {
     const pushed = userPushes(t, { 'lib/user.ts': 'export const theirs = 1;\n' });
     comments(t, 1, BUTTON);
     await pollUntil(techLeadStarts(t), 'the Tech lead to start');
-    const worktree = join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
-    assert.equal(git(worktree, 'merge-base', 'HEAD', pushed), pushed);
+    assert.equal(git(worktreeOf(t), 'merge-base', 'HEAD', pushed), pushed);
   });
 });
 
@@ -402,4 +404,102 @@ test('a secret that is part of an id does not change the id', async () => {
   comments(t, 77, 'see comment-77');
   await poll();
   assert.deepEqual(newEventsOf(t)[0].comments, [{ id: 'comment-77', author: 'ana', text: 'see ***', place: null }]);
+});
+
+describe('the whole way, from a comment to "Ready to merge"', () => {
+  const quoted = (text) => `> ${text}`;
+  const marked = (moment, ...ids) => `<!-- temper:pr-reply ${[moment, ...ids].join(' ')} -->`;
+  const post = (...paragraphs) => paragraphs.join('\n\n');
+  const CHANGE_ANSWER = '🔧 temper: Tech lead: the button says "Download". The Engineer makes this change.';
+  const CHANGED = '🔧 temper: Engineer: The button now says "Download", with a test that failed first (9c4d7b3).';
+  const PASSED = '🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.';
+  const NOTHING_CHANGED = '🔧 temper: nothing was changed. Ready to merge.';
+  const DONT_MERGE = "Don't merge yet.";
+  const hasReplies = (t, times) => () => repliesOn(t).length === times;
+
+  test('the watcher builds a card, and then the change that a comment on its pull request asks for', async () => {
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: {
+      ...ONE_CHANGE,
+      'tech-lead card': [session(...GOOD_WORK['tech-lead card']), ONE_CHANGE['tech-lead card']],
+      'check card': [session(...GOOD_WORK['check card']), cleanCheckOf(GATE)],
+    } }) });
+    t.setGh({ permissions: { owner: 'admin', ana: 'write' } });
+    const watcher = watch(t);
+    try {
+      await waitFor(() => now(t) === READY_TO_MERGE, 'the card to be built');
+      assert.deepEqual(repliesOn(t), []);
+      comments(t, 1, BUTTON);
+      await waitFor(hasReplies(t, 3), 'the last reply');
+      await waitFor(() => now(t) === READY_TO_MERGE, 'STATUS to say so');
+    } finally {
+      await watcher.stop();
+    }
+    assert.deepEqual(repliesOn(t), [
+      post(quoted(BUTTON), CHANGE_ANSWER, DONT_MERGE, marked('read', 'comment-1')),
+      post(CHANGED, marked('changed-9c4d7b3', 'comment-1')),
+      post(PASSED, marked('ready', 'comment-1')),
+    ]);
+    assert.deepEqual(rolesThatRan(t), [...TEAM, 'tech-lead card', 'engineer card', 'reviewer card', 'qa card', 'check card']);
+    assert.deepEqual([t.columnNow('s'), pullRequests(t).length, pullRequests(t)[0].draft, t.needsYou('s')], ['In Review', 1, false, []]);
+    const { remote } = t.repos['o/app'];
+    assert.match(git(t.base, '--git-dir', remote, 'show', `${BRANCH}:${CODE}`), /version = 2/);
+    assert.deepEqual(filesAt(t, BRANCH).filter((file) => file.startsWith('.scratch/')), []);
+  });
+
+  test('with nothing to change, only the Tech lead works', async () => {
+    const { t, poll, pollUntil } = await commentedCard({ work: NOTHING_TO_CHANGE });
+    comments(t, 1, WHY_NOT_JSON);
+    await pollUntil(hasReplies(t, 2), 'the last reply');
+    await polls(poll, 3);
+    assert.deepEqual(repliesOn(t), [
+      post(quoted(WHY_NOT_JSON), '🔧 temper: Tech lead: no change needed: the design asks for it.', marked('read', 'comment-1')),
+      post(NOTHING_CHANGED, marked('ready', 'comment-1')),
+    ]);
+    assert.deepEqual(rolesThatRan(t), ['tech-lead card']);
+    assert.deepEqual([t.columnNow('s'), pullRequests(t)[0].draft], ['In Review', false]);
+  });
+
+  test('a change, and a comment during the work that needs none, end with one "Ready to merge" that names both', async () => {
+    const { t, poll, pollUntil } = await commentedCard();
+    const { closed, open } = gate(t);
+    setScript(t, { ...ONE_CHANGE, 'engineer card': [closed, ...ONE_CHANGE['engineer card']],
+      'tech-lead card': [ONE_CHANGE['tech-lead card'], NOTHING_TO_CHANGE['tech-lead card']] });
+    comments(t, 1, BUTTON);
+    await pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the Engineer to start');
+    comments(t, 2, WHY_NOT_JSON);
+    open();
+    await pollUntil(hasReplies(t, 4), 'the last reply');
+    await polls(poll, 3);
+    assert.deepEqual(momentsOn(t), ['read', 'changed-9c4d7b3', 'read', 'ready']);
+    assert.equal(repliesOn(t).at(-1), post(PASSED, marked('ready', 'comment-1', 'comment-2')));
+  });
+
+  test('an unclear comment is asked about, and the answer to it makes the change', async () => {
+    const { t, pollUntil } = await commentedCard();
+    const { closed, open } = gate(t);
+    setScript(t, { ...ONE_CHANGE, 'tech-lead card': [
+      answersComments('unclear — which of the two buttons do you mean?'),
+      [closed, ...answersComments('change — the top button moves up')],
+    ] });
+    comments(t, 1, 'Move the button up');
+    await pollUntil(hasReplies(t, 2), 'the round to be over');
+    assert.equal(repliesOn(t)[0], post(quoted('Move the button up'),
+      '🔧 temper: Tech lead: which of the two buttons do you mean? Please answer in a new comment.', marked('read', 'comment-1')));
+    assert.equal(repliesOn(t)[1], post(NOTHING_CHANGED, marked('ready', 'comment-1')));
+    assert.deepEqual(t.needsYou('s'), [], 'the card asks nothing');
+    comments(t, 2, 'the top one');
+    await pollUntil(techLeadStarts(t, 2), 'the second round');
+    const startMessage = t.prompts().at(-1);
+    for (const folder of ['handoffs', 'notes']) assert.ok(startMessage.includes(`\`.scratch/kan-1-export-csv/${folder}/\``), folder);
+    const firstRoundIn = (folder) => {
+      const path = join(worktreeOf(t), '.scratch', 'kan-1-export-csv', folder);
+      return readFileSync(join(path, readdirSync(path).find((file) => file.startsWith('card.tech-lead.r2.'))), 'utf8');
+    };
+    assert.match(firstRoundIn('handoffs'), /- P1 — unclear — which of the two buttons do you mean\?/);
+    assert.match(firstRoundIn('notes'), /Move the button up/);
+    open();
+    await pollUntil(hasReplies(t, 5), 'the last reply');
+    assert.deepEqual(momentsOn(t).slice(2), ['read', 'changed-9c4d7b3', 'ready']);
+    assert.equal(repliesOn(t).at(-1), post(PASSED, marked('ready', 'comment-2')));
+  });
 });

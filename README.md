@@ -703,9 +703,10 @@ every round, also while a card is being built.
 
 - **Order.** Ready cards, top of the column first: drag a card up to have it built
   sooner. Across boards, it goes round-robin. A card waits until its blockers are Done.
-  A finished pull request that [needs a fix](#when-something-goes-wrong) comes before any
-  new card. So does a card that goes on after your answer or a move to Ready. Both wait
-  for the card being built.
+  A finished pull request that [needs a fix](#when-something-goes-wrong) or has
+  [new comments](#comment-on-a-finished-pull-request) comes before any new card. So does a
+  card that goes on after your answer or a move to Ready. All of them wait for the card
+  being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
   when you drag a new card there, goes to Blocked first. temper cannot carry on with a
   half-built card after a restart until [TEMPER-126](#what-temper-builds-today), which
@@ -865,6 +866,44 @@ temper keeps three comments on the card and edits them in place:
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
+
+#### Comment on a finished pull request
+
+Write what you want in plain words: a comment on the pull request, a comment on a line, or a
+review with a text. No fixed word is needed. temper brings the card back to In Progress and
+makes the pull request a draft again. The Tech lead reads every new comment and decides what
+happens with it. A change goes through the Engineer, the Reviewer, QA and the Check, and to
+the same pull request.
+
+- **Whose comments count.** Those of people with write access to the repo. Comments by
+  GitHub bots don't count.
+- **An approval with a text**, such as "LGTM", is a comment too. The Tech lead then says that
+  nothing changes.
+- **An edit doesn't count.** temper reads each comment once. To change what you asked for,
+  write a new comment.
+- **While the team works**, a new comment waits. It starts the next round once the pull
+  request is ready again. A comment also waits while its card is in Testing, Blocked, Backlog
+  or Done.
+
+temper replies on the pull request, from your GitHub account. Each reply names who speaks:
+
+| The reply | What it means |
+|---|---|
+| `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
+| `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
+| `🔧 temper: … Ready to merge.` | The team is done with every comment so far, and GitHub's checks have passed. |
+| `🔧 temper: the team has stopped: …` | The card needs you. The reply says what happened, and the card's NEEDS YOU says what you can do. |
+| `🔧 temper: temper has restarted …` | temper can't act on the comment, or lost its place in the change. |
+
+A reply ends with "Don't merge yet." while a change is still to be made, and when the team has
+stopped. When GitHub can't be reached, the work goes on and the replies come later, in order.
+
+**After a restart**, such as an update, temper can't act on comments until TEMPER-126. Each
+new comment gets one reply that says so. Make the change on the branch yourself, or make a new
+card for it. A change that was half done is closed with a reply too, and the card says what
+you can do. The first time you start a version of temper that reads comments, it knows none
+of the old ones. So it answers the old comments on each open pull request that it follows
+once, in one reply that quotes them and says "temper has restarted".
 
 #### When a card stops
 
@@ -1591,7 +1630,7 @@ but only a real run can settle them:
   watcher can't build until TEMPER-129, which adds the other card types.
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
-  branch, and it doesn't rework a PR after your review.
+  branch.
 
 ## Files
 
@@ -1652,7 +1691,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 34 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 35 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1661,7 +1700,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 102 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 105 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
