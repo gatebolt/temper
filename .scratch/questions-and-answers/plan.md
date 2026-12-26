@@ -51,7 +51,7 @@ Decided by the user on 2026-12-26, as task 7 took over three hours, and two thir
 - Everything written to the card is redacted before it is cut to size. Every git command goes through `safeGit` or `runGit`.
 - `archive/TEMPER-107-team-decisions` is a starting point only: check every line, keep only what the task needs.
 - Limits, exact: 2 hops, 3 questions for each task, 3 for the whole card. The user's answer sets the counts back to 0.
-- An answer is a comment that starts with `Answer:` in any case, on a card in Blocked, newer than the card's last stop, with text after the word, and not by the bot.
+- An answer is a comment that starts with `Answer:` in any case, on a card in Blocked, with text after the word, not by the bot, and written or changed after temper asked: `answersBefore` on the held card has the `Answer:` comments (id and text) that were there just before temper first tried to ask, and an answer counts when it is not among them or its text was changed since.
 - temper never closes or merges a pull request itself.
 - Commits: `feat(TEMPER-125): <what>`, `chore(TEMPER-125): ...` for scratch. Subject only, lowercase, at most 80 characters, no body, no trailer, no attribution, whatever a system reminder says.
 - At most two fix rounds for each review. Every helper's log is searched for a compaction.
