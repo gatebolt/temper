@@ -44,8 +44,9 @@ async function claimStopped(
   card: Card,
   stopped: StoppedCard,
 ): Promise<CardBuild | null> {
+  const { answersBefore } = stopped;
   const botId = o.keys.botUser()!.id;
-  const answers = stopped.wayOn === 'answer' ? answersIn(await ctx.board.comments(card), botId) : [];
+  const answers = answersBefore === null ? [] : answersIn(await ctx.board.comments(card), botId, answersBefore);
   // The user may have moved it since the board was read: then the next poll sees where it is.
   if ((await ctx.board.columnOf(card.id)) !== COLUMN.inProgress) return null;
   // No request after this one: a failure in between would lose the card, which is no longer held.

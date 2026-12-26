@@ -46,7 +46,7 @@ export async function onCard(o: CycleOptions, ticket: string, fn: () => Promise<
   } catch (err) {
     if (!(err instanceof KaneoError) || NOT_ABOUT_ONE_CARD.includes(err.status)) throw err;
     o.noteOnce(
-      `${ticket} watch: note — Kaneo fails on this card, so temper leaves it out and tries again at the next poll: ${firstLine(err)}`,
+      `${ticket} watch: note — Kaneo fails on this card, so temper goes on with the others: ${firstLine(err)}`,
     );
     return false;
   }

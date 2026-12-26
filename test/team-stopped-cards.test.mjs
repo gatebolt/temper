@@ -646,7 +646,7 @@ describe('the claim of a held card', { concurrency: 3 }, () => {
     const { plan, events } = beforeAnswer.progress;
     const answered = { kind: 'user-answered', answer: ANSWER };
     t.m.stoppedCards.set(t.task.id, {
-      ...beforeAnswer, wayOn: 'ready', progress: { plan, events: [...events, answered, events.at(-1)] },
+      ...beforeAnswer, wayOn: 'ready', answersBefore: null, progress: { plan, events: [...events, answered, events.at(-1)] },
       tipAtStop: { commit: git(t.worktree, 'rev-parse', 'HEAD') },
     });
     await t.usersBoard.moveCard(t.task.id, 'Ready');

@@ -1,5 +1,6 @@
 import type { Card } from '../board.ts';
 import type { KeyRecord } from '../keys.ts';
+import type { Answers } from '../watch/answers.ts';
 import type { Backup } from './backup.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
@@ -61,6 +62,8 @@ type Changing = {
   tipAtLastStop: BranchTip | null;
   atStop: WorktreeAtStop | null;
   ending: Ending | null;
+  // On the card just before temper first asked the user, so none of these answers it. Null: temper did not ask.
+  answersBefore: Answers | null;
   // What the last role's save could not put on the card. The closing tries once more.
   unsaved: string | null;
   // Where temper last put the card: in any other column, the user moved it.

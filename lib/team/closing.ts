@@ -1,3 +1,4 @@
+import { answersNow } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
@@ -118,6 +119,10 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
       atStop?.whyNotSaved ?? null,
       notCommittedInWords(build, needs.wayOn),
     ];
+    // Once: at a later try the question can be on the card already, and its answer too.
+    if (needs.wayOn === 'answer') {
+      build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
+    }
     await block(o, ctx, card, { ...needs, also: also.filter((text) => text !== null) });
     hold(m, ctx, build, needs.wayOn);
     return;

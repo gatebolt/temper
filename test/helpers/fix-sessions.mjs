@@ -7,8 +7,8 @@ import { git } from './card-repo.mjs';
 export const session = (...actions) => [...SKILLS, ...actions, DONE];
 
 export const edit = (role, pattern, text, example = 0) => [pattern.exec(ROLE_SPECS[role].examples[example].text)[0], text];
-export const asksUser = (role) =>
-  report(0, edit(role, /^to: .*/m, 'to: user'), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, 'question: Which columns?'));
+export const asksUser = (role, question = 'Which columns?') =>
+  report(0, edit(role, /^to: .*/m, 'to: user'), edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `question: ${question}`));
 
 export const codeOf = (version) => `export const toCsv = (row: string[]) => row.join(',');\nexport const version = ${version};`;
 export const testOf = (version) => `import assert from 'node:assert/strict';

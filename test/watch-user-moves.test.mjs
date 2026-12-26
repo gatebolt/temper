@@ -28,20 +28,22 @@ const isHeld = (t) => memoOf(t.opts).stoppedCards.has(t.tasks.s.id);
 const timesSaid = (t, text, key = 's') => t.comments(key).filter((comment) => comment === text).length;
 const statusLine = (t) => /\*\*Now:\*\* [^\n]*/.exec(t.comment('s', 'STATUS'))[0];
 
-// `t.kaneoAnswers(method, path, body)` can give another answer than Kaneo's, or do something before it.
+// `t.kaneoAnswers(method, path, body, ask)` can give another answer than Kaneo's, or do something before it. `ask` asks Kaneo.
 async function watched(options) {
   const t = await setup(options);
   t.kaneoAnswers = () => null;
-  t.opts.fetch = async (url, init = {}) =>
-    (await t.kaneoAnswers(init.method ?? 'GET', new URL(url).pathname.replace('/api', ''), String(init.body))) ?? globalThis.fetch(url, init);
+  t.opts.fetch = async (url, init = {}) => {
+    const ask = () => globalThis.fetch(url, init);
+    return (await t.kaneoAnswers(init.method ?? 'GET', new URL(url).pathname.replace('/api', ''), String(init.body), ask)) ?? ask();
+  };
   return t;
 }
 const fails = (status) => new Response(JSON.stringify({ message: `it is ${status}` }), { status });
 
 // The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting.
-async function heldCard(ending = ASKS, { cards = [], other = [], work = {} } = {}) {
+async function heldCard(ending = ASKS, { then = [[HANG]], cards = [], other = [], work = {} } = {}) {
   const t = await watched({ cards: [story(), ...cards], other });
-  write(t.base, { 'script.json': JSON.stringify({ ...teamScript('KAN-1', { work: { 'architect card': [ending, [HANG]] } }), ...work }) });
+  write(t.base, { 'script.json': JSON.stringify({ ...teamScript('KAN-1', { work: { 'architect card': [ending, ...then] } }), ...work }) });
   await pollUntil(t, () => t.columnNow('s') === 'Blocked', 'the card to stop');
   assert.equal(isHeld(t), true);
   writePause(t.home, 'user');
@@ -214,6 +216,123 @@ describe('a held card that the user moves', () => {
   });
 });
 
+describe('an answer is used once,', () => {
+  const NEW_ANSWER = 'Answer: Only the date.';
+  // The watcher polls again after an outage.
+  const pollThrough = (t, isTrue, what) => waitFor(async () => (await poll(t).catch(() => {}), isTrue()), what, { tries: 200 });
+  const isTelling = (method, path, body) => method === 'POST' && path.startsWith('/comment/') && body.includes('NEEDS YOU');
+  const isBlocking = (method, path) => method === 'PUT' && path.startsWith('/task/status/');
+  const notes = (t) => t.comment('s', 'NOTES');
+
+  async function waitsForNewAnswer(t) {
+    await pollThrough(t, () => t.calls().length === 2 && isHeld(t), 'the card to stop again');
+    await polls(t, 3);
+    assert.deepEqual([t.columnNow('s'), isHeld(t), t.calls().length], ['Blocked', true, 2]);
+    assert.doesNotMatch(notes(t), /Only the date/);
+    await t.say('s', NEW_ANSWER);
+    await pollUntil(t, () => t.calls().length === 3, 'the Architect to go on');
+    await polls(t, 3);
+    assert.equal(t.calls().length, 3);
+    assert.match(notes(t), /Only the date\./);
+  }
+
+  // The comment of the second NEEDS YOU fails once, so it does not say that the card moved to Blocked.
+  for (const [what, goOn] of [
+    ['', async (t) => { await t.say('s', ANSWER); }],
+    [', when the user dragged the card to In Progress', async (t) => { await t.say('s', ANSWER); await t.move('s', 'In Progress'); }],
+    [', when the comment of the move is lost', async (t) => {
+      await t.say('s', ANSWER);
+      fake.state.failOnce.push('POST comment');
+      await poll(t);
+      assert.equal(timesSaid(t, WITH_ANSWER), 0);
+    }],
+  ]) {
+    test(`also when the same question comes again and its comment fails at first${what}`, async () => {
+      const t = await heldCard(ASKS, { then: [ASKS, [HANG]] });
+      await goOn(t);
+      let isFailed = false;
+      t.kaneoAnswers = (...request) => {
+        if (isFailed || !isTelling(...request)) return null;
+        isFailed = true;
+        return fails(503);
+      };
+      clearPause(t.home);
+      await waitsForNewAnswer(t);
+      assert.equal(isFailed, true);
+      assert.ok(t.needsYou('s')[1].startsWith('🔧'));
+    });
+  }
+
+  for (const [where, losesReplyTo, move] of [
+    ['at the move', [isBlocking]],
+    ['at the comment', [isTelling]],
+    ['at both', [isBlocking, isTelling]],
+    ['at the comment, and the user drags the card to In Progress', [isTelling], 'In Progress'],
+  ]) {
+    test(`when it comes after a question whose reply was lost ${where}`, async () => {
+      const t = await watched({ cards: [story()], script: teamScript('KAN-1', { work: { 'architect card': [ASKS, [HANG]] } }) });
+      const toLose = [...losesReplyTo];
+      t.kaneoAnswers = async (method, path, body, ask) => {
+        if (t.calls().length === 0 || toLose.length === 0 || !toLose[0](method, path, body)) return null;
+        toLose.shift();
+        await ask();
+        if (toLose.length === 0) {
+          await t.say('s', ANSWER);
+          if (move !== undefined) await t.move('s', move);
+        }
+        return fails(503);
+      };
+      await pollThrough(t, () => t.calls().length === 2, 'the Architect to go on');
+      await polls(t, 3);
+      assert.equal(t.calls().length, 2);
+      assert.equal(timesSaid(t, WITH_ANSWER), 1);
+      assert.match(notes(t), /Name and price\./);
+    });
+  }
+
+  for (const [what, question] of [['the same', undefined], ['another', 'Which order?']]) {
+    test(`and one that comes while the role works does not answer ${what} question after it`, async () => {
+      const t = await heldCard();
+      const { closed, open } = gate(t);
+      const next = session(closed, asksUser('architect', question));
+      write(t.base, { 'script.json': JSON.stringify(teamScript('KAN-1', { work: { 'architect card': [ASKS, next, [HANG]] } })) });
+      await t.say('s', ANSWER);
+      await startsAgain(t);
+      await t.say('s', 'Answer: Too late.');
+      open();
+      await waitsForNewAnswer(t);
+      assert.doesNotMatch(notes(t), /Too late/);
+    });
+  }
+
+  test('and one on a stop that it cannot help does not answer the question after it', async () => {
+    const t = await heldCard([FAILS], { then: [ASKS, [HANG]] });
+    await t.say('s', ANSWER);
+    await t.move('s', 'Ready');
+    clearPause(t.home);
+    await waitsForNewAnswer(t);
+    assert.doesNotMatch(notes(t), /Name and price/);
+  });
+
+  test('also when the comments cannot be read just before the question', async () => {
+    const t = await watched({ cards: [story()], script: teamScript('KAN-1', { work: { 'architect card': [ASKS, [HANG]] } }) });
+    let isStopping = false;
+    let askedAtFailure = null;
+    t.kaneoAnswers = (method, path, body) => {
+      if (method === 'PUT' && body.includes('temper has stopped')) isStopping = true;
+      if (!isStopping || askedAtFailure !== null || method !== 'GET' || path !== `/comment/${t.tasks.s.id}`) return null;
+      askedAtFailure = t.needsYou('s').length;
+      return fails(503);
+    };
+    await pollThrough(t, () => askedAtFailure !== null && isHeld(t), 'the card to stop');
+    assert.deepEqual([askedAtFailure, t.needsYou('s').length], [0, 1]);
+    t.kaneoAnswers = () => null;
+    await t.say('s', ANSWER);
+    await startsAgain(t);
+    assert.match(notes(t), /Name and price\./);
+  });
+});
+
 describe('a move that the user makes at the same moment stays', () => {
   // The user moves the card just before Kaneo answers the first request that `isTheMoment` picks.
   function userMovesAt(t, column, isTheMoment) {
@@ -271,7 +390,7 @@ describe('a move that the user makes at the same moment stays', () => {
 });
 
 describe('a card that Kaneo keeps failing on is left out', () => {
-  const NOTE = 'KAN-1 watch: note — Kaneo fails on this card, so temper leaves it out and tries again at the next poll: ';
+  const NOTE = 'KAN-1 watch: note — Kaneo fails on this card, so temper goes on with the others: ';
   const OTHER = { other: [story({ key: 'b' })], work: teamScript('APP-1', { work: { 'architect card': [FAILS] } }) };
   const card = (t) => t.tasks.s.id;
   const refusesMove = (t) => (method, path) => (method === 'PUT' && path === `/task/status/${card(t)}` ? fails(400) : null);
@@ -329,6 +448,21 @@ describe('a card that Kaneo keeps failing on is left out', () => {
       await isRightAgain(t);
     });
   }
+
+  test('and the boards still take turns while it fails at the claim', async () => {
+    const waiting = ['k2', 'a1', 'a2', 'a3'];
+    const [k2, ...other] = waiting.map((key) => story({ key, column: 'Backlog' }));
+    const work = Object.assign({}, ...['KAN-2', 'APP-1', 'APP-2', 'APP-3'].map((ticket) =>
+      teamScript(ticket, { work: { 'architect card': [FAILS] } })));
+    const t = await heldCard(ASKS, { cards: [k2], other, work });
+    await t.say('s', ANSWER);
+    await poll(t);
+    for (const key of waiting) await t.move(key, 'Ready');
+    t.kaneoAnswers = failsAtComments(t);
+    clearPause(t.home);
+    await pollUntil(t, () => waiting.every((key) => t.columnNow(key) === 'Blocked'), 'the others to be built');
+    assert.deepEqual(sessionTickets(t), ['KAN-1', 'APP-1', 'KAN-2', 'APP-2', 'APP-3']);
+  });
 
   test('but not when its rights, its key or its whole answer are what is missing', async () => {
     const t = await heldCard();

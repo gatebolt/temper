@@ -1,19 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Comment } from '../lib/board.ts';
-import { withoutKnownType } from '../lib/team/core/decisions/stops.ts';
-import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
-import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from '../lib/watch/answers.ts';
+import { ANSWER_CANNOT_HELP, answersIn, answersNow, isAnswerIgnored, standingNeedsYou } from '../lib/watch/answers.ts';
 
 const BOT = 'u_bot';
 const USER = 'u_owner';
-const askedFor = (what: string) =>
-  needsYouText({ happened: `The Engineer asks for ${what}.`, wayOn: 'answer', options: OFFER });
-const OFFER: [string, ...string[]] = [
-  'comment `Answer: ...` on this card with your answer. The Engineer goes on with it.',
-];
-const NEEDS_YOU = askedFor('columns');
-const NO_TYPE = `🔀 temper: Moved to Blocked\n\n${needsYouText(withoutKnownType(null))}`;
+const NEEDS_YOU = '✋ **NEEDS YOU**\n**What happened:** The Engineer asks you.';
 const BLOCKED = `🔀 temper: Moved to Blocked\n\n${NEEDS_YOU}`;
 const BLOCKED_ALREADY = `🔧 temper: ${NEEDS_YOU}`;
 const REPLY = `🔧 temper: ${ANSWER_CANNOT_HELP}`;
@@ -29,6 +21,7 @@ const commentsOf = (...said: Said[]): Comment[] =>
     content,
     createdAt: new Date(at * 1000).toISOString(),
   }));
+const NONE_BEFORE = answersNow([], BOT);
 
 for (const [what, content, answer] of [
   ['in one line', 'Answer: 30 days', '30 days'],
@@ -36,73 +29,58 @@ for (const [what, content, answer] of [
   ['in capitals, with space around it', '\n  ANSWER:30 days \n', '30 days'],
 ]) {
   test(`an answer ${what} counts`, () => {
-    assert.deepEqual(answersIn(commentsOf(bot(BLOCKED, 1), user(content, 2)), BOT), [answer]);
+    assert.deepEqual(answersIn(commentsOf(user(content, 1)), BOT, NONE_BEFORE), [answer]);
   });
 }
 
-for (const [what, ...said] of [
-  ['with nothing after the word', bot(BLOCKED, 1), user('Answer: \n ', 2)],
-  ['in the middle of a sentence', bot(BLOCKED, 1), user('My answer: x', 2)],
-  ['by the bot', bot(BLOCKED, 1), bot('Answer: x', 2)],
-  ['before the last NEEDS YOU', bot(BLOCKED, 1), user('Answer: x', 2), bot(BLOCKED, 3)],
-  ['on a card whose NEEDS YOU offers none', bot(NO_TYPE, 1), user('Answer: x', 2)],
-  ['before another stop in Blocked', bot(BLOCKED, 1), user('Answer: x', 2), bot(`🔧 temper: ${askedFor('rows')}`, 3)],
-  ['on a card with no NEEDS YOU', user('Answer: x', 1)],
-  ['on a card where only a person pasted a NEEDS YOU', user(BLOCKED, 1), user('Answer: x', 2)],
-  [
-    'on a card where the bot only quotes a NEEDS YOU',
-    bot(`🔧 temper: It said:\n\n${NEEDS_YOU}`, 1),
-    user('Answer: x', 2),
-  ],
-] as [string, ...Said[]][]) {
+for (const [what, said] of [
+  ['with nothing after the word', user('Answer: \n ', 1)],
+  ['in the middle of a sentence', user('My answer: x', 1)],
+  ['by the bot', bot('Answer: x', 1)],
+] as [string, Said][]) {
   test(`an answer ${what} does not count`, () => {
-    assert.deepEqual(answersIn(commentsOf(...said), BOT), []);
+    assert.deepEqual(answersIn(commentsOf(said), BOT, NONE_BEFORE), []);
   });
 }
 
-test('all answers since the last NEEDS YOU count, oldest first, whoever wrote them', () => {
+test('all answers that were not there before temper asked count, oldest first, whoever wrote them', () => {
+  const before = commentsOf(user('Answer: before', 1));
   const comments = commentsOf(
+    user('Answer: before', 1),
     user('Answer: second', 4),
     bot(BLOCKED, 2),
     user('Answer: first', 3, 'u_alice'),
-    user('Answer: before', 1),
   );
-  assert.deepEqual(answersIn(comments, BOT), ['first', 'second']);
+  assert.deepEqual(answersIn(comments, BOT, answersNow(before, BOT)), ['first', 'second']);
 });
 
-test('a quote or a pasted copy of a NEEDS YOU does not make an earlier answer old', () => {
-  const comments = commentsOf(
-    bot(BLOCKED, 1),
-    user('Answer: x', 2),
-    user(BLOCKED, 3),
-    bot(`🔧 temper: It said:\n\n${NEEDS_YOU}`, 4),
-  );
-  assert.deepEqual(answersIn(comments, BOT), ['x']);
+test('an answer from before counts again once its text is changed', () => {
+  const before = answersNow(commentsOf(user('Answer: x', 1)), BOT);
+  assert.deepEqual(answersIn(commentsOf(user('Answer: x', 1)), BOT, before), []);
+  assert.deepEqual(answersIn(commentsOf(user('Answer: y', 1)), BOT, before), ['y']);
 });
 
-test('an answer still counts after a NEEDS YOU that offers none', () => {
-  const comments = commentsOf(bot(BLOCKED, 1), user('Answer: x', 2), bot(NO_TYPE, 3), user('Answer: y', 4));
-  assert.deepEqual(answersIn(comments, BOT), ['x', 'y']);
+test('a comment that becomes an answer after temper asked counts', () => {
+  const before = answersNow(commentsOf(user('Hello', 1)), BOT);
+  assert.deepEqual(answersIn(commentsOf(user('Answer: x', 1)), BOT, before), ['x']);
 });
 
-test('answers count from the first time that a stop is told, when Kaneo lost the reply to it', () => {
-  const comments = commentsOf(
-    bot(BLOCKED, 1),
-    user('Answer: used', 2),
-    bot(GOES_ON, 3),
-    bot(BLOCKED, 4),
-    user('Answer: x', 5),
-    bot(BLOCKED_ALREADY, 6),
-    user('Answer: y', 7),
-    bot(BLOCKED_ALREADY, 8),
-  );
-  assert.deepEqual(answersIn(comments, BOT), ['x', 'y']);
+test('no time, text or move of the bot changes which answers count', () => {
+  const said = [user('Answer: used', 5), user('Answer: x', 1)];
+  const before = answersNow(commentsOf(user('Answer: used', 5)), BOT);
+  for (const more of [[], [bot(BLOCKED, 9)], [bot(BLOCKED, 0), bot(GOES_ON, 8), bot(BLOCKED_ALREADY, 9)]]) {
+    assert.deepEqual(answersIn(commentsOf(...said, ...more), BOT, before), ['x']);
+  }
 });
 
-test('an answer from the same moment as the NEEDS YOU counts as later', () => {
-  const comments = commentsOf(user('Answer: x', 1), bot(BLOCKED, 1));
-  assert.deepEqual(answersIn(comments, BOT), ['x']);
-  assert.equal(isAnswerIgnored(comments, BOT), true);
+test('an answer from the same moment as the NEEDS YOU is later than it', () => {
+  assert.equal(isAnswerIgnored(commentsOf(user('Answer: x', 1), bot(BLOCKED, 1)), BOT), true);
+});
+
+test('a quote or a pasted copy of a NEEDS YOU is none', () => {
+  const comments = commentsOf(user(BLOCKED, 1), bot(`🔧 temper: It said:\n\n${NEEDS_YOU}`, 2), user('Answer: x', 3));
+  assert.equal(standingNeedsYou(comments, BOT), null);
+  assert.equal(isAnswerIgnored(comments, BOT), false);
 });
 
 test('a NEEDS YOU stands until the bot moves the card', () => {

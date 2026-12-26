@@ -1,9 +1,11 @@
 import { createdAtMs, MARKER, MOVE_MARKER, movedTo, sortByCreated, type Comment } from '../board.ts';
-import { offersAnAnswer } from '../team/core/decisions/ways-on.ts';
-import { NEEDS_YOU, optionsIn } from '../team/core/ticket/needs-you.ts';
+import { NEEDS_YOU } from '../team/core/ticket/needs-you.ts';
 import { COLUMN } from '../workflow.ts';
 
 export const ANSWER_CANNOT_HELP = "An answer can't bring this card on. Do what its last NEEDS YOU comment says.";
+
+// Each comment's whole text, by its id.
+export type Answers = ReadonlyMap<string, string>;
 
 const ANSWER = /^\s*answer:\s*(\S[^]*)$/i;
 // The board writes the second one when the card is in Blocked already.
@@ -13,12 +15,14 @@ const isNeedsYou = ({ content }: Comment) => STARTS_OF_NEEDS_YOU.some((start) =>
 const isPlainReply = ({ content }: Comment) => content === `${MARKER} ${ANSWER_CANNOT_HELP}`;
 const answerOf = ({ content }: Comment) => ANSWER.exec(content)?.[1].trim();
 
-// Those since the last stop that offers an answer, oldest first.
-export function answersIn(comments: readonly Comment[], botId: string): string[] {
-  const asked = ofBot(comments, botId).filter((c) => isNeedsYou(c) && offersAnAnswer(optionsIn(c.content)));
-  const lastStop = asked.findLast((needsYou, index) => !isToldAgain(needsYou, asked[index - 1]));
-  if (lastStop === undefined) return [];
-  return answersNotBefore(lastStop, comments, botId).flatMap((comment) => answerOf(comment) ?? []);
+export function answersNow(comments: readonly Comment[], botId: string): Answers {
+  return new Map(answerComments(comments, botId).map(({ id, content }) => [id, content]));
+}
+
+// Those that are new or changed since `before`, oldest first.
+export function answersIn(comments: readonly Comment[], botId: string, before: Answers): string[] {
+  const added = answerComments(comments, botId).filter(({ id, content }) => before.get(id) !== content);
+  return added.flatMap((comment) => answerOf(comment) ?? []);
 }
 
 // Null too when temper has moved the card since.
@@ -30,29 +34,19 @@ export function standingNeedsYou(comments: readonly Comment[], botId: string): s
 export function isAnswerIgnored(comments: readonly Comment[], botId: string): boolean {
   if (standingNeedsYou(comments, botId) === null) return false;
   const lastSaid = newestOfBot(comments, botId, (c) => isNeedsYou(c) || isPlainReply(c));
-  return lastSaid !== undefined && answersNotBefore(lastSaid, comments, botId).length > 0;
+  if (lastSaid === undefined) return false;
+  // At equal times the answer counts as later: better one reply too many than none.
+  return answerComments(comments, botId).some((answer) => createdAtMs(answer) >= createdAtMs(lastSaid));
 }
 
-// When Kaneo loses the reply to a NEEDS YOU, the same stop is told again, without a move.
-function isToldAgain({ content }: Comment, before: Comment | undefined): boolean {
-  return content.startsWith(MARKER) && before !== undefined && textOf(content) === textOf(before.content);
+function answerComments(comments: readonly Comment[], botId: string): Comment[] {
+  return sortByCreated(comments).filter((c) => c.userId !== botId && answerOf(c) !== undefined);
 }
-
-const textOf = (needsYou: string) => needsYou.slice(needsYou.indexOf(NEEDS_YOU));
-
-const ofBot = (comments: readonly Comment[], botId: string) =>
-  sortByCreated(comments).filter(({ userId }) => userId === botId);
 
 function newestOfBot(
   comments: readonly Comment[],
   botId: string,
   isWanted: (comment: Comment) => boolean,
 ): Comment | undefined {
-  return ofBot(comments, botId).findLast(isWanted);
-}
-
-// At equal times the answer counts as later: better to take one early than to lose it.
-function answersNotBefore(said: Comment, comments: readonly Comment[], botId: string): Comment[] {
-  const since = sortByCreated(comments).filter((comment) => createdAtMs(comment) >= createdAtMs(said));
-  return since.filter((comment) => comment.userId !== botId && answerOf(comment) !== undefined);
+  return sortByCreated(comments).findLast((c) => c.userId === botId && isWanted(c));
 }

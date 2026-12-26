@@ -24,8 +24,9 @@ async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promi
   const stopped = m.stoppedCards.get(card.id);
   const isReady = stopped !== undefined && card.column === COLUMN.ready;
   if (!isReady && card.column !== COLUMN.blocked) return;
-  if (stopped?.wayOn === 'answer') {
-    const isAnswered = answersIn(await ctx.board.comments(card), botId(o)).length > 0;
+  const answersBefore = stopped?.answersBefore ?? null;
+  if (answersBefore !== null) {
+    const isAnswered = answersIn(await ctx.board.comments(card), botId(o), answersBefore).length > 0;
     if (isAnswered || isReady) await moveToInProgress(o, m, ctx, card, isAnswered);
   } else if (isReady) await moveToInProgress(o, m, ctx, card, false);
   else await replyToIgnoredAnswer(o, ctx, card, await ctx.board.comments(card));

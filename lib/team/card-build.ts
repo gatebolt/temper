@@ -119,6 +119,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     tipAtLastStop: null,
     atStop: null,
     ending: null,
+    answersBefore: null,
     unsaved: null,
     column: card.column,
     worktree: null,

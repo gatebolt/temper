@@ -55,9 +55,11 @@ export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<
       m.lastBoard,
     );
     if (!picked) return 'idle';
-    m.lastBoard = picked.projectId;
     const ctx = ctxs.find(({ projectId }) => projectId === picked.projectId) as Ctx;
-    if (await claim(o, m, ctx, picked.card)) break;
+    if (await claim(o, m, ctx, picked.card)) {
+      m.lastBoard = picked.projectId;
+      break;
+    }
     failed.add(picked.card.id);
   }
   if (m.build !== null && !o.signal?.aborted) await tickBuild(o, m, m.build, ctxs);

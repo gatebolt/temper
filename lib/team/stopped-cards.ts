@@ -1,3 +1,4 @@
+import type { Answers } from '../watch/answers.ts';
 import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { BranchTip, Build } from './build.ts';
@@ -25,12 +26,14 @@ export type StoppedCard = {
   // Knows which files are only on the VM.
   files: SessionFiles;
   wayOn: WayOn;
+  // As on the build.
+  answersBefore: Answers | null;
 };
 type Holding = Pick<Memo, 'stoppedCards' | 'finishedCards'>;
 
 // `wayOn` is that of the NEEDS YOU on the card, which can differ from that of the build's ending.
 export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ctx, build: Build, wayOn: WayOn): void {
-  const { card, onTeam, names, worktree, isInstalled, newCard, files, backup, atStop } = build;
+  const { card, onTeam, names, worktree, isInstalled, newCard, files, backup, atStop, answersBefore } = build;
   if (worktree === null || wayOn === 'none') {
     dropFix(finishedCards, card.id);
     deleteLocalFiles(build);
@@ -49,6 +52,7 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
     wasOnGithub: backup?.wasOnGithub() ?? false,
     files,
     wayOn,
+    answersBefore,
   });
 }
 
