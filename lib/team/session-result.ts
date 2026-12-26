@@ -5,6 +5,7 @@ import { withJsonForms } from '../transcripts.ts';
 import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
+import type { RoleOrder } from './card-types.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import type { CommitRange } from './core/decisions/history.ts';
 import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
@@ -24,7 +25,7 @@ import type {
   UnacceptedReport,
 } from './core/types.ts';
 import { changedByCardAndMain, mainChangesNotTaken, ownChanges, type MainInBranch } from './own-changes.ts';
-import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';

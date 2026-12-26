@@ -5,7 +5,8 @@ import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
-import type { Advance, BranchTip, Build, Ending, WorktreeAtStop } from './build.ts';
+import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
+import type { BranchTip } from './card-types.ts';
 import {
   filesNotCommitted,
   filesNotRead,

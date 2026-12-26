@@ -4,20 +4,11 @@ import type { Board, Card } from '../board.ts';
 import { redact } from '../events.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { Options } from '../watch/types.ts';
-import type { Link } from './core/ticket/story.ts';
+import type { Attached, MissingFile, SessionFiles } from './card-types.ts';
 import { historyFiles, startMessageFile, type LocalFile, type UploadPart } from './local-files.ts';
-import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { roleSessionFiles } from './role-command.ts';
 import { reasonOf } from './session-result.ts';
 import { isKaneoFailure, refusedForGood } from './ticket-writer.ts';
-
-export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
-export type Attached = { links: Link[]; missing: MissingFile[] };
-export type SessionFiles = {
-  attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
-  // `named` are the files that QA's or the Researcher's report names.
-  attachHistory(order: RoleOrder, named?: readonly string[]): Promise<Attached>;
-  deleteLocalCopies(sessionId: string): void;
-};
 
 type Upload = UploadPart & Pick<LocalFile, 'keptAt'>;
 type Batch = Attached & { waiting: Upload[] };

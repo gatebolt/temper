@@ -9,12 +9,13 @@ import { startSession, type Session, type SessionExit } from '../session.ts';
 import { sessionUsage, withJsonForms } from '../transcripts.ts';
 import { missingClaude } from '../watch/refusals.ts';
 import { firstLine } from '../watch/text.ts';
+import type { RoleOrder } from './card-types.ts';
 import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
 import { noteFileText } from './core/note.ts';
 import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
 import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
-import type { RoleOrder, TeamContext } from './role-command.ts';
+import type { TeamContext } from './role-command.ts';
 
 export type SessionEnded = {
   state: 'ended';

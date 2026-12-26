@@ -6,7 +6,7 @@ import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
 import { cardTicket, savedStory } from './card-ticket.ts';
-import type { CardNames } from './card-types.ts';
+import type { CardNames, StoppedCard } from './card-types.ts';
 import {
   isInDone,
   isWhereTemperPutIt,
@@ -28,7 +28,7 @@ import { workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
-import { deleteLocalFiles, type StoppedCard } from './stopped-cards.ts';
+import { deleteLocalFiles } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };

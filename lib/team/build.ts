@@ -2,7 +2,7 @@ import type { Card } from '../board.ts';
 import type { KeyRecord } from '../keys.ts';
 import type { Answers } from '../watch/answers.ts';
 import type { Backup } from './backup.ts';
-import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -45,8 +45,6 @@ export type WorktreeAtStop = {
   notCommitted: readonly string[] | { unread: string };
   whyNotSaved: string | null;
 };
-// The newest commit of the card's branch. Unknown when the clone could not be read.
-export type BranchTip = { commit: string | null };
 
 type Changing = {
   onTeam: CardOnTeam;

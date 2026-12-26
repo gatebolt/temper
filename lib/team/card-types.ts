@@ -1,4 +1,9 @@
-import type { Invocation } from './core/types.ts';
+import type { Answers } from '../watch/answers.ts';
+import type { Progress } from './core/decisions/history.ts';
+import type { WayOn } from './core/decisions/ways-on.ts';
+import type { NewCard } from './core/roles/architect.ts';
+import type { Link } from './core/ticket/story.ts';
+import type { Invocation, Model } from './core/types.ts';
 
 export type CardOnTeam = {
   ticket: string;
@@ -41,4 +46,34 @@ export type CardWorktree = {
   // The newest main commit in the branch, or in the branch as it was at that commit. The mirror says what main is, as a
   // role can move the clone's refs.
   mainInBranch(at?: string): string;
+};
+// The newest commit of the card's branch. Unknown when the clone could not be read.
+export type BranchTip = { commit: string | null };
+export type RoleOrder = { invocation: Invocation; model: Model; worktree: string };
+export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
+export type Attached = { links: Link[]; missing: MissingFile[] };
+export type SessionFiles = {
+  attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
+  // `named` are the files that QA's or the Researcher's report names.
+  attachHistory(order: RoleOrder, named?: readonly string[]): Promise<Attached>;
+  deleteLocalCopies(sessionId: string): void;
+};
+// 'user-moved': temper asked nothing, as the user moved the card while it was built.
+export type HeldFor = WayOn | 'user-moved';
+// A card that waits for the user. The watcher holds it in memory only.
+export type StoppedCard = {
+  projectId: string;
+  onTeam: CardOnTeam;
+  names: CardNames;
+  worktree: CardWorktree;
+  progress: Progress;
+  // Tells the commits of others from those of the team.
+  tipAtStop: BranchTip;
+  isInstalled: boolean;
+  newCard: NewCard | null;
+  wasOnGithub: boolean;
+  // Knows which files are only on the VM.
+  files: SessionFiles;
+  wayOn: HeldFor;
+  answersBefore: Answers | null;
 };

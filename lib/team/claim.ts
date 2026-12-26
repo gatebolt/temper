@@ -8,6 +8,7 @@ import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, LABEL, ROLE_LABEL } from '../workflow.ts';
 import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
 import { continueStory, tryToUnlabel } from './card-ticket.ts';
+import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
@@ -17,7 +18,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
-import { goOnWith, type StoppedCard } from './stopped-cards.ts';
+import { goOnWith } from './stopped-cards.ts';
 
 // Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {

@@ -15,9 +15,10 @@ import {
 } from '../transcripts.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFilesIn } from './card-branch.ts';
+import type { RoleOrder } from './card-types.ts';
 import { researchNotesDir, screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
 import { fileName, isPathInRepo } from './core/paths.ts';
-import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { roleSessionFiles } from './role-command.ts';
 import { reasonOf } from './session-result.ts';
 import { readInside } from './worktree-safety.ts';
 

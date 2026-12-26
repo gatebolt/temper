@@ -1,35 +1,12 @@
-import type { Answers } from '../watch/answers.ts';
 import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import type { BranchTip, Build } from './build.ts';
-import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { Build } from './build.ts';
+import type { HeldFor, StoppedCard } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
 import { talkIn } from './core/decisions/questions.ts';
-import type { WayOn } from './core/decisions/ways-on.ts';
-import type { NewCard } from './core/roles/architect.ts';
 import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';
-import type { SessionFiles } from './session-files.ts';
 
-// 'user-moved': temper asked nothing, as the user moved the card while it was built.
-export type HeldFor = WayOn | 'user-moved';
-// A card that waits for the user. The watcher holds it in memory only.
-export type StoppedCard = {
-  projectId: string;
-  onTeam: CardOnTeam;
-  names: CardNames;
-  worktree: CardWorktree;
-  progress: Progress;
-  // Tells the commits of others from those of the team.
-  tipAtStop: BranchTip;
-  isInstalled: boolean;
-  newCard: NewCard | null;
-  wasOnGithub: boolean;
-  // Knows which files are only on the VM.
-  files: SessionFiles;
-  wayOn: HeldFor;
-  answersBefore: Answers | null;
-};
 type Holding = Pick<Memo, 'stoppedCards' | 'finishedCards'>;
 
 // `wayOn` is that of the NEEDS YOU on the card, which can differ from that of the build's ending.

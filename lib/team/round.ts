@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import type { CardOnTeam, CardWorktree, RoleOrder } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
   commitsOfOthers,
@@ -38,7 +38,6 @@ import {
   type SessionResult,
   type TaskRef,
 } from './core/types.ts';
-import type { RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import {
   brokenTool,

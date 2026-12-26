@@ -5,7 +5,7 @@ import { readGithubTokens } from '../watch/github-tokens.ts';
 import { logTime } from '../watch/time-entries.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
-import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
 import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
@@ -30,7 +30,6 @@ import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
-import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
 import { isUnaccepted, reasonOf, redactedAll, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
