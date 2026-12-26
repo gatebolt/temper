@@ -3,11 +3,11 @@ import path from 'node:path';
 import { GATE_TIMEOUT_MS } from '../temper-md.ts';
 import { sessionSpawn, type Spawn } from '../watch/session-environment.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
+import type { RoleOrder } from './card-types.ts';
 import { startMessage } from './core/start-message.ts';
-import type { Invocation, Model } from './core/types.ts';
+import type { Invocation } from './core/types.ts';
 
 export type TeamContext = { options: CycleOptions; safetyNetDir: string; clone: string; projectId: string };
-export type RoleOrder = { invocation: Invocation; model: Model; worktree: string };
 
 const BRIEFS = new URL('./briefs/', import.meta.url);
 

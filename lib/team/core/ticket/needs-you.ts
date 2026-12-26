@@ -1,9 +1,14 @@
+import type { WayOn } from '../decisions/ways-on.ts';
+
 export type NeedsYou = {
   happened: string;
+  wayOn: WayOn;
   also?: readonly string[];
   options: readonly [string, ...string[]];
 };
 
+export const NEEDS_YOU = '✋ **NEEDS YOU**';
+const WHAT_YOU_CAN_DO = '**What you can do:**';
 const LONGEST_HAPPENED = 7_000;
 const LONGEST_ALSO = 2_000;
 const CUT_TO_FIT = '… cut to fit';
@@ -11,12 +16,17 @@ const FIRST_LETTER = 'A'.charCodeAt(0);
 
 export function needsYouText({ happened, also = [], options }: NeedsYou): string {
   return [
-    '✋ **NEEDS YOU**',
+    NEEDS_YOU,
     `**What happened:** ${cutToFit(happened, LONGEST_HAPPENED)}`,
     ...(also.length === 0 ? [] : [`**Also:** ${cutToFit(also.join(' '), LONGEST_ALSO)}`]),
-    '**What you can do:**',
+    WHAT_YOU_CAN_DO,
     ...options.map((option, index) => `- ${optionName(index)}: ${option}`),
   ].join('\n');
+}
+
+// What has happened can quote the same words, and comes first.
+export function optionsIn(needsYou: string): string {
+  return needsYou.slice(needsYou.lastIndexOf(WHAT_YOU_CAN_DO) + WHAT_YOU_CAN_DO.length);
 }
 
 // The comment has to hold the options too. The last line of a text with details is the fence that closes them.

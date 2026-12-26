@@ -18,14 +18,22 @@ export type BackupResult = {
   refused: string | null;
   othersPushed: boolean;
 };
-export type Backup = { run(): BackupResult };
+// `wasOnGithub`: the branch was there at some time, so when it is gone, somebody deleted it.
+export type Backup = { run(): BackupResult; wasOnGithub(): boolean };
 
 class BranchDeleted extends Error {}
 
 type PullRequest = { number: number; url: string };
 
 // Runs while a role is at work, so it reads the card's branch from the clone and never touches the worktree.
-export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore, secrets: () => string[]): Backup {
+export function backup(
+  ctx: Ctx,
+  card: Card,
+  worktree: CardWorktree,
+  prs: PrStore,
+  secrets: () => string[],
+  wasThereBefore = false,
+): Backup {
   const { host } = ctx;
   const { branch } = worktree;
   const pullRequest = cardPullRequest(ctx, card, branch, prs);
@@ -34,9 +42,11 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
   let isPushed = false;
   let isPrSettled = false;
 
+  const wasOnGithub = () => wasThereBefore || pushed !== null || pullRequest.tracked() !== null;
+
   // A branch that is gone may have been merged, or given up by the user.
   function refuseToMakeItAgain(): void {
-    if (pushed === null && pullRequest.tracked() === null) return;
+    if (!wasOnGithub()) return;
     host.fetch();
     if (!branchesOnGithub(ctx).includes(branch)) throw new BranchDeleted(branchIsGone(branch));
   }
@@ -76,24 +86,27 @@ export function backup(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStor
       }
       return { prUrl, isPushed, waiting: null, refused: null, othersPushed: false };
     },
+    wasOnGithub,
   };
 }
 
 // For a build that has changed nothing yet: it only says what GitHub lacks.
-export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore): Backup {
+export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore, wasOnGithub: boolean): Backup {
   const { host, clone } = ctx;
   const { branch } = worktree;
   return {
     run() {
       refuseUnsafeClone(ctx);
       const pr = cardPullRequest(ctx, card, branch, prs).tracked();
-      const standing = standingOnGithub(ctx, host.take(clone, branch), branch);
+      const newest = host.take(clone, branch);
+      const standing = standingOnGithub(ctx, newest, branch);
       // GitHub keeps the commits of a pull request whose branch was deleted.
       const isKept = standing === 'no-branch' && pr !== null && host.hasEveryCommit(clone, branch, pr.number);
-      const isPushed = standing === 'there' || isKept;
-      const refused = isPushed ? null : 'temper pushes nothing before the fix has started';
+      const isPushed = standing === 'there' || isKept || !isAheadOfMain(ctx, newest);
+      const refused = isPushed ? null : 'temper pushes nothing before it goes on with the card';
       return { prUrl: pr?.url ?? null, isPushed, waiting: null, refused, othersPushed: standing === 'apart' };
     },
+    wasOnGithub: () => wasOnGithub,
   };
 }
 

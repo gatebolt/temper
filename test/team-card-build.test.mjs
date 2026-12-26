@@ -338,10 +338,6 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
     ['dies', [{ stderr: `it broke with ${SECRET}` }, { exit: 3 }], /stopped before it was done:\n```text\nit broke with \*\*\*/],
     ['makes the git config unsafe', [...SKILLS, ...architect, { sh: 'git config filter.x.clean /bin/x' }, DONE],
       /git config has filter\.x\.clean/],
-    ['asks a question', [
-      report(0, ['to: watcher', 'to: user'], ['design: .scratch/export-csv/design.md\nfiles: 4', 'question: Which columns?']), DONE,
-    ],
-      /asked you a question.*:\n```text\nWhich columns\?/],
     ['is stuck', [
       { bash: 'false' }, report(0, ['design: .scratch/export-csv/design.md\nfiles: 4', 'command: false\nstuck: it exits 1']), DONE,
     ],
@@ -386,7 +382,7 @@ describe('the install', { concurrency: 3 }, () => {
 
   test('that leaves thousands of files behind still tells the user what to do', async () => {
     const t = await claimed(withInstall('mkdir node_modules && cd node_modules && seq -f a-file-with-a-long-name-%g 1500 | xargs touch'));
-    await assertStopped(t, /\n… cut to fit\n```\n\*\*What you can do:\*\*/);
+    await assertStopped(t, /\n… cut to fit\n```\n\*\*Also:\*\* Before you move the card to Ready, [^]*\n… cut to fit\n\*\*What you can do:\*\*/);
   });
 
   test('that is at work is told, and stopped with the build', async () => {
@@ -546,7 +542,7 @@ describe('the backup', { concurrency: 3 }, () => {
     assert.match(needsYou, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
     assert.ok(needsYou.includes(`\`${realpathSync(t.worktree)}\``), needsYou);
     assert.match(needsYou, /`git -c core\.hooksPath=\/dev\/null -c credential\.helper='!gh auth git-credential' pull /);
-    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}`));
+    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH} in your own clone`));
     assert.doesNotMatch(needsYou, /delete/);
   });
 
@@ -556,7 +552,7 @@ describe('the backup', { concurrency: 3 }, () => {
     fakeBin(join(t.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');
     await assertStopped(t, /could not be pushed to GitHub:\n```text\n.*pre-receive hook declined/);
-    assert.match(t.needsYou()[0], /start again: make a new card with the same type and description/);
+    assert.match(t.needsYou()[0], /put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/);
   });
 
   test('a branch that a role deleted stops the card', async () => {
@@ -612,6 +608,8 @@ test('an older story of the same card is not written over the new build', async 
   await t.usersBoard.moveCard(t.task.id, 'Ready');
   git(t.clone, 'worktree', 'remove', '--force', t.worktree);
   git(t.clone, 'branch', '-D', BRANCH);
+  // As after a restart: a card that temper holds goes on, and is not built anew.
+  t.m.stoppedCards.clear();
   t.clock.ahead = 3_600_000;
   assert.notEqual(await t.claim(), null);
   await t.pollUntil(() => t.comments().filter((text) => text.includes('**REPORTS**')).length === 2, 'the second build to begin');

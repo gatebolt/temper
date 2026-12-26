@@ -19,7 +19,6 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'land-failed': 'Land failed:',
   'ci-failed': 'CI failed:',
   conflict: 'Conflict:',
-  answer: 'Answer:',
   'qa-level': 'QA level: <n>',
   'wip-saved': 'WIP saved:',
   'root-cause': 'Root cause:',
@@ -77,8 +76,6 @@ function namedValueLines(note: UnlistedNote): string[] {
       return [`detail: ${note.detail}`];
     case 'ci-failed':
       return [...listLines('checks', note.checks), `log: ${note.log}`];
-    case 'answer':
-      return [...questionLines(note.questions), `answer: ${note.answer}`];
     case 'wip-saved':
       return [`commit: ${note.commit}`];
     case 'investigate':

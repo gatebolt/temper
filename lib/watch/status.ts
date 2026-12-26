@@ -1,24 +1,41 @@
 import type { Card } from '../board.ts';
-import { prStore } from '../prs.ts';
+import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
 
 // A ticket stays In Progress while its PR waits on CI, on a human, or on upkeep that has still to settle it: nothing
-// of it is left to build, so to the pick it is In Review.
-export function asPicked(o: Options, cards: Card[]) {
-  const waiting = new Set(
+// of it is left to build, so to the pick it is In Review. In Ready, upkeep follows it again.
+export function asPicked(o: Options, m: Memo, cards: Card[]) {
+  const records = new Map(
     prStore(o.paths.prs)
       .all()
-      .filter((r) => r.failure || ['ci', 'review', 'blocked'].includes(r.phase))
-      .map((r) => r.cardId),
+      .map((r) => [r.cardId, r]),
   );
-  const onPr = (c: Card) => waiting.has(c.id) && c.column === COLUMN.inProgress;
-  return cards.map((c) => (onPr(c) ? { ...c, column: COLUMN.inReview } : c));
+  const onPr = ({ id, column }: Card) => {
+    const rec = records.get(id);
+    if (rec === undefined) return false;
+    if (column === COLUMN.ready) return isNoLongerTeamsDraft(rec);
+    return column === COLUMN.inProgress && (isNoLongerTeamsDraft(rec) || rec.failure !== undefined);
+  };
+  return cards.map((c) => (onPr(c) || isToTakeUp(o, m, c) ? { ...c, column: COLUMN.inReview } : c));
 }
 
-const queueOf = (o: Options, ctx: Ctx, current: string | undefined) =>
-  buildQueue(asPicked(o, ctx.cards))
+// A card that temper knows, in Ready: the next poll moves it to In Progress, where it goes on.
+export function isToTakeUp(o: Options, m: Memo, card: Card): boolean {
+  const { id, column } = card;
+  if (column !== COLUMN.ready) return false;
+  // Landing takes its label off first.
+  return m.stoppedCards.has(id) || (m.finishedCards.has(id) && !isWithLandingOrUpkeep(o, card));
+}
+
+export function isWithLandingOrUpkeep(o: Options, { id, labels }: Card): boolean {
+  const pullRequest = prStore(o.paths.prs).get(id);
+  return labels.includes(LABEL.readyToLand) || (pullRequest !== null && isNoLongerTeamsDraft(pullRequest));
+}
+
+const queueOf = (o: Options, m: Memo, ctx: Ctx, current: string | undefined) =>
+  buildQueue(asPicked(o, m, ctx.cards))
     .map((c) => c.ticket)
     .filter((t) => t !== current);
 
@@ -42,7 +59,7 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
   const all = ctxs.flatMap((c) => c.cards);
   return {
-    queue: ctxs.flatMap((c) => queueOf(o, c, currentCard(m)?.ticket)),
+    queue: ctxs.flatMap((c) => queueOf(o, m, c, currentCard(m)?.ticket)),
     prs: prStore(o.paths.prs)
       .all()
       .map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),

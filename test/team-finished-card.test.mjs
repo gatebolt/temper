@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
+import { cardFile, loadCardState } from '../lib/watch/card-state.ts';
+import { writeJson } from '../lib/watch/json-file.ts';
+import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { prStore } from '../lib/prs.ts';
 import { backup } from '../lib/team/backup.ts';
 import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { stopped, stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { markReadyToMerge } from '../lib/team/finished-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
@@ -52,7 +57,7 @@ const EVENTS = TEAM.map((worker) => {
 });
 
 // What temper holds of a card that its team has finished, and what is on GitHub and on the board, with no session run.
-async function brokenCardWithNoSessions({ work, failure, files, gate = GATE } = {}) {
+async function finishedWithNoSessions({ work, files, gate = GATE, isPushed = true } = {}) {
   const t = await buildRig({ card: { column: 'In Progress' }, work, files });
   const { o, m, ctx, task } = t;
   const card = await ctx.board.getCard(task.id);
@@ -60,16 +65,23 @@ async function brokenCardWithNoSessions({ work, failure, files, gate = GATE } = 
   t.ctx.host.fetch();
   const worktree = makeWorktree(ctx, names);
   commitFiles(t.worktree, { [CODE]: 'export const done = 1;\n' }, 'feat: work');
-  const { prUrl } = backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets).run();
+  const prUrl = isPushed ? backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets).run().prUrl : null;
   await cardTicket(o, ctx.board, card, newStory(o.now())).write({ prUrl });
   const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST] };
-  m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false });
-  noLongerDraft(t);
+  m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
+    tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: isPushed });
+  if (isPushed) noLongerDraft(t);
+  return t;
+}
+async function brokenCardWithNoSessions({ failure, ...options } = {}) {
+  const t = await finishedWithNoSessions(options);
   await breaks(t, failure);
   return t;
 }
 
 const held = (t) => t.m.finishedCards.get(t.task.id);
+const assertHeldOnce = (t, wayOn = 'ready') =>
+  assert.deepEqual([held(t), t.m.stoppedCards.get(t.task.id)?.wayOn], [undefined, wayOn], 'as a stopped card only');
 async function breaks(t, failure = CI_FAILED) {
   const card = await t.ctx.board.getCard(t.task.id);
   assert.equal(await cardSpeaker(t.o, t.m, t.ctx).sendToFix(card, failure), true);
@@ -97,16 +109,163 @@ function branchIsDeleted(t) {
 }
 const isInWorktree = (t, sha) => git(t.worktree, 'merge-base', 'HEAD', sha) === sha;
 
-const FINISH_YOURSELF = new RegExp(`- A \\(recommended\\): finish it yourself from the branch ${BRANCH}, [^]*If the pull request is a draft, mark it ready\\. Then merge it\\. [^]*If there is no open pull request, open one`);
-const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request\\. Then finish it yourself`);
+test('landing knows whether temper still holds the card', async () => {
+  const t = await brokenCardWithNoSessions();
+  const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(t.task);
+  assert.equal(isHeld(), true);
+  const card = await t.ctx.board.getCard(t.task.id);
+  await cardSpeaker(t.o, t.m, t.ctx).block(card, stopped('The gates failed.', BRANCH));
+  assert.equal(isHeld(), true, 'also when it stopped at landing');
+  t.m.finishedCards.clear();
+  assert.equal(isHeld(), false, 'as after a restart');
+});
 
-async function assertNeverStarted(t, reason, whatToDo = FINISH_YOURSELF) {
+describe('a card whose landing stopped as main was red', { concurrency: 3 }, () => {
+  const QA_AND_CHECK = ['qa card', 'check card'];
+
+  async function stoppedAtLanding(options) {
+    const t = await finishedWithNoSessions(options);
+    const card = await t.ctx.board.getCard(t.task.id);
+    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH));
+    return t;
+  }
+  async function goesOn(t) {
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+  }
+  async function assertLands(t, stops = 1) {
+    await t.finish();
+    assert.equal(t.needsYou().length, stops);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+  }
+
+  test('merges the main that was put right and lands, with no role', async () => {
+    const t = await stoppedAtLanding();
+    const newest = t.pushFiles({ 'fixed.txt': 'right\n' });
+    await goesOn(t);
+    await assertLands(t);
+    assert.ok(isInWorktree(t, newest));
+    assert.deepEqual(rolesThatRan(t), []);
+  });
+
+  test('goes to the Engineer when main conflicts then', async () => {
+    const t = await stoppedAtLanding({ work: { 'engineer card': [HANG] } });
+    t.pushFiles({ [CODE]: 'something else\n' });
+    await goesOn(t);
+    await t.untilRunning('engineer card');
+    assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), new RegExp(`\\nfiles:\\n- ${CODE}`));
+  });
+
+  test('has the code that the user pushed meanwhile tested and checked before it lands', async () => {
+    const t = await stoppedAtLanding();
+    const theirs = userPushes(t, { 'lib/user.ts': 'export const theirs = 1;\n' });
+    await goesOn(t);
+    await assertLands(t);
+    assert.ok(isInWorktree(t, theirs));
+    assert.deepEqual(rolesThatRan(t), QA_AND_CHECK);
+  });
+
+  test("has the user's code tested and checked also when the first start was refused after temper took it", async () => {
+    const t = await stoppedAtLanding();
+    userPushes(t, { 'lib/user.ts': 'export const theirs = 1;\n' });
+    fails(t, 'pr ready', UNKNOWN_REFUSAL);
+    await goesOn(t);
+    await t.finish();
+    assert.match(t.needsYou()[1], /temper could not go on with the card/);
+    fails(t, 'pr ready', null);
+    await goesOn(t);
+    await assertLands(t, 2);
+    assert.deepEqual(rolesThatRan(t), QA_AND_CHECK);
+  });
+
+  test('goes on when it stopped before anything was pushed, as nobody deleted a branch', async () => {
+    const t = await stoppedAtLanding({ isPushed: false });
+    assert.deepEqual(t.branches(), ['main']);
+    await goesOn(t);
+    await assertLands(t);
+    assert.deepEqual(rolesThatRan(t), []);
+  });
+
+  test('does not go on when its branch was deleted, though it was first pushed at the landing', async () => {
+    const t = await stoppedAtLanding();
+    held(t).wasOnGithub = false;
+    branchIsDeleted(t);
+    await goesOn(t);
+    await t.finish();
+    assert.match(t.needsYou()[1], /The branch \S+ is no longer on GitHub/);
+  });
+
+  test('is taken up from Ready, with a new budget in the same poll', async () => {
+    const t = await stoppedAtLanding();
+    writeJson(cardFile(t.o, 'KAN-1'), { ...loadCardState(t.o, t.task), costUsd: 9, blocked: true });
+    await t.usersBoard.moveCard(t.task.id, 'Ready');
+    t.ctx.cards = await t.ctx.board.listCards();
+    await takeUpStoppedCards(t.o, t.m, t.ctx);
+    assert.match(t.comments().at(-1), /Moved to In Progress\n\nGoing on where it stopped$/);
+    assert.notEqual(await t.claim(), null);
+    assert.equal(loadCardState(t.o, await t.ctx.board.getCard(t.task.id)).costUsd, 0);
+  });
+
+  test('stays where the user moves it while temper claims it, and is still held', async () => {
+    const t = await stoppedAtLanding();
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    const { columnOf } = t.ctx.board;
+    t.ctx.board.columnOf = async (id) => {
+      await t.usersBoard.moveCard(id, 'Backlog');
+      return columnOf(id);
+    };
+    assert.equal(await t.claim(), null);
+    assert.equal(await t.column(), 'Backlog');
+    assert.equal(t.needsYou().length, 1);
+    assert.notEqual(held(t), undefined);
+  });
+});
+
+test('code that the user pushed before CI failed is tested and checked, though there was nothing to fix', async () => {
+  const t = await brokenCardWithNoSessions({ work: { 'engineer card': [NOTHING_TO_FIX] } });
+  userPushes(t, { 'lib/user.ts': 'export const theirs = 1;\n' });
+  await t.claim();
+  await assertReadyToLand(t);
+  assert.deepEqual(rolesThatRan(t), ['engineer card', 'qa card', 'check card']);
+});
+
+test('a fix that the user stopped by moving the card goes on from Ready, in the same round', async () => {
+  const t = await brokenCardWithNoSessions({ work: { 'engineer card': [[HANG], [HANG]] } });
+  await t.claim();
+  await t.untilRunning('engineer card');
+  await t.usersBoard.moveCard(t.task.id, 'Backlog');
+  await t.finish();
+  assertHeldOnce(t, 'user-moved');
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  assert.notEqual(await t.claim(), null);
+  await t.pollUntil(() => rolesThatRan(t).length === 2, 'the Engineer to go on');
+  assert.deepEqual(rolesThatRan(t), ['engineer card', 'engineer card']);
+  assert.deepEqual(t.needsYou(), []);
+});
+
+test('a fix that could not start goes on once that is put right', async () => {
+  const t = await brokenCardWithNoSessions({ work: { 'engineer card': [HANG] } });
+  t.writeInWorktree({ 'lib/left.ts': 'left over' });
+  await t.claim();
+  await assertNeverStarted(t, /temper did not start the fix/);
+  rmSync(join(t.worktree, 'lib', 'left.ts'));
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  await t.claim();
+  await t.untilRunning('engineer card');
+  assert.equal(isDraft(t), true);
+  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /checks:\n- CI \/ test/);
+});
+
+const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
+const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request, then move the card to Ready`);
+
+async function assertNeverStarted(t, reason, whatToDo = PUT_IT_RIGHT) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
   assert.match(t.needsYou()[0], whatToDo);
-  assert.equal(held(t).isToFix, false);
+  assertHeldOnce(t);
   assert.deepEqual(rolesThatRan(t), []);
 }
 
@@ -116,7 +275,7 @@ describe('a finished pull request with red CI', { concurrency: 3 }, () => {
     assert.notEqual(await t.claim(), null);
     await t.poll();
     assert.equal(isDraft(t), true);
-    assert.equal(held(t).isToFix, false);
+    assert.equal(held(t), undefined);
     assert.equal((await t.usersBoard.getCard(t.task.id)).assigneeId, 'u_bot');
     assert.match(t.comment('STATUS'), /a draft again/);
     await assertReadyToLand(t);
@@ -176,7 +335,7 @@ test('a Check inside a fix with a gate that fails on main too Blocks the card, w
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /this gate fails on main too, so temper starts no fix: node red\.mjs/);
   assert.deepEqual(rolesThatRan(t), ['engineer card', 'reviewer card', 'qa card', 'check card']);
-  assert.equal(held(t).isToFix, false);
+  assertHeldOnce(t);
 });
 
 test('the files of a conflict are redacted in the note', async () => {
@@ -270,7 +429,7 @@ describe('a fix waits for the next poll', { concurrency: 3 }, () => {
     assert.deepEqual(t.needsYou(), []);
     letItGoOn();
     await t.untilRunning('engineer card');
-    assert.equal(held(t).isToFix, false);
+    assert.equal(held(t), undefined);
     assert.equal(isDraft(t), true);
   }
 
@@ -341,17 +500,22 @@ test('a fix says that it runs since its own start', async () => {
   assert.ok(Date.parse(t.build.current().startedAt) >= claimedAt);
 });
 
-test('a card that the user moves to Backlog while its fix waits for GitHub is left there, and still waits for a fix', async () => {
-  const t = await brokenCardWithNoSessions();
+test('a card that the user moves to Backlog while its fix waits for GitHub is left there, and the fix starts later', async () => {
+  const t = await brokenCardWithNoSessions({ work: { 'engineer card': [HANG] } });
   fails(t, 'pr view', DOWN);
   await t.claim();
   await assert.rejects(t.poll());
   await t.usersBoard.moveCard(t.task.id, 'Backlog');
   await t.finish();
   assert.equal(await t.column(), 'Backlog');
-  assert.equal(held(t).isToFix, true);
-  assert.deepEqual(t.needsYou(), []);
+  assertHeldOnce(t, 'user-moved');
   assert.deepEqual(rolesThatRan(t), []);
+  fails(t, 'pr view', null);
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  assert.notEqual(await t.claim(), null);
+  await t.untilRunning('engineer card');
+  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /checks:\n- CI \/ test/);
+  assert.deepEqual(t.needsYou(), []);
 });
 
 test('without drafts STATUS says not to merge for as long as the fix runs', async () => {

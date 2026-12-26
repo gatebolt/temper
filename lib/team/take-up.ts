@@ -1,0 +1,91 @@
+import { DraftsUnavailable, type GitHost } from '../githost/github.ts';
+import { prStore, type PrRecord } from '../prs.ts';
+import { assignBot } from '../watch/assignment.ts';
+import { unredactedFailureText } from '../watch/text.ts';
+import type { Ctx } from '../watch/types.ts';
+import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
+import type { CardWorktree } from './card-types.ts';
+import type { Progress } from './core/decisions/history.ts';
+import { nextStep } from './core/decisions/next-step.ts';
+import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
+import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { failureForTheWatcher } from './failures.ts';
+
+type TakingUp = PhaseOf<'taking-up'>;
+type PullRequestNow = 'draft' | 'no-drafts' | 'none';
+
+const NOT_STARTED = { fix: 'temper did not start the fix', card: 'temper did not go on with the card' };
+const COULD_NOT_START = { fix: 'temper could not start the fix', card: 'temper could not go on with the card' };
+const GOES_ON = 'temper goes on with the card';
+const TOOK_THE_BRANCH = 'temper took the newest branch from GitHub';
+const FIX_STARTS: Record<PullRequestNow, string> = {
+  draft: `${TOOK_THE_BRANCH} and made the pull request a draft again`,
+  'no-drafts': `${TOOK_THE_BRANCH}. The repo has no drafts, so the pull request stays as it is`,
+  none: TOOK_THE_BRANCH,
+};
+
+// For a finished card that broke, and for a card that stopped until the user said something or put something right.
+export async function takeUp(build: Build, ctx: Ctx, phase: TakingUp): Promise<Advance> {
+  try {
+    return await startAgain(build, ctx, phase);
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    const happened = withDetails(COULD_NOT_START[phase.what], [unredactedFailureText(err)]);
+    return blocked(stopped(happened, build.branch));
+  }
+}
+
+// finishedCards lets go of the card last: until then a failure leaves it waiting there. After that only the build
+// knows how far the card is.
+async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Advance> {
+  const { o, m, card, ticket, branch } = build;
+  const pullRequest = prStore(o.paths.prs).get(card.id);
+  // Upkeep stops this build at the next poll, and moves the card.
+  if (pullRequest !== null && ctx.host.prState(pullRequest.number) !== 'open') return { phase };
+  const worktree = worktreeOf(build);
+  const wasOnGithub = build.backup?.wasOnGithub() ?? false;
+  const taken = worktree.takeFromGithub();
+  if (taken !== null && (wasOnGithub || !taken.isBranchGone)) {
+    const canBeRestored = taken.isBranchGone && pullRequest !== null;
+    const whatToDo = canBeRestored ? stoppedUntilBranchIsBack : stopped;
+    return blocked(whatToDo(`${NOT_STARTED[phase.what]}. ${taken.cannot}`, branch));
+  }
+  const progress = withCodeOfOthers(build, worktree);
+  const now = draftAgain(ctx.host, pullRequest);
+  await assignBot(o, ctx, card);
+  const did = phase.what === 'card' ? GOES_ON : FIX_STARTS[now];
+  await ticket.write({
+    ...temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))),
+    isTooEarlyToMerge: now === 'no-drafts',
+  });
+  m.finishedCards.delete(card.id);
+  const newBackup = build.startBackup(worktree, wasOnGithub);
+  return { phase: whereItStopped(build), changes: { progress, tipAtLastStop: null, backup: newBackup } };
+}
+
+// With no tip to compare with, all of it is tested and checked, and nothing in it is taken for the work of others.
+function withCodeOfOthers({ progress, tipAtLastStop }: Build, worktree: CardWorktree): Progress {
+  if (tipAtLastStop === null) return progress;
+  const to = worktree.tip();
+  const from = tipAtLastStop.commit ?? to;
+  if (tipAtLastStop.commit !== null && !worktree.isCodeChanged(from, to)) return progress;
+  return { plan: progress.plan, events: [...progress.events, { kind: 'others-committed', from, to }] };
+}
+
+function whereItStopped({ isInstalled, newCard }: Build): Phase {
+  if (!isInstalled) return { kind: 'checked-out', isMainNewer: true };
+  const lastAtWork = "temper's own step";
+  if (newCard === null) return { kind: 'between', lastAtWork };
+  return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
+}
+
+function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {
+  if (pullRequest === null) return 'none';
+  try {
+    host.markDraft(pullRequest.number);
+    return 'draft';
+  } catch (err) {
+    if (err instanceof DraftsUnavailable) return 'no-drafts';
+    throw err;
+  }
+}

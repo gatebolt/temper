@@ -1,8 +1,8 @@
 import type { Card } from '../board.ts';
 import { claimCard } from '../team/claim.ts';
 import { reasonOf } from '../team/session-result.ts';
-import { pickAcross } from '../workflow.ts';
-import { onBoard } from './forbidden.ts';
+import { COLUMN, pickAcross } from '../workflow.ts';
+import { onBoard, onCard } from './forbidden.ts';
 import { asPicked, writeStatus } from './status.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
@@ -48,19 +48,37 @@ async function showOnInitiative(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
 }
 
 export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<CycleStatus> {
-  const picked = pickAcross(
-    ctxs.map(({ projectId, cards }) => ({ projectId, cards: asPicked(o, cards) })),
-    m.lastBoard,
-  );
-  if (!picked) return 'idle';
-  m.lastBoard = picked.projectId;
-  const ctx = ctxs.find(({ projectId }) => projectId === picked.projectId) as Ctx;
-  await onBoard(o, m, ctx, async () => {
-    m.build = await claimCard(o, m, ctx, picked.card);
-    if (m.build === null) await showOnInitiative(o, m, ctx, picked.card);
-  });
+  const failed = new Set<string>();
+  for (;;) {
+    const picked = pickAcross(
+      ctxs.map(({ projectId, cards }) => ({ projectId, cards: withFailedInReview(failed, asPicked(o, m, cards)) })),
+      m.lastBoard,
+    );
+    if (!picked) return 'idle';
+    const ctx = ctxs.find(({ projectId }) => projectId === picked.projectId) as Ctx;
+    if (await claim(o, m, ctx, picked.card)) {
+      m.lastBoard = picked.projectId;
+      break;
+    }
+    failed.add(picked.card.id);
+  }
   if (m.build !== null && !o.signal?.aborted) await tickBuild(o, m, m.build, ctxs);
   return 'ran';
+}
+
+const withFailedInReview = (failed: ReadonlySet<string>, cards: Card[]) =>
+  cards.map((card) => (failed.has(card.id) ? { ...card, column: COLUMN.inReview } : card));
+
+// False when Kaneo failed on this card.
+async function claim(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
+  let isClaimed = true;
+  await onBoard(o, m, ctx, async () => {
+    isClaimed = await onCard(o, card.ticket, async () => {
+      m.build = await claimCard(o, m, ctx, card);
+    });
+    if (isClaimed && m.build === null) await showOnInitiative(o, m, ctx, card);
+  });
+  return isClaimed;
 }
 
 // For a watcher that ends. When Kaneo cannot be told, the card is still In Progress, and the next start Blocks it.

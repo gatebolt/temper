@@ -20,7 +20,7 @@ export async function makeNewCard(build: Build, ctx: Ctx, phase: PhaseOf<'making
   }
   const did = `temper made ${made.ticket} in ${COLUMN.grilling} for work that is not part of this card`;
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
-  return { phase: ending === null ? { kind: 'between', lastAtWork } : { kind: 'closing' } };
+  return { phase: ending === null ? { kind: 'between', lastAtWork } : { kind: 'closing' }, changes: { newCard: null } };
 }
 
 // Kaneo may have made the card although an earlier try failed, and then its label may be missing.

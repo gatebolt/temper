@@ -37,7 +37,7 @@ function cardOnGithub() {
     ctx,
     worktree,
     prs,
-    newBackup: () => backup(ctx, CARD, worktree, prs, () => [SECRET]),
+    newBackup: (wasOnGithub) => backup(ctx, CARD, worktree, prs, () => [SECRET], wasOnGithub),
     commit: (name) => commitFiles(worktree.path, { [name]: `${name}\n` }),
     onGithub: () => git(remote, 'for-each-ref', '--format=%(objectname)', `refs/heads/${BRANCH}`),
     github,
@@ -74,6 +74,21 @@ test('nothing is sent before the first commit, also once main has moved on', () 
   assert.deepEqual(cardBackup.run(), NO_PR);
   assert.equal(onGithub(), '');
   assert.deepEqual(ghCalls(), []);
+});
+
+test('a branch that was on GitHub without a pull request, and is gone, is not made again by a later backup', () => {
+  const { newBackup, commit, onGithub, host, setGithub } = cardOnGithub();
+  setGithub({ fail: { 'pr create': 'API call failed: non-200 OK status code: 502 Bad Gateway' } });
+  const first = newBackup();
+  assert.equal(first.wasOnGithub(), false);
+  commit('a.txt');
+  first.run();
+  assert.equal(first.wasOnGithub(), true);
+  git(host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+  const later = newBackup(first.wasOnGithub());
+  assert.equal(later.wasOnGithub(), true);
+  assert.match(later.run().refused, /is no longer on GitHub/);
+  assert.equal(onGithub(), '');
 });
 
 test('the first commit is pushed and opens one draft, tracked as being built', () => {

@@ -5,7 +5,7 @@ import { assertStopped, claimed, WHY } from './helpers/build-checks.mjs';
 import {
   bash, cleanReview, closeBuildRigs, CODE, GATE, openBuildRigs, report, rolesThatRan, SECRET,
 } from './helpers/build-rig.mjs';
-import { assertReadyToLand, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import { assertReadyToLand, cleanCheckOf, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -26,11 +26,9 @@ const gateLines = (gates) => gates.map((gate) => `- ${gate} — it ran`).join('\
 const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines(gates)],
   ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
-const cleanCheck = (...gates) => session(...gates.map(bash), report(1,
-  ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gateLines(gates)]));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 
-const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheck(...gates)], files = {}) => claimed({
+const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
   files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
   work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
 });
@@ -39,7 +37,7 @@ const lookedAtMain = (t) => t.posts.some((line) => line.includes('on main: '));
 const scratchLeft = (t) => existsSync(t.o.paths.land) && readdirSync(t.o.paths.land).length > 0;
 const now = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))?.[1];
 const LOOKS_AT_MAIN = 'a gate failed, and temper runs the gates on main to see whether it fails there too';
-const NEEDS_MAIN_RIGHT = /A \(recommended\): put the gate right on main first, and merge main into the branch\. Then finish it yourself/;
+const NEEDS_MAIN_RIGHT = /A \(recommended\): put the gate right on main first, then move the card to Ready: temper goes on where it stopped/;
 
 async function assertBlocked(t, ...reasons) {
   await t.finish();
@@ -73,9 +71,9 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     assert.equal(lookedAtMain(t), false);
   });
 
-  test('with a gate that main no longer has gets a fix, and no gate runs on main', async () => {
+  test('with a gate that main has lost since the Check started gets a fix, and no gate runs on main', async () => {
     const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED)]);
-    await t.untilRunning('engineer 1');
+    await t.untilRunning('check card');
     t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
     const said = new Set();
     await t.pollUntil(() => said.add(now(t)) && rolesThatRan(t).includes('engineer card'), 'the fix');
@@ -100,6 +98,84 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     back();
     await assertBlocked(t, /this gate fails on main too/);
   });
+});
+
+describe('a card that stopped as a gate fails on main', { concurrency: 2 }, () => {
+  const stillBlocking = session(bash(RED), report(1,
+    ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gateLines([RED])],
+    ['verdict: clean', 'verdict: blocking\nask: architect'], ['- K1 fixed', '- K1 still — the gate fails'],
+    ['findings: none', `findings:\n- blocking: K1 ${CODE}:1 the gate fails`]));
+  const goesOn = async (t) => {
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+  };
+
+  test('lands once main is right: the Check runs again on the newest main, and no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ 'red.mjs': '' });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 1);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+    assert.match(noteFileOf(t, sessionsBy(t, 'check', 'card')[1]), /K1/);
+  });
+
+  test('lands once its Gates line is put right on main: the Check runs the new gates, and no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [GATE, RED], [blockingCheck(GATE, RED), cleanCheckOf(GATE)]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 1);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+  });
+
+  test('stops with what is wrong when temper.md on main can no longer be read, and lands once that is right', async () => {
+    const t = await withCheck(RED_ON_BOTH, [GATE, RED], [blockingCheck(GATE, RED), cleanCheckOf(GATE)]);
+    await assertBlocked(t, /this gate fails on main too/);
+    t.pushFiles({ '.claude/temper.md': '- Install: none\n' });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[1], /The repo is not ready for temper:\n```text\n.*no "- Gates:" line/);
+    assert.equal(t.m.stoppedCards.get(t.task.id).wayOn, 'ready');
+    assert.deepEqual(rolesThatRan(t), TO_THE_CHECK);
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+    await goesOn(t);
+    await t.finish();
+    assert.equal(t.needsYou().length, 2);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+  });
+
+  test('is Blocked again when main is not right yet, also with no Engineer', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED], [blockingCheck(RED), stillBlocking]);
+    await assertBlocked(t, /this gate fails on main too/);
+    await goesOn(t);
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.equal(t.needsYou().length, 2);
+    assert.match(t.needsYou()[1], /this gate fails on main too/);
+    assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+  });
+});
+
+test('from the end of the Check until main has answered, STATUS never promises the Engineer', async () => {
+  const t = await withCheck(HANGS_ON_MAIN, [RED]);
+  await t.untilRunning('check card');
+  const { board } = t.ctx;
+  const { editComment } = board;
+  const saidNext = [];
+  board.editComment = (id, text) => {
+    saidNext.push(.../\*\*Next:\*\* .*/.exec(text) ?? []);
+    return editComment(id, text);
+  };
+  await t.pollUntil(() => now(t) === LOOKS_AT_MAIN, 'the gates to run on main');
+  assert.match(saidNext.at(-1), /a fix by the team, or your turn if it fails there too/);
+  assert.doesNotMatch(saidNext.join('\n'), /the Engineer|merges the base branch/);
 });
 
 describe('while the gates run on main', { concurrency: 2 }, () => {

@@ -3,6 +3,7 @@ import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
 import {
   newestDecisionAfter,
+  isDecision,
   isFailure,
   isLater,
   isSentUp,
@@ -20,7 +21,8 @@ type Loop = {
   sameFindingCounts: boolean;
   decider: (last: FailedWork) => Decider;
 };
-// A judge's failures on one piece of work since it last passed, and the decision made about them, if there is one.
+// A judge's failures on one piece of work since it last passed or the user answered, and the decision made about them,
+// if there is one.
 export type Streak = {
   judge: Judge;
   task: TaskRef;
@@ -43,9 +45,16 @@ export const LOOPS: Record<Judge, Loop> = {
 
 export function whatNow(events: readonly CardEvent[], judge: Judge, task: TaskRef): 'fix' | 'decide' | 'ask-user' {
   const streak = streakOf(events, judge, task);
+  const now = whatNowWithoutUser(streak);
+  return now === 'ask-user' && hasSince(events, troubleAt(streak), 'retried') ? 'fix' : now;
+}
+
+function whatNowWithoutUser(streak: Streak): 'fix' | 'decide' | 'ask-user' {
+  const hasFailedSinceDecision = streak.decision !== null && isLater(streak.last, streak.decision);
+  if (hasFailedSinceDecision) return 'ask-user';
   if (waitsForArchitect(streak)) return streak.sentUp.length > 1 ? 'ask-user' : 'decide';
-  if (streak.decision !== null) return isLater(streak.last, streak.decision) ? 'ask-user' : 'fix';
-  const { failuresBeforeDecision, sameFindingCounts } = LOOPS[judge];
+  if (streak.decision !== null) return 'fix';
+  const { failuresBeforeDecision, sameFindingCounts } = LOOPS[streak.judge];
   const isStuck = sameFindingCounts && findingsStillOpen(streak).length > 0;
   return isStuck || failuresIn(streak) >= failuresBeforeDecision ? 'decide' : 'fix';
 }
@@ -63,11 +72,38 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
   if (last === undefined) {
     throw new Error(`${judgeInWords(judge)} has not failed on ${taskText(task)}, so nothing is to be fixed`);
   }
-  const decision = failures.map(({ at }) => newestDecisionAfter(events, at)).find((made) => made !== null) ?? null;
   const sentUp = roundsUntilNextFailure(events, last.at).filter(
     ({ round }) => round.handoff.task === task && isSentUp(round),
   );
-  return { judge, task, earlier: failures.slice(0, -1), last, decision, sentUp };
+  const decisions = failures.flatMap(({ at }) => newestDecisionAfter(events, at) ?? []);
+  const newest = troubleAt({ last, sentUp });
+  const answeredAt = events.findLastIndex((_, at) => at < newest && isAnswerForFixer(events, at));
+  const sinceAnswer = <T extends { at: number }>(placed: readonly T[]) => placed.filter(({ at }) => at > answeredAt);
+  const streak: Streak = {
+    judge,
+    task,
+    earlier: sinceAnswer(failures.slice(0, -1)),
+    last,
+    decision: sinceAnswer(decisions).at(-1) ?? null,
+    sentUp: sinceAnswer(sentUp),
+  };
+  const isAnswered = whatNowWithoutUser(streak) === 'ask-user' && hasSince(events, newest, 'user-answered');
+  return isAnswered ? { ...streak, earlier: [], decision: null, sentUp: [] } : streak;
+}
+
+// An answer to the role that decides leaves the failures that its decision is about.
+function isAnswerForFixer(events: readonly CardEvent[], at: number): boolean {
+  if (events[at].kind !== 'user-answered') return false;
+  const next = events.slice(at + 1).find((event) => event.kind === 'round');
+  return next === undefined || !isDecision(next.handoff);
+}
+
+function troubleAt({ last, sentUp }: Pick<Streak, 'last' | 'sentUp'>): number {
+  return sentUp.at(-1)?.at ?? last.at;
+}
+
+function hasSince(events: readonly CardEvent[], at: number, kind: CardEvent['kind']): boolean {
+  return events.slice(at + 1).some((event) => event.kind === kind);
 }
 
 export function failuresIn({ earlier }: Streak): number {

@@ -17,7 +17,7 @@ import type {
   Role,
   TaskRef,
 } from '../types.ts';
-import type { FailedWork, LandingFailure } from './history.ts';
+import { isLater, type AcceptedRound, type FailedWork, type LandingFailure } from './history.ts';
 import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
 const QA_LEVEL: QaLevel = 1;
@@ -49,13 +49,15 @@ export function qaLevelNote(round: number): Note {
 }
 
 export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
+  const newestSentUp = streak.sentUp.at(-1);
+  const sentUp = newestSentUp === undefined ? [] : sentUpLines(newestSentUp.round);
   const header: NoteHeader = { from: 'watcher', to: decider, about: fixOf(fixer) };
   return {
     ...header,
     reason: 'decision-needed',
     mayMakeCard: waitsForArchitect(streak) && FINDS_MOVABLE_WORK.includes(streak.judge),
     why: whyDecide(streak),
-    open: atLeastOne([...sentUpLines(streak), ...openLines(streak.last.event)]),
+    open: atLeastOne([...sentUp, ...openLines(streak.last.event)]),
   };
 }
 
@@ -76,24 +78,34 @@ export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
 }
 
 export function whatFailedAgain(streak: Streak): string {
-  if (waitsForArchitect(streak)) return `${atLineStart(whyDecide(streak))}, again after a decision`;
+  if (waitsForArchitect(streak)) {
+    return `${atLineStart(whyDecide(streak))}, ${streak.sentUp.length > 1 ? 'again after' : 'after'} a decision`;
+  }
   return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
 }
 
 export function whatWasTriedIn(streak: Streak): [Tried, ...Tried[]] {
   const { earlier, last, decision, sentUp } = streak;
-  const decided = decision === null ? [] : [{ text: decisionInWords(decision.round.handoff), log: null }];
-  const failures = [...earlier, last].map(({ event }) => failedTry(event));
-  const again = sentUp.at(-1);
-  if (again === undefined) return atLeastOne([...failures.slice(0, -1), ...decided, ...failures.slice(-1)]);
-  const text = `${roleAtWork(again.round.handoff)}:\n${sentUpLines(streak).join('\n')}`;
-  return atLeastOne([...failures, ...decided, { text, log: null }]);
+  const failures = [...earlier, last].map(({ at, event }) => ({ at, tried: failedTry(event) }));
+  const decided =
+    decision === null ? [] : [{ at: decision.at, tried: withoutLog(decisionInWords(decision.round.handoff)) }];
+  const sentUpAgain = sentUp
+    .filter((sent) => isLater(sent, decision))
+    .map(({ at, round }) => ({ at, tried: withoutLog(sentUpInWords(round)) }));
+  const inOrder = [...failures, ...decided, ...sentUpAgain].sort((one, other) => one.at - other.at);
+  return atLeastOne(inOrder.map(({ tried }) => tried));
 }
 
-function sentUpLines({ sentUp }: Streak): string[] {
-  return itemsOf(sentUp.at(-1)?.round.handoff.fields[OUTSIDE_DESIGN.key]).map(
-    (item) => `${SENT_UP_LINE_START} ${item}`,
-  );
+function withoutLog(text: string): Tried {
+  return { text, log: null };
+}
+
+function sentUpInWords(round: AcceptedRound): string {
+  return `${roleAtWork(round.handoff)}:\n${sentUpLines(round).join('\n')}`;
+}
+
+function sentUpLines({ handoff }: AcceptedRound): string[] {
+  return itemsOf(handoff.fields[OUTSIDE_DESIGN.key]).map((item) => `${SENT_UP_LINE_START} ${item}`);
 }
 
 function whyDecide(streak: Streak): string {

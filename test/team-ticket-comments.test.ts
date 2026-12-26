@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
+import { missingSteps, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
+import type { DoneHandoff, Note, QuestionHandoff, SessionResult } from '../lib/team/core/types.ts';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
 const ROOM = 9_900;
@@ -177,6 +179,31 @@ test('REPORTS gives each report in full, how its session ended and its files', (
       ].join('\n'),
     ),
     text,
+  );
+});
+
+test("a file's name shows as it is written, and makes no link or line of its own", () => {
+  const url = 'https://kaneo.test/file';
+  const linesFor = (name: string) =>
+    onlyText('REPORTS', storyWith({ reports: [report('done', { links: [{ name, url }] })] }))
+      .split('\n')
+      .filter((line) => line.startsWith('Attached: '));
+  assert.deepEqual(linesFor('source-a](http://x)'), [`Attached: [source-a\\](http://x)](${url})`]);
+  assert.deepEqual(linesFor('source-![x]<b>`c`*d*\\'), [
+    `Attached: [source-!\\[x\\]\\<b>\\\`c\\\`\\*d\\*\\\\](${url})`,
+  ]);
+  assert.deepEqual(linesFor('source-a\nAttached: [b](http://x)'), [
+    `Attached: [source-a Attached: \\[b\\](http://x)](${url})`,
+  ]);
+  assert.deepEqual(linesFor('c1-the_page.png'), [`Attached: [c1-the_page.png](${url})`]);
+});
+
+test("STATUS shows a missing file's name as it is written", () => {
+  const missing = [{ name: 'source-a](http://x)\n[b', reason: 'it is empty', keptAt: null }];
+  const text = onlyText('STATUS', storyWith({ steps: missingSteps(at(10, 3), missing) }));
+  assert.match(
+    text,
+    /^- 10:03 source-a\\\]\(http:\/\/x\) \\\[b is not attached: it is empty\. There is no copy of it$/m,
   );
 });
 
@@ -364,5 +391,73 @@ for (const [reportedError, expected] of [
 ] as const) {
   test(`an ending with reportedError ${reportedError} and no error text says so`, () => {
     assert.equal(sessionEnding({ ...ENDED, reportedError })[1], expected);
+  });
+}
+
+const QUESTION_NOTE: Note = {
+  from: 'engineer',
+  to: 'architect',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which file?'],
+};
+const NAME = { task: 'card', round: 2, sessionId: 's1', summary: 'Did it.' } as const;
+
+function acceptedDone(role: DoneHandoff['role'], fields: DoneHandoff['fields']): SessionResult {
+  const handoff: DoneHandoff = { ...NAME, kind: 'done', role, fields, proof: [], findings: [], previous: [] };
+  return { kind: 'accepted', handoff, failedGates: [] };
+}
+
+function acceptedQuestion(to: QuestionHandoff['to'], ...questions: string[]): SessionResult {
+  return { kind: 'accepted', handoff: { ...NAME, kind: 'question', role: 'engineer', to, questions }, failedGates: [] };
+}
+
+for (const [what, worker, note, result, expected] of [
+  [
+    'a question for a colleague',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('architect', 'Which file?', 'Which name?'),
+    'The Engineer (task 2) asked the Architect: Which file? Which name?',
+  ],
+  [
+    'a question for the user',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('user', 'Which file?'),
+    'The Engineer (task 2) asked you: Which file?',
+  ],
+  [
+    'an answer',
+    'the Architect',
+    QUESTION_NOTE,
+    acceptedDone('architect', { answer: 'csv.ts.' }),
+    'The Architect answered the Engineer (task 2): csv.ts.',
+  ],
+  [
+    "the Researcher's recommendation",
+    'the Researcher',
+    QUESTION_NOTE,
+    acceptedDone('researcher', { recommendation: 'csv.ts.', research: 'notes.md' }),
+    'The Researcher answered the Engineer (task 2): csv.ts.',
+  ],
+  [
+    'markup in a question, which cannot pass as a link of temper',
+    'the Engineer (task 2)',
+    null,
+    acceptedQuestion('architect', 'Is [this](https://x.test) `it`?'),
+    'The Engineer (task 2) asked the Architect: Is \\[this\\](https://x.test) \\`it\\`?',
+  ],
+  [
+    'an expert that died before it answered',
+    'the Architect',
+    QUESTION_NOTE,
+    { kind: 'died' },
+    'The Architect: stopped before it was done',
+  ],
+  ['any other round', 'the Architect', null, acceptedDone('architect', {}), 'The Architect: Did it.'],
+] satisfies [string, string, Note | null, SessionResult, string][]) {
+  test(`STATUS tells ${what}`, () => {
+    assert.equal(roundEndInWords(worker, note, result), expected);
   });
 }

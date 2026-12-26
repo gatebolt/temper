@@ -11,6 +11,7 @@ export type Script = {
   newPlans?: Record<string, PlanTask[]>;
 };
 export type AskUser = Extract<Step, { kind: 'ask-user' }>;
+type ForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
 export type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]; asked: AskUser | null };
 
 export function planned(n: number, model: Model): PlanTask {
@@ -61,7 +62,7 @@ export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'
 
 export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 
-function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
+export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   const { role, task, round, note } = step;
   return {
     handoff: {
@@ -82,8 +83,8 @@ function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   };
 }
 
-function eventAfter(
-  step: Exclude<Step, AskUser>,
+export function eventAfter(
+  step: Exclude<Step, ForUser>,
   { rounds = {} }: Script,
   failure: LandingFailure | undefined,
 ): CardEvent {
@@ -110,6 +111,7 @@ export function follow(plan: PlanTask[], script: Script = {}): Walk {
     const step = nextStep({ plan: isPlanned ? newestPlan : null, events: walk.events });
     walk.order.push(nameOf(step));
     if (step.kind === 'ask-user') return { ...walk, asked: step };
+    assert.ok(step.kind !== 'ask-question', 'no role of a script asks a question');
     if (step.kind === 'run') walk.roleSteps.push(step);
     walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));
     newestPlan = script.newPlans?.[nameOf(step)] ?? newestPlan;

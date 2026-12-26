@@ -11,7 +11,8 @@ import { upkeepPr } from '../lib/upkeep.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, sessionIds, WHY,
+  architectAboutToFail, assertStopped, claimed, containersWereLookedFor, count, refuseEdits, rewriteOnGithub, sessionIds,
+  tickAlone, WHY,
 } from './helpers/build-checks.mjs';
 import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -34,17 +35,6 @@ async function architectAtWork(options = ARCHITECT_HANGS) {
   const t = await claimed(options);
   await t.untilRunning('architect card');
   return t;
-}
-
-// The board is read, and then the build works: nothing is pushed in between.
-async function tickAlone(t) {
-  t.ctx.cards = await t.ctx.board.listCards();
-  return t.build.tick(t.ctx);
-}
-
-function rewriteOnGithub(t) {
-  t.pushFiles({ 'other.txt': 'x' }, 'other');
-  git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
 }
 
 const deleteBranch = (t) => {
@@ -120,6 +110,7 @@ describe('the last push', { concurrency: 4 }, () => {
     t.github.setState({ fail: { 'pr create': 'HTTP 502' } });
     await t.build.stop(t.ctx, WHY);
     assert.match(t.needsYou()[0], /The commits are on GitHub, but their draft pull request is not there yet: HTTP 502/);
+    assert.doesNotMatch(t.needsYou()[0], /goes on/, 'temper loses the place of the card with its memory');
     assert.doesNotMatch(t.needsYou()[0], ONLY_IN_THE_CLONE);
   });
 });
@@ -141,7 +132,8 @@ describe('the last push of a build that stops after somebody else pushed', { con
     const { needsYou, folder } = await stopped();
     assert.match(needsYou, /The watcher was told to stop\./);
     assert.ok(needsYou.includes(`keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`${folder}\``), needsYou);
-    assert.doesNotMatch(needsYou, /delete|start again/);
+    assert.doesNotMatch(needsYou, /delete|start again|temper goes on/);
+    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}, in your own clone`));
   });
 
   test('names no worktree that a role put something else in the place of', async () => {

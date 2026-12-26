@@ -13,12 +13,14 @@ import { fillFromGithub, scratchGit } from './scratch-gates.ts';
 import { firstLine } from './watch/text.ts';
 import { pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails } from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
-import { pullRequestEnded, readyToMerge, waitsForChecks, waitsForMain } from './team/core/ticket/story-changes.ts';
+import {
+  pullRequestEnded, readyToMerge, temperStopped, waitsForChecks, waitsForMain,
+} from './team/core/ticket/story-changes.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
 import { cutTo, type NeedsYou } from './team/core/ticket/needs-you.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
-import { COLUMN, LABEL } from './workflow.ts';
+import { COLUMN, KEPT_BY_USER, LABEL } from './workflow.ts';
 import { withTrailers } from './conventional.ts';
 
 // What a comment has room for, with the words around it.
@@ -220,19 +222,30 @@ export async function upkeepPr({
   }
   if (hasEnded) {
     const merged = state === 'merged';
-    const to = merged ? COLUMN.done : COLUMN.backlog;
     await tell(card, pullRequestEnded(state));
     // Before the move, or landing would give the move as the reason why temper stopped.
     if (card.labels.includes(LABEL.readyToLand)) await board.unlabel(card.id, LABEL.readyToLand);
-    if (card.column !== to) {
+    // The build can take long to stop, and the user may have moved the card.
+    const column = await board.columnOf(card.id);
+    const to = merged || column === COLUMN.done ? COLUMN.done : COLUMN.backlog;
+    if (column !== null && column !== to) {
       await board.moveCard(card.id, to, merged ? `Merged: ${rec.url}` : `PR closed without merging: ${rec.url}`);
     }
     forget();
-    return merged ? 'done' : 'backlog';
+    return to === COLUMN.done ? 'done' : 'backlog';
   }
+  if (card.column === COLUMN.done) return 'skipped';
 
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
+
+  if (card.column === COLUMN.backlog) {
+    await tell(card, temperStopped(`as the card was moved to ${COLUMN.backlog}`));
+    // Last, so that a STATUS that Kaneo did not take is written at the next poll.
+    prs.update(rec.cardId, { phase: 'blocked', noneSeen: 0 });
+    say(`on hold — the card is in ${COLUMN.backlog}`);
+    return 'skipped';
+  }
 
   if (await finishSending(card)) return 'fixing';
 
@@ -264,6 +277,8 @@ export async function upkeepPr({
   const noneSeen = checks === 'none' && rec.phase === 'ci' ? (rec.noneSeen ?? 0) + 1 : 0;
   if (rec.phase === 'ci' && (checks === 'green' || noneSeen >= 2)) {
     if (card.column !== COLUMN.inReview) {
+      const column = await board.columnOf(card.id);
+      if (column !== null && KEPT_BY_USER.has(column)) return 'skipped';
       await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${checks === 'green' ? 'CI green' : 'no CI'}`);
       await handBack(card);
     }

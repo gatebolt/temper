@@ -72,11 +72,10 @@ test('a case file with a wrong value is refused, naming the key', () => {
 });
 
 const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;
-const answerNote: Note = {
+const questionNote: Note = {
   ...header,
-  reason: 'answer',
+  reason: 'question',
   questions: ['How should it greet'],
-  answer: 'With a comma.',
 };
 
 const quietNote: Note = {
@@ -137,14 +136,14 @@ for (const [what, note] of [
     'that asks for a decision on nothing',
     { ...header, reason: 'decision-needed', mayMakeCard: false, why: 'it failed', open: [] },
   ],
-  ["without its reason's own fields", { ...header, reason: 'answer' }],
+  ["without its reason's own fields", { ...header, reason: 'question' }],
   ['about red CI that names no check', { ...header, reason: 'ci-failed', log: 'one test failed' }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
-  ['from a party that does not exist', { ...answerNote, from: 'manager' }],
-  ['to someone who is not a role', { ...answerNote, to: 'user' }],
-  ['about task 0', { ...answerNote, about: { role: null, task: 0, round: 1 } }],
-  ['about a role that does not exist', { ...answerNote, about: { role: 'manager', task: 1, round: 1 } }],
-  ['about round 0', { ...answerNote, about: { role: null, task: 1, round: 0 } }],
+  ['from a party that does not exist', { ...questionNote, from: 'manager' }],
+  ['to someone who is not a role', { ...questionNote, to: 'user' }],
+  ['about task 0', { ...questionNote, about: { role: null, task: 0, round: 1 } }],
+  ['about a role that does not exist', { ...questionNote, about: { role: 'manager', task: 1, round: 1 } }],
+  ['about round 0', { ...questionNote, about: { role: null, task: 1, round: 0 } }],
   ['quiet for no time', { ...quietNote, quietMinutes: 0 }],
 ] as const) {
   test(`a note ${what} is refused`, () => {
@@ -185,17 +184,32 @@ test('a case file takes a decision under a refused try', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+const answered: RetryNote = {
+  reason: 'answered',
+  from: 'user',
+  to: 'architect',
+  about: { role: 'architect', task: 'card', round: 1 },
+  questions: null,
+  answer: null,
+  notes: null,
+};
+
+test('a case file takes an answer', () => {
+  const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes: [answered], notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, retryNotes] of [
   ['that is not a list', refused],
   ['without why', [{ reason: refused.reason, to: refused.to, about: refused.about }]],
   ['with a decision that has no answer', [{ ...decided, answer: '' }]],
   ['with a refusal that has an answer', [{ ...decided, reason: 'handoff-refused' }]],
-  ['with another reason', [{ ...refused, reason: 'answer' }]],
+  ['with another reason', [{ ...refused, reason: 'other' }]],
 ] as const) {
   test(`a list of retry notes ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
     assert.throws(() => readEvalCase(file), {
-      message: `${file}: invocation.retryNotes is not a list of refused handoffs and decisions, each with its reason's fields`,
+      message: `${file}: invocation.retryNotes is not a list of refused handoffs, decisions and answers, each with its reason's fields`,
     });
   });
 }
@@ -254,24 +268,24 @@ test('a changed scaffold part makes the scaffold stale', () => {
 
 test('the scaffold writes the note at its path and tags where the run starts', () => {
   const notePath = '.scratch/greet-name/notes/eval-architect.md';
-  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note: answerNote, notePath } });
+  const { evals, dir } = evalsWith({ ...architectCase, invocation: { ...invocation, note: questionNote, notePath } });
   writeCaseFiles(evals);
   const workspace = tempDir('workspace-');
   const run = spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(answerNote)}\n`));
+  assert.match(readFileSync(join(workspace, notePath), 'utf8'), new RegExp(`^${noteText(questionNote)}\n`));
   assert.equal(git(workspace, 'tag', '--list'), 'eval-start\n');
 });
 
 test('the scaffold writes a reason for starting again above the note', () => {
   const notePath = '.scratch/greet-name/notes/eval-architect.md';
-  const run = { ...invocation, note: answerNote, notePath, retryNotes: [refused] };
+  const run = { ...invocation, note: questionNote, notePath, retryNotes: [refused] };
   const { evals, dir } = evalsWith({ ...architectCase, invocation: run });
   writeCaseFiles(evals);
   const workspace = tempDir('workspace-');
   assert.equal(spawnSync('bash', [join(dir, 'scaffold.sh')], { cwd: workspace }).status, 0);
   const written = readFileSync(join(workspace, notePath), 'utf8');
-  assert.ok(written.startsWith(`${noteFileText(answerNote, [refused])}\n`), written);
+  assert.ok(written.startsWith(`${noteFileText(questionNote, [refused])}\n`), written);
 });
 
 function git(repo: string, ...args: string[]): string {

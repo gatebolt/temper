@@ -1,7 +1,8 @@
 import type { Card } from '../board.ts';
 import type { KeyRecord } from '../keys.ts';
+import type { Answers } from '../watch/answers.ts';
 import type { Backup } from './backup.ts';
-import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -11,14 +12,15 @@ import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
-// Why the build ends: it stops and the card waits for the user, or the user moved the card or closed its pull request.
-export type Ending = { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; why: string };
+export type Ending =
+  { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; column: string } | { kind: 'pull-request-ended'; why: string };
 export type Phase =
   | { kind: 'claiming' }
-  // A finished card that broke, before its fix has touched anything.
-  | { kind: 'starting-fix' }
+  // A finished card that broke, or a stopped card, before anything is done to it.
+  | { kind: 'taking-up'; what: 'fix' | 'card' }
   | { kind: 'claimed' }
-  | { kind: 'checked-out' }
+  // `isMainNewer`: the install failed before, and what the user put right can be on main.
+  | { kind: 'checked-out'; isMainNewer: boolean }
   | { kind: 'installing'; install: Install }
   | { kind: 'between'; lastAtWork: string }
   | { kind: 'ordered'; round: Round }
@@ -37,10 +39,29 @@ export type Phase =
   | { kind: 'finished' };
 export type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
 
+// What the last role left in the worktree, once temper has saved what it could.
+export type WorktreeAtStop = {
+  tip: BranchTip;
+  notCommitted: readonly string[] | { unread: string };
+  whyNotSaved: string | null;
+};
+
 type Changing = {
   onTeam: CardOnTeam;
   progress: Progress;
+  // Started, and without an accepted report so far.
+  openRound: Round | null;
+  installCommand: string | null;
+  isInstalled: boolean;
+  // Asked for by the Architect, and not made yet.
+  newCard: NewCard | null;
+  // Of a stopped card, until `progress` has what others committed since then. However often the card stops before
+  // that, their commits still count from here.
+  tipAtLastStop: BranchTip | null;
+  atStop: WorktreeAtStop | null;
   ending: Ending | null;
+  // On the card just before temper first asked the user, so none of these answers it. Null: temper did not ask.
+  answersBefore: Answers | null;
   // What the last role's save could not put on the card. The closing tries once more.
   unsaved: string | null;
   // Where temper last put the card: in any other column, the user moved it.
@@ -53,8 +74,7 @@ type Changing = {
 };
 export type Build = RoleWork & {
   names: CardNames;
-  installCommand: string | null;
-  startBackup(worktree: CardWorktree): Backup;
+  startBackup(worktree: CardWorktree, wasOnGithub: boolean): Backup;
   phase: Phase;
 } & Changing;
 export type Advance = { phase: Phase; changes?: Partial<Changing> };

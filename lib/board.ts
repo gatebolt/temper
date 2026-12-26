@@ -27,7 +27,7 @@ type TaskPage = {
   data: { columns: { name: string; tasks: Task[] }[] };
 };
 type Relation = { relationType: string; sourceTaskId: string; targetTaskId: string };
-export type Comment = { id: string; taskId?: string; content: string; createdAt?: string };
+export type Comment = { id: string; taskId?: string; userId?: string | null; content: string; createdAt?: string };
 // One entry of a card's history; a move's eventData names the column slug it went to.
 export type Activity = {
   type: string; userId?: string | null; eventData?: { newStatus?: string } | null; createdAt: string;
@@ -90,6 +90,10 @@ export function movedTo(content: unknown) {
 }
 export const isTemperComment = (content: unknown) =>
   [MARKER, MOVE_MARKER].some((m) => String(content ?? '').trim().startsWith(m));
+
+export const createdAtMs = ({ createdAt }: Comment) => Date.parse(createdAt as string) || 0;
+export const sortByCreated = (comments: readonly Comment[]) =>
+  [...comments].sort((a, b) => createdAtMs(a) - createdAtMs(b));
 
 export const GITHUB_LINE = 'GitHub:';
 

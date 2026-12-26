@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { BRANCH, buildRig, FAILS, teamScript } from './build-rig.mjs';
+import { git } from './card-repo.mjs';
 import { gate } from './role-rig.mjs';
 
 export const WHY = 'The watcher was told to stop.';
@@ -24,12 +25,23 @@ export const containersWereLookedFor = (dockerCalls) =>
   dockerCalls.some((call) => call.startsWith('ps ') && call.includes('com.docker.compose.project=temper-kan-1-card'));
 export const count = (text, part) => text.split(part).length - 1;
 
+export function rewriteOnGithub(t) {
+  t.pushFiles({ 'other.txt': 'x' }, 'other');
+  git(t.host.remote, 'update-ref', `refs/heads/${BRANCH}`, 'refs/heads/other');
+}
+
+// The board is read, and then the build works: nothing is pushed in between.
+export async function tickAlone(t) {
+  t.ctx.cards = await t.ctx.board.listCards();
+  return t.build.tick(t.ctx);
+}
+
 export async function assertStopped(t, reason) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
-  assert.match(t.needsYou()[0], new RegExp(`A \\(recommended\\): finish it yourself from the branch ${BRANCH}`));
+  assert.match(t.needsYou()[0], new RegExp(`- [A-D][^\\n]*: finish it yourself from the branch ${BRANCH}`));
   assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
   assert.deepEqual(await t.labels(), ['type:story']);
   assert.equal(t.build.isRunning(), false);

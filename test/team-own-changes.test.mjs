@@ -25,7 +25,8 @@ function roundAtWork({ earlierWork = {} } = {}) {
     return sha;
   };
   const role = (...args) => git(worktree.path, ...args);
-  const own = (to = 'HEAD') => ownChanges(worktree.path, { from, to }, { atStart, now: worktree.mainInBranch() });
+  const own = (to = 'HEAD', byOthers = []) =>
+    ownChanges(worktree.path, { from, to }, { atStart, now: worktree.mainInBranch() }, byOthers);
   const both = () => changedByCardAndMain(worktree.path, from, { atStart, now: worktree.mainInBranch() });
   return { worktree, from, atStart, pushToMain, role, own, both };
 }
@@ -147,4 +148,31 @@ test('a file that the card and main both changed stays one, after each merge of 
   role('merge', '-q', '--no-edit', 'origin/main');
   const main = worktree.mainInBranch();
   assert.deepEqual(changedByCardAndMain(worktree.path, worktree.head(), { atStart: main, now: main }), ['a.ts']);
+});
+
+test('what others committed while the round was paused is not its own, but what the role did before and after is', () => {
+  const { worktree, own } = roundAtWork();
+  const commit = (files) => commitFiles(worktree.path, files);
+  const firstStop = commit({ 'before.ts': 'by the role\n', 'a.ts': textWith({ one: 'by the role' }) });
+  const firstGoOn = commit({ 'user.ts': 'by the user\n', 'a.ts': textWith({ one: 'by the role', five: 'by the user' }) });
+  const secondStop = commit({ 'between.ts': 'by the role\n' });
+  const secondGoOn = commit({ 'b.ts': 'by the user\n' });
+  commit({ 'after.ts': 'by the role\n' });
+  const byOthers = [{ from: firstStop, to: firstGoOn }, { from: secondStop, to: secondGoOn }];
+  assert.deepEqual(own('HEAD', byOthers).map(({ file }) => file), ['a.ts', 'after.ts', 'before.ts', 'between.ts']);
+});
+
+test('main that others merged in while the round was paused is not its own', () => {
+  const { worktree, pushToMain, role, own } = roundAtWork();
+  const from = commitFiles(worktree.path, { 'before.ts': 'by the role\n' });
+  pushToMain({ 'b.ts': 'from main\n' });
+  role('merge', '-q', '--no-edit', 'origin/main');
+  assert.deepEqual(own('HEAD', [{ from, to: worktree.head() }]), [{ file: 'before.ts', status: 'A' }]);
+});
+
+test('a run from before others committed has only changes of the role behind it', () => {
+  const { worktree, own } = roundAtWork();
+  const from = commitFiles(worktree.path, { 'before.ts': 'by the role\n' });
+  const to = commitFiles(worktree.path, { 'user.ts': 'by the user\n' });
+  assert.deepEqual(own(from, [{ from, to }]), [{ file: 'before.ts', status: 'A' }]);
 });

@@ -51,7 +51,7 @@ export function planPath(slug: string): string {
   return `${scratchDir(slug)}plan.md`;
 }
 
-function researchNotesDir(slug: string): string {
+export function researchNotesDir(slug: string): string {
   return `${scratchDir(slug)}research/`;
 }
 

@@ -1,4 +1,4 @@
-import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { LandingFailure, Progress } from './core/decisions/history.ts';
 
 // A card that its build handed to landing. The watcher holds it in memory only, until its pull request is merged or
@@ -9,7 +9,16 @@ export type FinishedCard = {
   worktree: CardWorktree;
   progress: Progress;
   isToFix: boolean;
+  // Tells the commits of others from those of the team.
+  tipAtHandOver: BranchTip;
+  wasOnGithub: boolean;
 };
+
+export function progressToGoOn({ isToFix, progress }: FinishedCard): Progress {
+  if (isToFix) return progress;
+  const { plan, events } = progress;
+  return { plan, events: [...events, { kind: 'stopped', soFar: null }, { kind: 'retried' }] };
+}
 
 // A last event that is a failure was never worked on, so a newer failure takes its place and does not count twice.
 export function markToFix(finished: FinishedCard, failure: LandingFailure): void {

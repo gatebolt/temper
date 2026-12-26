@@ -1,3 +1,4 @@
+import { letGoOfDeletedCards } from '../team/stopped-cards.ts';
 import { COLUMN } from '../workflow.ts';
 import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
 import { resolveClaude } from './refusals.ts';
@@ -12,6 +13,7 @@ import { blockUntyped, openBoards, refresh } from './boards.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
 import { landAll } from './landing.ts';
+import { takeUpStoppedCards } from './user-moves.ts';
 import { followUps } from './follow-ups.ts';
 import { rollUps } from './roll-ups.ts';
 import { projectBlocks, resumeInitiatives } from './initiatives.ts';
@@ -36,8 +38,10 @@ async function refreshIfDirty(ctx: Ctx) {
 }
 
 // Before any PR is followed.
-async function respondToBoardMoves(o: CycleOptions, ctx: Ctx) {
+async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   resetAnswered(o, ctx.cards);
+  await letGoOfDeletedCards(o, m, ctx);
+  await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
   await resumeInitiatives(ctx);
   await projectBlocks(o, ctx);
@@ -70,7 +74,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
-  await eachBoard((ctx) => respondToBoardMoves(o, ctx));
+  await eachBoard((ctx) => respondToBoardMoves(o, m, ctx));
   writeStatus(o, m);
   await upkeepAll(o, m, ctxs);
   dropRefused();

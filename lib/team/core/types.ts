@@ -46,7 +46,6 @@ export type Note = NoteHeader &
     | { reason: 'land-failed'; detail: string }
     | { reason: 'ci-failed'; checks: [string, ...string[]]; log: string }
     | { reason: 'conflict'; files: [string, ...string[]] }
-    | { reason: 'answer'; questions: Questions; answer: string }
     | { reason: 'qa-level'; level: QaLevel }
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
@@ -123,7 +122,16 @@ export type Decision = {
   answer: string;
   newCard: string | null;
 };
-export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision;
+export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision | Answered;
+export type Answered = {
+  reason: 'answered';
+  from: Party;
+  to: Role;
+  about: About;
+  questions: Questions | null; // null: the card stopped without a question
+  answer: string | null; // null: the user moved the card to Ready without one
+  notes: string | null; // where the Researcher wrote what they found
+};
 export type NoteFile =
   | { note: null; retryNotes: readonly []; notePath: null }
   | { note: Note; retryNotes: readonly RetryNote[]; notePath: string }

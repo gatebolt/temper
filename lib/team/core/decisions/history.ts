@@ -2,17 +2,43 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { DoneHandoff, Role, TaskRef } from '../types.ts';
+import type { DoneHandoff, FailedTry, HandoffName, Model, QuestionHandoff, Role, TaskRef } from '../types.ts';
 
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
   | { reason: 'ci-failed'; commit: string; checks: [string, ...string[]]; log: string }
   | { reason: 'conflict'; files: [string, ...string[]] };
+export type CommitRange = { from: string; to: string };
 type RoundEvent = { kind: 'round' } & AcceptedRound;
+// The Check found a gate that fails, and nobody knows that the card broke it.
+type GateInDoubt = { kind: 'gate-in-doubt' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
+// With how many answers the round had before it, which gives its place among them.
+export type RefusedTry = FailedTry & { answersBefore: number };
+export type RoundSoFar = {
+  startCommit: string;
+  sessions: readonly [string, ...string[]]; // oldest first
+  refusedTries: readonly RefusedTry[];
+  // As at the start of the round: an answer can change the plan, which chooses the model.
+  model: Model;
+  reason: string;
+};
 export type CardEvent =
-  RoundEvent | LandingFailed | { kind: 'base-merged' } | { kind: 'scratch-cleared' } | { kind: 'ready-to-merge' };
+  | RoundEvent
+  | GateInDoubt
+  | LandingFailed
+  | { kind: 'base-merged' }
+  | { kind: 'scratch-cleared' }
+  | { kind: 'ready-to-merge' }
+  | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar }
+  // An expert's answer, never a decision.
+  | ({ kind: 'answered' } & AcceptedRound)
+  | { kind: 'stopped'; soFar: RoundSoFar | null }
+  | { kind: 'user-answered'; answer: string }
+  | { kind: 'retried' }
+  // Code that others committed while the card was stopped.
+  | ({ kind: 'others-committed' } & CommitRange);
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
@@ -26,8 +52,31 @@ export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef
   );
 }
 
+export function nextRoundNumber(events: readonly CardEvent[], role: Role, task: TaskRef): number {
+  const others = events.filter(
+    (event) =>
+      (event.kind === 'answered' || event.kind === 'gate-in-doubt') &&
+      event.handoff.role === role &&
+      event.handoff.task === task,
+  );
+  return roundsOf(events, role, task).length + others.length + 1;
+}
+
 export function lastRound(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound | null {
   return roundsOf(events, role, task).at(-1) ?? null;
+}
+
+// Null once the Check has ended a round after it.
+export function openDoubt(events: readonly CardEvent[]): PlacedRound | null {
+  const doubts = events.flatMap((event, at) => (event.kind === 'gate-in-doubt' ? [{ at, round: event }] : []));
+  const newest = doubts.at(-1) ?? null;
+  return isLater(newest, lastRound(events, 'check', 'card')) ? newest : null;
+}
+
+export function blamedOnCard({ plan, events }: Progress): Progress {
+  const last = events.at(-1);
+  if (last?.kind !== 'gate-in-doubt') throw new Error('no gate is in doubt, so none can be blamed on the card');
+  return { plan, events: [...events.slice(0, -1), { ...last, kind: 'round' }] };
 }
 
 export function isLater(one: { at: number } | null, other: { at: number } | null): boolean {
@@ -64,8 +113,44 @@ export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: n
     .flatMap((event, at) => (at > failedAt && event.kind === 'round' ? [{ at, round: event }] : []));
 }
 
+// The commit of the newest answer that changed the design or the plan since that role asked in that round.
+export function lastExpertChange(
+  events: readonly CardEvent[],
+  { role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>,
+  changed: 'design' | 'plan',
+): string | null {
+  const askedAt = events.findIndex(
+    (event) =>
+      event.kind === 'asked' &&
+      event.handoff.role === role &&
+      event.handoff.task === task &&
+      event.handoff.round === round,
+  );
+  if (askedAt === -1) return null;
+  const answers = events.slice(askedAt).flatMap((event) => (event.kind === 'answered' ? [event] : []));
+  return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
+}
+
+// Those made during the round that began at that commit. Others commit only while the card is stopped, so a round that
+// never paused has none.
+export function commitsOfOthers(events: readonly CardEvent[], startCommit: string): CommitRange[] {
+  const pausedAt = events.findIndex((event) => pausedRound(event)?.startCommit === startCommit);
+  if (pausedAt === -1) return [];
+  return events.slice(pausedAt).filter((event) => event.kind === 'others-committed');
+}
+
+function pausedRound(event: CardEvent): RoundSoFar | null {
+  return event.kind === 'asked' || event.kind === 'stopped' ? event.soFar : null;
+}
+
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null);
+  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerAsked(events, n));
+}
+
+function hasEngineerAsked(events: readonly CardEvent[], task: TaskRef): boolean {
+  return events.some(
+    (event) => event.kind === 'asked' && event.handoff.role === 'engineer' && event.handoff.task === task,
+  );
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {
@@ -104,19 +189,47 @@ export function roundsToReview(events: readonly CardEvent[], task: TaskRef): Acc
 }
 
 export function lastChangeAt(events: readonly CardEvent[]): number {
-  return events.findLastIndex(
-    (event) =>
-      event.kind === 'round' &&
-      (event.handoff.role === 'tech-writer' || (event.handoff.role === 'engineer' && !changedNothing(event))),
-  );
+  return Math.max(events.findLastIndex(isChangeByRole), ...changesByOthers(events));
 }
 
-export function isBaseMergedSinceLastChange(events: readonly CardEvent[]): boolean {
-  return events.findLastIndex(({ kind }) => kind === 'base-merged') > lastChangeAt(events);
+function isChangeByRole(event: CardEvent): boolean {
+  if (event.kind !== 'round') return false;
+  const { role } = event.handoff;
+  return role === 'tech-writer' || (role === 'engineer' && !changedNothing(event));
+}
+
+// The role whose round was paused goes on with its own work and its answers first. So what others committed during that
+// round counts from its end, and not before.
+function changesByOthers(events: readonly CardEvent[]): number[] {
+  return events.flatMap(({ kind }, at) => {
+    if (kind !== 'others-committed') return [];
+    return isRoundPausedAt(events, at) ? events.findIndex((event, later) => later > at && endsRound(event)) : at;
+  });
+}
+
+function isRoundPausedAt(events: readonly CardEvent[], at: number): boolean {
+  const before = events.slice(0, at);
+  return before.slice(before.findLastIndex(endsRound) + 1).some((event) => pausedRound(event) !== null);
+}
+
+function endsRound({ kind }: CardEvent): boolean {
+  return kind === 'round' || kind === 'gate-in-doubt' || kind === 'landing-failed';
+}
+
+export function isBaseMergedAfter(events: readonly CardEvent[], at: number): boolean {
+  return events.findLastIndex(({ kind }) => kind === 'base-merged') > at;
+}
+
+export function lastStopAt(events: readonly CardEvent[]): number {
+  return events.findLastIndex(({ kind }) => kind === 'stopped');
 }
 
 // The Check itself runs after the clear-out, and landing takes its report out.
 export function isScratchClearedForCheck(events: readonly CardEvent[]): boolean {
-  const lastNotes = events.findLastIndex((event) => event.kind === 'round' && event.handoff.role !== 'check');
-  return events.findLastIndex(({ kind }) => kind === 'scratch-cleared') > lastNotes;
+  return events.findLastIndex(({ kind }) => kind === 'scratch-cleared') > events.findLastIndex(leavesNotes);
+}
+
+function leavesNotes(event: CardEvent): boolean {
+  if (event.kind === 'round') return event.handoff.role !== 'check';
+  return event.kind === 'asked' || event.kind === 'answered';
 }

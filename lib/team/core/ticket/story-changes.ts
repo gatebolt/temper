@@ -1,8 +1,10 @@
 import type { KeyRecord } from '../../../keys.ts';
 import type { LandingFailure, Progress } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
-import { atLineStart, workerInWords } from '../parties.ts';
-import type { SessionResult } from '../types.ts';
+import { answerIn } from '../decisions/questions.ts';
+import { asPlainText } from '../markdown.ts';
+import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
+import type { Note, SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
@@ -18,7 +20,7 @@ type RoleStart = Attachments & {
 type RoleEnd = Attachments & {
   at: number;
   worker: string;
-  cameTo: string;
+  end: string;
   cost: StepCost;
   report: string | null;
   ending: string[];
@@ -45,12 +47,27 @@ export function turnInWords(step: Step): string {
       return 'temper runs the gates';
     case 'ask-user':
       return 'temper asks you how to go on';
+    case 'ask-question':
+      return `temper asks you ${partyInWords(step.question.handoff.role)}'s question`;
   }
 }
 
 export function turnAfterInWords(progress: Progress, step: Step): string {
   const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
+}
+
+// `result` must be redacted already: escaping its markup can hide a secret.
+export function roundEndInWords(worker: string, note: Note | null, result: SessionResult): string {
+  const who = atLineStart(worker);
+  const handoff = result.kind === 'accepted' ? result.handoff : null;
+  if (handoff?.kind === 'question') {
+    return `${who} asked ${partyInWords(handoff.to)}: ${asPlainText(handoff.questions.join(' '))}`;
+  }
+  if (handoff?.kind === 'done' && note?.reason === 'question') {
+    return `${who} answered ${askerInWords(note)}: ${asPlainText(answerIn(handoff).answer)}`;
+  }
+  return `${who}: ${resultInWords(result)}`;
 }
 
 export function resultInWords(result: SessionResult): string {
@@ -83,6 +100,12 @@ export function savingHistory(worker: string): Pick<CardStory, 'now'> {
 
 export function temperStopped(why: string): Pick<CardStory, 'now' | 'next'> {
   return { now: `temper has stopped, ${why}`, next: null };
+}
+
+export function goesOnSoon(isAnswered: boolean, building: string | null): Pick<CardStory, 'now' | 'next'> {
+  const goesOn = `${isAnswered ? 'temper has your answer, and goes' : 'temper goes'} on with this card`;
+  const now = building === null ? goesOn : `${goesOn} after ${building}, which is being built`;
+  return { now, next: 'temper goes on where it stopped' };
 }
 
 export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
@@ -154,11 +177,11 @@ export function roleNotStarted(
 
 export function roleEnded(
   { steps, reports }: CardStory,
-  { at, worker, cameTo, cost, report, ending, links, missing, next }: RoleEnd,
+  { at, worker, end, cost, report, ending, links, missing, next }: RoleEnd,
 ): Partial<CardStory> {
   return {
     ...waitingFor(next),
-    steps: [...steps, { at, text: `${atLineStart(worker)}: ${cameTo}`, cost }, ...missingSteps(at, missing)],
+    steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
     reports: [...reports, { at, from: worker, text: report, ending, links }],
   };
 }
@@ -167,12 +190,13 @@ export function temperDid({ steps }: CardStory, at: number, text: string, next: 
   return { ...waitingFor(next), steps: [...steps, plainStep(at, text)] };
 }
 
-export function alsoTold({ steps }: CardStory, at: number, text: string): Pick<CardStory, 'steps'> {
-  return { steps: [...steps, plainStep(at, text)] };
+export function alsoTold({ steps }: CardStory, at: number, texts: readonly string[]): Pick<CardStory, 'steps'> {
+  return { steps: [...steps, ...texts.map((text) => plainStep(at, text))] };
 }
 
+// `missing` must be redacted already: escaping its markup can hide a secret.
 export function missingSteps(at: number, missing: readonly Missing[]): CardStory['steps'] {
-  return missing.map((file) => plainStep(at, missingInWords(file)));
+  return missing.map((file) => plainStep(at, asPlainText(missingInWords(file))));
 }
 
 export function missingInWords({ name, reason, keptAt }: Missing): string {

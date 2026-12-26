@@ -15,8 +15,10 @@ import {
 } from '../transcripts.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFilesIn } from './card-branch.ts';
-import { screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
-import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import type { RoleOrder } from './card-types.ts';
+import { researchNotesDir, screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
+import { fileName, isPathInRepo } from './core/paths.ts';
+import { roleSessionFiles } from './role-command.ts';
 import { reasonOf } from './session-result.ts';
 import { readInside } from './worktree-safety.ts';
 
@@ -27,6 +29,8 @@ const GZIP = 'application/gzip';
 const MARKDOWN = 'text/markdown';
 const PLAIN_TEXT = 'text/plain';
 const ANY_BYTES = 'application/octet-stream';
+// A Researcher chooses the names, and one could be that of a session's log.
+const SOURCE_PREFIX = 'source-';
 const MEGABYTE = 1024 * 1024;
 
 export function startMessageFile(options: Options, sessionId: string, startMessage: string): LocalFile {
@@ -38,15 +42,13 @@ export function startMessageFile(options: Options, sessionId: string, startMessa
   };
 }
 
-export function historyFiles(options: Options, order: RoleOrder, screenshots: readonly string[]): LocalFile[] {
+export function historyFiles(options: Options, order: RoleOrder, named: readonly string[]): LocalFile[] {
   const { sessionId, role } = order.invocation;
-  const sources = role === 'researcher' ? sourceFiles(options, order) : [];
-  return [
-    ...logFiles(options, order),
-    ...stderrFiles(options, sessionId),
-    ...sources,
-    ...screenshotFiles(options, order, screenshots),
-  ];
+  const workFiles =
+    role === 'researcher'
+      ? [...sourceFiles(options, order), ...notesFiles(options, order, named)]
+      : screenshotFiles(options, order, named);
+  return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...workFiles];
 }
 
 export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {
@@ -155,13 +157,34 @@ function stderrFiles(options: Options, sessionId: string): LocalFile[] {
 function sourceFiles(options: Options, { invocation, worktree }: RoleOrder): LocalFile[] {
   const folder = sourceCopiesDir(invocation.slug);
   return committedFilesIn(worktree, 'HEAD', folder).map((file) => {
-    const name = redact(file.path.slice(folder.length), withJsonForms(options.secrets()));
+    const name = sourceName(options, file.path.slice(folder.length));
     return {
       name,
       keptAt: path.join(worktree, file.path),
       read: () => redactedParts(options, name, file.bytes, ANY_BYTES),
     };
   });
+}
+
+function notesFiles(options: Options, { invocation, worktree }: RoleOrder, notes: readonly string[]): LocalFile[] {
+  return notes.map((file) => {
+    const shownPath = redact(file, withJsonForms(options.secrets()));
+    const name = `${SOURCE_PREFIX}${fileName(shownPath)}`;
+    const read = () => redactedParts(options, name, committedNotes(worktree, invocation.slug, file), ANY_BYTES);
+    return { name, keptAt: path.join(worktree, shownPath), read };
+  });
+}
+
+function committedNotes(worktree: string, slug: string, file: string): Buffer {
+  const folder = researchNotesDir(slug);
+  if (!isPathInRepo(file) || !file.startsWith(folder)) throw new Error(`it is not in ${folder}`);
+  const committed = committedFilesIn(worktree, 'HEAD', file).find((found) => found.path === file);
+  if (committed === undefined) throw new Error('it is not committed');
+  return committed.bytes;
+}
+
+function sourceName(options: Options, name: string): string {
+  return `${SOURCE_PREFIX}${redact(name, withJsonForms(options.secrets()))}`;
 }
 
 function screenshotFiles(

@@ -1,17 +1,27 @@
 import { runGit } from '../safe-git.ts';
+import type { CommitRange } from './core/decisions/history.ts';
 import { changesBetween, type FileChange } from './worktree-snapshots.ts';
 
 // The newest main commit in the branch: at the start of the work, and at its end.
 export type MainInBranch = { atStart: string; now: string };
 
-export type CommitRange = { from: string; to: string };
-
-export function ownChanges(worktree: string, range: CommitRange, main: MainInBranch): FileChange[] {
-  const { from, to } = range;
+// `byOthers` are the commits that others made in between, oldest first. A file that both they and the role changed is the
+// role's own.
+export function ownChanges(
+  worktree: string,
+  { from, to }: CommitRange,
+  main: MainInBranch,
+  byOthers: readonly CommitRange[] = [],
+): FileChange[] {
   const changes = changesBetween(worktree, from, to);
   const unlikeMainAtStart = filesChanged(worktree, main.atStart, from);
   const unlikeMainNow = filesChanged(worktree, main.now, to);
-  return changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
+  const notFromMain = changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
+  if (byOthers.length === 0) return notFromMain;
+  const starts = [from, ...byOthers.map((range) => range.to)];
+  const ends = [...byOthers.map((range) => range.from), to];
+  const byRole = new Set(starts.flatMap((start, i) => [...filesChanged(worktree, start, ends[i])]));
+  return notFromMain.filter(({ file }) => byRole.has(file));
 }
 
 // A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what main changed.

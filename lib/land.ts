@@ -26,7 +26,9 @@ import { KILL_GRACE_MS } from './reap.ts';
 import { versionText } from './version.ts';
 import type { LandingFailure } from './team/core/decisions/history.ts';
 import { stopForMain } from './team/core/decisions/main-gates.ts';
-import { notStarted, othersPushed, stopped, withDetails } from './team/core/decisions/stops.ts';
+import {
+  leftToUser, notStarted, othersPushed, othersPushedAndLeftToUser, stopped, withDetails,
+} from './team/core/decisions/stops.ts';
 import {
   looksAtMain, pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
 } from './team/core/ticket/story-changes.ts';
@@ -46,7 +48,7 @@ type Step = (name: string, what: string) => void;
 type Sg = (dir: string, args: string[]) => string;
 
 // `main` is null until the card is to be landed.
-export type Land = GateRunner & Pick<CardSpeaker, 'tell' | 'block'> & {
+export type Land = GateRunner & Pick<CardSpeaker, 'tell' | 'block' | 'isHeld'> & {
   card: Card; board: Board; clone: string; host: GitHost; main: string | null; target: string; projectId: string;
   sessions: string[]; prs: PrStore; version: string | null; scratches: string[]; sg: Sg; step: Step;
 };
@@ -59,14 +61,19 @@ export type LandResult =
 
 const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Failure).message).trim().split('\n')[0];
 
-// `whatToDo` is for a card that has a branch. `failure` is what the team can fix, or null.
+// `whatToDo` and `whatToDoAlone` are for a card that has a branch, the second when temper no longer holds the card.
+// `failure` is what the team can fix, or null.
 class Refusal extends Error {
   declare whatToDo: typeof stopped;
+  declare whatToDoAlone: typeof stopped;
   declare failure: LandingFailure | null;
-  constructor(reason: string, whatToDo = stopped, failure: LandingFailure | null = null) {
+  constructor(
+    reason: string, whatToDo = stopped, failure: LandingFailure | null = null, whatToDoAlone = leftToUser,
+  ) {
     super(reason);
     this.name = 'Refusal';
     this.whatToDo = whatToDo;
+    this.whatToDoAlone = whatToDoAlone;
     this.failure = failure;
   }
 }
@@ -77,6 +84,15 @@ class PullRequestEnded extends Error {
     super(`its pull request was ${state}, and the next poll moves the card`);
     this.name = 'PullRequestEnded';
     this.state = state;
+  }
+}
+
+class MovedAway extends Error {
+  declare column: string;
+  constructor(column: string) {
+    super(`card is ${column}`);
+    this.name = 'MovedAway';
+    this.column = column;
   }
 }
 
@@ -240,8 +256,15 @@ function remoteSha(land: Land, scratch: string, branch: string) {
   }
 }
 
+// The column that the user moved the card to, or null while it can still land.
+async function movedAwayTo({ board, card }: Land): Promise<string | null> {
+  const column = await board.columnOf(card.id);
+  return column === null || LANDABLE.has(column) ? null : column;
+}
+
 // Main's Gates: line, and the card's own when it changes it, on `branch` checked out in the scratch clone. What is
-// pushed after is what was gated: a gate runs the card's code, which could commit or switch branches.
+// pushed after is what was gated: a gate runs the card's code, which could commit or switch branches. Gates can run
+// for long, so the last thing before a push is to ask where the card is.
 async function gate(land: Land, scratch: string, branch: string) {
   const { main, sg } = land;
   const found = gatesOnMain(scratch, main);
@@ -274,6 +297,8 @@ async function gate(land: Land, scratch: string, branch: string) {
     try { moved = sg(scratch, ['rev-parse', `refs/heads/${branch}`]) !== tip; } catch { moved = true; }
   }
   if (moved) throw new Refusal(`the gates moved ${branch} or HEAD in the scratch clone`);
+  const column = await movedAwayTo(land);
+  if (column !== null) throw new MovedAway(column);
 }
 
 function rebaseOnto(target: string, scratch: string, sg: Sg) {
@@ -546,10 +571,19 @@ async function leaveToUser(land: Land, refusal: Refusal, branch: string | null):
   const { board, card, secrets, step } = land;
   const reason = redact(refusal.message, withJsonForms(secrets()));
   const happened = withDetails('temper could not land the card', [reason]);
-  await land.block(card, branch === null ? notStarted(happened) : refusal.whatToDo(happened, branch));
+  const whatToDo = land.isHeld(card) ? refusal.whatToDo : refusal.whatToDoAlone;
+  await land.block(card, branch === null ? notStarted(happened) : whatToDo(happened, branch));
   await board.unlabel(card.id, LABEL.readyToLand);
   step('blocked', reason);
   return { ok: false, reason };
+}
+
+async function leaveWhereMoved({ tell, board, card, step }: Land, column: string): Promise<LandResult> {
+  await tell(card, temperStopped(`as the card was moved to ${column}`));
+  await board.unlabel(card.id, LABEL.readyToLand);
+  const reason = `card is ${column}`;
+  step('skipped', reason);
+  return { ok: false, reason, skip: true };
 }
 
 type Waiting = { reason: string; inWords: (reason: string) => Partial<CardStory> };
@@ -576,7 +610,9 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
   if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`) };
   if (kind === 'ticket') {
     const keepThem = (happened: string, branch: string) => othersPushed(happened, branch, worktree);
-    return { refusal: new Refusal('the branch on GitHub has commits that temper does not have', keepThem) };
+    const keepThemAlone = (happened: string, branch: string) => othersPushedAndLeftToUser(happened, branch, worktree);
+    const reason = 'the branch on GitHub has commits that temper does not have';
+    return { refusal: new Refusal(reason, keepThem, null, keepThemAlone) };
   }
   return { refusal: new Refusal(`land error: ${firstLine(err)}`) };
 }
@@ -585,7 +621,7 @@ function landFailure(err: unknown, kind: string | null, worktree: string | null)
 // fix.
 export async function landCard({
   card: given, board, clone, host, target, projectId, prs, sessions = [], version, home = os.homedir(),
-  events = () => {}, secrets, tell, block, sendToFix,
+  events = () => {}, secrets, tell, block, isHeld, sendToFix,
   gatesCommand = GATES_COMMAND, env = process.env, signal, gateTimeoutMs, killGraceMs = KILL_GRACE_MS,
 }: CardSpeaker & {
   card: Card; board: Board; clone: string; host: GitHost; target: string; projectId: string; prs: PrStore;
@@ -600,8 +636,8 @@ export async function landCard({
   // What every step of this land shares. `step(name, what)` posts `<ticket> land: name — what`; `say(line)` posts
   // `<ticket> line`.
   const land: Land = {
-    card, tell, block, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env, signal,
-    gatesCommand, gateTimeoutMs, killGraceMs,
+    card, tell, block, isHeld, board, clone, host, main: null, target, sessions, projectId, prs, version, secrets, env,
+    signal, gatesCommand, gateTimeoutMs, killGraceMs,
     landDir: statePaths(home).land,
     scratches: [],
     // The identity is read only once the clone's config has been checked.
@@ -636,10 +672,7 @@ export async function landCard({
       }
       if (mergeSha) return finishProject(land, branch, mergeSha);
     }
-    await tell(card, temperStopped(`as the card was moved to ${card.column}`));
-    await board.unlabel(card.id, LABEL.readyToLand);
-    step('skipped', `card is ${card.column}`);
-    return { ok: false, reason: `card is ${card.column}`, skip: true };
+    return leaveWhereMoved(land, card.column);
   }
 
   let branch: string | null = null;
@@ -648,6 +681,7 @@ export async function landCard({
   let refusal: Refusal | null | undefined = null;
   let waiting: Waiting | null | undefined = null;
   let aborted = false;
+  let movedTo: string | null = null;
   let kind: 'initiative' | 'ticket' | 'project' | null = null;
   try {
     kind = kindOf();
@@ -665,6 +699,7 @@ export async function landCard({
     }
   } catch (err) {
     if (err instanceof Aborted) aborted = true;
+    else if (err instanceof MovedAway) movedTo = err.column;
     else if (err instanceof Refusal) refusal = err;
     else {
       // Unless the merge did reach the project branch after all.
@@ -676,6 +711,7 @@ export async function landCard({
   } finally {
     cleanUp();
   }
+  if (movedTo !== null) return leaveWhereMoved(land, movedTo);
   if (waiting) {
     step('waiting', waiting.reason);
     const reason = redact(waiting.reason, withJsonForms(secrets()));
@@ -689,6 +725,8 @@ export async function landCard({
   }
   if (refusal) {
     if (refusal.failure !== null && await sendToFix(card, refusal.failure)) return { ok: false, reason: refusal.message };
+    movedTo = await movedAwayTo(land);
+    if (movedTo !== null) return leaveWhereMoved(land, movedTo);
     return leaveToUser(land, refusal, branch);
   }
   if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);

@@ -5,25 +5,32 @@ import { readGithubTokens } from '../watch/github-tokens.ts';
 import { logTime } from '../watch/time-entries.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
-import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
 import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
-import { roleAtWork } from './core/parties.ts';
+import { atLineStart } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
+import { researchNotesIn } from './core/roles/researcher.ts';
 import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { missingInWords, missingSteps, resultInWords, roleEnded, roleStarts } from './core/ticket/story-changes.ts';
+import {
+  missingInWords,
+  missingSteps,
+  resultInWords,
+  roleEnded,
+  roleStarts,
+  roundEndInWords,
+} from './core/ticket/story-changes.ts';
 import type { SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, workerOf, type Round } from './round.ts';
+import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
-import type { Attached, MissingFile, SessionFiles } from './session-files.ts';
-import { isUnaccepted, reasonOf, whyTryAgain } from './session-result.ts';
+import { isUnaccepted, reasonOf, redactedAll, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
   o: CycleOptions;
@@ -52,7 +59,7 @@ export async function announceRole(work: RoleWork, round: Round, next: string): 
   const { step, order } = round;
   const { sessionId, note, retryNotes } = order.invocation;
   const startMessage = roleStartMessage(order.invocation);
-  const { links, missing } = await files.attachStartMessage({ sessionId, startMessage });
+  const { links, missing } = redactedAll(await files.attachStartMessage({ sessionId, startMessage }), o);
   const refused = refusedFiles(missing, work.branch);
   if (refused !== null) {
     await ticket.write({ steps: [...ticket.story().steps, ...missingSteps(o.now(), missing)] });
@@ -82,15 +89,20 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   });
   const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
+    if (hasAsked(result)) saveUnfinishedWork(round, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
       return { ...role, report, accepted: null };
     }
     return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
   } catch (err) {
-    const unread = stopped(withDetails('temper could not read the worktree', [reasonOf(err, o)]), branch);
+    const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
     return { ...role, report: null, accepted: null, problem: role.problem ?? unread, retryReason: null };
   }
+}
+
+function hasAsked(result: SessionResult): boolean {
+  return result.kind === 'accepted' && result.handoff.kind === 'question';
 }
 
 function verdictOn(
@@ -103,23 +115,26 @@ function verdictOn(
   const why = whyTryAgain(result);
   if (failedTries.length === 0) return { problem: null, retryReason: why };
   const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(roleAtWork(step), tries, branch), retryReason: null };
+  return { problem: refusedTwice(step, tries, branch), retryReason: null };
 }
 
 export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, getsAnotherTry, isLastChance }: { next: string | null; getsAnotherTry: boolean; isLastChance: boolean },
+  { next, isLastChance }: { next: string | null; isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
-  const { isWhole, links, missing } = await attachHistory(work, role, isLastChance);
+  const worker = workerOf(round);
+  const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
   await ticket.write(
     roleEnded(ticket.story(), {
       at: ended.endedAt,
-      worker: workerOf(round),
-      cameTo: ended.stoppedByWatcher ? 'was stopped by temper' : resultInWords(result),
+      worker,
+      end: ended.stoppedByWatcher
+        ? `${atLineStart(worker)}: was stopped by temper`
+        : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
       ending: [
@@ -132,8 +147,8 @@ export async function saveRole(
     }),
   );
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-  // The second try may prove its work with what the first one ran.
-  if (isWhole && !getsAnotherTry) deleteLocalCopies(work, round);
+  // Until the round is over, a later session of it may prove its work with what this one ran.
+  if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
 }
 
@@ -143,7 +158,8 @@ async function attachHistory(
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
-    return { ...(await files.attachHistory(round.order, screenshotsIn(result))), isWhole: true };
+    const named = [...screenshotsIn(result), ...researchNotesIn(result)];
+    return { ...(await files.attachHistory(round.order, named)), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;
     const name = `the history of ${workerOf(round)}`;
@@ -152,8 +168,8 @@ async function attachHistory(
   }
 }
 
-function deleteLocalCopies({ o, card, files }: RoleWork, { order, failedTries }: Round): void {
-  for (const { sessionId } of [...failedTries, order.invocation]) {
+function deleteLocalCopies({ o, card, files }: RoleWork, { order, earlierSessions }: Round): void {
+  for (const sessionId of [...earlierSessions, order.invocation.sessionId]) {
     try {
       files.deleteLocalCopies(sessionId);
     } catch (err) {

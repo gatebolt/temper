@@ -60,6 +60,53 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
   assert.doesNotMatch(text, /hunter/);
 });
 
+test('a question that only the user can answer stops the card with who asked and what, with secrets out', async () => {
+  const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const asked = { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar };
+  const { phase, changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
+  assert.deepEqual(phase, { kind: 'closing' });
+  const text = needsYouText(changes.ending.needs);
+  assert.match(text, /\*\*What happened:\*\* The Engineer \(task 1\) asks you:/);
+  assert.match(text, /^Is .* right\?$/m);
+  assert.doesNotMatch(text, /hunter/);
+  assert.equal(turnInWords({ kind: 'ask-question', question: { handoff: asked.handoff, askedOf: 'user', whyUser: null } }),
+    "temper asks you the Engineer's question");
+});
+
+test('a secret that starts before the place where a long question is cut, and ends after it, is not shown in part', async () => {
+  const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.', to: 'user' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const question = `${'x'.repeat(5_990)} ${SECRET} ${'y'.repeat(2_000)}`;
+  const asked = { kind: 'asked', handoff: { ...handoff, questions: [question] }, soFar };
+  const { changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
+  const text = needsYouText(changes.ending.needs);
+  assert.match(text, /x \*\*\* y+\n… cut to fit\n```\n/);
+  assert.doesNotMatch(text, /hunter/);
+});
+
+test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
+  const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Opus', reason: 'ordinary' };
+  const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
+  const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
+  const committed = [];
+  const build = buildWith([asked, { ...report, kind: 'answered' }]);
+  Object.assign(build.worktree, {
+    path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', mainInBranch: () => 'm',
+  });
+  build.card = { ticket: 'KAN-1' };
+  build.onTeam = { base: 'main', ticket: 'KAN-1', slug: 'kan-1', gates: [] };
+  build.o = { ...build.o, now: () => 0, limits: { cardCostLimitUsd: null }, paths: { cards: '/no-such-folder' } };
+  const { phase } = await advance(build, {});
+  assert.equal(phase.kind, 'ordered');
+  assert.equal(committed.length, 1);
+  assert.equal(committed[0].retryNotes[0].reason, 'answered');
+  const text = JSON.stringify(committed);
+  assert.match(text, /use \*\*\*/);
+  assert.doesNotMatch(text, /hunter/);
+});
+
 test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {
   const built = [
     roundBy('architect'), roundBy('tech-lead'), roundBy('engineer', 1), roundBy('reviewer', 1), roundBy('tech-writer'),

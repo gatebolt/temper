@@ -55,8 +55,12 @@ export function roleAtWork({ role, task, round }: Pick<HandoffName, 'role' | 'ta
   return `${atLineStart(partyInWords(role))} (${aboutText({ role: null, task, round })})`;
 }
 
-export function workerInWords({ role, task }: Pick<HandoffName, 'role' | 'task'>): string {
+export function workerInWords({ role, task }: { role: Party; task: TaskRef }): string {
   return task === 'card' ? partyInWords(role) : `${partyInWords(role)} (${taskText(task)})`;
+}
+
+export function askerInWords({ from, about }: Pick<Note, 'from' | 'about'>): string {
+  return workerInWords({ role: from, task: about.task });
 }
 
 export function secondTryInWords({ role, task }: Pick<HandoffName, 'role' | 'task'>): string {

@@ -5,21 +5,23 @@ import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
-import { close, pushCommits, whatIsNotOnGithub } from './closing.ts';
-import type { CardEvent } from './core/decisions/history.ts';
+import { close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
+import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
-import { stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
+import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
-import { reasonOf, redacted } from './session-result.ts';
-import { startFix } from './start-fix.ts';
+import { reasonOf, redactedAll } from './session-result.ts';
+import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -29,16 +31,16 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
   switch (phase.kind) {
     case 'claiming':
       return moveToInProgress(build, ctx);
-    case 'starting-fix':
-      return startFix(build, ctx, phase);
+    case 'taking-up':
+      return takeUp(build, ctx, phase);
     case 'claimed':
       return checkOut(build, ctx);
     case 'checked-out':
-      return install(build);
+      return prepareWorktree(build, ctx, phase);
     case 'installing':
       return lookAtInstall(build, phase);
     case 'between':
-      return takeNextStep(build, phase);
+      return takeNextStep(build, ctx, phase);
     case 'asking-main':
       return lookAtMain(build, phase);
     case 'handing-over':
@@ -89,14 +91,45 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
   const worktree = makeWorktree(ctx, build.names);
-  return { phase: { kind: 'checked-out' }, changes: { worktree, backup: build.startBackup(worktree) } };
+  return {
+    phase: { kind: 'checked-out', isMainNewer: false },
+    changes: { worktree, backup: build.startBackup(worktree, false) },
+  };
+}
+
+async function prepareWorktree(build: Build, ctx: Ctx, { isMainNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
+  return isMainNewer ? takeMainForInstall(build, ctx) : install(build);
+}
+
+// A lockfile, the Install line or the gates can have changed on main.
+function takeMainForInstall(build: Build, ctx: Ctx): Advance {
+  const { branch, onTeam } = build;
+  const { conflicts } = worktreeOf(build).mergeBase();
+  if (conflicts.length > 0) {
+    const what = `temper could not merge ${onTeam.base} into the branch before the install, as these files conflict`;
+    return blocked(stopped(withDetails(what, conflicts), branch));
+  }
+  const settings = settingsOnMain(build, ctx);
+  if ('happened' in settings) return blocked(settings);
+  return { phase: { kind: 'checked-out', isMainNewer: false }, changes: settings };
+}
+
+// For each merge of main, so that the team works with the gates that its branch then has.
+function settingsOnMain({ branch, onTeam }: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
+  const settings = readRepoSettings(ctx.host, ctx.main);
+  if ('refused' in settings) {
+    return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
+  }
+  return { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates } };
 }
 
 async function install(build: Build): Promise<Advance> {
   const { o, card, ticket, installCommand } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
   await ticket.write({ now, next: 'the Architect' });
-  if (installCommand === null) return { phase: { kind: 'between', lastAtWork: 'the checkout' } };
+  if (installCommand === null) {
+    return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
+  }
   const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
   const started = startInstall(o, order);
   return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
@@ -107,10 +140,10 @@ async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'insta
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
   await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
-  return { phase: { kind: 'between', lastAtWork: 'the install' } };
+  return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
 }
 
-async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
+async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
   const { branch, progress } = build;
   const worktree = worktreeOf(build);
   const problem = worktreeProblem(worktree, lastAtWork);
@@ -120,7 +153,7 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
     case 'run':
       return orderRole(build, step);
     case 'merge-base':
-      return mergeNewestBase(build, worktree);
+      return mergeNewestBase(build, ctx, worktree);
     case 'clear-scratch':
       worktree.clearScratch();
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
@@ -128,11 +161,13 @@ async function takeNextStep(build: Build, { lastAtWork }: PhaseOf<'between'>): P
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
       return askUser(build, step);
+    case 'ask-question':
+      return blocked(questionForUser(redactedAll(step.question, build.o)));
   }
 }
 
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
-  const { o, ticket, branch, onTeam, progress } = build;
+  const { o, ticket, branch, onTeam } = build;
   const { base: main } = onTeam;
   const answer = answerOf(phase.question, o);
   if (answer === 'running') {
@@ -143,9 +178,10 @@ async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<
   if (stop !== null) {
     return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
   }
+  const progress = blamedOnCard(build.progress);
   const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
   await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
-  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork } };
+  return { phase: { kind: 'between', lastAtWork: phase.lastAtWork }, changes: { progress } };
 }
 
 // What would fail at every poll, as a mirror to be repaired, is an answer too: the card then says which gate failed.
@@ -158,11 +194,18 @@ function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnsw
   }
 }
 
-async function mergeNewestBase(build: Build, worktree: CardWorktree): Promise<Advance> {
+async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): Promise<Advance> {
   const { base } = build.onTeam;
   const [conflict, ...others] = worktree.mergeBase().conflicts;
   if (conflict === undefined) {
-    return finishOwnStep(build, { kind: 'base-merged' }, `temper merged ${base} into the branch`);
+    const settings = settingsOnMain(build, ctx);
+    if ('happened' in settings) return blocked(settings);
+    const { phase, changes } = await finishOwnStep(
+      build,
+      { kind: 'base-merged' },
+      `temper merged ${base} into the branch`,
+    );
+    return { phase, changes: { ...changes, ...settings } };
   }
   const files: [string, ...string[]] = [conflict, ...others];
   const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;
@@ -173,16 +216,10 @@ function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>
   return blocked(whatWasTried(redactedAll(step, o), branch));
 }
 
-// Notes and decisions quote reports, landing logs and file names.
+// Notes, decisions and answers quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
-  const { note, decision } = step;
-  return { ...step, ...redactedAll({ note, decision }, o) };
-}
-
-function redactedAll<T extends object>(quoted: T, o: CycleOptions): T {
-  return JSON.parse(
-    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, o) : value)),
-  );
+  const { note, decision, answers } = step;
+  return { ...step, ...redactedAll({ note, decision, answers }, o) };
 }
 
 function orderRole(build: Build, step: RoleStep): Advance {
@@ -217,10 +254,12 @@ async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
   const worktree = worktreeOf(build);
   worktree.clearScratch();
   // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
-  const lastPush = pushCommits(build);
+  const lastPush = await pushUnlessDone(build, ctx);
   const notOnGithub = whatIsNotOnGithub(lastPush);
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
-  const finished = { onTeam, names, worktree, progress, isToFix: false };
+  const tipAtHandOver = { commit: worktree.tip() };
+  const wasOnGithub = build.backup?.wasOnGithub() ?? false;
+  const finished = { onTeam, names, worktree, progress, isToFix: false, tipAtHandOver, wasOnGithub };
   await handToLanding(o, m, ctx, { card, ticket, prUrl: lastPush.prUrl, finished });
   return { phase: { kind: 'finished' } };
 }

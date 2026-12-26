@@ -1,28 +1,34 @@
 import { randomUUID } from 'node:crypto';
-import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import type { CardOnTeam, CardWorktree, RoleOrder } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
+  commitsOfOthers,
   finishedTasks,
-  isDecision,
+  lastExpertChange,
   startedTasks,
   type AcceptedRound,
   type Progress,
+  type RefusedTry,
+  type RoundSoFar,
 } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import {
+  addedTask,
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
   readPlan,
+  renumberedStartedTask,
   type PlanTask,
 } from './core/plan.ts';
+import { isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
+import { strayCommitProblem } from './core/roles/field-checks.ts';
 import {
   ROLE_NAMES,
   type CardType,
   type DoneHandoff,
-  type FailedTry,
   type Invocation,
   type NoteFile,
   type Refusal,
@@ -32,7 +38,6 @@ import {
   type SessionResult,
   type TaskRef,
 } from './core/types.ts';
-import type { RoleOrder } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import {
   brokenTool,
@@ -48,37 +53,67 @@ export type Round = {
   order: RoleOrder;
   startCommit: string;
   mainAtStart: string;
-  failedTries: readonly FailedTry[]; // oldest first
+  failedTries: readonly RefusedTry[]; // oldest first
+  earlierSessions: readonly string[]; // oldest first, with those of the failed tries
 };
+type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
 const CARD_TYPE: CardType = 'story';
 const COMMIT_IT = 'commit it with git add -f';
-const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
 
-// The step's note and decision are committed as they are, so they must be redacted already.
+// The step's note, decision and answers are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
-  const invocation = invocationFor(card, step);
+  const { soFar } = step;
+  const failedTries = soFar?.refusedTries ?? [];
+  const invocation = invocationFor(card, step, failedTries);
   commitNote(invocation, worktree);
+  const startCommit = soFar?.startCommit ?? worktree.head();
   return {
     step,
     order: { invocation, model: step.model, worktree: worktree.path },
-    startCommit: worktree.head(),
-    mainAtStart: worktree.mainInBranch(),
-    failedTries: [],
+    startCommit,
+    mainAtStart: worktree.mainInBranch(startCommit),
+    failedTries,
+    earlierSessions: soFar?.sessions ?? [],
   };
+}
+
+export function soFarOf({ step, order, startCommit, failedTries, earlierSessions }: Round): RoundSoFar {
+  const { model, reason } = step;
+  const [oldest, ...later] = [...earlierSessions, order.invocation.sessionId];
+  return { startCommit, sessions: [oldest, ...later], refusedTries: failedTries, model, reason };
+}
+
+// Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role
+// merges again.
+export function saveUnfinishedWork(round: Round, worktree: CardWorktree): string | null {
+  worktree.undoConflict();
+  if (strayCommitProblem(round.step.role, worktree.changedFiles()) !== null) return null;
+  return worktree.saveUnfinished(workerOf(round), changedDraftOf(round, worktree));
+}
+
+// The next role's report is refused for a design or a plan that is not committed, so the draft must be.
+function changedDraftOf({ step, order }: Round, worktree: CardWorktree): string | null {
+  const own = planningFilesOf(order.invocation.slug).find(({ owner }) => owner === step.role);
+  if (own === undefined) return null;
+  const onDisk = worktree.readOnDisk(own.file);
+  return onDisk === null || onDisk === worktree.lastText(own.file, 'HEAD') ? null : own.file;
 }
 
 // `why` is committed as it is, so it must be redacted already.
 export function secondTry(round: Round, why: string, worktree: CardWorktree): Round {
-  const { order, failedTries } = round;
-  const invocation = invocationToTryAgain(order.invocation, why);
+  const { step, order, earlierSessions } = round;
+  const { sessionId } = order.invocation;
+  const failedTries = [...round.failedTries, { sessionId, why, answersBefore: step.answers.length }];
+  const invocation = invocationToTryAgain(order.invocation, step, failedTries);
   commitNote(invocation, worktree);
   return {
     ...round,
     order: { ...order, invocation },
-    failedTries: [...failedTries, { sessionId: order.invocation.sessionId, why }],
+    failedTries,
+    earlierSessions: [...earlierSessions, sessionId],
   };
 }
 
@@ -103,11 +138,11 @@ export function resultOfRound(
   if (!endedWell(ended)) return { result: { kind: 'died' } };
   try {
     worktree.refuseUnsafe();
-    const facts = factsOf(card, round, progress.plan, worktree);
+    const facts = factsOf(card, round, progress, worktree);
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
     const planning =
-      planningFilesProblem(card, round, result.handoff, worktree) ??
+      planningFilesProblem(card, round, result.handoff, progress, worktree) ??
       readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
@@ -116,12 +151,16 @@ export function resultOfRound(
   }
 }
 
-function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep): Invocation {
+function invocationFor(
+  { ticket, slug, base, gates }: CardOnTeam,
+  step: RoleStep,
+  failedTries: readonly RefusedTry[],
+): Invocation {
   const { role, task, round } = step;
   const sessionId = randomUUID();
   return {
     ...reviewInputFor(step, slug),
-    ...noteFileFor(step, notePathFor({ slug, task, role, round, sessionId })),
+    ...noteFileFor(step, failedTries, notePathFor({ slug, task, role, round, sessionId })),
     ticket,
     slug,
     base,
@@ -133,21 +172,31 @@ function invocationFor({ ticket, slug, base, gates }: CardOnTeam, step: RoleStep
   };
 }
 
-function noteFileFor({ note, decision }: RoleStep, notePath: string): NoteFile {
-  if (decision !== null) return { note, retryNotes: [decision], notePath };
+function invocationToTryAgain(failed: Invocation, step: RoleStep, failedTries: readonly RefusedTry[]): Invocation {
+  const { slug, role, task, round } = failed;
+  const sessionId = randomUUID();
+  const notePath = notePathFor({ slug, task, role, round, sessionId });
+  return { ...failed, sessionId, ...noteFileFor(step, failedTries, notePath) };
+}
+
+function noteFileFor(step: RoleStep, failedTries: readonly RefusedTry[], notePath: string): NoteFile {
+  const { note } = step;
+  const retryNotes = retryNotesFor(step, failedTries);
+  const newest = retryNotes.at(-1);
+  if (newest !== undefined) return { note, retryNotes: [...retryNotes.slice(0, -1), newest], notePath };
   return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
-function invocationToTryAgain(failed: Invocation, why: string): Invocation {
-  const { slug, role, task, round, retryNotes } = failed;
-  const sessionId = randomUUID();
-  const retryNote: RetryNote = { reason: 'handoff-refused', to: role, about: { role, task, round }, why };
-  return {
-    ...failed,
-    sessionId,
-    retryNotes: [...retryNotes, retryNote],
-    notePath: notePathFor({ slug, task, role, round, sessionId }),
-  };
+// In the order they happened, as the note file shows the newest on top.
+function retryNotesFor(step: RoleStep, failedTries: readonly RefusedTry[]): RetryNote[] {
+  const { role, task, round, decision, answers } = step;
+  const about = { role, task, round };
+  const untilLastRefusal = failedTries.flatMap(({ why, answersBefore }, index): RetryNote[] => [
+    ...answers.slice(failedTries[index - 1]?.answersBefore ?? 0, answersBefore),
+    { reason: 'handoff-refused', to: role, about, why },
+  ]);
+  const sinceLastRefusal = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
+  return [...(decision === null ? [] : [decision]), ...untilLastRefusal, ...sinceLastRefusal];
 }
 
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {
@@ -163,15 +212,16 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 
 function factsOf(
   card: CardOnTeam,
-  { step, startCommit, mainAtStart, failedTries }: Round,
-  plan: readonly PlanTask[] | null,
+  { step, startCommit, mainAtStart, earlierSessions }: Round,
+  { plan, events }: Progress,
   worktree: CardWorktree,
 ): RoundFacts {
   return {
     startCommit,
     main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
-    earlierSessionIds: failedTries.map(({ sessionId }) => sessionId),
+    earlierSessionIds: earlierSessions,
     criteria: card.criteria,
     designFiles: card.designFiles,
     testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
@@ -194,47 +244,59 @@ function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
   return [...new Set(plan.flatMap(({ tests }) => tests))];
 }
 
-// The next role reads the plan and the design on disk, so after a decision both must be what temper knows.
+// The next role reads the plan and the design on disk, so after a decision or an answer both must be what temper knows.
 function planningFilesProblem(
   { slug }: CardOnTeam,
-  { startCommit }: Round,
+  round: Round,
   handoff: DoneHandoff,
+  { events }: Progress,
   worktree: CardWorktree,
 ): Refusal | null {
-  if (!isDecision(handoff)) return null;
-  for (const planningFile of [
-    { key: 'design', owner: 'architect', file: designPath(slug) },
-    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
-  ] as const) {
-    const problem = planningFileProblem(planningFile, startCommit, handoff, worktree);
+  const { step, startCommit } = round;
+  if (!isAnswered(step.note)) return null;
+  for (const planningFile of planningFilesOf(slug)) {
+    const changedByExpert = lastExpertChange(events, step, planningFile.key);
+    const known =
+      changedByExpert === null
+        ? { commit: startCommit, when: 'before this round' }
+        : { commit: changedByExpert, when: `at commit ${changedByExpert}` };
+    const problem = planningFileProblem(planningFile, known, handoff, worktree);
     if (problem !== null) return { refused: `${planningFile.file}: ${problem}` };
   }
   return null;
 }
 
+function planningFilesOf(slug: string): PlanningFile[] {
+  return [
+    { key: 'design', owner: 'architect', file: designPath(slug) },
+    { key: 'plan', owner: 'tech-lead', file: planPath(slug) },
+  ];
+}
+
 function planningFileProblem(
-  { key, owner, file }: { key: 'design' | 'plan'; owner: Role; file: string },
-  startCommit: string,
+  { key, owner, file }: PlanningFile,
+  known: { commit: string; when: string },
   { role, fields }: DoneHandoff,
   worktree: CardWorktree,
 ): string | null {
+  const putBack = `put back the text the branch last had ${known.when}, and commit that`;
   const isGiven = fields[key] !== undefined;
   const onDisk = worktree.readOnDisk(file);
   const committed = worktree.lastText(file, 'HEAD');
-  const isAsReported = isGiven || committed === worktree.lastText(file, startCommit);
+  const isAsReported = isGiven || committed === worktree.lastText(file, known.commit);
   if (onDisk === committed && isAsReported) return null;
   if (onDisk === null) {
-    return `it is gone from disk, or is not a plain file there: ${isGiven ? `write it there and ${COMMIT_IT}` : PUT_BACK}`;
+    return `it is gone from disk, or is not a plain file there: ${isGiven ? `write it there and ${COMMIT_IT}` : putBack}`;
   }
   if (isGiven) return `its text on disk is not committed: ${COMMIT_IT}`;
   return role === owner
-    ? `it changed, but the report has no ${key} key: ${COMMIT_IT} and give the key, or ${PUT_BACK}`
-    : `it changed, but only the ${ROLE_NAMES[owner]} changes it: ${PUT_BACK}`;
+    ? `it changed, but the report has no ${key} key: ${COMMIT_IT} and give the key, or ${putBack}`
+    : `it changed, but only the ${ROLE_NAMES[owner]} changes it: ${putBack}`;
 }
 
 function readPlanning(
   card: CardOnTeam,
-  { mainAtStart }: Round,
+  { step, mainAtStart }: Round,
   { role, fields }: DoneHandoff,
   progress: Progress,
   worktree: CardWorktree,
@@ -247,7 +309,7 @@ function readPlanning(
   }
   // A Tech lead who finds the card too big proposes a split and writes no plan.
   if (role === 'tech-lead' && fields.plan !== undefined) {
-    const plan = readCardPlan(card, progress, worktree);
+    const plan = readCardPlan(card, step, progress, worktree);
     return 'refused' in plan ? plan : { plan };
   }
   return {};
@@ -269,14 +331,19 @@ function readCardDesign(
 
 function readCardPlan(
   { slug, criteria, designFiles }: CardOnTeam,
+  { note }: RoleStep,
   progress: Progress,
   worktree: CardWorktree,
 ): PlanTask[] | Refusal {
   return readCommitted(worktree, planPath(slug), (text) => {
     const plan = readPlan(text, { cardType: CARD_TYPE, designFiles, criteria });
     if ('refused' in plan) return plan;
+    const started = startedTasks(progress);
     const problem =
-      changedFinishedTask(finishedTasks(progress), plan) ?? droppedStartedTask(startedTasks(progress), plan);
+      changedFinishedTask(finishedTasks(progress), plan) ??
+      droppedStartedTask(started, plan) ??
+      renumberedStartedTask(started, plan) ??
+      (isQuestionAboutCard(note) ? addedTask(progress.plan ?? [], plan) : null);
     return unlessProblem(plan, problem);
   });
 }

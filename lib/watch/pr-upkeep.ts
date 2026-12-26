@@ -1,8 +1,9 @@
-import { prStore } from '../prs.ts';
+import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import type { UpkeepResult } from '../upkeep.ts';
 import { markReadyToMerge } from '../team/finished-cards.ts';
+import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
@@ -30,7 +31,7 @@ export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
     if (!ctx || ctx.refused || o.signal?.aborted) continue;
     try {
-      if (rec.phase === 'blocked') rec = await followAgain(o, m, ctx, prs, rec);
+      if (isToFollowAgain(ctx, rec)) rec = await followAgain(o, m, ctx, prs, rec);
       await upkeepOne(o, m, ctx, prs, rec);
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
@@ -59,7 +60,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     },
     ...cardSpeaker(o, m, ctx),
   });
-  keepFinishedCard(m, prs, rec, did);
+  keepOrLetGo(m, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
   if (['waiting', 'skipped', 'cardless'].includes(did)) return;
   ctx.dirty = true;
@@ -68,11 +69,14 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
-function keepFinishedCard({ finishedCards }: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
-  const finished = finishedCards.get(cardId);
-  if (finished === undefined) return;
-  if (prs.get(cardId) === null) finishedCards.delete(cardId);
-  else if (did === 'review') markReadyToMerge(finished);
+function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
+  if (prs.get(cardId) === null) {
+    m.finishedCards.delete(cardId);
+    letGo(m, cardId);
+    return;
+  }
+  const finished = m.finishedCards.get(cardId);
+  if (finished !== undefined && did === 'review') markReadyToMerge(finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {
@@ -87,8 +91,8 @@ async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec
 
 const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.cardId && !build.isFinished();
 
-const isSentToFix = ({ finishedCards }: Memo, { cardId, phase }: PrRecord) =>
-  phase === 'building' && finishedCards.get(cardId)?.isToFix === true;
+const waitsForTeam = ({ finishedCards, stoppedCards }: Memo, { cardId, phase }: PrRecord) =>
+  phase === 'building' && (finishedCards.has(cardId) || stoppedCards.has(cardId));
 
 const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
 
@@ -100,8 +104,8 @@ async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, re
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
-  // While its card is built, or waits for its fix, the team goes on, and its next push tries GitHub again.
-  if (isBeingBuilt(m, rec) || isSentToFix(m, rec) || !isLasting(failure, o.now())) return;
+  // While its card is built or is still to go on, the team is not done, and its next push tries GitHub again.
+  if (isBeingBuilt(m, rec) || waitsForTeam(m, rec) || !isLasting(failure, o.now())) return;
   try {
     const card = await ctx.board.getCard(rec.cardId);
     // Landing says on the card what it waits for, and waits an outage out.
@@ -129,11 +133,33 @@ async function blockUnfollowed(speaker: CardSpeaker, card: Card, prs: PrStore, r
   prs.update(rec.cardId, { phase: 'blocked', failure: { ...failure, blocked: true } });
 }
 
-// The pull request of a card that the user moved out of Blocked, to go on with it, waits on CI again.
+// Landing takes its label off first.
+const isBackInReady = ({ column, labels }: Card) => column === COLUMN.ready && !labels.includes(LABEL.readyToLand);
+
+function isToFollowAgain({ cards }: Ctx, rec: PrRecord): boolean {
+  const card = cards.find(({ id }) => id === rec.cardId);
+  return rec.phase === 'blocked' || (isNoLongerTeamsDraft(rec) && card !== undefined && isBackInReady(card));
+}
+
+// The pull request of a card that the user moved out of Blocked or to Ready, to go on with it, waits on CI again.
 async function followAgain(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
   const card = await ctx.board.findCard(rec.cardId);
-  if (card === null || !isFollowed(card)) return rec;
+  if (card === null || !(isFollowed(card) || isBackInReady(card))) return rec;
   await cardSpeaker(o, m, ctx).tell(card, waitsForChecks(rec.url));
-  o.post(`${card.ticket} watch: following ${rec.url} again — moved out of Blocked to ${card.column}`);
-  return prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
+  o.post(`${card.ticket} watch: following ${rec.url} again — the card was moved to ${card.column}`);
+  const followed = prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
+  // Last: a card that is still in Ready brings upkeep back here when Kaneo fails.
+  if (card.column === COLUMN.ready) await moveOutOfReady(ctx, card);
+  return followed;
+}
+
+// The user may have moved it since it was read, and then it stays where they put it.
+async function moveOutOfReady(ctx: Ctx, { id }: Card): Promise<void> {
+  let column = await ctx.board.columnOf(id);
+  if (column === COLUMN.ready) {
+    await ctx.board.moveCard(id, COLUMN.inProgress, 'Following the pull request again');
+    column = COLUMN.inProgress;
+  }
+  const listed = ctx.cards.find((card) => card.id === id);
+  if (listed !== undefined && column !== null) listed.column = column;
 }

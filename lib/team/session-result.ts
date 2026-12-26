@@ -5,7 +5,9 @@ import { withJsonForms } from '../transcripts.ts';
 import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
+import type { RoleOrder } from './card-types.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
+import type { CommitRange } from './core/decisions/history.ts';
 import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
@@ -22,14 +24,8 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
-import {
-  changedByCardAndMain,
-  mainChangesNotTaken,
-  ownChanges,
-  type CommitRange,
-  type MainInBranch,
-} from './own-changes.ts';
-import { roleSessionFiles, type RoleOrder } from './role-command.ts';
+import { changedByCardAndMain, mainChangesNotTaken, ownChanges, type MainInBranch } from './own-changes.ts';
+import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
@@ -40,6 +36,7 @@ export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
   main: MainInBranch;
+  byOthers: readonly CommitRange[]; // while the round was paused, oldest first
   reviewed: ReviewedWork | null;
   earlierSessionIds: readonly string[]; // oldest first
   criteria: string[];
@@ -83,6 +80,12 @@ export function brokenTool(err: unknown, options: ResultOptions): SessionResult 
 
 export function redacted(text: string, { secrets }: ResultOptions): string {
   return redact(text, withJsonForms(secrets()));
+}
+
+export function redactedAll<T extends object>(quoted: T, options: ResultOptions): T {
+  return JSON.parse(
+    JSON.stringify(quoted, (_key, value: unknown) => (typeof value === 'string' ? redacted(value, options) : value)),
+  );
 }
 
 // Redacted first: the first line of a secret with several lines is no longer that secret.
@@ -134,8 +137,8 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
 }
 
 function filesOf({ worktree, round }: Session): FilesOfRound {
-  const { startCommit, main, reviewed } = round;
-  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main));
+  const { startCommit, main, byOthers, reviewed } = round;
+  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main, byOthers));
   return {
     changedFiles: reviewed === null ? committedFiles : filesToReview(worktree, reviewed),
     committedFiles,
@@ -228,7 +231,8 @@ function runOf(
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {
-  const sinceStart = ownChanges(worktree, { from: round.startCommit, to: tree }, round.main);
+  const { startCommit, main, byOthers } = round;
+  const sinceStart = ownChanges(worktree, { from: startCommit, to: tree }, main, byOthers);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

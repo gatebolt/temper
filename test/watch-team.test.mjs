@@ -278,7 +278,7 @@ for (const [state, column, why] of [
   test(`a draft that is ${state} while a role works: the role is stopped before the card moves and the worktree goes`, async () => {
     const t = await setup({ cards: [story()], gates: GATE });
     const cleaned = join(t.base, 'cleaned');
-    const work = { 'architect card': [{ bash: 'git commit -q --allow-empty -m "feat: one"' }, { onTerm: { file: cleaned, ms: 200 } }, HANG] };
+    const work = { 'architect card': [{ onTerm: { file: cleaned, ms: 200 } }, { bash: 'git commit -q --allow-empty -m "feat: one"' }, HANG] };
     writeFileSync(join(t.base, 'script.json'), JSON.stringify(teamScript('KAN-1', { work })));
     watch(t);
     await waitFor(() => pullRequests(t).length === 1, 'the draft');
@@ -360,6 +360,7 @@ test('a 403 on what the build writes skips its board, and the card goes on once 
   assert.doesNotMatch(t.events(), /watch: waiting/);
   fake.state.commentRefusal = null;
   await inColumn(t, 'Blocked');
+  await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
   stoppedByItself(t);
 });
 
@@ -467,6 +468,7 @@ test('a role works on while its board sits the cycles out, and its card goes on'
   writeFileSync(join(t.clone(), 'left-by-a-role.txt'), 'x');
   await waitFor(() => /watch: waiting — KAN .*uncommitted changes/.test(t.events()), 'the board to be skipped');
   await inColumn(t, 'Blocked');
+  await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
   assert.match(t.needsYou('s')[0], /The Architect .* stopped before it was done/);
 });
 

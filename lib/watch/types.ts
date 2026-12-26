@@ -6,6 +6,7 @@ import type { readBotLogin } from '../keyfile.ts';
 import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
+import type { StoppedCard } from '../team/card-types.ts';
 import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -94,6 +95,11 @@ export type Memo = {
   build: CardBuild | null;
   // By card id.
   finishedCards: Map<string, FinishedCard>;
+  stoppedCards: Map<string, StoppedCard>;
+  // By card id: STATUS says that temper goes on with the card, and it has not started yet.
+  saidToGoOn: Set<string>;
+  // By project id: which Blocked card that temper does not hold is read next.
+  blockedCursor: Map<string, number>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   timeEntries: Parameters<typeof timeAndCostTable>[2];

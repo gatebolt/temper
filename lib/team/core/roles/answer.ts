@@ -6,6 +6,10 @@ export function isAnswered(note: Note | null): boolean {
   return note?.reason === 'question' || note?.reason === 'decision-needed';
 }
 
+export function isQuestionAboutCard(note: Note | null): boolean {
+  return note?.reason === 'question' && note.about.task === 'card';
+}
+
 export function withAnswer(workKeys: readonly KeyRule[], note: Note | null): readonly KeyRule[] {
   if (!isAnswered(note)) return workKeys;
   return [ANSWER, ...workKeys.map(optionalUnlessConditional)];

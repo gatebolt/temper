@@ -7,7 +7,15 @@ import { showsOwnResult } from '../lib/team/core/own-result.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
-import { ROLES, type Invocation, type Note, type NoteFile, type RetryNote, type Role } from '../lib/team/core/types.ts';
+import {
+  ROLES,
+  type Answered,
+  type Invocation,
+  type Note,
+  type NoteFile,
+  type RetryNote,
+  type Role,
+} from '../lib/team/core/types.ts';
 import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
@@ -632,6 +640,50 @@ test('a second try asks for the same starting lines and keys as the first, under
       );
     }
   }
+});
+
+function answeredAsker(role: Role, task: Invocation['task'], round: number): Answered {
+  const about = { role, task, round };
+  return { reason: 'answered', from: 'user', to: role, about, questions: ['which port?'], answer: '80', notes: null };
+}
+
+const ANSWERED_RULE =
+  'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
+
+test('a role with an answer has the same starting lines and keys as without, and is told to use it', () => {
+  for (const role of ROLES) {
+    for (const { facts, task, round } of ROLE_SPECS[role].examples) {
+      const { cardType, note, gates } = facts;
+      const noteFile: NoteFile =
+        note === null ? { note, notePath: null, retryNotes: [] } : { note, notePath: 'n.md', retryNotes: [] };
+      const without = rulesBlock(invocation(role, { task, round, cardType, gates, ...noteFile }));
+      const retryNotes: [Answered] = [answeredAsker(role, task, round)];
+      const block = rulesBlock(invocation(role, { task, round, cardType, gates, note, notePath: 'n.md', retryNotes }));
+      const rest = withoutNoteLine(block).filter((part) => part !== ANSWERED_RULE);
+      assert.deepEqual(rest, withoutNoteLine(without), role);
+      assert.ok(block.split('\n\n').includes(ANSWERED_RULE), role);
+      assert.ok(!without.includes(ANSWERED_RULE), role);
+    }
+  }
+});
+
+const NO_NEW_TASK =
+  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+
+test('a Tech lead asked about the whole card is told to add no task to the plan', () => {
+  const asks = (task: Invocation['task']): Note => ({
+    from: 'check',
+    to: 'tech-lead',
+    about: { role: 'check', task, round: 1 },
+    reason: 'question',
+    questions: ['Which task writes the header row?'],
+  });
+  const block = (note: Note) => rulesBlock(invocation('tech-lead', { note, notePath: 'n.md' }));
+  assert.ok(block(asks('card')).includes(NO_NEW_TASK));
+  assert.doesNotMatch(block(asks('card')), /add a new task at the end/);
+  assert.match(block(asks(2)), /add a new task at the end/);
+  assert.ok(!block(asks(2)).includes(NO_NEW_TASK));
+  assert.ok(!block({ ...decisionNeeded, to: 'tech-lead', about: asks('card').about }).includes(NO_NEW_TASK));
 });
 
 const conflictNote: Note = { ...noteTo('engineer'), reason: 'conflict', files: ['lib/export/csv.ts'] };

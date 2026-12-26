@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
-import { prStore } from '../lib/prs.ts';
-import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { newStory } from '../lib/team/core/ticket/story.ts';
+import { stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
-import { bash, BRANCH, cleanReview, CODE, FAILS, GATE, HANG, report, teamScript, TEST } from './helpers/build-rig.mjs';
+import { bash, BRANCH, cleanReview, CODE, FAILS, GATE, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
+import { heldCard, setPullRequest } from './helpers/finished-card.mjs';
 import { fix, RUN_TEST, session } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import {
@@ -18,11 +18,9 @@ import {
 } from './helpers/team-watcher.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, git, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { count, fake, git, setup, sleep, story } from './helpers/watch-setup.mjs';
 
 afterEach(stopWatchers);
-
-const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
 
 describe('a finished pull request that breaks', () => {
   const FIX = ['engineer card', 'reviewer card', 'qa card', 'check card'];
@@ -138,38 +136,6 @@ describe('a finished pull request that breaks', () => {
 });
 
 describe('a card that temper holds, whose pull request breaks', () => {
-  const PLAN = [{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }];
-  const EVENTS = TEAM.map((worker) => {
-    const [role, task] = worker.split(' ');
-    const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,
-      summary: 'Did the job.', fields: {}, proof: [], findings: [], previous: [] };
-    return { kind: 'round', handoff, startCommit: '', endCommit: '' };
-  });
-
-  // As its team leaves it, with no session run. `poll` is one cycle of the watcher that holds it.
-  async function heldCard() {
-    const t = await setup({ cards: [story({ column: 'In Review' })], gates: GATE,
-      script: teamScript('KAN-1', { work: { 'engineer card': [HANG] } }) });
-    const { id, projectId } = t.tasks.s;
-    const host = t.hosts['o/app'];
-    host.fetch();
-    host.ensureClone(t.clone(), 'main');
-    const names = cardNames(await t.card('s'));
-    const worktree = makeWorktree({ host, clone: t.clone(), main: 'main' }, names);
-    commitFiles(worktree.path, { [CODE]: 'export const done = 1;\n' });
-    host.pushBranch(t.clone(), BRANCH);
-    const pullRequest = { number: 1, url: 'https://github.com/o/app/pull/1' };
-    t.setGh({ prs: [{ ...pullRequest, head: BRANCH, base: 'main', state: 'OPEN', draft: false, checks: ['pass'] }] });
-    const prs = prStore(join(t.state, 'prs.json'));
-    prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase: 'review' });
-    mkdirSync(join(t.state, 'cards'), { recursive: true });
-    writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
-    const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
-    memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false });
-    const poll = () => runCycle(t.opts);
-    return { t, poll, pollUntil: (isTrue, what) => waitFor(async () => (await poll(), isTrue()), what) };
-  }
-
   // Sent to its fix, which waits for the end of the pause.
   async function sentToFix() {
     const held = await heldCard();
@@ -198,8 +164,8 @@ describe('a card that temper holds, whose pull request breaks', () => {
     });
   }
 
-  test('is not fixed when the user moves its card to Backlog first', async () => {
-    const { t, poll } = await sentToFix();
+  test('is not fixed when the user moves its card to Backlog first, and Ready brings the fix', async () => {
+    const { t, poll, pollUntil } = await sentToFix();
     await t.move('s', 'Backlog');
     clearPause(t.home);
     for (let polls = 0; polls < 3; polls++) await poll();
@@ -207,7 +173,125 @@ describe('a card that temper holds, whose pull request breaks', () => {
     assert.equal(t.columnNow('s'), 'Backlog');
     assert.deepEqual(rolesThatRan(t), []);
     assert.equal(pullRequests(t)[0].draft, false);
+    assert.equal(now(t), 'temper has stopped, as the card was moved to Backlog');
+    await t.move('s', 'Ready');
+    await pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the fix to start');
     assert.deepEqual(t.needsYou('s'), []);
+  });
+
+  test('and that waits in Blocked is not told of a restart, and an answer gets one plain reply', async () => {
+    const { t, poll } = await heldCard();
+    await t.move('s', 'Blocked');
+    fake.state.comments.push({
+      id: 'needs-you', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH))}`,
+    });
+    await poll();
+    assert.equal(t.needsYou('s').length, 1);
+    await t.say('s', 'Answer: go on');
+    for (let polls = 0; polls < 3; polls++) await poll();
+    assert.equal(t.comments('s').filter((text) => text.includes("An answer can't bring this card on")).length, 1);
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
+  });
+
+  describe('and whose landing stops as a gate is red on main', () => {
+    const RED = 'node red.mjs';
+    const GOES_ON = /Moved to In Progress\n\nGoing on where it stopped$/;
+
+    async function stoppedAtLanding(options) {
+      const held = await heldCard({ card: { column: 'In Progress', labels: ['ready-to-land'] }, phase: 'building', gates: RED,
+        files: { 'red.mjs': 'process.exitCode = 1;\n' }, ...options });
+      const { t, pollUntil } = held;
+      await pollUntil(() => t.columnNow('s') === 'Blocked', 'the landing to stop');
+      assert.match(t.needsYou('s')[0], /this gate fails on main too/);
+      return held;
+    }
+    function putMainRight(t) {
+      const { seed } = t.repos['o/app'];
+      commitFiles(seed, { 'red.mjs': '' });
+      git(['-C', seed, 'push', '-q', 'origin', 'main']);
+    }
+
+    test('it lands from Ready once main is right, with no role', async () => {
+      const { t, pollUntil } = await stoppedAtLanding();
+      putMainRight(t);
+      await t.move('s', 'Ready');
+      await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
+      await staysReadyToMerge(t);
+      assert.equal(t.needsYou('s').length, 1);
+      assert.equal(t.comments('s').filter((text) => GOES_ON.test(text)).length, 1);
+      assert.deepEqual(rolesThatRan(t), []);
+      assert.equal(pullRequests(t).length, 1);
+    });
+
+    for (const column of ['Backlog', 'Done', 'Blocked']) {
+      test(`it says that temper stopped once the user moves it from In Progress to ${column} before it starts`, async () => {
+        const { t, poll } = await stoppedAtLanding();
+        writePause(t.home, 'user');
+        await t.move('s', 'Ready');
+        await poll();
+        assert.equal(now(t), 'temper goes on with this card');
+        await t.move('s', column);
+        await poll();
+        assert.equal(now(t), column === 'Blocked'
+          ? 'temper has stopped, and the card waits for you' : `temper has stopped, as the card was moved to ${column}`);
+        assert.equal(t.columnNow('s'), column);
+      });
+    }
+
+    test('it is held when the user drags it to In Progress and, while a role works, to Blocked: no restart is told', async () => {
+      const { t, poll, pollUntil } = await stoppedAtLanding();
+      writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work: { 'qa card': [HANG] } })));
+      const theirs = join(t.base, 'the-users-clone');
+      git(['clone', '-q', '-b', BRANCH, t.repos['o/app'].remote, theirs]);
+      commitFiles(theirs, { 'lib/user.ts': 'export const theirs = 1;\n' });
+      git(['-C', theirs, 'push', '-q']);
+      await t.move('s', 'In Progress');
+      await pollUntil(() => rolesThatRan(t).includes('qa card'), 'QA to start');
+      await t.move('s', 'Blocked');
+      await pollUntil(() => t.status().current === null, 'QA to stop');
+      for (let polls = 0; polls < 3; polls += 1) await poll();
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
+      assert.equal(now(t), 'temper has stopped, as the card was moved to Blocked');
+      assert.equal(memoOf(t.opts).stoppedCards.has(t.tasks.s.id), true);
+    });
+
+    test('it goes on from In Progress too', async () => {
+      const { t, pollUntil } = await stoppedAtLanding();
+      putMainRight(t);
+      await t.move('s', 'In Progress');
+      await pollUntil(() => t.columnNow('s') === 'In Review', 'the card to land');
+      assert.equal(t.needsYou('s').length, 1);
+      assert.deepEqual(rolesThatRan(t), []);
+    });
+
+    test('it is not Blocked when Kaneo refuses its move out of Ready, and the next card starts', async () => {
+      const { t, poll } = await stoppedAtLanding({ others: [story({ key: 'b' })] });
+      await t.move('s', 'Ready');
+      fake.state.failOnce.push('PUT task');
+      await poll();
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, t.columnNow('b')], ['Ready', 1, 'In Progress']);
+      await poll();
+      assert.equal(t.columnNow('s'), 'In Progress');
+    });
+  });
+
+  const staysReadyToMerge = async (t) => {
+    for (let polls = 0; polls < 2; polls += 1) await runCycle(t.opts);
+    assert.deepEqual([t.columnNow('s'), now(t)], ['In Review', 'the pull request is ready to merge']);
+  };
+
+  test('and that the user puts in Ready before it landed is left to landing first, and then goes on and lands', async () => {
+    const { t, poll, pollUntil } = await heldCard({ card: { column: 'Ready', labels: ['ready-to-land'] }, phase: 'building' });
+    await poll();
+    assert.deepEqual([t.columnNow('s'), t.labelsNow('s').includes('ready-to-land')], ['Ready', false]);
+    assert.equal(now(t), 'temper has stopped, as the card was moved to Ready');
+    await poll();
+    assert.equal(t.columnNow('s'), 'In Progress');
+    assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+    await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
+    await staysReadyToMerge(t);
+    assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);
   });
 
   test('is Blocked by a temper that restarted after it was sent to its fix', async () => {

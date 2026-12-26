@@ -159,7 +159,7 @@ async function kaneoFor(cards) {
   cards.forEach(({ parent }, i) => {
     if (parent !== undefined) fake.state.addRelation(tasks[parent].id, tasks[i].id, 'subtask');
   });
-  return { fake, project, usersBoard: board, tasks };
+  return { fake, project, client, usersBoard: board, tasks };
 }
 
 const definedOnly = (files) => Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined));
@@ -254,6 +254,7 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
     description: async () => (await kaneo.usersBoard.getCard(task.id)).description,
     comments: () => fake.state.comments.filter(({ taskId }) => taskId === task.id).map(({ content }) => content),
     comment: (title) => t.comments().filter((text) => text.includes(`**${title}**`)).join('\n'),
+    say: (text) => kaneo.client.request('POST', `/comment/${task.id}`, { content: text }),
     needsYou: () => t.comments().filter((text) => text.includes('**NEEDS YOU**')),
     ghCalls: () => readFileSync(join(repo.base, 'gh-state.json.calls'), 'utf8'),
     uploads: () => fake.state.uploads.map(({ filename }) => filename),

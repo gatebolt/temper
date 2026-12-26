@@ -17,6 +17,8 @@ export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug',
 // Testing is the epic's: its stories are Done and the epic's own flow is proved there. In Review means a PR is open,
 // waiting on the human; only temper moves a card there.
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
+// A finished card stays in these, as only the user puts it there while its pull request is open.
+export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
 // A child in one of these has started, so its epic rolls up to In Progress.
 const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
 const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);

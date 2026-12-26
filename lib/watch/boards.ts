@@ -2,20 +2,21 @@ import { createBoard, listSeen } from '../board.ts';
 import type { Card, LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
 import { withoutKnownType } from '../team/core/decisions/stops.ts';
+import { letGoOfUnwatchedCards } from '../team/stopped-cards.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
 import { block } from './block.ts';
 import { WatchRefused } from './refusals.ts';
-import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
+import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { rightsProblem } from './bot-rights.ts';
-import { forbidden, isForbidden, skip } from './forbidden.ts';
+import { forbidden, isForbidden, onCard, skip } from './forbidden.ts';
 import { openClone } from './clone.ts';
 import type { Cloned } from './clone.ts';
 
-export async function blockUntyped(o: Options, ctx: Ctx): Promise<void> {
+export async function blockUntyped(o: CycleOptions, ctx: Ctx): Promise<void> {
   for (const card of ctx.cards.filter(({ type, column }) => type === null && column === COLUMN.ready)) {
-    await block(o, ctx, card, withoutKnownType(null));
-    card.column = COLUMN.blocked;
+    const isBlocked = await onCard(o, card.ticket, () => block(o, ctx, card, withoutKnownType(null)));
+    if (isBlocked) card.column = COLUMN.blocked;
   }
 }
 
@@ -43,6 +44,8 @@ async function listedBoards(o: CycleOptions, m: Memo) {
         'fix it with temper boards',
     );
   }
+  // Not before the list is known to be right: a bad entry leaves its board out.
+  letGoOfUnwatchedCards(m, boards);
   return boards;
 }
 

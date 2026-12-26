@@ -134,6 +134,8 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     await t.usersBoard.moveCard(t.task.id, 'Ready');
     git(t.clone, 'worktree', 'remove', '--force', t.worktree);
     git(t.clone, 'branch', '-D', BRANCH);
+    // As after a restart: a card that temper holds goes on, and is not built anew.
+    t.m.stoppedCards.clear();
     t.clock.ahead = 3_600_000;
     assert.notEqual(await t.claim(), null);
     await killedWhileItWaitsForGithub(t);

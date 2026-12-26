@@ -10,11 +10,14 @@ export type PrRecord = {
   branch: string;
   kind: 'ticket' | 'project';
   // 'building': a card build's draft that landing has not taken up yet, even once the build has ended.
+  // 'blocked': left to the user, also on hold in Backlog.
   phase: 'building' | 'ci' | 'review' | 'blocked';
   noneSeen?: number;
   // The upkeep failure repeating now.
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
+
+export const isNoLongerTeamsDraft = ({ phase }: PrRecord): boolean => phase !== 'building';
 
 export function prStore(file: string) {
   const read = (): PrRecord[] => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []);

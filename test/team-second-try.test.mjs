@@ -141,9 +141,6 @@ describe('the second try', { concurrency: 4 }, () => {
     ['leaves a log that cannot be read', [
       { transcript: null }, { sh: 'rm -rf "$HOME/.claude/projects" && touch "$HOME/.claude/projects"' }, DONE,
     ], /could not check its report:\n```text\nENOTDIR/],
-    ['asks a question', [
-      report(0, ['to: watcher', 'to: user'], ['design: .scratch/export-csv/design.md\nfiles: 4', 'question: Which columns?']), DONE,
-    ], /asked you a question.*:\n```text\nWhich columns\?/],
     ['is stuck', [
       { bash: 'false' }, report(0, ['design: .scratch/export-csv/design.md\nfiles: 4', 'command: false\nstuck: it exits 1']), DONE,
     ], /got stuck\..*:\n```text\ncommand: false/],
@@ -155,6 +152,16 @@ describe('the second try', { concurrency: 4 }, () => {
       assert.doesNotMatch(t.needsYou()[0], /two tries/);
     });
   }
+
+  test('that asks the user a question stops the card with that question', async () => {
+    const asks = report(0, ['to: watcher', 'to: user'], ['design: .scratch/export-csv/design.md\nfiles: 4', 'question: Which columns?']);
+    const t = await claimed(architects(REFUSED, [asks, DONE], GOOD));
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], /The Architect asks you:\n```text\nWhich columns\?\n```\n\*\*What you can do/);
+    assert.match(t.comment('STATUS'), /The Architect \(try 2 of 2\) asked you: Which columns\?/);
+    assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
+  });
 
   test('is told on the ticket next to the first one, each with its note, report, log and cost', async () => {
     const t = await claimed(architects(REFUSED, GOOD));
