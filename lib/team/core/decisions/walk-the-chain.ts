@@ -6,7 +6,7 @@ import { strayCommitProblem } from '../roles/field-checks.ts';
 import type { Recorded, RecordedPlace } from '../ticket/read-progress.ts';
 import type { DoneHandoff, HandoffName, PrComment, QuestionHandoff, Refusal, Role } from '../types.ts';
 import { changedNothing, type CardEvent, type LandingFailure, type Progress } from './history.ts';
-import { nextStep, type Step } from './next-step.ts';
+import { nextStep, type RoleStep, type Step } from './next-step.ts';
 import { rolesThatWait, withoutOpenLook, wordOfUser } from './questions.ts';
 
 export type BranchReports = {
@@ -44,6 +44,7 @@ type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 type WrittenStep = { name: HandoffName; firstCommit: string; commit: string };
 
 const NO_PROGRESS = 'PROGRESS was not there';
+const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourself';
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
 
@@ -292,7 +293,7 @@ function foundStep(
   { events, provenUpTo }: Pick<Proven, 'events' | 'provenUpTo'>,
   reports: BranchReports,
 ): CardEvent[] | Refusal {
-  if (later === undefined) return { refused: 'nothing shows that its report was accepted' };
+  if (later === undefined) return { refused: NOT_ACCEPTED };
   const { ownSteps, step } = afterOwnSteps(events, reports);
   if (step.kind !== 'run' || !isSameRound(step, name)) {
     return { refused: 'its report is not the one that comes next' };
@@ -300,15 +301,26 @@ function foundStep(
   const endCommit = later.firstCommit;
   const handoff = reportAt(name, endCommit, reports);
   if ('refused' in handoff) return handoff;
+  const startCommit = step.soFar?.startCommit ?? provenUpTo;
+  const found = [...ownSteps, foundEvent(step, { handoff, startCommit, endCommit })];
+  return isLook(later.name, [...events, ...found], reports) ? { refused: NOT_ACCEPTED } : found;
+}
+
+function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundReport): CardEvent {
   const { soFar, model, reason, note } = step;
-  const startCommit = soFar?.startCommit ?? provenUpTo;
   if (handoff.kind === 'question') {
-    const sessions = [...(soFar?.sessions ?? []), name.sessionId];
-    const asking = { startCommit, sessions, refusedTries: [], model, reason };
-    return [...ownSteps, { kind: 'asked', handoff, soFar: asking, endCommit }];
+    const sessions = [...(soFar?.sessions ?? []), handoff.sessionId];
+    return { kind: 'asked', handoff, soFar: { startCommit, sessions, refusedTries: [], model, reason }, endCommit };
   }
   const kind = note?.reason === 'question' ? 'answered' : 'round';
-  return [...ownSteps, { kind, handoff, startCommit, endCommit }];
+  return { kind, handoff, startCommit, endCommit };
+}
+
+// The Architect looks at an unclear place without temper having accepted the report before it.
+function isLook(name: HandoffName, before: Events, reports: BranchReports): boolean {
+  if (name.role !== 'architect' || name.task !== 'card') return false;
+  const { step } = afterOwnSteps(before, reports);
+  return step.kind !== 'run' || !isSameRound(step, name);
 }
 
 function afterOwnSteps(events: Events, reports: BranchReports): { ownSteps: CardEvent[]; step: Step } {

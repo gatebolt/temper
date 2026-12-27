@@ -640,6 +640,20 @@ test('without PROGRESS: a report that the chain does not expect ends the walk', 
   assert.equal(nameOf(nextAfter(walk)), 'reviewer 1 r1');
 });
 
+test("without PROGRESS: the report of a look doesn't make the report before it count", () => {
+  const card = cardBefore('engineer 2 r1');
+  const look = {
+    name: { role: 'architect' as const, task: 'card' as const, round: 2, sessionId: sessionOf('the look') },
+    commit: commitOf('tip'),
+  };
+  const walk = walkedWithoutProgress(card, { all: () => [...card.reports.all(), look] });
+  assert.equal(nameOf(nextAfter(walk)), 'reviewer 1 r1');
+  assert.equal(
+    walk.unclear,
+    'PROGRESS was not there. The Reviewer (task 1, round 1): nothing shows that its report was accepted',
+  );
+});
+
 const UNCLEAR: CardEvent = { kind: 'place-unclear', what: 'The Engineer (task 2, round 1): its report is gone' };
 const LOOKING: CardEvent[] = [...REVIEWED, UNCLEAR];
 const LOOK = nextStep({ plan: twoTasks, events: LOOKING }) as RoleStep;
