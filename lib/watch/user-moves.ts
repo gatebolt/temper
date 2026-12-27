@@ -5,7 +5,7 @@ import { leftToUser } from '../team/core/decisions/stops.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
-import { holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
+import { botId, holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
@@ -122,5 +122,3 @@ async function replyToIgnoredAnswer(o: CycleOptions, ctx: Ctx, card: Card, comme
 }
 
 const isHeld = (m: Memo, { id }: Card) => m.stoppedCards.has(id) || m.finishedCards.has(id);
-
-const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;

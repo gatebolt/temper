@@ -68,14 +68,14 @@ describe('a stopped card is restored', { concurrency: 4 }, () => {
   test('as it was held, but with its install to do again', async () => {
     const t = await stoppedCard(ENGINEER_DIES);
     const { files, worktree, checked, isInstalled, ...held } = t.m.stoppedCards.get(t.task.id);
-    const { stopped, wasAt, notSaved } = await restored(t);
+    const { stopped, wasAt, whyFilesNotCommitted } = await restored(t);
     const { files: _files, worktree: again, checked: lines, isInstalled: isDone, ...same } = stopped;
     const withoutReason = ({ progress, ...rest }) => ({
       ...rest,
       progress: JSON.parse(JSON.stringify(progress, (key, value) => (key === 'reason' ? '' : value))),
     });
     assert.deepEqual(withoutReason(same), withoutReason(held));
-    assert.deepEqual([checked, isInstalled, isDone, wasAt.kind, notSaved], [[], true, false, 'stopped', null]);
+    assert.deepEqual([checked, isInstalled, isDone, wasAt.kind, whyFilesNotCommitted], [[], true, false, 'stopped', null]);
     assert.equal(again.path, worktree.path);
     assert.deepEqual(lines, [
       'The Architect (the whole card, round 1): its report and its commits are in the branch',
@@ -145,8 +145,8 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
   test('with the unfinished files of its Engineer committed', async () => {
     const t = await killedWhile('engineer 1');
     t.writeInWorktree({ [CODE]: 'half' });
-    const { stopped, wasAt, notSaved } = await restored(t);
-    assert.deepEqual([wasAt.worker, notSaved], [{ role: 'engineer', task: 1, round: 1 }, null]);
+    const { stopped, wasAt, whyFilesNotCommitted } = await restored(t);
+    assert.deepEqual([wasAt.worker, whyFilesNotCommitted], [{ role: 'engineer', task: 1, round: 1 }, null]);
     assert.equal(git(t.worktree, 'show', `HEAD:${CODE}`), 'half');
     assert.equal(stopped.tipAtStop.commit, head(t));
     assert.equal(stopped.progress.events.at(-1).soFar.sessions.length, 1);
@@ -165,8 +165,8 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
     const t = await killedWhile('engineer 1');
     t.writeInWorktree({ [CODE]: 'half' });
     writeFileSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
-    const { notSaved } = await restored(t);
-    assert.match(notSaved, /^temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/s);
+    const { whyFilesNotCommitted } = await restored(t);
+    assert.match(whyFilesNotCommitted, /^temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/s);
   });
 
   test('and its STATUS says that temper has stopped, also on a computer without its story and its log', async () => {

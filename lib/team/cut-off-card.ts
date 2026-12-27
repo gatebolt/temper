@@ -4,6 +4,7 @@ import { COLUMN } from '../workflow.ts';
 import type { Build } from './build.ts';
 import { buildOfStopped } from './card-build.ts';
 import { savedStory } from './card-ticket.ts';
+import type { Restored } from './card-types.ts';
 import { close, leaveWorktree, needsWhenCutOff } from './closing.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { nextStepIfKnown } from './core/decisions/next-step.ts';
@@ -12,7 +13,6 @@ import type { Now } from './core/ticket/progress.ts';
 import { missingSteps, roleEnded, temperStopped } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory, type Link } from './core/ticket/story.ts';
 import { keepLog } from './local-files.ts';
-import type { Restored } from './restored-card.ts';
 import { workerOf } from './round.ts';
 import { sessionFiles } from './session-files.ts';
 import { redactedAll } from './session-result.ts';
@@ -27,15 +27,15 @@ export async function blockCutOffCard(
   m: Memo,
   ctx: Ctx,
   card: Card,
-  { stopped, wasAt, notSaved, unsaved }: Extract<Restored, { stopped: unknown }>,
+  { stopped, wasAt, whyFilesNotCommitted, refusedByKaneo }: Extract<Restored, { stopped: unknown }>,
 ): Promise<void> {
   const { worktree, wasOnGithub, answersBefore } = stopped;
   const build = buildOfStopped(o, m, ctx, card, stopped);
   build.phase = { kind: 'closing' };
   build.backup = build.startBackup(worktree, wasOnGithub);
   build.answersBefore = answersBefore;
-  build.unsaved = unsaved;
-  build.atStop = { ...leaveWorktree(build), whyNotSaved: notSaved };
+  build.unsaved = refusedByKaneo;
+  build.atStop = { ...leaveWorktree(build), whyNotSaved: whyFilesNotCommitted };
   build.ending = { kind: 'block', needs: needsWhenCutOff(build, whoWasAtWork(build, wasAt), null) };
   await close(build, ctx);
   card.column = COLUMN.blocked;

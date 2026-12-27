@@ -2,6 +2,8 @@ import type { Answers } from '../watch/answers.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NewCard } from './core/roles/architect.ts';
+import type { NeedsYou } from './core/ticket/needs-you.ts';
+import type { Now } from './core/ticket/progress.ts';
 import type { Link } from './core/ticket/story.ts';
 import type { Invocation, Model } from './core/types.ts';
 
@@ -84,3 +86,7 @@ export type StoppedCard = {
   // One line for each step that temper found on the branch again. Empty unless temper ended in between.
   checked: readonly string[];
 };
+export type Restored =
+  // `wasAt`: as it stood on the card.
+  | { stopped: StoppedCard; wasAt: Now; whyFilesNotCommitted: string | null; refusedByKaneo: string | null }
+  | { cannot: NeedsYou };

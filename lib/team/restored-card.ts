@@ -14,7 +14,7 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, ROLE_LABEL } from '../workflow.ts';
 import { branchReports } from './branch-reports.ts';
 import { continueStory, savedStory, tryToUnlabel, writeStopped } from './card-ticket.ts';
-import type { CardNames, CardWorktree, StoppedCard } from './card-types.ts';
+import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, openWorktree, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
 import { attachLogOfCutOffRole } from './cut-off-card.ts';
@@ -35,10 +35,6 @@ import { sessionFiles } from './session-files.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
 
-export type Restored =
-  // `wasAt`: as it stood on the card. `notSaved`: why the files that a role left could not be committed. `unsaved`: what
-  // Kaneo refused for good of the card's comments.
-  { stopped: StoppedCard; wasAt: Now; notSaved: string | null; unsaved: string | null } | { cannot: NeedsYou };
 type OnCard = { o: CycleOptions; ctx: Ctx; card: Card };
 type Found = {
   names: CardNames;
@@ -51,7 +47,7 @@ type Found = {
   wasOnGithub: boolean;
 };
 // What the last temper left in the clone. `teamsTip`: before anything is taken from GitHub.
-type Left = { teamsTip: string | null; notSaved: string | null };
+type Left = { teamsTip: string | null; whyFilesNotCommitted: string | null };
 type PullRequest = { number: number; isOpen: boolean };
 
 const CANNOT_GO_ON = 'temper could not go on with the card';
@@ -86,8 +82,8 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   const on = { o, ctx, card };
   const left = orCannot(o, names, () => saveWhatIsLeft(on, found));
   if ('cannot' in left) return left;
-  const unsaved = await sayItStopped(on, found, left);
-  return orCannot(o, names, () => restore(on, found, { ...left, unsaved }, pullRequest));
+  const refusedByKaneo = await sayItStopped(on, found, left);
+  return orCannot(o, names, () => restore(on, found, { ...left, refusedByKaneo }, pullRequest));
 }
 
 function orCannot<T>(o: CycleOptions, { branch }: CardNames, work: () => T): T | { cannot: NeedsYou } {
@@ -101,11 +97,11 @@ function orCannot<T>(o: CycleOptions, { branch }: CardNames, work: () => T): T |
 
 function saveWhatIsLeft({ o, ctx }: OnCard, { names, place, isInClone }: Found): Left | { cannot: NeedsYou } {
   // Of a card that has stopped, the card has the tip, and what is in its worktree now is the user's.
-  if (!isInClone || (place !== null && !isAtWork(place.now))) return { teamsTip: null, notSaved: null };
+  if (!isInClone || (place !== null && !isAtWork(place.now))) return { teamsTip: null, whyFilesNotCommitted: null };
   const worktree = opened(ctx, names);
   if ('cannot' in worktree) return worktree;
-  const notSaved = place?.now.kind === 'role' ? saveWorkOf(o, place.now, names, worktree) : null;
-  return { teamsTip: worktree.tip(), notSaved };
+  const whyFilesNotCommitted = place?.now.kind === 'role' ? saveWorkOf(o, place.now, names, worktree) : null;
+  return { teamsTip: worktree.tip(), whyFilesNotCommitted };
 }
 
 const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper';
@@ -215,7 +211,7 @@ async function blockWhereItIs(o: CycleOptions, ctx: Ctx, card: Card, needs: Need
 function restore(
   on: OnCard,
   found: Found,
-  { teamsTip, notSaved, unsaved }: Left & { unsaved: string | null },
+  { teamsTip, whyFilesNotCommitted, refusedByKaneo }: Left & { refusedByKaneo: string | null },
   pullRequest: PullRequest | null,
 ): Restored {
   const { o, ctx, card } = on;
@@ -248,7 +244,7 @@ function restore(
   const { wasOnGithub } = found;
   const files = sessionFiles(o, ctx.board, card);
   const known = { projectId, onTeam, names, worktree, isInstalled: false, installCommand, wasOnGithub, files };
-  return { stopped: { ...known, ...kept }, wasAt, notSaved, unsaved };
+  return { stopped: { ...known, ...kept }, wasAt, whyFilesNotCommitted, refusedByKaneo };
 }
 
 function saveWorkOf(
@@ -295,7 +291,7 @@ function putPlanningBack(worktree: CardWorktree, { slug }: CardNames, { designTe
   }
 }
 
-// Which answers of the user are new to the card.
+// What brings the card on, and which of the user's answers were there before temper asked.
 export function waitsFor(
   o: CycleOptions,
   place: RecordedPlace | null,
@@ -320,4 +316,4 @@ export function lostBranch(o: CycleOptions, ctx: Ctx, card: Card, comments: read
   return leftToUser(`The branch ${place.branch} is gone, and the team's work with it.`, place.branch);
 }
 
-const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;
+export const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;
