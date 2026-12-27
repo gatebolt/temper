@@ -445,7 +445,7 @@ How it goes:
 - **What goes into the walk:** the recorded events, and `stopped` made from `now:`: with its `soFar` for a role, else without. When PROGRESS says `stopped`, none is added.
 - **Sessions that this machine doesn't have:** the events and PROGRESS keep them. `orderRole` in `build-phases.ts` leaves those without a log or snapshots out of `step.soFar.sessions`, just before `orderRound`, so that a lost log isn't a broken tool.
 - **What comes out:** when the place is clear, the events as they are. When not, `stopped` starts at `provenUpTo` without sessions, and `place-unclear` is last. The model and the reason of that `stopped` come from `nextStep`. When that isn't a role, or the role has a `soFar` of its own, it has no round. When `now:` was a role that isn't next on a clear walk, the place is unclear. What comes out is made by plain functions, without git.
-- **`tipAtStop`:** the commit in PROGRESS if it is in the branch. Else, on the same machine, the clone's tip that was noted. Else the branch's tip, when the role at work may have made what came since `provenUpTo`; if not, `provenUpTo`.
+- **`tipAtStop`:** the commit in PROGRESS if it is in the branch. Else, on the same machine and when the card didn't say `stopped` yet, the clone's tip that was noted; after a first restore that tip can be the user's, so then `provenUpTo` decides. Else the branch's tip, when the role at work may have made what came since `provenUpTo`; if not, `provenUpTo`.
 - **From task 3's review:** `provenUpTo` starts only a round that has no start of its own; it never replaces the `soFar` of a role that asked, as the code from before its question would be in no review. When the step that changed the plan or the design isn't proven, or comes after one that isn't, `plan.md` and `design.md` on the branch are newer than `progress.plan`: both are put back to the newest proven text at the end of `restoreCard`. `Walk` gains `planText` and `designText`, null when no step has given one. A new `CardWorktree.putBack(file, text)`, a function of its own, writes the file when the disk has another text or none, and commits it with `git add -f` only when the branch last had another text. It uses `writeInside`, as `commitNote` does. This also covers a new worktree after `.scratch/` was cleared. The walk can throw when the reports on the branch contradict each other: that blocks this card only. Without PROGRESS the branch shows no pull request comments, and one that temper already answered with `read` doesn't come back from GitHub.
 - **`wayOn` and the older answers:** PROGRESS that waits for an answer gives their ids, `wayOn` is `answer`, and `answersBefore` holds those comments as they are now (ruling 7). With PROGRESS that says anything else, no answer is new, and `wayOn` is `ready`. Without a usable PROGRESS, and with a NEEDS YOU that asks for an answer, `wayOn` is `answer`, and the older ones are those written before that NEEDS YOU. `wasOnGithub`: there is a pull request record, a branch on GitHub or a pull request for it. `newCard` comes from the newest round when that is the Architect's and no role has started since: `now:` is no role, and no `stopped` after it has a round. It is redacted, as in `role-phases.ts`.
 - **Errors:** a refused walk is `leftToUser`. Any other error is `stopped` with its reason, for this card only. Criteria or repo settings that are refused give `stopped` with the reason. The watcher's own failures are thrown on. What `takeFromGithub` refuses is no error here: the walk uses the branch as it is in the clone, and `takeUp` or `close` tells the user about it, as today. In `takeUpStoppedCards`, a failure to reach GitHub is a `noteOnce` for that card, and the next card is looked at. The next poll tries again.
@@ -457,7 +457,7 @@ How it goes:
 - **The card shows the walk** as one entry in STATUS, with `checked`, before the first role starts, and not twice. `StoppedCard` gains `checked`, empty from `hold`, and `takeUp` puts it into the one entry that it writes already (`GOES_ON`).
 
 - [x] **Step 1:** The attack on this task's design, and a second check against the code as tasks 1 to 3 left it. Both are worked into this section.
-- [ ] **Step 2: Failing tests** in `test/watch-goes-on.test.mjs`. The card is stopped in the normal way, then `t.opts = { ...t.opts }` gives the watcher an empty memory:
+- [x] **Step 2: Failing tests** in `test/watch-goes-on.test.mjs`. The card is stopped in the normal way, then `t.opts = { ...t.opts }` gives the watcher an empty memory:
   - `a card that waits for Ready goes on`: each finished role ran once, the install ran again, and it goes before a new card in Ready.
   - `an Answer: written while temper was off` reaches the role that asked. An older one, or one under a NEEDS YOU that asks for nothing, does nothing. An `Answer:` that was used already, while PROGRESS says `waits for Ready` under an older NEEDS YOU that asks for one, does nothing. Without a usable PROGRESS, one after that NEEDS YOU counts and one before it doesn't.
   - `on hold in Backlog, it goes on from Ready`, and `dragged to In Progress, it goes on`.
@@ -471,13 +471,13 @@ How it goes:
   - `PROGRESS and the story file deleted`: the Architect looks first, then the card goes on. Restarted before Ready, it still looks, and once.
   - `the state folder and the clone deleted`: it goes on, with a new set of comments. A refused report gets its second try, and isn't a broken tool.
   - `one card that can't be restored`: git fails for it; it is Blocked with the reason, and another card is built. And one for which `findPr` always fails, while another card is being built: that build goes on.
-- [ ] **Step 3: Failing tests** in the other files:
+- [x] **Step 3: Failing tests** in the other files:
   - `openWorktree`, real git: the folder as it was; gone but known to git; half-made and locked, where no file counts as deleted; a link; on another branch; a folder that isn't a worktree.
   - `restoreCard`: a table for `tipAtStop`, with a commit that is in the branch, only in the lost clone, and `unknown`; PROGRESS of another card; `newCard`; settings that are refused; a Reviewer killed with a changed code file; a branch that was never pushed; commits on both sides; a user's half-solved merge that is left alone; a new worktree after `.scratch/` was cleared, with both files on disk and nothing committed; killed before the new card was made, and it is made once, after the install; a question asked on another computer reads back from PROGRESS after the card went on here.
   - `goOnWith` with `place-unclear` at the end: the answer goes to the role that asked, and the Architect is still next.
   - `Cut off:` is there for a round that had begun, and not for one that hadn't, nor after a question.
-- [ ] **Step 4:** Run them: they fail. **Implement.** Give `test/watch-build.test.mjs` a branch with a commit.
-- [ ] **Step 5:** Run the related files: pass. **Commit** `feat(TEMPER-126): go on with a stopped card after temper ended`
+- [x] **Step 4:** Run them: they fail. **Implement.** Give `test/watch-build.test.mjs` a branch with a commit.
+- [x] **Step 5:** Run the related files: pass. **Commit** `feat(TEMPER-126): go on with a stopped card after temper ended`
 
 ### Task 4b: Block what was cut off, clean up, and the docs
 
@@ -504,6 +504,7 @@ How it goes:
   - `the same on a new computer`: one kill, after one more poll, with the state folder and the clone deleted.
   - `killed after each write of the cut-off`: a card with only an Architect, and a `fetch` that ends the watcher after the n-th write to Kaneo. One NEEDS YOU, one entry for the role, no second `stopped`.
   - `Kaneo or GitHub fails at each write of the cut-off`: the next poll finishes it, with nothing twice. Another card on the board still starts.
+  - `killed between the PROGRESS that says stopped and the move to Blocked`, with an older NEEDS YOU still there: Blocked, not on by itself.
   - `killed again while a dragged card goes on`: Blocked, not on by itself.
   - `killed between the move to Blocked and its comment`: the next start writes the comment, once. With an open question it is that question. With a fix that failed again it is that text.
   - `unfinished files are committed, on GitHub, and there for the next session`, also when the card was moved to Ready while temper was off. The role's log is on the card in both cases.

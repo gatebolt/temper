@@ -25,3 +25,6 @@ The final session's whole-branch review decides every line: fix, or leave with a
 | 19 | 4a | `lib/team/card-worktree.ts:126` | `--force --force` also removes an entry that a user locked, when its folder is away. The second one only when it is half-made | |
 | 20 | 4a | `lib/watch/user-moves.ts:121` | With an `Answer:` and a closed pull request, the card says that temper has no work of the team, though the branch is there | |
 | 21 | 4a | several files | 35 to 45 lines could go: the list is at the end of review-4a.md | |
+| 22 | 4a | `lib/team/card-ticket.ts`, `writeProgress` | Without a story file, a card that ends in Blocked can keep the STATUS "temper is getting the card ready". Add `temperStopped('and the card waits for you')` to that story | |
+| 23 | 4a | the same function | Without a story file, a PROGRESS of more than one part, and Kaneo failing between the parts, the next poll finds the place unclear. Nothing is lost | |
+| 24 | 4a | `restored-place.ts`, `commitAtStop`, and its table in `test/team-restored-place.test.ts` | The row "the clone's tip, when the commit on the card is not in the branch" names a case that can't happen any more | |
