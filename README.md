@@ -956,34 +956,6 @@ it can't help.
 A finished pull request is still followed after a restart, and a card that stopped before
 its build still starts from Ready.
 
-##### After a restart or a crash
-
-However temper ended, there is one way to go on:
-
-1. The card that was being built goes to Blocked. Its NEEDS YOU says what is done, what is
-   not finished and where that is.
-2. You move it to Ready. temper never goes on by itself.
-3. temper reads PROGRESS, and checks that the report and the commits of each step are on
-   the branch.
-4. When something is unclear, the Architect looks first.
-5. A new session starts at the first step that isn't proven done.
-
-What it costs you:
-
-- **A restart**, as for an update, or `temper stop`: the role that was at work starts a new
-  session from its saved files. The packages are installed again.
-- **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
-  the card and deletes what the old sessions left on the machine when it starts again.
-- **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
-  was at work, and its log. Move the card to Ready on the new computer.
-
-Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
-`Answer:` that you write while temper is off counts. A card that only waited in In Progress
-is Blocked once more after a restart: move it to Ready again. A stopped card that you drag
-from Blocked to In Progress yourself goes on. For a stopped card, temper reads a changed
-`Install:` line only after it has started again. A card whose branch is gone everywhere
-can't go on.
-
 What you can do depends on where it stopped:
 
 - **Something was missing before the build.** Put it right and move the card to Ready.
@@ -994,8 +966,8 @@ What you can do depends on where it stopped:
     branch until the team is done. On the branch, run the commands below, then commit and push.
     They put `.scratch/` back as it is on main, also when main has nothing there. If the
     pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it
-    moves to Done when you merge. In Ready or In Progress, the team goes on with it. If there is no open pull request, open one, and
-    move the card to Done once it is merged.
+    moves to Done when you merge. In Ready or In Progress, the team goes on with it. If
+    there is no open pull request, open one, and move the card to Done once it is merged.
 
     ```sh
     git fetch origin HEAD
@@ -1050,6 +1022,34 @@ Ready too.
 temper never closes or merges a pull request. It only notices when you do: merged moves the
 card to Done, closed moves it to Backlog unless it is in Done. Merging or closing the pull
 request also ends a build.
+
+##### After a restart or a crash
+
+However temper ended, there is one way to go on:
+
+1. The card that was being built goes to Blocked. Its NEEDS YOU says what is done, what is
+   not finished and where that is.
+2. You move it to Ready. temper never goes on by itself.
+3. temper reads PROGRESS, and checks that the report and the commits of each step are on
+   the branch.
+4. When something is unclear, the Architect looks first.
+5. A new session starts at the first step that isn't proven done.
+
+What it costs you:
+
+- **A restart**, as for an update, or `temper stop`: the role that was at work starts a new
+  session from its saved files. The packages are installed again.
+- **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
+  the card and deletes what the old sessions left on the machine when it starts again.
+- **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
+  was at work, and its log. Move the card to Ready on the new computer.
+
+Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
+`Answer:` that you write while temper is off counts. A card that only waited in In Progress
+is Blocked once more after a restart: move it to Ready again. A stopped card that you drag
+from Blocked to In Progress yourself goes on. For a stopped card, temper reads a changed
+`Install:` line only after it has started again. A card whose branch is gone everywhere
+can't go on.
 
 ### The GitHub flow
 

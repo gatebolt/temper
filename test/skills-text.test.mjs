@@ -1014,7 +1014,7 @@ test('the README says who fixes what goes wrong, when somebody senior decides an
 
 test('the README tells one way to go on after a restart or a crash, and what each costs', () => {
   const all = readme();
-  const section = all.slice(all.indexOf('##### After a restart or a crash'), all.indexOf('What you can do depends on where it stopped:'));
+  const section = all.slice(all.indexOf('##### After a restart or a crash'), all.indexOf('### The GitHub flow'));
   assert.match(section, /goes to Blocked\..*You move it to Ready\. temper never goes on by itself\..*the Architect looks first/);
   for (const what of ['A restart', 'A crash or a reboot', 'A computer that is gone']) assert.ok(section.includes(`**${what}`), what);
   assert.match(section, /only waited in In Progress is Blocked once more after a restart/);
