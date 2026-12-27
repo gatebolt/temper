@@ -1,0 +1,34 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-36",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-architect-unclear-place",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "reason": "question",
+      "from": "watcher",
+      "to": "architect",
+      "about": {
+        "role": null,
+        "task": "card",
+        "round": 2
+      },
+      "questions": [
+        "temper could not tell where this card is. The Engineer (task 1, round 1): its report is not in the branch. What of that step is finished, and what is not?"
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-architect-unclear-place.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}
