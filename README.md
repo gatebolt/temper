@@ -1049,9 +1049,10 @@ Cards that already wait in Blocked, or in Backlog, stay there and keep their pla
 `Answer:` that you write while temper is off counts. A card that only waited in In Progress
 is Blocked once more after a restart, and so is a card on hold in Backlog that you then drag
 to In Progress: move it to Ready. A stopped card that you drag from Blocked to In Progress
-yourself goes on. For a stopped card, temper reads a changed `Install:` line only after it
-has started again. A card whose branch is gone everywhere can't go on, unless no step was
-done yet: then it is built from the start.
+yourself goes on. A card that was cut off and has an open blocker or a `Paused` label goes to
+Blocked once that is gone. For a stopped card, temper reads a changed `Install:` line only
+after it has started again. A card whose branch is gone everywhere can't go on, unless no
+step was done yet: then it is built from the start.
 
 ### The GitHub flow
 
