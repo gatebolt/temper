@@ -121,7 +121,7 @@ When a session is compacted: finish the step, write the handover, stop. The next
 | new `lib/team/core/decisions/cut-off.ts` | the text for a cut-off and for `temper stop` | 4b | 35 |
 | `watch/leftovers.ts`, `session-files.ts`, `local-files.ts` | clean up what a killed temper left; attach the log of a session that is over | 4b | 20 |
 
-**Planned: about 1,125 lines of code** (1: 265, 2: 140, 3: 340, 4a: 250, 4b: 130). Task 1 really took 454. The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
+**Planned: about 1,125 lines of code** (1: 265, 2: 140, 3: 340, 4a: 250, 4b: 130). Task 1 really took 454 and task 2 231. The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
 
 **Why this split.** Decisions stay pure: writing, reading and walking know nothing of Kaneo or git, so every way through a card is a plain test. One module reads the branch, one restores, one blocks. Nothing decides twice: after the walk the existing `nextStep`, `takeUp` and `stoppedCards` do what they do today.
 
@@ -321,7 +321,7 @@ The user can overrule any of them.
 **Interfaces:** Consumes `CardEvent`, `RoundSoFar`, `HandoffName`, `Refusal`. Produces `Now`, `Place`, `progressLines`, `Recorded`, `RecordedPlace`, `readProgress`, and the changed events, as above.
 
 - [x] **Step 1:** The attack on this task's design. Correct this section first.
-- [ ] **Step 2: Failing tests** in `test/team-progress.test.ts`:
+- [x] **Step 2: Failing tests** in `test/team-progress.test.ts`:
   - `every kind of event reads back the same`: a table with at least one of each kind: all three landing failures, `stopped` with and without a round, and `asked` and `stopped` with a refused try. `recordedOf(event)` in the test drops what stands elsewhere; `readProgress(progressLines(place)).events` deep-equals it. A `satisfies Record<CardEvent['kind'], ...>` makes a new kind without a row a type error.
   - `file names with a comma, a space, a quote and a line break read back the same`: `['a, b.ts', 'c "d".ts', 'e\nf.ts']` in a conflict.
   - `every now reads back the same`: a round with two refused tries whose reasons hold line breaks, and with no sessions; `stopped` that asked nothing, that asked with no older answer, and with two; an unknown tip.
@@ -329,10 +329,10 @@ The user can overrule any of them.
   - `a long text or list is cut and still reads back`: a landing failure of 20,000 characters and a conflict in 500 files. No line is over 5,000 characters; the list ends with `… and <n> more`.
   - `the CI log is not in it`.
   - `refused, naming the line`, for each of: an unknown line, a commit of 11 characters, half a session id, a line cut in the middle of its JSON, no `card:`, `done:` twice, no `now:`. Expected: `{ refused: 'PROGRESS, line <n>: <the line>' }`; for a line that is missing, `{ refused: 'PROGRESS has no <key>: line' }`.
-- [ ] **Step 3:** Run them: they fail, as the modules don't exist.
-- [ ] **Step 4: Implement.** The lines are those of the table under "PROGRESS on the card". Texts that temper wrote itself (a landing failure, why a try was refused, file lists, checks) are JSON at the end of their line, and are cut to fit before that, with `cutTo` for a text. `because` and `next` go through `oneLine`; the reader skips them and blank lines. `RoundSoFar.reason` is not written: it reads back as `it goes on with the model it had`. The reader checks the shape of the JSON too, and never throws.
-- [ ] **Step 5:** `goOnWith(stopped, answers: readonly { id: string; text: string }[])` keeps the ids in the event. `asked` gets the commit after the unfinished work is saved; when the worktree can't be read there is no event, and the round stays open. Adapt the tests, and run the related files: pass.
-- [ ] **Step 6: Commit** `feat(TEMPER-126): write a card's place as text that reads back`
+- [x] **Step 3:** Run them: they fail, as the modules don't exist.
+- [x] **Step 4: Implement.** The lines are those of the table under "PROGRESS on the card". Texts that temper wrote itself (a landing failure, why a try was refused, file lists, checks) are JSON at the end of their line, and are cut to fit before that, with `cutTo` for a text. `because` and `next` go through `oneLine`; the reader skips them and blank lines. `RoundSoFar.reason` is not written: it reads back as `it goes on with the model it had`. The reader checks the shape of the JSON too, and never throws.
+- [x] **Step 5:** `goOnWith(stopped, answers: readonly { id: string; text: string }[])` keeps the ids in the event. `asked` gets the commit after the unfinished work is saved; when the worktree can't be read there is no event, and the round stays open. Adapt the tests, and run the related files: pass.
+- [x] **Step 6: Commit** `feat(TEMPER-126): write a card's place as text that reads back`
 
 ### Task 2: Keep PROGRESS on the card
 
@@ -344,7 +344,7 @@ The user can overrule any of them.
 **Interfaces:** Consumes `progressLines`, `readProgress`, `Now`. Produces `CardStory.progress`, `placeOnCard`, `becauseOf`, `progressOnCard`.
 
 - [x] **Step 1:** The attack on this task's design. Correct this section first.
-- [ ] **Step 2: Failing tests** in `test/team-progress-on-card.test.mjs`. A helper records each PROGRESS that is written, with the roles that had run by then:
+- [x] **Step 2: Failing tests** in `test/team-progress-on-card.test.mjs`. A helper records each PROGRESS that is written, with the roles that had run by then:
   - `PROGRESS is right after every step of a whole build`: before each role runs, the newest PROGRESS names it under `now:`, and has every earlier step under `done:`. At the end `readProgress` gives the events of `finishedCards`, and `now` is `done` with the commit handed over.
   - `a step that Kaneo has half taken stays in PROGRESS`: a role ends and only the edits of REPORTS fail. No next role starts, and at each poll PROGRESS keeps that step. Once Kaneo is back the next role starts.
   - `with Kaneo down after a role, no next role starts`, and PROGRESS is right once Kaneo is back.
@@ -357,14 +357,14 @@ The user can overrule any of them.
   - `after an answer, PROGRESS names the answer's comment before the role starts`.
   - `a card without a worktree has no PROGRESS`: the folder is taken.
   - `a secret in a landing failure is not in PROGRESS`, also when the text is cut inside it.
-- [ ] **Step 3: Failing tests** in the other files:
+- [x] **Step 3: Failing tests** in the other files:
   - `a long PROGRESS goes on in a second part`: 90 events, two comments, no line cut in two, joined to the same lines.
   - `PROGRESS comes first, and there is none while it is empty`.
   - `progressOnCard`: a comment by somebody else with the same title is ignored; of two builds the newer one counts; of two comments for the same part the one updated last; with a part missing, null; an emptied part is left out; without any, null.
   - `the same PROGRESS sends nothing`.
   - `becauseOf`: a table with every kind of event, with `satisfies Record<CardEvent['kind'], ...>`. A summary, an answer and a finding's text are never in it.
-- [ ] **Step 4:** Run them: they fail.
-- [ ] **Step 5: Implement.** `placeOnCard` gives `progressLines(redactedAll(place, o))`, with `because = becauseOf(events)` and `next ?? 'nothing'`. Each line is an entry of its own. It goes out in the same `ticket.write` as STATUS, so no step can start before both are there:
+- [x] **Step 4:** Run them: they fail.
+- [x] **Step 5: Implement.** `placeOnCard` gives `progressLines(redactedAll(place, o))`, with `because = becauseOf(events)` and `next ?? 'nothing'`. Each line is an entry of its own. It goes out in the same `ticket.write` as STATUS, so no step can start before both are there:
 
   | Where | `events` | `now` |
   |---|---|---|
@@ -375,9 +375,9 @@ The user can overrule any of them.
   | `blockAndHold`, `leaveCard` | `progressAtStop(build)` | `stopped`, at `atStop.tip` |
 
   The five in the first row share one function for `temperDid` and PROGRESS where they do the same. `install` and `lookAtInstall` take `next` from `nextStep`. After a refused first try, and when the build has an ending, `saveRole` leaves PROGRESS as it is: the next announcement or the closing writes it.
-- [ ] **Step 6: The stop.** `blockAndHold` reads the answers first, then writes PROGRESS and STATUS, then moves the card. Only it writes the ids of the older answers; `leaveCard` writes null. Without a worktree neither writes PROGRESS. Never ask `nextStep` here: an error in the closing holds up every card. `sayMeanwhile` keeps the newest PROGRESS: `{ ...story, now, progress: lastTried.progress }`.
-- [ ] **Step 7:** `progressOnCard` takes comments by temper's own account, the newest `build started`, and for each part the one with the latest `updatedAt`. Parts must be 1 to n. It drops the title, the explanation and emptied parts. How a PROGRESS title is read stands beside `reportsHeading` in `comments.ts`.
-- [ ] **Step 8:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
+- [x] **Step 6: The stop.** `blockAndHold` reads the answers first, then writes PROGRESS and STATUS, then moves the card. Only it writes the ids of the older answers; `leaveCard` writes null. Without a worktree neither writes PROGRESS. Never ask `nextStep` here: an error in the closing holds up every card. `sayMeanwhile` keeps the newest PROGRESS: `{ ...story, now, progress: lastTried.progress }`.
+- [x] **Step 7:** `progressOnCard` takes comments by temper's own account, the newest `build started`, and for each part the one with the latest `updatedAt`. Parts must be 1 to n. It drops the title, the explanation and emptied parts. How a PROGRESS title is read stands beside `reportsHeading` in `comments.ts`.
+- [x] **Step 8:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
 
 ### Task 3: Walk the chain to find a card's place
 
@@ -447,7 +447,7 @@ How it goes:
 - **"Cut off:"** is on top of the note when nothing was asked or answered and a round had begun: its earlier work is on the branch, and it has to run again what its report proves.
 - **The card shows the walk** as one entry in STATUS, with `checked`, before the first role starts, and not twice.
 
-- [x] **Step 1:** The attack on this task's design. Correct this section first.
+- [ ] **Step 1:** The attack on this task's design is done and settled, but that reviewer was compacted halfway, and tasks 2 and 3 were not built yet. So first a short second check of 4a and 4b by a fresh reviewer, against the code as it is then. Correct both sections.
 - [ ] **Step 2: Failing tests** in `test/watch-goes-on.test.mjs`. The card is stopped in the normal way, then `t.opts = { ...t.opts }` gives the watcher an empty memory:
   - `a card that waits for Ready goes on`: each finished role ran once, the install ran again, and it goes before a new card in Ready.
   - `an Answer: written while temper was off` reaches the role that asked. An older one, or one under a NEEDS YOU that asks for nothing, does nothing.
