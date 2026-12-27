@@ -23,24 +23,48 @@ type Reply = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
 type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 type RoundAtWork = { asker: Worker | null; replies: readonly Reply[]; soFar: RoundSoFar | null };
-type Waiting = { question: OpenQuestion; asking: RoundAtWork };
-type WorkEvent = Exclude<CardEvent, { kind: 'asked' | 'answered' | 'user-answered' | 'retried' }>;
+type Waiting = { question: OpenQuestion | PlaceQuestion; asking: RoundAtWork };
+type WorkEvent = Exclude<CardEvent, { kind: 'asked' | 'answered' | 'user-answered' | 'retried' | 'place-unclear' }>;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
 
 export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user'; whyUser: string | null };
-export type Talk = RoundAtWork & { open: OpenQuestion | null };
+// temper's own, when it lost its place on the card.
+export type PlaceQuestion = { handoff: null; askedOf: 'architect'; questions: Questions };
+export type Talk = RoundAtWork & { open: OpenQuestion | PlaceQuestion | null };
 
 const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null };
 
 export function talkIn(events: readonly CardEvent[]): Talk {
-  const start: State = { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
-  const { waiting, goingOn } = events.reduce(stateAfter, start);
+  const { waiting, goingOn } = stateIn(events);
   return { ...goingOn, open: waiting.at(-1)?.question ?? null };
 }
 
-export function questionNote({ role, task, round, questions }: QuestionHandoff, expert: Expert): Note {
-  const about: About = { role, task, round };
+export function withoutOpenLook(events: readonly CardEvent[]): readonly CardEvent[] {
+  const isLooking = stateIn(events).waiting.some(({ question }) => question.handoff === null);
+  if (!isLooking) return events;
+  const lostAt = events.findLastIndex(({ kind }) => kind === 'place-unclear');
+  return events.slice(0, lostAt);
+}
+
+function stateIn(events: readonly CardEvent[]): State {
+  return events.reduce<State>(stateAfter, { waiting: [], goingOn: NEW_ROUND, askedAbout: [] });
+}
+
+// `round` is that of the expert.
+export function questionNote(question: OpenQuestion | PlaceQuestion, expert: Expert, round: number): Note {
+  if (question.handoff === null) {
+    const about: About = { role: null, task: 'card', round };
+    return { from: 'watcher', to: expert, about, reason: 'question', questions: question.questions };
+  }
+  const { role, task, round: askedIn, questions } = question.handoff;
+  const about: About = { role, task, round: askedIn };
   return { from: role, to: expert, about, reason: 'question', questions: atLeastOne(questions) };
+}
+
+export function wordOfUser(answers: readonly { id: string; text: string }[]): CardEvent {
+  if (answers.length === 0) return { kind: 'retried' };
+  const answer = answers.map(({ text }) => text).join('\n\n');
+  return { kind: 'user-answered', answer, comments: answers.map(({ id }) => id) };
 }
 
 export function answersFor(next: Worker, { asker, replies }: Talk): Answered[] {
@@ -61,6 +85,8 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...afterUser(state, event.answer), askedAbout: [] };
     case 'retried':
       return afterUser(state, null);
+    case 'place-unclear':
+      return afterLostPlace(state, event.what);
     default:
       return afterWork(state, event);
   }
@@ -109,11 +135,23 @@ function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { ki
   };
 }
 
+// The look can take the Architect's next round number, so no round that waits is held to the number it asked in.
+function afterLostPlace({ waiting, goingOn, askedAbout }: State, what: string): State {
+  const ask = `temper could not tell where this card is. ${what}. What of that step is finished, and what is not?`;
+  const question: PlaceQuestion = { handoff: null, askedOf: 'architect', questions: [ask] };
+  const all = [...waiting, { question, asking: goingOn }];
+  return {
+    waiting: all.map((one) => ({ ...one, asking: { ...one.asking, asker: null } })),
+    goingOn: NEW_ROUND,
+    askedAbout,
+  };
+}
+
 function whyNoExpert({ waiting, askedAbout }: State, { role, task, to }: QuestionHandoff): string | null {
   if (to === 'user') return null;
-  if (waiting.length >= MOST_HOPS) return `${waiting.length} roles are already waiting for an answer`;
-  const waitingRoles: Party[] = [...waiting.map(({ question }) => question.handoff.role), role];
-  if (waitingRoles.includes(to)) return `${partyInWords(to)} is itself waiting for an answer`;
+  const waitingRoles: Party[] = waiting.flatMap(({ question }) => question.handoff?.role ?? []);
+  if (waitingRoles.length >= MOST_HOPS) return `${waitingRoles.length} roles are already waiting for an answer`;
+  if ([...waitingRoles, role].includes(to)) return `${partyInWords(to)} is itself waiting for an answer`;
   const asked = askedAbout.filter((about) => about === task).length;
   return asked >= MOST_QUESTIONS ? `${asked} questions about ${taskText(task)} were already asked` : null;
 }
@@ -149,7 +187,7 @@ function afterUser(state: State, answer: string | null): State {
 }
 
 function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Reply, 'questions'>): State {
-  const reply: Reply = { ...said, questions: atLeastOne(question.handoff.questions) };
+  const reply: Reply = { ...said, questions: questionsOf(question) };
   return {
     ...state,
     waiting: state.waiting.slice(0, -1),
@@ -164,6 +202,10 @@ export function answerIn({ role, fields }: DoneHandoff): ExpertAnswer {
   const notes = isResearcher ? fields.research : null;
   if (typeof answer === 'string' && (typeof notes === 'string' || notes === null)) return { answer, notes };
   throw new Error(`the role ${role} was asked a question, but its report has no answer`);
+}
+
+function questionsOf(question: OpenQuestion | PlaceQuestion): Questions {
+  return question.handoff === null ? question.questions : atLeastOne(question.handoff.questions);
 }
 
 function atLeastOne([first, ...rest]: readonly string[]): Questions {

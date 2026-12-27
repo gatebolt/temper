@@ -14,7 +14,7 @@ export type Recorded =
   | { kind: 'user-answered'; comments: readonly string[] } // ids on the card
   | { kind: 'commented'; comments: readonly string[] } // ids on the pull request
   | { kind: 'landing-failed'; failure: RecordedFailure }
-  | Extract<CardEvent, { kind: EventWithoutFacts['kind'] | 'stopped' | 'others-committed' }>;
+  | Extract<CardEvent, { kind: EventWithoutFacts['kind'] | 'stopped' | 'others-committed' | 'place-unclear' }>;
 export type RecordedPlace = { ticket: string; branch: string; events: Recorded[]; now: Now };
 
 type Found = { card?: string; branch?: string; done?: Recorded[]; now?: Now };
@@ -50,6 +50,7 @@ const EVENTS: readonly Reader<Recorded>[] = [
   ],
   [whole(`others: committed ${RANGE}`), ({ from, to }) => ({ kind: 'others-committed', from, to })],
   [whole(`temper: stopped(?: a round, ${ROUND_SO_FAR})?`), stopped],
+  [whole('temper: could not tell where the card was: (?<json>.+)'), ({ json }) => placeUnclear(textIn(json))],
   [whole('temper: landing failed: (?<json>.+)'), ({ json }) => landingFailed(textIn(json))],
   [
     whole(`temper: CI failed on (?<commit>${COMMIT}): (?<json>.+)`),
@@ -149,6 +150,10 @@ function stopped(groups: Groups): Recorded | null {
   if (groups.from === undefined) return { kind: 'stopped', soFar: null };
   const soFar = soFarIn(groups);
   return soFar === null ? null : { kind: 'stopped', soFar };
+}
+
+function placeUnclear(what: string | null): Recorded | null {
+  return what === null ? null : { kind: 'place-unclear', what };
 }
 
 function landingFailed(detail: string | null): Recorded | null {

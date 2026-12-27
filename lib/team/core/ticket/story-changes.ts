@@ -52,6 +52,7 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'scratch-cleared': 'temper took .scratch/ out of the branch',
   'ready-to-merge': 'the pull request is ready to merge',
   stopped: 'temper stopped',
+  'place-unclear': 'temper could not tell where the card was',
 };
 
 export function turnInWords(step: Step): string {

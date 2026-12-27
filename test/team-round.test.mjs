@@ -1306,6 +1306,25 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       });
     }
 
+    describe('to temper, which lost its place', { concurrency: 4 }, () => {
+      const LOOK = [...READY_TO_BUILD, { kind: 'place-unclear', what: 'The Engineer (task 1, round 1): its report is not in the branch' }];
+
+      test('is accepted when it is an answer alone', async () => {
+        const { result } = await playNext(cardWithPlanning(), { events: LOOK }, answersWith(['answer: Nothing is built yet.']));
+        assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      });
+
+      test('is refused with a design, as an Architect who gives a design for the look is refused', async () => {
+        const { result } = await playNext(cardWithPlanning(), { events: LOOK }, answersWith(DESIGN_KEYS, ...edit(DESIGN_FILE, WIDER_DESIGN)));
+        assert.deepEqual(result, { kind: 'refused', refused: 'architect handoff: unknown keys design, files; the keys are answer' });
+      });
+
+      test('that changed the design is told only to put it back', async () => {
+        const { result } = await playNext(cardWithPlanning(), { events: LOOK }, answersWith(['answer: Nothing yet.'], ...edit(DESIGN_FILE, WIDER_DESIGN)));
+        assert.deepEqual(result, { kind: 'refused', refused: `${DESIGN_FILE}: it changed, but this round leaves it as it is: ${PUT_BACK}` });
+      });
+    });
+
     test('of a Researcher that leaves the plan alone is accepted', async () => {
       const { result } = await playNext(cardWithPlanning(), { events: askedOf('researcher') }, answersWith(RESEARCH_KEYS, ...researched()));
       assert.equal(result.kind, 'accepted', JSON.stringify(result));

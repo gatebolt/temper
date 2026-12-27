@@ -74,6 +74,7 @@ const BECAUSE = {
   'base-merged': [[{ kind: 'base-merged' }, 'temper merged the base branch']],
   'scratch-cleared': [[{ kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch']],
   'ready-to-merge': [[{ kind: 'ready-to-merge' }, 'the pull request is ready to merge']],
+  'place-unclear': [[{ kind: 'place-unclear', what: BY_A_ROLE }, 'temper could not tell where the card was']],
   stopped: [[{ kind: 'stopped', soFar: SO_FAR }, 'temper stopped']],
 } satisfies Record<CardEvent['kind'], [CardEvent, string][]>;
 

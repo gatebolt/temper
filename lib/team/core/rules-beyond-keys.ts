@@ -6,7 +6,7 @@ import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
-import { ANSWER, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
+import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import { COMMENTS } from './roles/comment-answers.ts';
 import {
   NOTHING_TO_FIX,
@@ -53,6 +53,11 @@ function isAboutComments({ note }: Invocation): boolean {
 function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
   return `Give ${ANSWER.key} alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside ${ANSWER.key}. ${kept}`;
+}
+
+function lookRule({ slug }: Pick<Invocation, 'slug'>): string {
+  const scratch = scratchDir(slug);
+  return `Your note names the step where temper lost its place. Look at the branch, at the design and the plan in \`${scratch}\` and at the reports in \`${scratch}handoffs/\`: \`git log\` still has a file that a later commit took out. Say in ${ANSWER.key} what of that step is finished and what is not, and name the files. When nothing there shows how far it came, say that you can't tell. Change nothing, and commit only your handoff.`;
 }
 
 function gotAnswerRule({ retryNotes }: Invocation): string {
@@ -153,8 +158,9 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       `Save each copy at \`${sourceCopiesDir(slug)}<file-name>\`. Its line is where the quote starts. For a file in this repo, the copy's line and the file's line are the same.`,
       `Give at least ${FEWEST_OPTIONS} options.`,
     ),
-  architect: (invocation) =>
-    paragraphs(
+  architect: (invocation) => {
+    if (isAboutPlace(invocation.note)) return lookRule(invocation);
+    return paragraphs(
       `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
       answeringRule(
         invocation,
@@ -163,7 +169,8 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
         `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
       ),
       decisionRule(invocation),
-    ),
+    );
+  },
   'tech-lead': (invocation) =>
     paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,

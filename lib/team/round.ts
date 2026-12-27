@@ -23,7 +23,7 @@ import {
   renumberedStartedTask,
   type PlanTask,
 } from './core/plan.ts';
-import { isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
+import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
 import { strayCommitProblem } from './core/roles/field-checks.ts';
 import {
   ROLE_NAMES,
@@ -261,8 +261,8 @@ function planningFilesProblem(
   worktree: CardWorktree,
 ): Refusal | null {
   const { step, startCommit } = round;
-  const mayChange = isAnswered(step.note);
-  if (!mayChange && step.note?.reason !== 'changes-requested') return null;
+  if (!isAnswered(step.note) && step.note?.reason !== 'changes-requested') return null;
+  const mayChange = isAnswered(step.note) && !isAboutPlace(step.note);
   for (const planningFile of planningFilesOf(slug)) {
     const changedByExpert = lastExpertChange(events, step, planningFile.key);
     const known =

@@ -78,6 +78,8 @@ function eventLine(event: CardEvent): string {
       return `others: committed ${range(event.from, event.to)}`;
     case 'stopped':
       return event.soFar === null ? 'temper: stopped' : `temper: stopped a round, ${roundSoFar(event.soFar)}`;
+    case 'place-unclear':
+      return `temper: could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
     case 'landing-failed':
       return `temper: ${landingFailure(event.failure)}`;
   }

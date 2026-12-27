@@ -11,6 +11,7 @@ import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
 import { LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
+import { isAboutPlace } from './roles/answer.ts';
 import { rulesBeyondKeys } from './rules-beyond-keys.ts';
 import { ROLE_NAMES, type HandoffFacts, type Invocation, type KeyRule, type Party, type RoleSpec } from './types.ts';
 
@@ -29,7 +30,7 @@ export function rulesBlock(invocation: Invocation): string {
   const sections = [
     sessionSection(invocation),
     noteSection(invocation),
-    cardFilesSection(invocation.role, invocation.slug),
+    isAboutPlace(invocation.note) ? '' : cardFilesSection(invocation.role, invocation.slug),
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
     rulesBeyondKeys(invocation),

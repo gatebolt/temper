@@ -10,6 +10,11 @@ export function isQuestionAboutCard(note: Note | null): boolean {
   return note?.reason === 'question' && note.about.task === 'card';
 }
 
+// temper itself asks one thing only: where the card is, after it lost its place.
+export function isAboutPlace(note: Note | null): boolean {
+  return note?.reason === 'question' && note.from === 'watcher';
+}
+
 export function withAnswer(workKeys: readonly KeyRule[], note: Note | null): readonly KeyRule[] {
   if (!isAnswered(note)) return workKeys;
   return [ANSWER, ...workKeys.map(optionalUnlessConditional)];

@@ -4,7 +4,7 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
-import { talkIn } from './core/decisions/questions.ts';
+import { talkIn, wordOfUser } from './core/decisions/questions.ts';
 import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';
 
@@ -37,16 +37,9 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
 
 // No answers: the user moved the card without one.
 export function goOnWith(stopped: StoppedCard, answers: readonly Answer[]): StoppedCard {
-  const isAnswered = answers.length > 0;
-  if (!isAnswered && hasUntoldQuestion(stopped)) return stopped;
+  if (answers.length === 0 && hasUntoldQuestion(stopped)) return stopped;
   const { plan, events } = stopped.progress;
-  const word: CardEvent = isAnswered ? asOneAnswer(answers) : { kind: 'retried' };
-  return { ...stopped, progress: { plan, events: [...events, word] } };
-}
-
-function asOneAnswer(answers: readonly Answer[]): CardEvent {
-  const answer = answers.map(({ text }) => text).join('\n\n');
-  return { kind: 'user-answered', answer, comments: answers.map(({ id }) => id) };
+  return { ...stopped, progress: { plan, events: [...events, wordOfUser(answers)] } };
 }
 
 // NEEDS YOU gave another reason for the stop, so Ready is no answer to the question: the user is asked it next.

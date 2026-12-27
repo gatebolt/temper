@@ -617,6 +617,26 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
   });
 }
 
+test('the Architect that looks where the card is gives an answer alone, and hears nothing of writing a design', () => {
+  const look: Note = {
+    from: 'watcher',
+    to: 'architect',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'question',
+    questions: ['Where is this card?'],
+  };
+  const block = rulesBlock(invocation('architect', { task: 'card', round: 2, note: look, notePath: 'n.md' }));
+  assert.match(block, /^- answer, required: "answer: <value>"$/m);
+  assert.doesNotMatch(block, /^- (design|files)\b/m);
+  assert.doesNotMatch(block, /[Ww]rite (a|the) design|## Files|when your answer changes it/);
+  assert.match(block, /`\.scratch\/export-csv\/handoffs\/`/);
+  assert.match(block, /say that you can't tell/);
+  assert.match(block, /[Cc]hange nothing/);
+  const [finished] = shownStarts(block);
+  assert.deepEqual(finished.slice(0, 3), ['from: architect', 'to: watcher', 'about: the whole card, round 2']);
+  assert.match(block, /^answer: .*(not|missing)/m);
+});
+
 function refusedReport(role: Role, task: Invocation['task'], round: number): RetryNote {
   return { reason: 'handoff-refused', to: role, about: { role, task, round }, why: 'tests is missing' };
 }

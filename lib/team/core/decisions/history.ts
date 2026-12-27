@@ -48,6 +48,7 @@ export type CardEvent =
   | { kind: 'stopped'; soFar: RoundSoFar | null }
   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
+  | { kind: 'place-unclear'; what: string } // temper asks the Architect to look
   // Code that others committed while the card was stopped.
   | ({ kind: 'others-committed' } & CommitRange);
 // What sends a finished card back to the team.

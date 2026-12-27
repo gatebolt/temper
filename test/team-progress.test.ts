@@ -84,6 +84,7 @@ const EVENTS = {
   'base-merged': [{ kind: 'base-merged' }],
   'scratch-cleared': [{ kind: 'scratch-cleared' }],
   'ready-to-merge': [{ kind: 'ready-to-merge' }],
+  'place-unclear': [{ kind: 'place-unclear', what: 'The Engineer (task 2, round 3): "no" report' }],
   'landing-failed': [
     landingFailed({ reason: 'land-failed', detail: 'GitHub said: "no"' }),
     CI_FAILED,
@@ -190,6 +191,7 @@ test('the lines are those of the agreed format', () => {
     '- temper: merged the base branch',
     '- temper: took .scratch/ out of the branch',
     '- temper: the pull request is ready to merge',
+    '- temper: could not tell where the card was: "The Engineer (task 2, round 3): \\"no\\" report"',
     '- temper: landing failed: "GitHub said: \\"no\\""',
     `- temper: CI failed on ${to}: ["test, \\"lint\\"","build"]`,
     '- temper: conflict in ["lib/a.ts","lib/b.ts"]',
@@ -333,6 +335,7 @@ for (const [what, line] of [
   ['a line cut in the middle of its JSON', '- temper: conflict in ["lib/a.ts","lib/'],
   ['a list of files that is empty', '- temper: conflict in []'],
   ['a list of files with a number', '- temper: conflict in ["lib/a.ts",1]'],
+  ['an unclear place that is no text', '- temper: could not tell where the card was: 5'],
   ['a landing failure that is no text', '- temper: landing failed: 5'],
   ['a refused try without its reason', `${REFUSED_ROUND} [["${SESSION}"]]`],
   ['a refused try of half a session', `${REFUSED_ROUND} [["7c9e6679","no key",0]]`],

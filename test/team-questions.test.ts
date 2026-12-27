@@ -83,7 +83,8 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
 }
 
 function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
-  return nextStep({ plan, events });
+  const step = nextStep({ plan, events });
+  return step;
 }
 
 function roleAfter(events: readonly CardEvent[], plan = twoTasks): RoleStep {
@@ -456,6 +457,89 @@ for (const [what, events, message] of [
   });
 }
 
+const WHAT = 'The Engineer (task 2, round 1): its report is not in the branch';
+const UNCLEAR: CardEvent = { kind: 'place-unclear', what: WHAT };
+const LOOK_QUESTION = `temper could not tell where this card is. ${WHAT}. What of that step is finished, and what is not?`;
+const FOUND = 'lib/csv.ts is written, and its test is missing.';
+
+function lookAfter(events: readonly CardEvent[]): RoleStep {
+  const look = roleAfter(events);
+  assert.deepEqual([look.role, look.task, look.note?.from], ['architect', 'card', 'watcher']);
+  return look;
+}
+
+test('an unclear place asks the Architect', () => {
+  const soFar = soFarOf(ENGINEER);
+  const said: CardEvent[] = [...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }];
+  const unclear = [...said, UNCLEAR];
+  const look = lookAfter(unclear);
+  assert.deepEqual(look.note, {
+    reason: 'question',
+    from: 'watcher',
+    to: 'architect',
+    about: { role: null, task: 'card', round: 2 },
+    questions: [LOOK_QUESTION],
+  });
+  assert.deepEqual([look.round, look.answers, look.soFar], [2, [], null]);
+  const before = roleAfter(said);
+  assert.deepEqual(roleAfter([...unclear, answers(look, FOUND)]), {
+    ...before,
+    answers: [
+      ...before.answers,
+      { ...TO_ENGINEER, from: 'architect', questions: [LOOK_QUESTION], answer: FOUND, notes: null },
+    ],
+  });
+});
+
+test('an unclear place while an expert is at work on a question asks the Architect, and then that expert goes on', () => {
+  const asked = [...BEFORE_TASK_2, asks(ENGINEER, 'tech-lead')];
+  const expert = roleAfter(asked);
+  const looked = [...asked, UNCLEAR, answers(lookAfter([...asked, UNCLEAR]), FOUND)];
+  const goesOn = roleAfter(looked);
+  assert.deepEqual([nameOf(goesOn), goesOn.note, goesOn.answers[0].answer], [nameOf(expert), expert.note, FOUND]);
+  const engineer = roleAfter([...looked, answers(goesOn)]);
+  assert.deepEqual([nameOf(engineer), engineer.answers[0].answer], [nameOf(ENGINEER), REPLY]);
+});
+
+test('an unclear place while the Architect was at work and had asked the user gives it both answers in its next round', () => {
+  const architect = roleAfter([]);
+  const events: CardEvent[] = [
+    asks(architect, 'user'),
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+    UNCLEAR,
+  ];
+  const goesOn = roleAfter([...events, answers(lookAfter(events), FOUND)]);
+  assert.deepEqual([nameOf(goesOn), goesOn.note, goesOn.soFar], ['architect card r2', null, soFarOf(architect)]);
+  assert.deepEqual(
+    goesOn.answers.map(({ answer, about }) => [answer, about.round]),
+    [
+      ['30 days', 2],
+      [FOUND, 2],
+    ],
+  );
+});
+
+test('an Architect that waits for the Researcher goes on after a look, in its next round', () => {
+  const looked = [...ARCHITECT_ASKED, UNCLEAR, answers(lookAfter([...ARCHITECT_ASKED, UNCLEAR]), FOUND)];
+  const researcher = roleAfter(looked);
+  const architect = roleAfter([...looked, answers(researcher, 'It is safe.')]);
+  assert.deepEqual([nameOf(architect), architect.answers[0].answer], ['architect card r3', 'It is safe.']);
+});
+
+test('the look counts neither as a question nor as a hop', () => {
+  const twice = [1, 2].reduce(
+    (events: CardEvent[]) => askedAndAnswered(events, 'architect'),
+    during('tech-writer card r1', follow(twoTasks)),
+  );
+  const looked = [...twice, UNCLEAR, answers(lookAfter([...twice, UNCLEAR]), FOUND)];
+  const third = [...looked, asks(roleAfter(looked), 'architect')];
+  assert.equal(roleAfter(third).role, 'architect');
+
+  const techLeadAsked = [...BEFORE_TASK_2, asks(ENGINEER, 'tech-lead'), UNCLEAR];
+  const lookAsked = [...techLeadAsked, asks(lookAfter(techLeadAsked), 'researcher')];
+  assert.equal(roleAfter(lookAsked).role, 'researcher');
+});
+
 const FIX_FAILED_TWICE = follow(twoTasks, {
   rounds: { 'reviewer 1 r1': found(blockingFinding('R1')), 'reviewer 1 r2': STILL_R1, 'reviewer 1 r3': STILL_R1 },
 });
@@ -741,7 +825,7 @@ function maybeComment({ events, comments }: CardHistory, chance: Chance): void {
   if (!chance.happens(0.3)) return;
   const text = `comment ${comments.length + 1}`;
   comments.push(text);
-  events.push(commented({ id: text, author: 'ana', text, place: null }));
+  events.push(commented({ id: `comment-${comments.length}`, author: 'ana', text, place: null }));
 }
 
 // Comments can come while GitHub's checks run, after they passed or failed, and again before anybody read the first.
