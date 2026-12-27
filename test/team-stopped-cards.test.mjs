@@ -5,6 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
+import { goOnWith } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -597,6 +598,14 @@ describe('nothing is done twice', { concurrency: 2 }, () => {
   });
 });
 
+test('the answers of a held card are kept as one, with the comments that they stand in', () => {
+  const answers = [{ id: 'm1', text: 'Name and date.' }, { id: 'm4', text: 'And the price.' }];
+  const { progress } = goOnWith({ wayOn: 'answer', progress: { plan: null, events: [] } }, answers);
+  assert.deepEqual(progress.events, [
+    { kind: 'user-answered', answer: 'Name and date.\n\nAnd the price.', comments: ['m1', 'm4'] },
+  ]);
+});
+
 describe('the claim of a held card', { concurrency: 3 }, () => {
   const polled = async (t) => {
     t.ctx.cards = await t.ctx.board.listCards();
@@ -644,7 +653,7 @@ describe('the claim of a held card', { concurrency: 3 }, () => {
     await engineerGoesOn(t);
     await t.build.stop(t.ctx, WHY);
     const { plan, events } = beforeAnswer.progress;
-    const answered = { kind: 'user-answered', answer: ANSWER };
+    const answered = { kind: 'user-answered', answer: ANSWER, comments: ['m1'] };
     t.m.stoppedCards.set(t.task.id, {
       ...beforeAnswer, wayOn: 'ready', answersBefore: null, progress: { plan, events: [...events, answered, events.at(-1)] },
       tipAtStop: { commit: git(t.worktree, 'rev-parse', 'HEAD') },

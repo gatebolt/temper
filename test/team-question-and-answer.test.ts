@@ -83,7 +83,7 @@ test("an Engineer's two questions come back from the Architect with their answer
   assert.ok(reply.kind === 'done' && typeof reply.fields.answer === 'string');
 
   const events: CardEvent[] = [
-    { kind: 'asked', handoff: asked, soFar: SO_FAR },
+    { kind: 'asked', handoff: asked, soFar: SO_FAR, endCommit: '4f1c2ab' },
     { kind: 'answered', handoff: reply, startCommit: '9b2e0d1', endCommit: '4f1c2ab' },
   ];
   const answers = answersFor(asked, talkIn(events));

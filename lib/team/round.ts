@@ -83,8 +83,8 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
 
 export function soFarOf({ step, order, startCommit, failedTries, earlierSessions }: Round): RoundSoFar {
   const { model, reason } = step;
-  const [oldest, ...later] = [...earlierSessions, order.invocation.sessionId];
-  return { startCommit, sessions: [oldest, ...later], refusedTries: failedTries, model, reason };
+  const sessions = [...earlierSessions, order.invocation.sessionId];
+  return { startCommit, sessions, refusedTries: failedTries, model, reason };
 }
 
 // Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role

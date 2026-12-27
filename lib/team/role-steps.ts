@@ -24,7 +24,7 @@ import {
   roleStarts,
   roundEndInWords,
 } from './core/ticket/story-changes.ts';
-import type { SessionResult } from './core/types.ts';
+import type { QuestionHandoff, SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -47,6 +47,7 @@ export type EndedRole = {
   log: string | null;
   report: string | null;
   accepted: AcceptedRound | null;
+  asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
   retryReason: string | null;
   designFiles?: string[];
@@ -89,20 +90,25 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   });
   const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
-    if (hasAsked(result)) saveUnfinishedWork(round, team.worktree);
+    const question = questionIn(result);
+    if (question !== null) saveUnfinishedWork(round, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
-    if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
-      return { ...role, report, accepted: null };
+    if (question !== null) {
+      return { ...role, report, accepted: null, asked: { handoff: question, endCommit: team.worktree.head() } };
     }
-    return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
+    if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
+      return { ...role, report, accepted: null, asked: null };
+    }
+    const accepted = { handoff: result.handoff, startCommit, endCommit: team.worktree.head() };
+    return { ...role, report, accepted, asked: null };
   } catch (err) {
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, problem: role.problem ?? unread, retryReason: null };
+    return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, retryReason: null };
   }
 }
 
-function hasAsked(result: SessionResult): boolean {
-  return result.kind === 'accepted' && result.handoff.kind === 'question';
+function questionIn(result: SessionResult): QuestionHandoff | null {
+  return result.kind === 'accepted' && result.handoff.kind === 'question' ? result.handoff : null;
 }
 
 function verdictOn(

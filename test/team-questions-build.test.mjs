@@ -226,6 +226,16 @@ test('a question for the user stops the card with the question and how to answer
   assertLogIsKept(t, askerId);
 });
 
+test('a question knows the commit that saved the unfinished files of the role that asked', async () => {
+  const [ask] = asksFirst('user');
+  const t = await claimed({ work: { 'engineer 1': [[{ sh: 'mkdir -p lib && echo x > lib/left.txt' }, ...ask]] } });
+  await t.finish();
+  const saved = git(t.worktree, 'log', '-1', '--format=%H', '--', 'lib/left.txt');
+  assert.notEqual(saved, '');
+  const { events } = t.m.stoppedCards.get(t.task.id).progress;
+  assert.deepEqual(events.flatMap(({ kind, endCommit }) => (kind === 'asked' ? [endCommit] : [])), [saved]);
+});
+
 for (const to of ['architect', 'user']) {
   test(`unfinished files that git can't save stop the card with git's reason, asked of the ${to}`, async () => {
     const [ask] = asksFirst(to);
@@ -234,5 +244,8 @@ for (const to of ['architect', 'user']) {
     await assertStopped(t, /temper could not use the worktree:\n```text\nerror: 'docs\/a\.md' is beyond a symbolic link\n```/);
     assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);
     stepWith(t, 'The Engineer (task 1) asked ');
+    const { events } = t.m.stoppedCards.get(t.task.id).progress;
+    assert.deepEqual(events.filter(({ kind }) => kind === 'asked'), []);
+    assert.deepEqual(events.at(-1).soFar.sessions, sessionsBy(t, 'engineer', 1), 'the round is still open');
   });
 }

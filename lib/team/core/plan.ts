@@ -18,7 +18,7 @@ type Section = { n: number; name: string; lines: string[] };
 type PathsKey = 'Files' | 'Tests';
 type FixedKey = 'Model' | PathsKey | 'Criteria';
 
-const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
+export const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
 const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)';
 const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;

@@ -188,7 +188,7 @@ test('the design and the plan are no decisions', () => {
   assert.equal(whatNow([GATE, plan, FIX, GATE], 'landing', 'card'), 'decide');
 });
 
-const ANSWERED: CardEvent = { kind: 'user-answered', answer: 'Quote every field.' };
+const ANSWERED: CardEvent = { kind: 'user-answered', answer: 'Quote every field.', comments: ['m1'] };
 const RETRIED: CardEvent = { kind: 'retried' };
 const SENT_UP = roundBy('engineer', { fields: { 'outside-design': ['README.md — a line is gone'] } });
 const FAILED_DECISION: CardEvent[] = [GATE, FIX, GATE, DECISION, FIX, GATE];

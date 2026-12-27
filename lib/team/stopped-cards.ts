@@ -1,3 +1,4 @@
+import type { Answer } from '../watch/answers.ts';
 import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
@@ -35,12 +36,17 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
 }
 
 // No answers: the user moved the card without one.
-export function goOnWith(stopped: StoppedCard, answers: readonly string[]): StoppedCard {
+export function goOnWith(stopped: StoppedCard, answers: readonly Answer[]): StoppedCard {
   const isAnswered = answers.length > 0;
   if (!isAnswered && hasUntoldQuestion(stopped)) return stopped;
   const { plan, events } = stopped.progress;
-  const word: CardEvent = isAnswered ? { kind: 'user-answered', answer: answers.join('\n\n') } : { kind: 'retried' };
+  const word: CardEvent = isAnswered ? asOneAnswer(answers) : { kind: 'retried' };
   return { ...stopped, progress: { plan, events: [...events, word] } };
+}
+
+function asOneAnswer(answers: readonly Answer[]): CardEvent {
+  const answer = answers.map(({ text }) => text).join('\n\n');
+  return { kind: 'user-answered', answer, comments: answers.map(({ id }) => id) };
 }
 
 // NEEDS YOU gave another reason for the stop, so Ready is no answer to the question: the user is asked it next.

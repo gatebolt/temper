@@ -6,6 +6,8 @@ export const ANSWER_CANNOT_HELP = "An answer can't bring this card on. Do what i
 
 // Each comment's whole text, by its id.
 export type Answers = ReadonlyMap<string, string>;
+// `text` is what stands after `Answer:`, and `id` is that of its comment.
+export type Answer = { id: string; text: string };
 
 const ANSWER = /^\s*answer:\s*(\S[^]*)$/i;
 // The board writes the second one when the card is in Blocked already.
@@ -20,9 +22,12 @@ export function answersNow(comments: readonly Comment[], botId: string): Answers
 }
 
 // Those that are new or changed since `before`, oldest first.
-export function answersIn(comments: readonly Comment[], botId: string, before: Answers): string[] {
+export function answersIn(comments: readonly Comment[], botId: string, before: Answers): Answer[] {
   const added = answerComments(comments, botId).filter(({ id, content }) => before.get(id) !== content);
-  return added.flatMap((comment) => answerOf(comment) ?? []);
+  return added.flatMap((comment) => {
+    const text = answerOf(comment);
+    return text === undefined ? [] : [{ id: comment.id, text }];
+  });
 }
 
 // Null too when temper has moved the card since.

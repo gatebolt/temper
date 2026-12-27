@@ -88,11 +88,9 @@ function afterReport({ o, onTeam, progress }: Build, role: EndedRole): Advance['
   };
 }
 
-// Null when temper did not accept the report: the round goes on, or stops there.
-function eventOf({ round, result, accepted }: EndedRole): CardEvent | null {
-  if (result.kind === 'accepted' && result.handoff.kind === 'question') {
-    return { kind: 'asked', handoff: result.handoff, soFar: soFarOf(round) };
-  }
+// Null when temper did not accept the report, or could not read the worktree: the round goes on, or stops there.
+function eventOf({ round, result, accepted, asked }: EndedRole): CardEvent | null {
+  if (asked !== null) return { kind: 'asked', ...asked, soFar: soFarOf(round) };
   if (accepted === null) return null;
   if (failedGatesOf(result).length > 0) return { kind: 'gate-in-doubt', ...accepted };
   return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };

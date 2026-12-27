@@ -27,7 +27,7 @@ type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
 export type RefusedTry = FailedTry & { answersBefore: number };
 export type RoundSoFar = {
   startCommit: string;
-  sessions: readonly [string, ...string[]]; // oldest first
+  sessions: readonly string[]; // oldest first; none when temper knows none
   refusedTries: readonly RefusedTry[];
   // As at the start of the round: an answer can change the plan, which chooses the model.
   model: Model;
@@ -42,11 +42,11 @@ export type CardEvent =
   | { kind: 'ready-to-merge' }
   // Only ever on a finished card.
   | { kind: 'commented'; comments: readonly [PrComment, ...PrComment[]] }
-  | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar }
+  | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar; endCommit: string }
   // An expert's answer, never a decision.
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
-  | { kind: 'user-answered'; answer: string }
+  | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
   // Code that others committed while the card was stopped.
   | ({ kind: 'others-committed' } & CommitRange);

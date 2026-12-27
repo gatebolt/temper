@@ -72,7 +72,7 @@ function withNewTries(soFar: RoundSoFar): RoundSoFar {
 function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
   const { role, task, round } = asker;
   const handoff = { kind: 'question', role, task, round, sessionId: 's1', summary: 'Asked.' } as const;
-  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker) };
+  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker), endCommit: 'c1' };
 }
 
 const NOTES = '.scratch/export-csv/research/safety.md';
@@ -255,7 +255,7 @@ for (const [name, about] of [
     const fourth = [...three, asks(asker, 'architect')];
     const question = userQuestionAfter(fourth);
     assert.deepEqual([question.askedOf, question.whyUser], ['user', `3 questions about ${about} were already asked`]);
-    const answered: CardEvent[] = [...fourth, { kind: 'user-answered', answer: 'Yes.' }];
+    const answered: CardEvent[] = [...fourth, { kind: 'user-answered', answer: 'Yes.', comments: ['m1'] }];
     assert.equal(roleAfter([...answered, asks(roleAfter(answered), 'architect')]).role, 'architect');
   });
 }
@@ -273,7 +273,11 @@ test('questions about one task do not count for another task or for the whole ca
 });
 
 test("the user's answer goes to the role that asked", () => {
-  const events: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'user-answered', answer: '30 days' }];
+  const events: CardEvent[] = [
+    ...BEFORE_TASK_2,
+    asks(ENGINEER, 'user'),
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+  ];
   assert.deepEqual(roleAfter(events), {
     ...ENGINEER,
     answers: [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: '30 days', notes: null }],
@@ -290,12 +294,15 @@ test('a card moved to Ready without an answer tells the role that there is none'
 test('a card held while its question waits for the user still waits for the answer', () => {
   const held: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'stopped', soFar: null }];
   assert.equal(userQuestionAfter(held).handoff.role, 'engineer');
-  const { answers: given, soFar } = roleAfter([...held, { kind: 'user-answered', answer: '30 days' }]);
+  const { answers: given, soFar } = roleAfter([
+    ...held,
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+  ]);
   assert.deepEqual([given[0].questions, soFar], [[QUESTION], soFarOf(ENGINEER)]);
 });
 
 for (const [event, answer] of [
-  [{ kind: 'user-answered', answer: 'Use pnpm.' }, 'Use pnpm.'],
+  [{ kind: 'user-answered', answer: 'Use pnpm.', comments: ['m1'] }, 'Use pnpm.'],
   [{ kind: 'retried' }, null],
 ] satisfies [CardEvent, string | null][]) {
   test(`${event.kind} after a stop without a question goes to the role that stopped`, () => {
@@ -462,7 +469,11 @@ const failsAgain = (step: RoleStep): CardEvent[] => {
 
 test("the user's answer after a failed decision reaches the Engineer, in place of that decision", () => {
   assert.equal(stepAfter(AT_THE_USER).kind, 'ask-user');
-  const step = roleAfter([...AT_THE_USER, STOPPED, { kind: 'user-answered', answer: 'Use the csv package.' }]);
+  const step = roleAfter([
+    ...AT_THE_USER,
+    STOPPED,
+    { kind: 'user-answered', answer: 'Use the csv package.', comments: ['m1'] },
+  ]);
   assert.equal(nameOf(step), 'engineer 1 r4');
   assert.deepEqual(findingIdsOf(step.note), ['R1']);
   assert.deepEqual(
@@ -529,7 +540,11 @@ test('a file sent up in the one more fix asks the user at once, with all that wa
 
 test('the failures that a decision was about are still told when the user answered during that decision', () => {
   const [decision, ...afterDecision] = AT_THE_USER.slice(-3);
-  const deciding: CardEvent[] = [...AT_THE_USER.slice(0, -3), STOPPED, { kind: 'user-answered', answer: 'Quote it.' }];
+  const deciding: CardEvent[] = [
+    ...AT_THE_USER.slice(0, -3),
+    STOPPED,
+    { kind: 'user-answered', answer: 'Quote it.', comments: ['m1'] },
+  ];
   assert.equal(nameOf(roleAfter(deciding)), 'tech-lead card r2');
   const asked = stepAfter([...deciding, decision, ...afterDecision]);
   assert.deepEqual(asked, stepAfter(AT_THE_USER));
@@ -591,7 +606,7 @@ for (const [judge, afterwards] of [
     const goesOn: CardEvent[] = [
       ...before,
       { kind: 'stopped', soFar },
-      { kind: 'user-answered', answer: REPLY },
+      { kind: 'user-answered', answer: REPLY, comments: ['m1'] },
       BY_USER,
     ];
     const step = roleAfter(goesOn);
@@ -602,7 +617,7 @@ for (const [judge, afterwards] of [
   test(`${judge} that asked the user gets the answer first, though others committed code meanwhile`, () => {
     const before = during(judge, follow(twoTasks));
     const asked = [...before, asks(roleAfter(before), 'user'), STOPPED];
-    const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY }, BY_USER];
+    const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }, BY_USER];
     const order = orderUntilLanding(goesOn);
     assert.deepEqual(order.slice(-1 - afterwards.length), [judge, ...afterwards]);
     const asker = roleAfter(judge.startsWith('check') ? [...goesOn, { kind: 'scratch-cleared' }] : goesOn);
@@ -683,7 +698,7 @@ function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Ou
 }
 
 function saidByUser({ oneOf }: Chance): CardEvent {
-  return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY }]);
+  return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }]);
 }
 
 function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | null {

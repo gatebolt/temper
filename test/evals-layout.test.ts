@@ -421,7 +421,7 @@ function stepAfterScaffold(dir: string): RoleStep {
     assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
     if (handoff.kind === 'question') {
       const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], refusedTries: [], model, reason };
-      events.push({ kind: 'asked', handoff, soFar });
+      events.push({ kind: 'asked', handoff, soFar, endCommit: '' });
     } else {
       events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
     }
@@ -430,7 +430,7 @@ function stepAfterScaffold(dir: string): RoleStep {
   if (nextStep({ plan: known, events }).kind === 'ask-question') {
     const [answered] = invocation.retryNotes;
     assert.ok(answered.reason === 'answered' && answered.answer !== null, JSON.stringify(answered));
-    events.push({ kind: 'user-answered', answer: answered.answer });
+    events.push({ kind: 'user-answered', answer: answered.answer, comments: ['m1'] });
   }
   events.push(...commentsOf(readEvalCase(join(dir, 'invocation.json'))));
   return runStep(known, events);
