@@ -219,7 +219,7 @@ describe('there is no second try, and the first one is on the card', { concurren
 
   test('when the card has reached its cost limit', async () => {
     const t = await claimed({ ...architects(REFUSED, GOOD), limits: { cardCostLimitUsd: COST } });
-    await assertStopped(t, /The card has reached its cost limit: cost \$0\.25 of \$0\.25/);
+    await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$0\.25 of \$0\.25/);
     assertOnlyFirst(t);
   });
 

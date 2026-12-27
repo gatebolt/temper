@@ -17,6 +17,7 @@ import {
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
+import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { saveUnfinishedWork, workerOf } from './round.ts';
 import { reasonOf } from './session-result.ts';
 import { deleteLocalFiles, hold } from './stopped-cards.ts';
@@ -135,6 +136,7 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
     case 'leave': {
       const why = `the card was moved to ${ending.column}`;
       await leaveCard(build, ctx, { why, prUrl, left: whatIsLeft(build, lastPush, 'ready') });
+      replyAfterMove(build, build.progress.events, ending.column);
       return hold(build.m, ctx, build, 'user-moved');
     }
     case 'pull-request-ended':
@@ -154,6 +156,7 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
     build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
   }
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
+  replyAfterBlock(build, build.progress.events, needs);
   hold(m, ctx, build, needs.wayOn);
 }
 

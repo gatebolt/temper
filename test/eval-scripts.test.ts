@@ -131,6 +131,19 @@ test('a case file takes a note that asks for a decision', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+const comment = { n: 1, author: 'ana', text: 'Rename it', place: { file: 'lib/a.ts', line: 3 }, decided: null };
+
+test('a case file takes a note with comments on a pull request', () => {
+  const onFile = { ...comment, n: 2, place: { file: 'lib/a.ts', line: null }, decided: 'it gets another name' };
+  const note: Note = {
+    ...header,
+    reason: 'changes-requested',
+    comments: [comment, onFile, { ...comment, n: 3, place: null }],
+  };
+  const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
+  assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+});
+
 for (const [what, note] of [
   [
     'that asks for a decision on nothing',
@@ -138,6 +151,12 @@ for (const [what, note] of [
   ],
   ["without its reason's own fields", { ...header, reason: 'question' }],
   ['about red CI that names no check', { ...header, reason: 'ci-failed', log: 'one test failed' }],
+  ['with no comment', { ...header, reason: 'changes-requested', comments: [] }],
+  [
+    'with a comment that names no line',
+    { ...header, reason: 'changes-requested', comments: [{ ...comment, place: { file: 'lib/a.ts' } }] },
+  ],
+  ['with a comment that has no number', { ...header, reason: 'changes-requested', comments: [{ ...comment, n: 0 }] }],
   ['with no about', { from: header.from, to: header.to, reason: 'root-cause' }],
   ['from a party that does not exist', { ...questionNote, from: 'manager' }],
   ['to someone who is not a role', { ...questionNote, to: 'user' }],

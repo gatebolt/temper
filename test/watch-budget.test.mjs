@@ -19,7 +19,7 @@ test('a watch.json that already sets cardCostLimitUsd keeps that limit', async (
   const t = await claimedAndSpent(30, { watch: '{ "cardCostLimitUsd": 25 }' });
   await buildNextCard(t.opts);
   assert.equal(await t.column('s'), 'Blocked');
-  assert.match(t.needsYou('s')[0], /The card has reached its cost limit: cost \$30\.00 of \$25\.00\./);
+  assert.match(t.needsYou('s')[0], /The card has reached its cost limit:\n```text\ncost \$30\.00 of \$25\.00\n```/);
   assert.deepEqual(sessionTickets(t), []);
 });
 

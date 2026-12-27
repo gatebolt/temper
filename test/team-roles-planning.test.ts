@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
 import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
@@ -141,6 +142,66 @@ for (const [what, lines, reason] of [
     assert.deepEqual(techLead(...lines), { refused: `tech-lead handoff: ${reason}` });
   });
 }
+
+const aComment = (n: number) => ({ n, author: 'ana', text: `comment ${n}`, place: null, decided: null });
+const COMMENTS: Note = {
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'changes-requested',
+  comments: [aComment(1), aComment(2), aComment(3)],
+};
+const ANSWERED = ['comments:', '- P1 — change — the text becomes "Download"', '- P2 — no change — it is a CSV file'];
+const UNCLEAR = '- P3 – unclear – which one — the top one – or the other?';
+
+function answerToComments(...lines: string[]): ReturnType<typeof readHandoff> {
+  const text = handoff(...startLines('tech-lead'), ...lines);
+  return readHandoff('card.tech-lead.r1.s1.md', text, { ...facts, note: COMMENTS });
+}
+
+test('Tech lead: each comment is answered as change, no change or unclear, in any order', () => {
+  const [key, change, noChange] = ANSWERED;
+  const read = answerToComments(key, UNCLEAR, change, noChange);
+  assert.ok('kind' in read && read.kind === 'done', JSON.stringify(read));
+  assert.deepEqual(commentAnswersIn(read), [
+    { n: 3, kind: 'unclear', words: 'which one — the top one – or the other?' },
+    { n: 1, kind: 'change', words: 'the text becomes "Download"' },
+    { n: 2, kind: 'no change', words: 'it is a CSV file' },
+  ]);
+});
+
+test('Tech lead: a report without comments has no answers to any', () => {
+  const read = techLead('points: 3', PLAN, 'tasks: 2');
+  assert.ok('kind' in read && read.kind === 'done', JSON.stringify(read));
+  assert.deepEqual(commentAnswersIn(read), []);
+});
+
+const COMMENT_ITEMS = '"comments:" then "- <id> — change|no change|unclear — <one sentence>" lines';
+
+for (const [what, lines, reason] of [
+  ['a comment left out', ANSWERED, 'comments: P3 has no answer'],
+  ['a comment answered twice', [...ANSWERED, UNCLEAR, '- P1 — unclear — what?'], 'comments: P1 is answered twice'],
+  [
+    'an answer to no comment of the note',
+    [...ANSWERED, UNCLEAR, '- P4 — change — x'],
+    'comments: P4 is not in the note',
+  ],
+  ['no answers at all', ['points: 3', PLAN, 'tasks: 2'], 'unknown keys points, plan, tasks; the keys are comments'],
+  ['a plan beside the answers', [...ANSWERED, UNCLEAR, PLAN], 'unknown key plan; the keys are comments'],
+  ['an answer beside the answers', [...ANSWERED, UNCLEAR, 'answer: Yes.'], 'unknown key answer; the keys are comments'],
+  ['another kind of answer', ['comments:', '- P1 — maybe — x'], `comments: expected ${COMMENT_ITEMS}: P1 — maybe — x`],
+  ['an answer without words', ['comments:', '- P1 — change'], `comments: expected ${COMMENT_ITEMS}: P1 — change`],
+] satisfies [string, string[], string][]) {
+  test(`Tech lead on comments: ${what} is refused`, () => {
+    assert.deepEqual(answerToComments(...lines), { refused: `tech-lead handoff: ${reason}` });
+  });
+}
+
+test('Tech lead: without comments in the note, answers to comments are an unknown key', () => {
+  assert.deepEqual(techLead(...ANSWERED), {
+    refused: 'tech-lead handoff: unknown key comments; the keys are points, plan, tasks, split',
+  });
+});
 
 function questionTo(role: Role): Note {
   return {

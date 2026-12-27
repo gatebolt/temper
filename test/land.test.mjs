@@ -101,8 +101,10 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToFix: async (_card, failure) => { askedToFix.push(failure); return false; },
+    sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return false; },
     finishSending: async () => false,
+    takeNewComments: async () => false,
+    sayPlaceLost: () => {},
     isHeld: () => true,
   };
   const land = (over = {}) => getCard().then((c) => landCard({
@@ -348,7 +350,7 @@ test('a red gate Blocks the ticket, and its draft stays as it was', async () => 
 });
 
 // What the watcher gives the land for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, work) => { sent.push([card.ticket, work]); return true; } });
 
 for (const [what, gates, over, detail] of [
   ['fails', CARD_ONLY, {}, `gate failed: ${CARD_ONLY}`],
@@ -359,7 +361,7 @@ for (const [what, gates, over, detail] of [
     const sent = [];
     const result = await t.land({ ...over, ...holdingTheCard(sent) });
     assert.deepEqual(result, { ok: false, reason: detail });
-    assert.deepEqual(sent, [[t.ticket, { reason: 'land-failed', detail }]]);
+    assert.deepEqual(sent, [[t.ticket, { kind: 'landing-failed', failure: { reason: 'land-failed', detail } }]]);
     assert.equal((await t.getCard()).column, 'In Progress');
     assert.ok(!t.comments().some((c) => c.includes('NEEDS YOU')));
     assert.deepEqual(t.pushes(), []);
@@ -373,7 +375,7 @@ test('what a failed gate said reaches the fix without the secrets in it, those i
   commitFile(t.worktree, 'said.txt', `error: ${'x'.repeat(186)} ${inTheError}\n`, 'what the gate says');
   const sent = [];
   await t.land({ secrets: () => [inTheError, inTheCommand], ...holdingTheCard(sent) });
-  const [[, { detail }]] = sent;
+  const [[, { failure: { detail } }]] = sent;
   assert.match(detail, /^gate failed: test ! -f said\.txt \|\| \(cat said\.txt >&2 && false \*\*\*\): error: x+ \*\*\*$/);
 });
 

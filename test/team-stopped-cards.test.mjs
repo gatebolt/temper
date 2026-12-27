@@ -124,9 +124,9 @@ describe('a stopped card', { concurrency: 3 }, () => {
 
   test('that reached its cost limit goes on with a new budget', async () => {
     const t = await claimed({ limits: { cardCostLimitUsd: 2 * COST } });
-    await stops(t, /cost limit: cost \$0\.50 of \$0\.50/);
+    await stops(t, /cost limit:\n```text\ncost \$0\.50 of \$0\.50/);
     await goesOn(t, READY);
-    await stops(t, /cost limit: cost \$0\.50 of \$0\.50/);
+    await stops(t, /cost limit:\n```text\ncost \$0\.50 of \$0\.50/);
     assert.deepEqual(rolesThatRan(t).slice(2), ['engineer 1', 'reviewer 1']);
   });
 
@@ -159,7 +159,7 @@ describe('a stopped card', { concurrency: 3 }, () => {
     board.createCard = async () => {
       throw new KaneoError({ status: 400, code: 'BAD_REQUEST', message: 'no such type' });
     };
-    await stops(t, /could not make and link the new card/);
+    await stops(t, /could not make and link the new card:\n```text\n.*no such type.*\nits title is "[^"\n]+"\n```/);
     board.createCard = createCard;
     await goesOn(t, READY);
     await t.pollUntil(() => sessionsBy(t, 'engineer', 1).length === 3, 'the Engineer to go on');

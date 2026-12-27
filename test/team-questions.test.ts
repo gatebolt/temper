@@ -8,19 +8,23 @@ import {
   type LandingFailure,
   type RoundSoFar,
 } from '../lib/team/core/decisions/history.ts';
+import { commentsToRead } from '../lib/team/core/decisions/comment-round.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
 import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
-import type { Fields, HandoffName, Model, Party } from '../lib/team/core/types.ts';
+import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
+import type { CommentAnswer, Fields, HandoffName, Model, Party } from '../lib/team/core/types.ts';
 import {
   accepted,
   ANSWER,
+  answersComments,
   asksFor,
   blockingFinding,
   CI_FAILED,
+  commented,
   CONFLICT,
   follow,
   found,
@@ -637,6 +641,7 @@ const HISTORIES = 20_000;
 const MOST_STEPS_ALONE = 400;
 // Later ones would hide a loop, as each word of the user starts the count again.
 const STOPS_AND_QUESTIONS_UNTIL = 120;
+const ANSWER_KINDS: CommentAnswer['kind'][] = ['change', 'no change', 'unclear'];
 const LANDING_FAILURES: LandingFailure[] = [GATE_FAILED, CI_FAILED, CONFLICT];
 
 function randomFrom(seed: number): () => number {
@@ -661,7 +666,11 @@ function chanceFrom(seed: number): Chance {
 
 function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Outcome {
   if (note?.reason === 'decision-needed') return { fields: { answer: ANSWER } };
+  if (role === 'tech-lead' && note?.reason === 'changes-requested') {
+    return answersComments(...note.comments.map(() => oneOf(ANSWER_KINDS)));
+  }
   if (role === 'engineer') {
+    if (note?.reason === 'changes-requested') return {};
     if (note?.reason === 'ci-failed' && happens(0.3)) return NOTHING_TO_FIX;
     return note !== null && happens(0.2) ? NEEDS_README : {};
   }
@@ -687,7 +696,9 @@ function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | n
     case 'clear-scratch':
       return { kind: 'scratch-cleared' };
     case 'land':
-      return chance.happens(0.6) ? null : { kind: 'landing-failed', failure: chance.oneOf(LANDING_FAILURES) };
+      return chance.happens(0.6)
+        ? { kind: 'ready-to-merge' }
+        : { kind: 'landing-failed', failure: chance.oneOf(LANDING_FAILURES) };
     case 'run':
       if (mayAsk && chance.happens(0.25)) return asks(step, chance.oneOf(MAY_ASK[step.role]));
       if (step.note?.reason === 'question') return answers(step);
@@ -709,32 +720,77 @@ function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | nul
   assert.deepEqual([nameOf(next), next.note], [nameOf(step), step.note]);
 }
 
+type CardHistory = { events: CardEvent[]; comments: string[]; shown: Set<string>; built: Set<string> };
+
+function maybeComment({ events, comments }: CardHistory, chance: Chance): void {
+  if (!chance.happens(0.3)) return;
+  const text = `comment ${comments.length + 1}`;
+  comments.push(text);
+  events.push(commented({ id: text, author: 'ana', text, place: null }));
+}
+
+// Comments can come while GitHub's checks run, after they passed or failed, and again before anybody read the first.
+function land(history: CardHistory, step: Step, chance: Chance, isEarly: boolean): 'over' | 'goes on' {
+  const { events } = history;
+  if (isEarly) maybeComment(history, chance);
+  const outcome = randomEvent(step, chance, isEarly);
+  assert.ok(outcome !== null);
+  events.push(outcome);
+  if (isEarly) maybeComment(history, chance);
+  if (isEarly) maybeComment(history, chance);
+  if (events.at(-1)?.kind !== 'ready-to-merge') return 'goes on';
+  if (commentsToRead(events) === null) return 'over';
+  events.push(STOPPED, { kind: 'retried' });
+  return 'goes on';
+}
+
+function noteWhatIsShown({ shown, built }: CardHistory, { role, note }: RoleStep): void {
+  if (note?.reason !== 'changes-requested') return;
+  for (const { text } of note.comments) (role === 'tech-lead' ? shown : built).add(text);
+}
+
+function changesAskedForIn(event: CardEvent, step: Step): string[] {
+  if (event.kind !== 'round' || step.kind !== 'run' || step.note?.reason !== 'changes-requested') return [];
+  const changed = commentAnswersIn(event.handoff).filter(({ kind }) => kind === 'change');
+  return step.note.comments.filter(({ n }) => changed.some((answer) => answer.n === n)).map(({ text }) => text);
+}
+
 const isBetweenRounds = (step: Step) =>
   step.kind === 'run' ? step.soFar === null : step.kind !== 'ask-user' && step.kind !== 'ask-question';
 const isByUser = ({ kind }: CardEvent) => kind === 'retried' || kind === 'user-answered';
 
 function playHistory(seed: number): Step['kind'] {
   const chance = chanceFrom(seed);
-  const events: CardEvent[] = [];
+  const history: CardHistory = { events: [], comments: [], shown: new Set(), built: new Set() };
+  const { events, comments, shown, built } = history;
+  const toBuild = new Set<string>();
   while (events.length - events.findLastIndex(isByUser) <= MOST_STEPS_ALONE) {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const plan = isPlanned ? twoTasks : null;
     const step = nextStep({ plan, events });
     const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;
+    if (step.kind === 'run') noteWhatIsShown(history, step);
     if (isEarly && step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);
     if (isEarly && isBetweenRounds(step) && chance.happens(0.05)) {
       events.push(STOPPED, saidByUser(chance), BY_USER);
       continue;
     }
+    if (step.kind === 'land') {
+      if (land(history, step, chance, isEarly) === 'goes on') continue;
+      assert.deepEqual([...shown], comments, 'the Tech lead has seen every comment');
+      assert.deepEqual([...built], [...toBuild], 'the Engineer has got every change, and nothing else');
+      return step.kind;
+    }
     const event = randomEvent(step, chance, isEarly);
     if (event === null) return step.kind;
     events.push(event);
+    for (const text of changesAskedForIn(event, step)) toBuild.add(text);
     if (step.kind === 'ask-user') assert.equal(nextStep({ plan, events }).kind, 'run', 'the user has said what to do');
   }
   throw new Error(`no end after ${MOST_STEPS_ALONE} steps without the user`);
 }
 
-test(`${HISTORIES} random histories with questions, stops, retries, gates in doubt and commits of others each end at landing or at the user`, () => {
+test(`${HISTORIES} random histories with questions, stops, retries, gates in doubt, comments and commits of others each end at landing or at the user`, () => {
   const endings = new Set<Step['kind']>();
   for (let seed = 1; seed <= HISTORIES; seed++) {
     try {

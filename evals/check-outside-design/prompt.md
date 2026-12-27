@@ -125,6 +125,8 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids K1, K2 and on. With none, write "findings: none".
 
+People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/shout-flag/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
 The branch's full diff against the base is `git diff origin/main...HEAD`. The local `main` may be old.
 
 The gates are `node --test`, `node scripts/lint.js`. Run each once and list every one under gates, once, even a failing one: a failing gate stays in gates, and a finding explains it.

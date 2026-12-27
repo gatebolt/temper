@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
-import type { DoneHandoff, Finding, Model, Role } from '../../lib/team/core/types.ts';
+import type { CommentAnswer, DoneHandoff, Fields, Finding, Model, PrComment, Role } from '../../lib/team/core/types.ts';
 
 export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
 export type Script = {
@@ -60,10 +60,25 @@ export const CI_FAILED: LandingFailure = {
 export const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnpm test failed' };
 export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
 
+export function commented(first: PrComment, ...others: PrComment[]): CardEvent {
+  return { kind: 'commented', comments: [first, ...others] };
+}
+
+const wordsAbout = (n: number) => `what comes of comment ${n}`;
+export const answersComments = (...kinds: CommentAnswer['kind'][]): Outcome => ({
+  fields: { comments: kinds.map((kind, index) => `P${index + 1} — ${kind} — ${wordsAbout(index + 1)}`) },
+});
+
 export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 
+function fieldsOf({ role, note }: RoleStep): Fields {
+  if (note?.reason === 'decision-needed') return { answer: ANSWER };
+  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
+  return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
+}
+
 export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
-  const { role, task, round, note } = step;
+  const { role, task, round } = step;
   return {
     handoff: {
       kind: 'done',
@@ -72,7 +87,7 @@ export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
       round,
       sessionId: nameOf(step),
       summary: 'Did the job.',
-      fields: note?.reason === 'decision-needed' ? { answer: ANSWER } : {},
+      fields: fieldsOf(step),
       proof: [],
       findings: [],
       previous: [],
@@ -101,10 +116,11 @@ export function eventAfter(
 }
 
 // The script says what a round or a landing came to, if it did not pass, and which decision changed the plan.
-export function follow(plan: PlanTask[], script: Script = {}): Walk {
+// `before` is what the card has been through already, which is not in the order.
+export function follow(plan: PlanTask[], script: Script = {}, before: readonly CardEvent[] = []): Walk {
   const landings = [...(script.landings ?? [])];
   let newestPlan = plan;
-  const walk: Walk = { order: [], roleSteps: [], events: [], asked: null };
+  const walk: Walk = { order: [], roleSteps: [], events: [...before], asked: null };
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
     const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');

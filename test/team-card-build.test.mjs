@@ -417,7 +417,7 @@ describe('the install', { concurrency: 3 }, () => {
 
 test('a cost limit reached between roles stops the card before the next one', async () => {
   const t = await claimed({ limits: { cardCostLimitUsd: 2 * COST } });
-  await assertStopped(t, /The card has reached its cost limit: cost \$0\.50 of \$0\.50/);
+  await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$0\.50 of \$0\.50/);
   assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card']);
 });
 

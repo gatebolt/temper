@@ -1,4 +1,4 @@
-import { notePathFor, screenshotsDir, sourceCopiesDir } from './card-files.ts';
+import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
@@ -7,6 +7,7 @@ import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
+import { COMMENTS } from './roles/comment-answers.ts';
 import {
   NOTHING_TO_FIX,
   OUTSIDE_DESIGN,
@@ -23,6 +24,31 @@ import type { Invocation, KeyRule, Role } from './types.ts';
 const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
+
+const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`;
+const ANSWER_COMMENTS_RULE = [
+  `Answer each comment of the note once, under ${COMMENTS.key}. Your sentence is shown on the pull request, so write it for the reader.`,
+  'Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc.',
+  'Say no change when nothing must change, and give the reason.',
+  "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.",
+  "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
+].join(' ');
+
+function earlierAnswersRule({ slug }: Pick<Invocation, 'slug'>): string {
+  const scratch = scratchDir(slug);
+  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again.`;
+}
+
+const MAKE_CHANGES_RULE =
+  "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
+
+function changesAskedForRule({ slug }: Pick<Invocation, 'slug'>): string {
+  return `People can ask for changes on the pull request once the card is built. A report of the Tech lead in \`${scratchDir(slug)}handoffs/\` then has a \`${COMMENTS.key}\` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.`;
+}
+
+function isAboutComments({ note }: Invocation): boolean {
+  return note?.reason === 'changes-requested';
+}
 
 function answeringRule({ note }: Invocation, work: string, workKeys: string, kept: string): string {
   if (!isAnswered(note)) return '';
@@ -55,6 +81,7 @@ function reviewerRules(review: Review): string {
     `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
     reviewOfFixRules(review),
     movedWorkRule(review),
+    review.task === 'card' ? changesAskedForRule(review) : '',
     `When the range holds a merge of \`origin/${base}\`, what came in with it is not the Engineer's work. Judge how its conflicts were solved, and give no finding in a file that only \`${base}\` changed.`,
   );
 }
@@ -139,13 +166,14 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     ),
   'tech-lead': (invocation) =>
     paragraphs(
-      `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`,
+      isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
       answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
     ),
   engineer: (invocation) =>
     paragraphs(
       wholeCardFixRule(invocation),
+      isAboutComments(invocation) ? MAKE_CHANGES_RULE : '',
       conflictRule(invocation),
       outsideDesignRule(invocation),
       testOrderRules(invocation),
@@ -156,10 +184,12 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   qa: ({ note, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
-    return level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
+    const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
+    return paragraphs(changesAskedForRule({ slug }), levelAndShots);
   },
-  check: ({ gates, base, retryNotes }) =>
+  check: ({ gates, base, retryNotes, slug }) =>
     paragraphs(
+      changesAskedForRule({ slug }),
       movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
       gates.length === 0

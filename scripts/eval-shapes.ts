@@ -1,5 +1,5 @@
 import type { HeaderKey } from '../lib/team/core/parties.ts';
-import type { Note, RetryNote } from '../lib/team/core/types.ts';
+import type { Note, RequestedChange, RetryNote } from '../lib/team/core/types.ts';
 import { PARTIES, ROLES } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
@@ -31,6 +31,24 @@ const isFinding: Test = (value) =>
 const isFindingList: Test = (value) => Array.isArray(value) && value.every(isFinding);
 const isFilledFindingList: Test = (value) => Array.isArray(value) && value.length > 0 && isFindingList(value);
 
+const hasFields = (value: unknown, fields: Record<string, Test>): boolean =>
+  isObject(value) &&
+  hasExactly(value, Object.keys(fields)) &&
+  Object.entries(fields).every(([key, test]) => test(value[key]));
+
+const isPlace: Test = (value) =>
+  value === null || hasFields(value, { file: isText, line: (line) => line === null || isWholeAboveZero(line) });
+
+const REQUESTED_CHANGE_FIELDS: Record<keyof RequestedChange, Test> = {
+  n: isWholeAboveZero,
+  author: isText,
+  text: isText,
+  place: isPlace,
+  decided: isTextOrNull,
+};
+const isFilledChangeList: Test = (value) =>
+  Array.isArray(value) && value.length > 0 && value.every((change) => hasFields(change, REQUESTED_CHANGE_FIELDS));
+
 const isAbout: Test = (value) =>
   isObject(value) &&
   hasExactly(value, ['role', 'task', 'round']) &&
@@ -57,6 +75,7 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
   question: { questions: isFilledTextList },
   'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
+  'changes-requested': { comments: isFilledChangeList },
 };
 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
@@ -83,10 +102,7 @@ function hasFieldsOfItsReason(
 ): boolean {
   if (!isObject(value) || typeof value.reason !== 'string' || !Object.hasOwn(fieldsOf, value.reason)) return false;
   const fields = { ...always, ...fieldsOf[value.reason] };
-  return (
-    hasExactly(value, ['reason', ...Object.keys(fields)]) &&
-    Object.entries(fields).every(([key, test]) => test(value[key]))
-  );
+  return hasFields(value, { reason: isText, ...fields });
 }
 
 export const isNote: Test = (value) => hasFieldsOfItsReason(value, HEADER_FIELDS, NOTE_FIELDS);

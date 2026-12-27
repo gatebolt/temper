@@ -97,8 +97,10 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToFix: async () => false,
+    sendToTeam: async () => false,
     finishSending: async () => false,
+    takeNewComments: async () => false,
+    sayPlaceLost: () => {},
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
@@ -210,7 +212,8 @@ describe('a card in Backlog', () => {
       const t = await setup({ column: 'Backlog', ...options });
       mainMoves(t);
       const before = t.comments();
-      const neverFixed = { sendToFix: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on') };
+      const neverFixed = { sendToTeam: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on'),
+        takeNewComments: () => assert.fail('comments taken') };
       assert.deepEqual([await t.upkeep(neverFixed), await t.upkeep(neverFixed)], ['skipped', 'skipped']);
       assert.deepEqual(t.told, [ON_HOLD]);
       assert.deepEqual([t.pushes(), t.comments()], [[], before]);
@@ -319,6 +322,7 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\nCI / test\n\ntest\tstep\tFAIL: *** wrong\n```'));
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
+  assert.match(t.comments()[needsYou], /CI failed on the pull request \S+\.\nThe comment above /);
   assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
   assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to Ready: temper follows the pull request again`));
   const before = t.comments().length;
@@ -347,7 +351,7 @@ test('a long log of a failed CI keeps its end', async () => {
 });
 
 // What the watcher gives upkeep for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToFix: async (card, failure) => { sent.push([card.ticket, failure]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return true; } });
 
 test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
@@ -618,6 +622,42 @@ test('a card on its way to a fix is only sent on: no merge of main, and no look 
   const host = { ...t.host, checks: () => assert.fail('asked for checks') };
   assert.equal(await t.upkeep({ host, finishSending: async () => true }), 'fixing');
   assert.deepEqual(t.pushes(), []);
+});
+
+test('new comments are looked for after what was half sent, and before main is merged and CI is asked', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t);
+  const asked = [];
+  const speaker = (isHalfSent) => ({
+    finishSending: async () => { asked.push('half sent'); return isHalfSent; },
+    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
+  });
+  const host = { ...t.host, checks: () => assert.fail('looked at CI') };
+  assert.equal(await t.upkeep({ host, ...speaker(true) }), 'fixing');
+  assert.deepEqual(asked.splice(0), ['half sent']);
+  assert.equal(await t.upkeep({ host, ...speaker(false) }), 'fixing');
+  assert.deepEqual(asked, ['half sent', 'comments of KAN-1 on #1']);
+  assert.deepEqual(t.pushes(), []);
+});
+
+for (const [what, options] of [
+  ['a draft that is being built', { phase: 'building' }],
+  ['a pull request that is left to the user', { column: 'Blocked', phase: 'blocked' }],
+  ['a card that waits to land', { labels: ['ready-to-land'] }],
+]) {
+  test(`${what} is left alone, but for what a restart lost: its comments are never taken`, async () => {
+    const t = await setup(options);
+    const asked = [];
+    const did = await t.upkeep({
+      takeNewComments: () => assert.fail('comments taken'), sayPlaceLost: (card, rec) => { asked.push([card.ticket, rec.phase]); },
+    });
+    assert.deepEqual([did, asked], ['skipped', [['KAN-1', options.phase ?? 'ci']]]);
+  });
+}
+
+test('what a restart lost is not said on the pull request of a card in Done', async () => {
+  const t = await setup({ column: 'Done', phase: 'building' });
+  assert.equal(await t.upkeep({ sayPlaceLost: () => assert.fail('said') }), 'skipped');
 });
 
 test('a pull request merged while its card is on its way to a fix still ends the card', async () => {

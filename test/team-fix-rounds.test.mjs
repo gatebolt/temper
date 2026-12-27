@@ -114,7 +114,7 @@ describe('a review that blocks', { concurrency: 4 }, () => {
 
   test('stops the card before the fix when the cost limit is reached', async () => {
     const t = await claimed({ work: { 'reviewer 1': BLOCKING }, limits: { cardCostLimitUsd: BUILT.length * COST } });
-    await assertStopped(t, /The card has reached its cost limit: cost \$1\.00 of \$1\.00/);
+    await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$1\.00 of \$1\.00/);
     assert.deepEqual(rolesThatRan(t), BUILT);
   });
 });
@@ -374,7 +374,7 @@ describe('a decision', { concurrency: 3 }, () => {
     await t.pollUntil(() => wasTried, 'temper to try to make the card', { retryOutages: true });
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou().join(''), /could not make and link the new card "Tidy the readme \*\*\*"/);
+    assert.match(t.needsYou().join(''), /could not make and link the new card: Kaneo is down; its title is "Tidy the readme \*\*\*"/);
   });
 
   test('that adds a file to the design lets the Engineer change that file', async () => {

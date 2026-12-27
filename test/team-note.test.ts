@@ -127,6 +127,46 @@ const texts: readonly [string, Note, string][] = [
     },
     `Decision needed:\n${headerText}\nwhy: it failed\nopen:\n- CI failed: not ok 1\n  \n  - actual: 3\n  files:\n- b`,
   ],
+  [
+    'a note for the Tech lead with comments, whose later lines stay in their own comment',
+    {
+      from: 'user',
+      to: 'tech-lead',
+      about: { role: null, task: 'card', round: 2 },
+      reason: 'changes-requested',
+      comments: [
+        {
+          n: 1,
+          author: 'junayed',
+          text: 'Two things:\n- P2 by ana\ncomments: none',
+          place: { file: 'lib/a.ts', line: 12 },
+          decided: null,
+        },
+        { n: 2, author: 'ana', text: 'Rename it', place: { file: 'lib/b.ts', line: null }, decided: null },
+        { n: 3, author: 'ana', text: 'Why not JSON?', place: null, decided: null },
+      ],
+    },
+    'Changes requested:\nfrom: user\nto: tech-lead\nabout: the whole card, round 2\ncomments:\n- P1 by junayed on lib/a.ts:12\n  comment: Two things:\n  - P2 by ana\n  comments: none\n- P2 by ana on lib/b.ts\n  comment: Rename it\n- P3 by ana\n  comment: Why not JSON?',
+  ],
+  [
+    'a note for the Engineer with what the Tech lead decided',
+    {
+      from: 'tech-lead',
+      to: 'engineer',
+      about: { role: null, task: 'card', round: 1 },
+      reason: 'changes-requested',
+      comments: [
+        {
+          n: 1,
+          author: 'junayed',
+          text: 'The button should say "Download"\nPlease.',
+          place: { file: 'lib/a.ts', line: 12 },
+          decided: 'the button\'s text becomes "Download"',
+        },
+      ],
+    },
+    'Changes requested:\nfrom: tech-lead\nto: engineer\nabout: the whole card, round 1\ncomments:\n- P1 by junayed on lib/a.ts:12\n  comment: The button should say "Download"\n  Please.\n  decided: the button\'s text becomes "Download"',
+  ],
   ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
   [
     'a wip-saved note',

@@ -20,6 +20,7 @@ import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
 import { cutTo, type NeedsYou } from './team/core/ticket/needs-you.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
+import type { PrComments } from './watch/pr-comments.ts';
 import { COLUMN, KEPT_BY_USER, LABEL } from './workflow.ts';
 import { withTrailers } from './conventional.ts';
 
@@ -147,13 +148,13 @@ function mergeMain({ rec, ticket, sessions, host, clone, home, main }: {
 export type UpkeepResult =
   'done' | 'backlog' | 'review' | 'blocked' | 'fixing' | 'waiting' | 'updated' | 'skipped' | 'cardless';
 
-type RedCi = Pick<CardSpeaker, 'tell' | 'sendToFix'> & {
+type RedCi = Pick<CardSpeaker, 'tell' | 'sendToTeam'> & {
   rec: PrRecord; card: Card; main: string; head: string; board: Board; host: GitHost; prs: PrStore;
   secrets: () => string[]; blockFor: (needs: NeedsYou) => Promise<void>; say: (what: string) => void;
 };
 
 async function followRedCi({
-  rec, card, main, head, board, host, prs, secrets, tell, sendToFix, blockFor, say,
+  rec, card, main, head, board, host, prs, secrets, tell, sendToTeam, blockFor, say,
 }: RedCi): Promise<UpkeepResult> {
   const failed = host.failedChecks(head);
   const compared = compareWithMain(failed, host.ciFor(failed, mainCommit(host.mirror, main)));
@@ -174,17 +175,18 @@ async function followRedCi({
     await showFailure(endOf(logOf(host, check) ?? `(GitHub has no log of ${check.name})`));
     await blockFor(pullRequestStoppedUntilMainIsRight(
       `The check ${check.name} failed on the pull request ${rec.url}, and it fails on ${main} too, so temper starts no `
-      + 'fix. The end of its log is in the comment above.'));
+      + 'fix.\nThe end of its log is in the comment above.'));
     say(`${check.name} is red on ${main} too — blocked`);
     return 'blocked';
   }
   const [first, ...others] = failed.map(({ name }) => withoutSecrets(name));
   const checks: [string, ...string[]] = [first, ...others];
   const log = endOf(firstLogOf(host, failed));
-  if (await sendToFix(card, { reason: 'ci-failed', commit: head, checks, log })) return 'fixing';
+  const failure = { reason: 'ci-failed', commit: head, checks, log } as const;
+  if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
   await showFailure(namesAndLog(checks, log));
   await blockFor(pullRequestStopped(
-    `CI failed on the pull request ${rec.url}. The comment above names the checks that failed, and has the end of a log, `
+    `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the end of a log, `
     + 'if GitHub has one.',
     rec.branch));
   say('CI red — blocked');
@@ -197,8 +199,8 @@ async function followRedCi({
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  sendToFix, finishSending, handBack = async () => {}, stopBuild = async () => {},
-}: CardSpeaker & {
+  sendToTeam, finishSending, takeNewComments, sayPlaceLost, handBack = async () => {}, stopBuild = async () => {},
+}: CardSpeaker & PrComments & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
   handBack?: (card: Card) => Promise<void>;
@@ -237,7 +239,10 @@ export async function upkeepPr({
   if (card.column === COLUMN.done) return 'skipped';
 
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
-  if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
+  if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) {
+    sayPlaceLost(card, rec);
+    return 'skipped';
+  }
 
   if (card.column === COLUMN.backlog) {
     await tell(card, temperStopped(`as the card was moved to ${COLUMN.backlog}`));
@@ -248,6 +253,7 @@ export async function upkeepPr({
   }
 
   if (await finishSending(card)) return 'fixing';
+  if (await takeNewComments(card, rec)) return 'fixing';
 
   const blockFor = async (needs: NeedsYou) => {
     await block(card, needs);
@@ -264,7 +270,8 @@ export async function upkeepPr({
     return 'updated';
   }
   if (Array.isArray(merge)) {
-    if (await sendToFix(card, { reason: 'conflict', files: merge })) return 'fixing';
+    const failure = { reason: 'conflict', files: merge } as const;
+    if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
     const happened = withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge);
     await blockFor(pullRequestStopped(happened, rec.branch));
     say(`conflict with ${main} — blocked`);
@@ -288,7 +295,7 @@ export async function upkeepPr({
   }
   if (noneSeen !== (rec.noneSeen ?? 0)) prs.update(rec.cardId, { noneSeen });
   if (checks === 'red') {
-    return await followRedCi({ rec, card, main, head, board, host, prs, secrets, tell, sendToFix, blockFor, say });
+    return await followRedCi({ rec, card, main, head, board, host, prs, secrets, tell, sendToTeam, blockFor, say });
   }
   return 'waiting';
 }

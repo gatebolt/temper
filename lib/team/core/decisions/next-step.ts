@@ -2,8 +2,10 @@ import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
 import { isAnswered } from '../roles/answer.ts';
 import { newCardIn } from '../roles/architect.ts';
+import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Answered, Decision, Fields, Model, Note, Role, TaskRef } from '../types.ts';
+import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
   hasDoneCardStep,
@@ -31,6 +33,8 @@ import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type 
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
 import { answersFor, questionNote, talkIn, type Expert, type OpenQuestion } from './questions.ts';
 import {
+  changesNote,
+  commentsNote,
   decisionFor,
   decisionNeededNote,
   docsFailedNote,
@@ -79,6 +83,7 @@ const MODEL_REASONS: Record<CardRole, string> = {
 
 const WHY_DECIDE = 'a fix did not help, so someone senior decides';
 const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect decides';
+const WHY_ANSWER = 'the answers say what the Engineer changes';
 
 const NO_NOTE: NoteForRound = () => null;
 const FIRST_SESSION = { decision: null, reviewed: null, answers: [], soFar: null };
@@ -105,7 +110,9 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   if (!hasDoneCardStep(events, 'tech-lead')) return cardStep(events, 'tech-lead', NO_NOTE);
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
   return (
+    commentsStep(events) ??
     taskStep(plan, events) ??
+    changesStep(plan, events) ??
     cardFixStep(plan, events) ??
     docsStep(events) ??
     qaStep(events) ??
@@ -134,13 +141,25 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent 
       return { kind: 'scratch-cleared' };
     case 'run': {
       const { role, task, round, note } = step;
-      const fields: Fields = isAnswered(note) ? { answer: '', recommendation: '', research: '' } : {};
-      const report = { sessionId: '', summary: '', fields, proof: [], findings: [], previous: [] };
+      const report = { sessionId: '', summary: '', fields: passedFields(step), proof: [], findings: [], previous: [] };
       const handoff = { ...report, kind: 'done', role, task, round } as const;
       const kind = note?.reason === 'question' ? 'answered' : 'round';
       return { kind, handoff, startCommit: '', endCommit: '' };
     }
   }
+}
+
+function passedFields({ role, note }: RoleStep): Fields {
+  if (isAnswered(note)) return { answer: '', recommendation: '', research: '' };
+  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
+  const answers = note.comments.map(({ n }) => commentAnswerItem({ n, kind: 'change', words: 'it is changed' }));
+  return { [COMMENTS.key]: answers };
+}
+
+function commentsStep(events: Events): Step | null {
+  const comments = commentsToRead(events);
+  if (comments === null) return null;
+  return { ...cardStep(events, 'tech-lead', (round) => commentsNote(comments, round)), reason: WHY_ANSWER };
 }
 
 function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
@@ -152,6 +171,12 @@ function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
     if (step !== null) return step;
   }
   return null;
+}
+
+function changesStep(plan: readonly PlanTask[], events: Events): Step | null {
+  const asked = changesToMake(events);
+  if (asked === null || !isLater(asked, lastRound(events, 'engineer', 'card'))) return null;
+  return engineerStep(events, 'card', cardEngineer(plan), (round) => changesNote(asked, round));
 }
 
 function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {

@@ -133,7 +133,7 @@ test('each role that reads the design or the plan is told where they are, and QA
     rulesBlock(invocation('tech-lead')),
     /Research notes, if any, are in `\.scratch\/export-csv\/research\/`\./,
   );
-  assert.doesNotMatch(rulesBlock(invocation('qa')), /design|plan\.md/);
+  assert.doesNotMatch(rulesBlock(invocation('qa')), /design\.md|plan\.md/);
 });
 
 test('a key with choices lists them', () => {
@@ -793,4 +793,65 @@ test('an Engineer who fixes the whole card may prove it with the tests of any ta
   const taskFix = rulesBlock(invocation('engineer', withConflict));
   assert.ok(taskFix.includes(ofOwnTask), taskFix);
   assert.ok(!taskFix.includes(ofAnyTask), taskFix);
+});
+
+function withComments(role: 'tech-lead' | 'engineer') {
+  const isDecided = role === 'engineer';
+  const note: Note = {
+    ...noteTo(role),
+    from: isDecided ? 'tech-lead' : 'user',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'changes-requested',
+    comments: [{ n: 1, author: 'ana', text: 'Fix it', place: null, decided: isDecided ? 'it is fixed' : null }],
+  };
+  return { task: 'card', round: 2, note, notePath: 'n.md', retryNotes: [] } as const;
+}
+
+test('a Tech lead with comments is told how to answer them, and not how to write a plan', () => {
+  const block = rulesBlock(invocation('tech-lead', withComments('tech-lead')));
+  const rule =
+    "Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc. Say no change when nothing must change, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.";
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.match(
+    block,
+    /^- comments, required: "comments:" then "- <id> — change\|no change\|unclear — <one sentence>" lines$/m,
+  );
+  assert.doesNotMatch(block, /give each task these lines|^- (points|plan|tasks|split|answer)\b/m);
+  assert.doesNotMatch(rulesBlock(invocation('tech-lead')), /Answer each comment/);
+});
+
+test('a Tech lead with comments is told where its earlier questions and the comments they were about are', () => {
+  const rule =
+    'A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list `.scratch/export-csv/handoffs/`. Your earlier reports are named `card.tech-lead.r<round>.<session>.md`, and those about comments have a `comments` key. The file with the same name in `.scratch/export-csv/notes/` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again.';
+  const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
+  assert.ok(isTold(invocation('tech-lead', withComments('tech-lead'))));
+  assert.ok(!isTold(invocation('tech-lead')));
+  assert.ok(!isTold(invocation('tech-lead', { note: questionNote('tech-lead'), notePath: 'n.md', retryNotes: [] })));
+  assert.ok(!isTold(invocation('engineer', withComments('engineer'))));
+});
+
+test('an Engineer with changes to make is told to make each one, and to ask for a file outside the design', () => {
+  const block = rulesBlock(invocation('engineer', withComments('engineer')));
+  const rule =
+    "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
+  assert.ok(block.split('\n').includes(rule), block);
+  assert.match(block, /^- commit, required: /m);
+  assert.match(block, /^- test-failed-before-code .*, optional: /m);
+  assert.match(block, /^- no-failing-test .*, optional: .*"- the whole round — <why>" lines$/m);
+  assert.match(block, /^- test-passed-after-code .*, required: /m);
+  assert.match(block, /give a no-failing-test line for the whole round\./);
+  assert.doesNotMatch(block, /outside-design|nothing-to-fix/);
+  assert.doesNotMatch(rulesBlock(invocation('engineer', { task: 'card' })), /Make each change that the note lists/);
+});
+
+test('whoever judges the whole card is told that the changes asked for on the pull request are part of it', () => {
+  const rule =
+    'People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/export-csv/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.';
+  const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
+  for (const role of ['qa', 'check', 'reviewer'] as const) assert.ok(isTold(invocation(role, { task: 'card' })), role);
+  assert.ok(isTold(REVIEW_OF_A_FIX));
+  assert.ok(!isTold(invocation('reviewer', { task: 2 })));
+  for (const role of ['engineer', 'tech-lead', 'tech-writer', 'architect'] as const) {
+    assert.ok(!isTold(invocation(role, { task: 'card' })), role);
+  }
 });

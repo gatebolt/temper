@@ -78,6 +78,9 @@ function afterWork(state: State, event: WorkEvent): State {
     case 'round':
     case 'gate-in-doubt':
       return afterRound(state, event.handoff);
+    // What the user asks for starts the count of questions again.
+    case 'commented':
+      return { ...state, goingOn: NEW_ROUND, askedAbout: [] };
     case 'landing-failed':
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };

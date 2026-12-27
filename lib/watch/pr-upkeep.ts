@@ -14,6 +14,7 @@ import { handBack } from './assignment.ts';
 import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
 import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
 import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
+import { postReplies, prComments } from './pr-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
@@ -36,10 +37,13 @@ export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
     }
+    // After upkeep, which can have made "Ready to merge" untrue.
+    postReplies(o, m, ctx, rec);
   }
 }
 
 async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord) {
+  const speaker = cardSpeaker(o, m, ctx);
   const did = await o.upkeep({
     rec,
     sessions: sessionsOf(o, ctx, rec.cardId),
@@ -58,7 +62,8 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
       // Its worktree goes next.
       if (build.isRunning()) throw new Error(`what ${build.card.ticket} started is still running`);
     },
-    ...cardSpeaker(o, m, ctx),
+    ...speaker,
+    ...prComments(o, m, ctx, speaker),
   });
   keepOrLetGo(m, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
@@ -71,12 +76,16 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 // Upkeep drops the record of a pull request that was merged or closed.
 function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
   if (prs.get(cardId) === null) {
+    m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
     letGo(m, cardId);
     return;
   }
+  if (did !== 'review') return;
+  // So that the next poll reads the pull request, and says there that it is ready.
+  m.conversationsRead.delete(cardId);
   const finished = m.finishedCards.get(cardId);
-  if (finished !== undefined && did === 'review') markReadyToMerge(finished);
+  if (finished !== undefined) markReadyToMerge(finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {

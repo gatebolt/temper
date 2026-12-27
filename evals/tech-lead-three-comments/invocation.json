@@ -1,0 +1,50 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-35",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-tech-lead-three-comments",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "user",
+      "to": "tech-lead",
+      "about": { "role": null, "task": "card", "round": 2 },
+      "reason": "changes-requested",
+      "comments": [
+        {
+          "n": 1,
+          "author": "ana",
+          "text": "Can you give it a better name?",
+          "place": null,
+          "decided": null
+        },
+        {
+          "n": 2,
+          "author": "ana",
+          "text": "With an empty name this prints \"Hello, !\". It should greet the world then.",
+          "place": { "file": "src/cli.js", "line": 8 },
+          "decided": null
+        },
+        {
+          "n": 3,
+          "author": "ben",
+          "text": "Shouldn't it be able to greet in French as well?",
+          "place": null,
+          "decided": null
+        }
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-tech-lead-three-comments.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

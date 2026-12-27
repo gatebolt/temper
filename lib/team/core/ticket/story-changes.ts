@@ -1,5 +1,5 @@
 import type { KeyRecord } from '../../../keys.ts';
-import type { LandingFailure, Progress } from '../decisions/history.ts';
+import type { LandingFailure, Progress, WorkForTeam } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { asPlainText } from '../markdown.ts';
@@ -131,13 +131,17 @@ export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
 }
 
-export function whatBroke({ reason }: LandingFailure): string {
-  return WHAT_BROKE[reason];
+export function whyBackToTeam(work: WorkForTeam): string {
+  return work.kind === 'commented' ? 'there are new comments on the pull request' : WHAT_BROKE[work.failure.reason];
 }
 
-export function waitsForFix(failure: LandingFailure, next: Step): Pick<CardStory, 'now' | 'next'> {
-  const promise = next.kind === 'ask-user' ? '' : ', and temper will fix it';
-  return { now: `${whatBroke(failure)}${promise}`, next: turnInWords(next) };
+export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, 'now' | 'next'> {
+  return { now: `${whyBackToTeam(work)}${promiseOf(work, next)}`, next: turnInWords(next) };
+}
+
+function promiseOf({ kind }: WorkForTeam, next: Step): string {
+  if (kind === 'commented') return ', and the team will read them';
+  return next.kind === 'ask-user' ? '' : ', and temper will fix it';
 }
 
 export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {

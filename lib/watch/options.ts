@@ -168,6 +168,8 @@ export function memoOf(opts: WatchOptions): Memo {
       build: null,
       finishedCards: new Map(),
       stoppedCards: new Map(),
+      prReplies: new Map(),
+      conversationsRead: new Map(),
       saidToGoOn: new Set(),
       blockedCursor: new Map(),
       settings: null,

@@ -420,7 +420,7 @@ test('a link to the pull request that Kaneo refuses for good does not end the ro
 
 test('a cost limit that is reached stops the card before the first role', async () => {
   const t = await claimed({ limits: { cardCostLimitUsd: 0 } });
-  await assertStopped(t, /The card has reached its cost limit: cost \$0\.00 of \$0\.00/);
+  await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$0\.00 of \$0\.00/);
   assert.deepEqual(rolesThatRan(t), []);
 });
 
@@ -465,7 +465,7 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     refuseEdits(t, TOO_LARGE, (text) => text.includes('was stopped by temper'));
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card, and keeps its log at /);
+    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card: too large; its log is kept at /);
   });
 
   // As the watcher stops a build when it ends itself: it has no listing to look the card up in.

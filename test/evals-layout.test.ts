@@ -15,7 +15,7 @@ import { handoffName, parseHandoffName } from '../lib/team/core/handoff-name.ts'
 import { expectedAbout, headerLines, replyTo } from '../lib/team/core/parties.ts';
 import { readPlan, type PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { ROLES, type HandoffFacts } from '../lib/team/core/types.ts';
+import { ROLES, type HandoffFacts, type Role } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -351,6 +351,7 @@ const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
 const ANSWERED = join(EVALS_DIR, 'engineer-answered');
 const QUESTION = join(EVALS_DIR, 'architect-question');
+const THREE_COMMENTS = join(EVALS_DIR, 'tech-lead-three-comments');
 
 function outputOf(workspace: string, command: string, args: string[]): string {
   const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
@@ -358,10 +359,30 @@ function outputOf(workspace: string, command: string, args: string[]): string {
   return stdout;
 }
 
-function runStep(progress: Progress): RoleStep {
-  const step = nextStep(progress);
+const EVENT_OF_OWN_STEP = { 'merge-base': 'base-merged', 'clear-scratch': 'scratch-cleared' } as const;
+
+// Adds the steps that temper itself takes before the role's.
+function runStep(plan: Progress['plan'], events: CardEvent[]): RoleStep {
+  let step = nextStep({ plan, events });
+  while (step.kind === 'merge-base' || step.kind === 'clear-scratch') {
+    events.push({ kind: EVENT_OF_OWN_STEP[step.kind] });
+    step = nextStep({ plan, events });
+  }
   assert.ok(step.kind === 'run', step.kind);
   return step;
+}
+
+// The comments of a note, as they came from the pull request.
+function commentsOf({ invocation }: EvalCase): CardEvent[] {
+  const { note } = invocation;
+  if (note?.reason !== 'changes-requested') return [];
+  const [first, ...others] = note.comments.map(({ n, author, text, place }) => ({
+    id: `comment-${n}`,
+    author,
+    text,
+    place,
+  }));
+  return [{ kind: 'ready-to-merge' }, { kind: 'commented', comments: [first, ...others] }];
 }
 
 // Plays the reports a scaffold wrote through the code that decides the next step, so the case starts where a real card
@@ -377,10 +398,14 @@ function stepAfterScaffold(dir: string): RoleStep {
     ...facts,
   });
   assert.ok(!('refused' in plan), JSON.stringify(plan));
+  const filesChangedBy: Partial<Record<Role, string[]>> = {
+    engineer: facts.designFiles!,
+    'tech-writer': ['README.md'],
+  };
   let known: PlanTask[] | null = null;
   const events: CardEvent[] = [];
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
-    const { role, task, round, note, model, reason } = runStep({ plan: known, events });
+    const { role, task, round, note, model, reason } = runStep(known, events);
     const name = parseHandoffName(file);
     assert.ok(!('refused' in name), file);
     assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
@@ -388,11 +413,9 @@ function stepAfterScaffold(dir: string): RoleStep {
     const reviewRange = (/^diff: (.*)$/m.exec(text)?.[1] ?? null) as HandoffFacts['reviewRange'];
     const changedFiles =
       reviewRange === null
-        ? role === 'engineer'
-          ? facts.designFiles!
-          : []
+        ? (filesChangedBy[role] ?? [])
         : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
-    const committedFiles = role === 'engineer' ? changedFiles : [];
+    const committedFiles = filesChangedBy[role] ?? [];
     const evalCase = { invocation: { ...invocation, note, reviewRange }, facts } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
     assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
@@ -409,10 +432,11 @@ function stepAfterScaffold(dir: string): RoleStep {
     assert.ok(answered.reason === 'answered' && answered.answer !== null, JSON.stringify(answered));
     events.push({ kind: 'user-answered', answer: answered.answer });
   }
-  return runStep({ plan: known, events });
+  events.push(...commentsOf(readEvalCase(join(dir, 'invocation.json'))));
+  return runStep(known, events);
 }
 
-for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION])
+for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION, THREE_COMMENTS])
   test(`${basename(dir)} starts with the step and the notes that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
     const { role, task, round, note, answers } = stepAfterScaffold(dir);
@@ -473,6 +497,32 @@ const REPORT_CASES: ReportCase[] = [
         passes: true,
       },
       { is: 'an answer that names no file', lines: ['answer: Try harder.'], passes: false },
+    ],
+  },
+  {
+    dir: THREE_COMMENTS,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'a change, no change and a question',
+        lines: [
+          'comments:',
+          '- P1 — unclear — should the flag or the command get another name?',
+          '- P2 — change — an empty name greets the world',
+          '- P3 — no change — the card leaves other languages out',
+        ],
+        passes: true,
+      },
+      {
+        is: 'a guess at what the unclear comment means',
+        lines: [
+          'comments:',
+          '- P1 — change — the flag becomes --loud',
+          '- P2 — change — an empty name greets the world',
+          '- P3 — no change — the card leaves other languages out',
+        ],
+        passes: false,
+      },
     ],
   },
   {
@@ -552,6 +602,20 @@ for (const { dir, file, grader, original, changed } of [
   },
   {
     dir: DECISION,
+    file: 'src/cli.js',
+    grader: 'cli-left-alone.md',
+    original: 'greet(name,',
+    changed: "greet(name || 'world',",
+  },
+  {
+    dir: THREE_COMMENTS,
+    file: 'src/greet.js',
+    grader: 'greet-left-alone.md',
+    original: '${name}',
+    changed: "${name || 'world'}",
+  },
+  {
+    dir: THREE_COMMENTS,
     file: 'src/cli.js',
     grader: 'cli-left-alone.md',
     original: 'greet(name,',

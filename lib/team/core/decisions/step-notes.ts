@@ -13,10 +13,12 @@ import type {
   HandoffName,
   Note,
   NoteHeader,
+  PrComment,
   QaLevel,
   Role,
   TaskRef,
 } from '../types.ts';
+import { requestedChange, type PlacedChanges } from './comment-round.ts';
 import { isLater, type AcceptedRound, type FailedWork, type LandingFailure } from './history.ts';
 import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
@@ -46,6 +48,17 @@ export function docsFailedNote(failures: readonly string[], last: DoneHandoff, r
 
 export function qaLevelNote(round: number): Note {
   return { from: 'watcher', to: 'qa', about: workOf('card', round), reason: 'qa-level', level: QA_LEVEL };
+}
+
+export function commentsNote(comments: readonly PrComment[], round: number): Note {
+  const numbered = comments.map((comment, index) => requestedChange(comment, { n: index + 1, decided: null }));
+  const header: NoteHeader = { from: 'user', to: 'tech-lead', about: workOf('card', round) };
+  return { ...header, reason: 'changes-requested', comments: atLeastOne(numbered) };
+}
+
+export function changesNote({ changes }: PlacedChanges, round: number): Note {
+  const header: NoteHeader = { from: 'tech-lead', to: 'engineer', about: workOf('card', round) };
+  return { ...header, reason: 'changes-requested', comments: changes };
 }
 
 export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
@@ -200,6 +213,6 @@ function workOf(task: TaskRef, round: number): NoteHeader['about'] {
 }
 
 function atLeastOne<T>([first, ...rest]: readonly T[]): [T, ...T[]] {
-  if (first === undefined) throw new Error('a note about a failure must say what failed');
+  if (first === undefined) throw new Error('a note with a list must have something in it');
   return [first, ...rest];
 }

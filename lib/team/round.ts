@@ -57,6 +57,7 @@ export type Round = {
   earlierSessions: readonly string[]; // oldest first, with those of the failed tries
 };
 type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
+type KnownText = { commit: string; when: string; mayChange: boolean };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
@@ -244,7 +245,8 @@ function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
   return [...new Set(plan.flatMap(({ tests }) => tests))];
 }
 
-// The next role reads the plan and the design on disk, so after a decision or an answer both must be what temper knows.
+// The next role reads the plan and the design on disk, so after a decision, an answer or a
+// round about comments both must be what temper knows.
 function planningFilesProblem(
   { slug }: CardOnTeam,
   round: Round,
@@ -253,13 +255,14 @@ function planningFilesProblem(
   worktree: CardWorktree,
 ): Refusal | null {
   const { step, startCommit } = round;
-  if (!isAnswered(step.note)) return null;
+  const mayChange = isAnswered(step.note);
+  if (!mayChange && step.note?.reason !== 'changes-requested') return null;
   for (const planningFile of planningFilesOf(slug)) {
     const changedByExpert = lastExpertChange(events, step, planningFile.key);
     const known =
       changedByExpert === null
-        ? { commit: startCommit, when: 'before this round' }
-        : { commit: changedByExpert, when: `at commit ${changedByExpert}` };
+        ? { commit: startCommit, when: 'before this round', mayChange }
+        : { commit: changedByExpert, when: `at commit ${changedByExpert}`, mayChange };
     const problem = planningFileProblem(planningFile, known, handoff, worktree);
     if (problem !== null) return { refused: `${planningFile.file}: ${problem}` };
   }
@@ -275,7 +278,7 @@ function planningFilesOf(slug: string): PlanningFile[] {
 
 function planningFileProblem(
   { key, owner, file }: PlanningFile,
-  known: { commit: string; when: string },
+  known: KnownText,
   { role, fields }: DoneHandoff,
   worktree: CardWorktree,
 ): string | null {
@@ -289,6 +292,7 @@ function planningFileProblem(
     return `it is gone from disk, or is not a plain file there: ${isGiven ? `write it there and ${COMMIT_IT}` : putBack}`;
   }
   if (isGiven) return `its text on disk is not committed: ${COMMIT_IT}`;
+  if (!known.mayChange) return `it changed, but this round leaves it as it is: ${putBack}`;
   return role === owner
     ? `it changed, but the report has no ${key} key: ${COMMIT_IT} and give the key, or ${putBack}`
     : `it changed, but only the ${ROLE_NAMES[owner]} changes it: ${putBack}`;

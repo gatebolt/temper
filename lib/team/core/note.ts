@@ -4,11 +4,11 @@ import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
-import type { Finding, Note, Questions, RetryNote } from './types.ts';
+import type { Finding, Note, Questions, RequestedChange, RetryNote } from './types.ts';
 
 type UnlistedNote = Exclude<
   Note,
-  { findings: unknown } | { failures: unknown } | { files: unknown } | { open: unknown }
+  { findings: unknown } | { failures: unknown } | { files: unknown } | { open: unknown } | { comments: unknown }
 >;
 
 export const NOTE_PREFIXES: Record<Note['reason'], string> = {
@@ -26,6 +26,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'quiet-session': 'Quiet session:',
   question: 'Question:',
   'decision-needed': 'Decision needed:',
+  'changes-requested': 'Changes requested:',
 };
 
 const FIX_ROUND_REASONS: readonly Note['reason'][] = [
@@ -36,6 +37,7 @@ const FIX_ROUND_REASONS: readonly Note['reason'][] = [
   'land-failed',
   'ci-failed',
   'conflict',
+  'changes-requested',
 ];
 
 export function isFixRound(note: Note | null): boolean {
@@ -63,11 +65,18 @@ function bodyLines(note: Note): string[] {
   if ('findings' in note) return findingsLines(note.findings);
   if ('files' in note) return listLines('files', note.files);
   if ('open' in note) return [`why: ${oneLine(note.why)}`, ...listLines('open', note.open)];
+  if ('comments' in note) return listLines('comments', note.comments.map(requestedChangeText));
   return namedValueLines(note);
 }
 
 function findingsLines(findings: readonly Finding[]): string[] {
   return findings.length === 0 ? [] : listLines(FINDINGS_KEY, findings.map(findingLine));
+}
+
+function requestedChangeText({ n, author, text, place, decided }: RequestedChange): string {
+  const where = place === null ? '' : ` on ${place.file}${place.line === null ? '' : `:${place.line}`}`;
+  const decidedLines = decided === null ? [] : [`decided: ${decided}`];
+  return [`P${n} by ${author}${where}`, `comment: ${text}`, ...decidedLines].join('\n');
 }
 
 function namedValueLines(note: UnlistedNote): string[] {

@@ -12,6 +12,7 @@ import {
   asksFor,
   blockingFinding,
   CI_FAILED,
+  commented,
   CONFLICT,
   follow,
   found,
@@ -46,6 +47,7 @@ const EVERY_NOTE = [
   'architect: no note',
   'check: check-blocking',
   'check: no note',
+  'engineer: changes-requested',
   'engineer: check-blocking',
   'engineer: ci-failed',
   'engineer: conflict',
@@ -57,6 +59,7 @@ const EVERY_NOTE = [
   'qa: qa-level',
   'reviewer: no note',
   'reviewer: review-blocking',
+  'tech-lead: changes-requested',
   'tech-lead: decision-needed',
   'tech-lead: no note',
   'tech-writer: docs-blocking',
@@ -71,9 +74,10 @@ function situationOf({ role, note }: RoleStep): string {
   return `${role}: ${note.reason}${hasOwnFindings ? ', findings' : ''}`;
 }
 
-const steps = new Map(
-  CARDS.flatMap((card) => follow(oneTask, card).roleSteps).map((step) => [situationOf(step), step]),
-);
+const cardSteps = CARDS.flatMap((card) => follow(oneTask, card).roleSteps);
+const comment = { id: 'comment-1', author: 'ana', text: 'Why not JSON?', place: null };
+const commentSteps = follow(oneTask, {}, [...follow(oneTask).events, commented(comment)]).roleSteps;
+const steps = new Map([...cardSteps, ...commentSteps].map((step) => [situationOf(step), step]));
 
 function messageFor({ role, task, round, note }: RoleStep): string {
   const { cardType, gates, slug } = STORY_FACTS;
@@ -100,10 +104,13 @@ function shownExample(role: Role, message: string): Example {
   return shown;
 }
 
-// The example is another session's, so its work and its finding ids are too. All else is as the session's own note has it.
+// The example is another session's, so its work, its finding ids and its comments are too. All else is as the session's own note has it.
 function noteOfTheExample(note: Note | null, { facts }: Example): Note | null {
   if (note === null || facts.note === null) return note;
   const ofTheExample = { ...note, about: facts.note.about };
+  if (note.reason === 'changes-requested' && facts.note.reason === 'changes-requested') {
+    return { ...note, about: facts.note.about, comments: facts.note.comments };
+  }
   const itsFindings = 'findings' in facts.note ? facts.note.findings : [];
   const hasFindings = 'findings' in note && note.findings.length > 0 && itsFindings.length > 0;
   return hasFindings ? ({ ...ofTheExample, findings: itsFindings } as Note) : ofTheExample;
