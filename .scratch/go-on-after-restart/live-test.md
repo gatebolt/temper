@@ -32,6 +32,7 @@ On snrdev-temper-01, board RIGTS (`satjighm1eyiw3dtzn6w9sgy`), repo `junayed711/
 **How to see that no finished step ran twice:** list every session of the card from REPORTS and the box's logs, with role, task, round and time. A role and round that passed before a kill has no second session, except the one that was cut off. The Architect's look is only in 8.
 
 **Also write down**
+- Whether Kaneo gives a comment back exactly as it was written, and whether `createdAt` and `updatedAt` come from one clock: the rule that tells a dragged card from one that was cut off depends on both.
 - PROGRESS after each kill, before and after Ready, as text. Is each line true?
 - How long from the kill to Blocked, and from Ready to the next role.
 - What stays on the machine after a kill: settings files, temporary folders, processes of a role.

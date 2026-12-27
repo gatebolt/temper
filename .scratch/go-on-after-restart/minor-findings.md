@@ -28,3 +28,15 @@ The final session's whole-branch review decides every line: fix, or leave with a
 | 22 | 4a | `lib/team/card-ticket.ts`, `writeProgress` | Without a story file, a card that ends in Blocked can keep the STATUS "temper is getting the card ready". Add `temperStopped('and the card waits for you')` to that story | |
 | 23 | 4a | the same function | Without a story file, a PROGRESS of more than one part, and Kaneo failing between the parts, the next poll finds the place unclear. Nothing is lost | |
 | 24 | 4a | `restored-place.ts`, `commitAtStop`, and its table in `test/team-restored-place.test.ts` | The row "the clone's tip, when the commit on the card is not in the branch" names a case that can't happen any more | |
+| 25 | 4b | `restored-card.ts:97`, `lib/watch/user-moves.ts:31` | `notSaved` is lost when the card is in Ready, or when the first try fails after PROGRESS says `stopped`. The user isn't told why files could not be committed | |
+| 26 | 4b | `cut-off-card.ts:52`, `workerOfLastStop` | With `place-unclear` after the stop, a second try says "between two steps" though a role was at work | |
+| 27 | 4b | the same function | It says "stopped while X was at work" of a normal stop that was killed before its NEEDS YOU. The real reason is then only in REPORTS | |
+| 28 | 4b | `closing.ts:98` | With an open question, the error that stopped temper is not in NEEDS YOU | |
+| 29 | 4b | the cut-off's upload | Every failed try uploads the whole log again. A long fault leaves many copies | |
+| 30 | 4b | `cut-off-card.ts:40` | `card.column` becomes Blocked also when `close` found the card moved or deleted. Wrong until the next poll | |
+| 31 | 4b | `lib/watch/forbidden.ts:51` | The note says "Kaneo fails on this card" when it was storage | |
+| 32 | 4b | `README.md:979` | "A card that only waited in In Progress is Blocked once more" isn't true of a card that the user dragged there | |
+| 33 | 4b | `README.md:984` and `994` | "What you can do depends on where it stopped" now stands under "After a restart or a crash". Move the new section after it. One line is far too wide | |
+| 34 | 4b | `lib/watch/pr-comments.ts:73` | A comment still says that such a card "was lost by a restart" | |
+| 35 | 4b | `test/watch-cut-off.test.mjs` | `Kaneo fails at each write` has no second card on the board | |
+| 36 | 4b | `claim.ts:121`, `user-moves.ts:117`, `cut-off-card.ts:70` | About 10 lines could go: the list is at the end of review-4b.md | |
