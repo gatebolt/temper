@@ -145,6 +145,7 @@ export async function saveRole(
     ...roleEnded(ticket.story(), {
       at: ended.endedAt,
       worker,
+      sessionId: round.order.invocation.sessionId,
       end: ended.stoppedByWatcher
         ? `${atLineStart(worker)}: was stopped by temper`
         : roundEndInWords(worker, round.step.note, redactedAll(result, o)),

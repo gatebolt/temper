@@ -133,7 +133,7 @@ describe('a stopped card', { concurrency: 3 }, () => {
     assert.deepEqual(rolesThatRan(t).slice(2), ['engineer 1', 'reviewer 1']);
   });
 
-  test('is held for landing too, until a watcher that stops lets it go with its local files', async () => {
+  test('is held for landing too, also when a watcher that stops cut it off, with the local files that its role goes on with', async () => {
     const t = await claimed({ work: { 'engineer 1': ENGINEER_ASKS } });
     await stops(t, /asks you/);
     const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(t.task);
@@ -141,8 +141,8 @@ describe('a stopped card', { concurrency: 3 }, () => {
     await goesOn(t, READY);
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.equal(isHeld(), false);
-    for (const id of sessionIds(t)) assert.deepEqual(localFilesOf(t, id), []);
+    assert.equal(isHeld(), true);
+    assert.notDeepEqual(localFilesOf(t, sessionIds(t).at(-1)), []);
   });
 
   test('makes the new card that could not be made before', async () => {

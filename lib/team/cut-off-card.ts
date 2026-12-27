@@ -9,8 +9,8 @@ import type { Progress } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { atLineStart, workerInWords } from './core/parties.ts';
 import type { Now } from './core/ticket/progress.ts';
-import { roleEnded, temperStopped } from './core/ticket/story-changes.ts';
-import { newStory, type CardStory } from './core/ticket/story.ts';
+import { missingSteps, roleEnded, temperStopped } from './core/ticket/story-changes.ts';
+import { newStory, type CardStory, type Link } from './core/ticket/story.ts';
 import { keepLog } from './local-files.ts';
 import type { Restored } from './restored-card.ts';
 import { workerOf } from './round.ts';
@@ -70,10 +70,17 @@ export async function attachLogOfCutOffRole(
   const session = { ticket: card.ticket, sessionId };
   if (keepLog(o, session) === null) return {};
   const { links, missing } = redactedAll(await sessionFiles(o, ctx.board, card).attachLog(session), o);
+  const stops = temperStopped('and the card waits for you');
+  // Kaneo did not answer when the role ended, so its entry has no log.
+  if (story.reports.some((report) => report.sessionId === sessionId)) {
+    const steps = [...story.steps, ...missingSteps(o.now(), missing)];
+    return { ...withLinks(story, sessionId, links), steps, ...stops };
+  }
   const worker = workerAtWork(now);
   const entry = roleEnded(story, {
     at: o.now(),
     worker,
+    sessionId,
     end: `${atLineStart(worker)}: ${CUT_OFF}`,
     cost: 'unknown',
     report: null,
@@ -82,7 +89,15 @@ export async function attachLogOfCutOffRole(
     missing,
     next: null,
   });
-  return { ...entry, ...temperStopped('and the card waits for you') };
+  return { ...entry, ...stops };
+}
+
+function withLinks({ reports }: CardStory, sessionId: string, links: readonly Link[]): Pick<CardStory, 'reports'> {
+  return {
+    reports: reports.map((report) =>
+      report.sessionId === sessionId ? { ...report, links: [...report.links, ...links] } : report,
+    ),
+  };
 }
 
 function hasLogOf({ reports }: CardStory, sessionId: string): boolean {

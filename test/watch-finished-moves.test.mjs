@@ -138,7 +138,8 @@ describe('a card whose pull request is followed, moved to Ready', () => {
     test(`is followed again at the next poll when Kaneo fails ${what}`, async () => {
       const held = await waitsForChecks();
       const { t, poll } = held;
-      await poll();
+      await isFollowedToReview(held);
+      setPullRequest(t, { checks: ['pending'] });
       await t.move('s', 'Ready');
       fake.state.failOnce.push(request);
       await poll();

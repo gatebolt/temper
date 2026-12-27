@@ -8,7 +8,7 @@ import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
-import { isForUser, nextStep, type StepForUser } from './core/decisions/next-step.ts';
+import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
 import {
   filesNotCommitted,
   filesNotRead,
@@ -94,8 +94,8 @@ export function askUser(step: StepForUser, { o, branch }: Pick<Build, 'o' | 'bra
 export function needsWhenCutOff(build: Build, atWork: string | null, why: string | null): NeedsYou {
   const { worktree, progress, branch } = build;
   if (worktree === null) return notStarted(whyStopped('temper stopped before the team started', why));
-  const next = nextStep(progress);
-  return isForUser(next) ? askUser(next, build) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
+  const question = stepForUser(progress);
+  return question !== null ? askUser(question, build) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
 }
 
 export const movedTo = (column: string): Ending => ({ kind: 'leave', column });

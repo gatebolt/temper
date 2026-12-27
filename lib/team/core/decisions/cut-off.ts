@@ -33,6 +33,14 @@ export function stepsSoFar({ plan, events }: Progress): Pick<CutOff, 'done' | 'n
     event.kind === 'round' || event.kind === 'answered' ? [stepInWords(event.handoff)] : [],
   );
   if (events.at(-1)?.kind === 'place-unclear') return { done, notDone: null };
-  const next = nextStep({ plan, events });
-  return { done, notDone: next.kind === 'run' ? stepInWords(next) : turnInWords(next) };
+  return { done, notDone: nextInWords({ plan, events }) };
+}
+
+function nextInWords(progress: Progress): string {
+  try {
+    const next = nextStep(progress);
+    return next.kind === 'run' ? stepInWords(next) : turnInWords(next);
+  } catch {
+    return 'temper cannot work out what comes next';
+  }
 }

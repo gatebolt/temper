@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cutOff, stepsSoFar } from '../lib/team/core/decisions/cut-off.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
+import { stepForUser } from '../lib/team/core/decisions/next-step.ts';
 import { optionsIn, needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 
 const BRANCH = 'feat/TEMPER-7-export';
@@ -77,4 +78,10 @@ test('stepsSoFar: the rounds that ended, and the step that comes next', () => {
   });
   const unclear: CardEvent = { kind: 'place-unclear', what: 'its report is gone' };
   assert.equal(stepsSoFar({ plan: null, events: [finished('architect'), STOPPED, unclear] }).notDone, null);
+});
+
+test('a card whose next step cannot be worked out can still be stopped', () => {
+  const noPlan = { plan: null, events: [finished('architect'), finished('tech-lead')] };
+  assert.equal(stepForUser(noPlan), null);
+  assert.equal(stepsSoFar(noPlan).notDone, 'temper cannot work out what comes next');
 });

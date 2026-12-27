@@ -27,6 +27,7 @@ type RoleStart = Attachments & {
 type RoleEnd = Attachments & {
   at: number;
   worker: string;
+  sessionId: string;
   end: string;
   cost: StepCost;
   report: string | null;
@@ -226,12 +227,12 @@ export function roleNotStarted(
 
 export function roleEnded(
   { steps, reports }: CardStory,
-  { at, worker, end, cost, report, ending, links, missing, next }: RoleEnd,
+  { at, worker, sessionId, end, cost, report, ending, links, missing, next }: RoleEnd,
 ): Partial<CardStory> {
   return {
     ...waitingFor(next),
     steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
-    reports: [...reports, { at, from: worker, text: report, ending, links }],
+    reports: [...reports, { at, from: worker, sessionId, text: report, ending, links }],
   };
 }
 

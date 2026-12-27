@@ -11,7 +11,8 @@ export type CardStory = {
   next: string | null;
   steps: { at: number; text: string; cost: StepCost }[];
   notes: { at: number; to: string; text: string | null; links: Link[] }[];
-  reports: { at: number; from: string; text: string | null; ending: string[]; links: Link[] }[];
+  // `sessionId`: not for a role that was not started.
+  reports: { at: number; from: string; sessionId?: string; text: string | null; ending: string[]; links: Link[] }[];
 };
 
 export function newStory(startedAt: number): CardStory {

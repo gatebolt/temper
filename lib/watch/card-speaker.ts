@@ -32,7 +32,9 @@ export const isFollowed = ({ column }: Card): boolean => FOLLOWED_IN.includes(co
 
 export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   const heldCard = (card: Card) => (isFollowed(card) ? m.finishedCards.get(card.id) : undefined);
-  const tell: CardSpeaker['tell'] = (card, changes) => continueStory(o, ctx.board, card, changes);
+  const tell: CardSpeaker['tell'] = async (card, changes) => {
+    await continueStory(o, ctx.board, card, changes);
+  };
 
   // The user may have moved it while STATUS was written, and then it stays where they put it.
   const isStillThere = async ({ id, column }: Card) => (await ctx.board.columnOf(id)) === column;

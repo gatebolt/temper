@@ -129,6 +129,16 @@ export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
   return nextStep({ plan, events: [...events, passed(step)] });
 }
 
+// Null too when the next step cannot be worked out: that stops the card when it goes on, and must not break a stop.
+export function stepForUser(progress: Progress): StepForUser | null {
+  try {
+    const step = nextStep(progress);
+    return isForUser(step) ? step : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isForUser(step: Step): step is StepForUser {
   return step.kind === 'ask-user' || step.kind === 'ask-question';
 }
