@@ -126,27 +126,32 @@ When a session is compacted: finish the step, write the handover, stop. The next
 export type Now =
   | { kind: 'role'; worker: Pick<HandoffName, 'role' | 'task' | 'round'>; soFar: RoundSoFar }
   | { kind: 'temper' }                                                    // between two steps
-  | { kind: 'stopped'; column: string; tip: string | null }               // the column that the card waits in
+  | { kind: 'stopped'; tip: string | null; answersBefore: readonly string[] | null } // ids of the answers there were when temper asked the user; null: it asked nothing
   | { kind: 'done'; tip: string };                                        // handed to landing
 export type Place = { ticket: string; branch: string; events: readonly CardEvent[]; now: Now; because: string; next: string };
+// The texts in `place` must be redacted already, as long ones are cut.
 export function progressLines(place: Place): string[];
 
 // lib/team/core/ticket/read-progress.ts (1)
+type RecordedFailure =                                                    // the CI log is not on the card
+  | Exclude<LandingFailure, { reason: 'ci-failed' }>
+  | Omit<Extract<LandingFailure, { reason: 'ci-failed' }>, 'log'>;
 export type Recorded =                                                    // an event without what stands elsewhere
   | { kind: 'round' | 'answered' | 'gate-in-doubt'; name: HandoffName; startCommit: string; endCommit: string }
-  | { kind: 'asked'; name: HandoffName; soFar: RoundSoFar; endCommit: string }
+  | { kind: 'asked'; name: HandoffName; soFar: RoundSoFar; endCommit: string } // its session is the last in soFar
   | { kind: 'user-answered'; comments: readonly string[] }                // ids on the card
   | { kind: 'commented'; comments: readonly string[] }                    // ids on the pull request
-  | Exclude<CardEvent, { kind: 'round' | 'answered' | 'gate-in-doubt' | 'asked' | 'user-answered' | 'commented' }>;
+  | { kind: 'landing-failed'; failure: RecordedFailure }
+  | Extract<CardEvent, { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'stopped' | 'retried' | 'others-committed' }>;
 export type RecordedPlace = { ticket: string; branch: string; events: Recorded[]; now: Now };
 export function readProgress(lines: readonly string[]): RecordedPlace | Refusal;
 
 // lib/team/core/decisions/history.ts (1): CardEvent changes
   | { kind: 'asked'; handoff: QuestionHandoff; soFar: RoundSoFar; endCommit: string }
   | { kind: 'user-answered'; answer: string; comments: readonly string[] }
+// RoundSoFar.sessions becomes `readonly string[]`: a round found on the branch can have none that temper knows
 // (3) gains
   | { kind: 'place-unclear'; what: string }                               // temper asks the Architect to look
-// RoundSoFar.sessions becomes `readonly string[]`: a round found on the branch can have none that temper knows
 
 // lib/team/ticket-writer.ts (2)
 export function progressOnCard(comments: readonly Comment[], botId: string): string[] | null; // the newest build's, its parts joined
@@ -197,12 +202,36 @@ done:
 - architect, the whole card, round 2: answered, <commit>..<commit>, session <id>
 - reviewer, task 1, round 1: blocking R1 R3, <commit>..<commit>, session <id>
 - you: answered in comment <id>
-- temper: merged main
+- temper: merged the base branch
 - temper: conflict in ["a, b.ts"]
+
 now: engineer, task 1, round 2, at work since <commit>, on Opus, sessions <id>
 because: the review found R1 and R3
 next: reviewer, task 1, round 2
 ```
+
+Every other line. `<round>` is `since <commit>, on <model>, sessions <id> <id>`, with `sessions none` when temper knows none, and with `, refused [...]` at the end when a try was refused: a JSON list of its session, why, and how many answers came before.
+
+| Event or `now` | Line |
+|---|---|
+| `round` | `- <role>, <work>, round <n>: passed`, `blocking R1 R3` or `failed`, then `, <commit>..<commit>, session <id>` |
+| `answered`, `gate-in-doubt` | the same, with `answered` or `gates in doubt` |
+| `asked` | `- <role>, <work>, round <n>: asked <party>, <commit>..<commit>, on <model>, sessions <ids>`, and `, refused [...]` |
+| `user-answered` | `- you: answered in comment <ids>` |
+| `retried` | `- you: moved the card to Ready` |
+| `commented` | `- you: commented on the pull request, <ids>` |
+| `others-committed` | `- others: committed <commit>..<commit>` |
+| `stopped` | `- temper: stopped`, or `- temper: stopped a round, <round>` |
+| `base-merged` | `- temper: merged the base branch` |
+| `scratch-cleared` | `- temper: took .scratch/ out of the branch` |
+| `ready-to-merge` | `- temper: the pull request is ready to merge` |
+| `landing-failed` | `- temper: landing failed: "<text>"`, `- temper: CI failed on <commit>: ["<check>"]`, `- temper: conflict in ["<file>"]` |
+| `now`: a role | `now: <role>, <work>, round <n>, at work <round>` |
+| `now`: temper | `now: temper, between two steps` |
+| `now`: stopped | `now: stopped at <commit>, waits for Ready`, or `now: stopped at <commit>, waits for your answer, older answers <ids>`. `none` for no ids, `unknown` for no commit |
+| `now`: done | `now: done at <commit>, handed to landing` |
+
+JSON stands only at the end of a line, so nothing in it can be taken for another part. The word after `round <n>:` gives the kind.
 
 ## Rulings
 
@@ -217,6 +246,8 @@ The user can overrule any of them.
 7. **An old `Answer:` that is edited while temper is off doesn't count.** A new one does.
 8. **Until pull request 3, a usage limit ends a role like a crash:** Blocked, and the user moves the card to Ready once the limit is over.
 9. **Until pull request 2, `temper stop` still asks "Stop now?"** and shows no steps. What it says about the card is right from this one on.
+10. **`now: stopped` holds the ids of the answers there were when temper asked,** in place of the column, which nothing reads. Without them a crash could lose a question or an `Answer:`. (attack on task 1)
+11. **PROGRESS has a fixed line for every event, and long texts are cut** after they are redacted, so one long line can't make it unreadable. (attack on task 1)
 
 ## Tasks
 
@@ -224,21 +255,23 @@ The user can overrule any of them.
 
 **Files:**
 - Create: `lib/team/core/ticket/progress.ts`, `lib/team/core/ticket/read-progress.ts`
-- Modify: `lib/team/core/decisions/history.ts`, `lib/team/role-phases.ts` (`eventOf`), `lib/team/role-steps.ts` (the commit of a question), `lib/team/stopped-cards.ts` (`goOnWith`), `lib/watch/answers.ts` (`answersIn` gives `{ id, text }`), `lib/team/claim.ts`
-- Test: `test/team-progress.test.ts` (new), `test/team-stopped-cards.test.mjs`, `test/watch-answers.test.ts`
+- Modify: `lib/team/core/decisions/history.ts`, `lib/team/role-phases.ts` (`eventOf`), `lib/team/role-steps.ts` (`EndedRole.asked`: the question and its commit), `lib/team/stopped-cards.ts` (`goOnWith`), `lib/watch/answers.ts` (`answersIn` gives `{ id, text }`), `lib/team/claim.ts`
+- Test: `test/team-progress.test.ts` (new), `test/team-stopped-cards.test.mjs`, `test/watch-answers.test.ts`, `test/team-claim.test.mjs`, `test/watch-stopped-cards.test.mjs`; the new fields in `test/team-questions.test.ts`, `test/team-loops.test.ts`, `test/evals-layout.test.ts`
 
 **Interfaces:** Consumes `CardEvent`, `RoundSoFar`, `HandoffName`, `Refusal`. Produces `Now`, `Place`, `progressLines`, `Recorded`, `RecordedPlace`, `readProgress`, and the changed events, as above.
 
-- [ ] **Step 1:** The attack on this task's design. Correct this section first.
+- [x] **Step 1:** The attack on this task's design. Correct this section first.
 - [ ] **Step 2: Failing tests** in `test/team-progress.test.ts`:
-  - `every kind of event reads back the same`: a table with one of each kind. `recordedOf(event)` in the test drops what stands elsewhere; `readProgress(progressLines(place)).events` deep-equals it. A `satisfies Record<CardEvent['kind'], ...>` makes a new kind without a row a type error.
+  - `every kind of event reads back the same`: a table with at least one of each kind: all three landing failures, `stopped` with and without a round, and `asked` and `stopped` with a refused try. `recordedOf(event)` in the test drops what stands elsewhere; `readProgress(progressLines(place)).events` deep-equals it. A `satisfies Record<CardEvent['kind'], ...>` makes a new kind without a row a type error.
   - `file names with a comma, a space, a quote and a line break read back the same`: `['a, b.ts', 'c "d".ts', 'e\nf.ts']` in a conflict.
-  - `every now reads back the same`, with a round that has two refused tries whose reasons hold line breaks.
-  - `a text of temper's stays on one line`: a landing failure with ten lines gives one line.
-  - `refused, naming the line`, for each of: an unknown line, a commit of 11 characters, a line cut in the middle, no `card:`, `done:` twice, no `now:`. Expected: `{ refused: 'PROGRESS, line <n>: <the line>' }`.
+  - `every now reads back the same`: a round with two refused tries whose reasons hold line breaks, and with no sessions; `stopped` that asked nothing, that asked with no older answer, and with two; an unknown tip.
+  - `a text of temper's stays on one line`: a landing failure with ten lines, and a `because` with a line break.
+  - `a long text or list is cut and still reads back`: a landing failure of 20,000 characters and a conflict in 500 files. No line is over 5,000 characters; the list ends with `… and <n> more`.
+  - `the CI log is not in it`.
+  - `refused, naming the line`, for each of: an unknown line, a commit of 11 characters, half a session id, a line cut in the middle of its JSON, no `card:`, `done:` twice, no `now:`. Expected: `{ refused: 'PROGRESS, line <n>: <the line>' }`; for a line that is missing, `{ refused: 'PROGRESS has no <key>: line' }`.
 - [ ] **Step 3:** Run them: they fail, as the modules don't exist.
-- [ ] **Step 4: Implement.** Texts that temper wrote itself (a landing failure, why a try was refused, file lists, what is unclear) are JSON strings on their line. `RoundSoFar.reason` is not written: it reads back as `it goes on with the model it had`.
-- [ ] **Step 5:** `goOnWith(stopped, answers: readonly { id: string; text: string }[])` keeps the ids in the event. Adapt its tests, and run the related files: pass.
+- [ ] **Step 4: Implement.** The lines are those of the table under "PROGRESS on the card". Texts that temper wrote itself (a landing failure, why a try was refused, file lists, checks) are JSON at the end of their line, and are cut to fit before that, with `cutTo` for a text. `because` and `next` go through `oneLine`; the reader skips them and blank lines. `RoundSoFar.reason` is not written: it reads back as `it goes on with the model it had`. The reader checks the shape of the JSON too, and never throws.
+- [ ] **Step 5:** `goOnWith(stopped, answers: readonly { id: string; text: string }[])` keeps the ids in the event. `asked` gets the commit after the unfinished work is saved; when the worktree can't be read there is no event, and the round stays open. Adapt the tests, and run the related files: pass.
 - [ ] **Step 6: Commit** `feat(TEMPER-126): write a card's place as text that reads back`
 
 ### Task 2: Keep PROGRESS on the card
@@ -258,7 +291,7 @@ The user can overrule any of them.
   - `progressOnCard`: a comment by somebody else with the same title is ignored; of two builds the newer one counts; of two for the same build the one updated last; with a part missing, null.
   - `a secret in a landing failure is not in PROGRESS`.
 - [ ] **Step 3:** Run them: they fail.
-- [ ] **Step 4: Implement.** PROGRESS goes out in the same `ticket.write` as STATUS, so a step can't start before both are there. At a stop it is written before the card moves, with the event `stopped` in it. Check on the board which field gives a comment's last update; when there is none, the one with more lines under `done:` counts, and that is a ruling.
+- [ ] **Step 4: Implement.** `progressLines` gets `redactedAll(place, o)`, and each line is an entry of its own. At a stop that asks the user, the answers on the card are read first, then PROGRESS is written, then the card moves. `progressOnCard` leaves out a part that the writer has emptied. PROGRESS goes out in the same `ticket.write` as STATUS, so a step can't start before both are there. At a stop it is written before the card moves, with the event `stopped` in it. Kaneo gives a comment's last update as `updatedAt`.
 - [ ] **Step 5:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
 
 ### Task 3: Walk the chain
