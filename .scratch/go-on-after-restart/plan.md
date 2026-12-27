@@ -39,16 +39,18 @@ Decided by the user on 2026-12-26. It wins over every other line about tests in 
 
 ## Sessions
 
+Two sessions, decided by the user on 2026-12-27.
+
 | Session | Work | Ends with |
 |---|---|---|
-| A | tasks 1 and 2 | a handover on TEMPER-126. No push, no pull request |
-| B | task 3 | a handover on TEMPER-126 |
-| C | task 4, then typecheck, lint and the full test suite in place of its wide set. While the builder works: `live-test.md` and `minor-findings.md` | a handover on TEMPER-126 |
-| D | the final session | the pull request |
+| 1 | tasks 1 to 4, then typecheck, lint and the full test suite in place of task 4's wide set. While task 4's builder works: `live-test.md` and `minor-findings.md` | a handover on TEMPER-126. No push, no pull request |
+| 2 | the final session | the pull request |
 
-Typecheck and lint also run at the end of A and B, before the review. When a session is compacted: finish the step, write the handover, stop.
+Session 1 starts fresh, and its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers, so that its context lasts for four tasks. Typecheck and lint run after each task, before its last review. After each task a short comment on TEMPER-126 says what is done, so that nothing is lost.
 
-**Session D, in this order,** so that the slow steps run once:
+When a session is compacted: finish the step, write the handover, stop. The next one goes on from the first unfinished task, so a third session is possible, but not planned.
+
+**Session 2, in this order,** so that the slow steps run once:
 1. `git fetch`, and merge main when it moved.
 2. Whole-branch review by a fresh helper on the most capable model. It also decides every line of `minor-findings.md`.
 3. One wave of fixes, at most two rounds, related tests only. Then `temper:check`'s panel and its fixes, at most two rounds.
@@ -259,8 +261,6 @@ The user can overrule any of them.
 - [ ] **Step 4: Implement.** PROGRESS goes out in the same `ticket.write` as STATUS, so a step can't start before both are there. At a stop it is written before the card moves, with the event `stopped` in it. Check on the board which field gives a comment's last update; when there is none, the one with more lines under `done:` counts, and that is a ruling.
 - [ ] **Step 5:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
 
-**End of session A.**
-
 ### Task 3: Walk the chain
 
 **Files:**
@@ -285,8 +285,6 @@ The user can overrule any of them.
 - [ ] **Step 4: Implement.** Without PROGRESS: ask `nextStep` who is next, take temper's own steps as done, and accept the next report only when role, task and round are the ones expected; `answered` when that step's note is a question, else `round`.
 - [ ] **Step 5:** The brief gets one paragraph, "When temper asks where the card is": look at the branch and the reports, say for the step that is named what is finished and what is not, or that you can't tell, and change nothing. The eval has a half-done task and passes when the answer names what is missing.
 - [ ] **Step 6:** Run the related files: pass. **Commit** `feat(TEMPER-126): walk the chain to find a card's place`
-
-**End of session B.**
 
 ### Task 4: Block what was cut off, go on from Ready, and the docs
 
@@ -329,7 +327,7 @@ How it goes:
 - [ ] **Step 4: README:** one way to go on, with the flow; what a restart, a crash and a computer that is gone cost. Take out what TEMPER-126 was still to do for half-built cards.
 - [ ] **Step 5:** Run the related files, then typecheck, lint and the full suite: pass. **Commit** `feat(TEMPER-126): go on with a card after temper ended`
 
-**End of session C.** Session D follows "Sessions" above. After the live test, `chore(TEMPER-126)` clears `.scratch/go-on-after-restart/`, with its files attached to the card first.
+**End of session 1.** Session 2 follows "Sessions" above. After the live test, `chore(TEMPER-126)` clears `.scratch/go-on-after-restart/`, with its files attached to the card first.
 
 ## Stories
 
