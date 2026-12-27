@@ -708,8 +708,10 @@ every round, also while a card is being built.
   card that goes on after your answer or a move to Ready. All of them wait for the card
   being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
-  when you drag a new card there, goes to Blocked first. Move it to Ready, and temper
-  [goes on where it stopped](#after-a-restart-or-a-crash), or builds a new card.
+  when you drag a new card there, goes to Blocked first, unless it is a stopped card that
+  you dragged there from Blocked: that one goes on. Move a card that went to Blocked to
+  Ready, and temper [goes on where it stopped](#after-a-restart-or-a-crash), or builds a
+  new card.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -977,9 +979,10 @@ What it costs you:
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
 `Answer:` that you write while temper is off counts. A card that only waited in In Progress
-is Blocked once more after a restart: move it to Ready again. For a stopped card, temper reads
-a changed `Install:` line only after it has started again. A card whose branch is gone
-everywhere can't go on.
+is Blocked once more after a restart: move it to Ready again. A stopped card that you drag
+from Blocked to In Progress yourself goes on. For a stopped card, temper reads a changed
+`Install:` line only after it has started again. A card whose branch is gone everywhere
+can't go on.
 
 What you can do depends on where it stopped:
 
