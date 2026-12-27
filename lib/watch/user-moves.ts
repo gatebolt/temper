@@ -1,13 +1,15 @@
 import type { Card, Comment } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
-import { placeLostByRestart } from '../team/core/decisions/stops.ts';
-import { promisesToGoOn } from '../team/core/decisions/ways-on.ts';
+import { cardNames } from '../team/card-worktree.ts';
+import { leftToUser } from '../team/core/decisions/stops.ts';
+import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
+import { botId, holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
-import { block } from './block.ts';
-import { onCard } from './forbidden.ts';
+import { restoreAndBlock } from './cut-off-cards.ts';
+import { onCard, unlessGithubFails } from './forbidden.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
@@ -15,6 +17,15 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   // A card with no type is never picked.
   const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id);
+  const isUnknownInReady = (c: Card) => c.column === COLUMN.ready && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
+  for (const card of cards.filter(isUnknownInReady)) {
+    await onCard(o, card.ticket, () =>
+      unlessGithubFails(o, card, async () => {
+        const restored = await restoreCard(o, ctx, card);
+        if (restored !== null) await holdOrBlock(o, m, ctx, card, restored);
+      }),
+    );
+  }
   for (const card of cards.filter((one) => isHeld(m, one))) {
     await onCard(o, card.ticket, () => lookAtHeld(o, m, ctx, card));
   }
@@ -81,18 +92,29 @@ async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: reado
   // First, so that a card that Kaneo fails on does not keep the others from their turn.
   m.blockedCursor.set(ctx.projectId, cursor + 1);
   const card = notHeld[cursor];
-  await onCard(o, card.ticket, () => lookAtNotHeld(o, ctx, card));
+  await onCard(o, card.ticket, () => unlessGithubFails(o, card, () => lookAtNotHeld(o, m, ctx, card)));
 }
 
-async function lookAtNotHeld(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
+async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   const comments = await ctx.board.comments(card);
+  const place = placeOf(o, card, comments);
+  if (isStopUntold(o, place, comments)) {
+    await restoreAndBlock(o, m, ctx, card);
+    return;
+  }
   const needsYou = standingNeedsYou(comments, botId(o));
-  if (needsYou === null || !promisesToGoOn(optionsIn(needsYou))) {
+  if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) {
     await replyToIgnoredAnswer(o, ctx, card, comments);
     return;
   }
-  // The user may have moved it since the board was read.
-  if ((await ctx.board.columnOf(card.id)) === COLUMN.blocked) await block(o, ctx, card, placeLostByRestart());
+  const { answersBefore } = waitsFor(o, place, comments);
+  if (answersBefore === null || answersIn(comments, botId(o), answersBefore).length === 0) return;
+  const restored = await restoreCard(o, ctx, card);
+  if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
+  const branch = place?.branch ?? cardNames(card).branch;
+  const cannot =
+    lostBranch(o, ctx, card, comments) ?? leftToUser('temper has no work of the team to go on from.', branch);
+  await holdOrBlock(o, m, ctx, card, { cannot });
 }
 
 async function replyToIgnoredAnswer(o: CycleOptions, ctx: Ctx, card: Card, comments: readonly Comment[]) {
@@ -100,5 +122,3 @@ async function replyToIgnoredAnswer(o: CycleOptions, ctx: Ctx, card: Card, comme
 }
 
 const isHeld = (m: Memo, { id }: Card) => m.stoppedCards.has(id) || m.finishedCards.has(id);
-
-const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;

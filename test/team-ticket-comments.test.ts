@@ -25,7 +25,7 @@ function report(text: string | null, changes: Partial<Report> = {}): Report {
   return { at: at(10, 4), from: 'the Architect', text, ending: [], links: [], ...changes };
 }
 
-function textsOf(name: 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory, room = ROOM): string[] {
+function textsOf(name: 'PROGRESS' | 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory, room = ROOM): string[] {
   return ticketComments(story, room)
     .filter(({ heading }) => heading.includes(`**${name}**`))
     .map(({ text }) => text);
@@ -56,6 +56,22 @@ test('a new story has the three comments, each starting with its heading', () =>
     ],
   );
   for (const { heading, text } of comments) assert.equal(text.split('\n')[0], heading);
+});
+
+test('PROGRESS comes first, and there is none while it is empty', () => {
+  const [first, ...others] = ticketComments(storyWith({ progress: ['card: KAN-1', '', 'now: temper'] }), ROOM);
+  assert.equal(
+    first.text,
+    [
+      '📍 **PROGRESS** — build started 2026-12-23 10:01 UTC',
+      'Where this card is. temper goes on from here.',
+      '',
+      'card: KAN-1',
+      '',
+      'now: temper',
+    ].join('\n'),
+  );
+  assert.deepEqual(others, ticketComments(newStory(STARTED_AT), ROOM));
 });
 
 test('STATUS says who works now, what is next, what each step came to and the cost', () => {

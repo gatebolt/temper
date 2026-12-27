@@ -12,7 +12,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { cardNames, existingBranch, makeWorktree } from '../lib/team/card-worktree.ts';
+import {
+  branchesOfCard,
+  cardNames,
+  existingBranch,
+  makeWorktree,
+  openWorktree,
+} from '../lib/team/card-worktree.ts';
 import { reasonOf } from '../lib/team/session-result.ts';
 import { worktreeProblem } from '../lib/team/temper-steps.ts';
 import {
@@ -1107,4 +1113,115 @@ test('fetching into the clone runs no program that a nested repo of the clone na
   assert.deepEqual(worktree.mergeBase(), { conflicts: [] });
   makeWorktree(ctx, cardNames({ ticket: 'KAN-13', title: 'x' }));
   assert.equal(ran(), false);
+});
+
+const adminOf = (clone) => join(clone, '.git', 'worktrees', SLUG);
+const reopened = (t) => {
+  const opened = openWorktree(t.ctx, cardNames(CARD));
+  assert.ok(!('cannot' in opened), opened.cannot);
+  return opened;
+};
+
+test('a worktree is opened again as it was, with what is not committed', () => {
+  const t = cardAtWork();
+  const sha = commitFiles(t.worktree.path, { 'mine.txt': 'mine\n' });
+  write(t.worktree.path, { 'half.txt': 'half\n' });
+  const opened = reopened(t);
+  assert.deepEqual([opened.path, opened.head(), opened.changedFiles()], [t.worktree.path, sha, ['half.txt']]);
+});
+
+test('a worktree whose folder is gone is made again from its branch', () => {
+  const t = cardAtWork();
+  const sha = commitFiles(t.worktree.path, { 'mine.txt': 'mine\n' });
+  rmSync(t.worktree.path, { recursive: true });
+  const opened = reopened(t);
+  assert.deepEqual([opened.path, opened.head(), opened.changedFiles()], [t.worktree.path, sha, []]);
+});
+
+test('a worktree that git had not finished is made again, and no file counts as deleted', () => {
+  const t = cardAtWork();
+  const sha = commitFiles(t.worktree.path, { 'mine.txt': 'mine\n' });
+  git(t.clone, 'worktree', 'remove', t.worktree.path);
+  git(t.clone, 'worktree', 'add', '-q', '--no-checkout', '--lock', '--reason', 'initializing', t.worktree.path, t.worktree.branch);
+  const opened = reopened(t);
+  assert.deepEqual([opened.head(), opened.changedFiles(), existsSync(join(adminOf(t.clone), 'locked'))], [sha, [], false]);
+});
+
+test('a worktree that the user locked is left alone when its folder is gone', () => {
+  const t = cardAtWork();
+  git(t.clone, 'worktree', 'lock', t.worktree.path);
+  rmSync(t.worktree.path, { recursive: true });
+  assert.throws(() => reopened(t), /locked/);
+  assert.ok(git(t.clone, 'worktree', 'list').includes(SLUG));
+});
+
+test("a branch that only GitHub has is opened from GitHub's newest commit", () => {
+  const { ctx, host, pushFiles, clone } = cardRepo();
+  const sha = pushFiles({ 'theirs.txt': 'theirs\n' }, 'feat/KAN-12-export-the-list-as-csv');
+  host.fetch();
+  const opened = reopened({ ctx });
+  assert.deepEqual([opened.head(), opened.isOnBranch(), opened.changedFiles()], [sha, true, []]);
+  assert.equal(git(clone, 'branch', '--show-current'), 'main');
+});
+
+test('a branch that is nowhere is said to be gone', () => {
+  const { ctx } = cardRepo();
+  assert.deepEqual(openWorktree(ctx, cardNames(CARD)), {
+    cannot: 'The branch feat/KAN-12-export-the-list-as-csv is no longer on GitHub.',
+    isBranchGone: true,
+  });
+});
+
+for (const [what, spoil] of [
+  ['is a link', ({ base, worktree }) => {
+    renameSync(worktree.path, join(base, 'moved'));
+    symlinkSync(join(base, 'moved'), worktree.path);
+  }],
+  ['is on another branch', ({ worktree }) => git(worktree.path, 'checkout', '-q', '-b', 'elsewhere')],
+  ['is no worktree', ({ clone, worktree }) => {
+    git(clone, 'worktree', 'remove', worktree.path);
+    write(worktree.path, { 'left.txt': 'left\n' });
+  }],
+  ['has lost its .git', ({ worktree }) => rmSync(join(worktree.path, '.git'))],
+]) {
+  test(`a folder that ${what} is not used, and stays as it is`, () => {
+    const t = cardAtWork();
+    spoil(t);
+    const before = readdirSync(t.worktree.path);
+    const { cannot, isBranchGone } = openWorktree(t.ctx, cardNames(CARD));
+    assert.ok(cannot?.includes(t.worktree.path), cannot);
+    assert.equal(isBranchGone, false);
+    assert.deepEqual(readdirSync(t.worktree.path), before);
+  });
+}
+
+test('a planning file is put back on disk, and committed only when the branch last had another text', () => {
+  const { worktree } = cardAtWork();
+  const file = `.scratch/${SLUG}/plan.md`;
+  commitFiles(worktree.path, { [file]: 'proven\n' });
+  worktree.clearScratch();
+  const cleared = worktree.head();
+  rmSync(join(worktree.path, file), { force: true });
+  worktree.putBack(file, 'proven\n');
+  assert.deepEqual([worktree.readOnDisk(file), worktree.head()], ['proven\n', cleared]);
+
+  commitFiles(worktree.path, { [file]: 'newer\n' });
+  worktree.putBack(file, 'proven\n');
+  assert.deepEqual([worktree.readOnDisk(file), worktree.lastText(file, 'HEAD')], ['proven\n', 'proven\n']);
+  assert.deepEqual([subjects(worktree.path)[0], status(worktree.path)], [`chore(KAN-12): put ${file} back`, '']);
+});
+
+test("a card's branches say where they are, whose reports they hold, and whether anything was done on them", () => {
+  const { ctx, clone, host, pushFiles } = cardRepo();
+  git(clone, 'branch', 'feat/KAN-12-unused');
+  const report = '.scratch/kan-12-built/handoffs/card.architect.r1.a1.md';
+  pushFiles({ [report]: 'done\n' }, 'feat/KAN-12-built');
+  host.fetch();
+  const found = branchesOfCard(ctx, 'KAN-12').map(({ names, isInClone, isUnused, has }) => [
+    names, isInClone, isUnused, has(`.scratch/${names.slug}/handoffs/`),
+  ]);
+  assert.deepEqual(found, [
+    [{ ticket: 'KAN-12', slug: 'kan-12-unused', branch: 'feat/KAN-12-unused' }, true, true, false],
+    [{ ticket: 'KAN-12', slug: 'kan-12-built', branch: 'feat/KAN-12-built' }, false, false, true],
+  ]);
 });

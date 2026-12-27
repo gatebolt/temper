@@ -5,7 +5,7 @@ import { before, test } from 'node:test';
 import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
-import { promisesToGoOn, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import { asksForAnswer, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
@@ -506,7 +506,6 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
   refusedTwice: ['answer', [refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
-  placeLostByRestart: ['none', [stops.placeLostByRestart()]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
@@ -520,7 +519,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
   ],
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion()), BRANCH, '/clone/wt')]],
-  halfBuiltNotFollowed: ['none', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
+  halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],
   whyNotBuildable: [
@@ -556,35 +555,19 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
   });
 }
 
-const FOLLOWS_A_PULL_REQUEST: readonly string[] = [
-  'pullRequestStopped',
-  'pullRequestStoppedUntilMainIsRight',
-  'pullRequestNotFollowed',
-];
-
 for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
-  const promises = wayOn !== 'none' && !FOLLOWS_A_PULL_REQUEST.includes(name);
-  test(`${name}: its NEEDS YOU ${promises ? 'promises' : 'does not promise'} to go on, which a restart breaks`, () => {
+  test(`${name}: its NEEDS YOU asks for ${wayOn === 'answer' ? 'an' : 'no'} answer`, () => {
     for (const needs of everyNeed) {
       assert.ok(needs);
-      assert.equal(promisesToGoOn(optionsIn(needsYouText(needs))), promises);
+      assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), wayOn === 'answer');
     }
   });
 }
 
-test('what has happened is no promise, though it quotes one', () => {
+test('what has happened asks for no answer, though it quotes a question', () => {
   const quoted = needsYouText(questionForUser(openQuestion()));
   const needs = stops.leftToUser(`It said:\n${quoted}`, BRANCH);
-  assert.equal(promisesToGoOn(optionsIn(needsYouText(needs))), false);
-});
-
-test('a card whose place a restart lost is finished by hand or started again', () => {
-  assert.deepEqual(stops.placeLostByRestart(), {
-    happened:
-      "temper has restarted since it asked, and lost its place in this card. It cannot go on with a half-built card until TEMPER-126 is done (a card on temper's own board).",
-    wayOn: 'none',
-    options: [finishFrom("the card's branch"), START_AGAIN],
-  });
+  assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), false);
 });
 
 test('no NEEDS YOU advises deleting anything', () => {
@@ -665,12 +648,11 @@ test('a Story in any other column is not built, naming the column', () => {
   });
 });
 
-test('a Story already In Progress is not built twice', () => {
+test('a Story In Progress of which temper knows nothing is to be moved to Ready', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
-    happened:
-      "This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done (a card on temper's own board).",
+    happened: 'This card is in In Progress, and temper builds only cards in Ready.',
     wayOn: 'none',
-    options: [finishFrom("the card's branch"), START_AGAIN],
+    options: ['move the card to Ready', 'build it yourself with /temper:work'],
   });
 });
 

@@ -186,7 +186,7 @@ test('a card whose draft upkeep could not settle is not claimed, and one that a 
   isFailing = false;
   await runCycle(t.opts);
   assert.equal(await t.column('s'), 'Blocked');
-  assert.match(t.needsYou('s')[0], /already In Progress when temper came to it/);
+  assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready/);
 });
 
 test('upkeep goes no further while something the build started still runs', async () => {

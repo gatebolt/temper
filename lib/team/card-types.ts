@@ -2,6 +2,8 @@ import type { Answers } from '../watch/answers.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NewCard } from './core/roles/architect.ts';
+import type { NeedsYou } from './core/ticket/needs-you.ts';
+import type { Now } from './core/ticket/progress.ts';
 import type { Link } from './core/ticket/story.ts';
 import type { Invocation, Model } from './core/types.ts';
 
@@ -32,6 +34,8 @@ export type CardWorktree = {
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;
+  // Makes this its text on disk, and in the branch when that last had another text.
+  putBack(file: string, text: string): void;
   // Takes back a merge with files still in conflict. Throws when it cannot.
   undoConflict(): void;
   // Gives the commit, or null when there was nothing to save. `draft` is a changed file in .scratch/, which
@@ -56,6 +60,8 @@ export type SessionFiles = {
   attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
   // `named` are the files that QA's or the Researcher's report names.
   attachHistory(order: RoleOrder, named?: readonly string[]): Promise<Attached>;
+  // For a session that ended with temper, of which only the log is attached.
+  attachLog(session: { ticket: string; sessionId: string }): Promise<Attached>;
   deleteLocalCopies(sessionId: string): void;
 };
 // 'user-moved': temper asked nothing, as the user moved the card while it was built.
@@ -70,10 +76,17 @@ export type StoppedCard = {
   // Tells the commits of others from those of the team.
   tipAtStop: BranchTip;
   isInstalled: boolean;
+  installCommand: string | null;
   newCard: NewCard | null;
   wasOnGithub: boolean;
   // Knows which files are only on the VM.
   files: SessionFiles;
   wayOn: HeldFor;
   answersBefore: Answers | null;
+  // One line for each step that temper found on the branch again. Empty unless temper ended in between.
+  checked: readonly string[];
 };
+export type Restored =
+  // `wasAt`: as it stood on the card.
+  | { stopped: StoppedCard; wasAt: Now; whyFilesNotCommitted: string | null; refusedByKaneo: string | null }
+  | { cannot: NeedsYou };

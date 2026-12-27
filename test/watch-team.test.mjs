@@ -183,13 +183,13 @@ describe('a watcher told to stop while a role works', () => {
     return { t, watcher, takeKaneoDown: () => { isDown = true; } };
   }
 
-  test('stops the role, saves its history and Blocks the card; started again, it builds nothing', async () => {
+  test('stops the role, saves its history and Blocks the card; started again, it goes on only from Ready', async () => {
     const { t, watcher } = await atWork();
     await watcher.stop();
     assert.equal(alive(t.calls()[0].pid), false);
     assert.equal(t.columnNow('s'), 'Blocked');
     assert.equal(t.needsYou('s').length, 1);
-    assert.match(t.needsYou('s')[0], /The watcher was stopped while temper was building this card/);
+    assert.match(t.needsYou('s')[0], /temper stopped while the Architect was at work\.\nDone and safe: nothing yet\.\nNot finished: the Architect/);
     assert.match(t.comment('s', 'REPORTS'), /, from the Architect:[^]*stopped by temper/);
     assert.ok(fake.state.uploads.some(({ filename }) => filename.endsWith('.log.md')));
     assert.deepEqual(entriesOf(t, 's').map(({ description }) => description), ['temper: card session — tokens unknown, cost unknown']);
@@ -199,6 +199,8 @@ describe('a watcher told to stop while a role works', () => {
     await waitFor(() => count(t.events(), 'watch: idle — 1 Blocked') === 1, 'the second watcher to be idle');
     assert.equal(t.calls().length, 1);
     assert.equal(t.needsYou('s').length, 1);
+    await t.move('s', 'Ready');
+    await waitFor(() => t.calls().length === 2, 'the Architect to go on');
   });
 
   test('ends when Kaneo is down too, and the next start Blocks the card', async () => {
@@ -211,7 +213,7 @@ describe('a watcher told to stop while a role works', () => {
     watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /already In Progress when temper came to it/);
+    assert.match(t.needsYou('s')[0], /temper stopped while the Architect was at work\./);
     assert.equal(now(t), 'temper has stopped, and the card waits for you');
     assert.equal(t.calls().length, 1);
   });
@@ -229,15 +231,14 @@ describe('a watcher told to stop while a role works', () => {
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
     assert.match(t.needsYou('s')[0], /temper could not follow the pull request .*HTTP 502/s);
-    assert.match(t.needsYou('s')[0], /finish it yourself from the branch/);
+    assert.match(t.needsYou('s')[0], /move the card to Ready: temper goes on where it stopped/);
     assert.doesNotMatch(t.needsYou('s')[0], /follows the pull request again/);
     assert.match(t.needsYou('s')[0], /temper's clone may hold newer commits than GitHub/);
     t.setGh({ fail: {} });
-    await t.move('s', 'In Progress');
-    await waitFor(() => t.needsYou('s').length === 2, 'the half-built card to be Blocked again');
-    assert.match(t.needsYou('s')[1], /already In Progress when temper came to it/);
+    await t.move('s', 'Ready');
+    await waitFor(() => t.calls().length === 2, 'the Architect to go on');
     assert.deepEqual(pullRequests(t).map(({ draft, state }) => [draft, state]), [[true, 'OPEN']]);
-    assert.equal(t.columnNow('s'), 'Blocked');
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Progress', 1]);
   });
 
   test('ends within its limit though Kaneo answers nothing any more', async () => {

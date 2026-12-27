@@ -8,6 +8,8 @@ export function repoPath(path: string): string {
 
 export const LOCATION = '[^\\s:]+:\\d+';
 
+export const SESSION_ID = '[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}';
+
 export function fileOfLocation(location: string): string {
   return repoPath(location.slice(0, location.lastIndexOf(':')));
 }

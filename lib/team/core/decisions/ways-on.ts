@@ -24,7 +24,7 @@ export const WAY_ON = {
 } as const satisfies Record<string, WayOn>;
 
 export type Stop = keyof typeof WAY_ON;
-export type Wording = { withoutAnswer?: string; beforeReady?: string };
+export type Wording = { withoutAnswer?: string; beforeReady?: string | null }; // null: nothing
 
 const COMMENT_AN_ANSWER = 'comment `Answer: ...`';
 const GOES_ON = 'goes on where it stopped';
@@ -46,13 +46,15 @@ export function wayOnOptions(
         FOR_LATER,
       ];
     case 'ready':
-      return [`${beforeReady}, then move the card to ${COLUMN.ready}: ${who} ${GOES_ON}.`, FOR_LATER];
+      return [
+        `${beforeReady === null ? '' : `${beforeReady}, then `}move the card to ${COLUMN.ready}: ${who} ${GOES_ON}.`,
+        FOR_LATER,
+      ];
     case 'none':
       return [];
   }
 }
 
-// A promise that temper cannot keep once it has restarted.
-export function promisesToGoOn(options: string): boolean {
-  return options.includes(COMMENT_AN_ANSWER) || options.includes(GOES_ON);
+export function asksForAnswer(options: string): boolean {
+  return options.includes(COMMENT_AN_ANSWER);
 }

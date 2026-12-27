@@ -40,6 +40,7 @@ import {
   twoTasks,
   type Walk,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
 type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 type AskedEvent = Extract<CardEvent, { kind: 'asked' }>;
@@ -72,7 +73,7 @@ function withNewTries(soFar: RoundSoFar): RoundSoFar {
 function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
   const { role, task, round } = asker;
   const handoff = { kind: 'question', role, task, round, sessionId: 's1', summary: 'Asked.' } as const;
-  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker) };
+  return { kind: 'asked', handoff: { ...handoff, to, questions: [question] }, soFar: soFarOf(asker), endCommit: 'c1' };
 }
 
 const NOTES = '.scratch/export-csv/research/safety.md';
@@ -83,7 +84,9 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
 }
 
 function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
-  return nextStep({ plan, events });
+  const step = nextStep({ plan, events });
+  assertGoesOnTheSame({ plan, events });
+  return step;
 }
 
 function roleAfter(events: readonly CardEvent[], plan = twoTasks): RoleStep {
@@ -255,7 +258,7 @@ for (const [name, about] of [
     const fourth = [...three, asks(asker, 'architect')];
     const question = userQuestionAfter(fourth);
     assert.deepEqual([question.askedOf, question.whyUser], ['user', `3 questions about ${about} were already asked`]);
-    const answered: CardEvent[] = [...fourth, { kind: 'user-answered', answer: 'Yes.' }];
+    const answered: CardEvent[] = [...fourth, { kind: 'user-answered', answer: 'Yes.', comments: ['m1'] }];
     assert.equal(roleAfter([...answered, asks(roleAfter(answered), 'architect')]).role, 'architect');
   });
 }
@@ -273,7 +276,11 @@ test('questions about one task do not count for another task or for the whole ca
 });
 
 test("the user's answer goes to the role that asked", () => {
-  const events: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'user-answered', answer: '30 days' }];
+  const events: CardEvent[] = [
+    ...BEFORE_TASK_2,
+    asks(ENGINEER, 'user'),
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+  ];
   assert.deepEqual(roleAfter(events), {
     ...ENGINEER,
     answers: [{ ...TO_ENGINEER, from: 'user', questions: [QUESTION], answer: '30 days', notes: null }],
@@ -290,12 +297,15 @@ test('a card moved to Ready without an answer tells the role that there is none'
 test('a card held while its question waits for the user still waits for the answer', () => {
   const held: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'stopped', soFar: null }];
   assert.equal(userQuestionAfter(held).handoff.role, 'engineer');
-  const { answers: given, soFar } = roleAfter([...held, { kind: 'user-answered', answer: '30 days' }]);
+  const { answers: given, soFar } = roleAfter([
+    ...held,
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+  ]);
   assert.deepEqual([given[0].questions, soFar], [[QUESTION], soFarOf(ENGINEER)]);
 });
 
 for (const [event, answer] of [
-  [{ kind: 'user-answered', answer: 'Use pnpm.' }, 'Use pnpm.'],
+  [{ kind: 'user-answered', answer: 'Use pnpm.', comments: ['m1'] }, 'Use pnpm.'],
   [{ kind: 'retried' }, null],
 ] satisfies [CardEvent, string | null][]) {
   test(`${event.kind} after a stop without a question goes to the role that stopped`, () => {
@@ -307,7 +317,7 @@ for (const [event, answer] of [
     });
   });
 
-  test(`${event.kind} after an expert stopped goes to that expert, who still has the question to answer`, () => {
+  test(`${event.kind} after an expert stopped at work goes to that expert, who still has the question to answer`, () => {
     const expert = roleAfter(ENGINEER_ASKED);
     const soFar = soFarOf(expert);
     const step = roleAfter([...ENGINEER_ASKED, { kind: 'stopped', soFar }, event]);
@@ -326,16 +336,41 @@ for (const [event, answer] of [
   });
 }
 
+test('a card moved to Ready before the next role had begun tells that role nothing', () => {
+  for (const before of [BEFORE_TASK_2, ENGINEER_ASKED]) {
+    const step = roleAfter([...before, { kind: 'stopped', soFar: null }, { kind: 'retried' }]);
+    assert.deepEqual(step.answers, []);
+  }
+});
+
+test('a round without a session that temper knows is not told that one was cut off', () => {
+  const soFar = { ...soFarOf(ENGINEER), sessions: [] };
+  const step = roleAfter([...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }]);
+  assert.deepEqual([step.answers, step.soFar?.startCommit], [[], soFar.startCommit]);
+});
+
+test('a role that was cut off after its answer is told both', () => {
+  const answered = askedAndAnswered(BEFORE_TASK_2, 'architect');
+  const step = roleAfter([...answered, { kind: 'stopped', soFar: soFarOf(ENGINEER) }, { kind: 'retried' }]);
+  assert.deepEqual(
+    step.answers.map(({ from, answer }) => [from, answer]),
+    [
+      ['architect', REPLY],
+      ['user', null],
+    ],
+  );
+});
+
 function aboutOf({ role, task, round }: Worker): Worker {
   return { role, task, round };
 }
 
-test('a role that stops before its next session keeps the answers and the round it had', () => {
+test('a role that stops before its next session keeps the answers and the round it had, and was not cut off', () => {
   const answered = askedAndAnswered(BEFORE_TASK_2, 'architect');
   const step = roleAfter([...answered, { kind: 'stopped', soFar: null }, { kind: 'retried' }]);
   assert.deepEqual(
     step.answers.map(({ from }) => from),
-    ['architect', 'user'],
+    ['architect'],
   );
   assert.deepEqual(step.soFar, withNewTries(soFarOf(ENGINEER)));
 });
@@ -449,6 +484,89 @@ for (const [what, events, message] of [
   });
 }
 
+const WHAT = 'The Engineer (task 2, round 1): its report is not in the branch';
+const UNCLEAR: CardEvent = { kind: 'place-unclear', what: WHAT };
+const LOOK_QUESTION = `temper could not tell where this card is. ${WHAT}. What of that step is finished, and what is not?`;
+const FOUND = 'lib/csv.ts is written, and its test is missing.';
+
+function lookAfter(events: readonly CardEvent[]): RoleStep {
+  const look = roleAfter(events);
+  assert.deepEqual([look.role, look.task, look.note?.from], ['architect', 'card', 'watcher']);
+  return look;
+}
+
+test('an unclear place asks the Architect', () => {
+  const soFar = soFarOf(ENGINEER);
+  const said: CardEvent[] = [...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }];
+  const unclear = [...said, UNCLEAR];
+  const look = lookAfter(unclear);
+  assert.deepEqual(look.note, {
+    reason: 'question',
+    from: 'watcher',
+    to: 'architect',
+    about: { role: null, task: 'card', round: 2 },
+    questions: [LOOK_QUESTION],
+  });
+  assert.deepEqual([look.round, look.answers, look.soFar], [2, [], null]);
+  const before = roleAfter(said);
+  assert.deepEqual(roleAfter([...unclear, answers(look, FOUND)]), {
+    ...before,
+    answers: [
+      ...before.answers,
+      { ...TO_ENGINEER, from: 'architect', questions: [LOOK_QUESTION], answer: FOUND, notes: null },
+    ],
+  });
+});
+
+test('an unclear place while an expert is at work on a question asks the Architect, and then that expert goes on', () => {
+  const asked = [...BEFORE_TASK_2, asks(ENGINEER, 'tech-lead')];
+  const expert = roleAfter(asked);
+  const looked = [...asked, UNCLEAR, answers(lookAfter([...asked, UNCLEAR]), FOUND)];
+  const goesOn = roleAfter(looked);
+  assert.deepEqual([nameOf(goesOn), goesOn.note, goesOn.answers[0].answer], [nameOf(expert), expert.note, FOUND]);
+  const engineer = roleAfter([...looked, answers(goesOn)]);
+  assert.deepEqual([nameOf(engineer), engineer.answers[0].answer], [nameOf(ENGINEER), REPLY]);
+});
+
+test('an unclear place while the Architect was at work and had asked the user gives it both answers in its next round', () => {
+  const architect = roleAfter([]);
+  const events: CardEvent[] = [
+    asks(architect, 'user'),
+    { kind: 'user-answered', answer: '30 days', comments: ['m1'] },
+    UNCLEAR,
+  ];
+  const goesOn = roleAfter([...events, answers(lookAfter(events), FOUND)]);
+  assert.deepEqual([nameOf(goesOn), goesOn.note, goesOn.soFar], ['architect card r2', null, soFarOf(architect)]);
+  assert.deepEqual(
+    goesOn.answers.map(({ answer, about }) => [answer, about.round]),
+    [
+      ['30 days', 2],
+      [FOUND, 2],
+    ],
+  );
+});
+
+test('an Architect that waits for the Researcher goes on after a look, in its next round', () => {
+  const looked = [...ARCHITECT_ASKED, UNCLEAR, answers(lookAfter([...ARCHITECT_ASKED, UNCLEAR]), FOUND)];
+  const researcher = roleAfter(looked);
+  const architect = roleAfter([...looked, answers(researcher, 'It is safe.')]);
+  assert.deepEqual([nameOf(architect), architect.answers[0].answer], ['architect card r3', 'It is safe.']);
+});
+
+test('the look counts neither as a question nor as a hop', () => {
+  const twice = [1, 2].reduce(
+    (events: CardEvent[]) => askedAndAnswered(events, 'architect'),
+    during('tech-writer card r1', follow(twoTasks)),
+  );
+  const looked = [...twice, UNCLEAR, answers(lookAfter([...twice, UNCLEAR]), FOUND)];
+  const third = [...looked, asks(roleAfter(looked), 'architect')];
+  assert.equal(roleAfter(third).role, 'architect');
+
+  const techLeadAsked = [...BEFORE_TASK_2, asks(ENGINEER, 'tech-lead'), UNCLEAR];
+  const lookAsked = [...techLeadAsked, asks(lookAfter(techLeadAsked), 'researcher')];
+  assert.equal(roleAfter(lookAsked).role, 'researcher');
+});
+
 const FIX_FAILED_TWICE = follow(twoTasks, {
   rounds: { 'reviewer 1 r1': found(blockingFinding('R1')), 'reviewer 1 r2': STILL_R1, 'reviewer 1 r3': STILL_R1 },
 });
@@ -462,7 +580,11 @@ const failsAgain = (step: RoleStep): CardEvent[] => {
 
 test("the user's answer after a failed decision reaches the Engineer, in place of that decision", () => {
   assert.equal(stepAfter(AT_THE_USER).kind, 'ask-user');
-  const step = roleAfter([...AT_THE_USER, STOPPED, { kind: 'user-answered', answer: 'Use the csv package.' }]);
+  const step = roleAfter([
+    ...AT_THE_USER,
+    STOPPED,
+    { kind: 'user-answered', answer: 'Use the csv package.', comments: ['m1'] },
+  ]);
   assert.equal(nameOf(step), 'engineer 1 r4');
   assert.deepEqual(findingIdsOf(step.note), ['R1']);
   assert.deepEqual(
@@ -529,7 +651,11 @@ test('a file sent up in the one more fix asks the user at once, with all that wa
 
 test('the failures that a decision was about are still told when the user answered during that decision', () => {
   const [decision, ...afterDecision] = AT_THE_USER.slice(-3);
-  const deciding: CardEvent[] = [...AT_THE_USER.slice(0, -3), STOPPED, { kind: 'user-answered', answer: 'Quote it.' }];
+  const deciding: CardEvent[] = [
+    ...AT_THE_USER.slice(0, -3),
+    STOPPED,
+    { kind: 'user-answered', answer: 'Quote it.', comments: ['m1'] },
+  ];
   assert.equal(nameOf(roleAfter(deciding)), 'tech-lead card r2');
   const asked = stepAfter([...deciding, decision, ...afterDecision]);
   assert.deepEqual(asked, stepAfter(AT_THE_USER));
@@ -591,7 +717,7 @@ for (const [judge, afterwards] of [
     const goesOn: CardEvent[] = [
       ...before,
       { kind: 'stopped', soFar },
-      { kind: 'user-answered', answer: REPLY },
+      { kind: 'user-answered', answer: REPLY, comments: ['m1'] },
       BY_USER,
     ];
     const step = roleAfter(goesOn);
@@ -602,7 +728,7 @@ for (const [judge, afterwards] of [
   test(`${judge} that asked the user gets the answer first, though others committed code meanwhile`, () => {
     const before = during(judge, follow(twoTasks));
     const asked = [...before, asks(roleAfter(before), 'user'), STOPPED];
-    const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY }, BY_USER];
+    const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }, BY_USER];
     const order = orderUntilLanding(goesOn);
     assert.deepEqual(order.slice(-1 - afterwards.length), [judge, ...afterwards]);
     const asker = roleAfter(judge.startsWith('check') ? [...goesOn, { kind: 'scratch-cleared' }] : goesOn);
@@ -638,6 +764,8 @@ test('commits of others belong to every round that was open then, and to no othe
 });
 
 const HISTORIES = 20_000;
+// Writing and reading a whole card at each step is slow.
+const HISTORIES_FROM_THE_CARD = 100;
 const MOST_STEPS_ALONE = 400;
 // Later ones would hide a loop, as each word of the user starts the count again.
 const STOPS_AND_QUESTIONS_UNTIL = 120;
@@ -683,7 +811,7 @@ function randomOutcome({ role, note }: RoleStep, { happens, oneOf }: Chance): Ou
 }
 
 function saidByUser({ oneOf }: Chance): CardEvent {
-  return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY }]);
+  return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }]);
 }
 
 function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | null {
@@ -726,7 +854,7 @@ function maybeComment({ events, comments }: CardHistory, chance: Chance): void {
   if (!chance.happens(0.3)) return;
   const text = `comment ${comments.length + 1}`;
   comments.push(text);
-  events.push(commented({ id: text, author: 'ana', text, place: null }));
+  events.push(commented({ id: `comment-${comments.length}`, author: 'ana', text, place: null }));
 }
 
 // Comments can come while GitHub's checks run, after they passed or failed, and again before anybody read the first.
@@ -768,6 +896,7 @@ function playHistory(seed: number): Step['kind'] {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const plan = isPlanned ? twoTasks : null;
     const step = nextStep({ plan, events });
+    if (seed <= HISTORIES_FROM_THE_CARD) assertGoesOnTheSame({ plan, events });
     const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;
     if (step.kind === 'run') noteWhatIsShown(history, step);
     if (isEarly && step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);

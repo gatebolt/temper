@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { isPosted, type Promised } from '../lib/team/core/pull-request/new-comments.ts';
 import {
   changedReply,
-  placeLostReply,
   readReply,
   readyReply,
   restartedReply,
@@ -96,14 +95,6 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
     reply: restartedReply(comments),
     moment: 'restarted',
     text: `${quotes}\n\n${RESTARTED}`,
-  },
-  {
-    name: 'place lost',
-    reply: placeLostReply(promised(comments, true)),
-    moment: 'restarted',
-    text:
-      '🔧 temper: temper has restarted and lost its place in this change. ' +
-      "The card says what you can do. Don't merge yet.",
   },
 ];
 

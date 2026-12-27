@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { alive } from './helpers/alive.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -105,4 +107,28 @@ test("a scratch clone that can't be deleted is said, and the watcher starts", { 
   await start(t);
   assert.deepEqual(left.map(existsSync), [true, false, false]);
   assert.match(t.events(), /^watch: note — could not delete ~\/\.local\/state\/temper-watch\/land\/KAN-1-aB3_x9: EACCES/m);
+});
+
+test('what a killed temper left of its sessions is deleted, and the log and what another temper left stay', async (ctx) => {
+  const t = await setup();
+  const [ours, theirs] = [randomUUID(), randomUUID()];
+  const cards = join(t.state, 'cards');
+  mkdirSync(cards, { recursive: true });
+  const folderOf = (id) => {
+    const dir = mkdtempSync(join(tmpdir(), `temper-${id}-`));
+    ctx.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'file'), 'x');
+    return dir;
+  };
+  const [ourFolder, theirFolder] = [folderOf(ours), folderOf(theirs)];
+  const put = (name) => { writeFileSync(join(cards, name), 'x'); return join(cards, name); };
+  const gone = ['json', 'env.sh', 'context.json'].map((ending) => put(`${ours}.settings.${ending}`));
+  const kept = ['stderr.log', 'snapshots.jsonl', 'start-message.md'].map((ending) => put(`${ours}.${ending}`));
+  kept.push(put('notes.settings.json'));
+  const log = join(t.home, '.claude', 'projects', 'x', `${ours}.jsonl`);
+  mkdirSync(dirname(log), { recursive: true });
+  writeFileSync(log, '{}');
+  await start(t);
+  assert.deepEqual([ourFolder, ...gone].map(existsSync), [false, false, false, false]);
+  assert.deepEqual([theirFolder, log, ...kept].map(existsSync), Array(6).fill(true));
 });

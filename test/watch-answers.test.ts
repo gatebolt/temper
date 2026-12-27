@@ -22,6 +22,7 @@ const commentsOf = (...said: Said[]): Comment[] =>
     createdAt: new Date(at * 1000).toISOString(),
   }));
 const NONE_BEFORE = answersNow([], BOT);
+const textsIn = (...of: Parameters<typeof answersIn>) => answersIn(...of).map(({ text }) => text);
 
 for (const [what, content, answer] of [
   ['in one line', 'Answer: 30 days', '30 days'],
@@ -29,7 +30,7 @@ for (const [what, content, answer] of [
   ['in capitals, with space around it', '\n  ANSWER:30 days \n', '30 days'],
 ]) {
   test(`an answer ${what} counts`, () => {
-    assert.deepEqual(answersIn(commentsOf(user(content, 1)), BOT, NONE_BEFORE), [answer]);
+    assert.deepEqual(textsIn(commentsOf(user(content, 1)), BOT, NONE_BEFORE), [answer]);
   });
 }
 
@@ -39,7 +40,7 @@ for (const [what, said] of [
   ['by the bot', bot('Answer: x', 1)],
 ] as [string, Said][]) {
   test(`an answer ${what} does not count`, () => {
-    assert.deepEqual(answersIn(commentsOf(said), BOT, NONE_BEFORE), []);
+    assert.deepEqual(textsIn(commentsOf(said), BOT, NONE_BEFORE), []);
   });
 }
 
@@ -51,25 +52,28 @@ test('all answers that were not there before temper asked count, oldest first, w
     bot(BLOCKED, 2),
     user('Answer: first', 3, 'u_alice'),
   );
-  assert.deepEqual(answersIn(comments, BOT, answersNow(before, BOT)), ['first', 'second']);
+  assert.deepEqual(answersIn(comments, BOT, answersNow(before, BOT)), [
+    { id: 'm3', text: 'first' },
+    { id: 'm1', text: 'second' },
+  ]);
 });
 
 test('an answer from before counts again once its text is changed', () => {
   const before = answersNow(commentsOf(user('Answer: x', 1)), BOT);
-  assert.deepEqual(answersIn(commentsOf(user('Answer: x', 1)), BOT, before), []);
-  assert.deepEqual(answersIn(commentsOf(user('Answer: y', 1)), BOT, before), ['y']);
+  assert.deepEqual(textsIn(commentsOf(user('Answer: x', 1)), BOT, before), []);
+  assert.deepEqual(textsIn(commentsOf(user('Answer: y', 1)), BOT, before), ['y']);
 });
 
 test('a comment that becomes an answer after temper asked counts', () => {
   const before = answersNow(commentsOf(user('Hello', 1)), BOT);
-  assert.deepEqual(answersIn(commentsOf(user('Answer: x', 1)), BOT, before), ['x']);
+  assert.deepEqual(textsIn(commentsOf(user('Answer: x', 1)), BOT, before), ['x']);
 });
 
 test('no time, text or move of the bot changes which answers count', () => {
   const said = [user('Answer: used', 5), user('Answer: x', 1)];
   const before = answersNow(commentsOf(user('Answer: used', 5)), BOT);
   for (const more of [[], [bot(BLOCKED, 9)], [bot(BLOCKED, 0), bot(GOES_ON, 8), bot(BLOCKED_ALREADY, 9)]]) {
-    assert.deepEqual(answersIn(commentsOf(...said, ...more), BOT, before), ['x']);
+    assert.deepEqual(textsIn(commentsOf(...said, ...more), BOT, before), ['x']);
   }
 });
 

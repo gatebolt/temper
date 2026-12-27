@@ -79,7 +79,7 @@ test('a card whose pull request is closed while its first role works is not held
   assert.equal(now(t), 'temper has stopped, as its pull request was closed');
 });
 
-test('a card whose used answer is on it, dragged to Blocked while a role works, is told nothing until temper restarts', async () => {
+test('a card whose used answer is on it, dragged to Blocked while a role works, is told nothing, also after a restart', async () => {
   const t = await setup({ cards: [story()], script: teamScript('KAN-1', { work: { 'architect card': [session(asksUser('architect')), [HANG]] } }) });
   await pollUntil(t, () => isHeld(t), 'the question');
   await t.say('s', 'Answer: Name and price.');
@@ -92,6 +92,5 @@ test('a card whose used answer is on it, dragged to Blocked while a role works, 
   assert.deepEqual([t.columnNow('s'), isHeld(t), t.comments('s').length, t.needsYou('s').length], ['Blocked', true, said, 1]);
   t.opts = { ...t.opts };
   for (let polls = 0; polls < 3; polls += 1) await poll(t);
-  assert.equal(t.needsYou('s').length, 2);
-  assert.match(t.needsYou('s')[1], /temper has restarted since it asked, and lost its place/);
+  assert.deepEqual([t.columnNow('s'), isHeld(t), t.comments('s').length, t.needsYou('s').length], ['Blocked', false, said, 1]);
 });

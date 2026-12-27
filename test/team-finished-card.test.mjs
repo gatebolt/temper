@@ -451,12 +451,15 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     assert.equal(asked(), 1);
   });
 
-  test('as the watcher stops first', async () => {
-    const t = await brokenCardWithNoSessions();
+  test('as the watcher stops first, and Ready brings the fix on', async () => {
+    const t = await brokenCardWithNoSessions({ work: { 'engineer card': [HANG] } });
     await t.claim();
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.equal(held(t).isToFix, false);
+    assertHeldOnce(t);
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+    await t.untilRunning('engineer card');
   });
 
   test('as the user put the card in Ready', async () => {

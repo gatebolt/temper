@@ -288,7 +288,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     assert.equal(now(t), 'temper has stopped, as the card was moved to Ready');
     await poll();
     assert.equal(t.columnNow('s'), 'In Progress');
-    assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+    assert.ok(t.comments('s').some((text) => text.endsWith('Going on where it stopped')));
     await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
     await staysReadyToMerge(t);
     assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);
@@ -300,7 +300,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /already In Progress when temper came to it.*until TEMPER-126 is done/);
+    assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready/);
     assert.deepEqual(rolesThatRan(t), []);
   });
 });

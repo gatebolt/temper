@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
-import { refusedForGood, ticketWriter } from '../lib/team/ticket-writer.ts';
+import { progressChangedAt, progressOnCard, refusedForGood, ticketWriter } from '../lib/team/ticket-writer.ts';
 import { bootBoard } from './helpers/board-fixture.mjs';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
@@ -10,6 +10,7 @@ const BUILD = 'build started 2026-12-23 10:01 UTC';
 const STATUS = `🔧 temper: ▶️ **STATUS** — ${BUILD}`;
 const NOTES = `🔧 temper: ✉️ **NOTES** — ${BUILD}`;
 const REPORTS = `🔧 temper: 📄 **REPORTS** — ${BUILD}`;
+const PROGRESS = `🔧 temper: 📍 **PROGRESS** — ${BUILD}`;
 const NOTHING_MORE = 'There is nothing more in this part.';
 
 let kaneo;
@@ -228,4 +229,91 @@ test('storage refusing an upload is for good at 413 and not at 503', async () =>
   };
   assert.equal(refusedForGood(await refusalAt(413)), true);
   assert.equal(refusedForGood(await refusalAt(503)), false);
+});
+
+const progressWith = (events) => ['card: KAN-1', 'done:', ...Array.from({ length: events }, (_, i) => `- event ${i} ${'x'.repeat(120)}`), '', 'now: temper'];
+
+test('the same PROGRESS sends nothing', async () => {
+  const { fake, writer } = await openCard();
+  await writer.write(story({ progress: progressWith(2) }));
+  assert.deepEqual(firstLines(fake), [PROGRESS, STATUS, NOTES, REPORTS]);
+  assert.deepEqual(await requestsDuring(fake, () => writer.write(story({ progress: progressWith(2) }))), []);
+});
+
+test('a new writer leaves a comment that says the same as it is, and PROGRESS keeps the time of its last change', async () => {
+  const { fake, writer, newWriter } = await openCard();
+  await writer.write(story({ progress: ['now: here'] }));
+  const { userId } = fake.state.comments[0];
+  const changedAt = progressChangedAt(fake.state.comments, userId);
+  assert.equal(changedAt, Date.parse(fake.state.comments[0].updatedAt));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const requests = await requestsDuring(fake, () => newWriter().write(story({ progress: ['now: here'], now: 'later' })));
+  assert.equal(requests.filter((request) => request.startsWith('PUT')).length, 1);
+  assert.equal(progressChangedAt(fake.state.comments, userId), changedAt);
+  await writer.write(story({ progress: ['now: there'] }));
+  assert.ok(progressChangedAt(fake.state.comments, userId) > changedAt);
+  assert.equal(progressChangedAt([], userId), null);
+});
+
+describe('progressOnCard', () => {
+  const EXPLANATION = 'Where this card is. temper goes on from here.';
+  const LATER_BUILD = PROGRESS.replace('10:01', '10:02');
+  let ids = 0;
+  const comment = (heading, lines, { userId = 'u_bot', updatedAt = '2026-12-23T10:05:00.000Z' } = {}) =>
+    ({ id: `m${(ids += 1)}`, userId, content: [heading, EXPLANATION, '', ...lines].join('\n'), createdAt: '2026-12-23T10:01:00.000Z', updatedAt });
+  const emptied = (heading, updatedAt) => ({ ...comment(heading, [], { updatedAt }), content: `${heading}\n${NOTHING_MORE}` });
+  const read = (...comments) => progressOnCard(comments, 'u_bot');
+
+  test('a long PROGRESS goes on in a second part, and is read back as the same lines', async () => {
+    const { fake, writer } = await openCard();
+    const progress = progressWith(90);
+    await writer.write(story({ progress }));
+    assert.deepEqual(firstLines(fake).slice(0, 3), [PROGRESS, `${PROGRESS}, part 2`, STATUS]);
+    const [{ userId }] = fake.state.comments;
+    const kept = fake.state.comments.flatMap(({ content }) => content.split('\n')).filter((line) => line.startsWith('- event'));
+    assert.deepEqual(kept, progress.filter((line) => line.startsWith('- event')), 'no line is cut in two');
+    assert.deepEqual(progressOnCard(fake.state.comments.toReversed(), userId), progress);
+  });
+
+  test('without any, there is none', () => {
+    assert.equal(read(), null);
+    assert.equal(read(comment(STATUS, ['card: KAN-1'])), null);
+  });
+
+  test('one by somebody else is ignored', () => {
+    const theirs = comment(LATER_BUILD, ['theirs'], { userId: 'u_person' });
+    assert.equal(read(theirs), null);
+    assert.deepEqual(read(comment(PROGRESS, ['ours']), theirs), ['ours']);
+  });
+
+  test('of two builds the newer one counts, with its own parts only', () => {
+    assert.deepEqual(
+      read(comment(LATER_BUILD, ['new']), comment(PROGRESS, ['old']), comment(`${PROGRESS}, part 2`, ['old, too'])),
+      ['new'],
+    );
+  });
+
+  test('of two for the same part, the one that was updated last counts', () => {
+    const inUse = comment(PROGRESS, ['in use'], { updatedAt: '2026-12-23T10:09:00.000Z' });
+    const leftOver = comment(PROGRESS, ['left over']);
+    assert.deepEqual(read(inUse, leftOver), ['in use']);
+    assert.deepEqual(read(leftOver, inUse), ['in use']);
+  });
+
+  test('with a part missing there is none', () => {
+    const third = comment(`${PROGRESS}, part 3`, ['third']);
+    assert.equal(read(comment(PROGRESS, ['first']), third), null);
+    assert.equal(read(comment(`${PROGRESS}, part 2`, ['second'])), null);
+  });
+
+  test('a part that was emptied is left out, also when an older comment for it has text', () => {
+    const first = comment(PROGRESS, ['first']);
+    const second = `${PROGRESS}, part 2`;
+    assert.deepEqual(read(first, comment(second, ['second']), emptied(second, '2026-12-23T10:09:00.000Z')), ['first']);
+  });
+
+  test('parts are joined in the order of their numbers', () => {
+    const parts = Array.from({ length: 11 }, (_, i) => comment(i === 0 ? PROGRESS : `${PROGRESS}, part ${i + 1}`, [`line ${i + 1}`]));
+    assert.deepEqual(read(...parts.toReversed()), parts.map((_, i) => `line ${i + 1}`));
+  });
 });

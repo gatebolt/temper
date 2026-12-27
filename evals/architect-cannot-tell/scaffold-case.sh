@@ -1,0 +1,10 @@
+write_base_repo
+write_qa_skill
+start_branch
+design_shout
+plan_shout
+build_shout
+review_clean
+write_shout_readme
+document
+write_shout_card

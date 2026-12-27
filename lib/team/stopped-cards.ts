@@ -1,9 +1,11 @@
+import type { Answer } from '../watch/answers.ts';
 import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
-import { talkIn } from './core/decisions/questions.ts';
+import { stepForUser } from './core/decisions/next-step.ts';
+import { wordOfUser } from './core/decisions/questions.ts';
 import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';
 
@@ -11,7 +13,8 @@ type Holding = Pick<Memo, 'stoppedCards' | 'finishedCards'>;
 
 // `wayOn` is that of the NEEDS YOU on the card, which can differ from that of the build's ending.
 export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ctx, build: Build, wayOn: HeldFor): void {
-  const { card, onTeam, names, worktree, isInstalled, newCard, files, backup, atStop, answersBefore } = build;
+  const { card, onTeam, names, worktree, isInstalled, installCommand, newCard, files, backup, atStop, answersBefore } =
+    build;
   if (worktree === null || wayOn === 'none') {
     dropFix(finishedCards, card.id);
     deleteLocalFiles(build);
@@ -26,30 +29,39 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
     progress: progressAtStop(build),
     tipAtStop: atStop?.tip ?? { commit: null },
     isInstalled,
+    installCommand,
     newCard,
     wasOnGithub: backup?.wasOnGithub() ?? false,
     files,
     wayOn,
     answersBefore,
+    checked: build.checked,
   });
 }
 
 // No answers: the user moved the card without one.
-export function goOnWith(stopped: StoppedCard, answers: readonly string[]): StoppedCard {
-  const isAnswered = answers.length > 0;
-  if (!isAnswered && hasUntoldQuestion(stopped)) return stopped;
+export function goOnWith(stopped: StoppedCard, answers: readonly Answer[]): StoppedCard {
+  if (answers.length === 0 && hasUntoldQuestion(stopped)) return stopped;
   const { plan, events } = stopped.progress;
-  const word: CardEvent = isAnswered ? { kind: 'user-answered', answer: answers.join('\n\n') } : { kind: 'retried' };
-  return { ...stopped, progress: { plan, events: [...events, word] } };
+  const { said, look } = withoutLook(events);
+  return { ...stopped, progress: { plan, events: [...said, wordOfUser(answers), ...look] } };
 }
 
-// NEEDS YOU gave another reason for the stop, so Ready is no answer to the question: the user is asked it next.
-function hasUntoldQuestion({ wayOn, progress }: StoppedCard): boolean {
-  return wayOn !== 'answer' && talkIn(progress.events).open?.askedOf === 'user';
+// The user was told another reason for the stop, or none, so Ready is no answer to the question: they are asked it next.
+function hasUntoldQuestion({ wayOn, progress: { plan, events } }: StoppedCard): boolean {
+  return wayOn !== 'answer' && stepForUser({ plan, events: withoutLook(events).said }) !== null;
 }
 
-function progressAtStop({ progress: { plan, events }, openRound }: Build): Progress {
-  return { plan, events: [...events, { kind: 'stopped', soFar: openRound === null ? null : soFarOf(openRound) }] };
+// What the user says is for the role that stopped, and not for the Architect who looks first.
+function withoutLook(events: readonly CardEvent[]): { said: readonly CardEvent[]; look: readonly CardEvent[] } {
+  const end = events.at(-1)?.kind === 'place-unclear' ? events.length - 1 : events.length;
+  return { said: events.slice(0, end), look: events.slice(end) };
+}
+
+export function progressAtStop({ progress: { plan, events }, openRound }: Build): Progress {
+  if (openRound !== null) return { plan, events: [...events, { kind: 'stopped', soFar: soFarOf(openRound) }] };
+  const hasStopped = withoutLook(events).said.at(-1)?.kind === 'stopped';
+  return { plan, events: hasStopped ? events : [...events, { kind: 'stopped', soFar: null }] };
 }
 
 export async function letGoOfDeletedCards(o: CycleOptions, m: Holding, ctx: Ctx): Promise<void> {

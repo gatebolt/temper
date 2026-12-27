@@ -31,7 +31,7 @@ import {
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
-import { answersFor, questionNote, talkIn, type Expert, type OpenQuestion } from './questions.ts';
+import { answersFor, questionNote, talkIn, type Expert, type OpenQuestion, type PlaceQuestion } from './questions.ts';
 import {
   changesNote,
   commentsNote,
@@ -69,7 +69,7 @@ export type Step =
 
 type Events = readonly CardEvent[];
 type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
-type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
+export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
 type NoteForRound = (round: number) => Note | null;
 
 const MODEL_REASONS: Record<CardRole, string> = {
@@ -95,14 +95,14 @@ export function nextStep({ plan, events }: Progress): Step {
   const talk = talkIn(events);
   const { open, soFar } = talk;
   if (open?.askedOf === 'user') return { kind: 'ask-question', question: open };
-  const step = open === null ? stepWithoutQuestion({ plan, events }) : expertStep(events, open.handoff, open.askedOf);
+  const step = open === null ? stepWithoutQuestion({ plan, events }) : expertStep(events, open, open.askedOf);
   if (step.kind !== 'run') return step;
   const { model, reason } = soFar ?? step;
   return { ...step, model, reason, answers: answersFor(step, talk), soFar };
 }
 
-function expertStep(events: Events, handoff: OpenQuestion['handoff'], expert: Expert): RoleStep {
-  return cardStep(events, expert, () => questionNote(handoff, expert));
+function expertStep(events: Events, question: OpenQuestion | PlaceQuestion, expert: Expert): RoleStep {
+  return cardStep(events, expert, (round) => questionNote(question, expert, round));
 }
 
 function stepWithoutQuestion({ plan, events }: Progress): Step {
@@ -127,6 +127,20 @@ export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
   if (step.kind === 'land' || isForUser(step)) return null;
   if (step.kind === 'run' && step.role === 'tech-lead' && plan === null) return null;
   return nextStep({ plan, events: [...events, passed(step)] });
+}
+
+// Null when it cannot be worked out: that stops the card when it goes on, and must not break a stop.
+export function nextStepIfKnown(progress: Progress): Step | null {
+  try {
+    return nextStep(progress);
+  } catch {
+    return null;
+  }
+}
+
+export function stepForUser(progress: Progress): StepForUser | null {
+  const step = nextStepIfKnown(progress);
+  return step !== null && isForUser(step) ? step : null;
 }
 
 function isForUser(step: Step): step is StepForUser {

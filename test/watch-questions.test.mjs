@@ -82,7 +82,7 @@ test('an answer survives an outage of Kaneo and is used once', async () => {
   assert.equal(count(t.comment('s', 'NOTES'), USERS_ANSWER), 1);
 });
 
-test('a temper that was stopped and started says once that it lost its place, and replies once to a later answer', async () => {
+test('a temper that was stopped and started goes on with an answer that came in between, once', async () => {
   const t = await architectAsksUser();
   const watcher = watch(t);
   await inColumn(t, 'Blocked');
@@ -90,13 +90,10 @@ test('a temper that was stopped and started says once that it lost its place, an
   await watcher.stop();
   await saysAnswer(t);
   watch(t);
-  await waitFor(() => t.needsYou('s').length === 2, 'the second NEEDS YOU');
-  assert.match(t.needsYou('s')[1], /temper has restarted since it asked/);
-  await saysAnswer(t);
-  await waitFor(() => timesSaid(t, CANNOT_HELP) === 1, 'the plain reply');
+  await waitFor(() => t.calls().length === 2, 'the Architect to go on');
   await tenMorePolls(t);
-  assert.equal(t.needsYou('s').length, 2);
-  assert.equal(timesSaid(t, CANNOT_HELP), 1);
-  assert.equal(t.columnNow('s'), 'Blocked');
-  assert.equal(t.calls().length, 1);
+  assert.equal(count(t.comment('s', 'NOTES'), USERS_ANSWER), 1);
+  assert.equal(t.needsYou('s').length, 1);
+  assert.equal(timesSaid(t, CANNOT_HELP), 0);
+  assert.equal(t.calls().length, 2);
 });

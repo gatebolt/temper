@@ -27,7 +27,9 @@ type TaskPage = {
   data: { columns: { name: string; tasks: Task[] }[] };
 };
 type Relation = { relationType: string; sourceTaskId: string; targetTaskId: string };
-export type Comment = { id: string; taskId?: string; userId?: string | null; content: string; createdAt?: string };
+export type Comment = {
+  id: string; taskId?: string; userId?: string | null; content: string; createdAt?: string; updatedAt?: string;
+};
 // One entry of a card's history; a move's eventData names the column slug it went to.
 export type Activity = {
   type: string; userId?: string | null; eventData?: { newStatus?: string } | null; createdAt: string;

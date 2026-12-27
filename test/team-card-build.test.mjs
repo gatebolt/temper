@@ -475,7 +475,8 @@ describe('stop', { concurrency: 3 }, () => {
     await t.build.stop(t.ctx, WHY);
     assert.equal(alive(pid), false);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /The watcher was told to stop\./);
+    assert.match(t.needsYou()[0], /temper stopped while the Architect was at work:\n```text\nThe watcher was told to stop\.\n```\nDone and safe: nothing yet\./);
+    assert.match(t.needsYou()[0], /then move the card to Ready: temper goes on where it stopped/);
     assert.match(t.comment('REPORTS'), /stopped by temper/);
     assert.ok(t.uploads().includes(`${sessionIds(t)[0]}.log.md`));
     assert.equal(await t.poll(), 'finished');

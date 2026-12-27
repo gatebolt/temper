@@ -18,7 +18,7 @@ type Section = { n: number; name: string; lines: string[] };
 type PathsKey = 'Files' | 'Tests';
 type FixedKey = 'Model' | PathsKey | 'Criteria';
 
-const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
+export const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
 const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)';
 const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;
@@ -40,6 +40,18 @@ const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
 export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | Refusal {
+  const tasks = readAcceptedPlan(markdown);
+  if ('refused' in tasks) return tasks;
+  const problem =
+    noTestsProblem(tasks, against.cardType) ??
+    designProblem(tasks, against.designFiles) ??
+    unknownCriterionProblem(tasks, against.criteria) ??
+    coverageProblem(tasks, against.criteria);
+  return problem === null ? tasks : { refused: problem };
+}
+
+// The card can have changed since a plan was accepted, so it is not held against the card again.
+export function readAcceptedPlan(markdown: string): PlanTask[] | Refusal {
   const sections = readSections(markdown);
   if ('refused' in sections) return sections;
   const numbering = numberingProblem(sections);
@@ -50,12 +62,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
     if ('refused' in task) return task;
     tasks.push(task);
   }
-  const problem =
-    noTestsProblem(tasks, against.cardType) ??
-    designProblem(tasks, against.designFiles) ??
-    unknownCriterionProblem(tasks, against.criteria) ??
-    coverageProblem(tasks, against.criteria);
-  return problem === null ? tasks : { refused: problem };
+  return tasks;
 }
 
 export function changedFinishedTask(finished: readonly PlanTask[], after: readonly PlanTask[]): string | null {

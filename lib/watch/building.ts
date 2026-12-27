@@ -43,12 +43,17 @@ function statusAfter(
 }
 
 // The Initiative's table shows what the card cost and which column it is in now.
-async function showOnInitiative(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
+export async function showOnInitiative(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   if (!o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
 }
 
-export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<CycleStatus> {
-  const failed = new Set<string>();
+export async function claimNext(
+  o: CycleOptions,
+  m: Memo,
+  ctxs: Ctx[],
+  notToClaim: ReadonlySet<string>,
+): Promise<CycleStatus> {
+  const failed = new Set(notToClaim);
   for (;;) {
     const picked = pickAcross(
       ctxs.map(({ projectId, cards }) => ({ projectId, cards: withFailedInReview(failed, asPicked(o, m, cards)) })),
@@ -82,13 +87,13 @@ async function claim(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<bo
 }
 
 // For a watcher that ends. When Kaneo cannot be told, the card is still In Progress, and the next start Blocks it.
-export async function stopBuild(o: Options, m: Memo, happened: string): Promise<void> {
+export async function stopBuild(o: Options, m: Memo, why: string | null): Promise<void> {
   const { build } = m;
   if (build === null) return;
   const { card, claimedOn } = build;
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, happened);
+    await build.stop({ ...claimedOn, cards: [] }, why);
   } catch (err) {
     const reason = reasonOf(err, o);
     o.post(

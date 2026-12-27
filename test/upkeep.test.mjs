@@ -100,7 +100,6 @@ process.exit(r.status ?? 1);
     sendToTeam: async () => false,
     finishSending: async () => false,
     takeNewComments: async () => false,
-    sayPlaceLost: () => {},
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
@@ -645,20 +644,11 @@ for (const [what, options] of [
   ['a pull request that is left to the user', { column: 'Blocked', phase: 'blocked' }],
   ['a card that waits to land', { labels: ['ready-to-land'] }],
 ]) {
-  test(`${what} is left alone, but for what a restart lost: its comments are never taken`, async () => {
+  test(`${what} is left alone: its comments are never taken`, async () => {
     const t = await setup(options);
-    const asked = [];
-    const did = await t.upkeep({
-      takeNewComments: () => assert.fail('comments taken'), sayPlaceLost: (card, rec) => { asked.push([card.ticket, rec.phase]); },
-    });
-    assert.deepEqual([did, asked], ['skipped', [['KAN-1', options.phase ?? 'ci']]]);
+    assert.equal(await t.upkeep({ takeNewComments: () => assert.fail('comments taken') }), 'skipped');
   });
 }
-
-test('what a restart lost is not said on the pull request of a card in Done', async () => {
-  const t = await setup({ column: 'Done', phase: 'building' });
-  assert.equal(await t.upkeep({ sayPlaceLost: () => assert.fail('said') }), 'skipped');
-});
 
 test('a pull request merged while its card is on its way to a fix still ends the card', async () => {
   const t = await setup({ column: 'In Review', phase: 'review' });

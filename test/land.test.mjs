@@ -104,7 +104,6 @@ process.exit(r.status ?? 1);
     sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return false; },
     finishSending: async () => false,
     takeNewComments: async () => false,
-    sayPlaceLost: () => {},
     isHeld: () => true,
   };
   const land = (over = {}) => getCard().then((c) => landCard({

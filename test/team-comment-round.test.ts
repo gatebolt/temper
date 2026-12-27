@@ -23,6 +23,7 @@ import {
   twoTasks,
   type Script,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
 const BUTTON: PrComment = {
   id: 'line-1',
@@ -44,7 +45,11 @@ const READY = follow(twoTasks).events;
 const LANDED_BEFORE_CI = READY.slice(0, -1);
 const NONE_TO_CHANGE: Script = { rounds: { 'tech-lead card r2': answersComments('no change') } };
 
-const after = (events: readonly CardEvent[]): Step => nextStep({ plan: twoTasks, events });
+function after(events: readonly CardEvent[]): Step {
+  const step = nextStep({ plan: twoTasks, events });
+  assertGoesOnTheSame({ plan: twoTasks, events });
+  return step;
+}
 function roleAfter(events: readonly CardEvent[]): RoleStep {
   const step = after(events);
   assert.ok(step.kind === 'run', step.kind);
@@ -69,7 +74,12 @@ const soFarOf = ({ model, reason }: Asker) => ({
 function asks(asker: Asker, to: Party): CardEvent {
   const { role, task, round } = asker;
   const handoff = { kind: 'question', role, task, round, sessionId: 's1', summary: 'Asked.' } as const;
-  return { kind: 'asked', handoff: { ...handoff, to, questions: ['May this file change?'] }, soFar: soFarOf(asker) };
+  return {
+    kind: 'asked',
+    handoff: { ...handoff, to, questions: ['May this file change?'] },
+    soFar: soFarOf(asker),
+    endCommit: 'c1',
+  };
 }
 const answers = (expert: RoleStep): CardEvent => ({
   kind: 'answered',
@@ -135,7 +145,7 @@ test('the Tech lead asks the Architect, and goes on in the same round with the a
 });
 
 const WORDS_OF_THE_USER: [string, CardEvent][] = [
-  ['an answer', { kind: 'user-answered', answer: 'Go on.' }],
+  ['an answer', { kind: 'user-answered', answer: 'Go on.', comments: ['m1'] }],
   ['a retry', { kind: 'retried' }],
 ];
 
@@ -392,7 +402,12 @@ test('the Engineer is said to be next while the Tech lead reads the comments', (
 test('the Tech lead takes over nothing from a fix that had stopped before the comments came', () => {
   const failed: CardEvent[] = [...LANDED_BEFORE_CI, { kind: 'landing-failed', failure: GATE_FAILED }];
   const stopped: CardEvent = { kind: 'stopped', soFar: soFarOf(roleAfter(failed)) };
-  const step = roleAfter([...failed, stopped, { kind: 'user-answered', answer: 'Go on.' }, commented(BUTTON)]);
+  const step = roleAfter([
+    ...failed,
+    stopped,
+    { kind: 'user-answered', answer: 'Go on.', comments: ['m1'] },
+    commented(BUTTON),
+  ]);
   assert.equal(nameOf(step), 'tech-lead card r2');
   assert.deepEqual([step.answers, step.soFar], [[], null]);
 });

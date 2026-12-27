@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileOutsideDesign, readDesign } from '../lib/team/core/design.ts';
+import { designFilesIn, fileOutsideDesign, readDesign } from '../lib/team/core/design.ts';
 
 const EXISTING = new Set(['lib/old.ts', 'Makefile']);
 const SHAPE = 'a file line is "<path> — new|change — <job>"';
@@ -22,6 +22,12 @@ test('readDesign: file lines are read, and a plain paragraph beside them is pros
     { path: 'lib/csv.ts', change: 'new', job: 'writes the rows' },
     { path: 'lib/old.ts', change: 'change', job: 'calls the writer' },
   ]);
+});
+
+test('designFilesIn: the files of an accepted design are read, whatever the repo has by now', () => {
+  const design = filesSection('- lib/old.ts — new — it is there since', '- ./lib/gone.ts — change — it is gone');
+  assert.deepEqual(designFilesIn(design), ['lib/old.ts', 'lib/gone.ts']);
+  assert.ok('refused' in designFilesIn('# Export CSV'));
 });
 
 for (const marker of ['- ', '* ', '1. ']) {

@@ -87,6 +87,31 @@ test('a card that can be built is given back untouched until its first tick', as
   assert.equal(build.isRunning(), false);
 });
 
+describe('a card that stopped before temper ended', { concurrency: 3 }, () => {
+  const stoppedBefore = async (work = {}) => {
+    const t = await claimed({ work: { 'architect card': [FAILS], ...work } });
+    await t.finish();
+    t.m.stoppedCards.clear();
+    return t;
+  };
+
+  test('and was dragged to In Progress goes on', async () => {
+    const t = await stoppedBefore({ 'architect card': [[FAILS], [HANG]] });
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+    await t.pollUntil(() => t.ran().length === 2, 'the Architect to start again');
+    assert.equal(t.needsYou().length, 1);
+  });
+
+  test('is held when it is claimed from Ready, and not told that its branch is there already', async () => {
+    const t = await stoppedBefore();
+    await t.usersBoard.moveCard(t.task.id, 'Ready');
+    assert.equal(await t.claim(), null);
+    assert.equal(t.m.stoppedCards.has(t.task.id), true);
+    assert.deepEqual([await t.column(), t.needsYou().length], ['Ready', 1]);
+  });
+});
+
 describe('a card found In Progress when the watcher starts', { concurrency: 4 }, () => {
   test('goes to Blocked, and its STATUS and label no longer say a role is at work', async () => {
     const t = await buildRig({ work: { 'architect card': [HANG] } });
@@ -98,12 +123,11 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     assert.equal(await t.claim(), null);
     const dockerCalls = t.dockerCalls().slice(dockerCallsBefore);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /already In Progress when temper came to it/);
+    assert.match(t.needsYou()[0], /temper stopped while the Architect was at work\./);
     assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
     assert.equal(t.comments().filter((text) => text.includes('**STATUS**')).length, 1);
     assert.match(t.comment('NOTES'), /to the Architect/);
     assert.deepEqual(await t.labels(), ['type:story']);
-    assert.deepEqual(t.branches(), ['main']);
     await killed.stop(t.ctx, 'over');
     assert.ok(containersWereLookedFor(dockerCalls), dockerCalls.join('\n'));
   });

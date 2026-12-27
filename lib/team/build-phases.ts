@@ -1,23 +1,27 @@
+import { existsSync } from 'node:fs';
+import { findTranscript } from '../transcripts.ts';
 import { assignBot } from '../watch/assignment.ts';
 import { costOver } from '../watch/card-state.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
-import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
+import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
-import { close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
+import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
+import { nextStep, type RoleStep } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
-import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
+import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
+import { roleSessionFiles } from './role-command.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
@@ -124,23 +128,26 @@ function settingsOnMain({ branch, onTeam }: Build, ctx: Ctx): NeedsYou | Pick<Bu
 }
 
 async function install(build: Build): Promise<Advance> {
-  const { o, card, ticket, installCommand } = build;
+  const { o, card, ticket, installCommand, progress } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
-  await ticket.write({ now, next: 'the Architect' });
+  const next = turnInWords(nextStep(progress));
+  const place = placeOnCard(build, { events: progress.events, now: { kind: 'temper' }, next });
+  await ticket.write({ now, next, ...place });
   if (installCommand === null) {
-    return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
+    return { phase: betweenSteps(build, 'the checkout'), changes: { isInstalled: true } };
   }
   const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
   const started = startInstall(o, order);
   return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
 }
 
-async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'installing'>): Promise<Advance> {
+async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promise<Advance> {
+  const { ticket, branch, progress } = build;
   const state = phase.install.poll();
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
-  await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
-  return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
+  await ticket.write(ownStepDone(build, progress, 'temper installed the packages'));
+  return { phase: betweenSteps(build, 'the install'), changes: { isInstalled: true } };
 }
 
 async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
@@ -160,9 +167,8 @@ async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'bet
     case 'land':
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
-      return askUser(build, step);
     case 'ask-question':
-      return blocked(questionForUser(redactedAll(step.question, build.o)));
+      return blocked(askUser(step, build));
   }
 }
 
@@ -180,7 +186,7 @@ async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<
   }
   const progress = blamedOnCard(build.progress);
   const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
-  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  await ticket.write(ownStepDone(build, progress, did));
   return { phase: { kind: 'between', lastAtWork: phase.lastAtWork }, changes: { progress } };
 }
 
@@ -212,10 +218,6 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
 }
 
-function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
-  return blocked(whatWasTried(redactedAll(step, o), branch));
-}
-
 // Notes, decisions and answers quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
   const { note, decision, answers } = step;
@@ -226,7 +228,16 @@ function orderRole(build: Build, step: RoleStep): Advance {
   const { o, branch, onTeam } = build;
   const problem = costProblem(build);
   if (problem !== null) return blocked(stopped(problem, branch));
-  return { phase: { kind: 'ordered', round: orderRound(onTeam, withoutSecrets(step, o), worktreeOf(build)) } };
+  const ordered = withSessionsHere(withoutSecrets(step, o), o);
+  return { phase: { kind: 'ordered', round: orderRound(onTeam, ordered, worktreeOf(build)) } };
+}
+
+// On another computer, or without its state folder, temper has no log of an earlier session to read proof from.
+function withSessionsHere(step: RoleStep, o: CycleOptions): RoleStep {
+  if (step.soFar === null) return step;
+  const isHere = (id: string) =>
+    findTranscript(o.home, id, o.env) !== null && existsSync(roleSessionFiles(o, id).snapshots);
+  return { ...step, soFar: { ...step.soFar, sessions: step.soFar.sessions.filter(isHere) } };
 }
 
 // The files that the first try left uncommitted are the second one's to go on with.
@@ -243,9 +254,8 @@ function costProblem({ o, card }: Build): string | null {
 }
 
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {
-  const { o, ticket } = build;
   const progress = { ...build.progress, events: [...build.progress.events, event] };
-  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  await build.ticket.write(ownStepDone(build, progress, did));
   return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes: { progress } };
 }
 

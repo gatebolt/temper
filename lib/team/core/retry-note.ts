@@ -12,6 +12,11 @@ export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some((note) => note.reason === 'decision' && note.newCard !== null);
 }
 
+// The user moved the card to Ready, and there was no question to answer.
+export function isCutOff({ questions, answer }: Answered): boolean {
+  return questions === null && answer === null;
+}
+
 export function retryNoteText(note: RetryNote): string {
   switch (note.reason) {
     case 'handoff-refused':
@@ -30,12 +35,21 @@ export function retryNoteText(note: RetryNote): string {
         ...(note.newCard === null ? [] : [`${NEW_CARD}: ${oneLine(note.newCard)}`]),
       ].join('\n');
     case 'answered':
-      return answeredText(note);
+      return isCutOff(note) ? cutOffText(note) : answeredText(note);
   }
 }
 
 function whyLine(why: string): string {
   return `why: ${oneLine(why)}`;
+}
+
+function cutOffText(note: Answered): string {
+  return [
+    'Cut off:',
+    ...headerLines({ ...note, from: 'watcher' }),
+    whyLine('the last session in this round stopped before its report was accepted'),
+    'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
+  ].join('\n');
 }
 
 function answeredText(note: Answered): string {

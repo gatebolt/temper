@@ -9,6 +9,7 @@ import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
 import { claimCard } from '../../lib/team/claim.ts';
 import { designPath, planPath } from '../../lib/team/core/card-files.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
+import { blockIfCutOff } from '../../lib/watch/cut-off-cards.ts';
 import { memoOf } from '../../lib/watch/options.ts';
 import { IDENTITY } from './board-fixture.mjs';
 import { cardRepo, git, write } from './card-repo.mjs';
@@ -224,11 +225,17 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
     fetch: (...args) => t.fetch(...args) });
   const ctx = { ...repo.ctx, host: github.host, board, projectId: project.id, workspaceId: 'ws1', name: 'KAN', cards: [] };
   const [task] = tasks;
+  // As the watcher does before it claims.
+  const isBlockedAsCutOff = async (card) => {
+    const isUnknown = !m.stoppedCards.has(card.id) && !m.finishedCards.has(card.id) && !card.labels.includes('ready-to-land');
+    return card.column === 'In Progress' && isUnknown && blockIfCutOff(o, m, ctx, card);
+  };
   const t = {
     ...repo, ...watcher, fake, github, ctx, task, build: null, fetch: globalThis.fetch, usersBoard: kaneo.usersBoard,
     async claim() {
       ctx.cards = await board.listCards();
-      t.build = await claimCard(o, m, ctx, ctx.cards.find(({ id }) => id === task.id));
+      const card = ctx.cards.find(({ id }) => id === task.id);
+      t.build = (await isBlockedAsCutOff(card)) ? null : await claimCard(o, m, ctx, card);
       return t.build;
     },
     async poll() {

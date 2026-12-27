@@ -1,4 +1,5 @@
 import { MAX_RECORD_PARTS } from '../../../record-parts.ts';
+import { SESSION_ID } from '../line-format.ts';
 import { withoutFencedBlocksOrComments } from '../markdown.ts';
 import { attachedLink, reportsHeading } from './comments.ts';
 import type { Link } from './story.ts';
@@ -7,8 +8,9 @@ export type AttachedSession = { id: string; readableRecord: Link[]; parts: numbe
 
 type LogFile = { id: string; link: Link; part: number; parts: number; isReadable: boolean };
 
-const LOG_FILE =
-  /^(?<id>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.(?<kind>log|jsonl)(?:\.part(?<part>\d+)of(?<parts>\d+))?\.(?:md|gz)$/;
+const LOG_FILE = new RegExp(
+  `^(?<id>${SESSION_ID})\\.(?<kind>log|jsonl)(?:\\.part(?<part>\\d+)of(?<parts>\\d+))?\\.(?:md|gz)$`,
+);
 
 export function attachedSessions(comments: readonly string[]): AttachedSession[] {
   const links = reportsInOrder(comments).flatMap(attachedLinks);

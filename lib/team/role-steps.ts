@@ -24,7 +24,8 @@ import {
   roleStarts,
   roundEndInWords,
 } from './core/ticket/story-changes.ts';
-import type { SessionResult } from './core/types.ts';
+import type { CardStory } from './core/ticket/story.ts';
+import type { QuestionHandoff, SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -47,14 +48,21 @@ export type EndedRole = {
   log: string | null;
   report: string | null;
   accepted: AcceptedRound | null;
+  asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
   retryReason: string | null;
   designFiles?: string[];
   plan?: PlanTask[];
 };
+// `place` is empty when PROGRESS stays as it is.
+export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
 type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string };
 
-export async function announceRole(work: RoleWork, round: Round, next: string): Promise<NeedsYou | null> {
+export async function announceRole(
+  work: RoleWork,
+  round: Round,
+  { next, place }: StepOnCard & { next: string },
+): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
   const { step, order } = round;
   const { sessionId, note, retryNotes } = order.invocation;
@@ -67,7 +75,7 @@ export async function announceRole(work: RoleWork, round: Round, next: string): 
   }
   await ticket.showRole(step.role);
   const start = { at: o.now(), worker: workerOf(round), step, note: noteFileText(note, retryNotes) };
-  await ticket.write(roleStarts(ticket.story(), { ...start, links, missing, next }));
+  await ticket.write({ ...roleStarts(ticket.story(), { ...start, links, missing, next }), ...place });
   return null;
 }
 
@@ -89,20 +97,25 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   });
   const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
-    if (hasAsked(result)) saveUnfinishedWork(round, team.worktree);
+    const question = questionIn(result);
+    if (question !== null) saveUnfinishedWork(round, team.card.slug, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
-    if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
-      return { ...role, report, accepted: null };
+    if (question !== null) {
+      return { ...role, report, accepted: null, asked: { handoff: question, endCommit: team.worktree.head() } };
     }
-    return { ...role, report, accepted: { handoff: result.handoff, startCommit, endCommit: team.worktree.head() } };
+    if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
+      return { ...role, report, accepted: null, asked: null };
+    }
+    const accepted = { handoff: result.handoff, startCommit, endCommit: team.worktree.head() };
+    return { ...role, report, accepted, asked: null };
   } catch (err) {
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, problem: role.problem ?? unread, retryReason: null };
+    return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, retryReason: null };
   }
 }
 
-function hasAsked(result: SessionResult): boolean {
-  return result.kind === 'accepted' && result.handoff.kind === 'question';
+function questionIn(result: SessionResult): QuestionHandoff | null {
+  return result.kind === 'accepted' && result.handoff.kind === 'question' ? result.handoff : null;
 }
 
 function verdictOn(
@@ -122,16 +135,17 @@ export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, isLastChance }: { next: string | null; isLastChance: boolean },
+  { next, place, isLastChance }: StepOnCard & { isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
   const worker = workerOf(round);
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
-  await ticket.write(
-    roleEnded(ticket.story(), {
+  await ticket.write({
+    ...roleEnded(ticket.story(), {
       at: ended.endedAt,
       worker,
+      sessionId: round.order.invocation.sessionId,
       end: ended.stoppedByWatcher
         ? `${atLineStart(worker)}: was stopped by temper`
         : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
@@ -145,7 +159,8 @@ export async function saveRole(
       missing,
       next,
     }),
-  );
+    ...place,
+  });
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // Until the round is over, a later session of it may prove its work with what this one ran.
   if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);

@@ -3,13 +3,12 @@ import { prStore, type PrRecord } from '../prs.ts';
 import { assignBot } from '../watch/assignment.ts';
 import { unredactedFailureText } from '../watch/text.ts';
 import type { Ctx } from '../watch/types.ts';
-import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
+import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
-import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
-import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
+import { ownStepDone } from './progress-on-card.ts';
 
 type TakingUp = PhaseOf<'taking-up'>;
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
@@ -53,14 +52,14 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
   const progress = withCodeOfOthers(build, worktree);
   const now = draftAgain(ctx.host, pullRequest);
   await assignBot(o, ctx, card);
-  const did = phase.what === 'card' ? GOES_ON : FIX_STARTS[now];
+  const did = phase.what === 'card' ? [GOES_ON, ...build.checked].join('\n  - ') : FIX_STARTS[now];
   await ticket.write({
-    ...temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))),
+    ...ownStepDone(build, progress, did),
     isTooEarlyToMerge: now === 'no-drafts',
   });
   m.finishedCards.delete(card.id);
   const newBackup = build.startBackup(worktree, wasOnGithub);
-  return { phase: whereItStopped(build), changes: { progress, tipAtLastStop: null, backup: newBackup } };
+  return { phase: whereItStopped(build), changes: { progress, checked: [], tipAtLastStop: null, backup: newBackup } };
 }
 
 // With no tip to compare with, all of it is tested and checked, and nothing in it is taken for the work of others.
@@ -72,11 +71,10 @@ function withCodeOfOthers({ progress, tipAtLastStop }: Build, worktree: CardWork
   return { plan: progress.plan, events: [...progress.events, { kind: 'others-committed', from, to }] };
 }
 
-function whereItStopped({ isInstalled, newCard }: Build): Phase {
-  if (!isInstalled) return { kind: 'checked-out', isMainNewer: true };
-  const lastAtWork = "temper's own step";
-  if (newCard === null) return { kind: 'between', lastAtWork };
-  return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
+// Once a round has ended, main is merged only where the steps say so.
+function whereItStopped(build: Build): Phase {
+  if (build.isInstalled) return betweenSteps(build, "temper's own step");
+  return { kind: 'checked-out', isMainNewer: !build.progress.events.some((event) => 'handoff' in event) };
 }
 
 function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {

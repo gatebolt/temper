@@ -97,7 +97,7 @@ test('the answer that a role goes on with has its secrets out before its note is
   });
   build.card = { ticket: 'KAN-1' };
   build.onTeam = { base: 'main', ticket: 'KAN-1', slug: 'kan-1', gates: [] };
-  build.o = { ...build.o, now: () => 0, limits: { cardCostLimitUsd: null }, paths: { cards: '/no-such-folder' } };
+  build.o = { ...build.o, now: () => 0, limits: { cardCostLimitUsd: null }, paths: { cards: '/no-such-folder' }, home: '/no-such-folder', env: {} };
   const { phase } = await advance(build, {});
   assert.equal(phase.kind, 'ordered');
   assert.equal(committed.length, 1);

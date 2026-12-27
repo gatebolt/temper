@@ -12,6 +12,19 @@ const SHAPE = `a file line is "${DESIGN_FILE_LINE}"`;
 const WRITE_ONE = `write one that lists each file as "- ${DESIGN_FILE_LINE}"`;
 
 export function readDesign(markdown: string, existingFiles: ReadonlySet<string>): DesignFile[] | Refusal {
+  const files = readFileList(markdown);
+  if ('refused' in files) return files;
+  const problem = files.map((file) => existenceProblem(file, existingFiles)).find((found) => found !== null);
+  return problem === undefined ? files : { refused: problem };
+}
+
+// The design was accepted before, so its files are not checked against the repo again.
+export function designFilesIn(markdown: string): string[] | Refusal {
+  const files = readFileList(markdown);
+  return 'refused' in files ? files : files.map(({ path }) => path);
+}
+
+function readFileList(markdown: string): DesignFile[] | Refusal {
   const files = new Map<string, DesignFile>();
   const section = filesSection(markdown);
   if ('refused' in section) return section;
@@ -20,8 +33,6 @@ export function readDesign(markdown: string, existingFiles: ReadonlySet<string>)
     if ('refused' in file && isPlainText(line)) continue;
     if ('refused' in file) return file;
     if (files.has(file.path)) return { refused: `${file.path} is listed twice` };
-    const problem = existenceProblem(file, existingFiles);
-    if (problem !== null) return { refused: problem };
     files.set(file.path, file);
   }
   return files.size === 0 ? { refused: `the design lists no file; ${SHAPE}` } : [...files.values()];

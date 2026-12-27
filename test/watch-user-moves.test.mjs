@@ -20,6 +20,10 @@ const WITH_ANSWER = '🔀 temper: Moved to In Progress\n\nGoing on with your ans
 const WITHOUT_ANSWER = '🔀 temper: Moved to In Progress\n\nGoing on where it stopped';
 const CANNOT_HELP = "🔧 temper: An answer can't bring this card on. Do what its last NEEDS YOU comment says.";
 const ASKS = session(asksUser('architect'));
+const ASKED = {
+  happened: 'The Engineer asks you.', wayOn: 'answer', options: ['comment `Answer: ...` on this card with your answer.'],
+};
+const NOTHING_LEFT = 'temper has no work of the team to go on from.';
 
 const poll = (t) => runCycle(t.opts);
 const polls = async (t, times) => { for (let i = 0; i < times; i += 1) await poll(t); };
@@ -343,11 +347,10 @@ describe('an answer is used once,', () => {
 
   test('also when the comments cannot be read just before the question', async () => {
     const t = await watched({ cards: [story()], script: teamScript('KAN-1', { work: { 'architect card': [ASKS, [HANG]] } }) });
-    let isStopping = false;
     let askedAtFailure = null;
-    t.kaneoAnswers = (method, path, body) => {
-      if (method === 'PUT' && body.includes('temper has stopped')) isStopping = true;
-      if (!isStopping || askedAtFailure !== null || method !== 'GET' || path !== `/comment/${t.tasks.s.id}`) return null;
+    t.kaneoAnswers = (method, path) => {
+      const hasRoleEnded = t.events().includes('watch: role ended');
+      if (!hasRoleEnded || askedAtFailure !== null || method !== 'GET' || path !== `/comment/${t.tasks.s.id}`) return null;
       askedAtFailure = t.needsYou('s').length;
       return fails(503);
     };
@@ -459,8 +462,8 @@ describe('a card that Kaneo keeps failing on is left out', () => {
     ['when it reads the comments of a held card in Blocked', answered, failsAtComments, goesOn],
     ['when it claims a held card', async () => { const t = await answered(); await poll(t); return t; }, failsAtComments, goesOn],
     ['when a held card is not in the list', answered, isNotListed, goesOn],
-    ['when it reads the comments of a card that it does not hold', () => notHeld(stopped('It failed.', 'feat/x')), failsAtComments,
-      isTold('temper has restarted since it asked')],
+    ['when it reads the comments of a card that it does not hold', async () => { const t = await notHeld(ASKED); await t.say('s', ANSWER); return t; },
+      failsAtComments, isTold(NOTHING_LEFT)],
     ['when it Blocks a card with no type label', () => notHeld(null), refusesMove, isTold('This card has no type label')],
   ]) {
     test(`${what}: a card on another board is built, and this one goes on later`, async () => {
@@ -527,10 +530,6 @@ test('an answered card that waits is not Blocked when GitHub is out of reach for
 });
 
 describe('after a restart', () => {
-  const LOST = /temper has restarted since it asked, and lost its place in this card\./;
-  const ASKED = {
-    happened: 'The Engineer asks you.', wayOn: 'answer', options: ['comment `Answer: ...` on this card with your answer.'],
-  };
   const saysAsBot = (t, key, content) => fake.state.comments.push({
     id: `bot-${key}-${fake.state.comments.length}`, taskId: t.tasks[key].id, userId: 'u_bot', content, createdAt: new Date().toISOString(),
   });
@@ -548,32 +547,24 @@ describe('after a restart', () => {
     ['waits for Ready', stopped('It failed.', 'feat/x')],
     ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x')],
   ]) {
-    test(`a card that ${what} is told once that temper lost its place`, async () => {
+    test(`a card that ${what} is told nothing until the user does something`, async () => {
       const t = await blockedCard(blockedBy(needs));
       await polls(t, 3);
       restart(t);
       await polls(t, 2);
-      assert.equal(t.needsYou('s').length, 2);
-      assert.match(t.needsYou('s')[1], LOST);
-      assert.match(t.needsYou('s')[1], /start again: make a new card/);
-      assert.equal(t.columnNow('s'), 'Blocked');
+      assert.deepEqual([t.comments('s').length, t.columnNow('s')], [1, 'Blocked']);
     });
   }
 
-  test('a card that this temper held is told so too', async () => {
-    const t = await heldCard();
-    restart(t);
-    await polls(t, 2);
-    assert.equal(t.needsYou('s').length, 2);
-    assert.match(t.needsYou('s')[1], LOST);
-  });
-
-  test('the user is told once, also when the reply of Kaneo is lost', async () => {
+  test('an answer on a card without any work of the team is told so once, also when the reply of Kaneo is lost', async () => {
     const t = await blockedCard(blockedBy(ASKED));
+    await t.say('s', ANSWER);
     fake.state.loseCommentAnswerTo = 'POST';
     await poll(t).catch(() => {});
     await polls(t, 2);
     assert.equal(t.needsYou('s').length, 2);
+    assert.ok(t.needsYou('s')[1].includes(NOTHING_LEFT));
+    assert.match(t.needsYou('s')[1], /start again: make a new card/);
   });
 
   for (const [what, ...comments] of [
@@ -589,15 +580,15 @@ describe('after a restart', () => {
     });
   }
 
-  test('an answer gets the plain reply once, and so does the next one', async () => {
-    const t = await blockedCard(blockedBy(ASKED));
+  test('an answer that cannot help gets the plain reply once, and so does the next one', async () => {
+    const t = await blockedCard(blockedBy(stopped('It failed.', 'feat/x')));
     await poll(t);
     for (const times of [1, 2]) {
       await t.say('s', ANSWER);
       await polls(t, 3);
       assert.equal(timesSaid(t, CANNOT_HELP), times);
     }
-    assert.equal(t.needsYou('s').length, 2);
+    assert.equal(t.needsYou('s').length, 1);
     assert.equal(t.columnNow('s'), 'Blocked');
   });
 

@@ -1,10 +1,17 @@
 import type { KeyRecord } from '../../../keys.ts';
-import type { LandingFailure, Progress, WorkForTeam } from '../decisions/history.ts';
+import {
+  isFailing,
+  type CardEvent,
+  type LandingFailure,
+  type Progress,
+  type WorkForTeam,
+} from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
-import type { Note, SessionResult } from '../types.ts';
+import { blockingIn } from '../roles/field-checks.ts';
+import type { DoneHandoff, Note, SessionResult } from '../types.ts';
 import { keysLine } from './comments.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
@@ -20,6 +27,7 @@ type RoleStart = Attachments & {
 type RoleEnd = Attachments & {
   at: number;
   worker: string;
+  sessionId: string;
   end: string;
   cost: StepCost;
   report: string | null;
@@ -27,12 +35,25 @@ type RoleEnd = Attachments & {
   next: string | null;
 };
 
+type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
+
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
   'land-failed': 'the gates failed',
   'ci-failed': 'CI failed on the pull request',
   conflict: 'the pull request conflicts with the base branch',
+};
+const WHY_AFTER: Record<EventInFixedWords, string> = {
+  'gate-in-doubt': 'a gate failed in the Check',
+  'user-answered': 'you answered',
+  retried: 'you moved the card to Ready',
+  'others-committed': 'others committed to the branch',
+  'base-merged': 'temper merged the base branch',
+  'scratch-cleared': 'temper took .scratch/ out of the branch',
+  'ready-to-merge': 'the pull request is ready to merge',
+  stopped: 'temper stopped',
+  'place-unclear': 'temper could not tell where the card was',
 };
 
 export function turnInWords(step: Step): string {
@@ -139,6 +160,31 @@ export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, '
   return { now: `${whyBackToTeam(work)}${promiseOf(work, next)}`, next: turnInWords(next) };
 }
 
+// Why the card is where it is, from its last event. Never what a role or a person wrote.
+export function becauseOf(events: readonly CardEvent[]): string {
+  const last = events.at(-1);
+  if (last === undefined) return 'temper has claimed the card';
+  switch (last.kind) {
+    case 'round':
+      return `${workerInWords(last.handoff)} ${outcomeInWords(last.handoff)}`;
+    case 'asked':
+      return `${workerInWords(last.handoff)} has a question for ${partyInWords(last.handoff.to)}`;
+    case 'answered':
+      return `${workerInWords(last.handoff)} has answered`;
+    case 'landing-failed':
+    case 'commented':
+      return whyBackToTeam(last);
+    default:
+      return WHY_AFTER[last.kind];
+  }
+}
+
+function outcomeInWords(handoff: DoneHandoff): string {
+  if (!isFailing(handoff)) return 'has finished';
+  const ids = blockingIn(handoff.findings).map(({ id }) => id);
+  return `found ${ids.join(', ') || 'something that fails'}`;
+}
+
 function promiseOf({ kind }: WorkForTeam, next: Step): string {
   if (kind === 'commented') return ', and the team will read them';
   return next.kind === 'ask-user' ? '' : ', and temper will fix it';
@@ -181,12 +227,12 @@ export function roleNotStarted(
 
 export function roleEnded(
   { steps, reports }: CardStory,
-  { at, worker, end, cost, report, ending, links, missing, next }: RoleEnd,
+  { at, worker, sessionId, end, cost, report, ending, links, missing, next }: RoleEnd,
 ): Partial<CardStory> {
   return {
     ...waitingFor(next),
     steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
-    reports: [...reports, { at, from: worker, text: report, ending, links }],
+    reports: [...reports, { at, from: worker, sessionId, text: report, ending, links }],
   };
 }
 

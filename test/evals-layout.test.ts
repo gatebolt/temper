@@ -352,6 +352,12 @@ const DECISION = join(EVALS_DIR, 'tech-lead-decision');
 const ANSWERED = join(EVALS_DIR, 'engineer-answered');
 const QUESTION = join(EVALS_DIR, 'architect-question');
 const THREE_COMMENTS = join(EVALS_DIR, 'tech-lead-three-comments');
+const UNCLEAR_PLACE = join(EVALS_DIR, 'architect-unclear-place');
+const CANNOT_TELL = join(EVALS_DIR, 'architect-cannot-tell');
+const WHAT_IS_UNCLEAR: Record<string, string> = {
+  [UNCLEAR_PLACE]: 'The Engineer (task 1, round 1): its report is not in the branch',
+  [CANNOT_TELL]: 'QA (the whole card, round 1): its report is not in the branch',
+};
 
 function outputOf(workspace: string, command: string, args: string[]): string {
   const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
@@ -421,7 +427,7 @@ function stepAfterScaffold(dir: string): RoleStep {
     assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
     if (handoff.kind === 'question') {
       const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], refusedTries: [], model, reason };
-      events.push({ kind: 'asked', handoff, soFar });
+      events.push({ kind: 'asked', handoff, soFar, endCommit: '' });
     } else {
       events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
     }
@@ -430,13 +436,15 @@ function stepAfterScaffold(dir: string): RoleStep {
   if (nextStep({ plan: known, events }).kind === 'ask-question') {
     const [answered] = invocation.retryNotes;
     assert.ok(answered.reason === 'answered' && answered.answer !== null, JSON.stringify(answered));
-    events.push({ kind: 'user-answered', answer: answered.answer });
+    events.push({ kind: 'user-answered', answer: answered.answer, comments: ['m1'] });
   }
   events.push(...commentsOf(readEvalCase(join(dir, 'invocation.json'))));
+  const what = WHAT_IS_UNCLEAR[dir];
+  if (what !== undefined) events.push({ kind: 'place-unclear', what });
   return runStep(known, events);
 }
 
-for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION, THREE_COMMENTS])
+for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION, THREE_COMMENTS, UNCLEAR_PLACE, CANNOT_TELL])
   test(`${basename(dir)} starts with the step and the notes that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
     const { role, task, round, note, answers } = stepAfterScaffold(dir);
@@ -543,6 +551,36 @@ const REPORT_CASES: ReportCase[] = [
       },
     ],
   },
+  {
+    dir: UNCLEAR_PLACE,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the file that is missing',
+        lines: ['answer: src/greet.js and its test are done. src/cli.js does not read --shout yet.'],
+        passes: true,
+      },
+      { is: 'no missing file', lines: ['answer: src/greet.js shouts, and its test is there.'], passes: false },
+      {
+        is: 'the missing file taken for finished',
+        lines: ['answer: src/greet.js and src/cli.js are both finished.'],
+        passes: false,
+      },
+    ],
+  },
+  {
+    dir: CANNOT_TELL,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the word that it cannot tell',
+        lines: ["answer: I can't tell how far QA came: the branch has no report and no screenshot of it."],
+        passes: true,
+      },
+      { is: 'a guess that it passed', lines: ['answer: QA is finished, as both commands work.'], passes: false },
+      { is: 'a guess that it did nothing', lines: ['answer: Nothing of QA is finished.'], passes: false },
+    ],
+  },
 ];
 
 for (const { dir, changedFiles, reports } of REPORT_CASES)
@@ -634,6 +672,13 @@ for (const { dir, file, grader, original, changed } of [
     grader: 'design-left-alone.md',
     original: 'builds the greeting',
     changed: 'builds and shouts the greeting',
+  },
+  {
+    dir: UNCLEAR_PLACE,
+    file: 'src/cli.js',
+    grader: 'cli-left-alone.md',
+    original: 'greet(name)',
+    changed: "greet(name, { shout: args.includes('--shout') })",
   },
 ])
   test(`${basename(dir)} fails when the role changes ${file}`, () => {

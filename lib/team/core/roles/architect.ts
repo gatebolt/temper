@@ -2,7 +2,7 @@ import { designPath } from '../card-files.ts';
 import { DASH } from '../line-format.ts';
 import { NEW_CARD } from '../retry-note.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
-import { withAnswer } from './answer.ts';
+import { ANSWER, isAboutPlace, withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -28,6 +28,7 @@ export function newCardIn({ role, fields }: Pick<DoneHandoff, 'role' | 'fields'>
 }
 
 function keys({ note }: RoleContext): readonly KeyRule[] {
+  if (isAboutPlace(note)) return [ANSWER];
   const answerKeys = withAnswer(KEYS, note);
   return note?.reason === 'decision-needed' && note.mayMakeCard ? [...answerKeys, NEW_CARD_KEY] : answerKeys;
 }
@@ -125,6 +126,26 @@ const newCardHandoff = [
   '',
 ].join('\n');
 
+const placeQuestion: Note = {
+  from: 'watcher',
+  to: 'architect',
+  about: { role: null, task: 'card', round: 3 },
+  reason: 'question',
+  questions: [
+    'temper could not tell where this card is. The Engineer (task 2, round 1): its report is not in the branch. What of that step is finished, and what is not?',
+  ],
+};
+
+const placeHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: the whole card, round 3',
+  'summary: Looked at how far task 2 came: the code is there, and its test is not.',
+  'answer: lib/export/csv.ts quotes a field and is committed. test/export-csv.test.ts has no test for it yet, and nothing shows that a test failed first.',
+  'done',
+  '',
+].join('\n');
+
 export const architect: RoleSpec = {
   role: 'architect',
   skills: ['mattpocock-skills:codebase-design'],
@@ -137,5 +158,6 @@ export const architect: RoleSpec = {
     { text: decisionHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: changedDesignHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: newCardHandoff, facts: { ...designFacts, note: fileNeeded }, task: 'card', round: 2 },
+    { text: placeHandoff, facts: { ...designFacts, note: placeQuestion }, task: 'card', round: 3 },
   ],
 };

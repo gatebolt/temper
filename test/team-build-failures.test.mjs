@@ -110,10 +110,22 @@ describe('the last push', { concurrency: 4 }, () => {
     t.github.setState({ fail: { 'pr create': 'HTTP 502' } });
     await t.build.stop(t.ctx, WHY);
     assert.match(t.needsYou()[0], /The commits are on GitHub, but their draft pull request is not there yet: HTTP 502/);
-    assert.doesNotMatch(t.needsYou()[0], /goes on/, 'temper loses the place of the card with its memory');
+    assert.match(t.needsYou()[0], /move the card to Ready: temper goes on where it stopped/);
     assert.doesNotMatch(t.needsYou()[0], ONLY_IN_THE_CLONE);
+    t.github.setState({ fail: {} });
+    await goesOnAfterRestart(t);
+    await t.pollUntil(() => prStore(t.o.paths.prs).get(t.task.id) !== null, 'the pull request to be there');
   });
 });
+
+// Only what is on the card and in the clone is left of the build.
+async function goesOnAfterRestart(t) {
+  t.m.stoppedCards.clear();
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  assert.notEqual(await t.claim(), null);
+  await t.pollUntil(() => rolesThatRan(t).length === 2, 'the Architect to go on');
+  assert.deepEqual(rolesThatRan(t), ['architect card', 'architect card']);
+}
 
 describe('the last push of a build that stops after somebody else pushed', { concurrency: 2 }, () => {
   async function stopped(spoil = () => {}) {
@@ -125,15 +137,22 @@ describe('the last push of a build that stops after somebody else pushed', { con
     const folder = realpathSync(t.worktree);
     spoil(t);
     await t.build.stop(t.ctx, WHY);
-    return { needsYou: t.needsYou()[0], folder };
+    return { t, needsYou: t.needsYou()[0], folder };
   }
 
-  test("says why it stopped, with advice that keeps everybody's commits", async () => {
-    const { needsYou, folder } = await stopped();
+  test("says why it stopped, with advice that keeps everybody's commits, and goes on after it", async () => {
+    const { t, needsYou, folder } = await stopped();
     assert.match(needsYou, /The watcher was told to stop\./);
     assert.ok(needsYou.includes(`keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`${folder}\``), needsYou);
-    assert.doesNotMatch(needsYou, /delete|start again|temper goes on/);
-    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH}, in your own clone`));
+    assert.doesNotMatch(needsYou, /delete|start again/);
+    assert.match(needsYou, /then move the card to Ready: temper goes on where it stopped/);
+    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH} in your own clone`));
+    git(folder, 'pull', '--no-rebase', 'origin', BRANCH);
+    git(folder, 'push', 'origin', BRANCH);
+    const both = git(folder, 'rev-parse', 'HEAD');
+    await goesOnAfterRestart(t);
+    assert.equal(git(folder, 'merge-base', 'HEAD', both), both);
+    assert.equal(t.needsYou().length, 1);
   });
 
   test('names no worktree that a role put something else in the place of', async () => {
@@ -525,6 +544,8 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     assert.equal(await t.column(), 'Blocked');
     assert.equal(count(t.comment('REPORTS'), ', from the Architect:'), 1);
     assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
+    assert.match(t.comment('REPORTS'), /Attached: .*\.log\.md\]/);
+    assert.equal(t.uploads().filter(isArchitectsLog).length, 1);
   });
 
   test('and Kaneo down throughout: the log is where the note says, and the next claim writes the report', async () => {

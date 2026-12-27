@@ -7,6 +7,7 @@ import { writeStatus } from './status.ts';
 import { startKeys } from './bot-keys.ts';
 import { memoOf, resolveOptions, type PullRequestOptions, type WatchOptions } from './options.ts';
 import { resetAnswered } from './card-state.ts';
+import { blockCutOffCards } from './cut-off-cards.ts';
 import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards, refresh } from './boards.ts';
@@ -82,11 +83,14 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
   dropBuildIfOver(m);
+  const notToClaim = new Set<string>();
   if (m.build === null) {
     stopIfUpdated(o, m);
+    await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
+    if (o.signal?.aborted) return 'idle';
     if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
   }
-  const status = m.build === null ? await claimNext(o, m, ctxs) : await tickBuild(o, m, m.build, ctxs);
+  const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();
   if (!o.signal?.aborted)
     await eachBoard(async (ctx) => {

@@ -9,12 +9,12 @@ import {
   promisedComments,
   withWaiting,
 } from '../team/core/pull-request/new-comments.ts';
-import { placeLostReply, readyReply, restartedReply } from '../team/core/pull-request/replies.ts';
+import { readyReply, restartedReply } from '../team/core/pull-request/replies.ts';
 import { markIn, type PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
 import { takenComments, type FinishedCard } from '../team/finished-cards.ts';
 import { queueReply, redactedComments } from '../team/pull-request-replies.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN } from '../workflow.ts';
 import { isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -22,7 +22,6 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 export type PrComments = {
   // True: the card is on its way to the team.
   takeNewComments(card: Card, rec: PrRecord): Promise<boolean>;
-  sayPlaceLost(card: Card, rec: PrRecord): void;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
 type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
@@ -31,7 +30,6 @@ export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpea
   const following = { o, m, ctx, speaker };
   return {
     takeNewComments: (card, rec) => takeNewComments(following, card, rec),
-    sayPlaceLost: (card, rec) => sayPlaceLost(following, card, rec),
   };
 }
 
@@ -72,22 +70,6 @@ function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): v
   if (promised !== null) queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o)));
 }
 
-// Landing goes on after a restart with a card that waits for it, so that one is not lost.
-function sayPlaceLost(following: Following, card: Card, rec: PrRecord): void {
-  const { o, m } = following;
-  if (rec.kind !== 'ticket' || rec.phase !== 'building' || card.labels.includes(LABEL.readyToLand)) return;
-  if (isKnown(following, card)) return;
-  const conversation = conversationOf(following, rec);
-  if (conversation.isReadAlready) return;
-  const all = conversation.comments();
-  const promised = promisedComments(all);
-  if (promised !== null) queueReply(m, card.id, placeLostReply(promised));
-  const fresh = redactedComments(newComments(all, []), o);
-  if (fresh.length > 0) queueReply(m, card.id, restartedReply(fresh));
-  conversation.noteAsRead();
-}
-
-// A card that has a pull request and that temper does not know was lost by a restart.
 function isKnown({ m, speaker }: Following, card: Card): boolean {
   return speaker.isHeld(card) || m.build?.card.id === card.id;
 }

@@ -1,3 +1,5 @@
+import { UploadRefused, type Card } from '../board.ts';
+import { HostError } from '../githost/github.ts';
 import { KaneoError } from '../kaneo.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import type { Skipped } from './bot-rights.ts';
@@ -44,10 +46,22 @@ export async function onCard(o: CycleOptions, ticket: string, fn: () => Promise<
     await fn();
     return true;
   } catch (err) {
-    if (!(err instanceof KaneoError) || NOT_ABOUT_ONE_CARD.includes(err.status)) throw err;
+    const isKaneos = err instanceof KaneoError || err instanceof UploadRefused;
+    if (!isKaneos || NOT_ABOUT_ONE_CARD.includes(err.status)) throw err;
     o.noteOnce(
       `${ticket} watch: note — Kaneo fails on this card, so temper goes on with the others: ${firstLine(err)}`,
     );
     return false;
+  }
+}
+
+// The next poll tries again.
+export async function unlessGithubFails(o: CycleOptions, card: Card, restore: () => Promise<void>): Promise<void> {
+  try {
+    await restore();
+  } catch (err) {
+    if (!(err instanceof HostError)) throw err;
+    const what = 'GitHub fails on this card, so temper goes on with the others';
+    o.noteOnce(`${card.ticket} watch: note — ${what}: ${firstLine(err)}`);
   }
 }

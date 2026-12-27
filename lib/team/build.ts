@@ -55,6 +55,8 @@ type Changing = {
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.
   newCard: NewCard | null;
+  // What the card is told once, when it goes on.
+  checked: readonly string[];
   // Of a stopped card, until `progress` has what others committed since then. However often the card stops before
   // that, their commits still count from here.
   tipAtLastStop: BranchTip | null;
@@ -81,6 +83,11 @@ export type Advance = { phase: Phase; changes?: Partial<Changing> };
 
 export function blocked(needs: NeedsYou): Advance {
   return { phase: { kind: 'closing' }, changes: { ending: { kind: 'block', needs } } };
+}
+
+export function betweenSteps({ newCard }: Pick<Build, 'newCard'>, lastAtWork: string): Phase {
+  if (newCard === null) return { kind: 'between', lastAtWork };
+  return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
 }
 
 export function worktreeOf({ worktree }: Pick<Build, 'worktree'>): CardWorktree {

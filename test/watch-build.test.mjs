@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { commitFiles } from './helpers/card-repo.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -24,7 +25,9 @@ test('the log line of a Blocked card holds the first line of the reason too', as
 test('a card whose branch is only in temper\'s clone is Blocked, and no session starts', async () => {
   const t = await setup({ cards: [story({ column: 'Blocked' })] });
   assert.equal(await runCycle(t.opts), 'idle');
-  git(['-C', t.clone(), 'branch', 'feat/kan-1-thing']);
+  git(['-C', t.clone(), 'checkout', '-q', '-b', 'feat/kan-1-thing']);
+  commitFiles(t.clone(), { 'mine.txt': 'mine\n' });
+  git(['-C', t.clone(), 'checkout', '-q', 'main']);
   await t.move('s', 'Ready');
   await buildNextCard(t.opts);
   assert.deepEqual(sessionTickets(t), []);
