@@ -86,7 +86,7 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation;
 
 // lib/team/core/pull-request/reply-mark.ts (A)
 export type Moment = 'read' | `changed-${string}` | 'ready' | `stopped-${number}` | 'restarted'; // stopped-<when, in milliseconds>
-export type ReplyMark = { moment: Moment; ids: readonly string[] };
+export type ReplyMark = { moment: Moment; ids: readonly string[]; unclear: readonly string[] }; // `unclear`: those of `ids` that got a question; [] but in `read`
 export type PrReply = { mark: string; text: string }; // `text` ends with `mark`
 export function markText(mark: ReplyMark): string;
 export function markIn(text: string): ReplyMark | null;
@@ -97,12 +97,13 @@ export type Promised = { ids: readonly string[]; isChanged: boolean };
 export function newComments(all: readonly PrComment[], taken: readonly string[]): PrComment[]; // a `stopped` mark answers nothing
 export function promisedComments(all: readonly PrComment[]): Promised | null; // every `read` that is not closed yet
 export function isPosted(all: readonly PrComment[], reply: PrReply): boolean;
+export function openQuestions(all: readonly PrComment[]): PrComment[]; // the newest `read` mark that names the comment has it as unclear
 
 // lib/team/core/pull-request/replies.ts (A). Every text given must be redacted already: it is cut to size here.
 type Comments = readonly PrComment[];
 export function readReply(comments: Comments, answers: readonly CommentAnswer[]): PrReply;
 export function changedReply(comments: Comments, change: { summary: string; commit: string }): PrReply;
-export function readyReply(promised: Promised): PrReply;
+export function readyReply(promised: Promised, questions: Comments): PrReply; // questions: the comments whose question is still open
 export function stoppedReply(comments: Comments, stop: { at: number; ticket: string; happened: string; needed: string }): PrReply;
 export function restartedReply(comments: Comments): PrReply;   // new comments that temper can't act on
 export function placeLostReply(promised: Promised): PrReply;   // a change that temper lost its place in
@@ -117,7 +118,7 @@ export function commentAnswersProblem(handoff: DoneHandoff, note: Note | null): 
 
 // lib/team/core/decisions/comment-round.ts (B)
 export type PlacedChanges = { at: number; changes: [RequestedChange, ...RequestedChange[]] };
-// All three work from one set: every comment since the Tech lead's last report on comments. P1, P2 mean the same in the note, the report and the replies.
+// All three work from one set: the comments that the Tech lead's last report on comments called unclear, then every comment since that report. P1, P2 mean the same in the note, the report and the replies.
 export function commentsToRead(events: readonly CardEvent[]): readonly PrComment[] | null; // the Tech lead has not answered them
 export function changesToMake(events: readonly CardEvent[]): PlacedChanges | null; // `at`: the Tech lead's report. null: none asked for
 export function openComments(events: readonly CardEvent[]): readonly PrComment[] | null; // no ready-to-merge since they came
@@ -166,7 +167,7 @@ It is only ever added to a finished card, so no question is open and no round is
 <!-- temper:pr-reply <moment> <id> <id> -->
 ```
 
-- `<moment>` is `read`, `changed-<commit, 7 characters>`, `ready`, `stopped-<when, in milliseconds>` or `restarted`. The ids are those of the round's comments, in order. So each reply has a mark of its own, and the same mark is never posted twice.
+- `<moment>` is `read`, `changed-<commit, 7 characters>`, `ready`, `stopped-<when, in milliseconds>` or `restarted`. The ids are those of the round's comments, in order. In a `read` mark, an id with `?` after it (`comment-3?`) is a comment that the Tech lead called unclear; a mark without any `?` asks nothing. So each reply has a mark of its own, and the same mark is never posted twice.
 - A comment is temper's when it starts with `🔧 temper:`, or when it starts with `>` and its last line is a whole mark. Only a whole mark on the last line names ids. A comment by temper is never new. A `stopped` mark names comments but doesn't answer them, so after a restart they are new. `newComments`, `promisedComments` and `isPosted` read marks only from comments that are `isByTemper`.
 - The account doesn't tell them apart, as both use the user's. Marks count only from people with write access, so a stranger's mark does nothing.
 - A quoted mark starts with `>`, and a mark with words after it is not the last line: neither is a mark. Words before a pasted reply make it the user's comment. Someone with write access who writes a whole mark by hand only silences the comments that it names.
@@ -219,8 +220,35 @@ Not in the docs:
 21. A stop reply says what is needed in one of three fixed sentences and points to NEEDS YOU, as its options can hold paths and commands of the VM. If wrong: one table. For the same reason it gives only the first line of what happened. If wrong: one function.
 22. In Done, waiting replies are kept, not dropped, in case the card comes back. If wrong: one condition.
 23. Without a `changed` reply, "Ready to merge" says only that the team is done, not that nothing was changed: a fix that no comment asked for, or a reply lost at a restart, leaves no `changed` there. With one, "have passed the change" is always true: a change reaches landing only through the Reviewer, QA and the Check. If wrong: one text.
+24. A question of the Tech lead without an answer is told in the last reply, in place of "Ready to merge." (decision 4; found in the live test, 2026-12-27). It doesn't hold the pull request back: no decision asks for that, and the user may merge without answering. If wrong: one text.
+25. Which questions are open is worked out from the pull request alone, by the `?` in the newest `read` mark that names the comment, so it survives a restart. A comment that the user deletes takes its question with it. If wrong: one function.
+26. temper doesn't guess whether a later comment is the answer. An unclear comment comes back in the Tech lead's next note, before the new ones, and the Tech lead answers it again: change, no change, or still unclear. So a comment about something else doesn't hide an open question. It never starts a round by itself. If wrong: the question is asked again in each round until it is answered; the cure is one condition in `newestSet`.
+27. A comment that came while the team worked is read at the next poll, about a minute after landing, not before the pull request leaves draft. "Ready to merge" isn't posted in that minute, and one more read in landing would only make the gap smaller. If wrong: one read in `lib/land.ts`.
 
-Known limits: an approval with a text such as "LGTM" is a comment, so it starts a round. The proof of a failing test counts only in the plan's test files, as in every fix of the whole card: with a new test file the Engineer gives the reason instead. A comment is not read while its card is in Testing, Blocked, Backlog or Done. A `changed` reply can name a commit that GitHub gets a little later, when a push fails and the post doesn't. "Have passed the change" speaks of the team's change, not of commits that the user pushed later. When replies could not be posted before a restart, a change that was made can get "temper has restarted". When a pull request whose round is over breaks before its "Ready to merge" was posted, or breaks after a restart, only the card says so. With a token of a GitHub App temper wouldn't see its own replies: it needs the user's.
+**The last reply with an open question** (rulings 24 to 26). The comments are quoted first, redacted and cut like every quote:
+
+```
+> the text in the readme is not right
+
+🔧 temper: the Reviewer, QA and the Check have passed the change. The Tech lead's question about the comment above is still open. Answer it in a new comment, or merge without an answer.
+```
+
+- Without a `changed` reply it starts with "the team is done." With several: "The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer."
+- "Ready to merge" stands only in a reply with no open question. The mark is `ready` in both cases, so it closes the round and is posted once.
+- Code: `reply-mark.ts` (write and read `?`), `replies.ts` (`readReply` fills `unclear`, `readyReply`), `new-comments.ts` (`openQuestions`; `promisedComments` names each id once, as two open rounds can share one), `watch/pr-comments.ts` (`sayReady` gives `readyReply` the redacted open questions), `core/decisions/comment-round.ts` (`newestSet` puts the last set's unclear comments first), `core/rules-beyond-keys.ts` (`earlierAnswersRule`: "A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again."), README. About 45 lines; no file comes near 400.
+
+| The case | What the pull request says at the end |
+|---|---|
+| only an unclear comment | the team is done, and the question is open |
+| the answer in a new comment | a new round quotes both comments; then "Ready to merge." |
+| a later comment about something else | the Tech lead asks again, and the last reply names the question |
+| a restart while the card waits for the checks | the same last reply, from the marks |
+| a restart while a role works | `placeLostReply`, as before |
+| a stop | `stoppedReply`, as before; the question is named once the team is done |
+| the `read` reply was lost at a restart | nobody saw the question, so none is open; the comments get `restartedReply` |
+| the answer comes just before the last reply | the reply can still say "open"; the next poll takes the answer up |
+
+Known limits: after a restart, an answer gets "temper has restarted", and the last reply still calls its question open and asks for a new comment, until TEMPER-126. A `read` mark written before the `?` existed (pull request #48) names no open question. For about a minute after landing, a comment written during the work is unread while the pull request is out of draft and the card says that the user merges it. An approval with a text such as "LGTM" is a comment, so it starts a round. The proof of a failing test counts only in the plan's test files, as in every fix of the whole card: with a new test file the Engineer gives the reason instead. A comment is not read while its card is in Testing, Blocked, Backlog or Done. A `changed` reply can name a commit that GitHub gets a little later, when a push fails and the post doesn't. "Have passed the change" speaks of the team's change, not of commits that the user pushed later. When replies could not be posted before a restart, a change that was made can get "temper has restarted". When a pull request whose round is over breaks before its "Ready to merge" was posted, or breaks after a restart, only the card says so. With a token of a GitHub App temper wouldn't see its own replies: it needs the user's.
 
 ## Sessions
 
