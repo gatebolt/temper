@@ -13,10 +13,9 @@ import { isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
-// What people say on a card's pull request, and what temper says to them.
 export type PrComments = {
   // True: the card is on its way to the team.
-  takeNew(card: Card, rec: PrRecord): Promise<boolean>;
+  takeNewComments(card: Card, rec: PrRecord): Promise<boolean>;
   sayPlaceLost(card: Card, rec: PrRecord): void;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
@@ -25,12 +24,12 @@ type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; not
 export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpeaker): PrComments {
   const following = { o, m, ctx, speaker };
   return {
-    takeNew: (card, rec) => takeNew(following, card, rec),
+    takeNewComments: (card, rec) => takeNewComments(following, card, rec),
     sayPlaceLost: (card, rec) => sayPlaceLost(following, card, rec),
   };
 }
 
-async function takeNew(following: Following, card: Card, rec: PrRecord): Promise<boolean> {
+async function takeNewComments(following: Following, card: Card, rec: PrRecord): Promise<boolean> {
   const { o, m, speaker } = following;
   if (rec.kind !== 'ticket' || isWithTeamOrUser(following, card)) return false;
   const finished = m.finishedCards.get(card.id);

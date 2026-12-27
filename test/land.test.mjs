@@ -103,7 +103,7 @@ process.exit(r.status ?? 1);
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
     sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return false; },
     finishSending: async () => false,
-    takeNew: async () => false,
+    takeNewComments: async () => false,
     sayPlaceLost: () => {},
     isHeld: () => true,
   };

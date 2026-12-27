@@ -23,7 +23,6 @@ const NEEDED: Record<WayOn, string> = {
   none: 'its NEEDS YOU says what you can do',
 };
 
-// The last event is the role's report.
 export function replyAfterRole({ o, m, card }: OnCard, events: Events): void {
   const last = events.at(-1);
   const comments = openComments(events);

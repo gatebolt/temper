@@ -67,7 +67,8 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation {
       const sentReviews = everyOne<Review>(`pulls/${number}/reviews`).filter(isSent);
       const sentIds = new Set(sentReviews.map(({ id }) => id));
       const issueComments = everyOne<IssueComment>(`issues/${number}/comments`);
-      // One of a review sent since the reviews were read is left for the next read, to come with the review's text.
+      // A line comment whose review was sent after the reviews were read waits for the next read, so that it comes with
+      // the review's text.
       const lineComments = everyOne<LineComment>(`pulls/${number}/comments`)
         .filter(({ pull_request_review_id: review }) => review === null || sentIds.has(review));
       const oldestFirst = [

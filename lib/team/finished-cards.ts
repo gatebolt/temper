@@ -35,7 +35,7 @@ function withWork(events: readonly CardEvent[], work: WorkForTeam): readonly Car
   return [...workedOn, work];
 }
 
-// Those that are in the events already still wait for the Tech lead.
+// Only comments that are not in the events yet.
 function withNewComments(events: readonly CardEvent[], comments: readonly PrComment[]): readonly CardEvent[] {
   const taken = takenComments(events);
   const [first, ...others] = comments.filter(({ id }) => !taken.includes(id));

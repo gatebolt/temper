@@ -199,7 +199,7 @@ async function followRedCi({
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  sendToTeam, finishSending, takeNew, sayPlaceLost, handBack = async () => {}, stopBuild = async () => {},
+  sendToTeam, finishSending, takeNewComments, sayPlaceLost, handBack = async () => {}, stopBuild = async () => {},
 }: CardSpeaker & PrComments & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
@@ -253,7 +253,7 @@ export async function upkeepPr({
   }
 
   if (await finishSending(card)) return 'fixing';
-  if (await takeNew(card, rec)) return 'fixing';
+  if (await takeNewComments(card, rec)) return 'fixing';
 
   const blockFor = async (needs: NeedsYou) => {
     await block(card, needs);

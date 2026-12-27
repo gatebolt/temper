@@ -99,7 +99,7 @@ process.exit(r.status ?? 1);
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
     sendToTeam: async () => false,
     finishSending: async () => false,
-    takeNew: async () => false,
+    takeNewComments: async () => false,
     sayPlaceLost: () => {},
   };
   return {
@@ -213,7 +213,7 @@ describe('a card in Backlog', () => {
       mainMoves(t);
       const before = t.comments();
       const neverFixed = { sendToTeam: () => assert.fail('sent to a fix'), finishSending: () => assert.fail('sent on'),
-        takeNew: () => assert.fail('comments taken') };
+        takeNewComments: () => assert.fail('comments taken') };
       assert.deepEqual([await t.upkeep(neverFixed), await t.upkeep(neverFixed)], ['skipped', 'skipped']);
       assert.deepEqual(t.told, [ON_HOLD]);
       assert.deepEqual([t.pushes(), t.comments()], [[], before]);
@@ -630,7 +630,7 @@ test('new comments are looked for after what was half sent, and before main is m
   const asked = [];
   const speaker = (isHalfSent) => ({
     finishSending: async () => { asked.push('half sent'); return isHalfSent; },
-    takeNew: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
+    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
   });
   const host = { ...t.host, checks: () => assert.fail('looked at CI') };
   assert.equal(await t.upkeep({ host, ...speaker(true) }), 'fixing');
@@ -649,7 +649,7 @@ for (const [what, options] of [
     const t = await setup(options);
     const asked = [];
     const did = await t.upkeep({
-      takeNew: () => assert.fail('comments taken'), sayPlaceLost: (card, rec) => { asked.push([card.ticket, rec.phase]); },
+      takeNewComments: () => assert.fail('comments taken'), sayPlaceLost: (card, rec) => { asked.push([card.ticket, rec.phase]); },
     });
     assert.deepEqual([did, asked], ['skipped', [['KAN-1', options.phase ?? 'ci']]]);
   });
