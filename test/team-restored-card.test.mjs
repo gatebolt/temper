@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { KaneoError } from '../lib/kaneo.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
@@ -9,7 +11,7 @@ import { restoreCard } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  BRANCH, buildRig, closeBuildRigs, CODE, FAILS, GOOD_WORK, HANG, openBuildRigs, rolesThatRan,
+  BRANCH, buildRig, closeBuildRigs, CODE, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan, teamScript,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
@@ -168,19 +170,166 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
   });
 });
 
-test('a new card that the Architect asked for is made once, after the install', async () => {
+describe('a card that is restored twice', { concurrency: 4 }, () => {
+  const GOOD_CHECK = teamScript('KAN-1')['KAN-1 check card'];
+  const TEAM = ['architect card', 'tech-lead card', 'engineer 1', 'reviewer 1', 'tech-writer card', 'qa card', 'check card'];
+  const TEMPER_MD = '.claude/temper.md';
+  const hasPassedCheck = (t) => /^- check, .*: passed/m.test(t.comment('PROGRESS'));
+
+  async function userPushes(t) {
+    await t.build.backUp();
+    const theirs = join(t.base, 'the-users-clone');
+    git(t.base, 'clone', '-q', '-b', BRANCH, t.host.remote, theirs);
+    commitFiles(theirs, { 'lib/theirs.ts': 'export {};\n' }, 'fix: the user helps');
+    git(theirs, 'push', '-q');
+  }
+
+  for (const [what, checks, isThere, wasAt, checksAgain] of [
+    ['while the Check was at work', [[HANG], GOOD_CHECK, [HANG]], (t) => rolesThatRan(t).length === 7, 'role',
+      ['check card', 'qa card', 'check card']],
+    ['between the Check and landing', [GOOD_CHECK, [HANG]], hasPassedCheck, 'temper', ['qa card', 'check card']],
+  ]) {
+    test(`has what the user pushed after temper ended ${what} tested and checked`, async () => {
+      const t = await claimed({ work: { 'check card': checks } });
+      await t.pollUntil(() => isThere(t), 'the Check');
+      const teams = head(t);
+      await userPushes(t);
+      const [first, second] = [await restored(t), await restored(t)];
+      assert.deepEqual([first, second].map(({ stopped }) => stopped.tipAtStop.commit), [teams, teams]);
+      assert.deepEqual([first.wasAt.kind, second.wasAt.kind], [wasAt, 'stopped']);
+      assert.deepEqual(second.stopped.progress, first.stopped.progress);
+      await goesOnFrom(t, second.stopped);
+      await t.pollUntil(() => rolesThatRan(t).length === TEAM.length + checksAgain.length, 'QA and the Check');
+      assert.match(t.comment('PROGRESS'), /^- others: committed /m);
+      assert.deepEqual(rolesThatRan(t), [...TEAM, ...checksAgain]);
+    });
+  }
+
+  test('without a clone the first time still tells what the user pushed from the work of the team', async () => {
+    const t = await killedWhile('reviewer 1');
+    await userPushes(t);
+    git(t.clone, 'worktree', 'remove', '--force', t.worktree);
+    git(t.clone, 'branch', '-D', BRANCH);
+    const [first, second] = [await restored(t), await restored(t)];
+    assert.notEqual(first.stopped.tipAtStop.commit, head(t));
+    assert.equal(second.stopped.tipAtStop.commit, first.stopped.tipAtStop.commit);
+  });
+
+  const breaks = {
+    settings: (t) => {
+      t.pushFiles({ [TEMPER_MD]: '- Gates: none\n' });
+      return () => t.pushFiles({ [TEMPER_MD]: REPO_FILES[TEMPER_MD] });
+    },
+    criteria: (t) => {
+      const task = t.fake.state.tasks.find(({ id }) => id === t.task.id);
+      const { description } = task;
+      task.description = description.replace('C1:', 'first:');
+      return () => { task.description = description; };
+    },
+  };
+  for (const [what, breakIt] of Object.entries(breaks)) {
+    test(`as its ${what} were refused leaves the files that the user made since then`, async () => {
+      const t = await killedWhile('engineer 1');
+      t.writeInWorktree({ [CODE]: 'half' });
+      const putRight = breakIt(t);
+      assert.notEqual((await restore(t)).cannot, undefined);
+      assert.equal(git(t.worktree, 'show', `HEAD:${CODE}`), 'half');
+      const saved = head(t);
+      t.writeInWorktree({ 'lib/of-the-user.ts': 'half' });
+      putRight();
+      await restored(t);
+      assert.equal(head(t), saved);
+      assert.match(git(t.worktree, 'status', '--porcelain'), /^\?\? lib\/of-the-user\.ts$/m);
+    });
+  }
+
+  test('as its settings were refused leaves the merge that the user has half solved since then', async () => {
+    const t = await killedWhile('engineer 1');
+    const putRight = breaks.settings(t);
+    assert.notEqual((await restore(t)).cannot, undefined);
+    commitFiles(t.worktree, { 'README.md': 'ours\n' });
+    t.pushFiles({ 'README.md': 'theirs\n' });
+    putRight();
+    t.ctx.host.fetch();
+    t.ctx.host.fetchInto(t.clone);
+    assert.throws(() => git(t.worktree, 'merge', 'origin/main'));
+    await restored(t);
+    assert.ok(existsSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD')));
+  });
+
+  for (const hasStory of [true, false]) {
+    const story = hasStory ? '' : ', without its story file';
+    test(`as Kaneo did not take that it has stopped comes out the same${story}`, async () => {
+      const t = await killedWhile('reviewer 1');
+      await userPushes(t);
+      if (!hasStory) rmSync(t.storyFile);
+      const teams = head(t);
+      let hasFailed = false;
+      const { board } = t.ctx;
+      for (const write of ['comment', 'editComment']) {
+        const real = board[write];
+        board[write] = async (id, text) => {
+          if (hasFailed || !text.includes('now: stopped at')) return real(id, text);
+          hasFailed = true;
+          throw new KaneoError({ status: 503, message: 'Kaneo is down' });
+        };
+      }
+      await assert.rejects(restore(t), { status: 503 });
+      assert.equal(head(t), teams, 'nothing was taken from GitHub yet');
+      const { stopped, wasAt } = await restored(t);
+      assert.deepEqual([hasFailed, stopped.tipAtStop.commit, wasAt.kind], [true, teams, 'role']);
+      assert.notEqual(head(t), teams);
+    });
+  }
+});
+
+test('a new card that temper had not made yet is found, and made once, after the install', async () => {
   const installs = join(tempDir('temper-installs-'), 'log');
-  const t = await stoppedCard(
-    { 'tech-lead card': [FAILS] },
-    { files: { '.claude/temper.md': `- Install: echo x >> ${installs}\n- Gates: node --version\n` } },
-  );
+  const movesWork = session(report(4));
+  const t = await claimed({
+    files: { '.claude/temper.md': `- Install: echo x >> ${installs}\n- Gates: node --version\n` },
+    work: {
+      'architect card': [session(...GOOD_WORK['architect card']), movesWork],
+      'engineer 1': [session(...GOOD_WORK['engineer 1']), session(report(5)), [HANG]],
+      'reviewer 1': [session(report())],
+    },
+  });
+  const { board } = t.ctx;
+  const { createCard } = board;
+  let wasTried = false;
+  board.createCard = async () => {
+    wasTried = true;
+    throw new KaneoError({ status: 503, message: 'Kaneo is down' });
+  };
+  await t.pollUntil(() => wasTried, 'temper to try to make the card', { retryOutages: true });
+  const [first, second] = [await restored(t), await restored(t)];
+  const { title } = first.stopped.newCard;
+  assert.deepEqual(second.stopped.newCard, first.stopped.newCard);
+  const installsWhenMade = [];
+  board.createCard = (card) => {
+    installsWhenMade.push(readFileSync(installs, 'utf8'));
+    return createCard(card);
+  };
+  const before = rolesThatRan(t).length;
+  await goesOnFrom(t, second.stopped);
+  await t.pollUntil(() => rolesThatRan(t).length === before + 1, 'the Engineer to go on');
+  assert.deepEqual(installsWhenMade, ['x\nx\n']);
+  assert.equal(t.fake.state.tasks.filter((task) => task.title === title).length, 1);
+});
+
+test('a plan that an unproven round of the Tech lead changed is put back to the proven text', async () => {
+  const t = await stoppedCard(ENGINEER_DIES);
+  const plan = `${SCRATCH}/plan.md`;
+  const proven = readFileSync(join(t.worktree, plan), 'utf8');
+  const from = head(t);
+  const to = commitFiles(t.worktree, { [plan]: proven.replace('an ordinary change', 'a change of the plan') });
+  const round = `- tech-lead, the whole card, round 2: answered, ${from.slice(0, 12)}..${to.slice(0, 12)}, session ${randomUUID()}`;
+  editOnCard(t, 'PROGRESS', (text) => text.replace('- temper: stopped a round', `${round}\n- temper: stopped a round`));
+  rmSync(t.storyFile);
   const { stopped } = await restored(t);
-  assert.equal(stopped.installCommand, `echo x >> ${installs}`);
-  await goesOnFrom(t, { ...stopped, newCard: { title: 'Tidy the readme', work: 'it is out of date' } });
-  await t.pollUntil(() => rolesThatRan(t).length === 3, 'the Tech lead to go on');
-  assert.equal(readFileSync(installs, 'utf8'), 'x\nx\n');
-  const made = t.fake.state.tasks.filter(({ title }) => title === 'Tidy the readme');
-  assert.equal(made.length, 1);
+  assert.match(stopped.progress.events.at(-1).what, /^The Tech lead \(the whole card, round 2\)/);
+  assert.equal(readFileSync(join(t.worktree, plan), 'utf8'), proven);
+  assert.equal(git(t.worktree, 'show', `HEAD:${plan}`), proven.trim());
 });
 
 test('a card with steps that ended does not get main before its install', async () => {

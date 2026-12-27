@@ -49,6 +49,25 @@ export function progressLines({ ticket, branch, events, now, because, next }: Pl
     `branch: ${branch}`,
     'done:',
     ...events.map((event) => `- ${eventLine(event)}`),
+    ...linesAfterDone(now, because, next),
+  ];
+}
+
+// The lines of a card on which a role or temper itself was at work when temper ended, now that this has stopped.
+export function stoppedLines(lines: readonly string[], soFar: RoundSoFar | null, tip: string | null): string[] {
+  const done = lines.slice(
+    0,
+    lines.findIndex((line) => line.startsWith('now:')),
+  );
+  return [
+    ...done.filter((line) => line !== ''),
+    `- ${eventLine({ kind: 'stopped', soFar })}`,
+    ...linesAfterDone({ kind: 'stopped', tip, answersBefore: null }, 'temper ended before this was done', 'nothing'),
+  ];
+}
+
+function linesAfterDone(now: Now, because: string, next: string): string[] {
+  return [
     '',
     `now: ${nowInWords(now)}`,
     `because: ${oneLine(cutTo(LONGEST_JSON, because))}`,

@@ -4,7 +4,7 @@ import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import { ROLE_LABEL } from '../workflow.ts';
-import type { CardStory } from './core/ticket/story.ts';
+import { newStory, type CardStory } from './core/ticket/story.ts';
 import type { Role } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { reasonOf } from './session-result.ts';
@@ -34,10 +34,6 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
   const labelsToRemove = new Set<string>();
   let shownRole: Role | null = null;
 
-  // Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.
-  const saveStory = (saved: CardStory) =>
-    writeJson(storyFile(options, card.ticket), redactedStory(saved, options.secrets()));
-
   // What a write starts from. PROGRESS never goes back to an older step, as a failed write may have put it on the ticket.
   const storyToChange = (): CardStory => ({ ...story, progress: lastTried.progress });
 
@@ -48,7 +44,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     isOnTicket = false;
     lastTried = changed;
     // Before the ticket: after a crash, writing an older story would take away what the ticket has.
-    saveStory(changed);
+    saveStory(options, card.ticket, changed);
     await writer.write(changed);
     isOnTicket = true;
     story = changed;
@@ -73,7 +69,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     async sayMeanwhile(now) {
       isOnTicket = false;
       // After a crash, the claim corrects the ticket from this file.
-      saveStory(lastTried);
+      saveStory(options, card.ticket, lastTried);
       await writer.write({ ...storyToChange(), now });
     },
     async showRole(role) {
@@ -107,6 +103,24 @@ export async function tryToUnlabel(options: CycleOptions, board: Board, card: Ca
 
 export function savedStory(options: Options, ticket: string): CardStory | null {
   return readJson<CardStory | null>(options, storyFile(options, ticket), null);
+}
+
+// Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.
+function saveStory(options: Options, ticket: string, story: CardStory): void {
+  writeJson(storyFile(options, ticket), redactedStory(story, options.secrets()));
+}
+
+// For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all
+// of it can be done again.
+export async function writeProgress(
+  options: CycleOptions,
+  board: Board,
+  card: Card,
+  progress: string[],
+): Promise<void> {
+  const story = { ...(savedStory(options, card.ticket) ?? newStory(options.now())), progress };
+  await ticketWriter(board, card.id, options.secrets).write(story);
+  saveStory(options, card.ticket, story);
 }
 
 // For a card that no build holds. One that the team never built has no story to go on with.

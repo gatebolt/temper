@@ -7,7 +7,7 @@ import { block } from '../watch/block.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, ROLE_LABEL } from '../workflow.ts';
 import { branchReports } from './branch-reports.ts';
-import { continueStory, savedStory, tryToUnlabel } from './card-ticket.ts';
+import { continueStory, savedStory, tryToUnlabel, writeProgress } from './card-ticket.ts';
 import type { CardNames, CardWorktree, StoppedCard } from './card-types.ts';
 import { branchesOfCard, openWorktree, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
@@ -18,7 +18,7 @@ import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
 import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { asksForAnswer } from './core/decisions/ways-on.ts';
 import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
-import type { Now } from './core/ticket/progress.ts';
+import { stoppedLines, type Now } from './core/ticket/progress.ts';
 import { readProgress, type RecordedPlace } from './core/ticket/read-progress.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -35,10 +35,14 @@ type OnCard = { o: CycleOptions; ctx: Ctx; card: Card };
 type Found = {
   names: CardNames;
   place: RecordedPlace | null;
+  // The lines that `place` was read from. Null when it is not from the card.
+  progress: string[] | null;
   comments: readonly Comment[];
   isInClone: boolean;
   wasOnGithub: boolean;
 };
+// What the last temper left in the clone. `teamsTip`: before anything is taken from GitHub.
+type Left = { teamsTip: string | null; notSaved: string | null };
 type PullRequest = { number: number; isOpen: boolean };
 
 const CANNOT_GO_ON = 'temper could not go on with the card';
@@ -60,16 +64,48 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   const found = {
     names,
     place: place ?? (isUnused ? { ...names, events: [], now: NOTHING } : null),
+    progress: place === null ? null : progressOnCard(comments, botId(o)),
     comments,
     isInClone,
     wasOnGithub: isOnGithub || pullRequest !== null,
   };
+  const on = { o, ctx, card };
+  const left = orCannot(o, names, () => saveWhatIsLeft(on, found));
+  if ('cannot' in left) return left;
+  await sayItStopped(on, found, left);
+  return orCannot(o, names, () => restore(on, found, left, pullRequest));
+}
+
+function orCannot<T>(o: CycleOptions, { branch }: CardNames, work: () => T): T | { cannot: NeedsYou } {
   try {
-    return restore({ o, ctx, card }, found, pullRequest);
+    return work();
   } catch (err) {
     if (failureForTheWatcher(err) !== null) throw err;
-    return { cannot: stopped(withDetails(CANNOT_GO_ON, [reasonOf(err, o)]), names.branch) };
+    return { cannot: stopped(withDetails(CANNOT_GO_ON, [reasonOf(err, o)]), branch) };
   }
+}
+
+function saveWhatIsLeft({ o, ctx }: OnCard, { names, place, isInClone }: Found): Left | { cannot: NeedsYou } {
+  // Of a card that has stopped, the card has the tip, and what is in its worktree now is the user's.
+  if (!isInClone || (place !== null && !isAtWork(place.now))) return { teamsTip: null, notSaved: null };
+  const worktree = opened(ctx, names);
+  if ('cannot' in worktree) return worktree;
+  const notSaved = place?.now.kind === 'role' ? saveWorkOf(o, place.now, names, worktree) : null;
+  return { teamsTip: worktree.tip(), notSaved };
+}
+
+const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper';
+
+// From here on the user's work comes into the branch and the worktree. A later restore must not take it for the team's.
+async function sayItStopped({ o, ctx, card }: OnCard, { place, progress }: Found, { teamsTip }: Left): Promise<void> {
+  if (progress === null || place === null || !isAtWork(place.now)) return;
+  const soFar = place.now.kind === 'role' ? place.now.soFar : null;
+  await writeProgress(o, ctx.board, card, stoppedLines(progress, soFar, teamsTip));
+}
+
+function opened(ctx: Ctx, names: CardNames): CardWorktree | { cannot: NeedsYou } {
+  const worktree = openWorktree(ctx, names);
+  return 'cannot' in worktree ? { cannot: stopped(`${CANNOT_GO_ON}. ${worktree.cannot}`, names.branch) } : worktree;
 }
 
 // None when the repo cannot be read: the claim says what is wrong with it.
@@ -129,7 +165,7 @@ async function blockWhereItIs(o: CycleOptions, ctx: Ctx, card: Card, needs: Need
   card.column = COLUMN.blocked;
 }
 
-function restore(on: OnCard, found: Found, pullRequest: PullRequest | null): Restored {
+function restore(on: OnCard, found: Found, { teamsTip, notSaved }: Left, pullRequest: PullRequest | null): Restored {
   const { o, ctx, card } = on;
   const { names, place } = found;
   const { branch } = names;
@@ -137,11 +173,9 @@ function restore(on: OnCard, found: Found, pullRequest: PullRequest | null): Res
   if ('refused' in criteria) {
     return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
   }
-  const worktree = openWorktree(ctx, names);
-  if ('cannot' in worktree) return { cannot: stopped(`${CANNOT_GO_ON}. ${worktree.cannot}`, branch) };
+  const worktree = opened(ctx, names);
+  if ('cannot' in worktree) return worktree;
   const wasAt = place?.now ?? NOTHING;
-  const notSaved = wasAt.kind === 'role' ? saveWorkOf(o, wasAt, names, worktree) : null;
-  const noted = found.isInClone ? worktree.tip() : null;
   // What it refuses is told when the card goes on: here the branch counts as it is in the clone.
   worktree.takeFromGithub();
   const reports = branchReports(worktree, names.slug);
@@ -155,7 +189,7 @@ function restore(on: OnCard, found: Found, pullRequest: PullRequest | null): Res
   putPlanningBack(worktree, names, walk);
   const { ticket, slug } = names;
   const onTeam = { ticket, slug, base: ctx.main, criteria, gates, designFiles: walk.designFiles };
-  const kept = { ...waitsFor(o, place, found.comments), ...atItsPlace(o, walk, wasAt, { noted, reports }) };
+  const kept = { ...waitsFor(o, place, found.comments), ...atItsPlace(o, walk, wasAt, { teamsTip, reports }) };
   const { projectId } = ctx;
   const { wasOnGithub } = found;
   const files = sessionFiles(o, ctx.board, card);
@@ -176,14 +210,14 @@ function atItsPlace(
   o: CycleOptions,
   walk: Walk,
   wasAt: Now,
-  { noted, reports }: { noted: string | null; reports: BranchReports },
+  { teamsTip, reports }: { teamsTip: string | null; reports: BranchReports },
 ): Pick<StoppedCard, 'progress' | 'tipAtStop' | 'newCard' | 'checked'> {
   const events = eventsToGoOnFrom(walk, wasAt);
   const wanted = newCardToMake(events, wasAt);
   const recorded = 'tip' in wasAt ? wasAt.tip : null;
   return {
     progress: { plan: walk.progress.plan, events },
-    tipAtStop: { commit: commitAtStop({ recorded, noted }, walk, reports) },
+    tipAtStop: { commit: commitAtStop({ recorded, noted: teamsTip }, walk, reports) },
     newCard: wanted === null ? null : redactedAll(wanted, o),
     checked: walk.checked,
   };

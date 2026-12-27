@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { progressLines, type Now, type Place } from '../lib/team/core/ticket/progress.ts';
+import { progressLines, stoppedLines, type Now, type Place } from '../lib/team/core/ticket/progress.ts';
 import { readProgress, type Recorded } from '../lib/team/core/ticket/read-progress.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
@@ -369,5 +369,22 @@ for (const key of ['card', 'branch', 'done', 'now']) {
   test(`refused without its ${key}: line`, () => {
     const lines = progressLines(place()).filter((line) => !line.startsWith(`${key}:`));
     assert.deepEqual(readProgress(lines), { refused: `PROGRESS has no ${key}: line` });
+  });
+}
+
+for (const soFar of [null, SO_FAR, REFUSED_ONCE]) {
+  test(`a card that was at work has stopped, and all else stays: ${soFar?.refusedTries.length ?? 'no'} refused tries`, () => {
+    const now: Now = soFar === null ? { kind: 'temper' } : { kind: 'role', worker: ENGINEER, soFar };
+    for (const events of [[], Object.values(EVENTS).flat()]) {
+      const lines = progressLines(place({ events, now }));
+      const read = readProgress(lines);
+      assert.ok(!('refused' in read));
+      const stopped = stoppedLines(lines, read.now.kind === 'role' ? read.now.soFar : null, END);
+      assert.deepEqual(readProgress(stopped), {
+        ...read,
+        events: [...read.events, { kind: 'stopped', soFar: soFar === null ? null : recordedSoFar(soFar) }],
+        now: { kind: 'stopped', tip: short(END), answersBefore: null },
+      });
+    }
   });
 }
