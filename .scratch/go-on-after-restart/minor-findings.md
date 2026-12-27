@@ -60,3 +60,8 @@ The reasons stand in final-review-1.md, attached to the card. The lines below ca
 | 49 | `walk-the-chain.ts` and `restored-place.ts`; `test/helpers/going-on.ts` | The same comparison of role, task and round twice; `commitsIn` copies the switch of `commitsOf` | later, with 3, 8, 21 and 36 |
 | 50 | `restored-card.ts` | A wide interface: it restores, answers questions about PROGRESS, blocks and ends the last build | later, with 49 |
 | 51 | `retry-note.ts` | "Cut off:" doesn't name the commit of the saved work, as the spec asks | leave (ruling 30) |
+| 52 | live test, step 5 | A power cut left Claude Code's half-written `<file>.tmp.<numbers>`, and temper committed and pushed it with the unfinished files. The next Engineer removed it | later |
+| 53 | live test, step 6 | After the loss of the state folder: the old STATUS and PROGRESS still say that a role is at work, and the new cost starts at $0.00 | later |
+| 54 | live test, step 6 | A finished pull request isn't followed on a new computer. The README says so now | pull request 2 |
+| 55 | live test, step 2 | A card that is moved to Ready while temper is paused says "temper goes on with this card", though no role starts before `temper resume` | later |
+| 56 | live test | Two kills in one round give the "Cut off:" block twice in the note; "temper stopped cost unknown" in STATUS lacks a full stop; `temper status` after a stop names the Blocked card as Next | later |
