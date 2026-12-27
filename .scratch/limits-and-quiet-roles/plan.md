@@ -187,8 +187,15 @@ The user can overrule any of these. Those of the build are added here.
 7. **A new computer starts a new INVESTIGATIONS comment,** as for all of temper's comments (ruling 23 of pull request 1). The old one stays.
 8. **At most 100 comments go into one round.** The rest go into the next, so that no reply passes GitHub's size limit.
 9. **Left as it is, from TEMPER-148:** an unclear comment that the user deletes can be asked about once more. It costs one question, and finding out would cost a read of GitHub at each poll.
+10. **The user's word gives a role its tries back, not the stop.** Else crash, limit, crash, limit could go on without the user. For every stop that exists today the outcome is the same. (attack on task 2, S8)
+11. **A crash is its own way of failing in PROGRESS and in the note,** so nothing calls it a refused report. A PROGRESS in the old form is not read after the update, and the Architect looks first. (attack on task 1, S4)
+12. **Files are saved before a second try only after a crash or a stuck role.** After a refused report they stay as they are, as today. (attack on task 1, S6)
+13. **The words for a login problem are "Claude did not accept the sign-in on this machine", with the error,** as logging in again does not help with every such error. (attack on task 2, S11)
+14. **No answer from Claude's service at all counts as an outage,** so that a machine without a network doesn't Block one card after another. Not seen for real yet. (attack on task 2, S16)
 
 ## Tasks
+
+The design of each task was attacked before its code. `design-corrections.md`, beside this plan, has what changed, and it wins over the text below.
 
 ### Task 1: Why a role ended, and one more try after a crash
 
