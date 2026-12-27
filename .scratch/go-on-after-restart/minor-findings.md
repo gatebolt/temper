@@ -40,3 +40,7 @@ The final session's whole-branch review decides every line: fix, or leave with a
 | 34 | 4b | `lib/watch/pr-comments.ts:73` | A comment still says that such a card "was lost by a restart" | |
 | 35 | 4b | `test/watch-cut-off.test.mjs` | `Kaneo fails at each write` has no second card on the board | |
 | 36 | 4b | `claim.ts:121`, `user-moves.ts:117`, `cut-off-card.ts:70` | About 10 lines could go: the list is at the end of review-4b.md | |
+| 37 | 4b | `restored-card.ts:70` | A computer that is used again can have an old story file. When Kaneo also refuses a write for good there, the older place is used. Use the file only when its `build started` isn't older than the card's | |
+| 38 | 4b | `standingNeedsYou` | A question that was read is asked once more when temper had moved the card to In Progress, was killed, and the user moved it back to Ready while temper was off | |
+| 39 | 4b | `restored-card.ts:41` | For a card in Ready, `unsaved` goes only to the log. Decide it with 25 | |
+| 40 | 4b | `test/team-stopped-cards.test.mjs` | No plain test of `goOnWith` with `ask-user` for a card held for another reason in the same run | |
