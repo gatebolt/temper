@@ -9,6 +9,7 @@ import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { restoreCard } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
+import { reapLeftovers } from '../lib/watch/leftovers.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
   BRANCH, buildRig, closeBuildRigs, CODE, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan, teamScript,
@@ -204,6 +205,7 @@ describe('a card that is restored twice', { concurrency: 4 }, () => {
       await t.pollUntil(() => isThere(t), 'the Check');
       const teams = head(t);
       await userPushes(t);
+      await reapLeftovers(t.o);
       const [first, second] = [await restored(t), await restored(t)];
       assert.deepEqual([first, second].map(({ stopped }) => stopped.tipAtStop.commit), [teams, teams]);
       assert.deepEqual([first.wasAt.kind, second.wasAt.kind], [wasAt, 'stopped']);
