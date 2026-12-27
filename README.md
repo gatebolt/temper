@@ -1043,7 +1043,8 @@ What it costs you:
 - **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
   the card and deletes what the old sessions left on the machine when it starts again.
 - **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
-  was at work, and its log. Move the card to Ready on the new computer.
+  was at work, and its log. Move the card to Ready on the new computer. Until TEMPER-126,
+  temper there doesn't follow the pull requests that were already finished.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
 `Answer:` that you write while temper is off counts. A card that only waited in In Progress
