@@ -200,7 +200,7 @@ test('comments are open until the pull request is ready to merge again', () => {
 
 const TWO_FAILED_LANDINGS = follow(twoTasks, { landings: [GATE_FAILED, GATE_FAILED] });
 
-// It passes without `commented` in streakOf when a ready-to-merge comes before the comments: that ends the streak too.
+// No ready-to-merge before the comments: it would end the streak by itself, and hide a missing `commented` in streakOf.
 test('after two failed landings and a decision, the first failed landing after the comments is a plain fix', () => {
   const failedTwice = TWO_FAILED_LANDINGS.events.slice(0, -1);
   assert.ok(failedTwice.some((event) => event.kind === 'round' && event.handoff.fields.answer !== undefined));
@@ -294,7 +294,7 @@ const FAILS_TWICE: Record<string, Script> = {
   'the Check': { rounds: { 'check card r1': asksFor('tech-lead', 'K1'), 'check card r2': asksFor('tech-lead', 'K2') } },
 };
 
-// True without `commented` in streakOf, as each of them has passed before the card is finished.
+// These hold even without `commented` in streakOf: each judge has passed before the card is finished.
 for (const [judge, role, fails] of [
   ['the Reviewer', 'reviewer', found(blockingFinding('R1'))],
   ['QA', 'qa', testedAs('fail', 'pass')],

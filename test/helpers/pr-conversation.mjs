@@ -18,7 +18,6 @@ export const DOWN = 'HTTP 502: Bad Gateway';
 // The Tech lead's session that answers the comments of its note, one line for each: 'change — the button is blue'.
 export const answersComments = (...answers) => session(report(COMMENTS_REPORT, edit('tech-lead', /(?<=\ncomments:\n)[^]*(?=\ndone\n$)/,
   answers.map((answer, index) => `- P${index + 1} — ${answer}`).join('\n'), COMMENTS_REPORT)));
-// The Engineer's session that makes the change that the comments ask for.
 export const makesChange = (version, ...edits) => session(
   writeFile(TEST, testOf(version)), bash(RUN_TEST), writeFile(CODE, codeOf(version)), bash(RUN_TEST), commit(CODE, TEST),
   report(CHANGED_REPORT, ...edits),
@@ -62,7 +61,6 @@ function ghCalls(t) {
   const log = `${t.repos['o/app'].stateFile}.calls`;
   return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
-// Without the posts.
 export const readsOfComments = (t) => ghCalls(t).filter(([, route, ...rest]) => CONVERSATION.test(route) && !rest.includes('POST')).length;
 export const readsOfUpdatedAt = (t) => ghCalls(t).filter((argv) => argv.includes('.updated_at')).length;
 

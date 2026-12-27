@@ -110,15 +110,14 @@ const ONE_QUOTE = '> The button should say "Download"';
 const THREE_QUOTES = `${ONE_QUOTE}\n\n> lib/export/csv.ts:12: Why not JSON?\n\n> Move the button`;
 
 for (const [comments, cases] of [
-  [[BUTTON], () => casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
-  [THREE, () => casesFor(THREE, THREE_READ, THREE_QUOTES)],
+  [[BUTTON], casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
+  [THREE, casesFor(THREE, THREE_READ, THREE_QUOTES)],
 ] as const) {
-  for (const index of [0, 1, 2, 3, 4, 5, 6]) {
-    test(`reply ${index + 1} to ${comments.length} comment(s): its exact text, and a mark that is read back`, () => {
-      const { name, reply, moment, text } = cases()[index];
-      assert.equal(withoutMark(reply), text, name);
-      assert.deepEqual(markIn(reply.text), { moment, ids: comments.map(({ id }) => id) }, name);
-      assert.equal(isByTemper(reply.text), true, name);
+  for (const { name, reply, moment, text } of cases) {
+    test(`${name}, to ${comments.length} comment(s): the exact text, and a mark that is read back`, () => {
+      assert.equal(withoutMark(reply), text);
+      assert.deepEqual(markIn(reply.text), { moment, ids: comments.map(({ id }) => id) });
+      assert.equal(isByTemper(reply.text), true);
     });
   }
 }
