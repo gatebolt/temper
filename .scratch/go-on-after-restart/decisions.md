@@ -16,3 +16,4 @@
 10. (user, 2026-12-27) Confirmed: temper ends for any reason, the card goes to Blocked, the user moves it to Ready, temper carries on where it was.
 11. (Claude, 2026-12-27, to be agreed at the start line) Three pull requests, as the parts measure 900, 430 and the rest: 1. a half-built card goes on; 2. the commands, finished pull requests and a crashed role's second try; 3. pauses and quiet roles.
 12. (user, 2026-12-27) The first pull request is built in two sessions: tasks 1 to 4, then the final checks and the pull request.
+13. (user, 2026-12-27) Back to separate sessions, which replaces 12: 1. tasks 1 and 2; 2. task 3; 3. task 4, then typecheck, lint and the full suite; 4. the final session with the review, fixes, evals, live test, gates and pull request. Each of the first three ends with a handover on TEMPER-126, with no push and no pull request.

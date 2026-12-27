@@ -39,18 +39,20 @@ Decided by the user on 2026-12-26. It wins over every other line about tests in 
 
 ## Sessions
 
-Two sessions, decided by the user on 2026-12-27.
+Four sessions, decided by the user on 2026-12-27. This replaces the two sessions that were decided earlier that day.
 
 | Session | Work | Ends with |
 |---|---|---|
-| 1 | tasks 1 to 4, then typecheck, lint and the full test suite in place of task 4's wide set. While task 4's builder works: `live-test.md` and `minor-findings.md` | a handover on TEMPER-126. No push, no pull request |
-| 2 | the final session | the pull request |
+| 1 | tasks 1 and 2 | a handover on TEMPER-126. No push, no pull request |
+| 2 | task 3 | the same |
+| 3 | task 4, then typecheck, lint and the full test suite in place of its wide set. While its builder works: `live-test.md`, and `minor-findings.md` brought up to date | the same |
+| 4 | the final session | the pull request |
 
-Session 1 starts fresh, and its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers, so that its context lasts for four tasks. Typecheck and lint run after each task, before its last review. After each task a short comment on TEMPER-126 says what is done, so that nothing is lost.
+Each session starts fresh, and its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. Typecheck and lint run after each task, before its last review. After each task a short comment on TEMPER-126 says what is done, so that nothing is lost.
 
-When a session is compacted: finish the step, write the handover, stop. The next one goes on from the first unfinished task, so a third session is possible, but not planned.
+When a session is compacted: finish the step, write the handover, stop. The next one goes on from the first unfinished task.
 
-**Session 2, in this order,** so that the slow steps run once:
+**Session 4, the final one, in this order,** so that the slow steps run once:
 1. `git fetch`, and merge main when it moved.
 2. Whole-branch review by a fresh helper on the most capable model. It also decides every line of `minor-findings.md`.
 3. One wave of fixes, at most two rounds, related tests only. Then `temper:check`'s panel and its fixes, at most two rounds.
@@ -398,7 +400,7 @@ The user can overrule any of them.
   Without PROGRESS: ask `nextStep` who is next, and take temper's own steps as done. Reports in a row with the same role, task and round are one step, and the last of them counts. The step counts only when a report of another step follows, and when role, task and round are the ones expected. It is `asked` when the report asks, `answered` when that step's note is a question, else `round`. It starts at the commit of the report before it (`base` for the first), and ends at the commit of the report after it. `provenUpTo` is the last counted report's own commit. The walk also stops at `land`, `ask-user` and `ask-question`.
 - [ ] **Step 7: When the place is unclear,** an open `place-unclear` and all after it go first. Then take the files since `provenUpTo`. They are fine when there are none, or when `strayCommitProblem` has nothing against them for the role that is next or for the role whose question is open. Else the newest Engineer's round that changed something ends at the tip, `provenUpTo` is the tip, and all events after that round are dropped. Without such a round the walk is refused.
 - [ ] **Step 8: The look.** `place-unclear` opens a question of temper's own to the Architect, which waits like every other one. The round under it keeps its answers and `soFar`, but has no `asker`, as the look can take the Architect's next round number. The note comes from the watcher, about the whole card and the look's round. For it, `architect.ts` gives only the key `answer`, with an example. In `rules-beyond-keys.ts` one rule takes the place of the one about the design: look at the branch and the reports, say for the step that is named what is finished and what is not, or that you can't tell, and change nothing.
-- [ ] **Step 9: The evals.** One has a half-done task, and passes when the answer names what is missing. In the other the step left nothing that tells how far it came, and it passes when the answer says that it can't tell. Both join the cases in `test/evals-layout.test.ts` that start with the note that code gives. They are run in session 2.
+- [ ] **Step 9: The evals.** One has a half-done task, and passes when the answer names what is missing. In the other the step left nothing that tells how far it came, and it passes when the answer says that it can't tell. Both join the cases in `test/evals-layout.test.ts` that start with the note that code gives. They are run in the final session.
 - [ ] **Step 10:** Run the related files, with `test/team-briefs.test.ts`: pass. **Commit** `feat(TEMPER-126): walk the chain to find a card's place`
 
 ### Task 4: Block what was cut off, go on from Ready, and the docs
@@ -442,7 +444,7 @@ How it goes:
 - [ ] **Step 4: README:** one way to go on, with the flow; what a restart, a crash and a computer that is gone cost. Take out what TEMPER-126 was still to do for half-built cards.
 - [ ] **Step 5:** Run the related files, then typecheck, lint and the full suite: pass. **Commit** `feat(TEMPER-126): go on with a card after temper ended`
 
-**End of session 1.** Session 2 follows "Sessions" above. After the live test, `chore(TEMPER-126)` clears `.scratch/go-on-after-restart/`, with its files attached to the card first.
+**End of session 3.** The final session follows "Sessions" above. After the live test, `chore(TEMPER-126)` clears `.scratch/go-on-after-restart/`, with its files attached to the card first.
 
 ## Stories
 
