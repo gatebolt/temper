@@ -48,7 +48,7 @@ function cutOffText(note: Answered): string {
     'Cut off:',
     ...headerLines({ ...note, from: 'watcher' }),
     whyLine('the last session in this round stopped before its report was accepted'),
-    'what to do: go on from its work, which is on the branch. Run again each command that your report gives as proof.',
+    'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
   ].join('\n');
 }
 

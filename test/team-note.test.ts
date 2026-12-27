@@ -420,7 +420,7 @@ test('a role whose round was cut off reads so on top of its note', () => {
       'from: watcher',
       ...answeredHead.slice(2),
       'why: the last session in this round stopped before its report was accepted',
-      'what to do: go on from its work, which is on the branch. Run again each command that your report gives as proof.',
+      'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
       '',
       noteText(reviewNote),
     ].join('\n'),
