@@ -892,13 +892,16 @@ temper replies on the pull request, from your GitHub account. Each reply names w
 |---|---|
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
-| `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. |
+| `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
 | `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 | `🔧 temper: temper has restarted …` | temper can't act on the comment, or lost its place in the change. |
 
 The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply
 that the team has stopped or lost its place. When GitHub can't be reached, the work goes on and
 the replies come later, in order.
+
+A question that nobody answers doesn't hold the pull request back: you can merge without an
+answer. It comes back to the Tech lead with your next comment, whatever that one is about.
 
 **After a restart**, such as an update, temper can't act on comments until TEMPER-126.
 Each new comment gets one reply that says so. Make the change on the branch yourself, or

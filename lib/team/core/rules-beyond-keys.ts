@@ -36,7 +36,7 @@ const ANSWER_COMMENTS_RULE = [
 
 function earlierAnswersRule({ slug }: Pick<Invocation, 'slug'>): string {
   const scratch = scratchDir(slug);
-  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note.`;
+  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again.`;
 }
 
 const MAKE_CHANGES_RULE =

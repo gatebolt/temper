@@ -280,7 +280,7 @@ describe('a card whose comments were taken, but not sent', () => {
 
 describe('after a restart', () => {
   const restart = (t) => { t.opts = { ...t.opts }; };
-  const mark = (moment, ...ids) => `🔧 temper: words.\n\n${markText({ moment, ids })}`;
+  const mark = (moment, ...ids) => `🔧 temper: words.\n\n${markText({ moment, ids, unclear: [] })}`;
   const CANNOT_ACT = "🔧 temper: temper has restarted, so it can't act on this. "
     + 'Make the change on the branch yourself, or make a new card for it.';
   const PLACE_LOST = /^🔧 temper: temper has restarted and lost its place in this change\. The card says what you can do\. Don't merge yet\./;
@@ -300,7 +300,7 @@ describe('after a restart', () => {
     restart(t);
     comments(t, 1, BUTTON);
     await poll();
-    assert.deepEqual(repliesOn(t), [`> ${BUTTON}\n\n${CANNOT_ACT}\n\n${markText({ moment: 'restarted', ids: ['comment-1'] })}`]);
+    assert.deepEqual(repliesOn(t), [`> ${BUTTON}\n\n${CANNOT_ACT}\n\n${markText({ moment: 'restarted', ids: ['comment-1'], unclear: [] })}`]);
     await staysAsItIs(held, ['restarted']);
     assert.deepEqual([t.columnNow('s'), rolesThatRan(t)], ['In Review', []]);
   });
@@ -505,32 +505,90 @@ describe('the whole way, from a comment to "Ready to merge"', () => {
     assert.equal(repliesOn(t).at(-1), post(PASSED, marked('ready', 'comment-1', 'comment-2')));
   });
 
+  const MOVE = 'Move the button up';
+  const WHICH = 'which of the two buttons do you mean?';
+  const ASKED = `🔧 temper: Tech lead: ${WHICH} Please answer in a new comment.`;
+  const STILL_OPEN = "The Tech lead's question about the comment above is still open. "
+    + 'Answer it in a new comment, or merge without an answer.';
+  const DONE_BUT_OPEN = `🔧 temper: the team is done. ${STILL_OPEN}`;
+
+  // Until the round is over that asked what the first comment means. `later` are the Tech lead's next sessions.
+  async function askedAboutMove(...later) {
+    const held = await commentedCard({ work: { ...ONE_CHANGE, 'tech-lead card': [answersComments(`unclear — ${WHICH}`), ...later] } });
+    comments(held.t, 1, MOVE);
+    await held.pollUntil(hasReplies(held.t, 2), 'the round to be over');
+    return held;
+  }
+
   test('an unclear comment is asked about, and the answer to it makes the change', async () => {
-    const { t, pollUntil } = await commentedCard();
+    const { t, poll, pollUntil } = await commentedCard();
     const { closed, open } = gate(t);
     setScript(t, { ...ONE_CHANGE, 'tech-lead card': [
-      answersComments('unclear — which of the two buttons do you mean?'),
-      [closed, ...answersComments('change — the top button moves up')],
+      answersComments(`unclear — ${WHICH}`),
+      [closed, ...answersComments('change — the top button moves up', 'no change — it says which button is meant')],
     ] });
-    comments(t, 1, 'Move the button up');
+    comments(t, 1, MOVE);
     await pollUntil(hasReplies(t, 2), 'the round to be over');
-    assert.equal(repliesOn(t)[0], post(quoted('Move the button up'),
-      '🔧 temper: Tech lead: which of the two buttons do you mean? Please answer in a new comment.', marked('read', 'comment-1')));
-    assert.equal(repliesOn(t)[1], post(TEAM_IS_DONE, marked('ready', 'comment-1')));
+    assert.equal(repliesOn(t)[0], post(quoted(MOVE), ASKED, marked('read', 'comment-1?')));
+    assert.equal(repliesOn(t)[1], post(quoted(MOVE), DONE_BUT_OPEN, marked('ready', 'comment-1')));
     assert.deepEqual(t.needsYou('s'), [], 'the card asks nothing');
+    await polls(poll, 3);
+    assert.deepEqual([techLeadsOf(t), repliesOn(t).length], [1, 2], 'an open question starts nothing');
     comments(t, 2, 'the top one');
     await pollUntil(techLeadStarts(t, 2), 'the second round');
     const startMessage = t.prompts().at(-1);
     for (const folder of ['handoffs', 'notes']) assert.ok(startMessage.includes(`\`.scratch/kan-1-export-csv/${folder}/\``), folder);
-    const firstRoundIn = (folder) => {
+    const roundIn = (folder, round) => {
       const path = join(worktreeOf(t), '.scratch', 'kan-1-export-csv', folder);
-      return readFileSync(join(path, readdirSync(path).find((file) => file.startsWith('card.tech-lead.r2.'))), 'utf8');
+      return readFileSync(join(path, readdirSync(path).find((file) => file.startsWith(`card.tech-lead.r${round}.`))), 'utf8');
     };
-    assert.match(firstRoundIn('handoffs'), /- P1 — unclear — which of the two buttons do you mean\?/);
-    assert.match(firstRoundIn('notes'), /Move the button up/);
+    assert.match(roundIn('handoffs', 2), /- P1 — unclear — which of the two buttons do you mean\?/);
+    assert.match(roundIn('notes', 2), /Move the button up/);
+    assert.match(roundIn('notes', 3), /P1[^]*Move the button up[^]*P2[^]*the top one/);
     open();
     await pollUntil(hasReplies(t, 5), 'the last reply');
     assert.deepEqual(momentsOn(t).slice(2), ['read', 'changed-9c4d7b3', 'ready']);
-    assert.equal(repliesOn(t).at(-1), post(PASSED, marked('ready', 'comment-2')));
+    assert.ok(repliesOn(t)[2].startsWith(`${quoted(MOVE)}\n\n🔧 temper: Tech lead: the top button moves up.`), repliesOn(t)[2]);
+    assert.equal(repliesOn(t).at(-1), post(PASSED, marked('ready', 'comment-1', 'comment-2')));
+  });
+
+  test('a later comment about something else leaves the question open, and the last reply says so', async () => {
+    const { t, pollUntil } = await askedAboutMove(answersComments(`unclear — ${WHICH}`, 'change — the button says "Download"'));
+    comments(t, 2, BUTTON);
+    await pollUntil(hasReplies(t, 5), 'the last reply');
+    assert.equal(repliesOn(t)[2],
+      post(quoted(MOVE), ASKED, quoted(BUTTON), CHANGE_ANSWER, DONT_MERGE, marked('read', 'comment-1?', 'comment-2')));
+    assert.equal(repliesOn(t)[4], post(quoted(MOVE),
+      `🔧 temper: the Reviewer, QA and the Check have passed the change. ${STILL_OPEN}`, marked('ready', 'comment-1', 'comment-2')));
+  });
+
+  test('a restart before the last reply changes nothing in it', async () => {
+    const { t, poll, pollUntil } = await commentedCard({ work: { 'tech-lead card': answersComments(`unclear — ${WHICH}`) } });
+    setPullRequest(t, { checks: ['pending'] });
+    comments(t, 1, MOVE);
+    await pollUntil(() => heldOf(t) !== undefined && recordOf(t).phase === 'ci' && momentsOn(t).length === 1, 'the checks to be waited for');
+    t.opts = { ...t.opts };
+    await polls(poll, 2);
+    assert.deepEqual(momentsOn(t), ['read']);
+    setPullRequest(t, { checks: ['pass'] });
+    await pollUntil(hasReplies(t, 2), 'the last reply');
+    await polls(poll, 3);
+    assert.deepEqual(repliesOn(t).slice(1), [post(quoted(MOVE), DONE_BUT_OPEN, marked('ready', 'comment-1'))]);
+  });
+
+  test('a question about a comment that the user deletes is not in the last reply', async () => {
+    const { t, pollUntil } = await askedAboutMove(answersComments('unclear — which one?', 'no change — it is so'));
+    const [, ...others] = pullRequests(t)[0].comments;
+    setPullRequest(t, { comments: others });
+    comments(t, 2, WHY_NOT_JSON);
+    await pollUntil(hasReplies(t, 4), 'the last reply');
+    assert.equal(repliesOn(t).at(-1), post(TEAM_IS_DONE, marked('ready', 'comment-1', 'comment-2')));
+  });
+
+  test('a secret in a comment whose question is open is not in the last reply', async () => {
+    const { t, pollUntil } = await commentedCard({ work: { 'tech-lead card': answersComments(`unclear — ${WHICH}`) } });
+    comments(t, 1, `Use ${BOT_PASSWORD} here`);
+    await pollUntil(hasReplies(t, 2), 'the last reply');
+    assert.equal(repliesOn(t)[1], post(quoted('Use \\*\\*\\* here'), DONE_BUT_OPEN, marked('ready', 'comment-1')));
   });
 });

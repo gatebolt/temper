@@ -23,7 +23,8 @@ export function readReply(comments: Comments, answers: readonly CommentAnswer[])
     (comment, index) => `${quoted(comment)}\n\n${answerText(answerTo(index + 1, answers))}`,
   );
   const isToChange = answers.some(({ kind }) => kind === 'change');
-  return marked({ moment: 'read', ids: idsOf(comments) }, [
+  const unclear = comments.filter((_, index) => answerTo(index + 1, answers).kind === 'unclear');
+  return marked({ moment: 'read', ids: idsOf(comments), unclear: idsOf(unclear) }, [
     cutTo(LONGEST_BODY, paragraphs(answered)),
     ...(isToChange ? [DONT_MERGE] : []),
   ]);
@@ -32,28 +33,40 @@ export function readReply(comments: Comments, answers: readonly CommentAnswer[])
 export function changedReply(comments: Comments, { summary, commit }: { summary: string; commit: string }): PrReply {
   const shortCommit = commit.slice(0, SHORT_COMMIT);
   const words = inertWords(summary).replace(/\.$/, '');
-  return marked({ moment: `changed-${shortCommit}`, ids: idsOf(comments) }, [
+  return marked({ moment: `changed-${shortCommit}`, ids: idsOf(comments), unclear: [] }, [
     `${TEMPER_SPEAKS} ${ROLE_NAMES.engineer}: ${words} (${shortCommit}).`,
   ]);
 }
 
-export function readyReply({ ids, isChanged }: Promised): PrReply {
+export function readyReply({ ids, isChanged }: Promised, questions: Comments): PrReply {
   const outcome = isChanged ? 'the Reviewer, QA and the Check have passed the change.' : 'the team is done.';
-  return marked({ moment: 'ready', ids }, [`${TEMPER_SPEAKS} ${outcome} Ready to merge.`]);
+  const said = `${TEMPER_SPEAKS} ${outcome}`;
+  return marked(
+    { moment: 'ready', ids, unclear: [] },
+    questions.length === 0
+      ? [`${said} Ready to merge.`]
+      : [cutTo(LONGEST_BODY, paragraphs(questions.map(quoted))), `${said} ${stillOpen(questions)}`],
+  );
+}
+
+function stillOpen({ length }: Comments): string {
+  return length === 1
+    ? "The Tech lead's question about the comment above is still open. Answer it in a new comment, or merge without an answer."
+    : "The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.";
 }
 
 export function stoppedReply(
   comments: Comments,
   { at, ticket, happened, needed }: { at: number; ticket: string; happened: string; needed: string },
 ): PrReply {
-  return marked({ moment: `stopped-${at}`, ids: idsOf(comments) }, [
+  return marked({ moment: `stopped-${at}`, ids: idsOf(comments), unclear: [] }, [
     `${TEMPER_SPEAKS} the team has stopped: ${sentence(happened)} ` +
       `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`,
   ]);
 }
 
 export function restartedReply(comments: Comments): PrReply {
-  return marked({ moment: 'restarted', ids: idsOf(comments) }, [
+  return marked({ moment: 'restarted', ids: idsOf(comments), unclear: [] }, [
     cutTo(LONGEST_BODY, paragraphs(comments.map(quoted))),
     `${TEMPER_SPEAKS} temper has restarted, so it can't act on this. ` +
       'Make the change on the branch yourself, or make a new card for it.',
@@ -61,7 +74,7 @@ export function restartedReply(comments: Comments): PrReply {
 }
 
 export function placeLostReply({ ids }: Promised): PrReply {
-  return marked({ moment: 'restarted', ids }, [
+  return marked({ moment: 'restarted', ids, unclear: [] }, [
     `${TEMPER_SPEAKS} temper has restarted and lost its place in this change. ` +
       `The card says what you can do. ${DONT_MERGE}`,
   ]);

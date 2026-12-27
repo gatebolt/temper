@@ -36,16 +36,24 @@ export function requestedChange(
   return { n, author, text, place, decided };
 }
 
-// The comments since the Tech lead's last report on comments. The set stays the same once they are answered.
+// What the Tech lead's last report on comments called unclear, then the comments since that report. The set stays the
+// same once they are answered.
 function newestSet(events: Events): CommentSet | null {
   const at = events.findLastIndex(({ kind }) => kind === 'commented');
   if (at === -1) return null;
   const reports = roundsOf(events, 'tech-lead', 'card').filter(
     ({ round }) => round.handoff.fields[COMMENTS.key] !== undefined,
   );
-  const answeredBefore = reports.findLast((report) => report.at < at)?.at ?? -1;
-  const comments = events
-    .slice(answeredBefore + 1, at + 1)
+  const lastReport = reports.findLast((report) => report.at < at) ?? null;
+  const since = events
+    .slice((lastReport?.at ?? -1) + 1, at + 1)
     .flatMap((event) => (event.kind === 'commented' ? event.comments : []));
+  const comments = [...(lastReport === null ? [] : unclearIn(lastReport, events)), ...since];
   return { at, comments, report: reports.find((report) => report.at > at) ?? null };
+}
+
+function unclearIn({ at, round }: PlacedRound, events: Events): PrComment[] {
+  const answered = newestSet(events.slice(0, at))?.comments ?? [];
+  const unclear = commentAnswersIn(round.handoff).filter(({ kind }) => kind === 'unclear');
+  return answered.filter((_, index) => unclear.some(({ n }) => n === index + 1));
 }

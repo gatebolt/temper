@@ -154,8 +154,8 @@ test('conversation: a post that the token may not make is refused', () => {
 });
 
 test('conversation: a reply posted in the same second as the one before it is read after it', () => {
-  const read = markText({ moment: 'read', ids: ['comment-1'] });
-  const ready = markText({ moment: 'ready', ids: ['comment-1'] });
+  const read = markText({ moment: 'read', ids: ['comment-1'], unclear: [] });
+  const ready = markText({ moment: 'ready', ids: ['comment-1'], unclear: [] });
   const { conversation } = conversationWith({
     comments: [comment(1, 1), comment(2, 2, { body: `🔧 temper: a.\n\n${read}` }), comment(3, 2, { body: `🔧 temper: b.\n\n${ready}` })],
   });

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isPosted, newComments, promisedComments, withWaiting } from '../lib/team/core/pull-request/new-comments.ts';
+import {
+  isPosted,
+  newComments,
+  openQuestions,
+  promisedComments,
+  withWaiting,
+} from '../lib/team/core/pull-request/new-comments.ts';
 import { isByTemper, markIn, markText, type Moment } from '../lib/team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../lib/team/core/types.ts';
 
@@ -10,32 +16,40 @@ const SECOND = comment('review-1');
 const THIRD = comment('line-1');
 
 const reply = (moment: Moment, ...ids: string[]) =>
-  comment(`comment-${moment}`, `🔧 temper: words.\n\n${markText({ moment, ids })}`);
+  comment(`comment-${moment}`, `🔧 temper: words.\n\n${markText({ moment, ids, unclear: [] })}`);
 const quotingReply = (moment: Moment, ...ids: string[]) =>
-  comment(`comment-${moment}`, `> please change it\n\n🔧 temper: words.\n\n${markText({ moment, ids })}`);
+  comment(`comment-${moment}`, `> please change it\n\n🔧 temper: words.\n\n${markText({ moment, ids, unclear: [] })}`);
+const readWith = (ids: string[], unclear: string[]) =>
+  comment(`comment-read-${ids.join('-')}`, `> words\n\n${markText({ moment: 'read', ids, unclear })}`);
 
 test('the hidden mark is an HTML comment that names the moment and the comments', () => {
   assert.equal(
-    markText({ moment: 'changed-abc1234', ids: ['comment-1', 'line-1'] }),
+    markText({ moment: 'changed-abc1234', ids: ['comment-1', 'line-1'], unclear: [] }),
     '<!-- temper:pr-reply changed-abc1234 comment-1 line-1 -->',
   );
 });
 
 for (const moment of ['read', 'changed-abc1234', 'ready', 'stopped-2', 'restarted'] as const) {
   test(`the mark of ${moment} is read back as it was written`, () => {
-    const mark = { moment, ids: ['comment-1', 'review-22', 'line-3'] };
+    const mark = { moment, ids: ['comment-1', 'review-22', 'line-3'], unclear: [] };
     assert.deepEqual(markIn(`words\n\n${markText(mark)}`), mark);
   });
 }
 
-const READ_MARK = markText({ moment: 'read', ids: ['comment-1'] });
+test('an unclear comment has a question mark after its id, and is read back as unclear', () => {
+  const mark = { moment: 'read', ids: ['comment-1', 'review-22', 'line-3'], unclear: ['comment-1', 'line-3'] } as const;
+  assert.equal(markText(mark), '<!-- temper:pr-reply read comment-1? review-22 line-3? -->');
+  assert.deepEqual(markIn(`words\n\n${markText(mark)}`), mark);
+});
+
+const READ_MARK = markText({ moment: 'read', ids: ['comment-1'], unclear: [] });
 
 for (const [what, text] of [
   ['with Windows line ends', `🔧 temper: words.\r\n\r\n${READ_MARK}\r\n`],
   ['with blank lines after it', `🔧 temper: words.\n\n${READ_MARK}\n\n  \n`],
 ] as const) {
   test(`a mark ${what} is a mark`, () => {
-    assert.deepEqual(markIn(text), { moment: 'read', ids: ['comment-1'] });
+    assert.deepEqual(markIn(text), { moment: 'read', ids: ['comment-1'], unclear: [] });
     assert.deepEqual(newComments([FIRST, comment('comment-2', text)], []), []);
   });
 }
@@ -111,7 +125,7 @@ test('a stop answers nothing: its comments are new until another reply names the
 });
 
 test('a reply that waits counts as posted already, after all the others', () => {
-  const mark = markText({ moment: 'restarted', ids: ['comment-1'] });
+  const mark = markText({ moment: 'restarted', ids: ['comment-1'], unclear: [] });
   const waiting = { mark, text: `> please change it\n\n🔧 temper: words.\n\n${mark}` };
   const all = withWaiting([reply('read', 'comment-1'), FIRST, SECOND], [waiting]);
   assert.equal(all.length, 4);
@@ -140,10 +154,53 @@ test('comments stay promised when the team stops', () => {
 });
 
 test('a reply is posted when its own mark is there, but not when only the user pasted it', () => {
-  const mark = markText({ moment: 'stopped-1', ids: ['comment-1'] });
+  const mark = markText({ moment: 'stopped-1', ids: ['comment-1'], unclear: [] });
   const stopped = { mark, text: `🔧 temper: words.\n\n${mark}` };
   assert.equal(isPosted([FIRST, reply('stopped-1', 'comment-1')], stopped), true);
   assert.equal(isPosted([FIRST, reply('stopped-2', 'comment-1')], stopped), false);
   assert.equal(isPosted([FIRST, reply('stopped-1', 'line-1')], stopped), false);
   assert.equal(isPosted([comment('comment-9', `look:\n\n${stopped.text}`)], stopped), false);
+});
+
+test('a comment that is asked about is taken, promised and posted like any other', () => {
+  const asked = readWith(['comment-1', 'line-1'], ['line-1']);
+  assert.deepEqual(newComments([FIRST, THIRD, asked], []), []);
+  assert.deepEqual(promisedComments([asked]), { ids: ['comment-1', 'line-1'], isChanged: false });
+  assert.equal(promisedComments([asked, reply('ready', 'comment-1', 'line-1')]), null);
+  const mark = markText({ moment: 'read', ids: ['comment-1', 'line-1'], unclear: ['line-1'] });
+  assert.equal(isPosted([asked], { mark, text: asked.text }), true);
+});
+
+test('two promised sets that share a comment name it once', () => {
+  const read = [readWith(['comment-1'], ['comment-1']), readWith(['comment-1', 'line-1'], [])];
+  assert.deepEqual(promisedComments(read), { ids: ['comment-1', 'line-1'], isChanged: false });
+  assert.equal(promisedComments([...read, reply('ready', 'comment-1', 'line-1')]), null);
+});
+
+const ASKED = readWith(['comment-1', 'review-1'], ['comment-1']);
+
+for (const [what, after, open] of [
+  ['is open once it is asked', [], [FIRST]],
+  ['stays open after a last reply', [reply('ready', 'comment-1', 'review-1')], [FIRST]],
+  ['stays open when a later reply is about other comments', [readWith(['line-1'], [])], [FIRST]],
+  ['is closed once a later answer decides the comment', [readWith(['comment-1', 'line-1'], [])], []],
+  ['is open when it is asked again', [readWith(['comment-1', 'line-1'], ['comment-1'])], [FIRST]],
+  [
+    'is open when it is asked again after it was decided',
+    [readWith(['comment-1'], []), readWith(['comment-1', 'line-1'], ['comment-1'])],
+    [FIRST],
+  ],
+] satisfies [string, PrComment[], PrComment[]][]) {
+  test(`a question about a comment ${what}`, () => {
+    assert.deepEqual(openQuestions([FIRST, SECOND, THIRD, ASKED, ...after]), open);
+  });
+}
+
+test('a comment that the user deletes takes its question with it', () => {
+  assert.deepEqual(openQuestions([SECOND, ASKED]), []);
+});
+
+test('a mark without a question mark asks nothing, nor does one that the user pasted', () => {
+  assert.deepEqual(openQuestions([FIRST, reply('read', 'comment-1')]), []);
+  assert.deepEqual(openQuestions([FIRST, comment('comment-9', `look:\n\n${ASKED.text}`)]), []);
 });

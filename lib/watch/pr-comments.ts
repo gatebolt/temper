@@ -2,7 +2,13 @@ import type { Card } from '../board.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { commentsToRead } from '../team/core/decisions/comment-round.ts';
 import type { WorkForTeam } from '../team/core/decisions/history.ts';
-import { isPosted, newComments, promisedComments, withWaiting } from '../team/core/pull-request/new-comments.ts';
+import {
+  isPosted,
+  newComments,
+  openQuestions,
+  promisedComments,
+  withWaiting,
+} from '../team/core/pull-request/new-comments.ts';
 import { placeLostReply, readyReply, restartedReply } from '../team/core/pull-request/replies.ts';
 import { markIn, type PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
@@ -41,7 +47,7 @@ async function takeNewComments(following: Following, card: Card, rec: PrRecord):
   const work = finished === undefined ? null : workFrom([...unread, ...fresh]);
   if (work !== null) return speaker.sendToTeam(card, work);
   if (fresh.length > 0) queueReply(m, card.id, restartedReply(fresh));
-  if (rec.phase === 'review') sayReady(m, card, all);
+  if (rec.phase === 'review') sayReady(following, card, all);
   conversation.noteAsRead();
   return false;
 }
@@ -61,9 +67,9 @@ function workFrom([first, ...others]: readonly PrComment[]): WorkForTeam | null 
   return first === undefined ? null : { kind: 'commented', comments: [first, ...others] };
 }
 
-function sayReady(m: Memo, card: Card, all: readonly PrComment[]): void {
+function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): void {
   const promised = promisedComments(all);
-  if (promised !== null) queueReply(m, card.id, readyReply(promised));
+  if (promised !== null) queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o)));
 }
 
 // Landing goes on after a restart with a card that waits for it, so that one is not lost.

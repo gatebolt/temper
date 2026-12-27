@@ -56,9 +56,15 @@ const RESTARTED =
   "🔧 temper: temper has restarted, so it can't act on this. " +
   'Make the change on the branch yourself, or make a new card for it.';
 
-type Case = { name: string; reply: PrReply; moment: Moment; text: string };
+type Case = { name: string; reply: PrReply; moment: Moment; text: string; unclear?: string[] };
 const casesFor = (comments: readonly PrComment[], read: string, quotes: string): Case[] => [
-  { name: 'read', reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)), moment: 'read', text: read },
+  {
+    name: 'read',
+    reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)),
+    moment: 'read',
+    text: read,
+    unclear: comments.includes(MOVE) ? ['review-3'] : [],
+  },
   {
     name: 'changed',
     reply: changedReply(comments, CHANGE),
@@ -67,13 +73,13 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
   },
   {
     name: 'ready after a change',
-    reply: readyReply(promised(comments, true)),
+    reply: readyReply(promised(comments, true), []),
     moment: 'ready',
     text: '🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.',
   },
   {
     name: 'ready without a change',
-    reply: readyReply(promised(comments, false)),
+    reply: readyReply(promised(comments, false), []),
     moment: 'ready',
     text: '🔧 temper: the team is done. Ready to merge.',
   },
@@ -113,10 +119,42 @@ for (const [comments, cases] of [
   [[BUTTON], casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
   [THREE, casesFor(THREE, THREE_READ, THREE_QUOTES)],
 ] as const) {
-  for (const { name, reply, moment, text } of cases) {
+  for (const { name, reply, moment, text, unclear = [] } of cases) {
     test(`${name}, to ${comments.length} comment(s): the exact text, and a mark that is read back`, () => {
       assert.equal(withoutMark(reply), text);
-      assert.deepEqual(markIn(reply.text), { moment, ids: comments.map(({ id }) => id) });
+      assert.deepEqual(markIn(reply.text), { moment, ids: comments.map(({ id }) => id), unclear });
+      assert.equal(isByTemper(reply.text), true);
+    });
+  }
+}
+
+for (const [isChanged, outcome] of [
+  [true, 'the Reviewer, QA and the Check have passed the change.'],
+  [false, 'the team is done.'],
+] as const) {
+  const result = isChanged ? 'with a change' : 'without a change';
+  for (const [what, questions, text] of [
+    [
+      'one open question',
+      [MOVE],
+      `> Move the button
+
+🔧 temper: ${outcome} The Tech lead's question about the comment above is still open. Answer it in a new comment, or merge without an answer.`,
+    ],
+    [
+      'two open questions',
+      [JSON_FILE, MOVE],
+      `> lib/export/csv.ts:12: Why not JSON?
+
+> Move the button
+
+🔧 temper: ${outcome} The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.`,
+    ],
+  ] as const) {
+    test(`the last reply ${result} and ${what} names what is open, in place of "Ready to merge."`, () => {
+      const reply = readyReply(promised(THREE, isChanged), questions);
+      assert.equal(withoutMark(reply), text);
+      assert.deepEqual(markIn(reply.text), { moment: 'ready', ids: THREE.map(({ id }) => id), unclear: [] });
       assert.equal(isByTemper(reply.text), true);
     });
   }
@@ -182,7 +220,9 @@ test('very many comments are cut to fit, but the mark and "Don\'t merge yet." st
   assert.equal(withoutMark(read).length, 60_000 + "\n… cut to fit\n\nDon't merge yet.".length);
   const restarted = restartedReply(many);
   assert.ok(withoutMark(restarted).endsWith(`\n… cut to fit\n\n${RESTARTED}`));
-  for (const reply of [read, restarted]) {
+  const ready = readyReply(promised(many, true), many);
+  assert.match(withoutMark(ready), /\n… cut to fit\n\n🔧 temper: .* or merge without an answer\.$/);
+  for (const reply of [read, restarted, ready]) {
     assert.ok(reply.text.length < 65_536);
     assert.equal(markIn(reply.text)?.ids.length, 120);
   }
@@ -211,6 +251,7 @@ for (const [what, text, shown] of [
       changedReply([BUTTON], { ...CHANGE, summary: text }),
       stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
       restartedReply([{ ...BUTTON, text }]),
+      readyReply(promised([BUTTON], false), [{ ...BUTTON, text }]),
     ];
     for (const reply of others) assert.ok(reply.text.includes(shown));
     for (const reply of [inQuote, ...others]) {

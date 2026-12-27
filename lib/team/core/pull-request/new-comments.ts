@@ -18,9 +18,15 @@ export function promisedComments(all: readonly PrComment[]): Promised | null {
   if (open.length === 0) return null;
   const sinceOldest = marks.slice(open[0].at + 1);
   return {
-    ids: open.flatMap(({ ids }) => ids),
+    ids: [...new Set(open.flatMap(({ ids }) => ids))],
     isChanged: sinceOldest.some(({ moment }) => moment.startsWith('changed-')),
   };
+}
+
+// The comments whose newest answer by the Tech lead is a question.
+export function openQuestions(all: readonly PrComment[]): PrComment[] {
+  const reads = marksOfReplies(all).filter(({ moment }) => moment === 'read');
+  return all.filter(({ id }) => reads.findLast(({ ids }) => ids.includes(id))?.unclear.includes(id));
 }
 
 // The waiting replies come after the posted comments, as if they were posted already.

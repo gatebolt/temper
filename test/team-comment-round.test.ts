@@ -38,6 +38,8 @@ const README: PrComment = {
   place: { file: 'README.md', line: null },
 };
 
+const MOVE: PrComment = { id: 'review-4', author: 'ana', text: 'Move the button', place: null };
+
 const READY = follow(twoTasks).events;
 const LANDED_BEFORE_CI = READY.slice(0, -1);
 const NONE_TO_CHANGE: Script = { rounds: { 'tech-lead card r2': answersComments('no change') } };
@@ -186,6 +188,49 @@ test('a second set of comments is a round of its own, and the first set is not i
   const step = roleAfter([...first.events, commented(JSON_FILE)]);
   assert.equal(nameOf(step), 'tech-lead card r3');
   assert.deepEqual(textsIn(step), [JSON_FILE.text]);
+});
+
+const FIRST_UNCLEAR: Script = { rounds: { 'tech-lead card r2': answersComments('no change', 'unclear') } };
+const ASKED_ABOUT_JSON = goOn([...READY, commented(BUTTON, JSON_FILE)], FIRST_UNCLEAR).events;
+const ANSWERED_JSON = [...ASKED_ABOUT_JSON, commented(README)];
+
+test('an unclear comment never starts a round by itself', () => {
+  assert.equal(commentsToRead(ASKED_ABOUT_JSON), null);
+  assert.equal(openComments(ASKED_ABOUT_JSON), null);
+  const redCi: CardEvent = { kind: 'landing-failed', failure: CI_FAILED };
+  assert.equal(nameOf(roleAfter([...ASKED_ABOUT_JSON, redCi])), 'engineer card r1');
+});
+
+test('an unclear comment comes back before the new ones, with one number in the note, the report and the replies', () => {
+  const step = roleAfter(ANSWERED_JSON);
+  assert.deepEqual(textsIn(step), [JSON_FILE.text, README.text]);
+  assert.deepEqual(commentsToRead(ANSWERED_JSON), [JSON_FILE, README]);
+  const read = [...ANSWERED_JSON, done(step, answersComments('change', 'no change'))];
+  assert.deepEqual(openComments(read), [JSON_FILE, README]);
+  assert.deepEqual(
+    changesToMake(read)?.changes.map(({ n, text }) => [n, text]),
+    [[1, JSON_FILE.text]],
+  );
+});
+
+test('a comment that stays unclear comes back in each round, and once it is decided no more', () => {
+  const stillUnclear = goOn(ANSWERED_JSON, {
+    rounds: { 'tech-lead card r3': answersComments('unclear', 'no change') },
+  }).events;
+  const askedAgain = [...stillUnclear, commented(BUTTON)];
+  assert.deepEqual(commentsToRead(askedAgain), [JSON_FILE, BUTTON]);
+  const decided = goOn(askedAgain, {
+    rounds: { 'tech-lead card r4': answersComments('no change', 'no change') },
+  }).events;
+  assert.deepEqual(commentsToRead([...decided, commented(README)]), [README]);
+});
+
+test('several unclear comments come back in the order they were written, whatever the order of the answers', () => {
+  const before = [...READY, commented(BUTTON, JSON_FILE, README)];
+  const { comments } = answersComments('unclear', 'no change', 'unclear').fields ?? {};
+  assert.ok(Array.isArray(comments));
+  const read = [...before, done(roleAfter(before), { fields: { comments: comments.toReversed() } })];
+  assert.deepEqual(commentsToRead([...read, commented(MOVE)]), [BUTTON, README, MOVE]);
 });
 
 test('comments are open until the pull request is ready to merge again', () => {
