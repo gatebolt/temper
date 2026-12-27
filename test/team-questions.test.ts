@@ -317,7 +317,7 @@ for (const [event, answer] of [
     });
   });
 
-  test(`${event.kind} after an expert stopped goes to that expert, who still has the question to answer`, () => {
+  test(`${event.kind} after an expert stopped at work goes to that expert, who still has the question to answer`, () => {
     const expert = roleAfter(ENGINEER_ASKED);
     const soFar = soFarOf(expert);
     const step = roleAfter([...ENGINEER_ASKED, { kind: 'stopped', soFar }, event]);
@@ -336,16 +336,41 @@ for (const [event, answer] of [
   });
 }
 
+test('a card moved to Ready before the next role had begun tells that role nothing', () => {
+  for (const before of [BEFORE_TASK_2, ENGINEER_ASKED]) {
+    const step = roleAfter([...before, { kind: 'stopped', soFar: null }, { kind: 'retried' }]);
+    assert.deepEqual(step.answers, []);
+  }
+});
+
+test('a round without a session that temper knows is not told that one was cut off', () => {
+  const soFar = { ...soFarOf(ENGINEER), sessions: [] };
+  const step = roleAfter([...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'retried' }]);
+  assert.deepEqual([step.answers, step.soFar?.startCommit], [[], soFar.startCommit]);
+});
+
+test('a role that was cut off after its answer is told both', () => {
+  const answered = askedAndAnswered(BEFORE_TASK_2, 'architect');
+  const step = roleAfter([...answered, { kind: 'stopped', soFar: soFarOf(ENGINEER) }, { kind: 'retried' }]);
+  assert.deepEqual(
+    step.answers.map(({ from, answer }) => [from, answer]),
+    [
+      ['architect', REPLY],
+      ['user', null],
+    ],
+  );
+});
+
 function aboutOf({ role, task, round }: Worker): Worker {
   return { role, task, round };
 }
 
-test('a role that stops before its next session keeps the answers and the round it had', () => {
+test('a role that stops before its next session keeps the answers and the round it had, and was not cut off', () => {
   const answered = askedAndAnswered(BEFORE_TASK_2, 'architect');
   const step = roleAfter([...answered, { kind: 'stopped', soFar: null }, { kind: 'retried' }]);
   assert.deepEqual(
     step.answers.map(({ from }) => from),
-    ['architect', 'user'],
+    ['architect'],
   );
   assert.deepEqual(step.soFar, withNewTries(soFarOf(ENGINEER)));
 });

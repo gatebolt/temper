@@ -60,10 +60,10 @@ export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finishe
 }
 
 export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {
-  const { tipAtStop: tipAtLastStop, isInstalled, newCard, files } = stopped;
+  const { tipAtStop: tipAtLastStop, isInstalled, installCommand, newCard, files, checked } = stopped;
   const build = buildAgain(o, m, ctx, card, stopped);
   const phase = { kind: 'taking-up', what: 'card' } as const;
-  return runBuild(ctx, { ...build, phase, tipAtLastStop, isInstalled, newCard, files });
+  return runBuild(ctx, { ...build, phase, tipAtLastStop, isInstalled, installCommand, newCard, files, checked });
 }
 
 // Goes on from what the card's last build left, in the same worktree, so nothing that worked is installed again.
@@ -126,6 +126,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     installCommand: settings.install,
     isInstalled: false,
     newCard: null,
+    checked: [],
     tipAtLastStop: null,
     atStop: null,
     ending: null,

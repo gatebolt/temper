@@ -288,7 +288,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     assert.equal(now(t), 'temper has stopped, as the card was moved to Ready');
     await poll();
     assert.equal(t.columnNow('s'), 'In Progress');
-    assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+    assert.ok(t.comments('s').some((text) => text.endsWith('Going on where it stopped')));
     await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
     await staysReadyToMerge(t);
     assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);

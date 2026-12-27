@@ -411,6 +411,22 @@ test('a card moved to Ready without an answer says so', () => {
   );
 });
 
+test('a role whose round was cut off reads so on top of its note', () => {
+  const cutOff: Answered = { ...answered, from: 'user', questions: null, answer: null };
+  assert.equal(
+    noteFileText(reviewNote, [cutOff]),
+    [
+      'Cut off:',
+      'from: watcher',
+      ...answeredHead.slice(2),
+      'why: the last session in this round stopped before its report was accepted',
+      'what to do: go on from its work, which is on the branch. Run again each command that your report gives as proof.',
+      '',
+      noteText(reviewNote),
+    ].join('\n'),
+  );
+});
+
 test("the Researcher's notes are named after the answer", () => {
   const researched: Answered = { ...answered, from: 'researcher', notes: '.scratch/export-csv/research/quoting.md' };
   assert.equal(

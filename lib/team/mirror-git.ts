@@ -22,8 +22,13 @@ export function fetchedMain(ctx: Ctx): string {
   return inMirror(ctx, 'rev-parse', '--verify', `refs/remotes/origin/${ctx.main}^{commit}`).trim();
 }
 
-export function isAheadOfMain(ctx: Ctx, commit: string): boolean {
-  return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`);
+// With a folder: has commits of its own that changed something in there.
+export function isAheadOfMain(ctx: Ctx, commit: string, folder?: string): boolean {
+  return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`, folder);
+}
+
+export function makeBranchFromGithub(ctx: Ctx, branch: string): void {
+  ctx.host.fetchInto(ctx.clone, [`refs/remotes/origin/${branch}:refs/heads/${branch}`]);
 }
 
 // How a commit of the clone stands to GitHub's branch, as the mirror last fetched it. 'apart' is a branch that has
@@ -54,8 +59,9 @@ export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
   return { commit: newest };
 }
 
-function hasCommitsBeyond(ctx: Ctx, tip: string, other: string): boolean {
-  return inMirror(ctx, 'rev-list', '--max-count=1', tip, `^${other}`) !== '';
+function hasCommitsBeyond(ctx: Ctx, tip: string, other: string, folder?: string): boolean {
+  const paths = folder === undefined ? [] : ['--', folder];
+  return inMirror(ctx, 'rev-list', '--max-count=1', tip, `^${other}`, ...paths) !== '';
 }
 
 // A merge in the worktree would go by what a role wrote in its config, and run the programs a nested repo's config

@@ -26,6 +26,9 @@ export type Walk = {
   designFiles: string[] | null;
   provenUpTo: string; // a round without a start of its own starts here
   checked: string[]; // for the card: one line for each step
+  // The newest proven texts. Null when no step has given one.
+  planText: string | null;
+  designText: string | null;
   unclear: string | null; // temper's own words, on one line
 };
 
@@ -56,11 +59,15 @@ export function walkTheChain(
   const { events, provenUpTo, unclear } = proven;
   // The branch still has the plan and the design of a step that is done again.
   const { plan } = progressOf(walked.events, reports);
+  const designedAt = newestGiver(walked.events, givesDesign);
+  const plannedAt = newestGiver(walked.events, givesPlan);
   return {
     progress: { plan, events },
-    designFiles: newestGiven(walked.events, givesDesign, (at) => designAt(at, reports)),
+    designFiles: readGiven(designedAt, (at) => designAt(at, reports)),
     provenUpTo,
     checked: events.flatMap(checkedStep),
+    planText: plannedAt === null ? null : reports.plan(plannedAt),
+    designText: designedAt === null ? null : reports.design(designedAt),
     unclear,
   };
 }
@@ -202,20 +209,19 @@ function givesDesign({ role, fields }: DoneHandoff): boolean {
 }
 
 function progressOf(events: Events, reports: BranchReports): Progress {
-  return { plan: newestGiven(events, givesPlan, (at) => planAt(at, reports)), events };
+  return { plan: readGiven(newestGiver(events, givesPlan), (at) => planAt(at, reports)), events };
 }
 
-function newestGiven<T extends object>(
-  events: Events,
-  isGiver: (handoff: DoneHandoff) => boolean,
-  readAt: (commit: string) => T | Refusal,
-): T | null {
+function newestGiver(events: Events, isGiver: (handoff: DoneHandoff) => boolean): string | null {
   const givers = events.flatMap((event) =>
     (event.kind === 'round' || event.kind === 'answered') && isGiver(event.handoff) ? [event.endCommit] : [],
   );
-  const newest = givers.at(-1);
-  if (newest === undefined) return null;
-  const given = readAt(newest);
+  return givers.at(-1) ?? null;
+}
+
+function readGiven<T extends object>(commit: string | null, readAt: (commit: string) => T | Refusal): T | null {
+  if (commit === null) return null;
+  const given = readAt(commit);
   return 'refused' in given ? null : given;
 }
 

@@ -1,0 +1,235 @@
+import type { Card, Comment } from '../board.ts';
+import { removeCardComposeProject } from '../docker-cleanup.ts';
+import { prStore } from '../prs.ts';
+import { isTicketBranch } from '../safe-git.ts';
+import { answersBeforeNeedsYou, answersIn, answersNow, standingNeedsYou } from '../watch/answers.ts';
+import { block } from '../watch/block.ts';
+import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
+import { COLUMN, ROLE_LABEL } from '../workflow.ts';
+import { branchReports } from './branch-reports.ts';
+import { continueStory, savedStory, tryToUnlabel } from './card-ticket.ts';
+import type { CardNames, CardWorktree, StoppedCard } from './card-types.ts';
+import { branchesOfCard, openWorktree, type BranchOfCard } from './card-worktree.ts';
+import { saveWorkLeft } from './closing.ts';
+import { designPath, planPath, scratchDir } from './core/card-files.ts';
+import { criteriaOf } from './core/criteria.ts';
+import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
+import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
+import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
+import { asksForAnswer } from './core/decisions/ways-on.ts';
+import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
+import type { Now } from './core/ticket/progress.ts';
+import { readProgress, type RecordedPlace } from './core/ticket/read-progress.ts';
+import { temperStopped } from './core/ticket/story-changes.ts';
+import { failureForTheWatcher } from './failures.ts';
+import { redactedComments } from './pull-request-replies.ts';
+import { readRepoSettings } from './repo-settings.ts';
+import { sessionFiles } from './session-files.ts';
+import { reasonOf, redactedAll } from './session-result.ts';
+import { progressOnCard } from './ticket-writer.ts';
+
+export type Restored =
+  // `wasAt`: as it stood on the card. `notSaved`: why the files that a role left could not be committed.
+  { stopped: StoppedCard; wasAt: Now; notSaved: string | null } | { cannot: NeedsYou };
+type OnCard = { o: CycleOptions; ctx: Ctx; card: Card };
+type Found = {
+  names: CardNames;
+  place: RecordedPlace | null;
+  comments: readonly Comment[];
+  isInClone: boolean;
+  wasOnGithub: boolean;
+};
+type PullRequest = { number: number; isOpen: boolean };
+
+const CANNOT_GO_ON = 'temper could not go on with the card';
+const NOTHING: Now = { kind: 'temper' };
+
+// What temper knew of a card before it ended, from the card and its branch. Null when the team has nothing to go on
+// from.
+export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promise<Restored | null> {
+  const branches = branchesToLookAt(o, ctx, card);
+  if (branches.length === 0) return null;
+  await endLastBuild(o, ctx, card);
+  const comments = await ctx.board.comments(card);
+  const place = placeOf(o, card, comments);
+  const branch = branchOfTeam(branches, place);
+  if (branch === null) return null;
+  const { names, isInClone, isOnGithub, isUnused } = branch;
+  const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
+  if (pullRequest?.isOpen === false) return null;
+  const found = {
+    names,
+    place: place ?? (isUnused ? { ...names, events: [], now: NOTHING } : null),
+    comments,
+    isInClone,
+    wasOnGithub: isOnGithub || pullRequest !== null,
+  };
+  try {
+    return restore({ o, ctx, card }, found, pullRequest);
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    return { cannot: stopped(withDetails(CANNOT_GO_ON, [reasonOf(err, o)]), names.branch) };
+  }
+}
+
+// None when the repo cannot be read: the claim says what is wrong with it.
+function branchesToLookAt(o: CycleOptions, ctx: Ctx, card: Card): BranchOfCard[] {
+  try {
+    return branchesOfCard(ctx, card.ticket).filter((branch) => mayBeOfTeam(o, card, branch));
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    return [];
+  }
+}
+
+// By git alone, as this is asked at every poll about a card that has somebody else's branch.
+function mayBeOfTeam(o: CycleOptions, { ticket }: Card, { names, isUnused, has }: BranchOfCard): boolean {
+  return isUnused || has(scratchDir(names.slug)) || savedStory(o, ticket) !== null;
+}
+
+// A watcher that was killed left the ticket saying that someone is at work.
+export async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
+  removeCardComposeProject(card.ticket, o.env);
+  for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await tryToUnlabel(o, ctx.board, card, label);
+  await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
+}
+
+// Null too when it is that of another card, or cannot be read.
+export function placeOf(o: CycleOptions, { ticket }: Card, comments: readonly Comment[]): RecordedPlace | null {
+  const lines = progressOnCard(comments, botId(o));
+  if (lines === null) return null;
+  const place = readProgress(lines);
+  if ('refused' in place || place.ticket !== ticket || !isTicketBranch(place.branch, ticket)) return null;
+  return place;
+}
+
+function branchOfTeam(branches: readonly BranchOfCard[], place: RecordedPlace | null): BranchOfCard | null {
+  if (place !== null) return branches.find(({ names }) => names.branch === place.branch) ?? null;
+  const withReports = branches.find(({ names, has }) => has(`${scratchDir(names.slug)}handoffs/`));
+  return withReports ?? branches.find(({ isUnused }) => isUnused) ?? null;
+}
+
+// temper's record of an open one is enough: upkeep looks after it.
+function pullRequestOf({ o, ctx, card }: OnCard, branch: string): PullRequest | null {
+  const record = prStore(o.paths.prs).get(card.id);
+  if (record?.branch === branch) return { number: record.number, isOpen: true };
+  const found = ctx.host.findPr(branch);
+  return found === null ? null : { number: found.number, isOpen: found.state === 'OPEN' };
+}
+
+export async function holdOrBlock(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, restored: Restored): Promise<void> {
+  if ('stopped' in restored) m.stoppedCards.set(card.id, restored.stopped);
+  else await blockWhereItIs(o, ctx, card, restored.cannot);
+}
+
+// The user may have moved it since the board was read.
+async function blockWhereItIs(o: CycleOptions, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
+  if ((await ctx.board.columnOf(card.id)) !== card.column) return;
+  await block(o, ctx, card, needs);
+  card.column = COLUMN.blocked;
+}
+
+function restore(on: OnCard, found: Found, pullRequest: PullRequest | null): Restored {
+  const { o, ctx, card } = on;
+  const { names, place } = found;
+  const { branch } = names;
+  const criteria = criteriaOf(card.description);
+  if ('refused' in criteria) {
+    return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
+  }
+  const worktree = openWorktree(ctx, names);
+  if ('cannot' in worktree) return { cannot: stopped(`${CANNOT_GO_ON}. ${worktree.cannot}`, branch) };
+  const wasAt = place?.now ?? NOTHING;
+  const notSaved = wasAt.kind === 'role' ? saveWorkOf(o, wasAt, names, worktree) : null;
+  const noted = found.isInClone ? worktree.tip() : null;
+  // What it refuses is told when the card goes on: here the branch counts as it is in the clone.
+  worktree.takeFromGithub();
+  const reports = branchReports(worktree, names.slug);
+  const walk = walkTheChain(place === null ? null : withStop(place), reports, elsewhere(on, found, pullRequest));
+  if ('refused' in walk) return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch) };
+  const settings = readRepoSettings(ctx.host, ctx.main);
+  if ('refused' in settings) {
+    return { cannot: stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch) };
+  }
+  const { gates, install: installCommand } = settings;
+  putPlanningBack(worktree, names, walk);
+  const { ticket, slug } = names;
+  const onTeam = { ticket, slug, base: ctx.main, criteria, gates, designFiles: walk.designFiles };
+  const kept = { ...waitsFor(o, place, found.comments), ...atItsPlace(o, walk, wasAt, { noted, reports }) };
+  const { projectId } = ctx;
+  const { wasOnGithub } = found;
+  const files = sessionFiles(o, ctx.board, card);
+  const known = { projectId, onTeam, names, worktree, isInstalled: false, installCommand, wasOnGithub, files };
+  return { stopped: { ...known, ...kept }, wasAt, notSaved };
+}
+
+function saveWorkOf(
+  o: CycleOptions,
+  { worker, soFar }: Extract<Now, { kind: 'role' }>,
+  { slug }: CardNames,
+  worktree: CardWorktree,
+): string | null {
+  return saveWorkLeft(o, { step: worker, failedTries: soFar.refusedTries }, slug, worktree);
+}
+
+function atItsPlace(
+  o: CycleOptions,
+  walk: Walk,
+  wasAt: Now,
+  { noted, reports }: { noted: string | null; reports: BranchReports },
+): Pick<StoppedCard, 'progress' | 'tipAtStop' | 'newCard' | 'checked'> {
+  const events = eventsToGoOnFrom(walk, wasAt);
+  const wanted = newCardToMake(events, wasAt);
+  const recorded = 'tip' in wasAt ? wasAt.tip : null;
+  return {
+    progress: { plan: walk.progress.plan, events },
+    tipAtStop: { commit: commitAtStop({ recorded, noted }, walk, reports) },
+    newCard: wanted === null ? null : redactedAll(wanted, o),
+    checked: walk.checked,
+  };
+}
+
+function elsewhere({ o, ctx }: OnCard, { place, comments }: Found, pullRequest: PullRequest | null): Elsewhere {
+  const answers = new Map(answersIn(comments, botId(o), new Map()).map(({ id, text }) => [id, text]));
+  const hasPrComments = place?.events.some(({ kind }) => kind === 'commented') ?? false;
+  if (!hasPrComments || pullRequest === null) return { answers, prComments: new Map() };
+  const said = redactedComments(ctx.host.conversation.comments(pullRequest.number), o);
+  return { answers, prComments: new Map(said.map((comment) => [comment.id, comment])) };
+}
+
+// A role that goes on may have its draft on disk, which only an unclear place takes from it.
+function putPlanningBack(worktree: CardWorktree, { slug }: CardNames, { designText, planText, unclear }: Walk): void {
+  for (const [file, text] of [
+    [designPath(slug), designText],
+    [planPath(slug), planText],
+  ] as const) {
+    if (text !== null && (unclear !== null || worktree.readOnDisk(file) === null)) worktree.putBack(file, text);
+  }
+}
+
+// Which answers of the user are new to the card.
+export function waitsFor(
+  o: CycleOptions,
+  place: RecordedPlace | null,
+  comments: readonly Comment[],
+): Pick<StoppedCard, 'wayOn' | 'answersBefore'> {
+  if (place !== null) {
+    const older = place.now.kind === 'stopped' ? place.now.answersBefore : null;
+    if (older === null) return { wayOn: 'ready', answersBefore: null };
+    const known = [...answersNow(comments, botId(o))].filter(([id]) => older.includes(id));
+    return { wayOn: 'answer', answersBefore: new Map(known) };
+  }
+  const needsYou = standingNeedsYou(comments, botId(o));
+  if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) return { wayOn: 'ready', answersBefore: null };
+  return { wayOn: 'answer', answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+}
+
+// For a card with no branch any more. Null when no step of the team was done on it, or its pull request has ended.
+export function lostBranch(o: CycleOptions, ctx: Ctx, card: Card, comments: readonly Comment[]): NeedsYou | null {
+  const place = placeOf(o, card, comments);
+  if (place === null || !place.events.some((event) => 'name' in event)) return null;
+  if (pullRequestOf({ o, ctx, card }, place.branch)?.isOpen === false) return null;
+  return leftToUser(`The branch ${place.branch} is gone, and the team's work with it.`, place.branch);
+}
+
+const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;

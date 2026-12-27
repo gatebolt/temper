@@ -1152,7 +1152,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
   async function askAndAnswer(t, events, { asker, expert, ...options }) {
     const first = await playNext(t, { events, ...options }, asker);
     const question = asked(first);
-    const saved = saveUnfinishedWork(first.round, t.worktree);
+    const saved = saveUnfinishedWork(first.round, t.card.slug, t.worktree);
     const reply = await playNext(t, { events: [...events, question], ...options }, expert);
     return { first, saved, reply, events: [...events, question, answered(t, reply)] };
   }
@@ -1249,7 +1249,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
         plan: [TASK], actionsFor: asksOf('architect', ...files.map((file) => writeFile(file, 'unfinished'))),
       });
       assert.equal(result.handoff?.kind, 'question', JSON.stringify(result));
-      return { t, before: t.worktree.head(), saved: saveUnfinishedWork(round, t.worktree) };
+      return { t, before: t.worktree.head(), saved: saveUnfinishedWork(round, t.card.slug, t.worktree) };
     };
 
     for (const [who, role, files, worker] of [
@@ -1455,7 +1455,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       t.worktree.clearScratch();
       const round = orderRound(t.card, TECH_LEAD, t.worktree);
       const before = t.worktree.head();
-      assert.equal(saveUnfinishedWork(round, t.worktree), null);
+      assert.equal(saveUnfinishedWork(round, t.card.slug, t.worktree), null);
       assert.equal(t.worktree.head(), before);
     });
   });

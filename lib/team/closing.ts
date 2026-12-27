@@ -2,11 +2,11 @@ import type { Board } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { answersNow, type Answers } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
-import type { BranchTip } from './card-types.ts';
+import type { BranchTip, CardWorktree } from './card-types.ts';
 import {
   filesNotCommitted,
   filesNotRead,
@@ -20,7 +20,7 @@ import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
-import { saveUnfinishedWork, workerOf } from './round.ts';
+import { saveUnfinishedWork, workerOf, type AtWork } from './round.ts';
 import { reasonOf } from './session-result.ts';
 import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
 
@@ -103,13 +103,17 @@ function leaveWorktree(build: Build): WorktreeAtStop {
   return { tip: build.tipAtLastStop ?? tipOfBranch(build), notCommitted: filesLeft(build), whyNotSaved };
 }
 
-function saveOpenRound({ o, worktree, openRound }: Build): string | null {
-  if (worktree === null || openRound === null) return null;
+function saveOpenRound({ o, names, worktree, openRound }: Build): string | null {
+  return worktree === null || openRound === null ? null : saveWorkLeft(o, openRound, names.slug, worktree);
+}
+
+// Null, or why it could not.
+export function saveWorkLeft(o: CycleOptions, atWork: AtWork, slug: string, worktree: CardWorktree): string | null {
   try {
-    saveUnfinishedWork(openRound, worktree);
+    saveUnfinishedWork(atWork, slug, worktree);
     return null;
   } catch (err) {
-    return `temper could not save what ${workerOf(openRound)} left unfinished: ${reasonOf(err, o)}.`;
+    return `temper could not save what ${workerOf(atWork)} left unfinished: ${reasonOf(err, o)}.`;
   }
 }
 

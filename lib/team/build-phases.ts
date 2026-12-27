@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
+import { findTranscript } from '../transcripts.ts';
 import { assignBot } from '../watch/assignment.ts';
 import { costOver } from '../watch/card-state.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
-import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
+import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
@@ -19,6 +21,7 @@ import { makeNewCard } from './new-card.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
+import { roleSessionFiles } from './role-command.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
@@ -131,7 +134,7 @@ async function install(build: Build): Promise<Advance> {
   const place = placeOnCard(build, { events: progress.events, now: { kind: 'temper' }, next });
   await ticket.write({ now, next, ...place });
   if (installCommand === null) {
-    return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
+    return { phase: betweenSteps(build, 'the checkout'), changes: { isInstalled: true } };
   }
   const order = { ticket: card.ticket, command: installCommand, worktree: worktreeOf(build).path };
   const started = startInstall(o, order);
@@ -144,7 +147,7 @@ async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promis
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
   await ticket.write(ownStepDone(build, progress, 'temper installed the packages'));
-  return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
+  return { phase: betweenSteps(build, 'the install'), changes: { isInstalled: true } };
 }
 
 async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
@@ -230,7 +233,16 @@ function orderRole(build: Build, step: RoleStep): Advance {
   const { o, branch, onTeam } = build;
   const problem = costProblem(build);
   if (problem !== null) return blocked(stopped(problem, branch));
-  return { phase: { kind: 'ordered', round: orderRound(onTeam, withoutSecrets(step, o), worktreeOf(build)) } };
+  const ordered = withSessionsHere(withoutSecrets(step, o), o);
+  return { phase: { kind: 'ordered', round: orderRound(onTeam, ordered, worktreeOf(build)) } };
+}
+
+// On another computer, or without its state folder, temper has no log of an earlier session to read proof from.
+function withSessionsHere(step: RoleStep, o: CycleOptions): RoleStep {
+  if (step.soFar === null) return step;
+  const isHere = (id: string) =>
+    findTranscript(o.home, id, o.env) !== null && existsSync(roleSessionFiles(o, id).snapshots);
+  return { ...step, soFar: { ...step.soFar, sessions: step.soFar.sessions.filter(isHere) } };
 }
 
 // The files that the first try left uncommitted are the second one's to go on with.

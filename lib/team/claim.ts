@@ -1,22 +1,20 @@
 import type { Card } from '../board.ts';
-import { removeCardComposeProject } from '../docker-cleanup.ts';
-import { answersIn } from '../watch/answers.ts';
+import { answersIn, standingNeedsYou } from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN, LABEL, ROLE_LABEL } from '../workflow.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
 import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
-import { continueStory, tryToUnlabel } from './card-ticket.ts';
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { temperStopped } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
+import { endLastBuild, holdOrBlock, lostBranch, placeOf, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
 import { goOnWith } from './stopped-cards.ts';
 
@@ -27,8 +25,13 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
   if (stopped !== undefined && card.column === COLUMN.inProgress) return claimStopped(o, m, ctx, card, stopped);
   const finished = m.finishedCards.get(card.id);
   if (finished !== undefined && card.column === COLUMN.inProgress) return claimFinished(o, m, ctx, card, finished);
+  if (await restoreUnlessHeld(o, m, ctx, card)) {
+    const restored = m.stoppedCards.get(card.id);
+    // In Ready the next poll moves it to In Progress first.
+    return restored === undefined || card.column === COLUMN.ready ? null : claimStopped(o, m, ctx, card, restored);
+  }
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
-  const facts = factsOrProblem(o, ctx, card);
+  const facts = await factsOrLostBranch(o, ctx, card);
   if ('happened' in facts) {
     await block(o, ctx, card, facts);
     dropFix(m.finishedCards, card.id);
@@ -76,6 +79,13 @@ async function isStillInProgress(ctx: Ctx, card: Card): Promise<boolean> {
   return (await ctx.board.columnOf(card.id)) === COLUMN.inProgress;
 }
 
+// A new build in place of the team's lost work is the user's to ask for.
+async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
+  const facts = factsOrProblem(o, ctx, card);
+  if ('happened' in facts) return facts;
+  return lostBranch(o, ctx, card, await ctx.board.comments(card)) ?? facts;
+}
+
 function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | NeedsYou {
   const { type, column, id, parentId } = card;
   const isAlone = parentId === null && !ctx.cards.some((other) => other.parentId === id);
@@ -100,9 +110,18 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
   return { names: cardNames(card), criteria, settings };
 }
 
-// A watcher that was killed left the ticket saying that someone is at work.
-async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
-  removeCardComposeProject(card.ticket, o.env);
-  for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await tryToUnlabel(o, ctx.board, card, label);
-  await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
+// Gives whether the card is held or Blocked now. Any other card found in In Progress may have been cut off.
+async function restoreUnlessHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
+  if (m.stoppedCards.has(card.id) || m.finishedCards.has(card.id)) return false;
+  if (card.column === COLUMN.inProgress && !(await isDragged(o, ctx, card))) return false;
+  const restored = await restoreCard(o, ctx, card);
+  if (restored === null) return false;
+  await holdOrBlock(o, m, ctx, card, restored);
+  return true;
+}
+
+async function isDragged(o: CycleOptions, ctx: Ctx, card: Card): Promise<boolean> {
+  const comments = await ctx.board.comments(card);
+  const hasNeedsYou = standingNeedsYou(comments, o.keys.botUser()!.id) !== null;
+  return hasNeedsYou && placeOf(o, card, comments)?.now.kind === 'stopped';
 }

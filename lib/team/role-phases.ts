@@ -1,5 +1,14 @@
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { blocked, worktreeOf, type Advance, type Build, type Ending, type Phase, type PhaseOf } from './build.ts';
+import {
+  betweenSteps,
+  blocked,
+  worktreeOf,
+  type Advance,
+  type Build,
+  type Ending,
+  type Phase,
+  type PhaseOf,
+} from './build.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
@@ -141,11 +150,11 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
   return { onCard: { next, place }, advance: { phase } };
 }
 
-function phaseAfter({ o, card, onTeam, newCard }: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
+function phaseAfter(build: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
-  if (newCard !== null) return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
+  const { o, card, onTeam, newCard } = build;
   const failed = failedGatesOf(result);
-  if (failed.length === 0) return { kind: 'between', lastAtWork };
+  if (newCard !== null || failed.length === 0) return betweenSteps(build, lastAtWork);
   const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });
   return { kind: 'asking-main', question, failed: failed.join(', '), lastAtWork };
 }

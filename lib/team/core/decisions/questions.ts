@@ -23,7 +23,13 @@ type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 type Reply = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
 type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
-type RoundAtWork = { asker: Worker | null; replies: readonly Reply[]; soFar: RoundSoFar | null };
+// `isCutOff`: its last session stopped before its report was accepted.
+type RoundAtWork = {
+  asker: Worker | null;
+  replies: readonly Reply[];
+  soFar: RoundSoFar | null;
+  isCutOff: boolean;
+};
 type Waiting = { question: OpenQuestion | PlaceQuestion; asking: RoundAtWork };
 type WorkEvent = Exclude<CardEvent, { kind: 'asked' | 'answered' | 'user-answered' | 'retried' | 'place-unclear' }>;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
@@ -33,7 +39,7 @@ export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user';
 export type PlaceQuestion = { handoff: null; askedOf: 'architect'; questions: Questions };
 export type Talk = RoundAtWork & { open: OpenQuestion | PlaceQuestion | null };
 
-const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null };
+const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null, isCutOff: false };
 
 export function talkIn(events: readonly CardEvent[]): Talk {
   const { waiting, goingOn } = stateIn(events);
@@ -101,7 +107,7 @@ function stateAfter(state: State, event: CardEvent): State {
 function afterWork(state: State, event: WorkEvent): State {
   switch (event.kind) {
     case 'stopped':
-      return { ...state, goingOn: withNewTries({ ...state.goingOn, soFar: event.soFar ?? state.goingOn.soFar }) };
+      return { ...state, goingOn: afterStop(state.goingOn, event.soFar) };
     // temper's own steps end no role's round: the Check gets its answer after the clear-out.
     case 'base-merged':
     case 'scratch-cleared':
@@ -119,9 +125,12 @@ function afterWork(state: State, event: WorkEvent): State {
   }
 }
 
-// Only the user brings a stopped card on, and what the user says or puts right must be able to help.
-function withNewTries(atWork: RoundAtWork): RoundAtWork {
-  return atWork.soFar === null ? atWork : { ...atWork, soFar: { ...atWork.soFar, refusedTries: [] } };
+// Only the user brings a stopped card on, and what the user says or puts right must be able to help. So the tries start
+// again.
+function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWork {
+  const soFar = stoppedIn ?? atWork.soFar;
+  const isCutOff = stoppedIn !== null && stoppedIn.sessions.length > 0;
+  return { ...atWork, soFar: soFar === null ? null : { ...soFar, refusedTries: [] }, isCutOff };
 }
 
 function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { kind: 'asked' }>): State {
@@ -133,7 +142,7 @@ function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { ki
   }
   const whyUser = whyNoExpert(state, handoff);
   const askedOf = whyUser === null ? whoAnswers(handoff) : 'user';
-  const asking = { asker: { role, task, round }, replies: goingOn.replies, soFar };
+  const asking = { asker: { role, task, round }, replies: goingOn.replies, soFar, isCutOff: false };
   return {
     waiting: [...waiting, { question: { handoff, askedOf, whyUser }, asking }],
     goingOn: NEW_ROUND,
@@ -188,6 +197,7 @@ function afterUser(state: State, answer: string | null): State {
   const open = state.waiting.at(-1);
   const said = { from: 'user', answer, notes: null } as const;
   if (open?.question.askedOf === 'user') return closeNewest(state, open, said);
+  if (answer === null && !state.goingOn.isCutOff) return state;
   const reply: Reply = { ...said, questions: null };
   return { ...state, goingOn: { ...state.goingOn, replies: [...state.goingOn.replies, reply] } };
 }

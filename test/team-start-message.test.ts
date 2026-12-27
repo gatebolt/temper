@@ -670,6 +670,12 @@ function answeredAsker(role: Role, task: Invocation['task'], round: number): Ans
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
+test('a role that was cut off is not told that its note holds an answer', () => {
+  const retryNotes: [Answered] = [{ ...answeredAsker('engineer', 1, 1), questions: null, answer: null }];
+  const block = rulesBlock(invocation('engineer', { note: null, notePath: 'n.md', retryNotes }));
+  assert.doesNotMatch(block, /holds an answer/);
+});
+
 test('a role with an answer has the same starting lines and keys as without, and is told to use it', () => {
   for (const role of ROLES) {
     for (const { facts, task, round } of ROLE_SPECS[role].examples) {

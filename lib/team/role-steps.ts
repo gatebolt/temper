@@ -98,7 +98,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
   try {
     const question = questionIn(result);
-    if (question !== null) saveUnfinishedWork(round, team.worktree);
+    if (question !== null) saveUnfinishedWork(round, team.card.slug, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (question !== null) {
       return { ...role, report, accepted: null, asked: { handoff: question, endCommit: team.worktree.head() } };

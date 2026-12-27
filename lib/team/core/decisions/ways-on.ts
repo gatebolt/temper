@@ -52,7 +52,6 @@ export function wayOnOptions(
   }
 }
 
-// A promise that temper cannot keep once it has restarted.
-export function promisesToGoOn(options: string): boolean {
-  return options.includes(COMMENT_AN_ANSWER) || options.includes(GOES_ON);
+export function asksForAnswer(options: string): boolean {
+  return options.includes(COMMENT_AN_ANSWER);
 }

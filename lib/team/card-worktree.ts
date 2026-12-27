@@ -2,19 +2,22 @@ import { existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
-import { isCardWorktree, userIdentity } from '../land.ts';
+import { isCardWorktree, userIdentity, worktreeEntry } from '../land.ts';
 import { IGNORE_NESTED_CHANGES, isTicketBranch, runGit, safeGit, ticketBranches } from '../safe-git.ts';
 import { slugOf } from '../watch/project-branch.ts';
 import type { Ctx } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
-import type { CardNames, CardWorktree } from './card-types.ts';
+import type { CardNames, CardWorktree, NotTaken } from './card-types.ts';
 import { hasConflictMarkers } from './core/conflict-markers.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import {
   branchesOnGithub,
+  branchIsGone,
   fetchedMain,
   fetchNewestMain,
+  isAheadOfMain,
+  makeBranchFromGithub,
   mergeNewestMain,
   newestOfBranch,
   nulSeparated,
@@ -32,8 +35,17 @@ import { changesBetween } from './worktree-snapshots.ts';
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
 type UnfinishedWork = Pick<CardWorktree, 'undoConflict' | 'saveUnfinished'>;
-type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch'> &
+type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'putBack'> &
   UnfinishedWork;
+export type BranchOfCard = {
+  names: CardNames;
+  isInClone: boolean;
+  isOnGithub: boolean;
+  // Only in the clone, and without commits of its own.
+  isUnused: boolean;
+  // Whether its commits changed something in that folder.
+  has(folder: string): boolean;
+};
 type Committing = {
   git: WorktreeGit;
   gitAsUser: WorktreeGit;
@@ -47,6 +59,27 @@ const TOO_LARGE = new Set(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
   const name = slugOf(title, 'card');
   return { ticket, slug: `${ticket.toLowerCase()}-${name}`, branch: `feat/${ticket}-${name}` };
+}
+
+export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
+  const inClone = ticketBranches(ctx.clone, ticket);
+  const onGithub = branchesOnGithub(ctx).filter((branch) => isTicketBranch(branch, ticket));
+  return [...new Set([...inClone, ...onGithub])].map((branch) => {
+    const isInClone = inClone.includes(branch);
+    const isOnGithub = onGithub.includes(branch);
+    const tips = [
+      ...(isInClone ? [ctx.host.take(ctx.clone, branch)] : []),
+      ...(isOnGithub ? [`refs/remotes/origin/${branch}`] : []),
+    ];
+    const slug = branch.slice(branch.indexOf('/') + 1).toLowerCase();
+    return {
+      names: { ticket, slug, branch },
+      isInClone,
+      isOnGithub,
+      isUnused: !isOnGithub && !tips.some((tip) => isAheadOfMain(ctx, tip)),
+      has: (folder) => tips.some((tip) => isAheadOfMain(ctx, tip, folder)),
+    };
+  });
 }
 
 export function existingBranch(ctx: Ctx, ticket: string): string | null {
@@ -75,6 +108,38 @@ export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
     throw err;
   }
   return cardWorktree(ctx, names, madeWorktreeAt(folder));
+}
+
+// The worktree of a branch that is there already, as it was left. Made again when its folder is gone or half made.
+export function openWorktree(ctx: Ctx, names: CardNames): CardWorktree | NotTaken {
+  refuseUnsafeClone(ctx);
+  const { branch } = names;
+  const entry = worktreeEntry(ctx.clone, branch);
+  const { folder, isHalfMade } = entry ?? { folder: worktreeFolder(ctx, names), isHalfMade: false };
+  if (lstatSync(folder, { throwIfNoEntry: false }) !== undefined) {
+    if (entry === null || !isCardWorktree(ctx.clone, folder)) return notItsWorktree(folder, branch);
+    if (!isHalfMade) {
+      const opened = cardWorktree(ctx, names, madeWorktreeAt(folder));
+      return opened.isOnBranch() ? opened : notItsWorktree(folder, branch);
+    }
+  }
+  if (entry !== null) safeGit(ctx.clone, ['worktree', 'remove', '--force', '--force', folder]);
+  return worktreeFromBranch(ctx, names);
+}
+
+function worktreeFromBranch(ctx: Ctx, names: CardNames): CardWorktree | NotTaken {
+  const { ticket, branch } = names;
+  if (!ticketBranches(ctx.clone, ticket).includes(branch)) {
+    if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
+    makeBranchFromGithub(ctx, branch);
+  }
+  const folder = worktreeFolder(ctx, names);
+  safeGit(ctx.clone, ['worktree', 'add', '-q', folder, branch]);
+  return cardWorktree(ctx, names, madeWorktreeAt(folder));
+}
+
+function notItsWorktree(folder: string, branch: string): NotTaken {
+  return { cannot: `${folder} is not a worktree of temper's clone on ${branch}.`, isBranchGone: false };
 }
 
 function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWorktree): CardWorktree {
@@ -119,8 +184,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
     },
     lastText(file, upTo) {
       refuseUnsafe();
-      const commit = git('log', '-1', '--diff-filter=AM', '--format=%H', upTo, '--', file).trim();
-      return commit === '' ? null : committedFile(worktree.path, commit, file);
+      return lastTextOf(worktree.path, git, file, upTo);
     },
     filesAt(commit) {
       refuseUnsafe();
@@ -183,8 +247,28 @@ function branchChanges(
       stageScratchAsAt(git, base);
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
     },
+    putBack: (file, text) => putBack(folder, file, text, { git, gitAsUser, refuseUnsafeCommit, message }),
     ...unfinishedWork(folder, { git, gitAsUser, refuseUnsafeCommit, message }),
   };
+}
+
+function putBack(
+  folder: string,
+  file: string,
+  text: string,
+  { git, gitAsUser, refuseUnsafeCommit, message }: Committing,
+): void {
+  refuseUnsafeCommit();
+  if (textInside(folder, file) !== text) writeInside(folder, file, text);
+  if (lastTextOf(folder, git, file, 'HEAD') === text) return;
+  git('add', '-f', '--', file);
+  gitAsUser('commit', '-q', '-m', message(`put ${file} back`), '--only', '--', file);
+}
+
+// As it was when it was last in the branch, up to that commit.
+function lastTextOf(folder: string, git: WorktreeGit, file: string, upTo: string): string | null {
+  const commit = git('log', '-1', '--diff-filter=AM', '--format=%H', upTo, '--', file).trim();
+  return commit === '' ? null : committedFile(folder, commit, file);
 }
 
 function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, message }: Committing): UnfinishedWork {

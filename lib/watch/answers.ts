@@ -36,6 +36,13 @@ export function standingNeedsYou(comments: readonly Comment[], botId: string): s
   return saidOrMoved !== undefined && isNeedsYou(saidOrMoved) ? saidOrMoved.content : null;
 }
 
+// At equal times the answer counts as later.
+export function answersBeforeNeedsYou(comments: readonly Comment[], botId: string): Answers {
+  const asked = newestOfBot(comments, botId, isNeedsYou);
+  const older = asked === undefined ? [] : comments.filter((comment) => createdAtMs(comment) < createdAtMs(asked));
+  return answersNow(older, botId);
+}
+
 export function isAnswerIgnored(comments: readonly Comment[], botId: string): boolean {
   if (standingNeedsYou(comments, botId) === null) return false;
   const lastSaid = newestOfBot(comments, botId, (c) => isNeedsYou(c) || isPlainReply(c));

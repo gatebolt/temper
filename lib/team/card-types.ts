@@ -32,6 +32,8 @@ export type CardWorktree = {
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;
+  // Makes this its text on disk, and in the branch when that last had another text.
+  putBack(file: string, text: string): void;
   // Takes back a merge with files still in conflict. Throws when it cannot.
   undoConflict(): void;
   // Gives the commit, or null when there was nothing to save. `draft` is a changed file in .scratch/, which
@@ -70,10 +72,13 @@ export type StoppedCard = {
   // Tells the commits of others from those of the team.
   tipAtStop: BranchTip;
   isInstalled: boolean;
+  installCommand: string | null;
   newCard: NewCard | null;
   wasOnGithub: boolean;
   // Knows which files are only on the VM.
   files: SessionFiles;
   wayOn: HeldFor;
   answersBefore: Answers | null;
+  // One line for each step that temper found on the branch again. Empty unless temper ended in between.
+  checked: readonly string[];
 };

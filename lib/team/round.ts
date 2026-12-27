@@ -57,6 +57,7 @@ export type Round = {
   earlierSessions: readonly string[]; // oldest first, with those of the failed tries
 };
 type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
+export type AtWork = { step: Pick<RoleStep, 'role' | 'task'>; failedTries: readonly RefusedTry[] };
 type KnownText = { commit: string; when: string; mayChange: boolean };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
@@ -89,15 +90,16 @@ export function soFarOf({ step, order, startCommit, failedTries, earlierSessions
 
 // Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role
 // merges again.
-export function saveUnfinishedWork(round: Round, worktree: CardWorktree): string | null {
+export function saveUnfinishedWork(atWork: AtWork, slug: string, worktree: CardWorktree): string | null {
+  const { role } = atWork.step;
   worktree.undoConflict();
-  if (strayCommitProblem(round.step.role, worktree.changedFiles()) !== null) return null;
-  return worktree.saveUnfinished(workerOf(round), changedDraftOf(round, worktree));
+  if (strayCommitProblem(role, worktree.changedFiles()) !== null) return null;
+  return worktree.saveUnfinished(workerOf(atWork), changedDraftOf(role, slug, worktree));
 }
 
 // The next role's report is refused for a design or a plan that is not committed, so the draft must be.
-function changedDraftOf({ step, order }: Round, worktree: CardWorktree): string | null {
-  const own = planningFilesOf(order.invocation.slug).find(({ owner }) => owner === step.role);
+function changedDraftOf(role: Role, slug: string, worktree: CardWorktree): string | null {
+  const own = planningFilesOf(slug).find(({ owner }) => owner === role);
   if (own === undefined) return null;
   const onDisk = worktree.readOnDisk(own.file);
   return onDisk === null || onDisk === worktree.lastText(own.file, 'HEAD') ? null : own.file;
@@ -130,7 +132,7 @@ export function isTryAfterRefusal({ failedTries, earlierSessions }: Round): bool
   return refused !== undefined && refused.sessionId === earlierSessions.at(-1);
 }
 
-export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
+export function workerOf({ step, failedTries }: AtWork): string {
   return failedTries.length === 0 ? workerInWords(step) : secondTryInWords(step);
 }
 

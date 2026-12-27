@@ -5,7 +5,9 @@ import { after, before, describe, test } from 'node:test';
 import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { goOnWith } from '../lib/team/stopped-cards.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { talkIn } from '../lib/team/core/decisions/questions.ts';
+import { goOnWith, progressAtStop } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -604,6 +606,36 @@ test('the answers of a held card are kept as one, with the comments that they st
   assert.deepEqual(progress.events, [
     { kind: 'user-answered', answer: 'Name and date.\n\nAnd the price.', comments: ['m1', 'm4'] },
   ]);
+});
+
+describe('a card whose place is unclear', () => {
+  const [asker, look] = [{ role: 'engineer', task: 1, round: 1 }, { kind: 'place-unclear', what: 'its report is gone' }];
+  const soFar = { startCommit: 'c0', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const asked = { kind: 'asked', soFar, endCommit: 'c1',
+    handoff: { ...asker, kind: 'question', sessionId: 's1', summary: 'Asked.', to: 'user', questions: ['Which columns?'] } };
+  const stop = { kind: 'stopped', soFar: null };
+  const card = (wayOn, events) => ({ wayOn, progress: { plan: null, events } });
+
+  test('gives the answer to the role that asked, and the Architect still looks first', () => {
+    const { progress } = goOnWith(card('answer', [asked, stop, look]), [{ id: 'm1', text: ANSWER }]);
+    assert.deepEqual(progress.events.map(({ kind }) => kind), ['asked', 'stopped', 'user-answered', 'place-unclear']);
+    assert.deepEqual([nextStep(progress).role, nextStep(progress).note.from], ['architect', 'watcher']);
+    assert.deepEqual(talkIn(progress.events.slice(0, -1)).replies.map(({ answer: said }) => said), [ANSWER]);
+  });
+
+  test('keeps a question that the user has not read yet when it is moved to Ready', () => {
+    const stopped = card('ready', [asked, stop, look]);
+    assert.equal(goOnWith(stopped, []), stopped);
+  });
+
+  test('gets no second stop, unless something has happened since the last one', () => {
+    const kindsAtStop = (events) => progressAtStop({ progress: { plan: null, events }, openRound: null }).events.map(({ kind }) => kind);
+    assert.deepEqual(kindsAtStop([stop]), ['stopped']);
+    assert.deepEqual(kindsAtStop([stop, look]), ['stopped', 'place-unclear']);
+    assert.deepEqual(kindsAtStop([stop, { kind: 'retried' }]), ['stopped', 'retried', 'stopped']);
+    assert.deepEqual(kindsAtStop([stop, { kind: 'retried' }, look]), ['stopped', 'retried', 'place-unclear', 'stopped']);
+    assert.deepEqual(kindsAtStop([]), ['stopped']);
+  });
 });
 
 describe('the claim of a held card', { concurrency: 3 }, () => {

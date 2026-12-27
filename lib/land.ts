@@ -447,11 +447,15 @@ async function rollUp(board: Board, card: Card) {
   }
 }
 
-function worktreeOf(clone: string, branch: string): string | null {
+// `isHalfMade`: a git that was killed while it made the worktree left this lock, and maybe no files.
+export function worktreeEntry(clone: string, branch: string): { folder: string; isHalfMade: boolean } | null {
   const entries = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
   const entry = entries.find((e) => e.includes(`branch refs/heads/${branch}`));
-  return entry?.find((l) => l.startsWith('worktree '))?.slice('worktree '.length) ?? null;
+  const folder = entry?.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
+  return folder === undefined ? null : { folder, isHalfMade: entry!.includes('locked initializing') };
 }
+
+const worktreeOf = (clone: string, branch: string): string | null => worktreeEntry(clone, branch)?.folder ?? null;
 
 const worktreesFolder = (clone: string) => path.join(clone, '.claude', 'worktrees');
 

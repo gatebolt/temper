@@ -421,6 +421,8 @@ test('a plan and a design that a dropped answer changed are kept, so the task it
   });
   assert.deepEqual(kindsAndNames(walk).at(-1), 'round engineer 1 r1');
   assert.deepEqual([walk.progress.plan?.map(({ n }) => n), walk.designFiles], [[1, 2, 3], ['lib/wider.ts']]);
+  assert.equal(walk.planText, planText(wider));
+  assert.equal(walk.designText, '## Files\n\n- lib/wider.ts — new — it\n');
   assert.deepEqual(playedOn(walk).slice(0, 6), [
     'reviewer 1 r1',
     'engineer 2 r1',
@@ -429,6 +431,13 @@ test('a plan and a design that a dropped answer changed are kept, so the task it
     'reviewer 3 r1',
     'tech-writer card r1',
   ]);
+});
+
+test('without a step that gave a plan or a design there is no text of either', () => {
+  const { planText: plan, designText: design } = walked(cardBefore('tech-lead card r1'));
+  assert.equal(plan, null);
+  assert.notEqual(design, null);
+  assert.equal(walked(cardBefore('architect card r1')).designText, null);
 });
 
 function withoutLastReport({ reports }: CardOnBranch): Partial<BranchReports> {

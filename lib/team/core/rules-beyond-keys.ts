@@ -5,7 +5,7 @@ import { fencedText } from './markdown.ts';
 import { findingIdsOf, isFixRound } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
+import { isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import { COMMENTS } from './roles/comment-answers.ts';
 import {
@@ -61,7 +61,7 @@ function lookRule({ slug }: Pick<Invocation, 'slug'>): string {
 }
 
 function gotAnswerRule({ retryNotes }: Invocation): string {
-  return retryNotes.some((note) => note.reason === 'answered') ? ANSWERED_RULE : '';
+  return retryNotes.some((note) => note.reason === 'answered' && !isCutOff(note)) ? ANSWERED_RULE : '';
 }
 
 function planKept({ note }: Invocation): string {
