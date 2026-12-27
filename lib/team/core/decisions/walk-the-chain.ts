@@ -316,7 +316,7 @@ function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundRe
   return { kind, handoff, startCommit, endCommit };
 }
 
-// The Architect looks at an unclear place without temper having accepted the report before it.
+// temper had not accepted the report before a look, so the look is not the step that comes next.
 function isLook(name: HandoffName, before: Events, reports: BranchReports): boolean {
   if (name.role !== 'architect' || name.task !== 'card') return false;
   const { step } = afterOwnSteps(before, reports);

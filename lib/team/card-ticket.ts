@@ -82,7 +82,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
   };
 }
 
-// Kaneo refusing it for good is a note. Null when it was written.
+// Why Kaneo refused the write for good, which is also noted. Null when it was written.
 async function whyRefused(options: CycleOptions, card: Card, write: () => Promise<void>): Promise<string | null> {
   try {
     await write();

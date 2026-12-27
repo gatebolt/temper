@@ -18,7 +18,7 @@ export function readDesign(markdown: string, existingFiles: ReadonlySet<string>)
   return problem === undefined ? files : { refused: problem };
 }
 
-// Of a design that was accepted before.
+// The design was accepted before, so its files are not checked against the repo again.
 export function designFilesIn(markdown: string): string[] | Refusal {
   const files = readFileList(markdown);
   return 'refused' in files ? files : files.map(({ path }) => path);

@@ -104,7 +104,6 @@ export function progressChangedAt(comments: readonly Comment[], botId: string): 
   return last === undefined ? null : Date.parse(last.updatedAt);
 }
 
-// In the order in which they were changed.
 function partsOfNewestBuild(comments: readonly Comment[], botId: string): ProgressPart[] {
   const written = comments.filter(({ userId }) => userId === botId).flatMap(progressPart);
   const newestBuild = written

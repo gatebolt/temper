@@ -16,7 +16,6 @@ export function withStop(place: RecordedPlace): RecordedPlace {
   return { ...place, events: [...events, { kind: 'stopped', soFar: now.kind === 'role' ? now.soFar : null }] };
 }
 
-// An unclear place is for the Architect to look at first.
 export function eventsToGoOnFrom(walk: Walk, now: Now): Events {
   const { events } = walk.progress;
   if (walk.unclear !== null) return withLook(events, walk, walk.unclear);
@@ -63,7 +62,6 @@ export function commitAtStop(
   return isOfTeam ? tip : provenUpTo;
 }
 
-// temper makes it before the next role starts.
 export function newCardToMake(events: Events, now: Now): NewCard | null {
   const askedAt = events.findLastIndex((event) => 'handoff' in event);
   const asked = events[askedAt];

@@ -85,7 +85,6 @@ export function blocked(needs: NeedsYou): Advance {
   return { phase: { kind: 'closing' }, changes: { ending: { kind: 'block', needs } } };
 }
 
-// A new card that the Architect asked for is made before the next step.
 export function betweenSteps({ newCard }: Pick<Build, 'newCard'>, lastAtWork: string): Phase {
   if (newCard === null) return { kind: 'between', lastAtWork };
   return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
