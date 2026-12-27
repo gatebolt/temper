@@ -168,6 +168,16 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
     const { notSaved } = await restored(t);
     assert.match(notSaved, /^temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/s);
   });
+
+  test('and its STATUS says that temper has stopped, also on a computer without its story and its log', async () => {
+    const t = await killedWhile('engineer 1');
+    rmSync(t.storyFile);
+    rmSync(join(t.o.env.HOME, '.claude'), { recursive: true });
+    t.pushFiles({ '.claude/temper.md': '- Gates: none\n' });
+    assert.match((await restore(t)).cannot.happened, /^The repo is not ready for temper:/);
+    assert.match(t.comment('STATUS'), /temper has stopped/);
+    assert.doesNotMatch(t.comment('STATUS'), /temper is getting the card ready/);
+  });
 });
 
 describe('a card that is restored twice', { concurrency: 4 }, () => {

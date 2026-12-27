@@ -122,7 +122,8 @@ async function sayItStopped(
   const soFar = now.kind === 'role' ? now.soFar : null;
   // Before PROGRESS says `stopped`, as nothing names the role any more after it.
   const ofLog = now.kind === 'role' ? await attachLogOfCutOffRole(o, ctx, card, now) : {};
-  const changes = { ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) };
+  const stops = temperStopped('and the card waits for you');
+  const changes = { ...stops, ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) };
   const refused = await writeStopped(o, ctx.board, card, changes);
   return refused === null ? null : `temper could not write everything on the card: ${refused}`;
 }
