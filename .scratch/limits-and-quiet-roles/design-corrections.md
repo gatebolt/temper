@@ -154,3 +154,154 @@ export async function endHoldIfOver(m: Memo, ctxs: readonly Ctx[]): Promise<void
 - "the card moved away while its role ends holds nobody".
 
 **Step 4:** both tests move the clock through `sleep`. The row "a missing claude" in `watch-outages-and-stops.test.mjs` and "a claude that is gone stops the watcher" in `watch-team.test.mjs` move it by 10 minutes.
+
+---
+
+## Task 3: text for the brief
+
+**Files, in place of the lists:**
+- Create: `lib/team/core/decisions/quiet-role.ts`, `lib/team/quiet-look.ts` (start, follow, settle), `lib/team/saved-looks.ts` (put them on the card), `lib/team/look-worktree.ts`
+- Modify: `lib/team/{build,role-phases,card-build,role-session,role-command,session-accounts,card-types}.ts`, `core/{note,types,session-output}.ts`, `core/ticket/story-changes.ts`, `core/roles/investigator.ts` (its example), `lib/watch/{session-environment,leftovers,options,types}.ts`, `lib/watch.ts`, `lib/{settings,scratch}.ts`, `lib/guard/{paths,git}.ts`, `lib/vm/{limits-command,status,tree-command}.ts`, `lib/team/briefs/investigator.md`, `scripts/eval-shapes.ts`, README
+- Test: as in the brief, and `test/team-session-output.test.ts`, `test/team-note.test.ts`, the guard's tests, `test/vm-status.test.ts`, `test/vm-tree-command.test.ts`, `test/helpers/{fake-claude,watch-setup}.mjs`, `test/watch-keys.test.mjs`; the quiet notes in `test/{eval-scripts,team-parties,team-roles-verify,team-start-message}.test.ts`
+
+**Step 1, in place of its text:** Settled on 2026-12-27, see `attack-3.md`. The guard lets a session read all that a look needs, so it gets no new permission. It gets one new refusal: the role's worktree is only read. A commit in a detached worktree directly in `.claude/worktrees/` changes nothing for the backup, the branch, `mainInBranch`, the proof or the snapshots.
+
+**Signatures:**
+
+```ts
+// core/decisions/quiet-role.ts
+export const LOOK_AGAIN_MS = 15 * 60_000;
+export type Looks = {
+  withoutProgress: number;
+  lastLookAt: number | null; // when it ended
+  lastLook: string | null;
+  notBefore: number | null; // Claude takes no requests until then
+};
+export type Verdict = { result: 'working' | 'no progress' | 'stuck' | 'failed'; cause: string; evidence: readonly string[] };
+export function quietMsFrom(stallMinutes: number | null): number; // at least 15 minutes
+export function isTimeToLook(quiet: { now: number; lastActivityAt: number; quietMs: number }, looks: Looks): boolean;
+export function afterLook(
+  looks: Looks,
+  verdict: Verdict,
+  at: { startedAt: number; now: number; lastActivityAt: number; notBefore: number | null },
+): { looks: Looks; stopBecause: string | null };
+
+// quiet-look.ts
+export type LookEnded = {
+  at: number; // when it started
+  quietMinutes: number;
+  running: string | null;
+  verdict: Verdict;
+  stopBecause: string | null; // null too when the role spoke or ended meanwhile
+  roleMeanwhile: 'silent' | 'spoke' | 'ended';
+};
+export type SettledLook = LookEnded & {
+  worker: string; // whom it looked at
+  session: { order: RoleOrder; startMessage: string; ended: SessionEnded; report: string | null } | null; // null: not started
+};
+export type Look = { soFar: Looks; running: RunningLook | null; unsaved: readonly SettledLook[] };
+export const NO_LOOK: Look;
+export function lookBeside(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<{ look: Look; ended: LookEnded | null }>; // never throws
+export function stopLook(look: Look): Promise<void>;
+export function lookOfEndedRole(build: Build, ctx: Ctx, round: Round): Look; // after stopLook; never throws
+
+// saved-looks.ts
+export function saveLooks(build: Build, ctx: Ctx, chance: { isLastChance: boolean }): Promise<Look>; // throws only when it is not the last chance
+
+// look-worktree.ts
+export type LookWorktree = { path: string; refuseUnsafe(): void; writeNote(file: string, text: string): void; read(file: string): string | null; remove(): void };
+export function makeLookWorktree(ctx: Ctx, sessionId: string, tip: string): LookWorktree; // .claude/worktrees/look-<session id>
+export function deleteLookWorktrees(home: string): Promise<{ deleted: number; problems: { dir: string; err: Error }[] }>;
+
+// build.ts, in Changing
+look: Look;
+// core/session-output.ts, in OutputReader
+openCall(): string | null; // the newest tool call of the main session without a result: a Bash command, else the tool's name
+// role-session.ts, in SessionPoll 'running'
+runningNow: string | null;
+// card-types.ts, in RoleOrder
+looksAt?: string; // the worktree of the role that this session looks at, and only reads
+// session-accounts.ts
+export function addSessionBeside(o: Options, card: Card, sessionId: string): void; // before the last one
+// core/ticket/story-changes.ts
+export function lookEnded(story: CardStory, look: LookOnCard): Pick<CardStory, 'steps' | 'notes' | 'reports'>;
+// core/types.ts, in the note 'quiet-session'
+worktree: string;
+// watch/types.ts, in Limits
+quietMs: number; // replaces stallMs
+// guard Context
+readOnlyDir?: string;
+```
+
+**The look, step by step:**
+1. `start` in `role-phases.ts` gives `look: NO_LOOK`. `lookAtRole` goes in this order: the role has ended → `await stopLook(build.look)`, then `endRole`, whose changes hold `look: lookOfEndedRole(…)`. Else the key swap (for the look's key too), `showRole` and `tryToWrite` as today. Then, with something in `look.unsaved`: `saveLooks`, and back. Else `lookBeside`, as the last thing.
+2. `lookBeside` does one step. No look and `isTimeToLook` and `mayStartRole(m)`: start one. A look over 15 minutes: `stopLook`, then settle. An ended one: settle. Else nothing. Every error is redacted and becomes a `failed` verdict, after the worktree is removed.
+3. Start: `tip = worktree.tip()`; `makeLookWorktree` with `safeGit(clone, ['worktree', 'add', '-q', '--detach', folder, tip])`; the note through `writeInside`, not committed; `addSessionBeside`; `startRole` with model `Sonnet`. The invocation has the task and the round of the role that is looked at, `role: 'investigator'`, and the note `{ from: 'watcher', to: 'investigator', about: { role, task, round }, reason: 'quiet-session', … }`. `log` comes from `findTranscript`, or is `none`.
+4. Settle, without Kaneo: `refuseUnsafe`; `readSessionResult` with `{ startCommit: tip, main: { atStart: tip, now: tip }, byOthers: [], reviewed: null, earlierSessionIds: [], criteria: [], designFiles: null, testFiles: [] }`; read the report; `keepLog`; `accountFor`; remove the worktree. Never `removeCardComposeProject`, `settleEndedRole` or `saveRole`.
+5. The verdict: `look: working` with `progress: yes` → `working`; with `no` → `no progress`; `look: stuck` → `stuck`. All else is `failed`, with the cause: `its report was refused: <why>`, `it ended without writing a report`, `it crashed: <error>`, `it had not finished after 15 minutes, and temper stopped it`, `it asked a question: <question>`, `it could not finish: <error>`, `Claude could not be used: <error>`, `it could not be started: <error>`, `the role ended first, and temper stopped it`.
+6. `notBefore` is `until` of `troubleWith` when that says to wait, else null.
+7. `saveLooks` attaches the start message and the history of every unsaved look, then makes one `ticket.write` with `lookEnded`, then `logTime` and `deleteLocalCopies`. In `save`, before `saveRole`: with something unsaved it gives `{ phase: { ...phase }, changes: { look } }`, so the loop goes on at once and a later failure does not save it twice. At the last chance a failure is a note in the log.
+8. `card-build.ts`: `stopWhoeverIsAtWork(build)` stops the role and the look with `Promise.all`; `isRunning` is also true while the look runs; `finishDeletedCard` settles the look too, and saves nothing.
+9. In this task `stopBecause` is only said in the log: `<ticket> watch: note — the Investigator finds <worker> stuck: <cause>`.
+
+`isTimeToLook` is true when `now` is at least `lastActivityAt + quietMs`, at least `lastLookAt + LOOK_AGAIN_MS` when the last look ended after `lastActivityAt`, and at least `notBefore`. In `afterLook`, a `lastActivityAt` later than `looks.lastLookAt` first sets `withoutProgress` to 0 and `lastLook` to null; later than `startedAt`, `stopBecause` is null and `withoutProgress` is 0.
+
+**The note:**
+
+```
+Quiet session:
+from: watcher
+to: investigator
+about: engineer, task 2, round 1
+quiet for: 15 minutes
+running now: node --test test/import.test.ts, for 15 minutes
+log: /home/temper/.claude/projects/<folder>/<session>.jsonl
+worktree: /home/temper/.local/share/temper-watch/repos/o/app/.claude/worktrees/kan-1-export-csv
+last look: no progress, the test had 6 minutes of processor time
+```
+
+`running now` is on one line, redacted, then cut to 300 characters. `none` when no call is open.
+
+**The guard and the session:** for an order with `looksAt`, `roleCommand` adds `GIT_OPTIONAL_LOCKS: '0'` to the environment and `readOnlyDir` to the guard's context. `protectedWriteReason` then says `<path> is in the worktree of the role that you look at: read it, and change nothing there`. `checkGit` allows only `status`, `diff`, `log`, `show`, `blame`, `ls-files`, `ls-tree`, `cat-file`, `rev-parse` and `merge-base` when the git command works in that folder. The Docker project stays the card's.
+
+**`briefs/investigator.md`, under "When a session is quiet", added at the end:** "The note names the role's worktree. You are in another one, which has the branch without the role's uncommitted files. Read the role's worktree there, and change nothing in it. Stop no process and no container that you did not start, and start no container."
+
+**The card (`lookEnded`):** the step is `The Investigator looked at <worker>, quiet for <n> minutes: <result>, <cause>`, with the look's cost. The entry in REPORTS is from `the Investigator, about <worker>`, with the report, `sessionEnding` and the links. `now` and `next` stay.
+
+**After a kill:** `startUp` calls `deleteLookWorktrees(o.home)` after `reapLeftovers`. It deletes real folders `look-<session id>` in `.claude/worktrees/` and in `.git/worktrees/` of each clone with `rm`, follows no link and runs no git. It says `watch: deleted <n> worktrees of the Investigator that a killed watcher left`. `foldersIn` of `scratch.ts` is exported for it.
+
+**Step 2, in place of its text:**
+
+```ts
+quiet 14 min → no look; 15 → look; stall 60: 59 → no, 60 → look, the next one 15 min after that look ended
+quietMsFrom: null → 15 min, 5 → 15 min, 60 → 60 min
+working + progress → withoutProgress 0, stopBecause null
+no progress ×3 → 1, 2, 3, null; the 4th → 'it made no progress in 4 looks in a row: <cause>'
+no progress ×3, the role speaks, quiet again, no progress → 1, null; lastLook was null for that look
+stuck → <cause>; stuck, but the role spoke after the look started → null, withoutProgress 0
+failed → only lastLookAt and notBefore change
+notBefore in 4 hours → no look before it, one after it
+```
+
+**Step 3, in place of its text.** First the test seam: the fake `claude` gets `{ running: command }`, which prints the tool call and then waits. Tests move the clock file, and give the look its session under `'KAN-1 investigator 1'`.
+- "a quiet role gets a look, and is left alone while it works": as in the brief; also `running now` has the command and the minutes, a secret in the command is redacted, `now` and `next` in STATUS stay the role's, and the Engineer's report is accepted afterwards.
+- "the look changes nothing on the branch": tip, index file and `git status` of the role's worktree, and the branch on GitHub, are the same; the look's worktree and its entry in `git worktree list` are gone.
+- "the look removes no container of the role": a fake `docker` sees no `rm` before the role ends.
+- "a role that speaks between looks starts the count again", and "a role that speaks during a look that says stuck goes on".
+- "a role that ends during a look": the look is stopped before the next role starts, is on the card once, and the role's report counts.
+- "the card is moved, or deleted, during a look": both sessions are gone, the cost of both is counted once, and no worktree of a look is left.
+- "a look that is refused, crashes, can't start or never ends": four rows, the last over 15 minutes. The card stays In Progress, the role goes on, and the next look comes 15 minutes later.
+- "Kaneo fails while the look's log is uploaded": one look, one cost, one entry in REPORTS once Kaneo answers.
+- "a look that hits the usage limit": `failed`; none before the reset, one after it.
+- "`temper stop` ends both sessions", and the card says what the look came to.
+- "temper is killed during a look": the next start leaves no session, no key and no worktree of it, and the role's worktree is there.
+- "`temper tree` shows the role as running after a look".
+- In the guard's tests: "a look reads the role's worktree and can't change it": Read, `git status` and `git diff` pass; Write, `touch`, `echo >`, `git commit`, `git stash` and `git checkout` are refused, with `git -C` and after a `cd`; its own worktree stays writable, and a role without `readOnlyDir` is as before.
+
+**Step 5, in place of its text:** `said('stall', …)` gives the time in use, so `temper limits`, `temper status` and `temper tree` show `15 min` for off, for none and for less than 15. `temper limits stall 5` answers `Stall set to 15 min: temper looks at a quiet role after 15 minutes at the earliest.` and writes 15. `temper limits stall off` answers `Stall set to 15 min, the shortest time.` The help: `stall <minutes>  How long a role is quiet before temper looks at it: at least 15. Off means 15.` and `off  Removes the cost limit, or sets the stall time back to 15.` Its last line says that a running watcher uses new limits from its next card. README: lines 630-635, 1141-1143 and 1592, and what a look is.
+
+**Evals:** each `invocation.json` has the `quiet-session` note with `worktree`. `scaffold-case.sh` writes the role's log and a second folder as its worktree. Run `node scripts/eval-prompts.ts` for all six Investigator evals.
+
+**For task 4:** it takes `LookEnded` as above. `roleMeanwhile` picks the `temper did` line, `stopBecause` stops the role in the same tick, before anything is written.
+
+**Heartbeats are not a sign of life (found in a real session on 2026-12-27, Claude Code 2.1.358).** While a tool call runs, Claude Code prints a `tool_progress` line every 30 seconds, with `heartbeat: true`. temper counts each line as activity today, so a role with a hung command would never be quiet. In `core/session-output.ts`, a `tool_progress` line with `heartbeat: true` gives `isActivity: false`. An `api_retry` line stays activity, as Claude Code is then trying. Tests: "a heartbeat of a long command is no activity" in `test/team-session-output.test.ts`, with the line `{"type":"tool_progress","tool_use_id":"t1","tool_name":"Bash","parent_tool_use_id":null,"elapsed_time_seconds":30,"heartbeat":true,...}`; and in "a quiet role gets a look", the fake prints a heartbeat every 30 seconds while its command runs, and the look still comes after 15 minutes.

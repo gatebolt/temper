@@ -192,6 +192,10 @@ The user can overrule any of these. Those of the build are added here.
 12. **Files are saved before a second try only after a crash or a stuck role.** After a refused report they stay as they are, as today. (attack on task 1, S6)
 13. **The words for a login problem are "Claude did not accept the sign-in on this machine", with the error,** as logging in again does not help with every such error. (attack on task 2, S11)
 14. **No answer from Claude's service at all counts as an outage,** so that a machine without a network doesn't Block one card after another. Not seen for real yet. (attack on task 2, S16)
+15. **Looks count in the card's cost, but the cost limit never holds one back,** as nobody else would find a hung role. A test of 8 hours gets about 32 looks. (attack on task 3)
+16. **The Investigator can read the role's worktree and not write in it.** The guard refuses it, and its git takes no lock there. (attack on task 3, S5)
+17. **Output between two looks starts the count of looks without progress again,** also when the role spoke only during the look. (attack on task 3, S4)
+18. **A heartbeat of Claude Code during a long command is not output of the role.** Seen in a real session: one comes every 30 seconds, and a role with a hung command would else never be quiet.
 
 ## Tasks
 
