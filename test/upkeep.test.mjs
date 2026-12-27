@@ -322,6 +322,7 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   const log = t.comments().findIndex((c) => c.includes('CI failed:\n\n```\nCI / test\n\ntest\tstep\tFAIL: *** wrong\n```'));
   const needsYou = t.comments().findIndex((c) => c.includes(`CI failed on the pull request ${URL}`));
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
+  assert.match(t.comments()[needsYou], /CI failed on the pull request \S+\.\nThe comment above /);
   assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
   assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to Ready: temper follows the pull request again`));
   const before = t.comments().length;

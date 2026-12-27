@@ -17,21 +17,21 @@
         {
           "n": 1,
           "author": "ana",
+          "text": "Can you give it a better name?",
+          "place": null,
+          "decided": null
+        },
+        {
+          "n": 2,
+          "author": "ana",
           "text": "With an empty name this prints \"Hello, !\". It should greet the world then.",
           "place": { "file": "src/cli.js", "line": 8 },
           "decided": null
         },
         {
-          "n": 2,
+          "n": 3,
           "author": "ben",
           "text": "Shouldn't it be able to greet in French as well?",
-          "place": null,
-          "decided": null
-        },
-        {
-          "n": 3,
-          "author": "ana",
-          "text": "Can you give it a better name?",
           "place": null,
           "decided": null
         }

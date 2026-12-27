@@ -461,12 +461,12 @@ from: user
 to: tech-lead
 about: the whole card, round 2
 comments:
-- P1 by ana on src/cli.js:8
-  comment: With an empty name this prints "Hello, !". It should greet the world then.
-- P2 by ben
-  comment: Shouldn't it be able to greet in French as well?
-- P3 by ana
+- P1 by ana
   comment: Can you give it a better name?
+- P2 by ana on src/cli.js:8
+  comment: With an empty name this prints "Hello, !". It should greet the world then.
+- P3 by ben
+  comment: Shouldn't it be able to greet in French as well?
 
 temper-board is not reachable in this eval: the card is card.md in the working directory.
 NOTE
