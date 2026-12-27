@@ -40,6 +40,7 @@ import {
   twoTasks,
   type Walk,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
 type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 type AskedEvent = Extract<CardEvent, { kind: 'asked' }>;
@@ -84,6 +85,7 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
 
 function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
   const step = nextStep({ plan, events });
+  assertGoesOnTheSame({ plan, events });
   return step;
 }
 
@@ -737,6 +739,8 @@ test('commits of others belong to every round that was open then, and to no othe
 });
 
 const HISTORIES = 20_000;
+// Writing and reading a whole card at each step is slow.
+const HISTORIES_FROM_THE_CARD = 100;
 const MOST_STEPS_ALONE = 400;
 // Later ones would hide a loop, as each word of the user starts the count again.
 const STOPS_AND_QUESTIONS_UNTIL = 120;
@@ -867,6 +871,7 @@ function playHistory(seed: number): Step['kind'] {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
     const plan = isPlanned ? twoTasks : null;
     const step = nextStep({ plan, events });
+    if (seed <= HISTORIES_FROM_THE_CARD) assertGoesOnTheSame({ plan, events });
     const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;
     if (step.kind === 'run') noteWhatIsShown(history, step);
     if (isEarly && step.kind === 'run' && chance.happens(0.05)) stopAndGoOn(step, events, plan, chance);

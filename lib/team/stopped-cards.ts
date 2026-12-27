@@ -3,7 +3,7 @@ import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
-import type { CardEvent, Progress } from './core/decisions/history.ts';
+import type { Progress } from './core/decisions/history.ts';
 import { talkIn, wordOfUser } from './core/decisions/questions.ts';
 import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';

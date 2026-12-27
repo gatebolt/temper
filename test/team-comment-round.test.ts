@@ -23,6 +23,7 @@ import {
   twoTasks,
   type Script,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
 const BUTTON: PrComment = {
   id: 'line-1',
@@ -44,7 +45,11 @@ const READY = follow(twoTasks).events;
 const LANDED_BEFORE_CI = READY.slice(0, -1);
 const NONE_TO_CHANGE: Script = { rounds: { 'tech-lead card r2': answersComments('no change') } };
 
-const after = (events: readonly CardEvent[]): Step => nextStep({ plan: twoTasks, events });
+function after(events: readonly CardEvent[]): Step {
+  const step = nextStep({ plan: twoTasks, events });
+  assertGoesOnTheSame({ plan: twoTasks, events });
+  return step;
+}
 function roleAfter(events: readonly CardEvent[]): RoleStep {
   const step = after(events);
   assert.ok(step.kind === 'run', step.kind);

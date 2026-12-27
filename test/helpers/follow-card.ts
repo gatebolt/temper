@@ -3,6 +3,7 @@ import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/co
 import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import type { CommentAnswer, DoneHandoff, Fields, Finding, Model, PrComment, Role } from '../../lib/team/core/types.ts';
+import { assertGoesOnTheSame } from './going-on.ts';
 
 export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
 export type Script = {
@@ -124,7 +125,9 @@ export function follow(plan: PlanTask[], script: Script = {}, before: readonly C
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
     const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-    const step = nextStep({ plan: isPlanned ? newestPlan : null, events: walk.events });
+    const progress = { plan: isPlanned ? newestPlan : null, events: walk.events };
+    const step = nextStep(progress);
+    assertGoesOnTheSame(progress);
     walk.order.push(nameOf(step));
     if (step.kind === 'ask-user') return { ...walk, asked: step };
     assert.ok(step.kind !== 'ask-question', 'no role of a script asks a question');
