@@ -103,24 +103,6 @@ test('a model that does not exist stops the card with no second try', async () =
   assert.deepEqual(rolesThatRan(t), ['architect card']);
 });
 
-describe('a session that could not use Claude stops the card, and the words say why', { concurrency: 2 }, () => {
-  for (const [apiError, words] of [
-    ['rate_limit', 'Claude takes no requests now, as a limit was reached'],
-    ['overloaded', 'Claude could not be reached, or did not work'],
-    ['authentication_failed', 'Claude did not accept the sign-in on this machine'],
-    ['billing_error', "Claude can't be used because of a billing problem"],
-  ]) {
-    test(apiError, async () => {
-      const ends = { apiError, resultEvent: { ...DONE.resultEvent, is_error: true, result: 'API Error: no' } };
-      const t = await claimed(architects([ends], [HANG]));
-      await assertStopped(t, new RegExp(`stopped before it was done:\n\`\`\`text\n${words}\nAPI Error: no\n`));
-      assert.match(t.needsYou()[0], READY_FIRST);
-      assert.match(t.comment('STATUS'), /The Architect: stopped, as Claude could not be used/);
-      assert.deepEqual(rolesThatRan(t), ['architect card']);
-    });
-  }
-});
-
 test('a stop by temper uses no try', async () => {
   const t = await claimed(architects(crash('no memory'), [HANG], crash('no disk'), [HANG]));
   await untilSessions(t, 2);

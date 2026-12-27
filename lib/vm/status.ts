@@ -161,6 +161,22 @@ function prState({ ticket, phase }: OpenPr, ticketBeingBuilt: string | undefined
   return ticket === ticketBeingBuilt ? 'being built' : 'a draft';
 }
 
+function waitLine(vm: Vm, { what, until, ticket }: NonNullable<StatusFile['waitsFor']>): string {
+  const at = until === null ? '' : localTime(vm, until);
+  switch (what) {
+    case 'limit':
+      return `Waiting for your usage limit to reset: goes on at ${at} (${ticket}).`;
+    case 'outage':
+      return `Claude takes no requests now: temper tries again at ${at} (${ticket}).`;
+    case 'login':
+      return `Claude can't sign in: see ${ticket}.`;
+    case 'billing':
+      return `Claude has a billing problem: see ${ticket}.`;
+    case 'claude-missing':
+      return `The program claude is missing: temper looks for it until ${at}.`;
+  }
+}
+
 function printNow(vm: Vm, state: ServiceState | null) {
   const report: Partial<StatusFile> | null = readStatus(vm);
   const at = state !== 'running' && report?.updatedAt;
@@ -169,6 +185,7 @@ function printNow(vm: Vm, state: ServiceState | null) {
     vm.out('  no report from the watcher yet');
     return;
   }
+  if (state === 'running' && report.waitsFor) vm.out(`  ${waitLine(vm, report.waitsFor)}`);
   // One line each, whatever the report holds.
   const line = (label: string, text: string) => vm.out(`  ${label.padEnd(11)}${text.replace(/\s+/g, ' ')}`);
   const { queue = [], prs = [], blocked = [], paused = [] } = report;

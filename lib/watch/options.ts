@@ -171,6 +171,8 @@ export function memoOf(opts: WatchOptions): Memo {
       prReplies: new Map(),
       conversationsRead: new Map(),
       saidToGoOn: new Set(),
+      claudeHold: null,
+      claudeMissingSince: null,
       blockedCursor: new Map(),
       settings: null,
       ctxs: null,

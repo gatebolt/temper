@@ -31,6 +31,7 @@ import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
 import { deleteLocalFiles } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
+import { whatItWaitsFor } from './waiting-for-claude.ts';
 
 export type CardFacts = { names: CardNames; criteria: string[]; settings: RepoSettings };
 
@@ -105,6 +106,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
       phase: phaseInWords(build.phase),
       startedAt,
     }),
+    waitsFor: () => whatItWaitsFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
     stop: (newest, why) =>
@@ -130,6 +132,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, events: [] },
     openRound: null,
+    waitsInARow: 0,
     installCommand: settings.install,
     isInstalled: false,
     newCard: null,
@@ -362,6 +365,7 @@ function roundOf(phase: Phase): Round | null {
 
 function phaseInWords(phase: Phase): string {
   if (phase.kind === 'trying-again') return `between two tries of ${workerOf(phase.round)}`;
+  if (phase.kind === 'waiting-for-claude') return `${workerOf(phase.round)}, waiting for Claude`;
   const round = roundOf(phase);
   if (round !== null) return workerOf(round);
   switch (phase.kind) {

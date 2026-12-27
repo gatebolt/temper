@@ -1169,6 +1169,40 @@ test('paused by the user', async () => {
   assert.match(text, /Building: {2}LINK-20/);
 });
 
+for (const [waitsFor, line] of [
+  [
+    { what: 'limit', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    'Waiting for your usage limit to reset: goes on at 14:06 (LINK-20).',
+  ],
+  [
+    { what: 'limit', until: '2026-12-19T14:06:00.000Z', ticket: 'LINK-20' },
+    'Waiting for your usage limit to reset: goes on at 2026-12-19 14:06 (LINK-20).',
+  ],
+  [
+    { what: 'outage', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    'Claude takes no requests now: temper tries again at 14:06 (LINK-20).',
+  ],
+  [{ what: 'login', until: null, ticket: 'LINK-18' }, "Claude can't sign in: see LINK-18."],
+  [{ what: 'billing', until: null, ticket: 'LINK-18' }, 'Claude has a billing problem: see LINK-18.'],
+  [
+    { what: 'claude-missing', until: '2026-12-17T14:15:00.000Z', ticket: null },
+    'The program claude is missing: temper looks for it until 14:15.',
+  ],
+] as const) {
+  test(`the watcher waits: ${line}`, async () => {
+    const t = await healthy();
+    t.report({ ...REPORT, waitsFor });
+    assert.ok(nowOf((await status(t)).text).startsWith(`Now\n  ${line}\n  Building:`));
+  });
+}
+
+test('a watcher that is stopped waits for nothing', async () => {
+  const t = await healthy();
+  t.state.active = 'inactive';
+  t.report({ ...REPORT, waitsFor: { what: 'login', until: null, ticket: 'LINK-18' } });
+  assert.doesNotMatch(nowOf((await status(t)).text), /sign in/);
+});
+
 test('stopped on purpose: only a warning, and what the watcher last reported is not passed off as now', async () => {
   const t = await healthy();
   t.state.active = 'inactive';

@@ -70,6 +70,7 @@ const BECAUSE = {
   ],
   'user-answered': [[{ kind: 'user-answered', answer: BY_A_ROLE, comments: ['c1'] }, 'you answered']],
   retried: [[{ kind: 'retried' }, 'you moved the card to Ready']],
+  'claude-back': [[{ kind: 'claude-back' }, 'Claude answers again']],
   'others-committed': [[{ kind: 'others-committed', from: 'a', to: 'b' }, 'others committed to the branch']],
   'base-merged': [[{ kind: 'base-merged' }, 'temper merged the base branch']],
   'scratch-cleared': [[{ kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch']],

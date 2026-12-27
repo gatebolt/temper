@@ -8,7 +8,7 @@ import { readVersion } from '../lib/version.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { BOT_EMAIL, ROOT, count, fake, pluginOf, setup, sleep } from './helpers/watch-setup.mjs';
+import { BOT_EMAIL, MIN, ROOT, count, fake, pluginOf, setup, sleep } from './helpers/watch-setup.mjs';
 
 const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
 const REFUSED = () => new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 });
@@ -106,7 +106,11 @@ test('a pause is acknowledged before the watcher exits on a rejected key', async
 async function exitAfterChange(t, opts, change, expected) {
   let changed = false;
   await assert.rejects(runWatcher({ ...t.opts, ...opts(() => changed), signal: AbortSignal.timeout(20_000),
-    sleep: async () => { if (!changed) { change(); changed = true; } } }), expected);
+    sleep: async () => {
+      if (changed) writeFileSync(t.clockFile, String(10 * MIN));
+      else change();
+      changed = true;
+    } }), expected);
   assert.equal(changed, true);
 }
 // A missing claude is noticed at the start of a cycle, so its file is enough.

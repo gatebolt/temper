@@ -1,5 +1,7 @@
 import type { Card } from '../board.ts';
+import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
+import { waitsForCard } from '../team/core/ticket/story-changes.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
@@ -9,6 +11,34 @@ import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
 // 'ran': there is more to do at once. 'working': a card is being built, and the next poll looks at it again.
 export type CycleStatus = 'ran' | 'working' | 'idle';
+
+export const mayStartRole = (m: Memo): boolean => m.claudeHold === null;
+
+// Over once its card is no longer in Blocked, wherever the user put it: the next card then tests Claude.
+export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board, cards }: Ctx): Promise<void> {
+  const { claudeHold } = m;
+  if (claudeHold?.projectId !== projectId) return;
+  const { cardId, ticket } = claudeHold;
+  await onCard(o, ticket, async () => {
+    // A listing comes in pages, and a card can fall between two of them.
+    const column = cards.find(({ id }) => id === cardId)?.column ?? (await board.columnOf(cardId));
+    if (column !== COLUMN.blocked) m.claudeHold = null;
+  });
+}
+
+// Their STATUS says that temper goes on with them.
+export async function tellWhoWaits(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
+  const { claudeHold, saidToGoOn } = m;
+  if (claudeHold === null) return;
+  const { ticket, told } = claudeHold;
+  const isUntold = ({ id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id) && !told.has(id);
+  for (const card of cards.filter(isUntold)) {
+    await onCard(o, card.ticket, async () => {
+      await continueStory(o, board, card, waitsForCard(ticket));
+      told.add(card.id);
+    });
+  }
+}
 
 // A build that has finished is held until everything it started is gone: until then no pause is acknowledged and no
 // other card is claimed.

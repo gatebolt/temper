@@ -86,13 +86,24 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
 export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): Advance {
   const ended = session.poll();
   if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
-  const team = { card: build.onTeam, progress: build.progress, worktree: worktreeOf(build), repo: ctx.host.repo };
+  const { onTeam: card, progress, waitsInARow } = build;
+  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow };
   const role = settleEndedRole(build, team, round, ended);
   const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
+  if (build.ending === null) holdOtherCards(build, ctx, role);
   const changes = afterReport(build, role);
   // The build itself gets these events only once this advance is entered.
   if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
-  return { phase: { kind: 'ended', role }, changes: { ending, ...changes } };
+  const waits = { waitsInARow: role.result.kind === 'unavailable' ? waitsInARow + 1 : 0 };
+  return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes } };
+}
+
+// Each of them would be Blocked for the same reason.
+function holdOtherCards({ m, card }: Build, { projectId }: Ctx, { result }: EndedRole): void {
+  if (result.kind !== 'unavailable') return;
+  const { kind: why } = result.why;
+  if (why !== 'login' && why !== 'billing') return;
+  m.claudeHold = { cardId: card.id, projectId, ticket: card.ticket, why, told: new Set() };
 }
 
 // Before the history is saved, so that whatever stops the card then, what the role reported still counts.
@@ -119,7 +130,7 @@ function eventOf({ round, result, accepted, asked }: EndedRole): CardEvent | nul
 export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
   const { ticket } = build;
   await ticket.hideRole();
-  const next = secondTryAfter(build, role)?.onCard.next ?? ticket.story().next;
+  const next = sameRoleAfter(build, role)?.onCard.next ?? ticket.story().next;
   await ticket.tryToWrite({ ...savingHistory(workerOf(role.round)), next });
   return { phase: { kind: 'saving', role } };
 }
@@ -130,11 +141,22 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
-  const after = secondTryAfter(build, role) ?? nextStepAfter(build, ctx, role);
+  const after = sameRoleAfter(build, role) ?? nextStepAfter(build, ctx, role);
   const onCard = after?.onCard ?? { next: null, place: {} };
   const refusedFiles = await saveRole(build, ctx, role, { ...onCard, isLastChance });
   if (after === null) return { phase: { kind: 'closing' } };
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
+}
+
+function sameRoleAfter(build: Build, role: EndedRole): AfterRole | null {
+  return secondTryAfter(build, role) ?? waitAfter(build, role);
+}
+
+function waitAfter({ ending, o }: Build, { round, trouble, ended }: EndedRole): AfterRole | null {
+  if (ending !== null || trouble?.kind !== 'wait') return null;
+  const errorText = redacted(ended.errorText, o);
+  const phase = { kind: 'waiting-for-claude', round, wait: trouble, errorText, isSaved: false } as const;
+  return { onCard: { next: workerOf(round), place: {} }, advance: { phase } };
 }
 
 function secondTryAfter({ ending }: Build, { round, tryAgain }: EndedRole): AfterRole | null {

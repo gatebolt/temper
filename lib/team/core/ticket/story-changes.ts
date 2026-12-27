@@ -1,4 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
+import { oneLine } from '../../../watch/text.ts';
+import type { Wait } from '../decisions/claude-trouble.ts';
 import {
   isFailing,
   type CardEvent,
@@ -12,7 +14,8 @@ import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
-import { keysLine } from './comments.ts';
+import { dateAndTime, keysLine } from './comments.ts';
+import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
@@ -37,6 +40,7 @@ type RoleEnd = Attachments & {
 
 type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
 
+const LONGEST_ERROR = 500;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
@@ -48,6 +52,7 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
   retried: 'you moved the card to Ready',
+  'claude-back': 'Claude answers again',
   'others-committed': 'others committed to the branch',
   'base-merged': 'temper merged the base branch',
   'scratch-cleared': 'temper took .scratch/ out of the branch',
@@ -115,6 +120,22 @@ function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'acce
 
 export function atWork(worker: string): Pick<CardStory, 'now'> {
   return { now: `${worker} is at work` };
+}
+
+// `error` is cut to size here, so it must be redacted already.
+export function waitsForClaude({ until, waitedFor }: Wait, error: string): Pick<CardStory, 'now'> {
+  const at = `${dateAndTime(until)} UTC`;
+  if (waitedFor === 'limit') return { now: `temper waits for your usage limit to reset, and goes on at ${at}` };
+  const now = `Claude takes no requests now, and temper tries again at ${at}`;
+  return { now: error === '' ? now : `${now}: ${oneLine(cutTo(LONGEST_ERROR, error))}` };
+}
+
+export function whyWaitsForClaude({ until }: Wait): string {
+  return `temper waits for Claude until ${dateAndTime(until)} UTC`;
+}
+
+export function waitsForCard(ticket: string): Pick<CardStory, 'now'> {
+  return { now: `temper goes on with this card once Claude can be used again: see ${ticket}` };
 }
 
 export function savingHistory(worker: string): Pick<CardStory, 'now'> {

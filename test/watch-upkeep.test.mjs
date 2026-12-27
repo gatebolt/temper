@@ -76,7 +76,7 @@ async function pollFor20Minutes(t, build = null) {
 const buildOf = (t, over = {}) => ({
   card: { id: t.tasks.s.id, ticket: 'KAN-1' }, claimedOn: { projectId: t.tasks.s.projectId }, letGo: async () => {},
   backUp: async () => {}, tick: async () => 'working', isRunning: () => true, isFinished: () => false, isOver: () => false,
-  current: () => null, ...over,
+  current: () => null, waitsFor: () => null, ...over,
 });
 
 test('failing upkeep of a draft never Blocks its card while a build holds it', async () => {

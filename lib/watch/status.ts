@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
+import { LONGEST_WITHOUT_CLAUDE_MS } from './refusals.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
 
@@ -71,6 +72,15 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
 // What temper is at: a card that lands goes before the one being built, which waits for it.
 const currentCard = (m: Memo) => m.current ?? m.build?.current() ?? null;
 
+function waitsFor({ claudeMissingSince, claudeHold, build }: Memo): StatusFile['waitsFor'] {
+  if (claudeMissingSince !== null) {
+    const until = new Date(claudeMissingSince + LONGEST_WITHOUT_CLAUDE_MS).toISOString();
+    return { what: 'claude-missing', until, ticket: null };
+  }
+  if (claudeHold !== null) return { what: claudeHold.why, until: null, ticket: claudeHold.ticket };
+  return build?.waitsFor() ?? null;
+}
+
 export function writeStatus(o: Options, m: Memo) {
   writeJson(o.paths.status, {
     updatedAt: new Date(o.now()).toISOString(),
@@ -80,6 +90,7 @@ export function writeStatus(o: Options, m: Memo) {
     watcherPaused: m.watcherPaused,
     kaneoRequestsLastMinute: m.keys?.client().recentRequests() ?? 0,
     actingAs: botIdentity(m),
+    waitsFor: waitsFor(m),
     skipped: [...m.skipped.values()],
   } satisfies StatusFile);
 }

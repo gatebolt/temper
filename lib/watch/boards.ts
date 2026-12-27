@@ -46,6 +46,7 @@ async function listedBoards(o: CycleOptions, m: Memo) {
   }
   // Not before the list is known to be right: a bad entry leaves its board out.
   letGoOfUnwatchedCards(m, boards);
+  if (!boards.some(({ id }) => id === m.claudeHold?.projectId)) m.claudeHold = null;
   return boards;
 }
 

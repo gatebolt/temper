@@ -3,6 +3,7 @@ import type { KeyRecord } from '../keys.ts';
 import type { Answers } from '../watch/answers.ts';
 import type { Backup } from './backup.ts';
 import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { Wait } from './core/decisions/claude-trouble.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -34,6 +35,8 @@ export type Phase =
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
   // The Architect found work that is not part of this card.
   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
+  // `isSaved`: the unfinished files of the role are committed.
+  | { kind: 'waiting-for-claude'; round: Round; wait: Wait; errorText: string; isSaved: boolean }
   | { kind: 'trying-again'; round: Round; failed: TryAgain }
   | { kind: 'handing-over' }
   | { kind: 'closing' }
@@ -52,6 +55,8 @@ type Changing = {
   progress: Progress;
   // Started, and without an accepted report so far.
   openRound: Round | null;
+  // How often Claude could not be used since a session last ended for another reason.
+  waitsInARow: number;
   installCommand: string | null;
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.

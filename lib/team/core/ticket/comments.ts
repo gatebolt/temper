@@ -230,6 +230,6 @@ function timeOf(at: number, startedAt: number): string {
   return day === startDay ? time : `${day} ${time}`;
 }
 
-function dateAndTime(at: number): string {
+export function dateAndTime(at: number): string {
   return new Date(at).toISOString().slice(0, 'YYYY-MM-DDTHH:MM'.length).replace('T', ' ');
 }

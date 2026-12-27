@@ -68,6 +68,7 @@ async function moveToInProgress(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, 
   const beingBuilt = build === null || build.isFinished() ? null : build.card.ticket;
   // Before STATUS is written, as Kaneo may write it without an answer.
   m.saidToGoOn.add(card.id);
+  m.claudeHold?.told.delete(card.id);
   await continueStory(o, ctx.board, card, goesOnSoon(isAnswered, beingBuilt));
   const why = isAnswered ? 'Going on with your answer' : 'Going on where it stopped';
   if (!(await canStillMove(ctx, card))) return;

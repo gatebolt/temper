@@ -7,6 +7,7 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
+import { troubleWith, type Trouble } from './core/decisions/claude-trouble.ts';
 import type { AcceptedRound, Progress } from './core/decisions/history.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
@@ -26,7 +27,7 @@ import {
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
-import { verdictOn } from './failed-tries.ts';
+import { verdictOn, type Verdict } from './failed-tries.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -52,12 +53,13 @@ export type EndedRole = {
   asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
   tryAgain: TryAgain | null;
+  trouble: Trouble | null; // with Claude, and not with what the role did
   designFiles?: string[];
   plan?: PlanTask[];
 };
 // `place` is empty when PROGRESS stays as it is.
 export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
-type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string };
+type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string; waitsInARow: number };
 
 export async function announceRole(
   work: RoleWork,
@@ -96,7 +98,11 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     outcome: `${workerOf(round)}: ${ended.stoppedByWatcher ? 'stopped by temper' : resultInWords(result)}`,
     ended,
   });
-  const verdict = verdictOn(round, result, redacted(ended.errorText, o), branch);
+  const errorText = redacted(ended.errorText, o);
+  const verdict =
+    result.kind === 'unavailable'
+      ? withoutClaude(troubleWith(result.why, { now: o.now(), triesSoFar: team.waitsInARow, errorText, branch }))
+      : { ...verdictOn(round, result, errorText, branch), trouble: null };
   const role = { round, ended, result, log, ...planning, ...verdict };
   try {
     const question = questionIn(result);
@@ -114,6 +120,10 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
     return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, tryAgain: null };
   }
+}
+
+function withoutClaude(trouble: Trouble): Verdict & { trouble: Trouble } {
+  return { problem: trouble.kind === 'ask-user' ? trouble.needs : null, tryAgain: null, trouble };
 }
 
 function questionIn(result: SessionResult): QuestionHandoff | null {

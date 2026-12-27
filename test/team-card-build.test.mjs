@@ -369,6 +369,7 @@ test('a missing claude stops the watcher, not the card', async () => {
   await assert.rejects(t.finish(), (err) => err instanceof ClaudeMissing);
   assert.equal(await t.column(), 'In Progress');
   assert.deepEqual(t.needsYou(), []);
+  assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper waits for the program claude, which is missing now\. /);
 });
 
 describe('the install', { concurrency: 3 }, () => {

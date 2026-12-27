@@ -84,6 +84,7 @@ export type CardBuild = {
   // Whether the card is finished and nothing that it started is left.
   isOver(): boolean;
   current(): CurrentCard;
+  waitsFor(): StatusFile['waitsFor'];
 };
 
 export type Memo = {
@@ -105,6 +106,10 @@ export type Memo = {
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
   // By card id: STATUS says that temper goes on with the card, and it has not started yet.
   saidToGoOn: Set<string>;
+  // The card that is Blocked as Claude's login or billing needs the user. Until it leaves Blocked, no role starts.
+  // `told`: the cards, by id, whose STATUS says so.
+  claudeHold: { cardId: string; projectId: string; ticket: string; why: 'login' | 'billing'; told: Set<string> } | null;
+  claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;
   settings: WatchSettings | null;
@@ -147,6 +152,12 @@ export type StatusFile = {
   watcherPaused: { since: string; idle: true } | null;
   kaneoRequestsLastMinute: number;
   actingAs: { name: string; email: string } | null;
+  // Why temper starts no role now. `until` is null when it waits for the user.
+  waitsFor: {
+    what: 'limit' | 'outage' | 'login' | 'billing' | 'claude-missing';
+    until: string | null;
+    ticket: string | null;
+  } | null;
   // `passes`: the watcher asks Kaneo again by itself, so nobody has to do anything.
   // `fix` is null when there is none to give, and not there when the bot's rights are the reason.
   skipped: { name: string; reason: string; passes?: boolean; fix?: string | null }[];

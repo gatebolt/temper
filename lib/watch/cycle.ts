@@ -1,6 +1,14 @@
 import { letGoOfDeletedCards } from '../team/stopped-cards.ts';
 import { COLUMN } from '../workflow.ts';
-import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
+import {
+  claimNext,
+  dropBuildIfOver,
+  endHoldIfOver,
+  mayStartRole,
+  tellWhoWaits,
+  tickBuild,
+  type CycleStatus,
+} from './building.ts';
 import { resolveClaude } from './refusals.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import { writeStatus } from './status.ts';
@@ -89,6 +97,11 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
     await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
     if (o.signal?.aborted) return 'idle';
     if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
+    await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
+    if (!mayStartRole(m)) {
+      await eachBoard((ctx) => tellWhoWaits(o, m, ctx));
+      return 'idle';
+    }
   }
   const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();

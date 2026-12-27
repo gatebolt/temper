@@ -9,7 +9,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { BRANCH, CODE, COST, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
-import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { MIN, ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import {
   filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
 } from './helpers/team-watcher.mjs';
@@ -260,7 +260,11 @@ describe('a watcher told to stop while a role works', () => {
 
 test('a claude that is gone stops the watcher, with the role stopped, the ticket true and a pause acknowledged', async () => {
   const t = await setup({ cards: [story()], gates: GATE, script: ARCHITECT_HANGS });
-  const watcher = watch(t);
+  let ahead = 0;
+  const watcher = watch(t, { sleep: async (ms) => {
+    if (!existsSync(t.opts.claude)) writeFileSync(t.clockFile, String(ahead += 5 * MIN));
+    await sleep(ms);
+  } });
   await roleStarted(t, 'architect card');
   const pause = writePause(t.home, 'update');
   rmSync(t.opts.claude);
