@@ -77,7 +77,8 @@ temper did: left it alone
 
 # Rules for the plan (user, 2026-12-27)
 
-- One pull request. Size each task at about 1.7 times the first guess, with two tasks per session. Show the real size before any code is written.
+- One pull request. Size each task at about 1.7 times the first guess, in four sessions (the user's change of 2026-12-27, in place of two tasks per session). Show the real size before any code is written.
+- The sessions: 1. tasks 1, 2 and 3, with the draft pull request after task 1; 2. tasks 4, 5 and 6; 3. tasks 7 and 8, with CI in place of typecheck, lint and the full suite; 4. the final session. A session that is compacted finishes the step, writes the handover and stops.
 - A `## Code design` section, shown in full at the start line.
 - A fresh reviewer attacks each task's design before its code.
 - While building, run single tests by name. Each file with new or changed tests runs once in full before the commit.

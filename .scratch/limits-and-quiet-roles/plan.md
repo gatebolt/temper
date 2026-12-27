@@ -40,17 +40,18 @@ Decided by the user on 2026-12-26 and 2026-12-27. It wins over every other line 
 
 ## Sessions
 
+Four sessions, decided by the user on 2026-12-27. This replaces two tasks per session.
+
 | Session | Work | Ends with |
 |---|---|---|
-| 1 | tasks 1 and 2; the draft pull request after task 1 | CI green, a handover on TEMPER-126 |
-| 2 | tasks 3 and 4 | the same |
-| 3 | tasks 5 and 6 | the same |
-| 4 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
-| 5 | the final session | the pull request marked ready |
+| 1 | tasks 1, 2 and 3; the draft pull request after task 1 | CI green, a handover on TEMPER-126 |
+| 2 | tasks 4, 5 and 6 | the same |
+| 3 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
+| 4 | the final session | the pull request marked ready |
 
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction.
 
-**Session 5, in this order:**
+**Session 4, in this order:**
 1. `git fetch`, and merge main when it moved. Never force-push.
 2. Whole-branch review by a fresh helper on the most capable model. It also decides every line of `minor-findings.md`.
 3. One wave of fixes, at most two rounds. Then `temper:check`'s panel and its fixes, at most two rounds.
@@ -427,7 +428,7 @@ TEMPER-200 is in Blocked. To go on: type temper start, then move the card to Rea
 
 ## Live test
 
-On snrdev-temper-01, repo temper-rig-ts, board RIGTS, by a helper of its own, from `live-test.md`, which session 4 writes from this section. Binding, from the user:
+On snrdev-temper-01, repo temper-rig-ts, board RIGTS, by a helper of its own, from `live-test.md`, which session 3 writes from this section. Binding, from the user:
 
 - **Claude's login on the box is never touched: no `/login`, no `/logout`, no `claude auth`, and nothing under `~/.claude` that holds it is read, moved or changed.**
 - A usage limit, a login problem and a billing problem are all imitated, in the same way. So is a role that hangs. A stand-in for `claude`, a script in `~/temper-126-live/`, starts the real one with the same arguments, unless a switch file names what to imitate. Then it prints the output that Claude Code gives for that, and exits. The service file points to the stand-in during the test and back to the real `claude` after it.
