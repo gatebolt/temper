@@ -6,10 +6,9 @@ import type { Ctx } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import type { Progress } from './core/decisions/history.ts';
-import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
-import { temperDid, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
+import { ownStepDone } from './progress-on-card.ts';
 
 type TakingUp = PhaseOf<'taking-up'>;
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
@@ -55,7 +54,7 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
   await assignBot(o, ctx, card);
   const did = phase.what === 'card' ? GOES_ON : FIX_STARTS[now];
   await ticket.write({
-    ...temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))),
+    ...ownStepDone(build, progress, did),
     isTooEarlyToMerge: now === 'no-drafts',
   });
   m.finishedCards.delete(card.id);

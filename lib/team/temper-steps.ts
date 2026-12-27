@@ -8,13 +8,14 @@ import { withDetails } from './core/decisions/stops.ts';
 import { inertOnGithub, reviewRecord } from './core/ticket/review-record.ts';
 import { runsTheGates } from './core/ticket/story-changes.ts';
 import type { FinishedCard } from './finished-cards.ts';
+import { placeOnCard } from './progress-on-card.ts';
 import { redacted } from './session-result.ts';
 
 type HandOver = {
   card: Card;
   ticket: CardTicket;
   prUrl: string | null;
-  finished: FinishedCard;
+  finished: FinishedCard & { tipAtHandOver: { commit: string } };
 };
 
 // `lastAtWork` is whoever could have changed the worktree since the last look, as in "the install".
@@ -33,8 +34,15 @@ export function branchProblem(worktree: CardWorktree, lastAtWork: string): strin
 
 // The label comes last: from then on the card is landing's.
 export async function handToLanding(o: Options, m: Memo, ctx: Ctx, { card, ticket, prUrl, finished }: HandOver) {
-  await ticket.write({ ...runsTheGates(), prUrl });
-  const record = inertOnGithub(redacted(reviewRecord(finished.progress.events), o));
+  const { names, tipAtHandOver } = finished;
+  const { events } = finished.progress;
+  const stage = runsTheGates();
+  const place = placeOnCard(
+    { o, card, branch: names.branch },
+    { events, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
+  );
+  await ticket.write({ ...stage, prUrl, ...place });
+  const record = inertOnGithub(redacted(reviewRecord(events), o));
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));
   // Before the label is made, as Kaneo may make it without an answer.
   m.finishedCards.set(card.id, finished);

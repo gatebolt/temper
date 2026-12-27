@@ -1,6 +1,6 @@
 import type { Board } from '../board.ts';
 import { prStore } from '../prs.ts';
-import { answersNow } from '../watch/answers.ts';
+import { answersNow, type Answers } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
 import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
@@ -17,10 +17,12 @@ import {
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
+import type { CardStory } from './core/ticket/story.ts';
+import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { saveUnfinishedWork, workerOf } from './round.ts';
 import { reasonOf } from './session-result.ts';
-import { deleteLocalFiles, hold } from './stopped-cards.ts';
+import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
 
@@ -148,13 +150,18 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupRes
 async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
   const { o, m, card, ticket, unsaved } = build;
   const { prUrl } = lastPush;
-  const isAllWritten = await ticket.tryToWrite({ ...temperStopped('and the card waits for you'), prUrl });
   const needs = lastPush.othersPushed ? withCommitsKept(build, stop) : stop;
-  const notSaved = textsIn([isAllWritten ? null : unsaved]);
   // Once: at a later try the question can be on the card already, and its answer too.
   if (needs.wayOn === 'answer') {
     build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
   }
+  const answersBefore = needs.wayOn === 'answer' ? build.answersBefore : null;
+  const isAllWritten = await ticket.tryToWrite({
+    ...temperStopped('and the card waits for you'),
+    prUrl,
+    ...placeAtStop(build, 'temper stopped, as its NEEDS YOU comment says', answersBefore),
+  });
+  const notSaved = textsIn([isAllWritten ? null : unsaved]);
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
   replyAfterBlock(build, build.progress.events, needs);
   hold(m, ctx, build, needs.wayOn);
@@ -162,9 +169,25 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
 
 type Leaving = { why: string; prUrl: string | null; left: readonly string[] };
 
-async function leaveCard({ o, card, ticket }: Build, ctx: Ctx, { why, prUrl, left }: Leaving): Promise<void> {
-  await ticket.tryToWrite({ ...temperStopped(`as ${why}`), prUrl, ...alsoTold(ticket.story(), o.now(), left) });
+async function leaveCard(build: Build, ctx: Ctx, { why, prUrl, left }: Leaving): Promise<void> {
+  const { o, card, ticket } = build;
+  await ticket.tryToWrite({
+    ...temperStopped(`as ${why}`),
+    prUrl,
+    ...alsoTold(ticket.story(), o.now(), left),
+    // The user was asked nothing, whatever an earlier try to block the card had read.
+    ...placeAtStop(build, why, null),
+  });
   await leaveWithUser(o, ctx, card);
+}
+
+// Before the card has a worktree there is nothing to go on from.
+function placeAtStop(build: Build, because: string, answersBefore: Answers | null): Partial<CardStory> {
+  if (build.worktree === null) return {};
+  const { events } = progressAtStop(build);
+  const tip = build.atStop?.tip.commit ?? null;
+  const ids = answersBefore === null ? null : [...answersBefore.keys()];
+  return placeOnCard(build, { events, now: { kind: 'stopped', tip, answersBefore: ids }, because, next: null });
 }
 
 function whatIsLeft(build: Build, lastPush: BackupResult, wayOn: WayOn): string[] {

@@ -124,6 +124,12 @@ function commitNote(invocation: Invocation, worktree: CardWorktree): void {
   if (invocation.role === 'check') worktree.clearScratch();
 }
 
+// Not so when the role goes on after a question or a stop, though its round has a refused try.
+export function isTryAfterRefusal({ failedTries, earlierSessions }: Round): boolean {
+  const refused = failedTries.at(-1);
+  return refused !== undefined && refused.sessionId === earlierSessions.at(-1);
+}
+
 export function workerOf({ step, failedTries }: Pick<Round, 'step' | 'failedTries'>): string {
   return failedTries.length === 0 ? workerInWords(step) : secondTryInWords(step);
 }

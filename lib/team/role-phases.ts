@@ -15,17 +15,25 @@ import {
 } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
+import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
-import { announceRole, saveRole, settleEndedRole, type EndedRole } from './role-steps.ts';
-import { soFarOf, workerOf } from './round.ts';
+import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
+import { isTryAfterRefusal, soFarOf, workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
-type AfterRole = { next: string | null; advance: Advance };
+type AfterRole = { onCard: StepOnCard; advance: Advance };
 
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
-  const refused = await announceRole(build, round, turnAfterInWords(build.progress, round.step));
+  const next = turnAfterInWords(build.progress, round.step);
+  const place = placeOnCard(build, {
+    events: build.progress.events,
+    now: { kind: 'role', worker: round.step, soFar: soFarOf(round) },
+    because: isTryAfterRefusal(round) ? 'its last report was refused' : undefined,
+    next,
+  });
+  const refused = await announceRole(build, round, { next, place });
   return refused === null ? { phase: { kind: 'announced', round } } : blocked(refused);
 }
 
@@ -99,7 +107,7 @@ function eventOf({ round, result, accepted, asked }: EndedRole): CardEvent | nul
 export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
   const { ticket } = build;
   await ticket.hideRole();
-  const next = secondTryAfter(build, role)?.next ?? ticket.story().next;
+  const next = secondTryAfter(build, role)?.onCard.next ?? ticket.story().next;
   await ticket.tryToWrite({ ...savingHistory(workerOf(role.round)), next });
   return { phase: { kind: 'saving', role } };
 }
@@ -111,14 +119,17 @@ export async function save(
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
   const after = secondTryAfter(build, role) ?? nextStepAfter(build, ctx, role);
-  const refusedFiles = await saveRole(build, ctx, role, { next: after?.next ?? null, isLastChance });
+  const onCard = after?.onCard ?? { next: null, place: {} };
+  const refusedFiles = await saveRole(build, ctx, role, { ...onCard, isLastChance });
   if (after === null) return { phase: { kind: 'closing' } };
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
 }
 
 function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): AfterRole | null {
   if (ending !== null || retryReason === null) return null;
-  return { next: secondTryInWords(round.step), advance: { phase: { kind: 'trying-again', round, why: retryReason } } };
+  // The announcement of the second try is what puts the refused one in PROGRESS.
+  const onCard = { next: secondTryInWords(round.step), place: {} };
+  return { onCard, advance: { phase: { kind: 'trying-again', round, why: retryReason } } };
 }
 
 function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | null {
@@ -126,7 +137,8 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
   const phase = phaseAfter(build, ctx, role);
   const isAskingMain = phase.kind === 'asking-main';
   const next = isAskingMain ? looksAtMain(build.onTeam.base).next : turnInWords(nextStep(build.progress));
-  return { next, advance: { phase } };
+  const place = placeOnCard(build, { events: build.progress.events, now: { kind: 'temper' }, next });
+  return { onCard: { next, place }, advance: { phase } };
 }
 
 function phaseAfter({ o, card, onTeam, newCard }: Build, ctx: Ctx, { round, result }: EndedRole): Phase {

@@ -11,11 +11,12 @@ import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.t
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { looksAtMain, temperDid, turnInWords } from './core/ticket/story-changes.ts';
+import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
+import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
@@ -124,9 +125,11 @@ function settingsOnMain({ branch, onTeam }: Build, ctx: Ctx): NeedsYou | Pick<Bu
 }
 
 async function install(build: Build): Promise<Advance> {
-  const { o, card, ticket, installCommand } = build;
+  const { o, card, ticket, installCommand, progress } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
-  await ticket.write({ now, next: 'the Architect' });
+  const next = turnInWords(nextStep(progress));
+  const place = placeOnCard(build, { events: progress.events, now: { kind: 'temper' }, next });
+  await ticket.write({ now, next, ...place });
   if (installCommand === null) {
     return { phase: { kind: 'between', lastAtWork: 'the checkout' }, changes: { isInstalled: true } };
   }
@@ -135,11 +138,12 @@ async function install(build: Build): Promise<Advance> {
   return { phase: { kind: 'installing', install: started }, changes: { atWork: started } };
 }
 
-async function lookAtInstall({ o, ticket, branch }: Build, phase: PhaseOf<'installing'>): Promise<Advance> {
+async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promise<Advance> {
+  const { ticket, branch, progress } = build;
   const state = phase.install.poll();
   if (state === 'running') return { phase };
   if (state.failed !== null) return blocked(stopped(withDetails('The install failed', [state.failed]), branch));
-  await ticket.write(temperDid(ticket.story(), o.now(), 'temper installed the packages', 'the Architect'));
+  await ticket.write(ownStepDone(build, progress, 'temper installed the packages'));
   return { phase: { kind: 'between', lastAtWork: 'the install' }, changes: { isInstalled: true } };
 }
 
@@ -180,7 +184,7 @@ async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<
   }
   const progress = blamedOnCard(build.progress);
   const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
-  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  await ticket.write(ownStepDone(build, progress, did));
   return { phase: { kind: 'between', lastAtWork: phase.lastAtWork }, changes: { progress } };
 }
 
@@ -243,9 +247,8 @@ function costProblem({ o, card }: Build): string | null {
 }
 
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {
-  const { o, ticket } = build;
   const progress = { ...build.progress, events: [...build.progress.events, event] };
-  await ticket.write(temperDid(ticket.story(), o.now(), did, turnInWords(nextStep(progress))));
+  await build.ticket.write(ownStepDone(build, progress, did));
   return { phase: { kind: 'between', lastAtWork: "temper's own step" }, changes: { progress } };
 }
 

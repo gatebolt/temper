@@ -5,6 +5,8 @@ export type CardStory = {
   prUrl: string | null;
   // While a fix runs in a repo that has no drafts.
   isTooEarlyToMerge: boolean;
+  // The card's place, line by line. Empty until it has a worktree.
+  progress: string[];
   now: string;
   next: string | null;
   steps: { at: number; text: string; cost: StepCost }[];
@@ -17,6 +19,7 @@ export function newStory(startedAt: number): CardStory {
     startedAt,
     prUrl: null,
     isTooEarlyToMerge: false,
+    progress: [],
     now: 'temper is getting the card ready',
     next: 'the Architect',
     steps: [],

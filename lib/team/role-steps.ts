@@ -24,6 +24,7 @@ import {
   roleStarts,
   roundEndInWords,
 } from './core/ticket/story-changes.ts';
+import type { CardStory } from './core/ticket/story.ts';
 import type { QuestionHandoff, SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
@@ -53,9 +54,15 @@ export type EndedRole = {
   designFiles?: string[];
   plan?: PlanTask[];
 };
+// `place` is empty when PROGRESS stays as it is.
+export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
 type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string };
 
-export async function announceRole(work: RoleWork, round: Round, next: string): Promise<NeedsYou | null> {
+export async function announceRole(
+  work: RoleWork,
+  round: Round,
+  { next, place }: StepOnCard & { next: string },
+): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
   const { step, order } = round;
   const { sessionId, note, retryNotes } = order.invocation;
@@ -68,7 +75,7 @@ export async function announceRole(work: RoleWork, round: Round, next: string): 
   }
   await ticket.showRole(step.role);
   const start = { at: o.now(), worker: workerOf(round), step, note: noteFileText(note, retryNotes) };
-  await ticket.write(roleStarts(ticket.story(), { ...start, links, missing, next }));
+  await ticket.write({ ...roleStarts(ticket.story(), { ...start, links, missing, next }), ...place });
   return null;
 }
 
@@ -128,14 +135,14 @@ export async function saveRole(
   work: RoleWork,
   ctx: Ctx,
   role: EndedRole,
-  { next, isLastChance }: { next: string | null; isLastChance: boolean },
+  { next, place, isLastChance }: StepOnCard & { isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
   const worker = workerOf(round);
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
-  await ticket.write(
-    roleEnded(ticket.story(), {
+  await ticket.write({
+    ...roleEnded(ticket.story(), {
       at: ended.endedAt,
       worker,
       end: ended.stoppedByWatcher
@@ -151,7 +158,8 @@ export async function saveRole(
       missing,
       next,
     }),
-  );
+    ...place,
+  });
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // Until the round is over, a later session of it may prove its work with what this one ran.
   if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);

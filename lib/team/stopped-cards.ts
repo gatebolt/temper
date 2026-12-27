@@ -54,7 +54,7 @@ function hasUntoldQuestion({ wayOn, progress }: StoppedCard): boolean {
   return wayOn !== 'answer' && talkIn(progress.events).open?.askedOf === 'user';
 }
 
-function progressAtStop({ progress: { plan, events }, openRound }: Build): Progress {
+export function progressAtStop({ progress: { plan, events }, openRound }: Build): Progress {
   return { plan, events: [...events, { kind: 'stopped', soFar: openRound === null ? null : soFarOf(openRound) }] };
 }
 

@@ -22,9 +22,11 @@ export type EndedFacts = {
   endedAt: number;
 };
 
+type HeadingFacts = { buildStarted: string; part: number };
 type Section = { title: string; explanation: string; entries: Entry[] };
 
 const BLANK_LINE = '\n\n';
+const PROGRESS_TITLE = '📍 **PROGRESS**';
 const REPORTS_TITLE = '📄 **REPORTS**';
 const BUILD_STARTED = ' — build started ';
 const LATER_PART = ', part ';
@@ -33,7 +35,8 @@ const UNKNOWN = 'unknown';
 const TIMES = 'Times are UTC; a time without a date is on the day the build started.';
 
 export function ticketComments(story: CardStory, room: number): TicketComment[] {
-  return [statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
+  const progress = story.progress.length === 0 ? [] : [progressSection(story)];
+  return [...progress, statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
 }
@@ -42,9 +45,12 @@ export function isLaterPartOf(heading: string, line: string): boolean {
   return line.startsWith(`${heading}${LATER_PART}`) && /^\d+$/.test(line.slice(heading.length + LATER_PART.length));
 }
 
+export const progressHeading = (line: string): HeadingFacts | null => headingFacts(PROGRESS_TITLE, line);
+export const reportsHeading = (line: string): HeadingFacts | null => headingFacts(REPORTS_TITLE, line);
+
 // `buildStarted` sorts as text in the order of time.
-export function reportsHeading(line: string): { buildStarted: string; part: number } | null {
-  const start = `${REPORTS_TITLE}${BUILD_STARTED}`;
+function headingFacts(title: string, line: string): HeadingFacts | null {
+  const start = `${title}${BUILD_STARTED}`;
   if (!line.startsWith(start)) return null;
   const [buildStarted, part] = line.slice(start.length).split(LATER_PART);
   return { buildStarted, part: Number(part ?? 1) };
@@ -108,6 +114,14 @@ function versionsText(versions: Versions | null, temperVersion: string | null): 
     `superpowers ${versions?.superpowers ?? UNKNOWN}`,
     `mattpocock-skills ${versions?.skills ?? UNKNOWN}`,
   ].join(', ');
+}
+
+function progressSection({ progress }: CardStory): Section {
+  return {
+    title: PROGRESS_TITLE,
+    explanation: 'Where this card is. temper goes on from here.',
+    entries: progress.map((line) => plainEntry('\n', 'The place of the card', line)),
+  };
 }
 
 function statusSection(story: CardStory): Section {

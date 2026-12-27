@@ -3,10 +3,11 @@ import { redact } from '../events.ts';
 import { BotLoginError } from '../kaneo-auth.ts';
 import { KaneoError } from '../kaneo.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { isLaterPartOf, ticketComments, type TicketComment } from './core/ticket/comments.ts';
+import { isLaterPartOf, progressHeading, ticketComments, type TicketComment } from './core/ticket/comments.ts';
 import type { CardStory } from './core/ticket/story.ts';
 
 export type TicketWriter = { write(story: CardStory): Promise<void> };
+type ProgressPart = { buildStarted: string; part: number; updatedAt: string; lines: string[] };
 
 const START = `${MARKER} `;
 const ROOM = COMMENT_MAX - START.length;
@@ -77,6 +78,31 @@ export function redactedStory(story: CardStory, secrets: string[]): CardStory {
   return JSON.parse(
     JSON.stringify(story, (_key, value: unknown) => (typeof value === 'string' ? redact(value, forms) : value)),
   );
+}
+
+// Null when temper never wrote one, or when a part of it is missing.
+export function progressOnCard(comments: readonly Comment[], botId: string): string[] | null {
+  const written = comments.filter(({ userId }) => userId === botId).flatMap(progressPart);
+  const newestBuild = written
+    .map(({ buildStarted }) => buildStarted)
+    .toSorted()
+    .at(-1);
+  const inOrderOfChange = written
+    .filter(({ buildStarted }) => buildStarted === newestBuild)
+    .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  const parts = [...new Map(inOrderOfChange.map((one) => [one.part, one])).values()]
+    .filter(({ lines }) => !lines.includes(NOTHING_MORE))
+    .toSorted((a, b) => a.part - b.part);
+  if (parts.length === 0 || parts.some(({ part }, index) => part !== index + 1)) return null;
+  return parts.flatMap(({ lines }) => lines);
+}
+
+function progressPart({ content, updatedAt = '' }: Comment): ProgressPart[] {
+  if (!content.startsWith(START)) return [];
+  const [firstLine, ...rest] = content.slice(START.length).split('\n');
+  const heading = progressHeading(firstLine);
+  // An empty line stands between the explanation and what it explains.
+  return heading === null ? [] : [{ ...heading, updatedAt, lines: rest.slice(rest.indexOf('') + 1) }];
 }
 
 function idsByFirstLine(comments: readonly Comment[]): Map<string, string[]> {

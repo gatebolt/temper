@@ -71,7 +71,8 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
       isOnTicket = false;
       // After a crash, the claim corrects the ticket from this file.
       saveStory(lastTried);
-      await writer.write({ ...story, now });
+      // PROGRESS never goes back to an older step.
+      await writer.write({ ...story, now, progress: lastTried.progress });
     },
     async showRole(role) {
       if (shownRole === role) return;
