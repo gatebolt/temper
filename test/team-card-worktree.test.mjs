@@ -1147,6 +1147,14 @@ test('a worktree that git had not finished is made again, and no file counts as 
   assert.deepEqual([opened.head(), opened.changedFiles(), existsSync(join(adminOf(t.clone), 'locked'))], [sha, [], false]);
 });
 
+test('a worktree that the user locked is left alone when its folder is gone', () => {
+  const t = cardAtWork();
+  git(t.clone, 'worktree', 'lock', t.worktree.path);
+  rmSync(t.worktree.path, { recursive: true });
+  assert.throws(() => reopened(t), /locked/);
+  assert.ok(git(t.clone, 'worktree', 'list').includes(SLUG));
+});
+
 test("a branch that only GitHub has is opened from GitHub's newest commit", () => {
   const { ctx, host, pushFiles, clone } = cardRepo();
   const sha = pushFiles({ 'theirs.txt': 'theirs\n' }, 'feat/KAN-12-export-the-list-as-csv');

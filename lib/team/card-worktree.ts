@@ -123,7 +123,9 @@ export function openWorktree(ctx: Ctx, names: CardNames): CardWorktree | NotTake
       return opened.isOnBranch() ? opened : notItsWorktree(folder, branch);
     }
   }
-  if (entry !== null) safeGit(ctx.clone, ['worktree', 'remove', '--force', '--force', folder]);
+  // The second one takes away git's own lock on a half-made worktree. One that the user locked stays.
+  const force = isHalfMade ? ['--force', '--force'] : ['--force'];
+  if (entry !== null) safeGit(ctx.clone, ['worktree', 'remove', ...force, folder]);
   return worktreeFromBranch(ctx, names);
 }
 
