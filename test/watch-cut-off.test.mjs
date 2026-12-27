@@ -22,6 +22,7 @@ const DESIGN = '.scratch/kan-1-export-csv/design.md';
 const HANGS_ONCE = Object.fromEntries(TEAM.map((worker) => [worker, [[HANG], session(...GOOD_WORK[worker])]]));
 const ARCHITECT_HANGS = { 'architect card': [[HANG], [HANG]] };
 const KILLED = 'temper was killed';
+const ARCHITECT_FOUND = 'The Architect (the whole card, round 1): its report and its commits are in the branch';
 
 const poll = (t) => runCycle(t.opts);
 const polls = async (t, times) => { for (let i = 0; i < times; i += 1) await poll(t); };
@@ -129,6 +130,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     await t.move('s', 'Ready');
     await untilRole(t, 'engineer 1');
     assert.deepEqual(rolesOf(t).slice(1), ['architect card', 'tech-lead card', 'tech-lead card', 'engineer 1']);
+    assert.equal(count(t.comment('s', 'STATUS'), ARCHITECT_FOUND), 1, t.comment('s', 'STATUS'));
   });
 
   // Its write reached Kaneo each time, and temper never knew.

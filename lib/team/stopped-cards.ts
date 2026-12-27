@@ -35,7 +35,7 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
     files,
     wayOn,
     answersBefore,
-    checked: [],
+    checked: build.checked,
   });
 }
 
