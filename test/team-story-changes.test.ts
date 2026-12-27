@@ -10,12 +10,8 @@ const ARCHITECT: HandoffName = { role: 'architect', task: 'card', round: 1, sess
 const COMMITS = { startCommit: 'a', endCommit: 'b' };
 const SO_FAR: RoundSoFar = { startCommit: 'a', sessions: [], refusedTries: [], model: 'Opus', reason: BY_A_ROLE };
 
-const finding = (id: string, severity: Finding['severity']): Finding => ({
-  id,
-  severity,
-  location: BY_A_ROLE,
-  text: BY_A_ROLE,
-});
+const blocking = (id: string): Finding => ({ id, severity: 'blocking', location: BY_A_ROLE, text: BY_A_ROLE });
+const minor = (id: string): Finding => ({ id, severity: 'minor', location: null, text: BY_A_ROLE });
 const done = (name: HandoffName, more: Partial<DoneHandoff> = {}): DoneHandoff => ({
   ...name,
   kind: 'done',
@@ -38,12 +34,12 @@ const asked = (to: QuestionHandoff['to']) =>
   ({ kind: 'asked', handoff: asking(to), soFar: SO_FAR, endCommit: 'b' }) as const;
 const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', failure }) as const;
 
-const FOUND = [finding('R1', 'blocking'), finding('R2', 'note'), finding('R3', 'blocking')];
+const FOUND = [blocking('R1'), minor('R2'), blocking('R3')];
 
 const BECAUSE = {
   round: [
     [round(done(ARCHITECT)), 'the Architect has finished'],
-    [round(done(REVIEWER, { findings: [finding('R2', 'note')] })), 'the Reviewer (task 1) has finished'],
+    [round(done(REVIEWER, { findings: [minor('R2')] })), 'the Reviewer (task 1) has finished'],
     [round(done(REVIEWER, { findings: FOUND })), 'the Reviewer (task 1) found R1, R3'],
     [round(done({ ...ARCHITECT, role: 'qa' }, { fields: { result: 'fail' } })), 'QA found something that fails'],
   ],

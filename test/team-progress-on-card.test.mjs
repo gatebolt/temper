@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
@@ -107,7 +107,7 @@ test('PROGRESS is right after every step of a whole build', async () => {
   assert.equal(lineIn(linesOnCard(t), 'next'), 'next: you merge the pull request');
 });
 
-describe('while Kaneo fails', { concurrency: 2 }, () => {
+describe('while Kaneo fails', { concurrency: 3 }, () => {
   test('a step that Kaneo has half taken stays in PROGRESS, and no next role starts', async () => {
     const t = await claimed({ work: { 'tech-lead card': [HANG] } });
     await t.untilRunning('architect card');
@@ -121,6 +121,32 @@ describe('while Kaneo fails', { concurrency: 2 }, () => {
     kaneoIsBack();
     await t.untilRunning('tech-lead card');
     assert.deepEqual(workersIn(placeNow(t).events), ['architect card']);
+  });
+
+  test('a step that Kaneo has half taken stays in PROGRESS and in the story file when the user then moves the card', async () => {
+    const t = await claimed();
+    await t.untilRunning('architect card');
+    const editsWorkAgain = refuseEdits(t, KANEO_DOWN, (text) => text.includes('**REPORTS**'));
+    await untilOutage(t);
+    assert.deepEqual(workersIn(placeNow(t).events), ['architect card']);
+    editsWorkAgain();
+    await t.usersBoard.moveCard(t.task.id, 'Backlog');
+    const { board } = t.ctx;
+    const { columnOf } = board;
+    board.columnOf = async () => {
+      throw KANEO_DOWN;
+    };
+    const written = recordProgress(t);
+    for (let i = 0; i < 3; i += 1) {
+      await pollInOutage(t, 1);
+      assert.match(t.comment('REPORTS'), /from the Architect/);
+      assert.deepEqual(workersIn(placeNow(t).events), ['architect card']);
+      assert.deepEqual(workersIn(read(JSON.parse(readFileSync(t.storyFile, 'utf8')).progress).events), ['architect card']);
+    }
+    board.columnOf = columnOf;
+    await t.finish();
+    for (const { lines } of written) assert.deepEqual(workersIn(read(lines).events), ['architect card']);
+    assert.equal(placeNow(t).now.kind, 'stopped');
   });
 
   test('after a role, no next role starts, and PROGRESS is right once Kaneo is back', async () => {

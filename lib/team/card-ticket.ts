@@ -38,9 +38,12 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
   const saveStory = (saved: CardStory) =>
     writeJson(storyFile(options, card.ticket), redactedStory(saved, options.secrets()));
 
+  // What a write starts from. PROGRESS never goes back to an older step, as a failed write may have put it on the ticket.
+  const storyToChange = (): CardStory => ({ ...story, progress: lastTried.progress });
+
   // The story changes only once the ticket has it, so a change that failed can be made again without adding it twice.
   async function write(changes: Partial<CardStory>): Promise<void> {
-    const changed = { ...story, ...changes };
+    const changed = { ...storyToChange(), ...changes };
     if (isOnTicket && isDeepStrictEqual(changed, story)) return;
     isOnTicket = false;
     lastTried = changed;
@@ -71,8 +74,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
       isOnTicket = false;
       // After a crash, the claim corrects the ticket from this file.
       saveStory(lastTried);
-      // PROGRESS never goes back to an older step.
-      await writer.write({ ...story, now, progress: lastTried.progress });
+      await writer.write({ ...storyToChange(), now });
     },
     async showRole(role) {
       if (shownRole === role) return;
