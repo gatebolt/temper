@@ -49,12 +49,17 @@ function whoWasAtWork({ progress }: Pick<Build, 'progress'>, wasAt: Now): string
 const workerAtWork = ({ worker, soFar }: RoleAtWork): string =>
   workerOf({ step: worker, failedTries: soFar.refusedTries });
 
-// PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did.
+// PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did. Null too when the next step cannot be
+// worked out, as that must not break the stop.
 function workerOfLastStop(progress: Progress): string | null {
   const last = progress.events.at(-1);
   if (last?.kind !== 'stopped' || last.soFar === null) return null;
-  const step = nextStep(progress);
-  return step.kind === 'run' ? workerInWords(step) : null;
+  try {
+    const step = nextStep(progress);
+    return step.kind === 'run' ? workerInWords(step) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Gives what the card is told of it: nothing when it has the log already, or when this machine has none.

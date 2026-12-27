@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { mirrorDir } from '../lib/paths.ts';
@@ -8,6 +8,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import {
   bash, BRANCH, CODE, commit, FAILS, GATE, GOOD_WORK, HANG, report, teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
+import { commitFiles } from './helpers/card-repo.mjs';
 import { asksUser, codeOf, decides, fix, RUN_TEST, session, testOf } from './helpers/fix-sessions.mjs';
 import { filesAt, kill, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -222,6 +223,30 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     await untilStopped(t, 2);
     await polls(t, 3);
     assert.deepEqual([t.columnNow('s'), t.calls().length], ['Blocked', 2]);
+  });
+
+  // The Tech lead's report on the branch then splits the card and names no plan, so no next step can be worked out.
+  function loseThePlan(t) {
+    const folder = '.scratch/kan-1-export-csv/handoffs';
+    const file = readdirSync(join(worktreeOf(t), folder)).find((name) => name.includes('tech-lead'));
+    const path = join(worktreeOf(t), folder, file);
+    const split = 'points: 8\nsplit:\n- 5 points — Export to CSV — C1\n- 3 points — Import from CSV — C2\ndone';
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/^(points|plan|tasks): .*\n/gm, '').replace(/^done$/m, split));
+    const withoutPlan = commitFiles(worktreeOf(t), {}).slice(0, 12);
+    const progress = fake.state.comments.find(({ content }) => content.includes('**PROGRESS**') && content.includes('card: KAN-1\n'));
+    progress.content = progress.content.replace(/(- tech-lead, .*\.\.)[\da-f]{12}/, `$1${withoutPlan}`);
+    assert.ok(progress.content.includes(withoutPlan));
+    rmSync(join(t.state, 'cards', 'KAN-1.story.json')); // or temper writes its own PROGRESS over this one
+  }
+
+  test('a card whose next step can not be worked out is Blocked all the same, and another card starts', async () => {
+    const t = await building({ 'engineer 1': [[FAILS]] }, { cards: [story({ key: 'b' })] });
+    await killedOnce(t, () => isStoppedOnCard(t), 'PROGRESS to say stopped');
+    loseThePlan(t);
+    await untilStopped(t);
+    await pollUntil(t, () => sessionTickets(t).includes('KAN-2'), 'the other card to start');
+    assert.match(t.needsYou('s')[0], /temper stopped between two steps\.[^]*temper cannot work out what comes next/);
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
   });
 
   test('a normal stop that was killed before the move to Blocked is no drag either', async () => {
