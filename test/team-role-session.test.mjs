@@ -299,6 +299,9 @@ describe('a role session', { concurrency: 4 }, () => {
     ['stderr when the final report gives none', [{ stderr: 'it broke' }, { errorResult: {} }], true, 'it broke'],
     ['a stray output line when stderr is empty', [{ raw: 'no such option' }, { exit: 1 }], null, 'no such option'],
     ['nowhere when nothing was said', [{ exit: 1 }], null, ''],
+    ['stderr when the process fails after a good report',
+      [{ resultEvent: { result: 'All done' } }, { stderr: 'it broke' }, { exit: 3 }], false, 'it broke'],
+    ['nowhere when the session ended well', [{ stderr: 'a warning' }, { resultEvent: { result: 'All done' } }], false, ''],
   ]) {
     test(`the error text comes from ${what}`, async () => {
       const end = await ended(await rig().start(actions));

@@ -236,7 +236,7 @@ for (const [what, retryNotes] of [
   test(`a list of retry notes ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
     assert.throws(() => readEvalCase(file), {
-      message: `${file}: invocation.retryNotes is not a list of refused handoffs, decisions and answers, each with its reason's fields`,
+      message: `${file}: invocation.retryNotes is not a list of failed tries, decisions and answers, each with its reason's fields`,
     });
   });
 }

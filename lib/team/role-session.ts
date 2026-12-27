@@ -14,8 +14,8 @@ import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
 import { noteFileText } from './core/note.ts';
 import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
-import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
 import { whyEnded, type EndCause } from './core/why-ended.ts';
+import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
 import type { TeamContext } from './role-command.ts';
 
 export type SessionEnded = {
@@ -158,7 +158,7 @@ async function finalFacts(preparation: Preparation, { session, output }: Running
   return {
     ...howItEnded(team.options, output, atExit),
     reportedError: report?.isError ?? null,
-    errorText: redact(errorTextOf(session, output), withJsonForms(secrets())),
+    errorText: redact(errorTextOf(session, output, atExit), withJsonForms(secrets())),
     usage: transcriptUsage ?? output.usage(),
     versions: output.versions(),
     context: output.context(),
@@ -166,17 +166,20 @@ async function finalFacts(preparation: Preparation, { session, output }: Running
 }
 
 function howItEnded({ signal }: TeamContext['options'], output: OutputReader, atExit: AtExit) {
-  const endedWell = !atExit.stoppedByWatcher && atExit.exit.code === 0 && output.finalReport()?.isError === false;
+  const endedWell = !atExit.stoppedByWatcher && isGoodEnd(output, atExit);
   // systemd ends the roles together with temper, before temper stops them itself.
   const stoppedByWatcher = atExit.stoppedByWatcher || (!endedWell && signal?.aborted === true);
   const [apiError, apiFailure, limit] = [output.apiError(), output.apiFailure(), output.limit()];
   return { stoppedByWatcher, cause: whyEnded({ endedWell, stoppedByWatcher, apiError, apiFailure, limit }) };
 }
 
-function errorTextOf(session: Session, output: OutputReader): string {
-  const report = output.finalReport();
-  if (report?.isError === false) return '';
-  return report?.errorText || session.lastStderrLine() || output.lastStrayLine() || '';
+function isGoodEnd(output: OutputReader, { exit }: AtExit): boolean {
+  return exit.code === 0 && output.finalReport()?.isError === false;
+}
+
+function errorTextOf(session: Session, output: OutputReader, atExit: AtExit): string {
+  if (isGoodEnd(output, atExit)) return '';
+  return output.finalReport()?.errorText || session.lastStderrLine() || output.lastStrayLine() || '';
 }
 
 async function cleanUp(preparation: Preparation): Promise<KeyRecord[]> {

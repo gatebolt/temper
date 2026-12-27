@@ -925,9 +925,11 @@ do. Every commit stays on its branch. These stop a card:
   branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it gets stuck, has a question that only you can settle, crashes or
-  ends without a report temper can accept two times, or leaves changed files that aren't
-  committed.
+- **A role:** it gets stuck, has a question that only you can settle, fails two tries, by a
+  crash or a report temper can't accept, or leaves changed files that aren't committed.
+- **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
+  other card starts until you have put it right and moved this card to Ready. If you move
+  the card elsewhere or delete it, temper tries the next one.
 - **The work:** the Tech lead sizes the card above 5 points, or a fix still fails
   [after somebody senior decided](#when-something-goes-wrong).
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
@@ -997,6 +999,15 @@ What you can do depends on where it stopped:
   close the pull request, and the card moves to Backlog.
 - **Its landing failed after a restart.** Finish the card yourself, or start again, both as
   above.
+
+A usage limit or an outage of Claude doesn't stop the card, and uses up no try. The card stays
+in In Progress, and no other card starts. temper goes on by itself: one minute after the limit
+resets, or, when Claude gives no time, after 1 minute and then longer each time, up to 15
+minutes. STATUS and `temper status` say until when. Finished pull requests are followed
+meanwhile. If temper ends during the wait, the card goes to Blocked, as always.
+
+When the program `claude` is missing, as during its own update, temper looks for it for 10
+minutes before the watcher stops.
 
 When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop.
 temper tries GitHub again on every round. With Kaneo down, it waits 65 seconds, then
