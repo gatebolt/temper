@@ -36,8 +36,8 @@ export const SKILLS = [...new Set(Object.values(ROLE_SPECS).flatMap(({ skills })
 export const HANG = { sleep: 600_000 };
 export const COST = 0.25;
 export const DONE = { resultEvent: { usage: { input_tokens: 5, output_tokens: 7 }, total_cost_usd: COST } };
-// A session that ends with an error, which stops the card at once.
-export const FAILS = { resultEvent: { ...DONE.resultEvent, is_error: true } };
+// A session that ends with an error that a second try cannot help, so that the card stops at once.
+export const FAILS = { apiError: 'model_not_found', resultEvent: { ...DONE.resultEvent, is_error: true } };
 
 const SLUG = 'kan-1-export-csv';
 export const CODE = 'lib/export/csv.ts';

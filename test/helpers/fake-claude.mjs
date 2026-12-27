@@ -8,13 +8,14 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 // A stand-in for `claude -p "<a role's start message>"`. It appends {pid, argv, cwd, env} as one JSON line to
 // $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the session: the key is its session
 // id, else "<ticket> <role> <task>", else "*". A list of sessions in place of the actions has one for each start of that role on
-// that task.
+// that task. A session with no actions of its own fails, and a second try cannot help it.
 // Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
 //   {errorResult: usage}    an is_error result event
 //   {resultEvent: fields}   a result event with exactly these fields (modelUsage, total_cost_usd)
+//   {apiError, resultEvent} the same, after the message in which claude names the API error that ended its turn
 //   {stderr: text}          a line on stderr
 //   {board: [verb, args]}   any real temper-board verb
 //   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
@@ -57,9 +58,10 @@ const workerOf = (call) => {
   return [call.env.TEMPER_CARD, role, task].join(' ');
 };
 const worker = workerOf({ argv, env: process.env });
-const scripted = script[sessionId] ?? script[worker] ?? script['*'] ?? [];
+const NOTHING_SCRIPTED = [{ apiError: 'model_not_found', resultEvent: { is_error: true } }];
+const scripted = script[sessionId] ?? script[worker] ?? script['*'] ?? NOTHING_SCRIPTED;
 const earlierStarts = earlierCalls.filter((call) => workerOf(call) === worker).length;
-const actions = Array.isArray(scripted[0]) ? scripted[earlierStarts] ?? [] : scripted;
+const actions = Array.isArray(scripted[0]) ? scripted[earlierStarts] ?? NOTHING_SCRIPTED : scripted;
 
 const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 const transcript = join(transcriptDir, sessionId + '.jsonl');
@@ -128,7 +130,13 @@ for (const a of actions) {
   else if ('raw' in a) process.stdout.write(a.raw + '\\n');
   else if ('stderr' in a) process.stderr.write(a.stderr + '\\n');
   else if ('result' in a) out({ type: 'result', subtype: 'success', is_error: false, usage: a.result });
-  else if ('resultEvent' in a) out({ type: 'result', subtype: 'success', is_error: false, ...a.resultEvent });
+  else if ('resultEvent' in a) {
+    if ('apiError' in a) {
+      const message = { role: 'assistant', content: [{ type: 'text', text: 'API Error' }] };
+      out({ type: 'assistant', parent_tool_use_id: null, error: a.apiError, message });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, ...a.resultEvent });
+  }
   else if ('errorResult' in a) out({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: a.errorResult });
   else if ('board' in a) board(a.board[0], a.board[1]);
   else if ('sh' in a) {

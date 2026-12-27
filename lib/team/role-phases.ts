@@ -28,7 +28,7 @@ import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
-import { isTryAfterRefusal, soFarOf, workerOf } from './round.ts';
+import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
@@ -39,7 +39,7 @@ export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Pro
   const place = placeOnCard(build, {
     events: build.progress.events,
     now: { kind: 'role', worker: round.step, soFar: soFarOf(round) },
-    because: isTryAfterRefusal(round) ? 'its last report was refused' : undefined,
+    because: whyTriedAgain(round),
     next,
   });
   const refused = await announceRole(build, round, { next, place });
@@ -72,7 +72,10 @@ export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-star
 export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<Advance> {
   const { o, ticket, prUrl } = build;
   const { round, session } = phase;
-  if (session.poll().state === 'ended') return endRole(build, ctx, phase);
+  const now = session.poll();
+  // temper is about to stop, and that stop then says why the card stopped.
+  if (now.state === 'ended' && now.stoppedByWatcher) return { phase };
+  if (now.state === 'ended') return endRole(build, ctx, phase);
   await o.keys.maybeSwapSessionKey(round.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
@@ -134,11 +137,11 @@ export async function save(
   return refusedFiles === null ? after.advance : blocked(refusedFiles);
 }
 
-function secondTryAfter({ ending }: Build, { round, retryReason }: EndedRole): AfterRole | null {
-  if (ending !== null || retryReason === null) return null;
-  // The announcement of the second try is what puts the refused one in PROGRESS.
+function secondTryAfter({ ending }: Build, { round, tryAgain }: EndedRole): AfterRole | null {
+  if (ending !== null || tryAgain === null) return null;
+  // The announcement of the second try is what puts the failed one in PROGRESS.
   const onCard = { next: secondTryInWords(round.step), place: {} };
-  return { onCard, advance: { phase: { kind: 'trying-again', round, why: retryReason } } };
+  return { onCard, advance: { phase: { kind: 'trying-again', round, failed: tryAgain } } };
 }
 
 function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | null {

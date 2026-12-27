@@ -169,8 +169,8 @@ test('a second try has the refused one under now, and says why there is one', as
   await t.pollUntil(() => rolesThatRan(t).length === 2, 'the second try to start');
   const { events, now } = placeNow(t);
   assert.deepEqual([events, now.worker, now.soFar.sessions], [[], NOW_ARCHITECT, sessionIds(t)]);
-  assert.deepEqual(now.soFar.refusedTries.map(({ sessionId }) => sessionId), sessionIds(t).slice(0, 1));
-  assert.match(now.soFar.refusedTries[0].why, /colour/);
+  assert.deepEqual(now.soFar.failedTries.map(({ sessionId }) => sessionId), sessionIds(t).slice(0, 1));
+  assert.match(now.soFar.failedTries[0].why, /colour/);
   assert.equal(lineIn(linesOnCard(t), 'because'), 'because: its last report was refused');
 });
 
@@ -266,7 +266,7 @@ describe('a stopped card that goes on', { concurrency: 3 }, () => {
     const beforeIt = written.filter(({ roles }) => roles.length === 2).map(({ lines }) => read(lines));
     assert.deepEqual(beforeIt.map(({ now }) => now.kind), ['temper', 'role']);
     for (const { events } of beforeIt) assert.deepEqual(events.at(-1), { kind: 'user-answered', comments: [id] });
-    assert.equal(placeNow(t).now.soFar.refusedTries.length, 1);
+    assert.equal(placeNow(t).now.soFar.failedTries.length, 1);
     assert.equal(lineIn(linesOnCard(t), 'because'), 'because: you answered');
   });
 });

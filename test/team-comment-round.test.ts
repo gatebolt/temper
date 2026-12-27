@@ -67,7 +67,7 @@ type Asker = Pick<HandoffName, 'role' | 'task' | 'round'> & Pick<RoleStep, 'mode
 const soFarOf = ({ model, reason }: Asker) => ({
   startCommit: 'where the round began',
   sessions: ['s1'] as const,
-  refusedTries: [],
+  failedTries: [],
   model,
   reason,
 });

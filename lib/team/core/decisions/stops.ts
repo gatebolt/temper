@@ -3,7 +3,7 @@ import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
-import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
+import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
@@ -12,6 +12,12 @@ import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './way
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
+// The reason of a refused report says by itself what was wrong.
+const HOW_IT_FAILED: Record<FailedHow, string> = {
+  refused: '',
+  crashed: 'it crashed: ',
+  stuck: 'it was stuck: ',
+};
 // All tries together. A loop tries five things, and one more each time the user moves the card to Ready.
 const LONGEST_TRIES = 6_250;
 const USUAL_TRIES = 5;
@@ -61,13 +67,17 @@ function endingWith(last: string, options: string[]): NeedsYou['options'] {
   return [first, ...rest];
 }
 
-export function refusedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
-  const reasons = tries.map(({ why }, index) => `try ${index + 1}: ${cutTo(LONGEST_REASON, why)}`);
+// The last try decides what brings the card on: an answer can help a role whose report was refused.
+export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
+  const reasons = tries.map(
+    ({ how, why }, index) => `try ${index + 1}: ${HOW_IT_FAILED[how]}${cutTo(LONGEST_REASON, why)}`,
+  );
   const happened = withDetails(
     `${whoStopped(step)} had two tries, and neither gave a report that temper can accept`,
     reasons,
   );
-  return goesOn('refusedTwice', happened, partyInWords(step.role), branch);
+  const stop = tries.at(-1)?.how === 'refused' ? 'refusedAtLast' : 'brokeOffAtLast';
+  return goesOn(stop, happened, partyInWords(step.role), branch);
 }
 
 // The question is cut to size here, so it must be redacted already.

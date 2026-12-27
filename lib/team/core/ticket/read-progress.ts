@@ -1,7 +1,7 @@
-import type { CardEvent, LandingFailure, RefusedTry, RoundSoFar } from '../decisions/history.ts';
+import type { CardEvent, LandingFailure, PlacedTry, RoundSoFar } from '../decisions/history.ts';
 import { SESSION_ID } from '../line-format.ts';
 import { MODELS } from '../plan.ts';
-import { ROLES, type HandoffName, type Model, type Refusal, type Role } from '../types.ts';
+import { ROLES, type FailedHow, type HandoffName, type Model, type Refusal, type Role } from '../types.ts';
 import { BETWEEN_STEPS, COMMIT_LENGTH, LINES_WITHOUT_FACTS, type EventWithoutFacts, type Now } from './progress.ts';
 
 type RecordedFailure =
@@ -25,6 +25,7 @@ type Reader<T> = [pattern: RegExp, read: (groups: Groups) => T | null];
 const KEYS = ['card', 'branch', 'done', 'now'] as const;
 const KEYS_FOR_PEOPLE = ['because:', 'next:'];
 const KINDS_WITHOUT_FACTS = Object.keys(LINES_WITHOUT_FACTS) as EventWithoutFacts['kind'][];
+const FAILED_HOWS: readonly FailedHow[] = ['refused', 'crashed', 'stuck'];
 const MODEL_REASON = 'it goes on with the model it had';
 const COMMIT = `[\\da-f]{${COMMIT_LENGTH}}`;
 const IDS = '[^\\s,]+(?: [^\\s,]+)*';
@@ -32,7 +33,7 @@ const WORKER = `(?<role>${ROLES.join('|')}), (?:the whole card|task (?<task>[1-9
 const RANGE = `(?<from>${COMMIT})\\.\\.(?<to>${COMMIT})`;
 const SESSIONS =
   `on (?<model>${MODELS.join('|')}), sessions (?<sessions>none|${SESSION_ID}(?: ${SESSION_ID})*)` +
-  '(?:, refused (?<refused>.+))?';
+  '(?:, failed (?<failed>.+))?';
 const ROUND_SO_FAR = `since (?<from>${COMMIT}), ${SESSIONS}`;
 const ONE_SESSION = whole(SESSION_ID);
 const OUTCOME = '(?<outcome>passed|failed|blocking(?: [A-Z]\\d+)+|answered|gates in doubt)';
@@ -182,13 +183,13 @@ function workerIn({ role, task, round }: Groups): Pick<HandoffName, 'role' | 'ta
   return { role: role as Role, task: task === undefined ? 'card' : Number(task), round: Number(round) };
 }
 
-function soFarIn({ from, model, sessions, refused }: Groups): RoundSoFar | null {
-  const refusedTries = refused === undefined ? [] : triesIn(refused);
-  if (refusedTries === null) return null;
+function soFarIn({ from, model, sessions, failed }: Groups): RoundSoFar | null {
+  const failedTries = failed === undefined ? [] : triesIn(failed);
+  if (failedTries === null) return null;
   return {
     startCommit: from,
     sessions: idsIn(sessions),
-    refusedTries,
+    failedTries,
     model: model as Model,
     reason: MODEL_REASON,
   };
@@ -198,19 +199,21 @@ function idsIn(ids: string): string[] {
   return ids === 'none' ? [] : ids.split(' ');
 }
 
-function triesIn(json: string): RefusedTry[] | null {
+function triesIn(json: string): PlacedTry[] | null {
   const value = parsed(json);
   if (!Array.isArray(value) || value.length === 0) return null;
-  const tries = value.map(refusedTryIn).filter((one) => one !== null);
+  const tries = value.map(failedTryIn).filter((one) => one !== null);
   return tries.length === value.length ? tries : null;
 }
 
-function refusedTryIn(value: unknown): RefusedTry | null {
-  if (!Array.isArray(value) || value.length !== 3) return null;
-  const [sessionId, why, answersBefore]: unknown[] = value;
+function failedTryIn(value: unknown): PlacedTry | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const [sessionId, howInWords, why, answersBefore]: unknown[] = value;
+  const how = FAILED_HOWS.find((known) => known === howInWords);
+  if (how === undefined) return null;
   if (typeof sessionId !== 'string' || !ONE_SESSION.test(sessionId) || typeof why !== 'string') return null;
   if (typeof answersBefore !== 'number' || !Number.isInteger(answersBefore) || answersBefore < 0) return null;
-  return { sessionId, why, answersBefore };
+  return { sessionId, how, why, answersBefore };
 }
 
 function textIn(json: string): string | null {

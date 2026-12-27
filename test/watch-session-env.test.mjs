@@ -4,7 +4,7 @@ import { existsSync, linkSync, readdirSync, readFileSync, realpathSync, statSync
 import { join } from 'node:path';
 import { isStateName } from '../lib/paths.ts';
 import { readVersion } from '../lib/version.ts';
-import { DONE, GOOD_WORK, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
+import { DONE, FAILS, GOOD_WORK, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
 import {
   BOT_PASSWORD, ROOT, TOKEN, buildNextCard, fake, git, keepKeys, pluginOf, sessionIdOf, setup, story, uploadedText, whileARoleWorks,
 } from './helpers/watch-setup.mjs';
@@ -138,7 +138,7 @@ test('no bot key, bot password or GitHub token appears in events.log, the settin
     'architect card': [...SKILLS, ...GOOD_WORK['architect card'].slice(0, -1),
       report(0, ['Designed the CSV export', `Echoed ${BOT_PASSWORD}, ${TOKEN} and ${GITHUB_TOKEN} by mistake`]), DONE],
     'tech-lead card': [{ sh: `cp -R "$(dirname "$CLAUDE_ENV_FILE")" '${settingsWhileAtWork}'` },
-      { sh: 'cat "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE" >&2' }, { exit: 2 }],
+      { sh: 'cat "$TEMPER_KANEO_KEY_FILE"; cat "$TEMPER_KANEO_KEY_FILE" >&2' }, FAILS],
   };
   writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
   await buildNextCard({ ...t.opts, env: { ...t.env, GITHUB_TOKEN } });

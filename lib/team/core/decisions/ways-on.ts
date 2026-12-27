@@ -7,10 +7,11 @@ export type WayOn = 'answer' | 'ready' | 'none';
 export const WAY_ON = {
   question: 'answer',
   stuck: 'answer',
-  refusedTwice: 'answer',
+  refusedAtLast: 'answer',
   fixFailedAfterDecision: 'answer',
   tooManyPoints: 'answer',
   died: 'ready',
+  brokeOffAtLast: 'ready',
   brokenTool: 'ready',
   toPutRight: 'ready',
   redOnMain: 'ready',

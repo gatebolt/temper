@@ -8,7 +8,7 @@ const BY_A_ROLE = 'Written by a role or a person.';
 const REVIEWER: HandoffName = { role: 'reviewer', task: 1, round: 1, sessionId: 'a-session' };
 const ARCHITECT: HandoffName = { role: 'architect', task: 'card', round: 1, sessionId: 'a-session' };
 const COMMITS = { startCommit: 'a', endCommit: 'b' };
-const SO_FAR: RoundSoFar = { startCommit: 'a', sessions: [], refusedTries: [], model: 'Opus', reason: BY_A_ROLE };
+const SO_FAR: RoundSoFar = { startCommit: 'a', sessions: [], failedTries: [], model: 'Opus', reason: BY_A_ROLE };
 
 const blocking = (id: string): Finding => ({ id, severity: 'blocking', location: BY_A_ROLE, text: BY_A_ROLE });
 const minor = (id: string): Finding => ({ id, severity: 'minor', location: null, text: BY_A_ROLE });

@@ -61,13 +61,16 @@ describe('two tries that both fail stop the card with both reasons', { concurren
   for (const [what, sessions, reasons] of [
     ['refused twice in different ways', [REFUSED, REFUSED_OTHERWISE], 'try 1: .*colour.*\ntry 2: .*shape.*'],
     ['refused, then no report', [REFUSED, NO_REPORT], `try 1: .*colour.*\ntry 2: ${NONE}`],
+    ['refused, then a crash', [REFUSED, [{ stderr: 'it broke' }, { exit: 3 }]], 'try 1: .*colour.*\ntry 2: it crashed: it broke'],
     ['no report twice', [NO_REPORT, NO_REPORT], `try 1: ${NONE}\ntry 2: ${NONE}`],
   ]) {
     test(what, async () => {
       const t = await claimed(architects(...sessions, GOOD));
       await assertStopped(t, new RegExp(`${START}${reasons}\n\`\`\``));
       assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
-      assert.match(notAccepted(t).join('\n'), new RegExp(`^${reasons.replaceAll(/try \d/g, 'report not accepted')}$`));
+      const refusals = reasons.split('\n').filter((reason) => !reason.includes('it crashed'));
+      const told = refusals.map((reason) => reason.replace(/^try \d/, 'report not accepted')).join('\n');
+      assert.match(notAccepted(t).join('\n'), new RegExp(`^${told}$`));
     });
   }
 });
@@ -137,7 +140,6 @@ describe('the second try', { concurrency: 4 }, () => {
   });
 
   for (const [what, actions, reason] of [
-    ['crashes', [{ stderr: 'it broke' }, { exit: 3 }], /stopped before it was done:\n```text\nit broke/],
     ['leaves a log that cannot be read', [
       { transcript: null }, { sh: 'rm -rf "$HOME/.claude/projects" && touch "$HOME/.claude/projects"' }, DONE,
     ], /could not check its report:\n```text\nENOTDIR/],

@@ -16,7 +16,7 @@ const ANSWER = 'quoteField in lib/export/csv.ts quotes every field, the header r
 const SO_FAR: RoundSoFar = {
   startCommit: '9b2e0d1',
   sessions: ['s1'],
-  refusedTries: [],
+  failedTries: [],
   model: 'Sonnet',
   reason: 'the task is small',
 };

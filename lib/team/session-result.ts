@@ -56,7 +56,8 @@ export function readSessionResult(
   ended: SessionEnded,
   round: RoundFacts,
 ): SessionResult {
-  if (!endedWell(ended)) return { kind: 'died' };
+  const badEnd = resultOfBadEnd(ended);
+  if (badEnd !== null) return badEnd;
   try {
     const worktree = realpathSync(order.worktree);
     const result = resultOf({ options, invocation: order.invocation, worktree, round });
@@ -98,8 +99,12 @@ function gitErrorIn(text: string): string {
   return /^(?:error|fatal): .+$/m.exec(text)?.[0] ?? firstLine(text);
 }
 
-export function endedWell({ stoppedByWatcher, exit, reportedError }: SessionEnded): boolean {
-  return !stoppedByWatcher && exit.code === 0 && reportedError === false;
+// Null when it ended well.
+export function resultOfBadEnd({ stoppedByWatcher, cause }: SessionEnded): SessionResult | null {
+  if (stoppedByWatcher) return { kind: 'died', isCrash: false };
+  if (cause === null) return null;
+  if (cause.kind === 'crash' || cause.kind === 'setup') return { kind: 'died', isCrash: cause.kind === 'crash' };
+  return { kind: 'unavailable', why: cause };
 }
 
 function resultOf(session: Session): SessionResult {

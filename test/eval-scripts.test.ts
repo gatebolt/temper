@@ -213,6 +213,14 @@ const answered: RetryNote = {
   notes: null,
 };
 
+for (const reason of ['session-crashed', 'session-stuck'] as const) {
+  test(`a case file takes a second try after ${reason}`, () => {
+    const retryNotes = [{ ...refused, reason }];
+    const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
 test('a case file takes an answer', () => {
   const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes: [answered], notePath: 'n.md' } };
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);

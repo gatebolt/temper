@@ -130,7 +130,7 @@ function afterWork(state: State, event: WorkEvent): State {
 function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWork {
   const soFar = stoppedIn ?? atWork.soFar;
   const isCutOff = stoppedIn !== null && stoppedIn.sessions.length > 0;
-  return { ...atWork, soFar: soFar === null ? null : { ...soFar, refusedTries: [] }, isCutOff };
+  return { ...atWork, soFar: soFar === null ? null : { ...soFar, failedTries: [] }, isCutOff };
 }
 
 function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { kind: 'asked' }>): State {

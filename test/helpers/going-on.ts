@@ -98,7 +98,7 @@ function realSoFar(soFar: RoundSoFar): RoundSoFar {
     ...soFar,
     startCommit: commitOf(soFar.startCommit),
     sessions: soFar.sessions.map(sessionOf),
-    refusedTries: soFar.refusedTries.map((one) => ({ ...one, sessionId: sessionOf(one.sessionId) })),
+    failedTries: soFar.failedTries.map((one) => ({ ...one, sessionId: sessionOf(one.sessionId) })),
   };
 }
 

@@ -270,8 +270,7 @@ export const entriesOf = (t, key, prefix = 'temper: ') => fake.state.timeEntries
 export const story = (over = {}) => ({ key: 's', type: 'story', title: TITLE, description: DESCRIPTION, ...over });
 export const landingCard = { key: 's', type: 'story', column: 'In Progress', labels: ['ready-to-land'] };
 
-// Polls until the watcher lets its card go. A first role with no script ends without a report, and its card goes to
-// Blocked.
+// Polls until the watcher lets its card go. A first role with no script fails, and its card goes to Blocked.
 export async function finishCard(opts) {
   const isLetGo = () => memoOf(opts).build === null;
   await waitFor(async () => isLetGo() || (await runCycle(opts), isLetGo()), 'the card to be let go');

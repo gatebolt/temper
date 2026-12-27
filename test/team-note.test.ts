@@ -237,12 +237,12 @@ test('noteText: its finding lines read back as the findings they came from', () 
   assert.deepEqual(readFindings(items, 'R'), [blocking, minor]);
 });
 
-const refused: RetryNote = {
+const refused = {
   reason: 'handoff-refused',
   to: 'engineer',
   about: { role: 'engineer', task: 2, round: 2 },
   why: 'tests is missing',
-};
+} satisfies RetryNote;
 const refusedLines = [
   'Handoff refused:',
   'from: watcher',
@@ -255,6 +255,20 @@ const refusedLines = [
 test('a refused report stands above the job note, which stays as it was', () => {
   assert.equal(noteFileText(reviewNote, [refused]), [...refusedLines, '', noteText(reviewNote)].join('\n'));
 });
+
+for (const [reason, title] of [
+  ['session-crashed', 'Crashed:'],
+  ['session-stuck', 'Stuck:'],
+] as const) {
+  test(`a try that ended as ${reason} is told, with what to do now`, () => {
+    assert.deepEqual(retryNoteText({ ...refused, reason, why: 'no memory\nleft' }).split('\n'), [
+      title,
+      ...refusedLines.slice(1, -1),
+      'why: no memory left',
+      'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
+    ]);
+  });
+}
 
 test('the newest reason stands on top of the older ones', () => {
   const older = { ...refused, why: 'the first reason' };

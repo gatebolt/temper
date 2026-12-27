@@ -13,9 +13,10 @@ import {
 const landing = (land) => setup({ cards: [landingCard], land });
 
 test('a session with no result still logs its time, with its figures unknown', async () => {
-  const t = await setup({ cards: [story()] });
+  const t = await setup({ cards: [story()], script: { '*': [{ exit: 3 }] } });
   await buildNextCard(t.opts);
-  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), ['temper: card session — tokens unknown, cost unknown']);
+  const unknown = 'temper: card session — tokens unknown, cost unknown';
+  assert.deepEqual(entriesOf(t, 's').map((e) => e.description), [unknown, unknown], 'one for each try');
   assert.match(t.comment('s', 'REPORTS'), /^tokens unknown\ncost: unknown$/m);
   assert.doesNotMatch(t.comment('s', 'REPORTS'), /\$0\.00/);
 });
@@ -32,7 +33,7 @@ test('a refused time entry is a note, and the card goes on', async () => {
 
 test('each session adds one line to sessions.jsonl', async () => {
   const resultEvent = { is_error: true, total_cost_usd: 0.6, modelUsage: { 'claude-opus-5-5': { inputTokens: 10, cacheReadInputTokens: 90, outputTokens: 50 } } };
-  const t = await setup({ cards: [story()], script: { '*': [initEvent, { resultEvent }] } });
+  const t = await setup({ cards: [story()], script: { '*': [initEvent, { ...FAILS, resultEvent }] } });
   const { pluginDir } = pluginOf(t, '0.17.0');
   await buildNextCard({ ...t.opts, pluginDir });
   const [line, ...others] = readFileSync(join(t.state, 'sessions.jsonl'), 'utf8').trimEnd().split('\n').map(JSON.parse);

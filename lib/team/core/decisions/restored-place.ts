@@ -42,7 +42,7 @@ function stopAtProof({ progress: { plan }, provenUpTo }: Walk, events: Events): 
   const step = nextStep({ plan, events });
   if (step.kind !== 'run' || step.soFar !== null) return { kind: 'stopped', soFar: null };
   const { model, reason } = step;
-  const soFar: RoundSoFar = { startCommit: provenUpTo, sessions: [], refusedTries: [], model, reason };
+  const soFar: RoundSoFar = { startCommit: provenUpTo, sessions: [], failedTries: [], model, reason };
   return { kind: 'stopped', soFar };
 }
 

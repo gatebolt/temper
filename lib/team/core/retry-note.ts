@@ -2,10 +2,12 @@ import { oneLine } from '../../watch/text.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { valueOrListLines } from './line-format.ts';
 import { headerLines } from './parties.ts';
-import type { Answered, RetryNote } from './types.ts';
+import type { Answered, FailedTryNote, RetryNote } from './types.ts';
 
 export const NEW_CARD = 'new-card';
 
+const GO_ON_FROM_ITS_WORK =
+  'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -20,12 +22,11 @@ export function isCutOff({ questions, answer }: Answered): boolean {
 export function retryNoteText(note: RetryNote): string {
   switch (note.reason) {
     case 'handoff-refused':
-      return [
-        'Handoff refused:',
-        ...headerLines({ ...note, from: 'watcher' }),
-        'attempt: 2 of 2',
-        whyLine(note.why),
-      ].join('\n');
+      return failedTryLines('Handoff refused:', note).join('\n');
+    case 'session-crashed':
+      return [...failedTryLines('Crashed:', note), GO_ON_FROM_ITS_WORK].join('\n');
+    case 'session-stuck':
+      return [...failedTryLines('Stuck:', note), GO_ON_FROM_ITS_WORK].join('\n');
     case 'decision':
       return [
         'Decided:',
@@ -39,6 +40,10 @@ export function retryNoteText(note: RetryNote): string {
   }
 }
 
+function failedTryLines(title: string, note: FailedTryNote): string[] {
+  return [title, ...headerLines({ ...note, from: 'watcher' }), 'attempt: 2 of 2', whyLine(note.why)];
+}
+
 function whyLine(why: string): string {
   return `why: ${oneLine(why)}`;
 }
@@ -48,7 +53,7 @@ function cutOffText(note: Answered): string {
     'Cut off:',
     ...headerLines({ ...note, from: 'watcher' }),
     whyLine('the last session in this round stopped before its report was accepted'),
-    'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
+    GO_ON_FROM_ITS_WORK,
   ].join('\n');
 }
 

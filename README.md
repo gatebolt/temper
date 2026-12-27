@@ -925,8 +925,9 @@ do. Every commit stays on its branch. These stop a card:
   branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it gets stuck, has a question that only you can settle, crashes, ends two
-  tries without a report temper can accept, or leaves changed files that aren't committed.
+- **A role:** it gets stuck, has a question that only you can settle, crashes or
+  ends without a report temper can accept two times, or leaves changed files that aren't
+  committed.
 - **The work:** the Tech lead sizes the card above 5 points, or a fix still fails
   [after somebody senior decided](#when-something-goes-wrong).
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can

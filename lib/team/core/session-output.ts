@@ -2,6 +2,8 @@ import { parseStreamLine, promptTokensOf, type PromptUsage, type Usage, type Ver
 import { NO_CONTEXT, withCompaction, withPrompt, withWindow, type ContextSize } from './context-size.ts';
 
 type FinalReport = { isError: boolean; errorText: string };
+type ApiFailure = { status: number | null }; // null: the API gave no answer
+export type LimitReport = { status: string; resetsAt: number | null; needsCredits: boolean }; // resetsAt in ms
 
 export type OutputReader = {
   readLine(text: string): { isActivity: boolean };
@@ -9,6 +11,9 @@ export type OutputReader = {
   usage(): Usage | null;
   versions(): Versions | null;
   finalReport(): FinalReport | null;
+  apiError(): string | null;
+  apiFailure(): ApiFailure | null;
+  limit(): LimitReport | null;
   lastStrayLine(): string | null;
 };
 
@@ -23,6 +28,10 @@ type ClaudeEvent = {
   is_error?: unknown;
   result?: unknown;
   errors?: unknown;
+  error?: unknown;
+  terminal_reason?: unknown;
+  api_error_status?: unknown;
+  rate_limit_info?: { status?: unknown; resetsAt?: unknown; errorCode?: unknown };
 };
 
 type ReadSoFar = {
@@ -31,11 +40,14 @@ type ReadSoFar = {
   versions: Versions | null;
   mainModel: string | null;
   finalReport: FinalReport | null;
+  apiError: string | null;
+  apiFailure: ApiFailure | null;
+  limit: LimitReport | null;
   lastStrayLine: string | null;
 };
 
 const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
-const sizeOrNull = (value: unknown) => (Number.isFinite(value) && (value as number) >= 0 ? (value as number) : null);
+const amountOrNull = (value: unknown) => (Number.isFinite(value) && (value as number) >= 0 ? (value as number) : null);
 const isFromHelper = (event: ClaudeEvent) => typeof event.parent_tool_use_id === 'string';
 
 function isJson(text: string): boolean {
@@ -47,27 +59,31 @@ function isJson(text: string): boolean {
   }
 }
 
-function forgetStaleReport(soFar: ReadSoFar): void {
+// Claude went on after it, so it is not how the session ended.
+function forgetStaleEnd(soFar: ReadSoFar): void {
   soFar.finalReport = null;
+  soFar.apiError = null;
+  soFar.apiFailure = null;
 }
 
 function readUser(soFar: ReadSoFar, event: ClaudeEvent): void {
-  if (!isFromHelper(event)) forgetStaleReport(soFar);
+  if (!isFromHelper(event)) forgetStaleEnd(soFar);
 }
 
 function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (isFromHelper(event)) return;
-  forgetStaleReport(soFar);
+  forgetStaleEnd(soFar);
+  soFar.apiError = textOrNull(event.error);
   soFar.context = withPrompt(soFar.context, promptTokensOf(event.message?.usage ?? {}) ?? 0);
 }
 
 function readSystem(soFar: ReadSoFar, event: ClaudeEvent): void {
   if (event.subtype === 'init') {
-    forgetStaleReport(soFar);
+    forgetStaleEnd(soFar);
     soFar.mainModel = textOrNull(event.model);
   }
   if (event.subtype === 'compact_boundary') {
-    soFar.context = withCompaction(soFar.context, sizeOrNull(event.compact_metadata?.pre_tokens));
+    soFar.context = withCompaction(soFar.context, amountOrNull(event.compact_metadata?.pre_tokens));
   }
 }
 
@@ -79,8 +95,20 @@ function errorTextOf(event: ClaudeEvent): string {
 
 function readResult(soFar: ReadSoFar, event: ClaudeEvent): void {
   soFar.finalReport = { isError: Boolean(event.is_error), errorText: errorTextOf(event) };
-  const window = soFar.mainModel === null ? null : sizeOrNull(event.modelUsage?.[soFar.mainModel]?.contextWindow);
+  soFar.apiFailure = event.terminal_reason === 'api_error' ? { status: amountOrNull(event.api_error_status) } : null;
+  const window = soFar.mainModel === null ? null : amountOrNull(event.modelUsage?.[soFar.mainModel]?.contextWindow);
   if (window !== null) soFar.context = withWindow(soFar.context, window);
+}
+
+function readLimit(soFar: ReadSoFar, { rate_limit_info: info }: ClaudeEvent): void {
+  const status = textOrNull(info?.status);
+  if (status === null) return;
+  const resetsAt = amountOrNull(info?.resetsAt);
+  soFar.limit = {
+    status,
+    resetsAt: resetsAt === null ? null : resetsAt * 1000,
+    needsCredits: info?.errorCode === 'credits_required',
+  };
 }
 
 const EVENT_READERS = new Map<unknown, (soFar: ReadSoFar, event: ClaudeEvent) => void>([
@@ -88,6 +116,7 @@ const EVENT_READERS = new Map<unknown, (soFar: ReadSoFar, event: ClaudeEvent) =>
   ['user', readUser],
   ['system', readSystem],
   ['result', readResult],
+  ['rate_limit_event', readLimit],
 ]);
 
 function readLine(soFar: ReadSoFar, text: string): { isActivity: boolean } {
@@ -110,6 +139,9 @@ export function sessionOutputReader(): OutputReader {
     versions: null,
     mainModel: null,
     finalReport: null,
+    apiError: null,
+    apiFailure: null,
+    limit: null,
     lastStrayLine: null,
   };
   return {
@@ -118,6 +150,9 @@ export function sessionOutputReader(): OutputReader {
     usage: () => soFar.usage,
     versions: () => soFar.versions,
     finalReport: () => soFar.finalReport,
+    apiError: () => soFar.apiError,
+    apiFailure: () => soFar.apiFailure,
+    limit: () => soFar.limit,
     lastStrayLine: () => soFar.lastStrayLine,
   };
 }

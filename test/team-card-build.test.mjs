@@ -335,7 +335,7 @@ describe('a role that misbehaves stops the card with its reason', { concurrency:
       ...SKILLS, ...architect,
       { sh: 'git rev-parse HEAD~1 > "$(git rev-parse --git-dir)/MERGE_HEAD" && echo x > README.md && git add README.md' }, DONE,
     ], /these files are changed but not committed:\n```text\nREADME\.md/],
-    ['dies', [{ stderr: `it broke with ${SECRET}` }, { exit: 3 }], /stopped before it was done:\n```text\nit broke with \*\*\*/],
+    ['dies', [{ stderr: `it broke with ${SECRET}` }, FAILS], /stopped before it was done:\n```text\nit broke with \*\*\*/],
     ['makes the git config unsafe', [...SKILLS, ...architect, { sh: 'git config filter.x.clean /bin/x' }, DONE],
       /git config has filter\.x\.clean/],
     ['is stuck', [

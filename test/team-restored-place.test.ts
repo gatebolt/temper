@@ -16,7 +16,7 @@ const ENGINEER = stepAfter(TO_ENGINEER);
 const soFar: RoundSoFar = {
   startCommit: 'c1',
   sessions: ['s1'],
-  refusedTries: [],
+  failedTries: [],
   model: 'Haiku',
   reason: 'as planned',
 };
@@ -57,7 +57,7 @@ test('an unclear place starts the round of the next role where the proof ends', 
   const { model, reason } = ENGINEER;
   const events = eventsToGoOnFrom(walkOf(TO_ENGINEER, { unclear: 'its report is gone' }), BETWEEN);
   assert.deepEqual(events.slice(TO_ENGINEER.length), [
-    { kind: 'stopped', soFar: { startCommit: 'proven', sessions: [], refusedTries: [], model, reason } },
+    { kind: 'stopped', soFar: { startCommit: 'proven', sessions: [], failedTries: [], model, reason } },
     { kind: 'place-unclear', what: 'its report is gone' },
   ]);
 });

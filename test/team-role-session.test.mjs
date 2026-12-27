@@ -242,7 +242,7 @@ describe('a role session', { concurrency: 4 }, () => {
     const end = await ended(session);
     const { keys, usage, ...rest } = end;
     assert.deepEqual(rest, {
-      state: 'ended', exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '',
+      state: 'ended', exit: { code: 0, signal: null }, stoppedByWatcher: false, cause: null, reportedError: false, errorText: '',
       versions: { claude: '2.1.355', superpowers: null, skills: null }, context: NO_CONTEXT, startedAt: 1000,
       endedAt: 5000,
     });

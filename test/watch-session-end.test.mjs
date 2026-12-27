@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BRANCH } from './helpers/build-rig.mjs';
+import { BRANCH, FAILS } from './helpers/build-rig.mjs';
 import { buildNextCard, everyRole, git, initEvent, pluginOf, setup, story } from './helpers/watch-setup.mjs';
 
 test('REPORTS says which versions the role ran with', async () => {
-  const t = await setup({ cards: [story()], script: { '*': [initEvent] } });
+  const t = await setup({ cards: [story()], script: { '*': [initEvent, FAILS] } });
   const { pluginDir } = pluginOf(t, '0.17.0');
   await buildNextCard({ ...t.opts, pluginDir });
   assert.match(t.comment('s', 'REPORTS'),
@@ -18,7 +18,7 @@ const newestMessage = (t) => git(['-C', t.clone(), 'log', '-1', '--format=%B', `
 const firstSession = (t) => t.cardState('KAN-1').sessions[0];
 
 test("a role's commits carry the conventional title and trailers", async () => {
-  const t = await setup({ cards: [story()], script: { '*': [COMMIT] } });
+  const t = await setup({ cards: [story()], script: { '*': [COMMIT, FAILS] } });
   await buildNextCard(t.opts);
   assert.equal(newestMessage(t), `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${firstSession(t)}`);
 });
@@ -30,7 +30,7 @@ test("a clone with its own core.hooksPath still gets the card's title and traile
   everyRole(t, [
     { sh: ['mkdir -p .husky', hook('pre-commit', 'echo pre-commit'), hook('commit-msg', 'head -n 1 "$1"'),
       'chmod +x .husky/pre-commit .husky/commit-msg', 'git config core.hooksPath .husky'].join(' && ') },
-    COMMIT,
+    COMMIT, FAILS,
   ]);
   await buildNextCard(t.opts);
   assert.equal(newestMessage(t), `feat(KAN-1): one\n\nTemper-Card: KAN-1\nTemper-Sessions: ${firstSession(t)}`);

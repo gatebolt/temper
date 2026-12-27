@@ -468,8 +468,15 @@ for (const [what, worker, note, result, expected] of [
     'an expert that died before it answered',
     'the Architect',
     QUESTION_NOTE,
-    { kind: 'died' },
+    { kind: 'died', isCrash: true },
     'The Architect: stopped before it was done',
+  ],
+  [
+    'a role that could not use Claude',
+    'the Architect',
+    null,
+    { kind: 'unavailable', why: { kind: 'outage' } },
+    'The Architect: stopped, as Claude could not be used',
   ],
   ['any other round', 'the Architect', null, acceptedDone('architect', {}), 'The Architect: Did it.'],
 ] satisfies [string, string, Note | null, SessionResult, string][]) {

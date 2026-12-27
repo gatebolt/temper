@@ -426,7 +426,7 @@ function stepAfterScaffold(dir: string): RoleStep {
     const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
     assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
     if (handoff.kind === 'question') {
-      const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], refusedTries: [], model, reason };
+      const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], failedTries: [], model, reason };
       events.push({ kind: 'asked', handoff, soFar, endCommit: '' });
     } else {
       events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });

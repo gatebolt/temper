@@ -103,6 +103,8 @@ export function resultInWords(result: SessionResult): string {
       return 'its report could not be checked';
     case 'died':
       return 'stopped before it was done';
+    case 'unavailable':
+      return 'stopped, as Claude could not be used';
   }
 }
 

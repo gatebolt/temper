@@ -81,6 +81,8 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'handoff-refused': { why: isText },
+  'session-crashed': { why: isText },
+  'session-stuck': { why: isText },
   decision: { from: isOneOf(ROLES), why: isText, answer: isText, newCard: isTextOrNull },
   answered: {
     from: isOneOf(PARTIES),

@@ -7,9 +7,9 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { runWatcher } from '../lib/watch.ts';
-import { DONE, FAILS, GOOD_WORK, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, DONE, FAILS, GOOD_WORK, HANG, report, SKILLS, teamScript } from './helpers/build-rig.mjs';
 import {
-  BOT_PASSWORD, TOKEN, botKeys, buildNextCard, entriesOf, everyRole, fake, landingCard, sessionIdOf, sessionTickets, setup, story,
+  BOT_PASSWORD, TOKEN, botKeys, buildNextCard, entriesOf, everyRole, fake, git, landingCard, sessionIdOf, sessionTickets, setup, story,
   uploadedText,
 } from './helpers/watch-setup.mjs';
 
@@ -107,19 +107,24 @@ test('a GitHub token rotated between two roles is hidden in all that the second 
   execFileSync('/bin/sh', ['-c', gh.rotate(NEW_GITHUB)]);
   everyRole(t, [...SAYS_BOTH_TOKENS, { exit: 3 }]);
   await buildNextCard(gh.opts);
-  assert.deepEqual(sessionTickets(t), ['KAN-1', 'KAN-2']);
+  assert.deepEqual(sessionTickets(t), ['KAN-1', 'KAN-2', 'KAN-2']);
   assert.match(t.needsYou('s')[0], /warning: \*\*\* and \*\*\*/);
   assertHidden(t);
 });
 
-test('a GitHub token rotated while a role works is hidden in all that the role leaves', async () => {
-  const t = await setup({ cards: [story()] });
-  const gh = rotatingGh(t, OLD_GITHUB);
-  everyRole(t, [{ sh: gh.rotate(NEW_GITHUB) }, ...SAYS_BOTH_TOKENS, { exit: 3 }]);
-  await buildNextCard(gh.opts);
-  assert.match(t.needsYou('s')[0], /warning: \*\*\* and \*\*\*/);
-  assertHidden(t);
-});
+for (const [what, rotate] of [['', 'rotate'], [', also when only gh knows of it', 'rotateUnseen']]) {
+  test(`a GitHub token rotated while a role works is hidden in all that the role leaves${what}`, async () => {
+    const t = await setup({ cards: [story()] });
+    const gh = rotatingGh(t, OLD_GITHUB);
+    everyRole(t, [{ sh: gh[rotate](NEW_GITHUB) }, ...SAYS_BOTH_TOKENS, { exit: 3 }]);
+    await buildNextCard(gh.opts);
+    assert.match(t.needsYou('s')[0], /warning: \*\*\* and \*\*\*/);
+    const onBranch = git(['-C', t.clone(), 'log', '-p', BRANCH]);
+    assert.match(onBranch, /^\+why: warning: \*\*\* and \*\*\*$/m);
+    assert.doesNotMatch(onBranch, new RegExp(`${OLD_GITHUB}|${NEW_GITHUB}`));
+    assertHidden(t);
+  });
+}
 
 test('a GitHub token that only gh knows of is hidden in what a role leaves when the watcher stops at once', async () => {
   const t = await setup({ cards: [story()] });

@@ -253,7 +253,7 @@ function saveWorkOf(
   { slug }: CardNames,
   worktree: CardWorktree,
 ): string | null {
-  return saveWorkLeft(o, { step: worker, failedTries: soFar.refusedTries }, slug, worktree);
+  return saveWorkLeft(o, { step: worker, failedTries: soFar.failedTries }, slug, worktree);
 }
 
 function atItsPlace(

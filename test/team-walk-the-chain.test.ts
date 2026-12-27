@@ -90,7 +90,7 @@ function withoutCommit({ reports }: CardOnBranch, ...gone: string[]): Partial<Br
 const soFarOf = ({ model, reason }: RoleStep, startCommit: string): RoundSoFar => ({
   startCommit,
   sessions: ['s1'],
-  refusedTries: [],
+  failedTries: [],
   model,
   reason,
 });

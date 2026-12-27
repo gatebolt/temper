@@ -310,7 +310,7 @@ function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundRe
   const { soFar, model, reason, note } = step;
   if (handoff.kind === 'question') {
     const sessions = [...(soFar?.sessions ?? []), handoff.sessionId];
-    return { kind: 'asked', handoff, soFar: { startCommit, sessions, refusedTries: [], model, reason }, endCommit };
+    return { kind: 'asked', handoff, soFar: { startCommit, sessions, failedTries: [], model, reason }, endCommit };
   }
   const kind = note?.reason === 'question' ? 'answered' : 'round';
   return { kind, handoff, startCommit, endCommit };

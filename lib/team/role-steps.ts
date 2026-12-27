@@ -8,7 +8,7 @@ import type { CardTicket } from './card-ticket.ts';
 import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
 import type { AcceptedRound, Progress } from './core/decisions/history.ts';
-import { refusedTwice, stopAfter, stopped, withDetails } from './core/decisions/stops.ts';
+import { stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { atLineStart } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
@@ -25,13 +25,14 @@ import {
   roundEndInWords,
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
-import type { QuestionHandoff, SessionResult } from './core/types.ts';
+import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
+import { verdictOn } from './failed-tries.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
-import { isUnaccepted, reasonOf, redactedAll, whyTryAgain } from './session-result.ts';
+import { isUnaccepted, reasonOf, redacted, redactedAll, whyTryAgain } from './session-result.ts';
 
 export type RoleWork = {
   o: CycleOptions;
@@ -50,7 +51,7 @@ export type EndedRole = {
   accepted: AcceptedRound | null;
   asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
-  retryReason: string | null;
+  tryAgain: TryAgain | null;
   designFiles?: string[];
   plan?: PlanTask[];
 };
@@ -95,7 +96,8 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     outcome: `${workerOf(round)}: ${ended.stoppedByWatcher ? 'stopped by temper' : resultInWords(result)}`,
     ended,
   });
-  const role = { round, ended, result, log, ...planning, ...verdictOn(round, result, ended.errorText, branch) };
+  const verdict = verdictOn(round, result, redacted(ended.errorText, o), branch);
+  const role = { round, ended, result, log, ...planning, ...verdict };
   try {
     const question = questionIn(result);
     if (question !== null) saveUnfinishedWork(round, team.card.slug, team.worktree);
@@ -110,25 +112,12 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     return { ...role, report, accepted, asked: null };
   } catch (err) {
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, retryReason: null };
+    return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, tryAgain: null };
   }
 }
 
 function questionIn(result: SessionResult): QuestionHandoff | null {
   return result.kind === 'accepted' && result.handoff.kind === 'question' ? result.handoff : null;
-}
-
-function verdictOn(
-  { step, order, failedTries }: Round,
-  result: SessionResult,
-  errorText: string,
-  branch: string,
-): Pick<EndedRole, 'problem' | 'retryReason'> {
-  if (!isUnaccepted(result)) return { problem: stopAfter(step, result, errorText, branch), retryReason: null };
-  const why = whyTryAgain(result);
-  if (failedTries.length === 0) return { problem: null, retryReason: why };
-  const tries = [...failedTries, { sessionId: order.invocation.sessionId, why }];
-  return { problem: refusedTwice(step, tries, branch), retryReason: null };
 }
 
 export async function saveRole(

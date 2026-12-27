@@ -6,6 +6,7 @@ import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-type
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
+import type { TryAgain } from './core/types.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import type { RoleSession } from './role-session.ts';
@@ -33,7 +34,7 @@ export type Phase =
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
   // The Architect found work that is not part of this card.
   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
-  | { kind: 'trying-again'; round: Round; why: string }
+  | { kind: 'trying-again'; round: Round; failed: TryAgain }
   | { kind: 'handing-over' }
   | { kind: 'closing' }
   | { kind: 'finished' };

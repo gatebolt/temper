@@ -1,3 +1,5 @@
+import type { Unavailable } from './why-ended.ts';
+
 export const ROLES = [
   'researcher',
   'architect',
@@ -79,9 +81,11 @@ export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'n
 export type SettledResult =
   | { kind: 'accepted'; handoff: Handoff; failedGates: readonly string[] }
   | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
-export type SessionResult = SettledResult | UnacceptedReport;
-export type FailedTry = { sessionId: string; why: string };
+  | { kind: 'died'; isCrash: boolean };
+export type SessionResult = SettledResult | UnacceptedReport | { kind: 'unavailable'; why: Unavailable };
+export type FailedHow = 'refused' | 'crashed' | 'stuck';
+export type TryAgain = { how: FailedHow; why: string };
+export type FailedTry = TryAgain & { sessionId: string };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
@@ -131,7 +135,13 @@ export type Decision = {
   answer: string;
   newCard: string | null;
 };
-export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision | Answered;
+export type FailedTryNote = {
+  reason: 'handoff-refused' | 'session-crashed' | 'session-stuck';
+  to: Role;
+  about: About;
+  why: string;
+};
+export type RetryNote = FailedTryNote | Decision | Answered;
 export type Answered = {
   reason: 'answered';
   from: Party;

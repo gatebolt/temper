@@ -22,7 +22,7 @@ import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { roleSessionFiles } from './role-command.ts';
-import { orderRound, secondTry, workerOf } from './round.ts';
+import { orderRound, saveUnfinishedWork, secondTry, workerOf } from './round.ts';
 import { budgetOf } from './session-accounts.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
 import { takeUp } from './take-up.ts';
@@ -240,12 +240,13 @@ function withSessionsHere(step: RoleStep, o: CycleOptions): RoleStep {
   return { ...step, soFar: { ...step.soFar, sessions: step.soFar.sessions.filter(isHere) } };
 }
 
-// The files that the first try left uncommitted are the second one's to go on with.
-function orderSecondTry(build: Build, { round, why }: PhaseOf<'trying-again'>): Advance {
+// What a refused try left uncommitted stays so: the refusal can be about just that.
+function orderSecondTry(build: Build, { round, failed }: PhaseOf<'trying-again'>): Advance {
   const worktree = worktreeOf(build);
   const problem = branchProblem(worktree, workerOf(round)) ?? costProblem(build);
   if (problem !== null) return blocked(stopped(problem, build.branch));
-  return { phase: { kind: 'ordered', round: secondTry(round, why, worktree) } };
+  if (failed.how !== 'refused') saveUnfinishedWork(round, build.onTeam.slug, worktree);
+  return { phase: { kind: 'ordered', round: secondTry(round, failed, worktree) } };
 }
 
 function costProblem({ o, card }: Build): string | null {

@@ -24,11 +24,11 @@ type RoundEvent = { kind: 'round' } & AcceptedRound;
 type GateInDoubt = { kind: 'gate-in-doubt' } & AcceptedRound;
 type LandingFailed = { kind: 'landing-failed'; failure: LandingFailure };
 // With how many answers the round had before it, which gives its place among them.
-export type RefusedTry = FailedTry & { answersBefore: number };
+export type PlacedTry = FailedTry & { answersBefore: number };
 export type RoundSoFar = {
   startCommit: string;
   sessions: readonly string[]; // oldest first; none when temper knows none
-  refusedTries: readonly RefusedTry[];
+  failedTries: readonly PlacedTry[];
   // As at the start of the round: an answer can change the plan, which chooses the model.
   model: Model;
   reason: string;

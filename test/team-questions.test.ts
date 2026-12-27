@@ -59,7 +59,7 @@ function soFarOf(step: RoleStep): RoundSoFar {
   return {
     startCommit: `before ${name}`,
     sessions: [`${name} s1`],
-    refusedTries: [{ sessionId: 's0', why: 'no key', answersBefore: 0 }],
+    failedTries: [{ sessionId: 's0', how: 'refused', why: 'no key', answersBefore: 0 }],
     model,
     reason,
   };
@@ -67,7 +67,7 @@ function soFarOf(step: RoleStep): RoundSoFar {
 
 // The start commit and the sessions stay, as they may hold the proof.
 function withNewTries(soFar: RoundSoFar): RoundSoFar {
-  return { ...soFar, refusedTries: [] };
+  return { ...soFar, failedTries: [] };
 }
 
 function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {

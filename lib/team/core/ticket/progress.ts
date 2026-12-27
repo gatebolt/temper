@@ -4,7 +4,7 @@ import {
   type AcceptedRound,
   type CardEvent,
   type LandingFailure,
-  type RefusedTry,
+  type PlacedTry,
   type RoundSoFar,
 } from '../decisions/history.ts';
 import { aboutText } from '../parties.ts';
@@ -166,15 +166,15 @@ function roundSoFar(soFar: RoundSoFar): string {
   return `since ${short(soFar.startCommit)}, ${sessionsSoFar(soFar)}`;
 }
 
-function sessionsSoFar({ model, sessions, refusedTries }: RoundSoFar): string {
-  const refused = refusedTries.length === 0 ? '' : `, refused ${triesThatFit(refusedTries)}`;
-  return `on ${model}, sessions ${idsOrNone(sessions)}${refused}`;
+function sessionsSoFar({ model, sessions, failedTries }: RoundSoFar): string {
+  const failed = failedTries.length === 0 ? '' : `, failed ${triesThatFit(failedTries)}`;
+  return `on ${model}, sessions ${idsOrNone(sessions)}${failed}`;
 }
 
-function triesThatFit(tries: readonly RefusedTry[]): string {
+function triesThatFit(tries: readonly PlacedTry[]): string {
   const room = Math.floor(LONGEST_JSON / tries.length);
   return JSON.stringify(
-    tries.map(({ sessionId, why, answersBefore }) => [sessionId, textThatFits(why, room), answersBefore]),
+    tries.map(({ sessionId, how, why, answersBefore }) => [sessionId, how, textThatFits(why, room), answersBefore]),
   );
 }
 

@@ -610,7 +610,7 @@ test('the answers of a held card are kept as one, with the comments that they st
 
 describe('a card whose place is unclear', () => {
   const [asker, look] = [{ role: 'engineer', task: 1, round: 1 }, { kind: 'place-unclear', what: 'its report is gone' }];
-  const soFar = { startCommit: 'c0', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const soFar = { startCommit: 'c0', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
   const asked = { kind: 'asked', soFar, endCommit: 'c1',
     handoff: { ...asker, kind: 'question', sessionId: 's1', summary: 'Asked.', to: 'user', questions: ['Which columns?'] } };
   const stop = { kind: 'stopped', soFar: null };

@@ -100,6 +100,25 @@ test("a helper agent's user message after the result changes nothing", () => {
   assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
 });
 
+test('an API error and an API failure are forgotten once Claude goes on', () => {
+  const failing = { ...message(10), error: 'overloaded' };
+  const failed = result({ is_error: true, terminal_reason: 'api_error', api_error_status: 529 });
+  const output = reading(failing, failed);
+  assert.equal(output.apiError(), 'overloaded');
+  assert.deepEqual(output.apiFailure(), { status: 529 });
+  output.readLine(JSON.stringify(userMessage(null)));
+  assert.equal(output.apiError(), null);
+  assert.equal(output.apiFailure(), null);
+});
+
+test('the newest limit counts, whatever its status, and stays when Claude goes on', () => {
+  const limit = (info: object) => ({ type: 'rate_limit_event', rate_limit_info: info });
+  const output = reading(limit({ status: 'rejected', resetsAt: 5 }), message(10));
+  assert.deepEqual(output.limit(), { status: 'rejected', resetsAt: 5000, needsCredits: false });
+  output.readLine(JSON.stringify(limit({ status: 'allowed' })));
+  assert.deepEqual(output.limit(), { status: 'allowed', resetsAt: null, needsCredits: false });
+});
+
 for (const [what, size] of [
   ['an infinite', '1e999'],
   ['a negative', '-5'],
@@ -107,6 +126,8 @@ for (const [what, size] of [
   test(`${what} size or window is unknown`, () => {
     const output = reading(init);
     output.readLine(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":${size}}}`);
+    output.readLine(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":${size}}}`);
+    assert.equal(output.limit()?.resetsAt, null);
     output.readLine(`{"type":"result","modelUsage":{"${MAIN}":{"contextWindow":${size}}}}`);
     assert.deepEqual(output.context(), { peakTokens: 0, windowTokens: null, compactions: [{ tokensBefore: null }] });
   });
