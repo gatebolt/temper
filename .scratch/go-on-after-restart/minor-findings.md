@@ -18,3 +18,10 @@ The final session's whole-branch review decides every line: fix, or leave with a
 | 12 | 3 | `lib/team/briefs/architect.md` | It says to change the design when the answer needs it, while the rule for the look says to change nothing. `round.ts` refuses a change; the evals show if that is enough | |
 | 13 | 3 | `walk-the-chain.ts`, the rule on unreviewed code | When the first Engineer's step isn't proven and a pull request comment came later, the card is refused (Blocked). Without the comment it goes on. It follows ruling 15 | |
 | 14 | 3 | the same, `walkReports` | It carries a `commentedLater` that is always empty | |
+| 15 | 4a | `lib/team/core/decisions/restored-place.ts`, `eventsToGoOnFrom` | A role at work that isn't next on a clear walk skips the rule that no code goes unreviewed. Only a PROGRESS from another version of temper, or an edited one, gets there. Decide it with 6 | |
+| 16 | 4a | `lib/team/restored-card.ts`, `restoreCard` | A Ready card with a closed pull request, or whose GitHub call fails, is cleaned up, read and looked up again at every poll while another card is built | |
+| 17 | 4a | `lib/team/core/retry-note.ts`, `cutOffText` | "its work, which is on the branch" isn't true when the files could not be saved | |
+| 18 | 4a | `lib/team/build-phases.ts`, `withSessionsHere` | The next `now:` line of PROGRESS no longer names the sessions that this machine lacks | |
+| 19 | 4a | `lib/team/card-worktree.ts:126` | `--force --force` also removes an entry that a user locked, when its folder is away. The second one only when it is half-made | |
+| 20 | 4a | `lib/watch/user-moves.ts:121` | With an `Answer:` and a closed pull request, the card says that temper has no work of the team, though the branch is there | |
+| 21 | 4a | several files | 35 to 45 lines could go: the list is at the end of review-4a.md | |
