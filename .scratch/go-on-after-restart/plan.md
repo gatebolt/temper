@@ -499,7 +499,7 @@ How it goes:
 - **What a killed temper left:** each `<session id>.settings.*` in its own state folder names a session. Its `temper-<session id>-*` in the temporary folder is deleted, then those files, after the leftover sessions were stopped. Logs, stderr and snapshots stay.
 
 - [x] **Step 1:** The attack on this task's design. Correct this section first.
-- [ ] **Step 2: Failing tests** in `test/watch-cut-off.test.mjs`. A helper kills the watcher as SIGKILL would: its sessions end, nothing is written, and the next one starts with an empty memory:
+- [x] **Step 2: Failing tests** in `test/watch-cut-off.test.mjs`. A helper kills the watcher as SIGKILL would: its sessions end, nothing is written, and the next one starts with an empty memory:
   - `killed at every role of a card, it goes on from Ready each time`: one card in one run, killed at each role in `TEAM` and once between two roles. Each time In Progress, then Blocked with one NEEDS YOU. At the end it is in In Review, and each finished role ran once.
   - `the same on a new computer`: one kill, after one more poll, with the state folder and the clone deleted.
   - `killed after each write of the cut-off`: a card with only an Architect, and a `fetch` that ends the watcher after the n-th write to Kaneo. One NEEDS YOU, one entry for the role, no second `stopped`.
@@ -509,14 +509,14 @@ How it goes:
   - `killed between the move to Blocked and its comment`: the next start writes the comment, once. With an open question it is that question. With a fix that failed again it is that text.
   - `unfinished files are committed, on GitHub, and there for the next session`, also when the card was moved to Ready while temper was off. The role's log is on the card in both cases.
   - `a new card dragged to In Progress` is told to go to Ready.
-- [ ] **Step 3: Failing tests** in the other files:
+- [x] **Step 3: Failing tests** in the other files:
   - `cutOff`: at work, between two steps, nothing done yet.
   - `temper stop` during a role, and a pull request that can't be followed: both offer Ready, and Ready works.
   - `a pull request comment during a cut-off gets no reply about a lost place`, and is answered once the card is finished.
   - `what a killed temper left is deleted`, with files laid by hand: the temporary folder and the settings go; the log, stderr, snapshots and another temper's folder stay.
-- [ ] **Step 4:** Run them: they fail. **Implement.**
-- [ ] **Step 5: README:** one way to go on, with the flow; what a restart, a crash and a computer that is gone cost; four comments, not three. Take out what TEMPER-126 was still to do for half-built cards, and change the test in `test/skills-text.test.mjs` that quotes it.
-- [ ] **Step 6:** Run the related files: pass. The controller then runs typecheck, lint and the full suite. **Commit** `feat(TEMPER-126): block a card that was cut off, and say how to go on`
+- [x] **Step 4:** Run them: they fail. **Implement.**
+- [x] **Step 5: README:** one way to go on, with the flow; what a restart, a crash and a computer that is gone cost; four comments, not three. Take out what TEMPER-126 was still to do for half-built cards, and change the test in `test/skills-text.test.mjs` that quotes it.
+- [x] **Step 6:** Run the related files: pass. The controller then runs typecheck, lint and the full suite. **Commit** `feat(TEMPER-126): block a card that was cut off, and say how to go on`
 
 **End of session 3.** The final session follows "Sessions" above. After the live test, `chore(TEMPER-126)` clears `.scratch/go-on-after-restart/`, with its files attached to the card first.
 

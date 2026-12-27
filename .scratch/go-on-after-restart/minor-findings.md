@@ -44,3 +44,8 @@ The final session's whole-branch review decides every line: fix, or leave with a
 | 38 | 4b | `standingNeedsYou` | A question that was read is asked once more when temper had moved the card to In Progress, was killed, and the user moved it back to Ready while temper was off | |
 | 39 | 4b | `restored-card.ts:41` | For a card in Ready, `unsaved` goes only to the log. Decide it with 25 | |
 | 40 | 4b | `test/team-stopped-cards.test.mjs` | No plain test of `goOnWith` with `ask-user` for a card held for another reason in the same run | |
+| 41 | 4b | `cut-off-card.ts`, `workerOfLastStop` | It calls `nextStep` without a guard, the fault that made a stop fail in two other places. No way to get there was found. Guard it in the same way | |
+| 42 | 4b | `letGoOfDeletedCards` | A card that is deleted or finished by hand while temper is off leaves the stderr and snapshot files of its open round on the machine for good | |
+| 43 | 4b | `hasLogOf` | An entry that got only a part of a session's files before Kaneo failed never gets the rest | |
+| 44 | 4b | `test/team-build-failures.test.mjs:107`, `:131`, `test/team-finished-card.test.mjs:454` | They go on by a drag to In Progress, and not by the move to Ready that the text names | |
+| 45 | 4b | STATUS after a stop with Kaneo down | It keeps its line that the history is not attached, though the log is linked later | |
