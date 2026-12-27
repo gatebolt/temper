@@ -1,4 +1,7 @@
+import { statePaths } from '../../lib/paths.ts';
 import { runWatcher } from '../../lib/watch.ts';
+import { reapLeftovers } from '../../lib/watch/leftovers.ts';
+import { memoOf } from '../../lib/watch/options.ts';
 import { waitFor } from './wait-for.mjs';
 import { git } from './watch-setup.mjs';
 
@@ -20,6 +23,14 @@ export function watch(t, opts = {}) {
   };
   watchers.add(watcher);
   return watcher;
+}
+
+// As SIGKILL would: its sessions end, nothing more is written, and the next one starts with an empty memory.
+export async function kill(t) {
+  const { keys } = memoOf(t.opts);
+  if (keys !== null) keys.endSession = async () => [];
+  await reapLeftovers({ paths: statePaths(t.home), limits: t.opts.limits, post: () => {} });
+  t.opts = { ...t.opts };
 }
 
 export const rolesThatRan = (t) => t.prompts().map((prompt) => /\/handoffs\/([^./]+)\.([^./]+)\.r/.exec(prompt)).map(([, task, role]) => `${role} ${task}`);

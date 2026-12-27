@@ -519,7 +519,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
   ],
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion()), BRANCH, '/clone/wt')]],
-  halfBuiltNotFollowed: ['none', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
+  halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],
   whyNotBuildable: [
@@ -648,12 +648,11 @@ test('a Story in any other column is not built, naming the column', () => {
   });
 });
 
-test('a Story already In Progress is not built twice', () => {
+test('a Story In Progress of which temper knows nothing is to be moved to Ready', () => {
   assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
-    happened:
-      "This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until TEMPER-126 is done (a card on temper's own board).",
+    happened: 'This card is in In Progress, and temper builds only cards in Ready.',
     wayOn: 'none',
-    options: [finishFrom("the card's branch"), START_AGAIN],
+    options: ['move the card to Ready', 'build it yourself with /temper:work'],
   });
 });
 

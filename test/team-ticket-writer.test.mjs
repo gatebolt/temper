@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
-import { progressOnCard, refusedForGood, ticketWriter } from '../lib/team/ticket-writer.ts';
+import { progressChangedAt, progressOnCard, refusedForGood, ticketWriter } from '../lib/team/ticket-writer.ts';
 import { bootBoard } from './helpers/board-fixture.mjs';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
@@ -238,6 +238,21 @@ test('the same PROGRESS sends nothing', async () => {
   await writer.write(story({ progress: progressWith(2) }));
   assert.deepEqual(firstLines(fake), [PROGRESS, STATUS, NOTES, REPORTS]);
   assert.deepEqual(await requestsDuring(fake, () => writer.write(story({ progress: progressWith(2) }))), []);
+});
+
+test('a new writer leaves a comment that says the same as it is, and PROGRESS keeps the time of its last change', async () => {
+  const { fake, writer, newWriter } = await openCard();
+  await writer.write(story({ progress: ['now: here'] }));
+  const { userId } = fake.state.comments[0];
+  const changedAt = progressChangedAt(fake.state.comments, userId);
+  assert.equal(changedAt, Date.parse(fake.state.comments[0].updatedAt));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const requests = await requestsDuring(fake, () => newWriter().write(story({ progress: ['now: here'], now: 'later' })));
+  assert.equal(requests.filter((request) => request.startsWith('PUT')).length, 1);
+  assert.equal(progressChangedAt(fake.state.comments, userId), changedAt);
+  await writer.write(story({ progress: ['now: there'] }));
+  assert.ok(progressChangedAt(fake.state.comments, userId) > changedAt);
+  assert.equal(progressChangedAt([], userId), null);
 });
 
 describe('progressOnCard', () => {

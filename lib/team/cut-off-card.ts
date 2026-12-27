@@ -1,0 +1,89 @@
+import type { Card } from '../board.ts';
+import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
+import { COLUMN } from '../workflow.ts';
+import type { Build } from './build.ts';
+import { buildOfStopped } from './card-build.ts';
+import { savedStory } from './card-ticket.ts';
+import { close, leaveWorktree, needsWhenCutOff } from './closing.ts';
+import type { Progress } from './core/decisions/history.ts';
+import { nextStep } from './core/decisions/next-step.ts';
+import { atLineStart, workerInWords } from './core/parties.ts';
+import type { Now } from './core/ticket/progress.ts';
+import { roleEnded, temperStopped } from './core/ticket/story-changes.ts';
+import { newStory, type CardStory } from './core/ticket/story.ts';
+import { keepLog } from './local-files.ts';
+import type { Restored } from './restored-card.ts';
+import { workerOf } from './round.ts';
+import { sessionFiles } from './session-files.ts';
+import { redactedAll } from './session-result.ts';
+
+type RoleAtWork = Extract<Now, { kind: 'role' }>;
+
+const CUT_OFF = 'was cut off, as temper stopped';
+
+// Through the closing of every other stop. What fails in it is done again at the next poll, from the card.
+export async function blockCutOffCard(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  { stopped, wasAt, notSaved }: Extract<Restored, { stopped: unknown }>,
+): Promise<void> {
+  const { worktree, wasOnGithub, answersBefore } = stopped;
+  const build = buildOfStopped(o, m, ctx, card, stopped);
+  build.phase = { kind: 'closing' };
+  build.backup = build.startBackup(worktree, wasOnGithub);
+  build.answersBefore = answersBefore;
+  build.atStop = { ...leaveWorktree(build), whyNotSaved: notSaved };
+  build.ending = { kind: 'block', needs: needsWhenCutOff(build, whoWasAtWork(build, wasAt), null) };
+  await close(build, ctx);
+  card.column = COLUMN.blocked;
+}
+
+function whoWasAtWork({ progress }: Pick<Build, 'progress'>, wasAt: Now): string | null {
+  if (wasAt.kind === 'role') return workerAtWork(wasAt);
+  return wasAt.kind === 'stopped' ? workerOfLastStop(progress) : null;
+}
+
+const workerAtWork = ({ worker, soFar }: RoleAtWork): string =>
+  workerOf({ step: worker, failedTries: soFar.refusedTries });
+
+// PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did.
+function workerOfLastStop(progress: Progress): string | null {
+  const last = progress.events.at(-1);
+  if (last?.kind !== 'stopped' || last.soFar === null) return null;
+  const step = nextStep(progress);
+  return step.kind === 'run' ? workerInWords(step) : null;
+}
+
+// Gives what the card is told of it: nothing when it has the log already, or when this machine has none.
+export async function attachLogOfCutOffRole(
+  o: CycleOptions,
+  ctx: Ctx,
+  card: Card,
+  now: RoleAtWork,
+): Promise<Partial<CardStory>> {
+  const sessionId = now.soFar.sessions.at(-1);
+  const story = savedStory(o, card.ticket) ?? newStory(o.now());
+  if (sessionId === undefined || hasLogOf(story, sessionId)) return {};
+  const session = { ticket: card.ticket, sessionId };
+  if (keepLog(o, session) === null) return {};
+  const { links, missing } = redactedAll(await sessionFiles(o, ctx.board, card).attachLog(session), o);
+  const worker = workerAtWork(now);
+  const entry = roleEnded(story, {
+    at: o.now(),
+    worker,
+    end: `${atLineStart(worker)}: ${CUT_OFF}`,
+    cost: 'unknown',
+    report: null,
+    ending: [CUT_OFF],
+    links,
+    missing,
+    next: null,
+  });
+  return { ...entry, ...temperStopped('and the card waits for you') };
+}
+
+function hasLogOf({ reports }: CardStory, sessionId: string): boolean {
+  return reports.some(({ links }) => links.some(({ name }) => name.startsWith(`${sessionId}.`)));
+}

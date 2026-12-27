@@ -74,7 +74,8 @@ export type CardBuild = {
   readonly claimedOn: Ctx;
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
-  stop(ctx: Ctx, happened: string): Promise<void>;
+  // `why`: the error that ends the watcher, if one does.
+  stop(ctx: Ctx, why: string | null): Promise<void>;
   // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
   letGo(ctx: Ctx, why: string): Promise<void>;
   // Whether a role or an install, or anything one of them started, is still there.

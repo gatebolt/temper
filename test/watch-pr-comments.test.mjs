@@ -5,6 +5,7 @@ import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
 import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
+import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { BRANCH, CODE, GATE, GOOD_WORK, HANG, teamScript } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -15,7 +16,7 @@ import {
   readsOfUpdatedAt, repliesOn, userPushes,
 } from './helpers/pr-conversation.mjs';
 import { gate } from './helpers/role-rig.mjs';
-import { filesAt, now, pullRequests, rolesThatRan, TEAM, watch } from './helpers/team-watcher.mjs';
+import { filesAt, kill, now, pullRequests, rolesThatRan, TEAM, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { BOT_PASSWORD, fake, setup, story } from './helpers/watch-setup.mjs';
 
@@ -283,7 +284,6 @@ describe('after a restart', () => {
   const mark = (moment, ...ids) => `🔧 temper: words.\n\n${markText({ moment, ids, unclear: [] })}`;
   const CANNOT_ACT = "🔧 temper: temper has restarted, so it can't act on this. "
     + 'Make the change on the branch yourself, or make a new card for it.';
-  const PLACE_LOST = /^🔧 temper: temper has restarted and lost its place in this change\. The card says what you can do\. Don't merge yet\./;
 
   // Two polls each, as the reply itself changes updated_at.
   async function staysAsItIs({ t, poll }, moments) {
@@ -305,43 +305,28 @@ describe('after a restart', () => {
     assert.deepEqual([t.columnNow('s'), rolesThatRan(t)], ['In Review', []]);
   });
 
-  async function engineerAtWork() {
-    const held = await commentedCard({ work: { ...ONE_CHANGE, 'engineer card': [HANG] } });
-    comments(held.t, 1, BUTTON);
-    await held.pollUntil(() => rolesThatRan(held.t).includes('engineer card') && momentsOn(held.t).length === 1, 'the Engineer');
-    return held;
-  }
-
-  test('a round that was half done is closed once', async () => {
-    const held = await engineerAtWork();
-    restart(held.t);
-    await staysAsItIs(held, ['read', 'restarted']);
-    assert.match(repliesOn(held.t)[1], PLACE_LOST);
-    assert.equal(held.t.columnNow('s'), 'Blocked');
-  });
-
-  test('a comment that the Tech lead was still reading gets one reply', async () => {
-    const held = await commentedCard();
-    const { t, pollUntil } = held;
+  test('a pull request comment during a cut-off gets no reply about a lost place, and is answered once the card is finished', async () => {
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: {
+      ...ONE_CHANGE,
+      'tech-lead card': [session(...GOOD_WORK['tech-lead card']), ONE_CHANGE['tech-lead card'], answersComments('no change — it is so')],
+      'engineer card': [[HANG], ONE_CHANGE['engineer card']],
+      'check card': [session(...GOOD_WORK['check card']), cleanCheckOf(GATE), cleanCheckOf(GATE)],
+    } }) });
+    t.setGh({ permissions: { owner: 'admin', ana: 'write' } });
+    const poll = () => runCycle(t.opts);
+    const pollUntil = (isTrue, what) => waitFor(async () => (await poll(), isTrue()), what, { tries: 400 });
+    await pollUntil(() => t.columnNow('s') === 'In Review', 'the card to be in review');
     comments(t, 1, BUTTON);
-    await pollUntil(techLeadStarts(t), 'the Tech lead to start');
-    restart(t);
-    await staysAsItIs(held, ['restarted']);
-    assert.ok(repliesOn(t)[0].startsWith(`> ${BUTTON}\n\n${CANNOT_ACT}`));
-  });
-
-  test('a comment that came while the Engineer worked gets its own reply, and nothing is read after that', async () => {
-    const held = await engineerAtWork();
-    const { t, poll } = held;
+    await pollUntil(() => rolesThatRan(t).includes('engineer card'), 'the Engineer to start');
+    await kill(t);
     comments(t, 2, WHY_NOT_JSON);
-    restart(t);
+    await pollUntil(() => t.needsYou('s').length === 1, 'NEEDS YOU');
     await polls(poll, 3);
-    assert.deepEqual([momentsOn(t), idsOn(t).slice(1)], [['read', 'restarted', 'restarted'], [['comment-1'], ['comment-2']]]);
-    assert.match(repliesOn(t)[1], PLACE_LOST);
-    const before = [readsOfUpdatedAt(t), readsOfComments(t)];
-    await polls(poll, 2);
-    assert.deepEqual([readsOfUpdatedAt(t) - before[0], readsOfComments(t) - before[1]], [2, 0]);
-    await staysAsItIs(held, ['read', 'restarted', 'restarted']);
+    assert.match(t.needsYou('s')[0], /temper stopped while the Engineer was at work\./);
+    assert.deepEqual([t.columnNow('s'), idsOn(t).flat().includes('comment-2')], ['Blocked', false]);
+    await t.move('s', 'Ready');
+    await pollUntil(() => idsOn(t).flat().includes('comment-2'), 'the answer to the second comment');
+    assert.equal(momentsOn(t).includes('restarted'), false);
   });
 
   test('a card that waits to land is not lost: it lands, and is ready to merge', async () => {
@@ -397,17 +382,6 @@ describe('after a restart', () => {
     await staysAsItIs(held, ['restarted', 'restarted']);
   });
 
-  test('a place that was lost while GitHub fails is said once, at the next poll that works', async () => {
-    const held = await engineerAtWork();
-    const { t, poll } = held;
-    restart(t);
-    failsAt(t, READING);
-    await polls(poll, 2);
-    assert.deepEqual(momentsOn(t), ['read']);
-    failsAt(t);
-    await poll();
-    await staysAsItIs(held, ['read', 'restarted']);
-  });
 });
 
 test("a secret in a comment's text and in its file's name is in none of what temper keeps or writes", async () => {

@@ -69,7 +69,7 @@ export type Step =
 
 type Events = readonly CardEvent[];
 type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
-type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
+export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
 type NoteForRound = (round: number) => Note | null;
 
 const MODEL_REASONS: Record<CardRole, string> = {
@@ -129,7 +129,7 @@ export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
   return nextStep({ plan, events: [...events, passed(step)] });
 }
 
-function isForUser(step: Step): step is StepForUser {
+export function isForUser(step: Step): step is StepForUser {
   return step.kind === 'ask-user' || step.kind === 'ask-question';
 }
 

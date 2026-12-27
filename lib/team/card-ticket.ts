@@ -112,13 +112,13 @@ function saveStory(options: Options, ticket: string, story: CardStory): void {
 
 // For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all
 // of it can be done again.
-export async function writeProgress(
+export async function writeStopped(
   options: CycleOptions,
   board: Board,
   card: Card,
-  progress: string[],
+  changes: Partial<CardStory>,
 ): Promise<void> {
-  const story = { ...(savedStory(options, card.ticket) ?? newStory(options.now())), progress };
+  const story = { ...(savedStory(options, card.ticket) ?? newStory(options.now())), ...changes };
   await ticketWriter(board, card.id, options.secrets).write(story);
   saveStory(options, card.ticket, story);
 }

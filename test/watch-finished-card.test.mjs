@@ -300,7 +300,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /already In Progress when temper came to it.*until TEMPER-126 is done/);
+    assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready/);
     assert.deepEqual(rolesThatRan(t), []);
   });
 });

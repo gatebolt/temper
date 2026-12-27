@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { COMMENT_MAX, MARKER, UploadRefused, type Board, type Comment } from '../board.ts';
 import { redact } from '../events.ts';
 import { BotLoginError } from '../kaneo-auth.ts';
@@ -21,7 +22,16 @@ export function ticketWriter(board: Board, cardId: string, secrets: () => string
   const writtenTexts = new Map<string, string>();
 
   async function readCard(): Promise<void> {
-    idsByHeading = idsByFirstLine(await board.comments({ id: cardId }));
+    const comments = await board.comments({ id: cardId });
+    idsByHeading = idsByFirstLine(comments);
+    writtenTexts.clear();
+    // A comment that stays the same is not written again, so its time says when it last changed.
+    for (const { id, content } of comments) {
+      const text = content.slice(START.length);
+      const [heading] = text.split('\n');
+      const isOnlyOne = isDeepStrictEqual(idsByHeading.get(heading), [id]);
+      if (isOnlyOne) writtenTexts.set(heading, text);
+    }
     knowsTheCard = true;
   }
 
@@ -82,19 +92,28 @@ export function redactedStory(story: CardStory, secrets: string[]): CardStory {
 
 // Null when temper never wrote one, or when a part of it is missing.
 export function progressOnCard(comments: readonly Comment[], botId: string): string[] | null {
+  const parts = [...new Map(partsOfNewestBuild(comments, botId).map((one) => [one.part, one])).values()]
+    .filter(({ lines }) => !lines.includes(NOTHING_MORE))
+    .toSorted((a, b) => a.part - b.part);
+  if (parts.length === 0 || parts.some(({ part }, index) => part !== index + 1)) return null;
+  return parts.flatMap(({ lines }) => lines);
+}
+
+export function progressChangedAt(comments: readonly Comment[], botId: string): number | null {
+  const last = partsOfNewestBuild(comments, botId).at(-1);
+  return last === undefined ? null : Date.parse(last.updatedAt);
+}
+
+// In the order in which they were changed.
+function partsOfNewestBuild(comments: readonly Comment[], botId: string): ProgressPart[] {
   const written = comments.filter(({ userId }) => userId === botId).flatMap(progressPart);
   const newestBuild = written
     .map(({ buildStarted }) => buildStarted)
     .toSorted()
     .at(-1);
-  const inOrderOfChange = written
+  return written
     .filter(({ buildStarted }) => buildStarted === newestBuild)
     .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-  const parts = [...new Map(inOrderOfChange.map((one) => [one.part, one])).values()]
-    .filter(({ lines }) => !lines.includes(NOTHING_MORE))
-    .toSorted((a, b) => a.part - b.part);
-  if (parts.length === 0 || parts.some(({ part }, index) => part !== index + 1)) return null;
-  return parts.flatMap(({ lines }) => lines);
 }
 
 function progressPart({ content, updatedAt = '' }: Comment): ProgressPart[] {

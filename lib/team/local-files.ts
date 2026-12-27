@@ -48,7 +48,7 @@ export function historyFiles(options: Options, order: RoleOrder, named: readonly
     role === 'researcher'
       ? [...sourceFiles(options, order), ...notesFiles(options, order, named)]
       : screenshotFiles(options, order, named);
-  return [...logFiles(options, order), ...stderrFiles(options, sessionId), ...workFiles];
+  return [...logFiles(options, order.invocation), ...stderrFiles(options, sessionId), ...workFiles];
 }
 
 export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {
@@ -67,7 +67,7 @@ function claudesCopyOf(options: Options, sessionId: string): string | null {
   return findTranscript(options.env.HOME ?? options.home, sessionId, options.env);
 }
 
-function logFiles(options: Options, { invocation: { sessionId, ticket } }: RoleOrder): LocalFile[] {
+export function logFiles(options: Options, { sessionId, ticket }: { sessionId: string; ticket: string }): LocalFile[] {
   const name = `${sessionId}.jsonl`;
   let claudesCopy: string | null;
   try {

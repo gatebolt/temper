@@ -7,11 +7,11 @@ import { COLUMN } from '../workflow.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
-import { close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
+import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from './core/decisions/next-step.ts';
+import { nextStep, type RoleStep } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
-import { questionForUser, stopped, whatWasTried, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -167,9 +167,8 @@ async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'bet
     case 'land':
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
-      return askUser(build, step);
     case 'ask-question':
-      return blocked(questionForUser(redactedAll(step.question, build.o)));
+      return blocked(askUser(step, build));
   }
 }
 
@@ -217,10 +216,6 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   const files: [string, ...string[]] = [conflict, ...others];
   const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;
   return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
-}
-
-function askUser({ o, branch }: Build, step: Extract<Step, { kind: 'ask-user' }>): Advance {
-  return blocked(whatWasTried(redactedAll(step, o), branch));
 }
 
 // Notes, decisions and answers quote reports, landing logs and file names.

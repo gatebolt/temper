@@ -5,7 +5,7 @@ import { redact } from '../events.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { Options } from '../watch/types.ts';
 import type { Attached, MissingFile, SessionFiles } from './card-types.ts';
-import { historyFiles, startMessageFile, type LocalFile, type UploadPart } from './local-files.ts';
+import { historyFiles, logFiles, startMessageFile, type LocalFile, type UploadPart } from './local-files.ts';
 import { roleSessionFiles } from './role-command.ts';
 import { reasonOf } from './session-result.ts';
 import { isKaneoFailure, refusedForGood } from './ticket-writer.ts';
@@ -65,6 +65,7 @@ export function sessionFiles(options: Options, board: Board, card: Card): Sessio
     },
     attachHistory: (order, named = []) =>
       attachOnce(histories, order.invocation.sessionId, () => historyFiles(options, order, named)),
+    attachLog: (session) => attachOnce(histories, session.sessionId, () => logFiles(options, session)),
     deleteLocalCopies(sessionId) {
       const history = histories.get(sessionId);
       if (history !== undefined && history.waiting.length > 0) return;

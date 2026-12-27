@@ -12,10 +12,11 @@ import {
   isWhereTemperPutIt,
   keepEverybodysCommits,
   movedTo,
+  needsWhenCutOff,
   pushCommits,
   whatIsNotOnGithub,
 } from './closing.ts';
-import { leftToUser, notStarted, stopped, withDetails } from './core/decisions/stops.ts';
+import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
@@ -60,10 +61,14 @@ export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finishe
 }
 
 export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): CardBuild {
+  const phase = { kind: 'taking-up', what: 'card' } as const;
+  return runBuild(ctx, { ...buildOfStopped(o, m, ctx, card, stopped), phase });
+}
+
+export function buildOfStopped(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): Build {
   const { tipAtStop: tipAtLastStop, isInstalled, installCommand, newCard, files, checked } = stopped;
   const build = buildAgain(o, m, ctx, card, stopped);
-  const phase = { kind: 'taking-up', what: 'card' } as const;
-  return runBuild(ctx, { ...build, phase, tipAtLastStop, isInstalled, installCommand, newCard, files, checked });
+  return { ...build, tipAtLastStop, isInstalled, installCommand, newCard, files, checked };
 }
 
 // Goes on from what the card's last build left, in the same worktree, so nothing that worked is installed again.
@@ -102,11 +107,13 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     }),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
-    stop: (newest, happened) =>
-      stopNow(build, newest, { kind: 'block', needs: needsAfter(build, happened, leftToUser) }),
+    stop: (newest, why) =>
+      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
   };
 }
+
+const whoIsAtWork = ({ openRound }: Build): string | null => (openRound === null ? null : workerOf(openRound));
 
 function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, criteria, settings }: CardFacts): Build {
   const { ticket, slug, branch } = names;
@@ -248,8 +255,8 @@ async function waitOrEnd(build: Build, ctx: Ctx, err: unknown): Promise<void> {
 }
 
 // The branch is made with the worktree.
-function needsAfter({ worktree, branch }: Build, happened: string, whatToDo = stopped): NeedsYou {
-  return worktree === null ? notStarted(happened) : whatToDo(happened, branch);
+function needsAfter({ worktree, branch }: Build, happened: string): NeedsYou {
+  return worktree === null ? notStarted(happened) : stopped(happened, branch);
 }
 
 async function sayWhatItWaitsFor({ phase, card, ticket, o }: Build, failure: unknown): Promise<void> {

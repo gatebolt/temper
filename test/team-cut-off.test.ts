@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cutOff, stepsSoFar } from '../lib/team/core/decisions/cut-off.ts';
+import type { CardEvent } from '../lib/team/core/decisions/history.ts';
+import { optionsIn, needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+
+const BRANCH = 'feat/TEMPER-7-export';
+const finished = (role: 'architect' | 'tech-lead', round = 1): CardEvent => ({
+  kind: 'round',
+  handoff: {
+    kind: 'done',
+    role,
+    task: 'card',
+    round,
+    sessionId: 's1',
+    summary: '',
+    fields: {},
+    proof: [],
+    findings: [],
+    previous: [],
+  },
+  startCommit: 'a',
+  endCommit: 'b',
+});
+const STOPPED: CardEvent = { kind: 'stopped', soFar: null };
+
+test('a card cut off while a role was at work says who, what is safe, what is not finished and where that is', () => {
+  const needs = cutOff({
+    atWork: 'the Tech lead',
+    done: ['the Architect (the whole card, round 1)'],
+    notDone: 'the Tech lead (the whole card, round 1)',
+    branch: BRANCH,
+    why: null,
+  });
+  assert.equal(needs.wayOn, 'ready');
+  assert.equal(
+    needs.happened,
+    [
+      'temper stopped while the Tech lead was at work.',
+      'Done and safe: the Architect (the whole card, round 1).',
+      `Not finished: the Tech lead (the whole card, round 1). What temper could save of it is on the branch ${BRANCH}.`,
+    ].join('\n'),
+  );
+  assert.equal(needs.options[0], 'move the card to Ready: temper goes on where it stopped.');
+  assert.doesNotMatch(optionsIn(needsYouText(needs)), /Answer:|In Progress/);
+});
+
+test('a card cut off between two steps with nothing done yet says so', () => {
+  const needs = cutOff({
+    atWork: null,
+    done: [],
+    notDone: 'the Architect (the whole card, round 1)',
+    branch: BRANCH,
+    why: null,
+  });
+  assert.equal(
+    needs.happened,
+    'temper stopped between two steps.\nDone and safe: nothing yet.\nNot finished: the Architect (the whole card, round 1).',
+  );
+});
+
+test('the error that stopped temper stands under the first line, and is to be put right first', () => {
+  const { happened, options } = cutOff({ atWork: null, done: [], notDone: null, branch: BRANCH, why: 'no claude' });
+  assert.match(happened, /^temper stopped between two steps:\n```text\nno claude\n```\nDone and safe: /);
+  assert.match(happened, /Not finished: temper cannot tell, so the Architect looks first\.$/);
+  assert.match(options[0], /^put the cause right, .*, then move the card to Ready: /);
+});
+
+test('stepsSoFar: the rounds that ended, and the step that comes next', () => {
+  assert.deepEqual(stepsSoFar({ plan: null, events: [] }), {
+    done: [],
+    notDone: 'the Architect (the whole card, round 1)',
+  });
+  assert.deepEqual(stepsSoFar({ plan: null, events: [finished('architect'), STOPPED] }), {
+    done: ['the Architect (the whole card, round 1)'],
+    notDone: 'the Tech lead (the whole card, round 1)',
+  });
+  const unclear: CardEvent = { kind: 'place-unclear', what: 'its report is gone' };
+  assert.equal(stepsSoFar({ plan: null, events: [finished('architect'), STOPPED, unclear] }).notDone, null);
+});

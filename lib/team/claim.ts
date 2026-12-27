@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { answersIn, standingNeedsYou } from '../watch/answers.ts';
+import { answersIn } from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
@@ -11,10 +11,11 @@ import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
+import { blockCutOffCard } from './cut-off-card.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
-import { endLastBuild, holdOrBlock, lostBranch, placeOf, restoreCard } from './restored-card.ts';
+import { endLastBuild, holdOrBlock, isToldOfStop, lostBranch, placeOf, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
 import { goOnWith } from './stopped-cards.ts';
 
@@ -28,7 +29,7 @@ export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card):
   if (await restoreUnlessHeld(o, m, ctx, card)) {
     const restored = m.stoppedCards.get(card.id);
     // In Ready the next poll moves it to In Progress first.
-    return restored === undefined || card.column === COLUMN.ready ? null : claimStopped(o, m, ctx, card, restored);
+    return restored === undefined || card.column !== COLUMN.inProgress ? null : claimStopped(o, m, ctx, card, restored);
   }
   if (card.column === COLUMN.inProgress) await endLastBuild(o, ctx, card);
   const facts = await factsOrLostBranch(o, ctx, card);
@@ -110,18 +111,19 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
   return { names: cardNames(card), criteria, settings };
 }
 
-// Gives whether the card is held or Blocked now. Any other card found in In Progress may have been cut off.
+// Gives whether the card is held or Blocked now. A card In Progress that was not dragged there was cut off: only the
+// user brings it on.
 async function restoreUnlessHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
   if (m.stoppedCards.has(card.id) || m.finishedCards.has(card.id)) return false;
-  if (card.column === COLUMN.inProgress && !(await isDragged(o, ctx, card))) return false;
+  const isCutOff = card.column === COLUMN.inProgress && !(await isDragged(o, ctx, card));
   const restored = await restoreCard(o, ctx, card);
   if (restored === null) return false;
-  await holdOrBlock(o, m, ctx, card, restored);
+  if (isCutOff && 'stopped' in restored) await blockCutOffCard(o, m, ctx, card, restored);
+  else await holdOrBlock(o, m, ctx, card, restored);
   return true;
 }
 
 async function isDragged(o: CycleOptions, ctx: Ctx, card: Card): Promise<boolean> {
   const comments = await ctx.board.comments(card);
-  const hasNeedsYou = standingNeedsYou(comments, o.keys.botUser()!.id) !== null;
-  return hasNeedsYou && placeOf(o, card, comments)?.now.kind === 'stopped';
+  return isToldOfStop(o, comments) && placeOf(o, card, comments)?.now.kind === 'stopped';
 }

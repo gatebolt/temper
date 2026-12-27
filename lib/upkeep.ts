@@ -199,7 +199,7 @@ async function followRedCi({
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
   rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  sendToTeam, finishSending, takeNewComments, sayPlaceLost, handBack = async () => {}, stopBuild = async () => {},
+  sendToTeam, finishSending, takeNewComments, handBack = async () => {}, stopBuild = async () => {},
 }: CardSpeaker & PrComments & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
@@ -239,10 +239,7 @@ export async function upkeepPr({
   if (card.column === COLUMN.done) return 'skipped';
 
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
-  if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) {
-    sayPlaceLost(card, rec);
-    return 'skipped';
-  }
+  if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
   if (card.column === COLUMN.backlog) {
     await tell(card, temperStopped(`as the card was moved to ${COLUMN.backlog}`));

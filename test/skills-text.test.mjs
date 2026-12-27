@@ -1012,6 +1012,17 @@ test('the README says who fixes what goes wrong, when somebody senior decides an
   assert.match(section, /GitHub's exact message/);
 });
 
+test('the README tells one way to go on after a restart or a crash, and what each costs', () => {
+  const all = readme();
+  const section = all.slice(all.indexOf('##### After a restart or a crash'), all.indexOf('What you can do depends on where it stopped:'));
+  assert.match(section, /goes to Blocked\..*You move it to Ready\. temper never goes on by itself\..*the Architect looks first/);
+  for (const what of ['A restart', 'A crash or a reboot', 'A computer that is gone']) assert.ok(section.includes(`**${what}`), what);
+  assert.match(section, /only waited in In Progress is Blocked once more after a restart/);
+  assert.match(section, /changed `Install:` line only after it has started again/);
+  assert.match(all, /temper keeps four comments on the card/);
+  assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until/);
+});
+
 test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {
   const only = 'temper builds only a single Story today';
   const work = command('work').replace(/\n\s*/g, ' ');

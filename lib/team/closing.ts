@@ -7,21 +7,27 @@ import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
+import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
+import { isForUser, nextStep, type StepForUser } from './core/decisions/next-step.ts';
 import {
   filesNotCommitted,
   filesNotRead,
   keepBothFirst,
+  notStarted,
   othersPushed,
   othersPushedAndLeftToUser,
+  questionForUser,
+  whatWasTried,
 } from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
+import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { saveUnfinishedWork, workerOf, type AtWork } from './round.ts';
-import { reasonOf } from './session-result.ts';
+import { reasonOf, redactedAll } from './session-result.ts';
 import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
@@ -78,6 +84,20 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
+export function askUser(step: StepForUser, { o, branch }: Pick<Build, 'o' | 'branch'>): NeedsYou {
+  return step.kind === 'ask-user'
+    ? whatWasTried(redactedAll(step, o), branch)
+    : questionForUser(redactedAll(step.question, o));
+}
+
+// What the user still has to be asked goes first: a move to Ready would else count as the answer.
+export function needsWhenCutOff(build: Build, atWork: string | null, why: string | null): NeedsYou {
+  const { worktree, progress, branch } = build;
+  if (worktree === null) return notStarted(whyStopped('temper stopped before the team started', why));
+  const next = nextStep(progress);
+  return isForUser(next) ? askUser(next, build) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
+}
+
 export const movedTo = (column: string): Ending => ({ kind: 'leave', column });
 
 export async function close(build: Build, ctx: Ctx): Promise<Advance> {
@@ -98,7 +118,7 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   return FINISHED;
 }
 
-function leaveWorktree(build: Build): WorktreeAtStop {
+export function leaveWorktree(build: Build): WorktreeAtStop {
   const whyNotSaved = saveOpenRound(build);
   return { tip: build.tipAtLastStop ?? tipOfBranch(build), notCommitted: filesLeft(build), whyNotSaved };
 }
@@ -163,7 +183,7 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
   const isAllWritten = await ticket.tryToWrite({
     ...temperStopped('and the card waits for you'),
     prUrl,
-    ...placeAtStop(build, 'temper stopped, as its NEEDS YOU comment says', answersBefore),
+    ...placeAtStop(build, AS_NEEDS_YOU_SAYS, answersBefore),
   });
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });

@@ -1,9 +1,15 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, globSync, readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { clearScratch } from '../scratch.ts';
 import { reapLeftover } from '../session.ts';
+import { SESSION_ID } from '../team/core/line-format.ts';
+import { deleteSettingsFiles } from '../team/role-command.ts';
 import { firstLine } from './text.ts';
 import type { Options } from './types.ts';
+
+const SETTINGS_OF = new RegExp(`^(${SESSION_ID})\\.settings\\.`);
 
 export async function reapLeftovers(o: Options) {
   const dir = o.paths.cards;
@@ -23,6 +29,26 @@ export async function reapLeftovers(o: Options) {
       );
     }
   }
+}
+
+// The logs, and what proves a role's work, stay.
+export async function deleteFilesOfKilledSessions(o: Options) {
+  for (const sessionId of sessionsWithSettings(o)) {
+    try {
+      for (const folder of globSync(`temper-${sessionId}-*`, { cwd: tmpdir() })) {
+        await rm(path.join(tmpdir(), folder), { recursive: true, force: true });
+      }
+      // Last, as they name the session.
+      deleteSettingsFiles(o, sessionId);
+    } catch (err) {
+      o.post(`watch: note — could not delete what the session ${sessionId} left: ${firstLine(err)}`);
+    }
+  }
+}
+
+function sessionsWithSettings({ paths }: Options): Set<string> {
+  const names = globSync('*.settings.*', { cwd: paths.cards }).map((name) => SETTINGS_OF.exec(name)?.[1]);
+  return new Set(names.filter((id) => id !== undefined));
 }
 
 // What can't be deleted must not keep the watcher from starting.

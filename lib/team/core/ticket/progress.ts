@@ -39,6 +39,9 @@ export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
   'ready-to-merge': 'temper: the pull request is ready to merge',
   retried: 'you: moved the card to Ready',
 };
+// Why it stopped. After both of these a NEEDS YOU has to follow.
+export const AS_NEEDS_YOU_SAYS = 'temper stopped, as its NEEDS YOU comment says';
+const ENDED_BEFORE = 'temper ended before this was done';
 const LONGEST_JSON = 4_000;
 const LONGEST_ITEM = 1_000;
 
@@ -62,8 +65,13 @@ export function stoppedLines(lines: readonly string[], soFar: RoundSoFar | null,
   return [
     ...done.filter((line) => line !== ''),
     `- ${eventLine({ kind: 'stopped', soFar })}`,
-    ...linesAfterDone({ kind: 'stopped', tip, answersBefore: null }, 'temper ended before this was done', 'nothing'),
+    ...linesAfterDone({ kind: 'stopped', tip, answersBefore: null }, ENDED_BEFORE, 'nothing'),
   ];
+}
+
+// False when the user moved the card away, and so was told nothing.
+export function promisesNeedsYou(lines: readonly string[]): boolean {
+  return [AS_NEEDS_YOU_SAYS, ENDED_BEFORE].some((why) => lines.includes(`because: ${why}`));
 }
 
 function linesAfterDone(now: Now, because: string, next: string): string[] {

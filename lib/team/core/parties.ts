@@ -51,8 +51,12 @@ export function taskText(task: TaskRef): string {
   return task === 'card' ? 'the whole card' : `task ${task}`;
 }
 
-export function roleAtWork({ role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
-  return `${atLineStart(partyInWords(role))} (${aboutText({ role: null, task, round })})`;
+export function stepInWords({ role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
+  return `${partyInWords(role)} (${aboutText({ role: null, task, round })})`;
+}
+
+export function roleAtWork(step: Pick<HandoffName, 'role' | 'task' | 'round'>): string {
+  return atLineStart(stepInWords(step));
 }
 
 export function workerInWords({ role, task }: { role: Party; task: TaskRef }): string {

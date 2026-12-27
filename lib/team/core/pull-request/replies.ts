@@ -73,13 +73,6 @@ export function restartedReply(comments: Comments): PrReply {
   ]);
 }
 
-export function placeLostReply({ ids }: Promised): PrReply {
-  return marked({ moment: 'restarted', ids, unclear: [] }, [
-    `${TEMPER_SPEAKS} temper has restarted and lost its place in this change. ` +
-      `The card says what you can do. ${DONT_MERGE}`,
-  ]);
-}
-
 function marked(replyMark: ReplyMark, body: readonly string[]): PrReply {
   const mark = markText(replyMark);
   return { mark, text: paragraphs([...body, mark]) };

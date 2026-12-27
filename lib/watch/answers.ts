@@ -32,8 +32,17 @@ export function answersIn(comments: readonly Comment[], botId: string, before: A
 
 // Null too when temper has moved the card since.
 export function standingNeedsYou(comments: readonly Comment[], botId: string): string | null {
+  return standing(comments, botId)?.content ?? null;
+}
+
+export function needsYouStandsSince(comments: readonly Comment[], botId: string): number | null {
+  const needsYou = standing(comments, botId);
+  return needsYou === null ? null : createdAtMs(needsYou);
+}
+
+function standing(comments: readonly Comment[], botId: string): Comment | null {
   const saidOrMoved = newestOfBot(comments, botId, (c) => isNeedsYou(c) || movedTo(c.content) !== null);
-  return saidOrMoved !== undefined && isNeedsYou(saidOrMoved) ? saidOrMoved.content : null;
+  return saidOrMoved !== undefined && isNeedsYou(saidOrMoved) ? saidOrMoved : null;
 }
 
 // At equal times the answer counts as later.

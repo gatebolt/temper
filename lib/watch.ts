@@ -2,7 +2,6 @@
 import { KaneoError } from './kaneo.ts';
 import type { KeyManager } from './keys.ts';
 import { releaseLock, takeLock } from './loop-lock.ts';
-import { withDetails } from './team/core/decisions/stops.ts';
 import { versionText } from './version.ts';
 import {
   ClaudeMissing,
@@ -19,7 +18,7 @@ import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
-import { deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
+import { deleteFilesOfKilledSessions, deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
 import { safetyNetReady } from './watch/safety-net-ready.ts';
 import { runCycle } from './watch/cycle.ts';
 
@@ -47,7 +46,7 @@ async function refuse(o: Options, m: Memo, err: WatchRefused): Promise<void> {
 
 // Before the watcher dies: the card must say it stopped, and a new pause must be acknowledged.
 async function stopFor(o: Options, m: Memo, err: Error): Promise<never> {
-  await stopBuild(o, m, withDetails('temper stopped while it was building this card', [err.message]));
+  await stopBuild(o, m, err.message);
   dropBuildIfOver(m);
   if (m.build === null) pausedNow(o, m);
   throw err;
@@ -83,7 +82,7 @@ export async function runWatcher(given: WatchOptions) {
     await startUp(o, m);
     await cycleUntilStopped(opts, o, m);
   } finally {
-    await stopBuild(o, m, 'The watcher was stopped while temper was building this card.');
+    await stopBuild(o, m, null);
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }
@@ -93,6 +92,7 @@ async function startUp(o: Options, m: Memo) {
   o.post(`watch: started — temper ${versionText(m.version)}`);
   o.post(UNSANDBOXED_WARNING);
   await reapLeftovers(o);
+  await deleteFilesOfKilledSessions(o);
   await deleteLeftovers(o);
   // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
   pausedNow(o, m);

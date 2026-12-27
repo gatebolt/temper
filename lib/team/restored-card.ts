@@ -2,15 +2,22 @@ import type { Card, Comment } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import { isTicketBranch } from '../safe-git.ts';
-import { answersBeforeNeedsYou, answersIn, answersNow, standingNeedsYou } from '../watch/answers.ts';
+import {
+  answersBeforeNeedsYou,
+  answersIn,
+  answersNow,
+  needsYouStandsSince,
+  standingNeedsYou,
+} from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, ROLE_LABEL } from '../workflow.ts';
 import { branchReports } from './branch-reports.ts';
-import { continueStory, savedStory, tryToUnlabel, writeProgress } from './card-ticket.ts';
+import { continueStory, savedStory, tryToUnlabel, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, StoppedCard } from './card-types.ts';
 import { branchesOfCard, openWorktree, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
+import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { designPath, planPath, scratchDir } from './core/card-files.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
@@ -18,7 +25,7 @@ import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
 import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { asksForAnswer } from './core/decisions/ways-on.ts';
 import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
-import { stoppedLines, type Now } from './core/ticket/progress.ts';
+import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
 import { readProgress, type RecordedPlace } from './core/ticket/read-progress.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -26,7 +33,7 @@ import { redactedComments } from './pull-request-replies.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
-import { progressOnCard } from './ticket-writer.ts';
+import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
 
 export type Restored =
   // `wasAt`: as it stood on the card. `notSaved`: why the files that a role left could not be committed.
@@ -99,8 +106,11 @@ const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper
 // From here on the user's work comes into the branch and the worktree. A later restore must not take it for the team's.
 async function sayItStopped({ o, ctx, card }: OnCard, { place, progress }: Found, { teamsTip }: Left): Promise<void> {
   if (progress === null || place === null || !isAtWork(place.now)) return;
-  const soFar = place.now.kind === 'role' ? place.now.soFar : null;
-  await writeProgress(o, ctx.board, card, stoppedLines(progress, soFar, teamsTip));
+  const { now } = place;
+  const soFar = now.kind === 'role' ? now.soFar : null;
+  // Before PROGRESS says `stopped`, as nothing names the role any more after it.
+  const ofLog = now.kind === 'role' ? await attachLogOfCutOffRole(o, ctx, card, now) : {};
+  await writeStopped(o, ctx.board, card, { ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) });
 }
 
 function opened(ctx: Ctx, names: CardNames): CardWorktree | { cannot: NeedsYou } {
@@ -137,6 +147,19 @@ export function placeOf(o: CycleOptions, { ticket }: Card, comments: readonly Co
   const place = readProgress(lines);
   if ('refused' in place || place.ticket !== ticket || !isTicketBranch(place.branch, ticket)) return null;
   return place;
+}
+
+// A stop writes PROGRESS first and its NEEDS YOU last.
+export function isToldOfStop(o: CycleOptions, comments: readonly Comment[]): boolean {
+  const saidAt = needsYouStandsSince(comments, botId(o));
+  const changedAt = progressChangedAt(comments, botId(o));
+  return saidAt !== null && changedAt !== null && saidAt > changedAt;
+}
+
+// temper ended between the move to Blocked and its NEEDS YOU, or before it knew that the card was moved there.
+export function isStopUntold(o: CycleOptions, place: RecordedPlace | null, comments: readonly Comment[]): boolean {
+  if (place === null || place.now.kind === 'done' || isToldOfStop(o, comments)) return false;
+  return isAtWork(place.now) || promisesNeedsYou(progressOnCard(comments, botId(o)) ?? []);
 }
 
 function branchOfTeam(branches: readonly BranchOfCard[], place: RecordedPlace | null): BranchOfCard | null {

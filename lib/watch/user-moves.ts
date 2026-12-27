@@ -6,7 +6,8 @@ import { leftToUser } from '../team/core/decisions/stops.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
-import { holdOrBlock, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
+import { blockCutOffCard } from '../team/cut-off-card.ts';
+import { holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
 import { onCard } from './forbidden.ts';
@@ -109,12 +110,17 @@ async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: reado
 
 async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   const comments = await ctx.board.comments(card);
+  const place = placeOf(o, card, comments);
+  if (isStopUntold(o, place, comments)) {
+    const cutOff = await restoreCard(o, ctx, card);
+    if (cutOff === null) return;
+    return 'stopped' in cutOff ? blockCutOffCard(o, m, ctx, card, cutOff) : holdOrBlock(o, m, ctx, card, cutOff);
+  }
   const needsYou = standingNeedsYou(comments, botId(o));
   if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) {
     await replyToIgnoredAnswer(o, ctx, card, comments);
     return;
   }
-  const place = placeOf(o, card, comments);
   const { answersBefore } = waitsFor(o, place, comments);
   if (answersBefore === null || answersIn(comments, botId(o), answersBefore).length === 0) return;
   const restored = await restoreCard(o, ctx, card);

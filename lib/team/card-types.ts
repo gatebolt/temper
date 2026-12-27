@@ -58,6 +58,8 @@ export type SessionFiles = {
   attachStartMessage(session: { sessionId: string; startMessage: string }): Promise<Attached>;
   // `named` are the files that QA's or the Researcher's report names.
   attachHistory(order: RoleOrder, named?: readonly string[]): Promise<Attached>;
+  // For a session that ended with temper, of which only the log is attached.
+  attachLog(session: { ticket: string; sessionId: string }): Promise<Attached>;
   deleteLocalCopies(sessionId: string): void;
 };
 // 'user-moved': temper asked nothing, as the user moved the card while it was built.

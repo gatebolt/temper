@@ -40,11 +40,6 @@ const NEW_CARD = `make a new card with the same type and description, and move t
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const FOLLOWED_AGAIN = `move the card to ${COLUMN.ready}: temper follows the pull request again`;
 const CLOSE_PULL_REQUEST = `close the pull request, and temper moves the card to ${COLUMN.backlog}`;
-const ALREADY_IN_PROGRESS: NeedsYou = {
-  happened: `This card was already In Progress when temper came to it. temper cannot carry on with a half-built card until ${onTempersBoard('TEMPER-126')}.`,
-  wayOn: WAY_ON.placeLost,
-  options: finishOrStartAgain("the card's branch"),
-};
 
 type WentWrong = { stop: Stop; happened: string };
 type BoardCard = { type: string | null; isAlone: boolean; column: string };
@@ -105,13 +100,13 @@ function tryInShort({ text, log }: Tried, longest: number): string {
   return `${what}\n${cutToEnd(longest - what.length, log)}`;
 }
 
-export function stopped(happened: string, branch: string): NeedsYou {
-  return goesOn('toPutRight', happened, 'temper', branch);
+export function stopped(happened: string, branch: string, wording?: Wording): NeedsYou {
+  return goesOn('toPutRight', happened, 'temper', branch, wording);
 }
 
 // For a card whose place temper has not kept, or will not keep.
 export function leftToUser(happened: string, branch: string): NeedsYou {
-  return { happened, wayOn: WAY_ON.placeLost, options: finishOrStartAgain(`the branch ${branch}`) };
+  return { happened, wayOn: WAY_ON.placeLost, options: [finishFrom(`the branch ${branch}`), START_AGAIN] };
 }
 
 export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
@@ -204,7 +199,7 @@ export function othersPushedAndLeftToUser(happened: string, branch: string, work
 }
 
 export function halfBuiltNotFollowed(happened: string, branch: string): NeedsYou {
-  return { ...leftToUser(happened, branch), also: ["temper's clone may hold newer commits than GitHub."] };
+  return { ...stopped(happened, branch), also: ["temper's clone may hold newer commits than GitHub."] };
 }
 
 export function pullRequestNotFollowed(happened: string): NeedsYou {
@@ -237,7 +232,6 @@ export function withoutKnownType(type: string | null): NeedsYou {
 
 function columnProblem(column: string): NeedsYou | null {
   if (column === COLUMN.ready) return null;
-  if (column === COLUMN.inProgress) return ALREADY_IN_PROGRESS;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,
@@ -270,10 +264,6 @@ function finishFrom(branch: string): string {
     `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
     `If there is no open pull request, open one, and move the card to ${COLUMN.done} once it is merged`,
   ].join('. ');
-}
-
-function finishOrStartAgain(branch: string): NeedsYou['options'] {
-  return [finishFrom(branch), START_AGAIN];
 }
 
 function onTempersBoard(ticket: string): string {

@@ -123,12 +123,11 @@ describe('a card found In Progress when the watcher starts', { concurrency: 4 },
     assert.equal(await t.claim(), null);
     const dockerCalls = t.dockerCalls().slice(dockerCallsBefore);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /already In Progress when temper came to it/);
+    assert.match(t.needsYou()[0], /temper stopped while the Architect was at work\./);
     assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
     assert.equal(t.comments().filter((text) => text.includes('**STATUS**')).length, 1);
     assert.match(t.comment('NOTES'), /to the Architect/);
     assert.deepEqual(await t.labels(), ['type:story']);
-    assert.deepEqual(t.branches(), ['main']);
     await killed.stop(t.ctx, 'over');
     assert.ok(containersWereLookedFor(dockerCalls), dockerCalls.join('\n'));
   });

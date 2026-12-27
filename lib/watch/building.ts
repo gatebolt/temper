@@ -82,13 +82,13 @@ async function claim(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<bo
 }
 
 // For a watcher that ends. When Kaneo cannot be told, the card is still In Progress, and the next start Blocks it.
-export async function stopBuild(o: Options, m: Memo, happened: string): Promise<void> {
+export async function stopBuild(o: Options, m: Memo, why: string | null): Promise<void> {
   const { build } = m;
   if (build === null) return;
   const { card, claimedOn } = build;
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, happened);
+    await build.stop({ ...claimedOn, cards: [] }, why);
   } catch (err) {
     const reason = reasonOf(err, o);
     o.post(
