@@ -73,6 +73,8 @@ temper did: left it alone
 
 **The user confirmed the whole list on 2026-12-27: "yes this is what I want built".** Also in, from the user's decision of 2026-12-27 on TEMPER-126: the rest of TEMPER-148 and the older leftovers in TEMPER-126's comments. Claude settles their details and lists each choice as a ruling in the pull request.
 
+**Grill decision 17 (user, 2026-12-27): the live test never logs Claude out on the test box, and never changes Claude's login there.** Login and billing problems are imitated in the same way as the usage limit: a stand-in for `claude` gives their output.
+
 # Rules for the plan (user, 2026-12-27)
 
 - One pull request. Size each task at about 1.7 times the first guess, with two tasks per session. Show the real size before any code is written.
