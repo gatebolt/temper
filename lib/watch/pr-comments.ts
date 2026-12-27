@@ -70,7 +70,6 @@ function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): v
   if (promised !== null) queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o)));
 }
 
-// A card that has a pull request and that temper does not know was lost by a restart.
 function isKnown({ m, speaker }: Following, card: Card): boolean {
   return speaker.isHeld(card) || m.build?.card.id === card.id;
 }
