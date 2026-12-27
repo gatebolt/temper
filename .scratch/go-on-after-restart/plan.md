@@ -63,7 +63,7 @@ When a session is compacted: finish the step, write the handover, stop. The next
 
 ## Global Constraints
 
-- Checks inside a task: only the closely related test files, as above; never a gate command or the full suite.
+- Checks inside a task: single tests by name, then each changed file once in full, as above; never a gate command or the full suite.
 - Work only in this worktree. Never `git stash`, never push, never dispatch a subagent from a task.
 - Code reads clearly without comments, names say what they do, conventions are followed, nothing is invented. No eslint-disable, no shims, no compatibility with old data. Any breach blocks.
 - `lib/team/**`, `lib/watch/**`, `lib/githost/**`: under 400 lines a file, 60 a function, complexity 12. `lib/team/core/**` does no I/O.
