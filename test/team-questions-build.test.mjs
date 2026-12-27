@@ -202,7 +202,7 @@ for (const said of ['The Engineer (task 1) asked the Architect: ', 'The Architec
 
 test('the cost limit, reached between a question and its answer, stops the card', async () => {
   const t = await claimed({ limits: { cardCostLimitUsd: 3 * COST }, work: { 'engineer 1': asksFirst('architect') } });
-  await assertStopped(t, /The card has reached its cost limit: cost \$0\.75 of \$0\.75\./);
+  await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$0\.75 of \$0\.75\n```/);
   assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);
   stepWith(t, 'The Engineer (task 1) asked the Architect: ');
 });

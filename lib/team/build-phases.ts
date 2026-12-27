@@ -239,7 +239,7 @@ function orderSecondTry(build: Build, { round, why }: PhaseOf<'trying-again'>): 
 
 function costProblem({ o, card }: Build): string | null {
   const cost = costOver(o, budgetOf(o, card));
-  return cost === null ? null : `The card has reached its cost limit: ${cost}.`;
+  return cost === null ? null : withDetails('The card has reached its cost limit', [cost]);
 }
 
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {

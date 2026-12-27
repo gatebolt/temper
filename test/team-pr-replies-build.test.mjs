@@ -6,7 +6,7 @@ import { prStore } from '../lib/prs.ts';
 import { markIn } from '../lib/team/core/pull-request/reply-mark.ts';
 import { replyAfterBlock, replyAfterMove, replyAfterRole } from '../lib/team/pull-request-replies.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { bash, BRANCH, CODE, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
+import { bash, BRANCH, CODE, COST, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import { answers, asks, decides, edit, fix, session } from './helpers/fix-sessions.mjs';
@@ -77,6 +77,15 @@ describe('the pull request says', () => {
     await pollUntil(hasReply(t, 'stopped'), 'the stop reply');
     assert.deepEqual(momentsOn(t), ['read', 'stopped']);
     assert.match(repliesOn(t)[1], /^🔧 temper: the team has stopped: The Engineer .*What is needed, on the card KAN-1: put right what its NEEDS YOU names, then move it to Ready\. Don't merge yet\./);
+  });
+
+  test('that the card has reached its cost limit, and only the card says the amounts', async () => {
+    const { t, pollUntil } = await commented(ONE_CHANGE);
+    t.opts.limits = { ...t.opts.limits, cardCostLimitUsd: COST };
+    await pollUntil(hasReply(t, 'stopped'), 'the stop reply');
+    assert.match(repliesOn(t)[1], /^🔧 temper: the team has stopped: The card has reached its cost limit: see the card\. /);
+    assert.doesNotMatch(repliesOn(t)[1], /\$/);
+    assert.match(t.needsYou('s')[0], /The card has reached its cost limit:\n```text\ncost \$0\.25 of \$0\.25\n```/);
   });
 
   test('that the team is done, when only red CI was fixed after a comment that needs no change', async () => {

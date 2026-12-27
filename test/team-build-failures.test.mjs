@@ -420,7 +420,7 @@ test('a link to the pull request that Kaneo refuses for good does not end the ro
 
 test('a cost limit that is reached stops the card before the first role', async () => {
   const t = await claimed({ limits: { cardCostLimitUsd: 0 } });
-  await assertStopped(t, /The card has reached its cost limit: cost \$0\.00 of \$0\.00/);
+  await assertStopped(t, /The card has reached its cost limit:\n```text\ncost \$0\.00 of \$0\.00/);
   assert.deepEqual(rolesThatRan(t), []);
 });
 
