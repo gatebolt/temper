@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { walkTheChain, type BranchReports, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
-import type { PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
+import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import {
   accepted,
   ANSWER,
   blockingFinding,
   CI_FAILED,
   commented,
+  eventAfter,
   follow,
   found,
   nameOf,
@@ -51,6 +52,30 @@ function nextAfter({ progress }: Walk): RoleStep {
   return step;
 }
 
+// The steps from there to landing, when each passes and each expert answers.
+function playedOn({ progress: { plan, events } }: Walk): string[] {
+  const played = [...events];
+  const order: string[] = [];
+  for (;;) {
+    assert.ok(order.length < 30, order.join(', '));
+    const step = nextStep({ plan, events: played });
+    order.push(nameOf(step));
+    if (step.kind === 'land') return order;
+    assert.ok(step.kind !== 'ask-user' && step.kind !== 'ask-question', order.join(', '));
+    played.push(isAsked(step) ? answerOf(step) : eventAfter(step, {}, undefined));
+  }
+}
+
+function isAsked(step: Step): step is RoleStep {
+  return step.kind === 'run' && step.note?.reason === 'question';
+}
+
+function answerOf(expert: RoleStep, more: Fields = {}): CardEvent {
+  const answer: Fields =
+    expert.role === 'researcher' ? { recommendation: ANSWER, research: 'notes.md' } : { answer: ANSWER };
+  return { kind: 'answered', ...accepted(expert, { fields: { ...answer, ...more } }) };
+}
+
 function withReport({ reports }: CardOnBranch, role: Role, task: TaskRef, text: string | null): Partial<BranchReports> {
   return {
     report: (name, at) => (name.role === role && name.task === task ? text : reports.report(name, at)),
@@ -78,23 +103,23 @@ const STOPPED = cardWith([
   { kind: 'stopped', soFar: soFarOf(ENGINEER_2, 'the start') },
   { kind: 'retried' },
 ]);
-const asksAs = (to: 'architect' | 'user'): CardEvent => ({
+const asks = (asker: RoleStep, to: Party): CardEvent => ({
   kind: 'asked',
   handoff: {
     kind: 'question',
-    role: 'engineer',
-    task: 2,
-    round: 1,
+    role: asker.role,
+    task: asker.task,
+    round: asker.round,
     sessionId: 's1',
     summary: 'Asked.',
     to,
     questions: ['Which?'],
   },
-  soFar: soFarOf(ENGINEER_2, 'the start'),
+  soFar: soFarOf(asker, asker.role === 'engineer' ? 'the start' : `the start of ${nameOf(asker)}`),
   endCommit: 'the question',
 });
-const ASKED = cardWith([...REVIEWED, asksAs('user')]);
-const ASKS_ARCHITECT = asksAs('architect');
+const ASKED = cardWith([...REVIEWED, asks(ENGINEER_2, 'user')]);
+const ASKS_ARCHITECT = asks(ENGINEER_2, 'architect');
 const EXPERT = nextStep({ plan: twoTasks, events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
 const ANSWERED: CardEvent = { kind: 'answered', ...accepted(EXPERT, { fields: { answer: ANSWER } }) };
 const start = commitOf('the start').slice(0, 12);
@@ -344,7 +369,116 @@ test('code of the role whose question is open drops nothing', () => {
   const walk = walked(card, { ...CODE, ...withoutCommit(card, 'after architect card r2') });
   assert.match(walk.unclear ?? '', /^The Architect \(the whole card, round 2\)/);
   assert.deepEqual(kindsAndNames(walk).at(-1), 'asked engineer 2 r1');
-  assert.equal(walk.provenUpTo, commitOf('the question, event 4'));
+  assert.equal(walk.provenUpTo, commitOf('tip'), "the Architect's round must not start before the Engineer's code");
+  assert.deepEqual(playedOn(walk).slice(0, 3), ['architect card r2', 'engineer 2 r1', 'reviewer 2 r1']);
+  assert.equal(nextAfterAnswer(walk).soFar?.startCommit, commitOf('the start'), 'so its code is still reviewed');
+});
+
+function nextAfterAnswer({ progress: { plan, events } }: Walk): RoleStep {
+  const expert = nextStep({ plan, events }) as RoleStep;
+  return nextStep({ plan, events: [...events, answerOf(expert)] }) as RoleStep;
+}
+
+for (const [task, before] of [
+  [1, eventsBefore('engineer 1 r1')],
+  [2, REVIEWED],
+] as const) {
+  test(`code of the Engineer of task ${task} drops nothing while the role it asked waits for another`, () => {
+    const at = (events: CardEvent[]) => nextStep({ plan: twoTasks, events }) as RoleStep;
+    const engineer = at(before);
+    const asked = [...before, asks(engineer, 'tech-lead')];
+    const askedOn = [...asked, asks(at(asked), 'researcher')];
+    const card = cardWith([...askedOn, answerOf(at(askedOn))]);
+    const walk = walked(card, { ...withReport(card, 'researcher', 'card', null), ...CODE });
+    assert.equal(walk.progress.events.length, askedOn.length);
+    assert.equal(walk.provenUpTo, commitOf('tip'));
+    assert.deepEqual(playedOn(walk).slice(0, 4), [
+      'researcher card r1',
+      'tech-lead card r2',
+      nameOf(engineer),
+      `reviewer ${task} r1`,
+    ]);
+  });
+}
+
+test('a plan and a design that a dropped answer changed are kept, so the task it added is built', () => {
+  const built = eventsBefore('reviewer 1 r1');
+  const reviewer = nextStep({ plan: twoTasks, events: built }) as RoleStep;
+  const asked = [...built, asks(reviewer, 'tech-lead')];
+  const planner = nextStep({ plan: twoTasks, events: asked }) as RoleStep;
+  const wider = [...twoTasks, planned(3, 'Sonnet')];
+  const answered = [...asked, answerOf(planner, { plan: 'plan.md' })];
+  const askedAgain = [...answered, asks(nextStep({ plan: wider, events: answered }) as RoleStep, 'architect')];
+  const designer = nextStep({ plan: wider, events: askedAgain }) as RoleStep;
+  const both = [...askedAgain, answerOf(designer, { design: 'design.md', files: '1' })];
+  const card = cardWith([...both, { kind: 'round', ...accepted(reviewer) }], wider);
+  const isAnswered = (at: string, step: RoleStep) => at === commitOf(`after ${nameOf(step)}`);
+  const walk = walked(card, {
+    ...withoutLastReport(card),
+    ...CODE,
+    plan: (at) => planText(isAnswered(at, planner) ? wider : twoTasks),
+    design: (at) => `## Files\n\n- lib/${isAnswered(at, designer) ? 'wider' : 'first'}.ts — new — it\n`,
+  });
+  assert.deepEqual(kindsAndNames(walk).at(-1), 'round engineer 1 r1');
+  assert.deepEqual([walk.progress.plan?.map(({ n }) => n), walk.designFiles], [[1, 2, 3], ['lib/wider.ts']]);
+  assert.deepEqual(playedOn(walk).slice(0, 6), [
+    'reviewer 1 r1',
+    'engineer 2 r1',
+    'reviewer 2 r1',
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r1',
+  ]);
+});
+
+function withoutLastReport({ reports }: CardOnBranch): Partial<BranchReports> {
+  const at = reports.all().at(-1)?.commit;
+  return { report: (name, commit) => (commit === at ? null : reports.report(name, commit)) };
+}
+
+const FINISHED_CARD = follow(twoTasks).events;
+const COMMENTED = [...FINISHED_CARD, commented({ id: 'line-1', author: 'ana', text: 'Rename it', place: null })];
+const CHANGED = [
+  'tech-lead card r2',
+  'reviewer 2 r1',
+  'engineer card r1',
+  'reviewer card r1',
+  'tech-writer card r1',
+  'merge-base',
+  'qa card r1',
+  'clear-scratch',
+  'check card r1',
+  'land',
+];
+
+function assertCommentIsHandled(walk: Walk): void {
+  const { note } = nextAfter(walk);
+  assert.ok(note?.reason === 'changes-requested');
+  assert.deepEqual(
+    note.comments.map(({ text }) => text),
+    ['Rename it'],
+  );
+  assert.deepEqual(playedOn(walk), CHANGED);
+}
+
+test('a pull request comment is kept when the steps before it are done again', () => {
+  const { events } = follow(twoTasks, {}, COMMENTED);
+  const card = cardWith(events.slice(0, COMMENTED.length + 2));
+  const isGone = commitOf('after tech-lead card r2');
+  const { report } = card.reports;
+  const walk = walked(card, { ...CODE, report: (name, at) => (at === isGone ? null : report(name, at)) });
+  assert.deepEqual(kindsAndNames(walk).slice(-2), ['round engineer 2 r1', 'commented']);
+  assertCommentIsHandled(walk);
+});
+
+test('a pull request comment that came after the step that is not proven is kept too', () => {
+  const card = cardWith(COMMENTED);
+  for (const files of [CODE, {}]) {
+    const walk = walked(card, { ...withReport(card, 'reviewer', 2, null), ...files });
+    assert.deepEqual(kindsAndNames(walk).slice(-2), ['round engineer 2 r1', 'commented']);
+    assert.equal(walk.provenUpTo, commitOf('tip'));
+    assertCommentIsHandled(walk);
+  }
 });
 
 test("an Engineer's round that changed nothing is not the one that ends at the tip", () => {

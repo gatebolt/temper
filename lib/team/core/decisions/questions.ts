@@ -8,6 +8,7 @@ import type {
   Party,
   QuestionHandoff,
   Questions,
+  Role,
   TaskRef,
 } from '../types.ts';
 import type { CardEvent, RoundSoFar } from './history.ts';
@@ -37,6 +38,11 @@ const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null };
 export function talkIn(events: readonly CardEvent[]): Talk {
   const { waiting, goingOn } = stateIn(events);
   return { ...goingOn, open: waiting.at(-1)?.question ?? null };
+}
+
+// Without temper's own question, which no role asked.
+export function rolesThatWait(events: readonly CardEvent[]): Role[] {
+  return stateIn(events).waiting.flatMap(({ question }) => question.handoff?.role ?? []);
 }
 
 export function withoutOpenLook(events: readonly CardEvent[]): readonly CardEvent[] {

@@ -77,7 +77,7 @@ function eventLine(event: CardEvent): string {
     case 'others-committed':
       return `others: committed ${range(event.from, event.to)}`;
     case 'stopped':
-      return event.soFar === null ? 'temper: stopped' : `temper: stopped a round, ${roundSoFar(event.soFar)}`;
+      return `temper: ${stopInWords(event.soFar)}`;
     case 'place-unclear':
       return `temper: could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
     case 'landing-failed':
@@ -101,6 +101,10 @@ function outcomeOf(handoff: DoneHandoff): string {
 
 function askedParty(party: Party): string {
   return party === 'user' ? 'you' : `the ${party}`;
+}
+
+function stopInWords(soFar: RoundSoFar | null): string {
+  return soFar === null ? 'stopped' : `stopped a round, ${roundSoFar(soFar)}`;
 }
 
 function landingFailure(failure: LandingFailure): string {

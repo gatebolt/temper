@@ -7,7 +7,7 @@ import type { Recorded, RecordedPlace } from '../ticket/read-progress.ts';
 import type { DoneHandoff, HandoffName, PrComment, QuestionHandoff, Refusal, Role } from '../types.ts';
 import { changedNothing, type CardEvent, type LandingFailure, type Progress } from './history.ts';
 import { nextStep, type Step } from './next-step.ts';
-import { talkIn, withoutOpenLook, wordOfUser } from './questions.ts';
+import { rolesThatWait, withoutOpenLook, wordOfUser } from './questions.ts';
 
 export type BranchReports = {
   base: string; // the newest main commit in the branch
@@ -30,7 +30,8 @@ export type Walk = {
 };
 
 type Events = readonly CardEvent[];
-type Proven = { events: Events; provenUpTo: string; unclear: string | null };
+type Commented = Extract<CardEvent, { kind: 'commented' }>;
+type Proven = { events: Events; provenUpTo: string; unclear: string | null; commentedLater: readonly Commented[] };
 type FoundReport = { handoff: DoneHandoff | QuestionHandoff; startCommit: string; endCommit: string };
 type RecordedRound = Extract<Recorded, { kind: 'round' | 'answered' | 'gate-in-doubt' }>;
 type RecordedQuestion = Extract<Recorded, { kind: 'asked' }>;
@@ -53,9 +54,11 @@ export function walkTheChain(
   const proven = walked.unclear === null ? walked : withAllCodeReviewed(walked, reports);
   if ('refused' in proven) return proven;
   const { events, provenUpTo, unclear } = proven;
+  // The branch still has the plan and the design of a step that is done again.
+  const { plan } = progressOf(walked.events, reports);
   return {
-    progress: progressOf(events, reports),
-    designFiles: newestGiven(events, givesDesign, (at) => designAt(at, reports)),
+    progress: { plan, events },
+    designFiles: newestGiven(walked.events, givesDesign, (at) => designAt(at, reports)),
     provenUpTo,
     checked: events.flatMap(checkedStep),
     unclear,
@@ -68,18 +71,21 @@ function walkEvents(recorded: readonly Recorded[], reports: BranchReports, elsew
     const event = provenEvent(one, events, reports, elsewhere);
     if ('refused' in event) {
       const kept = withoutOpenLook(events);
-      return { events: kept, provenUpTo: newestCommit(kept, reports), unclear: event.refused };
+      const commentedLater = recorded
+        .slice(kept.length)
+        .flatMap((later) => (later.kind === 'commented' ? [commentedWith(later.comments, elsewhere)] : []));
+      return { events: kept, provenUpTo: newestCommit(kept, reports), unclear: event.refused, commentedLater };
     }
     events.push(event);
   }
-  return { events, provenUpTo: newestCommit(events, reports), unclear: null };
+  return { events, provenUpTo: newestCommit(events, reports), unclear: null, commentedLater: [] };
 }
 
 function provenEvent(
   recorded: Recorded,
   before: Events,
   reports: BranchReports,
-  { answers, prComments }: Elsewhere,
+  elsewhere: Elsewhere,
 ): CardEvent | Refusal {
   switch (recorded.kind) {
     case 'round':
@@ -93,14 +99,12 @@ function provenEvent(
     case 'user-answered':
       return wordOfUser(
         recorded.comments.flatMap((id) => {
-          const text = answers.get(id);
+          const text = elsewhere.answers.get(id);
           return text === undefined ? [] : [{ id, text }];
         }),
       );
-    case 'commented': {
-      const [first, ...others] = recorded.comments.map((id) => prComments.get(id) ?? { id, ...DELETED_COMMENT });
-      return { kind: 'commented', comments: [first, ...others] };
-    }
+    case 'commented':
+      return commentedWith(recorded.comments, elsewhere);
     case 'others-committed': {
       const from = reports.fullCommit(recorded.from) ?? newestCommit(before, reports);
       return { kind: 'others-committed', from, to: reports.fullCommit(recorded.to) ?? from };
@@ -110,6 +114,11 @@ function provenEvent(
     default:
       return recorded;
   }
+}
+
+function commentedWith(ids: readonly string[], { prComments }: Elsewhere): Commented {
+  const [first, ...others] = ids.map((id) => prComments.get(id) ?? { id, ...DELETED_COMMENT });
+  return { kind: 'commented', comments: [first, ...others] };
 }
 
 function provenRound(
@@ -243,16 +252,17 @@ function checkedStep(event: CardEvent): string[] {
 function walkReports(reports: BranchReports): Proven {
   const written = stepsIn(reports.all());
   const events: CardEvent[] = [];
+  const commentedLater: Commented[] = []; // the branch doesn't show them
   let provenUpTo = reports.base;
   for (const [index, step] of written.entries()) {
     const found = foundStep(step, written[index + 1], { events, provenUpTo }, reports);
     if ('refused' in found) {
-      return { events, provenUpTo, unclear: `${NO_PROGRESS}. ${aboutStep(step.name, found).refused}` };
+      return { events, provenUpTo, unclear: `${NO_PROGRESS}. ${aboutStep(step.name, found).refused}`, commentedLater };
     }
     events.push(...found);
     provenUpTo = step.commit;
   }
-  return { events, provenUpTo, unclear: `${NO_PROGRESS}, and the branch has no report` };
+  return { events, provenUpTo, unclear: `${NO_PROGRESS}, and the branch has no report`, commentedLater };
 }
 
 function stepsIn(all: ReturnType<BranchReports['all']>): WrittenStep[] {
@@ -306,10 +316,22 @@ function afterOwnSteps(events: Events, reports: BranchReports): { ownSteps: Card
 }
 
 // Code since the last proven step that the role at work can't have written would reach the pull request unseen.
-function withAllCodeReviewed({ events, provenUpTo, unclear }: Proven, reports: BranchReports): Proven | Refusal {
+function withAllCodeReviewed(proven: Proven, reports: BranchReports): Proven | Refusal {
+  const { events, provenUpTo, commentedLater } = proven;
+  // People comment only on a finished card, which has more code than the steps up to here show.
+  if (commentedLater.length > 0) return withNewestCodeReviewed(proven, reports);
   const files = reports.filesSince(provenUpTo);
   const mayBeOf = (role: Role) => strayCommitProblem(role, files) === null;
-  if (files.length === 0 || rolesAtWork(events, reports).some(mayBeOf)) return { events, provenUpTo, unclear };
+  const next = nextStep(progressOf(events, reports));
+  if (files.length === 0 || (next.kind === 'run' && mayBeOf(next.role))) return proven;
+  // It goes on from its own start, and the role that is next must not answer for its code.
+  if (rolesThatWait(events).some(mayBeOf)) return { ...proven, provenUpTo: reports.tip };
+  return withNewestCodeReviewed(proven, reports);
+}
+
+// The steps after it are done again, but what people asked for on the pull request is kept.
+function withNewestCodeReviewed(proven: Proven, { tip }: BranchReports): Proven | Refusal {
+  const { events, commentedLater } = proven;
   const builtAt = events.findLastIndex(
     (event) => event.kind === 'round' && event.handoff.role === 'engineer' && !changedNothing(event),
   );
@@ -317,13 +339,7 @@ function withAllCodeReviewed({ events, provenUpTo, unclear }: Proven, reports: B
   if (built?.kind !== 'round') {
     return { refused: 'the branch has code, but no step that built any of it can be proven' };
   }
-  const { tip } = reports;
-  return { events: [...events.slice(0, builtAt), { ...built, endCommit: tip }], provenUpTo: tip, unclear };
-}
-
-// The role that is next, and the one whose question is open.
-function rolesAtWork(events: Events, reports: BranchReports): Role[] {
-  const step = nextStep(progressOf(events, reports));
-  const asker = talkIn(events).open?.handoff?.role;
-  return [...(step.kind === 'run' ? [step.role] : []), ...(asker === undefined ? [] : [asker])];
+  const commented = events.slice(builtAt + 1).filter((event) => event.kind === 'commented');
+  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...commented, ...commentedLater];
+  return { ...proven, events: kept, provenUpTo: tip };
 }
