@@ -20,7 +20,7 @@ export type PrComments = {
   sayPlaceLost(card: Card, rec: PrRecord): void;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
-type Conversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
+type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
 
 export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpeaker): PrComments {
   const following = { o, m, ctx, speaker };
@@ -87,7 +87,7 @@ function isKnown({ m, speaker }: Following, card: Card): boolean {
   return speaker.isHeld(card) || m.build?.card.id === card.id;
 }
 
-function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): Conversation {
+function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): PolledConversation {
   const { conversation } = ctx.host;
   // Before the comments, so that one that comes in between is found at the next poll.
   const updatedAt = conversation.updatedAt(number);
