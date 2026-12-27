@@ -14,3 +14,4 @@
    The `temper stop` output keeps its steps; its last lines become: the card is in Blocked; to go on, type temper start and move the card to Ready.
    Follows from this (told to the user, to confirm): `temper pause` lets the card finish, so nothing has to be moved; a card that waits for an `Answer:` keeps its place and still takes the answer; finished pull requests are followed again by themselves.
 10. (user, 2026-12-27) Confirmed: temper ends for any reason, the card goes to Blocked, the user moves it to Ready, temper carries on where it was.
+11. (Claude, 2026-12-27, to be agreed at the start line) Three pull requests, as the parts measure 900, 430 and the rest: 1. a half-built card goes on; 2. the commands, finished pull requests and a crashed role's second try; 3. pauses and quiet roles.
