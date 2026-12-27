@@ -43,12 +43,17 @@ function statusAfter(
 }
 
 // The Initiative's table shows what the card cost and which column it is in now.
-async function showOnInitiative(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
+export async function showOnInitiative(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   if (!o.signal?.aborted) await refreshTimeAndCost(o, m, ctx, card);
 }
 
-export async function claimNext(o: CycleOptions, m: Memo, ctxs: Ctx[]): Promise<CycleStatus> {
-  const failed = new Set<string>();
+export async function claimNext(
+  o: CycleOptions,
+  m: Memo,
+  ctxs: Ctx[],
+  notToClaim: ReadonlySet<string>,
+): Promise<CycleStatus> {
+  const failed = new Set(notToClaim);
   for (;;) {
     const picked = pickAcross(
       ctxs.map(({ projectId, cards }) => ({ projectId, cards: withFailedInReview(failed, asPicked(o, m, cards)) })),

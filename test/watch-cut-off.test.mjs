@@ -3,12 +3,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { mirrorDir } from '../lib/paths.ts';
+import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import {
   bash, BRANCH, CODE, commit, FAILS, GATE, GOOD_WORK, HANG, report, teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { asksUser, codeOf, decides, fix, RUN_TEST, session, testOf } from './helpers/fix-sessions.mjs';
 import { filesAt, kill, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -405,6 +407,115 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
       assert.equal(cutOffEntries(t), 1);
     });
   }
+
+  test('while GitHub fails on it, another card starts, and the cut-off waits', async () => {
+    const t = await architectCutOff({ cards: [story({ key: 'b' })] });
+    rmSync(join(t.state, 'prs.json'), { force: true });
+    t.setGh({ fail: { 'pr list': 'HTTP 502' } });
+    await pollUntil(t, () => sessionTickets(t).includes('KAN-2'), 'the other card to start');
+    assert.deepEqual([t.columnNow('s'), rolesOf(t), isHeld(t)], ['In Progress', ['architect card'], false]);
+  });
+
+  test('no other card is claimed when temper is told to end while it deals with the cut-off', async () => {
+    const t = await architectCutOff({ cards: [story({ key: 'b' })] });
+    const controller = new AbortController();
+    t.opts = { ...t.opts, signal: controller.signal };
+    atEachWrite(t, async (url, init) => {
+      controller.abort();
+      return globalThis.fetch(url, init);
+    });
+    await poll(t);
+    assert.equal(controller.signal.aborted, true);
+    assert.deepEqual([t.calls().length, t.columnNow('b'), memoOf(t.opts).build], [1, 'Ready', null]);
+  });
+
+  describe('while temper is paused', () => {
+    const DRAFTS_AND_HANGS = { 'architect card': [[writeFile(DESIGN, 'half a design'), HANG]] };
+
+    async function draftCutOff(options) {
+      const t = await building(DRAFTS_AND_HANGS, options);
+      await untilRole(t, 'architect card');
+      await waitFor(() => existsSync(join(worktreeOf(t), DESIGN)), 'the draft');
+      await kill(t);
+      return t;
+    }
+
+    function assertBlockedOnce(t) {
+      assertToldOnce(t);
+      assert.match(t.needsYou('s')[0], /temper stopped while the Architect was at work\./);
+      assert.ok(filesAt(t, BRANCH).includes(DESIGN));
+      assert.equal(t.calls().length, 1);
+    }
+
+    test('a card that was cut off is saved, told and Blocked, and no other card starts', async () => {
+      const t = await draftCutOff({ cards: [story({ key: 'b' })] });
+      writePause(t.home, 'user');
+      assert.equal(await poll(t), 'idle');
+      assertBlockedOnce(t);
+      assert.equal(t.status().watcherPaused?.idle, true);
+      const uploads = fake.state.uploads.length;
+      await polls(t, 3);
+      assertBlockedOnce(t);
+      assert.deepEqual([fake.state.uploads.length, t.columnNow('b')], [uploads, 'Ready']);
+    });
+
+    test('the same while its safety net is not ready', async () => {
+      const t = await draftCutOff();
+      rmSync(join(t.state, 'safety-net'), { recursive: true });
+      const npm = fakeBin(join(t.base, 'npmbin'), 'npm', '#!/bin/sh\nexit 1\n');
+      t.opts = { ...t.opts, npm };
+      assert.equal(await poll(t), 'idle');
+      assertBlockedOnce(t);
+    });
+
+    test('one that GitHub fails on waits, and is Blocked once GitHub is back', async () => {
+      const t = await draftCutOff();
+      rmSync(join(t.state, 'prs.json'), { force: true });
+      t.setGh({ fail: { 'pr list': 'HTTP 502' } });
+      writePause(t.home, 'user');
+      await polls(t, 2);
+      assert.deepEqual([t.columnNow('s'), t.status().watcherPaused?.idle], ['In Progress', true]);
+      t.setGh({ fail: {} });
+      await polls(t, 2);
+      assertBlockedOnce(t);
+    });
+
+    test('one that the user moves away meanwhile stays where they put it', async () => {
+      const t = await draftCutOff();
+      writePause(t.home, 'user');
+      const writes = atEachWrite(t, async (url, init) => {
+        if (writes.size === 1) await t.move('s', 'Backlog');
+        return globalThis.fetch(url, init);
+      });
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s'), t.calls().length], ['Backlog', [], 1]);
+      assert.ok(filesAt(t, BRANCH).includes(DESIGN));
+    });
+
+    test('a stopped card that was dragged to In Progress stays there, and goes on once the pause is over', async () => {
+      const t = await building({ 'architect card': [[FAILS], [HANG]] });
+      await untilStopped(t);
+      await kill(t);
+      writePause(t.home, 'user');
+      await t.move('s', 'In Progress');
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, t.calls().length], ['In Progress', 1, 1]);
+      clearPause(t.home);
+      await untilRole(t, 'architect card', 2);
+      assert.equal(t.needsYou('s').length, 1);
+    });
+
+    test('a new card in In Progress is left alone until the pause is over', async () => {
+      const t = await building({});
+      writePause(t.home, 'user');
+      fake.state.tasks.find(({ id }) => id === t.tasks.s.id).status = 'in-progress';
+      await polls(t, 2);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s')], ['In Progress', []]);
+      clearPause(t.home);
+      await untilStopped(t);
+      assert.deepEqual(t.calls(), []);
+    });
+  });
 
   test('a new card dragged to In Progress is told to go to Ready', async () => {
     const t = await building({});

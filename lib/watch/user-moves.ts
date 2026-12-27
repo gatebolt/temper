@@ -1,18 +1,16 @@
 import type { Card, Comment } from '../board.ts';
-import { HostError } from '../githost/github.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
 import { leftToUser } from '../team/core/decisions/stops.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
-import { blockCutOffCard } from '../team/cut-off-card.ts';
 import { holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
-import { onCard } from './forbidden.ts';
+import { restoreAndBlock } from './cut-off-cards.ts';
+import { onCard, unlessGithubFails } from './forbidden.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
-import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // Only moves the cards: each goes on when it is claimed, and In Progress is claimed before Ready.
@@ -32,17 +30,6 @@ export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Pr
     await onCard(o, card.ticket, () => lookAtHeld(o, m, ctx, card));
   }
   await lookAtOneNotHeld(o, m, ctx, cards);
-}
-
-// The next poll tries again.
-async function unlessGithubFails(o: CycleOptions, card: Card, restore: () => Promise<void>): Promise<void> {
-  try {
-    await restore();
-  } catch (err) {
-    if (!(err instanceof HostError)) throw err;
-    const what = 'GitHub fails on this card, so temper goes on with the others';
-    o.noteOnce(`${card.ticket} watch: note — ${what}: ${firstLine(err)}`);
-  }
 }
 
 async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
@@ -112,9 +99,8 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const comments = await ctx.board.comments(card);
   const place = placeOf(o, card, comments);
   if (isStopUntold(o, place, comments)) {
-    const cutOff = await restoreCard(o, ctx, card);
-    if (cutOff === null) return;
-    return 'stopped' in cutOff ? blockCutOffCard(o, m, ctx, card, cutOff) : holdOrBlock(o, m, ctx, card, cutOff);
+    await restoreAndBlock(o, m, ctx, card);
+    return;
   }
   const needsYou = standingNeedsYou(comments, botId(o));
   if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) {
