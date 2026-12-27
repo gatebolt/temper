@@ -870,8 +870,9 @@ temper writes a new comment, **NEEDS YOU**.
 #### Comment on a finished pull request
 
 Write what you want in plain words: a comment on the pull request, a comment on a line, or a
-review with a text. No fixed word is needed. temper brings the card back to In Progress and
-makes the pull request a draft again. The Tech lead reads every new comment and decides what
+review with a text. No fixed word is needed. temper brings the card back to In Progress at
+once. The pull request becomes a draft again when the team takes the card up, after the card
+it is building, if there is one. The Tech lead reads every new comment and decides what
 happens with it. A change goes through the Engineer, the Reviewer, QA and the Check, and to
 the same pull request.
 
@@ -881,8 +882,8 @@ the same pull request.
   nothing changes.
 - **An edit doesn't count.** temper reads each comment once. To change what you asked for,
   write a new comment.
-- **While the team works**, a new comment waits. It starts the next round once the pull
-  request is ready again. A comment also waits while its card is in Testing, Blocked, Backlog
+- **While the team works**, a new comment waits. It starts the next round once the team has
+  finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
   or Done.
 
 temper replies on the pull request, from your GitHub account. Each reply names who speaks:
@@ -892,19 +893,20 @@ temper replies on the pull request, from your GitHub account. Each reply names w
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
 | `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. |
-| `🔧 temper: the team has stopped: …` | The card needs you. The reply says in one line what happened. The card's NEEDS YOU has the rest, and what you can do. |
+| `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 | `🔧 temper: temper has restarted …` | temper can't act on the comment, or lost its place in the change. |
 
 The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply
 that the team has stopped or lost its place. When GitHub can't be reached, the work goes on and
 the replies come later, in order.
 
-**After a restart**, such as an update, temper can't act on comments until TEMPER-126. Each
-new comment gets one reply that says so. Make the change on the branch yourself, or make a new
-card for it. A change that was half done is closed with a reply too, and the card says what
-you can do. The first time you start a version of temper that reads comments, it knows none
-of the old ones. So it answers the old comments on each open pull request that it follows
-once, in one reply that quotes them and says "temper has restarted".
+**After a restart**, such as an update, temper can't act on comments until TEMPER-126.
+Each new comment gets one reply that says so. Make the change on the branch yourself, or
+make a new card for it. A card in Testing or Blocked can get this reply too. A change that
+was half done is closed with a reply too, and the card says what you can do. The first
+time you start a version of temper that reads comments, it knows none of the old ones. So
+it answers the old comments on each open pull request that it follows once, in one reply
+that quotes them and says "temper has restarted".
 
 #### When a card stops
 
