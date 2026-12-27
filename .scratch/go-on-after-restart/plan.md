@@ -103,19 +103,20 @@ When a session is compacted: finish the step, write the handover, stop. The next
 | new `lib/team/core/ticket/progress.ts` | the card's place as fixed lines | 1 | 120 |
 | new `lib/team/core/ticket/read-progress.ts` | those lines back into recorded events, or why not | 1 | 125 |
 | `lib/team/core/decisions/history.ts`, `questions.ts`, `stopped-cards.ts`, `watch/answers.ts` | `asked` knows its commit; an answer knows its comment | 1 | 20 |
-| `core/ticket/story.ts`, `core/ticket/comments.ts`, `ticket-writer.ts` | the PROGRESS section; which PROGRESS counts | 2 | 45 |
-| `build-phases.ts`, `role-phases.ts`, `closing.ts`, `temper-steps.ts` | write it at every step | 2 | 40 |
-| new `lib/team/branch-reports.ts` | the reports, plan and design that the branch's history holds | 3 | 70 |
-| new `lib/team/core/decisions/walk-the-chain.ts` | which events are proven, and what is unclear | 3 | 115 |
-| `core/handoff.ts`, `core/plan.ts`, `core/design.ts` | read an accepted report, plan and design without judging them again | 3 | 35 |
-| `core/decisions/questions.ts`, `next-step.ts`, `history.ts`, `core/roles/architect.ts`, `briefs/architect.md` | the Architect's look | 3 | 40 |
+| `core/ticket/story.ts`, `core/ticket/comments.ts`, `core/ticket/story-changes.ts`, `ticket-writer.ts`, `lib/board.ts` | the PROGRESS section; why it is now this step's turn; which PROGRESS counts | 2 | 75 |
+| new `lib/team/progress-on-card.ts` | a build's place as the lines for the card, redacted | 2 | 25 |
+| `build-phases.ts`, `role-phases.ts`, `role-steps.ts`, `take-up.ts`, `temper-steps.ts`, `closing.ts`, `stopped-cards.ts`, `card-ticket.ts` | write it at every step | 2 | 40 |
+| new `lib/team/branch-reports.ts` | the reports, plan and design that the branch's history holds, and what changed since a commit | 3 | 80 |
+| new `lib/team/core/decisions/walk-the-chain.ts` | which events are proven, what is unclear, and that no code goes unreviewed | 3 | 160 |
+| `core/handoff.ts`, `core/findings.ts`, `core/plan.ts`, `core/design.ts` | read an accepted report, plan and design without judging them again | 3 | 45 |
+| `core/decisions/questions.ts`, `next-step.ts`, `history.ts`, `core/roles/answer.ts`, `core/roles/architect.ts`, `core/rules-beyond-keys.ts`, `round.ts`, `core/ticket/progress.ts`, `read-progress.ts`, `story-changes.ts` | the Architect's look | 3 | 55 |
 | new `lib/team/restored-card.ts` | a stopped card from the card and the branch | 4 | 95 |
 | new `lib/team/cut-off-card.ts` | save, tell and Block a card that was being built | 4 | 75 |
 | new `lib/team/core/decisions/cut-off.ts` | the texts of both | 4 | 35 |
 | `card-worktree.ts`, `claim.ts`, `take-up.ts`, `watch/user-moves.ts` | open the worktree again; call the new modules | 4 | 65 |
 | `core/retry-note.ts`, `watch/leftovers.ts`, `vm/control.ts` | "Cut off:"; clean up what a killed temper left; what `temper stop` says of the card | 4 | 20 |
 
-**Planned: about 900 lines of code** (1: 265, 2: 85, 3: 260, 4: 290). The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
+**Planned: about 1,035 lines of code** (1: 265, 2: 140, 3: 340, 4: 290). The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
 
 **Why this split.** Decisions stay pure: writing, reading and walking know nothing of Kaneo or git, so every way through a card is a plain test. One module reads the branch, one restores, one blocks. Nothing decides twice: after the walk the existing `nextStep`, `takeUp` and `stoppedCards` do what they do today.
 
@@ -153,27 +154,41 @@ export function readProgress(lines: readonly string[]): RecordedPlace | Refusal;
 // (3) gains
   | { kind: 'place-unclear'; what: string }                               // temper asks the Architect to look
 
+// lib/team/progress-on-card.ts (2)
+type AtStep = { events: readonly CardEvent[]; now: Now; because?: string; next: string | null }; // because: when it isn't the last event
+type OnCard = { o: Options; card: Pick<Card, 'ticket'>; branch: string };
+export function placeOnCard(on: OnCard, at: AtStep): Pick<CardStory, 'progress'>;
+
+// lib/team/core/ticket/story-changes.ts (2)
+export function becauseOf(events: readonly CardEvent[]): string;          // from the last event, never a role's text
+
 // lib/team/ticket-writer.ts (2)
 export function progressOnCard(comments: readonly Comment[], botId: string): string[] | null; // the newest build's, its parts joined
 
 // lib/team/branch-reports.ts (3)
-export type BranchReports = {
-  fullCommit(short: string): string | null;                               // null: not in the branch
-  report(name: HandoffName, at: string): string | null;
-  all(): { name: HandoffName; commit: string }[];                         // oldest first, also those taken out since
-  text(file: string, at: string): string | null;
-};
 export function branchReports(worktree: CardWorktree, slug: string): BranchReports;
 
 // lib/team/core/decisions/walk-the-chain.ts (3)
+export type BranchReports = {
+  base: string;                                                           // the newest main commit in the branch
+  tip: string;
+  fullCommit(short: string): string | null;                               // null: not in the branch
+  report(name: HandoffName, at: string): string | null;                   // these three: the text when it was last in the branch, up to that commit
+  plan(at: string): string | null;
+  design(at: string): string | null;
+  all(): { name: HandoffName; commit: string }[];                         // each once, where it was first added, oldest first
+  filesSince(commit: string): string[];                                   // changed on the card since then, without main's and .scratch/
+};
 export type Elsewhere = { answers: ReadonlyMap<string, string>; prComments: ReadonlyMap<string, PrComment> };
 export type Walk = {
   progress: Progress;
   designFiles: string[] | null;
+  provenUpTo: string;                                                     // a round without a start of its own starts here
   checked: string[];                                                      // for the card: one line for each step
-  unclear: string | null;
+  unclear: string | null;                                                 // temper's own words, on one line
 };
-export function walkTheChain(recorded: RecordedPlace | null, reports: BranchReports, elsewhere: Elsewhere): Walk;
+// Refused: the branch has code, and no step proves any of it.
+export function walkTheChain(recorded: RecordedPlace | null, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal;
 
 // lib/team/restored-card.ts (4)
 export type Restored = { stopped: StoppedCard } | { cannot: NeedsYou };
@@ -206,8 +221,8 @@ done:
 - temper: conflict in ["a, b.ts"]
 
 now: engineer, task 1, round 2, at work since <commit>, on Opus, sessions <id>
-because: the review found R1 and R3
-next: reviewer, task 1, round 2
+because: the Reviewer (task 1) found R1, R3
+next: the Reviewer (task 1)
 ```
 
 Every other line. `<round>` is `since <commit>, on <model>, sessions <id> <id>`, with `sessions none` when temper knows none, and with `, refused [...]` at the end when a try was refused: a JSON list of its session, why, and how many answers came before.
@@ -225,6 +240,7 @@ Every other line. `<round>` is `since <commit>, on <model>, sessions <id> <id>`,
 | `base-merged` | `- temper: merged the base branch` |
 | `scratch-cleared` | `- temper: took .scratch/ out of the branch` |
 | `ready-to-merge` | `- temper: the pull request is ready to merge` |
+| `place-unclear` | `- temper: could not tell where the card was: "<what>"` |
 | `landing-failed` | `- temper: landing failed: "<text>"`, `- temper: CI failed on <commit>: ["<check>"]`, `- temper: conflict in ["<file>"]` |
 | `now`: a role | `now: <role>, <work>, round <n>, at work <round>` |
 | `now`: temper | `now: temper, between two steps` |
@@ -233,6 +249,24 @@ Every other line. `<round>` is `since <commit>, on <model>, sessions <id> <id>`,
 
 JSON stands only at the end of a line, so nothing in it can be taken for another part. The word after `round <n>:` gives the kind.
 
+`next` is what STATUS says is next. `because` comes from the last event:
+
+| Last event | `because` |
+|---|---|
+| none | `temper has claimed the card` |
+| `round` that passed | `<worker> has finished` |
+| `round` that failed | `<worker> found R1, R3`, or `<worker> found something that fails` without ids |
+| `asked`, `answered` | `<worker> has a question for <party>`, `<worker> has answered` |
+| `gate-in-doubt` | `a gate failed in the Check` |
+| `landing-failed`, `commented` | the words of `whyBackToTeam` |
+| `user-answered`, `retried` | `you answered`, `you moved the card to Ready` |
+| `others-committed` | `others committed to the branch` |
+| `base-merged`, `scratch-cleared` | `temper merged the base branch`, `temper took .scratch/ out of the branch` |
+| `ready-to-merge`, `stopped` | `the pull request is ready to merge`, `temper stopped` |
+| `place-unclear` | `temper could not tell where the card was` |
+
+Not from the last event: a second try says `its last report was refused`. A stop says `temper stopped, as its NEEDS YOU comment says`, or why temper left the card, such as `the card was moved to Backlog`.
+
 ## Rulings
 
 The user can overrule any of them.
@@ -240,7 +274,7 @@ The user can overrule any of them.
 1. **A report that was committed just before the crash, and that temper had not accepted, doesn't count by itself.** The role goes on in the same round, is told so, and reports again. This changes story 37 of the spec: nothing is skipped, and the price is one short session in a rare case. Accepting it would need the log of a session whose end temper never saw.
 2. **After a restart the packages are installed again,** as nothing proves that an install had finished.
 3. **The Architect's look is a question from temper to the Architect,** in the format that questions have today. It may give only an answer, no design.
-4. **Without PROGRESS** the list is made by walking the chain over the reports in the order of their commits. It stops at the first report that the chain doesn't expect, and that is always unclear.
+4. **Without PROGRESS** the list is made by walking the chain over the reports in the order of their commits. A report counts only when a report of another step follows it, as only that shows that temper had accepted it. The walk stops at the first report that the chain doesn't expect. The place is always unclear then.
 5. **An answer is read again from its comment.** When the user has deleted it, the role is told that there is no answer.
 6. **CI logs are not on the card.** After a restart the Engineer gets the names of the failed checks and is told to run them.
 7. **An old `Answer:` that is edited while temper is off doesn't count.** A new one does.
@@ -248,6 +282,11 @@ The user can overrule any of them.
 9. **Until pull request 2, `temper stop` still asks "Stop now?"** and shows no steps. What it says about the card is right from this one on.
 10. **`now: stopped` holds the ids of the answers there were when temper asked,** in place of the column, which nothing reads. Without them a crash could lose a question or an `Answer:`. (attack on task 1)
 11. **PROGRESS has a fixed line for every event, and long texts are cut** after they are redacted, so one long line can't make it unreadable. (attack on task 1)
+12. **`because` and `next` are temper's own words:** `next` is what STATUS says, and `because` comes from the last event. (attack on task 2)
+13. **A card has no PROGRESS until it has a worktree,** as there is nothing to say yet. (attack on task 2)
+14. **No code goes unreviewed.** When the place is unclear and the branch has code that the next role can't have written, the newest Engineer's round is taken to end at the tip, and its review and all steps after it are done again. (attack on task 3)
+15. **A branch with code of which no step can be proven stays in Blocked,** for example after a rebase. There is nothing to go on from. (attack on task 3)
+16. **The Architect gets its instructions for the look in the rules of that session,** not in its brief, which is full. (attack on task 3)
 
 ## Tasks
 
@@ -277,47 +316,90 @@ The user can overrule any of them.
 ### Task 2: Keep PROGRESS on the card
 
 **Files:**
-- Modify: `lib/team/core/ticket/story.ts` (`progress: string[]`), `comments.ts` (its section comes first), `lib/team/ticket-writer.ts` (`progressOnCard`), `lib/team/build-phases.ts`, `role-phases.ts`, `closing.ts`, `temper-steps.ts`
-- Test: `test/team-ticket-comments.test.ts`, `test/team-ticket-writer.test.mjs`, `test/team-card-build.test.mjs`
+- Create: `lib/team/progress-on-card.ts`
+- Modify: `lib/team/core/ticket/story.ts` (`progress: string[]`, empty in a new story), `comments.ts` (its section comes first), `story-changes.ts` (`becauseOf`), `lib/team/ticket-writer.ts` (`progressOnCard`), `lib/board.ts` (`Comment.updatedAt?: string`), `lib/team/card-ticket.ts` (`sayMeanwhile`), `build-phases.ts`, `role-phases.ts`, `role-steps.ts`, `take-up.ts`, `temper-steps.ts`, `closing.ts`, `stopped-cards.ts` (exports `progressAtStop`)
+- Test: `test/team-progress-on-card.test.mjs` (new, with the build rig), `test/team-ticket-comments.test.ts`, `test/team-ticket-writer.test.mjs`, `test/team-story-changes.test.ts` (new, `becauseOf`)
 
-**Interfaces:** Consumes `progressLines`. Produces `CardStory.progress`, `progressOnCard`.
+**Interfaces:** Consumes `progressLines`, `readProgress`, `Now`. Produces `CardStory.progress`, `placeOnCard`, `becauseOf`, `progressOnCard`.
 
-- [ ] **Step 1:** The attack on this task's design. Correct this section first.
-- [ ] **Step 2: Failing tests:**
-  - `PROGRESS is right after every step of a whole build`: at each role start in the fake, the comment equals `progressLines` of the build at that moment, and it already names that role under `now:`.
+- [x] **Step 1:** The attack on this task's design. Correct this section first.
+- [ ] **Step 2: Failing tests** in `test/team-progress-on-card.test.mjs`. A helper records each PROGRESS that is written, with the roles that had run by then:
+  - `PROGRESS is right after every step of a whole build`: before each role runs, the newest PROGRESS names it under `now:`, and has every earlier step under `done:`. At the end `readProgress` gives the events of `finishedCards`, and `now` is `done` with the commit handed over.
+  - `a step that Kaneo has half taken stays in PROGRESS`: a role ends and only the edits of REPORTS fail. No next role starts, and at each poll PROGRESS keeps that step. Once Kaneo is back the next role starts.
   - `with Kaneo down after a role, no next role starts`, and PROGRESS is right once Kaneo is back.
-  - `a stop writes stopped, with the newest commit`: for Blocked and for a move to Backlog.
+  - `a second try`: `now:` has the refused try, and `because` says so.
+  - `a stop writes what temper holds`: Blocked with a question, Blocked without one, and a move to Backlog. The events are those of `stoppedCards`, the commit is its `tipAtStop`, and the ids of the older answers are there only for the first.
+  - `PROGRESS is there before the card moves to Blocked`: the move fails twice. One `stopped`, one NEEDS YOU, and nothing is sent again for PROGRESS.
+  - `a question that was not put to the user`: the move to Blocked fails, then the user moves the card to Backlog. PROGRESS has no older answers.
+  - `stopped again before others' commits count`: the user pushes, moves the card to Ready, and GitHub refuses the draft for good. PROGRESS keeps the commit of the first stop.
+  - `a card whose next step can't be worked out is Blocked all the same`.
+  - `after an answer, PROGRESS names the answer's comment before the role starts`.
+  - `a card without a worktree has no PROGRESS`: the folder is taken.
+  - `a secret in a landing failure is not in PROGRESS`, also when the text is cut inside it.
+- [ ] **Step 3: Failing tests** in the other files:
   - `a long PROGRESS goes on in a second part`: 90 events, two comments, no line cut in two, joined to the same lines.
-  - `progressOnCard`: a comment by somebody else with the same title is ignored; of two builds the newer one counts; of two for the same build the one updated last; with a part missing, null.
-  - `a secret in a landing failure is not in PROGRESS`.
-- [ ] **Step 3:** Run them: they fail.
-- [ ] **Step 4: Implement.** `progressLines` gets `redactedAll(place, o)`, and each line is an entry of its own. At a stop that asks the user, the answers on the card are read first, then PROGRESS is written, then the card moves. `progressOnCard` leaves out a part that the writer has emptied. PROGRESS goes out in the same `ticket.write` as STATUS, so a step can't start before both are there. At a stop it is written before the card moves, with the event `stopped` in it. Kaneo gives a comment's last update as `updatedAt`.
-- [ ] **Step 5:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
+  - `PROGRESS comes first, and there is none while it is empty`.
+  - `progressOnCard`: a comment by somebody else with the same title is ignored; of two builds the newer one counts; of two comments for the same part the one updated last; with a part missing, null; an emptied part is left out; without any, null.
+  - `the same PROGRESS sends nothing`.
+  - `becauseOf`: a table with every kind of event, with `satisfies Record<CardEvent['kind'], ...>`. A summary, an answer and a finding's text are never in it.
+- [ ] **Step 4:** Run them: they fail.
+- [ ] **Step 5: Implement.** `placeOnCard` gives `progressLines(redactedAll(place, o))`, with `because = becauseOf(events)` and `next ?? 'nothing'`. Each line is an entry of its own. It goes out in the same `ticket.write` as STATUS, so no step can start before both are there:
 
-### Task 3: Walk the chain
+  | Where | `events` | `now` |
+  |---|---|---|
+  | `install`, `lookAtInstall`, `lookAtMain`, `finishOwnStep`, `startAgain` | with the new event | `temper` |
+  | `announce`, which hands it to `announceRole` | the build's | the role, with `soFarOf(round)` |
+  | `nextStepAfter`, which hands it to `saveRole` | the build's | `temper` |
+  | `handToLanding` | the finished card's | `done`, at `tipAtHandOver` |
+  | `blockAndHold`, `leaveCard` | `progressAtStop(build)` | `stopped`, at `atStop.tip` |
+
+  The five in the first row share one function for `temperDid` and PROGRESS where they do the same. `install` and `lookAtInstall` take `next` from `nextStep`. After a refused first try, and when the build has an ending, `saveRole` leaves PROGRESS as it is: the next announcement or the closing writes it.
+- [ ] **Step 6: The stop.** `blockAndHold` reads the answers first, then writes PROGRESS and STATUS, then moves the card. Only it writes the ids of the older answers; `leaveCard` writes null. Without a worktree neither writes PROGRESS. Never ask `nextStep` here: an error in the closing holds up every card. `sayMeanwhile` keeps the newest PROGRESS: `{ ...story, now, progress: lastTried.progress }`.
+- [ ] **Step 7:** `progressOnCard` takes comments by temper's own account, the newest `build started`, and for each part the one with the latest `updatedAt`. Parts must be 1 to n. It drops the title, the explanation and emptied parts. How a PROGRESS title is read stands beside `reportsHeading` in `comments.ts`.
+- [ ] **Step 8:** Run the related files: pass. **Commit** `feat(TEMPER-126): keep a card's progress on the card`
+
+### Task 3: Walk the chain to find a card's place
 
 **Files:**
 - Create: `lib/team/branch-reports.ts`, `lib/team/core/decisions/walk-the-chain.ts`
-- Modify: `lib/team/core/handoff.ts` (`readAcceptedReport(name, text): DoneHandoff | QuestionHandoff | Refusal`), `core/plan.ts` (`readAcceptedPlan(text): PlanTask[] | Refusal`), `core/design.ts` (`designFilesIn(text): string[] | Refusal`), `core/decisions/history.ts`, `questions.ts`, `next-step.ts`, `core/ticket/progress.ts` and `read-progress.ts` (the new event), `core/roles/architect.ts`, `lib/team/briefs/architect.md`
-- Test: `test/team-walk-the-chain.test.ts` (new), `test/team-branch-reports.test.mjs` (new, real git), `test/team-handoff.test.ts`, `test/team-next-step.test.ts`, `test/team-questions.test.ts`; eval `evals/architect-unclear-place/`
+- Modify: `lib/team/core/handoff.ts` (`readAcceptedReport(name, text): DoneHandoff | QuestionHandoff | Refusal`), `core/findings.ts` (`readPrevious` takes null when the note is not known), `core/plan.ts` (`readAcceptedPlan(text): PlanTask[] | Refusal`), `core/design.ts` (`designFilesIn(text): string[] | Refusal`), `core/decisions/history.ts`, `questions.ts`, `next-step.ts`, `core/ticket/progress.ts`, `read-progress.ts` and `story-changes.ts` (the new event), `core/roles/answer.ts` (`isAboutPlace(note)`), `core/roles/architect.ts`, `core/rules-beyond-keys.ts`, `lib/team/round.ts` (`planningFilesProblem`)
+- Test: `test/team-walk-the-chain.test.ts` (new), `test/team-branch-reports.test.mjs` (new, real git), `test/helpers/going-on.ts` (new), `test/helpers/follow-card.ts`, `test/team-handoff.test.ts`, `test/team-questions.test.ts`, `test/team-comment-round.test.ts`, `test/team-round.test.mjs`, `test/team-start-message.test.ts`, `test/evals-layout.test.ts`; a row for the new event in `test/team-progress.test.ts` and `test/team-story-changes.test.ts`; evals `evals/architect-unclear-place/` and `evals/architect-cannot-tell/`
 
-**Interfaces:** Consumes Task 1. Produces `branchReports`, `walkTheChain`, the event `place-unclear`.
+**Interfaces:** Consumes Task 1. Produces `branchReports`, `walkTheChain`, `BranchReports`, the event `place-unclear`.
 
-- [ ] **Step 1:** The attack on this task's design. Correct this section first.
-- [ ] **Step 2: Failing tests, the contract first:**
-  - `going on decides as running does`: for every way through a card in `test/team-next-step.test.ts` and `test/team-loops.test.ts`, after each event: write, read, walk over a fake branch with those reports; `nextStep` deep-equals the original, but for `reason`.
-  - `every accepted example report of each role reads back` with the same fields, findings and previous answers, and an empty proof.
-  - `the walk stops at the first step that is not proven`, for a report that is gone, a commit that is gone, and a report that can't be read. The later events are dropped, and `unclear` names the step and what is missing.
+- [x] **Step 1:** The attack on this task's design. Correct this section first.
+- [ ] **Step 2: Failing tests, the contract first.** `assertGoesOnTheSame(progress)` in `test/helpers/going-on.ts` turns the names in the events into commits of 40 characters and session ids, always the same for the same name. It writes each report and the plan as text, and takes the events' reports from those texts. Then: write, read, walk over a fake branch with those texts. `unclear` is null, and `nextStep` deep-equals the one before, but for the step's `reason`, `soFar.reason` and the CI log. `follow` calls it after each event, and so do the helpers in `test/team-questions.test.ts` and `test/team-comment-round.test.ts` that ask for the next step, unless the card is ready to merge or `nextStep` throws.
+- [ ] **Step 3: Failing tests of the walk** in `test/team-walk-the-chain.test.ts`:
+  - `the walk stops at the first step that is not proven`: a report that is gone, one that can't be read, one that asks where the step was finished, a plan that can't be read, a start or end commit that is gone, a stopped round whose start is gone. The later events are dropped, and `unclear` names the step and what is missing, with no text of a role.
+  - `what needs no proof`: the commit of a CI failure is gone; a commit of `others-committed` is gone, and the last proven one takes its place; one of three pull request comments is deleted, and the others keep their numbers; one of two answers is deleted; all are deleted, and the event is `retried`.
   - `the plan and the design are those of the newest report that gave one`, also after a decision changed them.
   - `a card whose criteria were edited keeps its finished tasks`.
-  - `without PROGRESS`: a whole card's reports give the same next step; a report that the chain doesn't expect ends the walk; `unclear` starts with `PROGRESS was not there`.
-  - `an unclear place asks the Architect`: next is the Architect with a `Question:` note from the watcher about the whole card; after its answer the step that was next goes on, with the question and the answer on top of its note, and with its `soFar`.
-  - `an Architect who gives a design for it is refused`.
-  - Real git: `all()` finds reports that a later commit took out, in the order of their commits; `fullCommit` is null for a commit that only the clone has and the branch hasn't.
-- [ ] **Step 3:** Run them: they fail.
-- [ ] **Step 4: Implement.** Without PROGRESS: ask `nextStep` who is next, take temper's own steps as done, and accept the next report only when role, task and round are the ones expected; `answered` when that step's note is a question, else `round`.
-- [ ] **Step 5:** The brief gets one paragraph, "When temper asks where the card is": look at the branch and the reports, say for the step that is named what is finished and what is not, or that you can't tell, and change nothing. The eval has a half-done task and passes when the answer names what is missing.
-- [ ] **Step 6:** Run the related files: pass. **Commit** `feat(TEMPER-126): walk the chain to find a card's place`
+  - `code that the next role can't have written is reviewed`: the Reviewer's report of task 1 is unreadable and task 2 is built: next is the Reviewer of task 1, up to the tip. With the Engineer of task 2 next, nothing is dropped and `provenUpTo` is the end of the step before.
+  - `code without any proven step is refused`; with only a design on the branch the Architect starts again.
+  - `without PROGRESS`: a whole card stops before its newest step; `unclear` starts with `PROGRESS was not there`; a refused try before the accepted one is passed over; a refused try alone doesn't count; code committed after the Engineer's report is in the review; a fix after red CI, which the chain doesn't expect, is reviewed and tested.
+  - `an unclear place asks the Architect`, in `test/team-questions.test.ts`: next is the Architect with a `Question:` note from the watcher about the whole card. After its answer the step that was next goes on, with the question and the answer on top of its note, and with its `soFar`. The same when an expert is at work on a question, and when the Architect itself was at work and had asked the user. It counts neither as a question nor as a hop.
+  - `stopped during the look, the Architect goes on with it`: one `place-unclear`, not two. When the look's answer is not proven, the old `place-unclear` is gone from the list.
+- [ ] **Step 4: Failing tests in the other files:**
+  - `every accepted example report of each role reads back` with the same fields, findings and previous answers, and an empty proof.
+  - `an Architect who gives a design for the look is refused`, one that changed the design is told only to put it back, and its rules don't speak of writing one.
+  - Real git: `all()` finds reports that a later commit took out, in the order of their commits, and each once although a later commit added it again; `report` and `plan` give the text from before the clear-out; `fullCommit` is null for a commit that only the clone has and the branch hasn't; `filesSince` leaves out what a merge of main brought, and `.scratch/`.
+- [ ] **Step 5:** Run them: they fail.
+- [ ] **Step 6: Implement the walk.** With PROGRESS, for each event:
+
+  | Kind | Proven when |
+  |---|---|
+  | `round`, `answered`, `gate-in-doubt` | both commits are in the branch, and the report as it was at the end commit reads as a finished one. A plan or a design that it gave reads too |
+  | `asked` | the same, with a report that asks, and the start commit of `soFar` |
+  | `stopped` | the start commit of its round is in the branch, if it has a round |
+  | all others | always |
+
+  All commits become full ones. `provenUpTo` is the newest commit that a kept event names, else `base`. A deleted pull request comment becomes `this comment was deleted`, and several answers are joined as `goOnWith` does.
+
+  Without PROGRESS: ask `nextStep` who is next, and take temper's own steps as done. Reports in a row with the same role, task and round are one step, and the last of them counts. The step counts only when a report of another step follows, and when role, task and round are the ones expected. It is `asked` when the report asks, `answered` when that step's note is a question, else `round`. It starts at the commit of the report before it (`base` for the first), and ends at the commit of the report after it. `provenUpTo` is the last counted report's own commit. The walk also stops at `land`, `ask-user` and `ask-question`.
+- [ ] **Step 7: When the place is unclear,** an open `place-unclear` and all after it go first. Then take the files since `provenUpTo`. They are fine when there are none, or when `strayCommitProblem` has nothing against them for the role that is next or for the role whose question is open. Else the newest Engineer's round that changed something ends at the tip, `provenUpTo` is the tip, and all events after that round are dropped. Without such a round the walk is refused.
+- [ ] **Step 8: The look.** `place-unclear` opens a question of temper's own to the Architect, which waits like every other one. The round under it keeps its answers and `soFar`, but has no `asker`, as the look can take the Architect's next round number. The note comes from the watcher, about the whole card and the look's round. For it, `architect.ts` gives only the key `answer`, with an example. In `rules-beyond-keys.ts` one rule takes the place of the one about the design: look at the branch and the reports, say for the step that is named what is finished and what is not, or that you can't tell, and change nothing.
+- [ ] **Step 9: The evals.** One has a half-done task, and passes when the answer names what is missing. In the other the step left nothing that tells how far it came, and it passes when the answer says that it can't tell. Both join the cases in `test/evals-layout.test.ts` that start with the note that code gives. They are run in session 2.
+- [ ] **Step 10:** Run the related files, with `test/team-briefs.test.ts`: pass. **Commit** `feat(TEMPER-126): walk the chain to find a card's place`
 
 ### Task 4: Block what was cut off, go on from Ready, and the docs
 
