@@ -1014,10 +1014,10 @@ You can move a card at any time:
 | Backlog | is on hold: the role stops, and its work is saved and pushed | is on hold: no pushes, no fixes, and it stays in Backlog when the checks turn green |
 | Done | the role stops, its work is saved on the VM, and nothing more is pushed | nothing more is pushed, and the pull request is yours |
 
-For a card being built, or stopped, In Progress does the same as Ready. Any other column,
-Blocked included, stops a build as Backlog does. Move the card to Ready to go on: an
-`Answer:` does nothing on a card that you stopped yourself. Bring a finished card back with
-Ready too.
+For a card being built, or stopped, In Progress does the same as Ready, but not always
+[after a restart](#after-a-restart-or-a-crash). Any other column, Blocked included, stops a
+build as Backlog does. Move the card to Ready to go on: an `Answer:` does nothing on a card
+that you stopped yourself. Bring a finished card back with Ready too.
 
 temper never closes or merges a pull request. It only notices when you do: merged moves the
 card to Done, closed moves it to Backlog unless it is in Done. Merging or closing the pull
@@ -1031,14 +1031,15 @@ However temper ended, there is one way to go on:
    not finished and where that is.
 2. You move it to Ready. temper never goes on by itself.
 3. temper reads PROGRESS, and checks that the report and the commits of each step are on
-   the branch.
+   the branch. After a crash it has done so before step 1.
 4. When something is unclear, the Architect looks first.
 5. A new session starts at the first step that isn't proven done.
 
 What it costs you:
 
-- **A restart**, as for an update, or `temper stop`: the role that was at work starts a new
-  session from its saved files. The packages are installed again.
+- **A restart** that doesn't wait for the card, as with `temper update --now`, or
+  `temper stop`: the role that was at work starts a new session from its saved files. The
+  packages are installed again.
 - **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
   the card and deletes what the old sessions left on the machine when it starts again.
 - **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
@@ -1046,10 +1047,11 @@ What it costs you:
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
 `Answer:` that you write while temper is off counts. A card that only waited in In Progress
-is Blocked once more after a restart: move it to Ready again. A stopped card that you drag
-from Blocked to In Progress yourself goes on. For a stopped card, temper reads a changed
-`Install:` line only after it has started again. A card whose branch is gone everywhere
-can't go on.
+is Blocked once more after a restart, and so is a card on hold in Backlog that you then drag
+to In Progress: move it to Ready. A stopped card that you drag from Blocked to In Progress
+yourself goes on. For a stopped card, temper reads a changed `Install:` line only after it
+has started again. A card whose branch is gone everywhere can't go on, unless no step was
+done yet: then it is built from the start.
 
 ### The GitHub flow
 
@@ -1726,7 +1728,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 35 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 37 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1735,7 +1737,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 105 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 111 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
