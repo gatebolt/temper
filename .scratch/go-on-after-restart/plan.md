@@ -121,7 +121,7 @@ When a session is compacted: finish the step, write the handover, stop. The next
 | new `lib/team/core/decisions/cut-off.ts` | the text for a cut-off and for `temper stop` | 4b | 35 |
 | `watch/leftovers.ts`, `session-files.ts`, `local-files.ts` | clean up what a killed temper left; attach the log of a session that is over | 4b | 20 |
 
-**Planned: about 1,125 lines of code** (1: 265, 2: 140, 3: 340, 4a: 250, 4b: 130). Task 1 really took 454 and task 2 231. The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
+**Planned: about 1,865 lines of code** in all. Tasks 1 to 3 really took 454, 231 and 589, and the second check measures 4a at 380 and 4b at 210. The builder reports the real number for each task. Tests and the README are not counted. No file passes 400: `card-build.ts` (376) gains about 4, `next-step.ts` (353) about 6, and `stops.ts` (354) gets shorter.
 
 **Why this split.** Decisions stay pure: writing, reading and walking know nothing of Kaneo or git, so every way through a card is a plain test. One module reads the branch, one restores, one blocks. Nothing decides twice: after the walk the existing `nextStep`, `takeUp` and `stoppedCards` do what they do today.
 
@@ -190,6 +190,8 @@ export type Walk = {
   designFiles: string[] | null;
   provenUpTo: string;                                                     // a round without a start of its own starts here
   checked: string[];                                                      // for the card: one line for each step
+  planText: string | null;                                                // (4a) the newest proven text, null when no step gave one
+  designText: string | null;
   unclear: string | null;                                                 // temper's own words, on one line
 };
 // Refused: the branch has code, and no step proves any of it.
@@ -205,13 +207,14 @@ export function restoreCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pro
 export function openWorktree(ctx: Ctx, names: CardNames): CardWorktree | NotTaken;
 // lib/team/card-types.ts (4a): StoppedCard gains
   installCommand: string | null;
+  checked: readonly string[];                                             // one line for each step that the walk looked at
 
 // lib/team/cut-off-card.ts (4b)
 export function blockCutOffCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, restored: Extract<Restored, { stopped: StoppedCard }>): Promise<void>;
 export function attachLogOfCutOffRole(o: CycleOptions, ctx: Ctx, card: Card, restored: Extract<Restored, { stopped: StoppedCard }>): Promise<void>;
 
 // lib/team/core/decisions/cut-off.ts (4b)
-export type CutOff = { atWork: string | null; done: readonly string[]; notDone: string | null; branch: string }; // atWork: a worker, or null between two steps
+export type CutOff = { atWork: string | null; done: readonly string[]; notDone: string | null; branch: string; why: string | null }; // atWork: a worker, or null between two steps
 export function cutOff(what: CutOff): NeedsYou;                           // wayOn 'ready'
 ```
 
@@ -310,6 +313,8 @@ The user can overrule any of them.
 25. **What `temper stop` prints stays as it is,** as it is still true. Only the card's text changes. (attack on task 4)
 
 26. **A dropped step keeps what it decided and what the user said.** When steps are done again so that code is reviewed, a plan or design that was proven stays, and so do the user's comments on the pull request. (review of task 3)
+27. **A card that only waited in In Progress while another was built is Blocked once more after a restart,** as it looks like a cut-off (see 17 and 24). Nothing is lost, and one move to Ready brings it on. It goes in the README. (second check of task 4)
+28. **A card whose pull request was closed or merged never goes on from its old branch,** also when that is still on GitHub. (second check of task 4)
 
 ## Tasks
 
@@ -428,43 +433,47 @@ The user can overrule any of them.
 
 **Files:**
 - Create: `lib/team/restored-card.ts`
-- Modify: `lib/team/card-worktree.ts` (`openWorktree`), `card-types.ts`, `stopped-cards.ts`, `card-build.ts` (`heldBuild`), `take-up.ts`, `claim.ts`, `core/decisions/questions.ts` (`afterUser`), `core/retry-note.ts`, `core/decisions/stops.ts`, `ways-on.ts`, `lib/watch/user-moves.ts`, `lib/watch/answers.ts`
-- Delete: `placeLostByRestart` and `promisesToGoOn`, with their tests
+- Modify: `lib/team/card-worktree.ts` (`openWorktree`), `card-types.ts`, `stopped-cards.ts`, `card-build.ts` (`heldBuild`), `build-phases.ts`, `take-up.ts`, `claim.ts`, `round.ts` (`saveUnfinishedWork` takes the worker and the slug, as there is no `Round`), `mirror-git.ts` (a local branch from GitHub's), `core/decisions/walk-the-chain.ts` (`planText`, `designText`), `core/decisions/questions.ts` (`afterUser`), `core/retry-note.ts`, `core/decisions/stops.ts`, `ways-on.ts`, `lib/watch/user-moves.ts`, `lib/watch/answers.ts`
+- Delete: `placeLostByRestart`, with its tests. `promisesToGoOn` becomes `asksForAnswer`, with only its first half
 - Test: `test/watch-goes-on.test.mjs` (new), `test/team-restored-card.test.mjs` (new), `test/team-card-worktree.test.mjs`, `test/team-stopped-cards.test.mjs`, `test/team-claim.test.mjs`, `test/team-questions.test.ts`, `test/team-note.test.ts`, `test/team-stops.test.ts`, `test/watch-user-moves.test.mjs`, `test/watch-questions.test.mjs`, `test/watch-build.test.mjs`, `test/watch-moved-builds.test.mjs`
 
 **Interfaces:** Consumes Tasks 1 to 3. Produces `restoreCard`, `openWorktree`, `StoppedCard.installCommand`.
 
 How it goes:
-- **`restoreCard`, in this order:** `endLastBuild`; the comments, and PROGRESS from them; whose branch it is; `openWorktree`; take back a merge in conflict; commit the unfinished files when `now:` was a role; note the clone's tip; take GitHub's newest; walk; the repo's settings.
-- **PROGRESS counts** when its `card:` is this card and its branch is a branch of this card. The slug comes from that branch. Without PROGRESS, a branch counts when its history holds reports in its folder, or when it has no commits of its own and is only in the clone. Else `null`, and the card is told what it is told today.
-- **What goes into the walk:** the recorded events, and `stopped` made from `now:`: with its `soFar` for a role, else without. When PROGRESS says `stopped`, none is added. Sessions with no log or snapshot on this machine are left out.
-- **What comes out:** when the place is clear, the events as they are. When not, `stopped` starts at `provenUpTo` without sessions, and `place-unclear` is last. When `now:` was a role that isn't next on a clear walk, that is an error.
+- **`restoreCard`, in this order:** whether there is a branch that can count, in git only, and without one nothing else is done; `endLastBuild`; the comments, and PROGRESS from them; whose branch it is; `openWorktree`; when `now:` was a role, and only then, take back a merge in conflict and commit the unfinished files, both through `saveUnfinishedWork` (what can't be saved goes into `notSaved` and doesn't stop the restore); note the clone's tip; take GitHub's newest; walk; the repo's settings.
+- **PROGRESS counts** when its `card:` is this card and its branch is a branch of this card. The slug comes from that branch. Without PROGRESS, a branch counts when its history holds reports in its folder, or when it has no commits of its own and is only in the clone. Else `null`, and the card is told what it is told today. A branch without commits of its own is walked as a PROGRESS with an empty list. When temper has no record of a pull request for the branch, and the newest one that `findPr` gives is closed or merged, `restoreCard` gives `null`, whether the branch is still there or not.
+- **What goes into the walk:** the recorded events, and `stopped` made from `now:`: with its `soFar` for a role, else without. When PROGRESS says `stopped`, none is added.
+- **Sessions that this machine doesn't have:** the events and PROGRESS keep them. `orderRole` in `build-phases.ts` leaves those without a log or snapshots out of `step.soFar.sessions`, just before `orderRound`, so that a lost log isn't a broken tool.
+- **What comes out:** when the place is clear, the events as they are. When not, `stopped` starts at `provenUpTo` without sessions, and `place-unclear` is last. The model and the reason of that `stopped` come from `nextStep`. When that isn't a role, or the role has a `soFar` of its own, it has no round. When `now:` was a role that isn't next on a clear walk, the place is unclear. What comes out is made by plain functions, without git.
 - **`tipAtStop`:** the commit in PROGRESS if it is in the branch. Else, on the same machine, the clone's tip that was noted. Else the branch's tip, when the role at work may have made what came since `provenUpTo`; if not, `provenUpTo`.
-- **From task 3's review:** `provenUpTo` starts only a round that has no start of its own; it never replaces the `soFar` of a role that asked, as the code from before its question would be in no review. When the step that changed the plan or the design isn't proven, or comes after one that isn't, `plan.md` and `design.md` on the branch are newer than `progress.plan`: put both back to the newest proven text before a role starts. The walk can throw when the reports on the branch contradict each other: that blocks this card only. Without PROGRESS the branch shows no pull request comments, and one that temper already answered with `read` doesn't come back from GitHub.
-- **`wayOn` is `answer`** when PROGRESS has the ids of older answers, else `ready`. `wasOnGithub`: there is a pull request record, a branch on GitHub or a pull request for it. `newCard` comes from the newest round, when that is the Architect's.
-- **Errors:** a refused walk is `leftToUser`. Any other error is `stopped` with its reason, for this card only. The watcher's own failures are thrown on. When GitHub can't be reached, the next poll tries again.
+- **From task 3's review:** `provenUpTo` starts only a round that has no start of its own; it never replaces the `soFar` of a role that asked, as the code from before its question would be in no review. When the step that changed the plan or the design isn't proven, or comes after one that isn't, `plan.md` and `design.md` on the branch are newer than `progress.plan`: both are put back to the newest proven text at the end of `restoreCard`. `Walk` gains `planText` and `designText`, null when no step has given one. A new `CardWorktree.putBack(file, text)`, a function of its own, writes the file when the disk has another text or none, and commits it with `git add -f` only when the branch last had another text. It uses `writeInside`, as `commitNote` does. This also covers a new worktree after `.scratch/` was cleared. The walk can throw when the reports on the branch contradict each other: that blocks this card only. Without PROGRESS the branch shows no pull request comments, and one that temper already answered with `read` doesn't come back from GitHub.
+- **`wayOn` and the older answers:** PROGRESS that waits for an answer gives their ids, `wayOn` is `answer`, and `answersBefore` holds those comments as they are now (ruling 7). With PROGRESS that says anything else, no answer is new, and `wayOn` is `ready`. Without a usable PROGRESS, and with a NEEDS YOU that asks for an answer, `wayOn` is `answer`, and the older ones are those written before that NEEDS YOU. `wasOnGithub`: there is a pull request record, a branch on GitHub or a pull request for it. `newCard` comes from the newest round when that is the Architect's and no role has started since: `now:` is no role, and no `stopped` after it has a round. It is redacted, as in `role-phases.ts`.
+- **Errors:** a refused walk is `leftToUser`. Any other error is `stopped` with its reason, for this card only. Criteria or repo settings that are refused give `stopped` with the reason. The watcher's own failures are thrown on. What `takeFromGithub` refuses is no error here: the walk uses the branch as it is in the clone, and `takeUp` or `close` tells the user about it, as today. In `takeUpStoppedCards`, a failure to reach GitHub is a `noteOnce` for that card, and the next card is looked at. The next poll tries again.
 - **`openWorktree`** uses the folder only when it is a real one, directly in `.claude/worktrees`, of this clone and on this branch. One that git still has locked as `initializing`, or whose folder is gone, is removed and made again.
-- **Who calls it:** `takeUpStoppedCards`, before its loop, for each Ready card that nobody holds and that has a branch; `claimCard`, for one in In Progress; and the look at a Blocked card, when the NEEDS YOU that stands asks for an `Answer:` and there is a new one. The result goes into `stoppedCards`, and today's way goes on from there.
-- **`goOnWith`** puts the user's word before a `place-unclear` at the end, and `hasUntoldQuestion` looks at the events before it. `progressAtStop` adds no second `stopped` when no round is open.
-- **The install:** `whereItStopped` merges main first only when no round has ended. The command comes from `StoppedCard.installCommand`.
-- **"Cut off:"** is on top of the note when nothing was asked or answered and a round had begun: its earlier work is on the branch, and it has to run again what its report proves.
-- **The card shows the walk** as one entry in STATUS, with `checked`, before the first role starts, and not twice.
+- **Who calls it:** `takeUpStoppedCards`, before its loop, for each Ready card that nobody holds and that has a branch, never one for which `isWithLandingOrUpkeep` is true (`lib/watch/status.ts`), as that is left to landing and upkeep; `claimCard`, for a card in In Progress that was dragged there: a NEEDS YOU stands and PROGRESS says `stopped`, which is read before `restoreCard`, as that changes the branch (until 4b, any other card in In Progress is told what it is told today, `ALREADY_IN_PROGRESS`); and the look at a Blocked card, when the NEEDS YOU that stands asks for an `Answer:` and there is a new one (when that gives `null`, the card is Blocked with `leftToUser`, once). The result goes into `stoppedCards`, and today's way goes on from there.
+- **`goOnWith`** puts the user's word before a `place-unclear` at the end, and `hasUntoldQuestion` looks at the events before it. `progressAtStop` adds none when no round is open and the events already end in `stopped`, or in `stopped` and `place-unclear`.
+- **The install:** `whereItStopped` merges main first only when no round has ended. The command comes from `StoppedCard.installCommand`. After the install the card goes on at `making-card` when `newCard` is there: `take-up.ts` and `build-phases.ts` use one function for this.
+- **"Cut off:"** is on top of the note when nothing was asked or answered and a round had begun: its earlier work is on the branch, and it has to run again what its report proves. A role that got stuck or was refused twice gets the words too after Ready, so they must be true for each: the last session stopped before its report was accepted. They don't say that temper caused it.
+- **The card shows the walk** as one entry in STATUS, with `checked`, before the first role starts, and not twice. `StoppedCard` gains `checked`, empty from `hold`, and `takeUp` puts it into the one entry that it writes already (`GOES_ON`).
 
-- [ ] **Step 1:** The attack on this task's design is done and settled, but that reviewer was compacted halfway, and tasks 2 and 3 were not built yet. So first a short second check of 4a and 4b by a fresh reviewer, against the code as it is then. Correct both sections.
+- [x] **Step 1:** The attack on this task's design, and a second check against the code as tasks 1 to 3 left it. Both are worked into this section.
 - [ ] **Step 2: Failing tests** in `test/watch-goes-on.test.mjs`. The card is stopped in the normal way, then `t.opts = { ...t.opts }` gives the watcher an empty memory:
   - `a card that waits for Ready goes on`: each finished role ran once, the install ran again, and it goes before a new card in Ready.
-  - `an Answer: written while temper was off` reaches the role that asked. An older one, or one under a NEEDS YOU that asks for nothing, does nothing.
+  - `an Answer: written while temper was off` reaches the role that asked. An older one, or one under a NEEDS YOU that asks for nothing, does nothing. An `Answer:` that was used already, while PROGRESS says `waits for Ready` under an older NEEDS YOU that asks for one, does nothing. Without a usable PROGRESS, one after that NEEDS YOU counts and one before it doesn't.
   - `on hold in Backlog, it goes on from Ready`, and `dragged to In Progress, it goes on`.
   - `renamed while temper was off`: it goes on, on its old branch.
   - `the user pushed while temper was off`: the commits stay, and QA and the Check run after them.
   - `the branch is gone everywhere`: Blocked, and it says so. With no step done, it is built from the start.
   - `a branch that the team never worked on`: Blocked, as today.
-  - `PROGRESS deleted by the user`: the Architect looks first, then the card goes on. Restarted before Ready, it still looks, and once.
+  - `a finished card with a red pull request, moved to Ready after a restart`: upkeep follows it, and it isn't held.
+  - `its pull request was closed, and the branch is still on GitHub`: Ready says what it says today.
+  - `PROGRESS alone deleted by the user`: it is written again, and nobody has to look.
+  - `PROGRESS and the story file deleted`: the Architect looks first, then the card goes on. Restarted before Ready, it still looks, and once.
   - `the state folder and the clone deleted`: it goes on, with a new set of comments. A refused report gets its second try, and isn't a broken tool.
-  - `one card that can't be restored`: git fails for it; it is Blocked with the reason, and another card is built.
+  - `one card that can't be restored`: git fails for it; it is Blocked with the reason, and another card is built. And one for which `findPr` always fails, while another card is being built: that build goes on.
 - [ ] **Step 3: Failing tests** in the other files:
   - `openWorktree`, real git: the folder as it was; gone but known to git; half-made and locked, where no file counts as deleted; a link; on another branch; a folder that isn't a worktree.
-  - `restoreCard`: a table for `tipAtStop`, with a commit that is in the branch, only in the lost clone, and `unknown`; PROGRESS of another card; `newCard`; settings that are refused.
+  - `restoreCard`: a table for `tipAtStop`, with a commit that is in the branch, only in the lost clone, and `unknown`; PROGRESS of another card; `newCard`; settings that are refused; a Reviewer killed with a changed code file; a branch that was never pushed; commits on both sides; a user's half-solved merge that is left alone; a new worktree after `.scratch/` was cleared, with both files on disk and nothing committed; killed before the new card was made, and it is made once, after the install; a question asked on another computer reads back from PROGRESS after the card went on here.
   - `goOnWith` with `place-unclear` at the end: the answer goes to the role that asked, and the Architect is still next.
   - `Cut off:` is there for a round that had begun, and not for one that hadn't, nor after a question.
 - [ ] **Step 4:** Run them: they fail. **Implement.** Give `test/watch-build.test.mjs` a branch with a commit.
@@ -474,19 +483,19 @@ How it goes:
 
 **Files:**
 - Create: `lib/team/cut-off-card.ts`, `lib/team/core/decisions/cut-off.ts`
-- Modify: `lib/team/claim.ts`, `card-build.ts` (`stop`), `session-files.ts`, `local-files.ts`, `core/decisions/stops.ts`, `lib/watch/user-moves.ts`, `lib/watch/leftovers.ts`, `lib/watch/pr-comments.ts`, `lib/upkeep.ts`, `core/pull-request/replies.ts`, `README.md`
+- Modify: `lib/team/claim.ts`, `card-build.ts` (`stop`, `buildAgain`), `closing.ts`, `lib/watch.ts`, `session-files.ts`, `local-files.ts`, `core/decisions/stops.ts`, `lib/watch/user-moves.ts`, `lib/watch/leftovers.ts`, `lib/watch/pr-comments.ts`, `lib/upkeep.ts`, `core/pull-request/replies.ts`, `README.md`
 - Delete: `ALREADY_IN_PROGRESS`, `sayPlaceLost` and `placeLostReply`, with their tests
 - Test: `test/watch-cut-off.test.mjs` (new), `test/team-cut-off.test.ts` (new), `test/watch-leftovers.test.mjs`, `test/team-claim.test.mjs`, `test/team-card-build.test.mjs`, `test/team-stops.test.ts`, `test/team-pr-replies.test.ts`, `test/watch-pr-comments.test.mjs`, `test/watch-team.test.mjs`, `test/watch-finished-card.test.mjs`, `test/upkeep.test.mjs`, `test/land.test.mjs`, `test/skills-text.test.mjs`
 
 **Interfaces:** Consumes `restoreCard`, and `close` from `closing.ts`. Produces `blockCutOffCard`, `attachLogOfCutOffRole`, `cutOff`.
 
 How it goes:
-- **Cut off or dragged:** a card in In Progress that nobody holds was dragged there when a NEEDS YOU stands and PROGRESS says `stopped`; then it goes on. Else it was cut off. When there is nothing to go on from, `columnProblem` tells the user to move it to Ready.
-- **Closing it:** `blockCutOffCard` makes a build from the restored card that is already closing, with a backup that really pushes, the older answers from PROGRESS, and `atStop` with what could not be saved. Then it calls `close(build, ctx)`, inside `onCard`. It is never `m.build`. When a part fails, the next poll does it again from the card. A part that fails for good is told under "Also", and the card is still Blocked.
-- **The text:** `temper stopped while <worker> was at work.` or `temper stopped between two steps.`, then `Done and safe: ...`, `Not finished: ...`, where its unfinished work is, and `move the card to Ready: temper goes on where it stopped`. `temper stop` uses the same text. `halfBuiltNotFollowed` offers Ready too.
-- **An open question that the user never saw** is asked with its own text, not with this one.
+- **Cut off or dragged:** the check is there since 4a. New is what happens to the others: they were cut off. When there is nothing to go on from, `columnProblem` tells the user to move it to Ready.
+- **Closing it:** `blockCutOffCard` makes a build from the restored card that is already closing, through `buildAgain`, which `card-build.ts` exports and `heldBuild` uses too, with a backup that really pushes, the older answers from PROGRESS, and `atStop` from `leaveWorktree` (exported by `closing.ts`), with `notSaved` in place of `whyNotSaved`. Then it calls `close(build, ctx)`, inside `onCard`. It is never `m.build`. When a part fails, the next poll does it again from the card. A part that fails for good is told under "Also", and the card is still Blocked.
+- **The text:** the worker comes from the open round, not from the phase. When PROGRESS says `stopped` already, it is the next step, if the last `stopped` has a round. `CutOff` gains `why: string | null`, the reason when temper stopped because of an error (`lib/watch.ts`). `temper stopped while <worker> was at work.` or `temper stopped between two steps.`, then `Done and safe: ...`, `Not finished: ...`, where its unfinished work is, and `move the card to Ready: temper goes on where it stopped`. `temper stop` uses the same text. `halfBuiltNotFollowed` offers Ready too.
+- **What the user still has to be asked:** when `nextStep` gives `ask-question` or `ask-user` for the restored events, without a `place-unclear` at the end, the card is Blocked with that step's own text, as in `takeNextStep`, and not with the text for a cut-off. PROGRESS keeps the ids of the older answers, so an `Answer:` that is there already still counts.
 - **In Blocked without its NEEDS YOU,** as temper was killed in between, and with PROGRESS that isn't `done`: it is closed in the same way, once.
-- **The role's log** is attached after every restore whose `now:` was a role, also when the card is in Ready already. REPORTS gets one entry: `was cut off, as temper stopped`, cost unknown. It is skipped when an entry links that log or the log isn't on this machine.
+- **The role's log** is attached after every restore whose `now:` was a role, also when the card is in Ready already. It is attached before the card is put into `stoppedCards`, and before `blockCutOffCard` makes its build, which reads the story again. When the upload fails in a way that can pass, nothing is held, and the next poll does it all again. `keepLog` and `logFiles` do the work: `logFiles` takes a ticket and a session id. REPORTS gets one entry: `was cut off, as temper stopped`, cost unknown. It is skipped when an entry links that log or the log isn't on this machine.
 - **What a killed temper left:** each `<session id>.settings.*` in its own state folder names a session. Its `temper-<session id>-*` in the temporary folder is deleted, then those files, after the leftover sessions were stopped. Logs, stderr and snapshots stay.
 
 - [x] **Step 1:** The attack on this task's design. Correct this section first.
@@ -496,7 +505,7 @@ How it goes:
   - `killed after each write of the cut-off`: a card with only an Architect, and a `fetch` that ends the watcher after the n-th write to Kaneo. One NEEDS YOU, one entry for the role, no second `stopped`.
   - `Kaneo or GitHub fails at each write of the cut-off`: the next poll finishes it, with nothing twice. Another card on the board still starts.
   - `killed again while a dragged card goes on`: Blocked, not on by itself.
-  - `killed between the move to Blocked and its comment`: the next start writes the comment, once. With an open question it is that question.
+  - `killed between the move to Blocked and its comment`: the next start writes the comment, once. With an open question it is that question. With a fix that failed again it is that text.
   - `unfinished files are committed, on GitHub, and there for the next session`, also when the card was moved to Ready while temper was off. The role's log is on the card in both cases.
   - `a new card dragged to In Progress` is told to go to Ready.
 - [ ] **Step 3: Failing tests** in the other files:
