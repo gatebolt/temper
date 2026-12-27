@@ -2,7 +2,7 @@ import { stepInWords } from '../parties.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { turnInWords } from '../ticket/story-changes.ts';
 import type { Progress } from './history.ts';
-import { nextStep } from './next-step.ts';
+import { nextStepIfKnown } from './next-step.ts';
 import { stopped, withDetails } from './stops.ts';
 
 export type CutOff = {
@@ -37,10 +37,7 @@ export function stepsSoFar({ plan, events }: Progress): Pick<CutOff, 'done' | 'n
 }
 
 function nextInWords(progress: Progress): string {
-  try {
-    const next = nextStep(progress);
-    return next.kind === 'run' ? stepInWords(next) : turnInWords(next);
-  } catch {
-    return 'temper cannot work out what comes next';
-  }
+  const next = nextStepIfKnown(progress);
+  if (next === null) return 'temper cannot work out what comes next';
+  return next.kind === 'run' ? stepInWords(next) : turnInWords(next);
 }

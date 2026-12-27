@@ -6,7 +6,7 @@ import { buildOfStopped } from './card-build.ts';
 import { savedStory } from './card-ticket.ts';
 import { close, leaveWorktree, needsWhenCutOff } from './closing.ts';
 import type { Progress } from './core/decisions/history.ts';
-import { nextStep } from './core/decisions/next-step.ts';
+import { nextStepIfKnown } from './core/decisions/next-step.ts';
 import { atLineStart, workerInWords } from './core/parties.ts';
 import type { Now } from './core/ticket/progress.ts';
 import { missingSteps, roleEnded, temperStopped } from './core/ticket/story-changes.ts';
@@ -49,17 +49,12 @@ function whoWasAtWork({ progress }: Pick<Build, 'progress'>, wasAt: Now): string
 const workerAtWork = ({ worker, soFar }: RoleAtWork): string =>
   workerOf({ step: worker, failedTries: soFar.refusedTries });
 
-// PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did. Null too when the next step cannot be
-// worked out, as that must not break the stop.
+// PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did.
 function workerOfLastStop(progress: Progress): string | null {
   const last = progress.events.at(-1);
   if (last?.kind !== 'stopped' || last.soFar === null) return null;
-  try {
-    const step = nextStep(progress);
-    return step.kind === 'run' ? workerInWords(step) : null;
-  } catch {
-    return null;
-  }
+  const step = nextStepIfKnown(progress);
+  return step?.kind === 'run' ? workerInWords(step) : null;
 }
 
 // Gives what the card is told of it: nothing when it has the log already, or when this machine has none.
