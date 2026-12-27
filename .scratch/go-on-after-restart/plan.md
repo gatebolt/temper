@@ -315,6 +315,9 @@ The user can overrule any of them.
 26. **A dropped step keeps what it decided and what the user said.** When steps are done again so that code is reviewed, a plan or design that was proven stays, and so do the user's comments on the pull request. (review of task 3)
 27. **A card that only waited in In Progress while another was built is Blocked once more after a restart,** as it looks like a cut-off (see 17 and 24). Nothing is lost, and one move to Ready brings it on. It goes in the README. (second check of task 4)
 28. **A card whose pull request was closed or merged never goes on from its old branch,** also when that is still on GitHub. (second check of task 4)
+29. **A cut-off card that also has an open blocker or a `Paused` label goes to Blocked once that is gone,** as temper looks only at cards that it could take. While temper itself is paused, a cut-off card goes to Blocked at once. (panel, final session)
+30. **"Cut off:" doesn't name the commit of the saved work.** The role finds it on its branch. (panel, final session)
+31. **The walk is shown on the card, and in `temper logs` from pull request 2 on.** (panel, final session)
 
 ## Tasks
 
