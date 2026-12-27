@@ -1,10 +1,20 @@
-import { readDoneHandoff } from './done-handoff.ts';
+import { readAcceptedDone, readDoneHandoff } from './done-handoff.ts';
 import { readHeader } from './handoff-header.ts';
 import { QUESTION, readLines, type HandoffLines } from './handoff-lines.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { strayCommitProblem } from './roles/field-checks.ts';
-import type { Handoff, HandoffFacts, HandoffName, HandoffStart, Refusal, StuckHandoff } from './types.ts';
+import {
+  PARTIES,
+  type DoneHandoff,
+  type Handoff,
+  type HandoffFacts,
+  type HandoffName,
+  type HandoffStart,
+  type QuestionHandoff,
+  type Refusal,
+  type StuckHandoff,
+} from './types.ts';
 
 export const STUCK_COMMAND_SHAPE = '"command: <the command that failed>"';
 export const STUCK_COMMIT_SHAPE = '"commit: <sha>"';
@@ -16,6 +26,18 @@ export function readHandoff(fileName: string, text: string, facts: HandoffFacts)
   if ('refused' in name) return name;
   const read = readNamedHandoff(name, text, facts);
   return 'refused' in read ? { refused: `${name.role} handoff: ${read.refused}` } : read;
+}
+
+// A report that temper accepted before, read again without the facts it was judged by.
+export function readAcceptedReport(name: HandoffName, text: string): DoneHandoff | QuestionHandoff | Refusal {
+  const lines = readLines(text);
+  if ('refused' in lines) return lines;
+  if (isStuck(lines)) return { refused: 'it got stuck, so it finished nothing' };
+  const { summary, fields, questions, header } = lines;
+  const start = { ...name, summary };
+  if (questions.length === 0) return readAcceptedDone(ROLE_SPECS[name.role], start, fields);
+  const to = PARTIES.find((party) => party === header.to);
+  return to === undefined ? { refused: 'it asks nobody' } : { ...start, kind: 'question', to, questions };
 }
 
 function readNamedHandoff(name: HandoffName, text: string, facts: HandoffFacts): Handoff | Refusal {

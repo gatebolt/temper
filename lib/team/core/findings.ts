@@ -30,16 +30,18 @@ export function findingLine({ severity, id, location, text }: Finding): string {
   return `${severity}: ${id} ${where}${text}`;
 }
 
-export function readPrevious(items: readonly string[], noteIds: readonly string[]): PreviousAnswer[] | Refusal {
+// `noteIds` is null when the note is not known.
+export function readPrevious(items: readonly string[], noteIds: readonly string[] | null): PreviousAnswer[] | Refusal {
   const answers = new Map<string, PreviousAnswer>();
   for (const item of items) {
     const answer = readAnswer(item);
     if ('refused' in answer) return answer;
-    if (!noteIds.includes(answer.id)) return { refused: `previous answers ${answer.id}, which the note does not list` };
+    if (noteIds !== null && !noteIds.includes(answer.id))
+      return { refused: `previous answers ${answer.id}, which the note does not list` };
     if (answers.has(answer.id)) return { refused: `previous answers ${answer.id} twice` };
     answers.set(answer.id, answer);
   }
-  const unanswered = noteIds.filter((id) => !answers.has(id));
+  const unanswered = (noteIds ?? []).filter((id) => !answers.has(id));
   if (unanswered.length > 0) return { refused: `previous does not answer ${unanswered.join(', ')}` };
   return [...answers.values()];
 }

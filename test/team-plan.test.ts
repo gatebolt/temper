@@ -6,6 +6,7 @@ import {
   droppedStartedTask,
   finishedTaskOutsideDesign,
   PLAN_TASK_LINES,
+  readAcceptedPlan,
   readPlan,
   renumberedStartedTask,
   type PlanTask,
@@ -74,6 +75,14 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
       criteria: ['C2'],
     },
   ]);
+});
+
+test('readAcceptedPlan: an accepted plan is read, whatever the design and the criteria are by now', () => {
+  const accepted = task(1, MODEL, '- Files: not/in/the/design.ts', NO_TESTS, '- Criteria: C9');
+  const read = readAcceptedPlan(accepted);
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual([read[0].files, read[0].criteria], [['not/in/the/design.ts'], ['C9']]);
+  assert.ok('refused' in readAcceptedPlan('# Plan'));
 });
 
 test('readPlan: a card with no design takes any file', () => {

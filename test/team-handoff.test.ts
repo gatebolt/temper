@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readDoneHandoff } from '../lib/team/core/done-handoff.ts';
-import { readHandoff } from '../lib/team/core/handoff.ts';
+import { readAcceptedReport, readHandoff } from '../lib/team/core/handoff.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
@@ -43,6 +43,14 @@ for (const spec of Object.values(ROLE_SPECS)) {
     });
   });
 
+  spec.examples.forEach(({ text, facts: exampleFacts, task, round }, index) => {
+    test(`${spec.role}: accepted example ${index + 1} reads back the same without its facts, with an empty proof`, () => {
+      const name = { task, role: spec.role, round, sessionId: 'a1b2' };
+      const read = readHandoff(`${task}.${spec.role}.r${round}.a1b2.md`, text, exampleFacts);
+      assert.deepEqual(readAcceptedReport(name, text), { ...read, proof: [] });
+    });
+  });
+
   test(`${spec.role}: a stuck handoff keeps its error whole`, () => {
     const error = ['ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/x: Not Found', 'version: 2.0.0', '', 'done'].join(
       '\n',
@@ -80,6 +88,29 @@ for (const spec of Object.values(ROLE_SPECS)) {
       to,
       questions: ['which port?', 'keep the old flag?'],
     });
+  });
+}
+
+const ENGINEER_NAME = { task: 2, role: 'engineer', round: 1, sessionId: 'a1b2' } as const;
+
+test('an accepted question reads back, with who was asked', () => {
+  const text = handoff(...startLines('engineer', { to: 'architect' }), 'question: which port?');
+  assert.deepEqual(readAcceptedReport(ENGINEER_NAME, text), {
+    ...ENGINEER_NAME,
+    summary: 'Did the job.',
+    kind: 'question',
+    to: 'architect',
+    questions: ['which port?'],
+  });
+});
+
+for (const [what, text] of [
+  ['that is cut off', startLines('engineer').join('\n')],
+  ['that got stuck', handoff(...startLines('engineer'), 'command: pnpm install', 'stuck: boom')],
+  ['that asks nobody we know', handoff('from: engineer', 'to: manager', 'about: x', 'summary: x', 'question: which?')],
+] satisfies [string, string][]) {
+  test(`a report ${what} was never accepted`, () => {
+    assert.ok('refused' in readAcceptedReport(ENGINEER_NAME, text));
   });
 }
 

@@ -25,7 +25,7 @@ export function readDoneHandoff(
 ): DoneHandoff | Refusal {
   const noteIds = findingIdsOf(facts.note);
   const rules = handoffKeyRules(spec, facts);
-  const fields = written[FINDINGS_KEY] === NO_FINDINGS ? { ...written, [FINDINGS_KEY]: [NO_FINDINGS] } : written;
+  const fields = withFindingsAsList(written);
   const problem = firstRuleProblem(fields, rules);
   if (problem !== null) return { refused: problem };
   const proof = readProof(rules, fields);
@@ -35,6 +35,17 @@ export function readDoneHandoff(
   const handoff: DoneHandoff = { ...start, kind: 'done', fields, proof: proof.commands, ...answers };
   const refusal = spec.validate(handoff, facts);
   return refusal === null ? handoff : { refused: refusal };
+}
+
+// Its keys and its proof were judged when it was accepted.
+export function readAcceptedDone(spec: RoleSpec, start: HandoffStart, written: Fields): DoneHandoff | Refusal {
+  const fields = withFindingsAsList(written);
+  const answers = readAnswers(spec, fields, null);
+  return 'refused' in answers ? answers : { ...start, kind: 'done', fields, proof: [], ...answers };
+}
+
+function withFindingsAsList(fields: Fields): Fields {
+  return fields[FINDINGS_KEY] === NO_FINDINGS ? { ...fields, [FINDINGS_KEY]: [NO_FINDINGS] } : fields;
 }
 
 export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[] {
@@ -125,7 +136,7 @@ function readCommandBesideLocations(item: string): { command: string } | Refusal
 function readAnswers(
   spec: RoleSpec,
   fields: Fields,
-  noteIds: readonly string[],
+  noteIds: readonly string[] | null,
 ): { findings: Finding[]; previous: PreviousAnswer[] } | Refusal {
   if (spec.findingPrefix === null) return { findings: [], previous: [] };
   const findings = readFindings(itemsOf(fields[FINDINGS_KEY]), spec.findingPrefix);
