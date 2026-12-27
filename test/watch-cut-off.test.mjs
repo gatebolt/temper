@@ -255,18 +255,73 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     assert.equal(t.needsYou('s').length, 1);
   });
 
-  describe('killed between the move to Blocked and its comment', () => {
-    async function movedWithoutComment(t) {
-      t.fetch = async (url, init) => {
-        if (t.columnNow('s') === 'Blocked') throw new Error(KILLED);
-        return globalThis.fetch(url, init);
-      };
-      await waitFor(() => poll(t).then(() => false, () => t.columnNow('s') === 'Blocked'), 'the move to Blocked', TRIES);
-      assert.deepEqual(t.needsYou('s'), []);
-      await kill(t);
-      t.fetch = globalThis.fetch;
-    }
+  async function killedOnce(t, isReached, what) {
+    t.fetch = async (url, init) => {
+      if (isReached()) throw new Error(KILLED);
+      return globalThis.fetch(url, init);
+    };
+    await waitFor(() => poll(t).then(() => false, isReached), what, TRIES);
+    assert.deepEqual(t.needsYou('s'), []);
+    await kill(t);
+    t.fetch = globalThis.fetch;
+  }
 
+  const movedWithoutComment = (t) => killedOnce(t, () => t.columnNow('s') === 'Blocked', 'the move to Blocked');
+
+  const asksWhichColumns = () => ({ 'architect card': [session(asksUser('architect')), [HANG]] });
+
+  function fixFailsAgain() {
+    const comma = 'a field with a comma is not quoted';
+    const stillOpen = session(report(1, ['verdict: clean', 'verdict: blocking'], ['- R1 fixed', `- R1 still — ${comma}`],
+      ['findings:', `findings:\n- blocking: R1 ${CODE}:1 ${comma}`]));
+    const build = session(writeFile(TEST, testOf(1)), bash(RUN_TEST), writeFile(CODE, codeOf(1)), bash(RUN_TEST),
+      commit(CODE, TEST), report());
+    return {
+      'tech-lead card': [session(...GOOD_WORK['tech-lead card']), decides('Quote every field.')],
+      'engineer 1': [build, fix(2), fix(3)], 'reviewer 1': [session(report()), stillOpen, stillOpen],
+    };
+  }
+
+  const WHAT_IS_ASKED = [
+    ['an open question', asksWhichColumns, /The Architect asks you:\n```text\nWhich columns\?/],
+    ['a fix that failed again', fixFailsAgain, /^[^]*The Reviewer has blocked 3 times in a row on task 1[^]*comment `Answer: /],
+  ];
+  const KILLED_BEFORE = [
+    ['the move to Blocked', (t) => killedOnce(t, () => isStoppedOnCard(t), 'PROGRESS to say stopped'), 'In Progress'],
+    ['its comment', movedWithoutComment, 'Blocked'],
+  ];
+  for (const [asked, work, itsText] of WHAT_IS_ASKED) {
+    for (const [before, killedBefore, column] of KILLED_BEFORE) {
+      test(`${asked}, killed before ${before}: a move to Ready while temper was off is no answer to it`, async () => {
+        const t = await building(work());
+        await killedBefore(t);
+        assert.equal(t.columnNow('s'), column);
+        const ran = rolesOf(t);
+        await t.move('s', 'Ready');
+        await untilStopped(t);
+        await polls(t, 3);
+        assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, rolesOf(t)], ['Blocked', 1, ran]);
+        assert.match(t.needsYou('s')[0], itsText);
+      });
+    }
+  }
+
+  for (const title of ['PROGRESS', 'STATUS', 'REPORTS']) {
+    test(`Kaneo refuses ${title} of the cut-off for good`, async () => {
+      const t = await architectCutOff();
+      const cutOffId = sessionIdOf(t.calls()[0]);
+      const isRefused = (url, init) => isWriteOnCard(url, init) && String(init.body).includes(`**${title}**`);
+      t.fetch = async (url, init) =>
+        (isRefused(url, init) ? new Response('{"message":"too odd"}', { status: 400 }) : globalThis.fetch(url, init));
+      await untilStopped(t);
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, t.calls().length], ['Blocked', 1, 1]);
+      assert.match(t.needsYou('s')[0], /\*\*Also:\*\* [^]*could not write everything on the card[^]*too odd/);
+      assert.equal(fake.state.uploads.filter(({ filename }) => filename === `${cutOffId}.log.md`).length, 1);
+    });
+  }
+
+  describe('killed between the move to Blocked and its comment', () => {
     async function blockedWithoutComment(t) {
       await movedWithoutComment(t);
       await untilStopped(t);
@@ -282,7 +337,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     });
 
     test('with an open question it is that question, and an answer that is there already counts', async () => {
-      const t = await building({ 'architect card': [session(asksUser('architect')), [HANG]] });
+      const t = await building(asksWhichColumns());
       await movedWithoutComment(t);
       await t.say('s', 'Answer: Name and price.');
       await untilRole(t, 'architect card', 2);
@@ -292,15 +347,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     });
 
     test('with a fix that failed again it is that text', async () => {
-      const comma = 'a field with a comma is not quoted';
-      const stillOpen = session(report(1, ['verdict: clean', 'verdict: blocking'], ['- R1 fixed', `- R1 still — ${comma}`],
-        ['findings:', `findings:\n- blocking: R1 ${CODE}:1 ${comma}`]));
-      const build = session(writeFile(TEST, testOf(1)), bash(RUN_TEST), writeFile(CODE, codeOf(1)), bash(RUN_TEST),
-        commit(CODE, TEST), report());
-      const t = await building({
-        'tech-lead card': [session(...GOOD_WORK['tech-lead card']), decides('Quote every field.')],
-        'engineer 1': [build, fix(2), fix(3)], 'reviewer 1': [session(report()), stillOpen, stillOpen],
-      });
+      const t = await building(fixFailsAgain());
       await blockedWithoutComment(t);
       assert.match(t.needsYou('s')[0], /The Reviewer has blocked 3 times in a row on task 1, the last time after a decision:/);
       assert.match(t.needsYou('s')[0], /comment `Answer: /);

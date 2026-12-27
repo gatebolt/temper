@@ -257,6 +257,25 @@ describe('a card that is restored twice', { concurrency: 4 }, () => {
     assert.ok(existsSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD')));
   });
 
+  test('as Kaneo refused for good that it has stopped leaves what the user made since then', async () => {
+    const t = await killedWhile('engineer 1');
+    t.writeInWorktree({ [CODE]: 'half' });
+    const { board } = t.ctx;
+    const { editComment } = board;
+    board.editComment = async (id, text) => {
+      if (text.includes('now: stopped at')) throw new KaneoError({ status: 400, message: 'too odd' });
+      return editComment(id, text);
+    };
+    const first = await restored(t);
+    t.writeInWorktree({ 'lib/of-the-user.ts': 'half' });
+    commitFiles(t.worktree, { 'README.md': 'of the user\n' });
+    const theirs = head(t);
+    const { stopped } = await restored(t);
+    assert.match(t.comment('PROGRESS'), /^now: (?!stopped)/m);
+    assert.deepEqual([head(t), stopped.tipAtStop], [theirs, first.stopped.tipAtStop]);
+    assert.match(git(t.worktree, 'status', '--porcelain'), /^\?\? lib\/of-the-user\.ts$/m);
+  });
+
   for (const hasStory of [true, false]) {
     const story = hasStory ? '' : ', without its story file';
     test(`as Kaneo did not take that it has stopped comes out the same${story}`, async () => {

@@ -36,15 +36,17 @@ import { reasonOf, redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
 
 export type Restored =
-  // `wasAt`: as it stood on the card. `notSaved`: why the files that a role left could not be committed.
-  { stopped: StoppedCard; wasAt: Now; notSaved: string | null } | { cannot: NeedsYou };
+  // `wasAt`: as it stood on the card. `notSaved`: why the files that a role left could not be committed. `unsaved`: what
+  // Kaneo refused for good of the card's comments.
+  { stopped: StoppedCard; wasAt: Now; notSaved: string | null; unsaved: string | null } | { cannot: NeedsYou };
 type OnCard = { o: CycleOptions; ctx: Ctx; card: Card };
 type Found = {
   names: CardNames;
   place: RecordedPlace | null;
-  // The lines that `place` was read from. Null when it is not from the card.
+  // The lines that `place` was read from. Null when there are none.
   progress: string[] | null;
   comments: readonly Comment[];
+  isUntold: boolean;
   isInClone: boolean;
   wasOnGithub: boolean;
 };
@@ -60,9 +62,13 @@ const NOTHING: Now = { kind: 'temper' };
 export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promise<Restored | null> {
   const branches = branchesToLookAt(o, ctx, card);
   if (branches.length === 0) return null;
-  await endLastBuild(o, ctx, card);
+  // Before temper writes on the card, as PROGRESS is then newer than any NEEDS YOU.
+  const asLeft = await ctx.board.comments(card);
+  const isUntold = isStopUntold(o, placeOf(o, card, asLeft), asLeft);
+  const isUpToDate = await endLastBuild(o, ctx, card);
   const comments = await ctx.board.comments(card);
-  const place = placeOf(o, card, comments);
+  const lines = (isUpToDate ? null : progressInStory(o, card)) ?? progressOnCard(comments, botId(o));
+  const place = placeIn(lines, card);
   const branch = branchOfTeam(branches, place);
   if (branch === null) return null;
   const { names, isInClone, isOnGithub, isUnused } = branch;
@@ -71,16 +77,17 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   const found = {
     names,
     place: place ?? (isUnused ? { ...names, events: [], now: NOTHING } : null),
-    progress: place === null ? null : progressOnCard(comments, botId(o)),
+    progress: place === null ? null : lines,
     comments,
+    isUntold,
     isInClone,
     wasOnGithub: isOnGithub || pullRequest !== null,
   };
   const on = { o, ctx, card };
   const left = orCannot(o, names, () => saveWhatIsLeft(on, found));
   if ('cannot' in left) return left;
-  await sayItStopped(on, found, left);
-  return orCannot(o, names, () => restore(on, found, left, pullRequest));
+  const unsaved = await sayItStopped(on, found, left);
+  return orCannot(o, names, () => restore(on, found, { ...left, unsaved }, pullRequest));
 }
 
 function orCannot<T>(o: CycleOptions, { branch }: CardNames, work: () => T): T | { cannot: NeedsYou } {
@@ -104,13 +111,20 @@ function saveWhatIsLeft({ o, ctx }: OnCard, { names, place, isInClone }: Found):
 const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper';
 
 // From here on the user's work comes into the branch and the worktree. A later restore must not take it for the team's.
-async function sayItStopped({ o, ctx, card }: OnCard, { place, progress }: Found, { teamsTip }: Left): Promise<void> {
-  if (progress === null || place === null || !isAtWork(place.now)) return;
+// Gives what Kaneo refused for good, or null.
+async function sayItStopped(
+  { o, ctx, card }: OnCard,
+  { place, progress }: Found,
+  { teamsTip }: Left,
+): Promise<string | null> {
+  if (progress === null || place === null || !isAtWork(place.now)) return null;
   const { now } = place;
   const soFar = now.kind === 'role' ? now.soFar : null;
   // Before PROGRESS says `stopped`, as nothing names the role any more after it.
   const ofLog = now.kind === 'role' ? await attachLogOfCutOffRole(o, ctx, card, now) : {};
-  await writeStopped(o, ctx.board, card, { ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) });
+  const changes = { ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) };
+  const refused = await writeStopped(o, ctx.board, card, changes);
+  return refused === null ? null : `temper could not write everything on the card: ${refused}`;
 }
 
 function opened(ctx: Ctx, names: CardNames): CardWorktree | { cannot: NeedsYou } {
@@ -133,16 +147,25 @@ function mayBeOfTeam(o: CycleOptions, { ticket }: Card, { names, isUnused, has }
   return isUnused || has(scratchDir(names.slug)) || savedStory(o, ticket) !== null;
 }
 
-// A watcher that was killed left the ticket saying that someone is at work.
-export async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
+// A watcher that was killed left the ticket saying that someone is at work. Gives whether the ticket is up to date.
+export async function endLastBuild(o: CycleOptions, ctx: Ctx, card: Card): Promise<boolean> {
   removeCardComposeProject(card.ticket, o.env);
   for (const label of card.labels) if (label.startsWith(ROLE_LABEL)) await tryToUnlabel(o, ctx.board, card, label);
-  await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
+  return continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
 }
 
 // Null too when it is that of another card, or cannot be read.
-export function placeOf(o: CycleOptions, { ticket }: Card, comments: readonly Comment[]): RecordedPlace | null {
-  const lines = progressOnCard(comments, botId(o));
+export function placeOf(o: CycleOptions, card: Card, comments: readonly Comment[]): RecordedPlace | null {
+  return placeIn(progressOnCard(comments, botId(o)), card);
+}
+
+// Newer than PROGRESS when Kaneo refused that for good.
+function progressInStory(o: CycleOptions, { ticket }: Card): string[] | null {
+  const progress = savedStory(o, ticket)?.progress ?? [];
+  return progress.length === 0 ? null : progress;
+}
+
+function placeIn(lines: string[] | null, { ticket }: Card): RecordedPlace | null {
   if (lines === null) return null;
   const place = readProgress(lines);
   if ('refused' in place || place.ticket !== ticket || !isTicketBranch(place.branch, ticket)) return null;
@@ -188,7 +211,12 @@ async function blockWhereItIs(o: CycleOptions, ctx: Ctx, card: Card, needs: Need
   card.column = COLUMN.blocked;
 }
 
-function restore(on: OnCard, found: Found, { teamsTip, notSaved }: Left, pullRequest: PullRequest | null): Restored {
+function restore(
+  on: OnCard,
+  found: Found,
+  { teamsTip, notSaved, unsaved }: Left & { unsaved: string | null },
+  pullRequest: PullRequest | null,
+): Restored {
   const { o, ctx, card } = on;
   const { names, place } = found;
   const { branch } = names;
@@ -212,12 +240,14 @@ function restore(on: OnCard, found: Found, { teamsTip, notSaved }: Left, pullReq
   putPlanningBack(worktree, names, walk);
   const { ticket, slug } = names;
   const onTeam = { ticket, slug, base: ctx.main, criteria, gates, designFiles: walk.designFiles };
-  const kept = { ...waitsFor(o, place, found.comments), ...atItsPlace(o, walk, wasAt, { teamsTip, reports }) };
+  const waits = waitsFor(o, place, found.comments);
+  const wayOn = found.isUntold ? 'ready' : waits.wayOn;
+  const kept = { ...waits, wayOn, ...atItsPlace(o, walk, wasAt, { teamsTip, reports }) };
   const { projectId } = ctx;
   const { wasOnGithub } = found;
   const files = sessionFiles(o, ctx.board, card);
   const known = { projectId, onTeam, names, worktree, isInstalled: false, installCommand, wasOnGithub, files };
-  return { stopped: { ...known, ...kept }, wasAt, notSaved };
+  return { stopped: { ...known, ...kept }, wasAt, notSaved, unsaved };
 }
 
 function saveWorkOf(

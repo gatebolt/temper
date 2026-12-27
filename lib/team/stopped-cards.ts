@@ -4,7 +4,8 @@ import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
 import type { CardEvent, Progress } from './core/decisions/history.ts';
-import { talkIn, wordOfUser } from './core/decisions/questions.ts';
+import { isForUser, nextStep } from './core/decisions/next-step.ts';
+import { wordOfUser } from './core/decisions/questions.ts';
 import { dropFix } from './finished-cards.ts';
 import { soFarOf } from './round.ts';
 
@@ -46,9 +47,9 @@ export function goOnWith(stopped: StoppedCard, answers: readonly Answer[]): Stop
   return { ...stopped, progress: { plan, events: [...said, wordOfUser(answers), ...look] } };
 }
 
-// NEEDS YOU gave another reason for the stop, so Ready is no answer to the question: the user is asked it next.
-function hasUntoldQuestion({ wayOn, progress }: StoppedCard): boolean {
-  return wayOn !== 'answer' && talkIn(withoutLook(progress.events).said).open?.askedOf === 'user';
+// The user was told another reason for the stop, or none, so Ready is no answer to the question: they are asked it next.
+function hasUntoldQuestion({ wayOn, progress: { plan, events } }: StoppedCard): boolean {
+  return wayOn !== 'answer' && isForUser(nextStep({ plan, events: withoutLook(events).said }));
 }
 
 // What the user says is for the role that stopped, and not for the Architect who looks first.

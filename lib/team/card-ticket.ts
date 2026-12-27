@@ -57,14 +57,7 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
       story = lastTried;
     },
     async tryToWrite(changes) {
-      try {
-        await write(changes);
-        return true;
-      } catch (err) {
-        if (failureForTheWatcher(err) !== null) throw err;
-        options.noteOnce(`${card.ticket} watch: note — its comments are not up to date: ${reasonOf(err, options)}`);
-        return false;
-      }
+      return (await whyRefused(options, card, () => write(changes))) === null;
     },
     async sayMeanwhile(now) {
       isOnTicket = false;
@@ -89,6 +82,19 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
   };
 }
 
+// Kaneo refusing it for good is a note. Null when it was written.
+async function whyRefused(options: CycleOptions, card: Card, write: () => Promise<void>): Promise<string | null> {
+  try {
+    await write();
+    return null;
+  } catch (err) {
+    if (failureForTheWatcher(err) !== null) throw err;
+    const reason = reasonOf(err, options);
+    options.noteOnce(`${card.ticket} watch: note — its comments are not up to date: ${reason}`);
+    return reason;
+  }
+}
+
 // Kaneo refusing it for good is a note. Gives whether the label is off.
 export async function tryToUnlabel(options: CycleOptions, board: Board, card: Card, label: string): Promise<boolean> {
   try {
@@ -111,25 +117,27 @@ function saveStory(options: Options, ticket: string, story: CardStory): void {
 }
 
 // For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all
-// of it can be done again.
+// of it can be done again. When Kaneo refuses it for good, only the story has it, and this gives why.
 export async function writeStopped(
   options: CycleOptions,
   board: Board,
   card: Card,
   changes: Partial<CardStory>,
-): Promise<void> {
+): Promise<string | null> {
   const story = { ...(savedStory(options, card.ticket) ?? newStory(options.now())), ...changes };
-  await ticketWriter(board, card.id, options.secrets).write(story);
+  const refused = await whyRefused(options, card, () => ticketWriter(board, card.id, options.secrets).write(story));
   saveStory(options, card.ticket, story);
+  return refused;
 }
 
-// For a card that no build holds. One that the team never built has no story to go on with.
+// For a card that no build holds. One that the team never built has no story to go on with. Gives whether the ticket
+// has all of the story.
 export async function continueStory(
   options: CycleOptions,
   board: Board,
   card: Card,
   changes: Partial<CardStory>,
-): Promise<void> {
+): Promise<boolean> {
   const story = savedStory(options, card.ticket);
-  if (story !== null) await cardTicket(options, board, card, story).tryToWrite(changes);
+  return story === null || (await cardTicket(options, board, card, story).tryToWrite(changes));
 }

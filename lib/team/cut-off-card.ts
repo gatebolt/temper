@@ -27,13 +27,14 @@ export async function blockCutOffCard(
   m: Memo,
   ctx: Ctx,
   card: Card,
-  { stopped, wasAt, notSaved }: Extract<Restored, { stopped: unknown }>,
+  { stopped, wasAt, notSaved, unsaved }: Extract<Restored, { stopped: unknown }>,
 ): Promise<void> {
   const { worktree, wasOnGithub, answersBefore } = stopped;
   const build = buildOfStopped(o, m, ctx, card, stopped);
   build.phase = { kind: 'closing' };
   build.backup = build.startBackup(worktree, wasOnGithub);
   build.answersBefore = answersBefore;
+  build.unsaved = unsaved;
   build.atStop = { ...leaveWorktree(build), whyNotSaved: notSaved };
   build.ending = { kind: 'block', needs: needsWhenCutOff(build, whoWasAtWork(build, wasAt), null) };
   await close(build, ctx);
