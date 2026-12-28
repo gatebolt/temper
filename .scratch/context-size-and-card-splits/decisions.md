@@ -1,0 +1,84 @@
+🔧 temper: **Grill decision 1 (user, 2026-12-28): when a role's memory is full.**
+
+- temper sets the limit itself, for every role: **200,000 tokens** by default, in place of Claude Code's own (about 400,000).
+- The card shows a warning at 60% of the limit, so at 120,000 by default.
+- **The limit is a setting in the `temper` CLI, like the other limits:** `temper limits context <tokens>`. The lowest value is 100,000, as Claude Code accepts no less. The warning follows it at 60%.
+- 200,000 is a starting value, not a proven one: small test cards used up to 57,000, and temper's own build sessions compacted at about 366,000. It is corrected once real cards give numbers.
+- It is approximate: with a limit of 100,000, Claude Code compacted at about 150,000 and 202,000 (TEMPER-121).
+
+🔧 temper: **Grill decision 2 (user, 2026-12-28): a full role that isn't building a task.** The user: "I want to only get involved when I need to."
+
+- An Engineer on a task that fills up is stopped, and the Tech lead splits the task, as this card already says.
+- **Every other role** (and an Engineer on a whole-card fix) is stopped, what it wrote is saved, and **a fresh session of the same role takes over**. It is told what is already saved, and to read only what it needs. This is not a failure and uses up no try.
+- If the fresh one fills up too, it may finish, and the card says so. The card is not stopped and the user is not asked.
+
+🔧 temper: **Grill decision 3 (user, 2026-12-28): full memory gets its own part on the card.** The user: "we need to be explicit on what is happening", in a form that is easy to read and analyse.
+
+A new part, in the same form as INVESTIGATIONS: one numbered block each time a role's memory fills up, always with the same lines in the same order.
+```
+🧠 FULL MEMORY
+What happened each time a role's memory filled up, and what temper did next.
+
+full: 1
+time: 2026-12-28 14:32 UTC
+role: reviewer, task 2
+size: 210000 tokens, limit 200000
+saved: commit 4f1c2ab
+temper did: started a fresh Reviewer that goes on from the saved work
+result: the fresh Reviewer finished
+
+full: 2
+time: 2026-12-28 15:10 UTC
+role: engineer, task 3
+size: 204000 tokens, limit 200000
+saved: commit 9b27d10
+temper did: asked the Tech lead to split task 3
+result: task 3 became tasks 3 and 4
+```
+The other parts keep their own jobs:
+- **STATUS:** one line at the moment it happens.
+- **NOTES:** exactly what temper told the fresh role or the Tech lead.
+- **REPORTS:** how the full session ended, with its log attached.
+- **PROGRESS:** where the card is, so that temper can go on after a restart.
+- The 60% warning is one line in STATUS, not a block.
+
+🔧 temper: **Grill decision 4 (user, 2026-12-28): a card that is too big becomes a parent with sub-tickets and one pull request.** This confirms the decision of 2026-12-22 (TEMPER-107). Separate pull requests per piece were considered and refused: the next piece would wait for a merge.
+
+```
+KAN-40  Export and import        the parent: one branch, one pull request
+  ├─ KAN-41  Export              built first
+  └─ KAN-42  Import              built straight after, on the same branch
+        ↓
+QA and the Check, once, on everything together
+        ↓
+1 pull request → the user merges once
+```
+- temper splits the card without asking, and nothing waits for the user between the pieces.
+- Each sub-ticket gets its own plan and tasks, and each task is reviewed as now. It moves to Done when its tasks are finished.
+- The parent says why it was split, which part went where, and how far it is.
+- What was already built stays on the branch.
+- Only the user merges, as before.
+- **To prove in the design, before any code:** that this works without TEMPER-110. Today temper refuses every card that has a parent or a child (`lib/team/claim.ts`, `whyNotBuildable`). If it doesn't work, the user is told.
+
+🔧 temper: **Grill decision 5 (user, 2026-12-28): the user watches only the parent of a split card.**
+
+- **The parent** is the only place where temper asks the user something. A question from a role on a sub-ticket Blocks the parent and is shown and answered there. The parent also has the overview: why it was split, which part went where, which sub-ticket is being built, QA, the Check, the pull request and the total cost.
+- **Each sub-ticket** has all the details of building its own part, for looking things up: the roles' notes and reports, full memory and its cost.
+- The parts of the card look the same as on any other card.
+
+🔧 temper: **Grill decision 6 (user, 2026-12-28): the live test.**
+
+- Two practice tickets on the test box, on the practice repo only: one with a task that is too big (it is split and the card finishes), and one that is too big as a whole (it becomes a parent with sub-tickets and ends in one pull request).
+- For the first, `temper limits context` is set to 100,000 on the test box, with very large files to read.
+- **No cost cap:** Claude on the box runs on the user's Max subscription.
+- **Never check, change or set up Claude's login or subscription on the box.**
+- **The user is not asked anything during the test.** A step that needs them is skipped, with the reason noted, and the test carries on. The report comes at the end and names every skipped step.
+- The short stall setting (TEMPER-152) is used on the test box if it is merged by then.
+
+🔧 temper: **Grill decision 7 (user, 2026-12-28): one pull request for all of TEMPER-127.** Two were suggested (full memory, then card splits) and refused. The plan doubles its line estimate and draws its sessions from that number. Both practice tickets run in the final session.
+
+🔧 temper: **Correction to grill decision 2 and the spec (user, 2026-12-28): a fresh role that fills up too.** It replaces the last point of decision 2, and story 18 of the spec.
+
+- When the fresh role's memory fills up too, it **carries on past the limit until it is done**, and the card's FULL MEMORY part says so.
+- It comes to the user **only if it makes no progress**, the same as for split tasks.
+- How temper tells (Claude's reading, for the user to correct): each time the memory of that role fills up again, temper looks for a new commit of the role or a new change to its files since the time before. With none, temper stops it and the card goes to the user. A role such as the Reviewer writes its report only at the end, so the first time it fills up is not judged.
