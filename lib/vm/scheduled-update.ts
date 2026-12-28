@@ -1,4 +1,5 @@
-// temper scheduled-update: what the nightly timer runs. It is temper update, never with --now and never through a usage limit, with its ending written down.
+// temper scheduled-update: what the nightly timer runs. It is temper update, never with --now and never
+// through a usage limit, with its ending written down.
 import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch/settings.ts';
