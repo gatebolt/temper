@@ -113,6 +113,8 @@ The last line is `done`, alone.
 
 Each finding is "blocking: <id> <file:line> <what>" or "minor: <id> <what>", ids W1, W2 and on. With none, write "findings: none", or leave it out.
 
+People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/tidy-greet/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
 With nothing to change: "docs: none — <why>", and no commit.
 
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:

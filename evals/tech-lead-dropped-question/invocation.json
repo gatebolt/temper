@@ -1,0 +1,43 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-41",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 3,
+    "sessionId": "eval-tech-lead-dropped-question",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "user",
+      "to": "tech-lead",
+      "about": { "role": null, "task": "card", "round": 3 },
+      "reason": "changes-requested",
+      "comments": [
+        {
+          "n": 1,
+          "author": "ana",
+          "text": "Can you give it a better name?",
+          "place": null,
+          "decided": null
+        },
+        {
+          "n": 2,
+          "author": "ana",
+          "text": "Oh, never mind.",
+          "place": null,
+          "decided": null
+        }
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-tech-lead-dropped-question.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

@@ -139,6 +139,8 @@ When you write a plan, give each task these lines:
 
 Give answer alone when the plan stays the same. Write the plan only when your answer changes it, and then give points and the keys its value calls for beside answer. Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.
 
+People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/shout-flag/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 
 ```text
