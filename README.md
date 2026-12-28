@@ -1199,7 +1199,9 @@ There is no total time limit, and no cost limit unless you set one:
   What each look found is on the card, and its cost counts as the card's. When a look finds
   the role stuck, or the fourth look in a row finds no progress, temper stops the role and
   tries once more, in a new session that goes on from its work. The second time, the card
-  goes to Blocked.
+  goes to Blocked. When Claude doesn't accept the sign-in or has a billing problem, the
+  Investigator can't look: temper leaves the role alone, and the card's STATUS and
+  `temper status` name the problem and how to put it right.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
