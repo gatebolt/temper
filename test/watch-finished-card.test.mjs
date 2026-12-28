@@ -230,7 +230,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
         writePause(t.home, 'user');
         await t.move('s', 'Ready');
         await poll();
-        assert.equal(now(t), 'temper goes on with this card');
+        assert.equal(now(t), 'temper is paused. It goes on with this card after: temper resume');
         await t.move('s', column);
         await poll();
         assert.equal(now(t), column === 'Blocked'

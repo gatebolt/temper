@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
@@ -47,6 +49,21 @@ describe('a role that crashes once', { concurrency: 3 }, () => {
     assert.equal(git(t.worktree, 'show', `HEAD:${TEST}`), 'half a test');
     assert.match(t.comment('PROGRESS'), /^because: its last session crashed$/m);
     assert.match(t.comment('PROGRESS'), /, failed \[\["[^"]+","crashed","no memory for \*\*\*",0\]\]$/m);
+    assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
+  });
+
+  test('has a file that it left half written deleted, though that has a conflict marker, and the rest is saved', async () => {
+    const halfWritten = `${TEST}.tmp.39930.3c31d88ea228`;
+    const t = await claimed({ work: {
+      'engineer 1': [
+        [writeFile(TEST, 'half a test'), writeFile(halfWritten, '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> main'), ...crash('no memory')],
+        [HANG],
+      ],
+    } });
+    await untilSessions(t, 4);
+    const saved = git(t.worktree, 'log', '-1', '--grep=save the unfinished work', '--format=', '--name-only');
+    assert.equal(saved, TEST);
+    assert.equal(existsSync(join(t.worktree, halfWritten)), false);
     assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
   });
 

@@ -155,6 +155,10 @@ export function waitsForCard(ticket: string): Pick<CardStory, 'now'> {
   return { now: `temper goes on with this card once Claude can be used again: see ${ticket}` };
 }
 
+export function waitsForResume(): Pick<CardStory, 'now'> {
+  return { now: 'temper is paused. It goes on with this card after: temper resume' };
+}
+
 export function savingHistory(worker: string): Pick<CardStory, 'now'> {
   return { now: `${worker} has ended, and temper is saving its history` };
 }

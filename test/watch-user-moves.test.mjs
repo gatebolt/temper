@@ -44,13 +44,14 @@ async function watched(options) {
 }
 const fails = (status) => new Response(JSON.stringify({ message: `it is ${status}` }), { status });
 
-// The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting.
+// The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting. It
+// is that of a command, as STATUS tells the user's own.
 async function heldCard(ending = ASKS, { then = [[HANG]], cards = [], other = [], work = {} } = {}) {
   const t = await watched({ cards: [story(), ...cards], other });
   write(t.base, { 'script.json': JSON.stringify({ ...teamScript('KAN-1', { work: { 'architect card': [ending, ...then] } }), ...work }) });
   await pollUntil(t, () => t.columnNow('s') === 'Blocked', 'the card to stop');
   assert.equal(isHeld(t), true);
-  writePause(t.home, 'user');
+  writePause(t.home, 'update');
   return t;
 }
 

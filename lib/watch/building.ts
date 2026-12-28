@@ -2,14 +2,16 @@ import type { Card } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
-import { goesBackToTeam, goesOnSoon, waitsForCard } from '../team/core/ticket/story-changes.ts';
+import { goesBackToTeam, goesOnSoon, waitsForCard, waitsForResume } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
 import { workToGoOn } from '../team/finished-cards.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { isKaneoFailure, refusedForGood } from '../team/ticket-writer.ts';
 import { mayStartRole } from '../team/waiting-for-claude.ts';
+import { readPause } from '../vm/pause.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
+import { isPausedByUser } from './pause.ts';
 import { asPicked, writeStatus } from './status.ts';
 import { NO_STEPS, stepsOfStop } from './stop-steps.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
@@ -30,24 +32,31 @@ export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board
   });
 }
 
+// In `toldToWait`, where a hold has the ticket of its card.
+export const USERS_PAUSE = 'pause';
+
 const isToGoOn = ({ saidToGoOn }: Memo, { id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id);
+
+function whyNobodyStarts(o: CycleOptions, { claudeHold }: Memo): { id: string; said: Pick<CardStory, 'now'> } | null {
+  if (isPausedByUser(o)) return { id: USERS_PAUSE, said: waitsForResume() };
+  return claudeHold === null ? null : { id: claudeHold.ticket, said: waitsForCard(claudeHold.ticket) };
+}
 
 // Their STATUS says that temper goes on with them.
 export async function tellWhoWaits(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
-  const { claudeHold, toldToWait } = m;
-  if (claudeHold === null) return;
-  const { ticket } = claudeHold;
-  for (const card of cards.filter((one) => isToGoOn(m, one) && toldToWait.get(one.id) !== ticket)) {
+  const why = whyNobodyStarts(o, m);
+  if (why === null) return;
+  for (const card of cards.filter((one) => isToGoOn(m, one) && m.toldToWait.get(one.id) !== why.id)) {
     await onCard(o, card.ticket, async () => {
-      await continueStory(o, board, card, waitsForCard(ticket));
-      toldToWait.set(card.id, ticket);
+      await continueStory(o, board, card, why.said);
+      m.toldToWait.set(card.id, why.id);
     });
   }
 }
 
-// Once the hold is over. A card that Kaneo fails on is told at the next poll.
+// Once the pause and the hold are over. A card that Kaneo fails on is told at the next poll.
 export async function tellWhoWaitsNoMore(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
-  if (!mayStartRole(m)) return;
+  if (!mayStartRole(m) || readPause(o.home) !== null) return;
   for (const card of cards.filter(({ id }) => m.toldToWait.has(id))) {
     await onCard(o, card.ticket, async () => {
       if (isToGoOn(m, card)) await continueStory(o, board, card, whatComesFor(m, card));

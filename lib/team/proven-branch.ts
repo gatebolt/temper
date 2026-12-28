@@ -26,7 +26,7 @@ type Known = { walkBy: (reports: BranchReports) => Walk | Refusal; takesFromGith
 
 export const CANNOT_GO_ON = 'temper could not go on with the card';
 
-export function orCannot<T>(o: CycleOptions, { branch }: CardNames, work: () => T): T | Cannot {
+export function orCannot<T>(o: CycleOptions, { branch }: Pick<CardNames, 'branch'>, work: () => T): T | Cannot {
   try {
     return work();
   } catch (err) {

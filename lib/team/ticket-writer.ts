@@ -5,9 +5,11 @@ import { BotLoginError } from '../kaneo-auth.ts';
 import { KaneoError } from '../kaneo.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { isLaterPartOf, progressHeading, ticketComments, type TicketComment } from './core/ticket/comments.ts';
+import { withoutWorkUnderWay } from './core/ticket/older-build.ts';
 import type { CardStory } from './core/ticket/story.ts';
 
 export type TicketWriter = { write(story: CardStory): Promise<void> };
+type CommentAsRead = { id: string; heading: string; text: string };
 type ProgressPart = { buildStarted: string; part: number; updatedAt: string; lines: string[] };
 
 const START = `${MARKER} `;
@@ -20,15 +22,15 @@ export function ticketWriter(board: Board, cardId: string, secrets: () => string
   let knowsTheCard = false;
   let idsByHeading = new Map<string, string[]>();
   const writtenTexts = new Map<string, string>();
+  let asRead: CommentAsRead[] = [];
 
   async function readCard(): Promise<void> {
     const comments = await board.comments({ id: cardId });
     idsByHeading = idsByFirstLine(comments);
     writtenTexts.clear();
     // A comment that stays the same is not written again, so its time says when it last changed.
-    for (const { id, content } of comments) {
-      const text = content.slice(START.length);
-      const [heading] = text.split('\n');
+    asRead = comments.flatMap(withoutMarker);
+    for (const { id, heading, text } of asRead) {
       const isOnlyOne = isDeepStrictEqual(idsByHeading.get(heading), [id]);
       if (isOnlyOne) writtenTexts.set(heading, text);
     }
@@ -70,6 +72,8 @@ export function ticketWriter(board: Board, cardId: string, secrets: () => string
       for (const comment of emptiedParts(comments, [...idsByHeading.keys()])) {
         if (!isWritten(comment)) await editOurs(comment);
       }
+      // Last, as temper can be killed in between, and the older PROGRESS then still says where the card is.
+      await correctOlderBuilds(board, asRead, story);
     },
   };
 }
@@ -123,6 +127,12 @@ function progressPart({ content, updatedAt = '' }: Comment): ProgressPart[] {
   return heading === null ? [] : [{ ...heading, updatedAt, lines: rest.slice(rest.indexOf('') + 1) }];
 }
 
+function withoutMarker({ id, content }: Comment): CommentAsRead[] {
+  if (!content.startsWith(START)) return [];
+  const text = content.slice(START.length);
+  return [{ id, heading: text.split('\n')[0], text }];
+}
+
 function idsByFirstLine(comments: readonly Comment[]): Map<string, string[]> {
   const ids = new Map<string, string[]>();
   for (const { id, content } of comments) {
@@ -141,6 +151,24 @@ async function wasEdited(board: Board, id: string, text: string): Promise<boolea
   } catch (err) {
     if (err instanceof KaneoError && NOT_OURS_OR_GONE.includes(err.status)) return false;
     throw err;
+  }
+}
+
+// By id, as somebody can have copied one. One that Kaneo refuses is not tried again.
+async function correctOlderBuilds(board: Board, asRead: CommentAsRead[], story: CardStory): Promise<void> {
+  for (const comment of asRead) {
+    const corrected = withoutWorkUnderWay(comment.heading, comment.text, story);
+    if (corrected === comment.text) continue;
+    await editUnlessRefused(board, comment.id, corrected);
+    comment.text = corrected;
+  }
+}
+
+async function editUnlessRefused(board: Board, id: string, text: string): Promise<void> {
+  try {
+    await wasEdited(board, id, text);
+  } catch (err) {
+    if (!refusedForGood(err)) throw err;
   }
 }
 

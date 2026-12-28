@@ -27,6 +27,7 @@ type Section = { title: string; explanation: string; entries: Entry[] };
 
 const BLANK_LINE = '\n\n';
 const PROGRESS_TITLE = '📍 **PROGRESS**';
+const STATUS_TITLE = '▶️ **STATUS**';
 const REPORTS_TITLE = '📄 **REPORTS**';
 const BUILD_STARTED = ' — build started ';
 const LATER_PART = ', part ';
@@ -48,9 +49,12 @@ export function isLaterPartOf(heading: string, line: string): boolean {
 }
 
 export const progressHeading = (line: string): HeadingFacts | null => headingFacts(PROGRESS_TITLE, line);
+export const statusHeading = (line: string): HeadingFacts | null => headingFacts(STATUS_TITLE, line);
 export const reportsHeading = (line: string): HeadingFacts | null => headingFacts(REPORTS_TITLE, line);
 
-// `buildStarted` sorts as text in the order of time.
+// As in `buildStarted`, which sorts as text in the order of time.
+export const buildStartOf = (startedAt: number): string => `${dateAndTime(startedAt)} UTC`;
+
 function headingFacts(title: string, line: string): HeadingFacts | null {
   const start = `${title}${BUILD_STARTED}`;
   if (!line.startsWith(start)) return null;
@@ -134,7 +138,7 @@ function statusSection(story: CardStory): Section {
     return plainEntry(index === 0 ? BLANK_LINE : '\n', time, text);
   });
   return {
-    title: '▶️ **STATUS**',
+    title: STATUS_TITLE,
     explanation: `What is happening now, and what each step came to. ${TIMES}`,
     entries: [
       plainEntry(BLANK_LINE, 'Now', nowText(story)),
@@ -232,7 +236,7 @@ function linkPassages(links: readonly Link[]): Passage[] {
 
 function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {
   const headingOf = (part: number) =>
-    `${title}${BUILD_STARTED}${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
+    `${title}${BUILD_STARTED}${buildStartOf(startedAt)}${part === 1 ? '' : `${LATER_PART}${part}`}`;
   const commentOf = (body: string, part: number): TicketComment => {
     const heading = headingOf(part);
     return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };

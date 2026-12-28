@@ -14,7 +14,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { asksUser, codeOf, decides, fix, RUN_TEST, session, testOf } from './helpers/fix-sessions.mjs';
 import { filesAt, kill, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, sessionIdOf, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { count, fake, MIN, sessionIdOf, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 const TRIES = { tries: 400 };
 const DRAFT = 'lib/export/draft.ts';
@@ -125,12 +125,19 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     await kill(t);
     for (const name of readdirSync(t.state)) if (name !== 'safety-net') rmSync(join(t.state, name), { recursive: true });
     for (const folder of [t.clone(), mirrorDir(t.home, 'o/app'), join(t.home, '.claude')]) rmSync(folder, { recursive: true });
+    writeFileSync(t.clockFile, String(2 * MIN));
     await untilStopped(t, 2);
     assert.match(t.needsYou('s')[1], /while the Tech lead was at work\.\nDone and safe: the Architect/);
     await t.move('s', 'Ready');
     await untilRole(t, 'engineer 1');
     assert.deepEqual(rolesOf(t).slice(1), ['architect card', 'tech-lead card', 'tech-lead card', 'engineer 1']);
     assert.equal(count(t.comment('s', 'STATUS'), ARCHITECT_FOUND), 1, t.comment('s', 'STATUS'));
+    for (const title of ['STATUS', 'PROGRESS']) {
+      const [older, newest] = t.comments('s').filter((text) => text.includes(`**${title}**`));
+      assert.match(older, /^This part is from another computer\. The newest is below\.$/m);
+      assert.doesNotMatch(older, /at work since|is at work\./);
+      assert.match(newest, /at work since|is at work\./);
+    }
   });
 
   // Its write reached Kaneo each time, and temper never knew.

@@ -1,17 +1,27 @@
 import type { Card, Comment } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
-import { leftToUser } from '../team/core/decisions/stops.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
-import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
+import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
 import { replyAfterMove } from '../team/pull-request-replies.ts';
-import { botId, holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
+import {
+  botId,
+  endLastBuild,
+  holdOrBlock,
+  isStopUntold,
+  noWorkOfTeam,
+  placeOf,
+  restoreCard,
+  waitsFor,
+  whyNothingIsLeft,
+} from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
-import { ticketBeingBuilt } from './building.ts';
+import { ticketBeingBuilt, USERS_PAUSE } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
 import { onCard, unlessGithubFails } from './forbidden.ts';
+import { isPausedByUser } from './pause.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
@@ -72,11 +82,18 @@ async function moveToInProgress(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, 
   // Before STATUS is written, as Kaneo may write it without an answer.
   m.saidToGoOn.add(card.id);
   m.toldToWait.delete(card.id);
-  await continueStory(o, ctx.board, card, goesOnSoon(isAnswered, ticketBeingBuilt(m)));
-  const why = isAnswered ? 'Going on with your answer' : 'Going on where it stopped';
+  const isPaused = isPausedByUser(o);
+  const goesOn = goesOnSoon(isAnswered, ticketBeingBuilt(m));
+  await continueStory(o, ctx.board, card, isPaused ? { ...goesOn, ...waitsForResume() } : goesOn);
+  if (isPaused) m.toldToWait.set(card.id, USERS_PAUSE);
   if (!(await canStillMove(ctx, card))) return;
-  await ctx.board.moveCard(card.id, COLUMN.inProgress, why);
+  await ctx.board.moveCard(card.id, COLUMN.inProgress, whyItMoves(isPaused, isAnswered));
   card.column = COLUMN.inProgress;
+}
+
+function whyItMoves(isPaused: boolean, isAnswered: boolean): string {
+  if (isPaused) return 'Waits here, as temper is paused';
+  return isAnswered ? 'Going on with your answer' : 'Going on where it stopped';
 }
 
 // The user may have moved the card since the board was read, and then it stays where they put it.
@@ -103,7 +120,7 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const comments = await ctx.board.comments(card);
   const place = placeOf(o, card, comments);
   if (isStopUntold(o, place, comments)) {
-    await restoreAndBlock(o, m, ctx, card);
+    if (!(await restoreAndBlock(o, m, ctx, card))) await sayNothingIsLeft(o, m, ctx, card, comments);
     return;
   }
   const needsYou = standingNeedsYou(comments, botId(o));
@@ -116,8 +133,15 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
   const branch = place?.branch ?? cardNames(card).branch;
-  const cannot =
-    lostBranch(o, ctx, card, comments) ?? leftToUser('temper has no work of the team to go on from.', branch);
+  const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(branch);
+  await holdOrBlock(o, m, ctx, card, { cannot });
+}
+
+// For a card that stopped and was never told why.
+async function sayNothingIsLeft(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, comments: readonly Comment[]) {
+  const cannot = whyNothingIsLeft(o, ctx, card, comments);
+  if (cannot === null) return;
+  await endLastBuild(o, ctx, card);
   await holdOrBlock(o, m, ctx, card, { cannot });
 }
 

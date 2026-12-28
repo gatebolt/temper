@@ -94,6 +94,21 @@ describe('after a restart on the same machine', () => {
     assert.deepEqual([rolesOf(t), t.needsYou('s')], [TEAM, []]);
   });
 
+  test('a card whose label for landing is on, though its answer was lost, lands with no other role', async () => {
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1') });
+    const isLabelled = () => t.labelsNow('s').includes('ready-to-land');
+    t.opts.fetch = async (url, init) => {
+      const answer = isLabelled() ? null : await globalThis.fetch(url, init);
+      if (isLabelled()) throw new TypeError('ECONNRESET');
+      return answer;
+    };
+    await waitFor(async () => (await poll(t).catch(() => {}), isLabelled()), 'the label for landing', { tries: 400 });
+    await kill(t);
+    t.opts.fetch = globalThis.fetch;
+    await pollUntil(t, () => now(t) === READY_TO_MERGE, 'the card to land');
+    assert.deepEqual([rolesOf(t), t.needsYou('s')], [TEAM, []]);
+  });
+
   test('a gate that is red at landing goes to the team too', async () => {
     const gate = `node -e "if (process.cwd().includes('/land/') && require('fs').existsSync('${CODE}')) throw new Error('red at the land')"`;
     const t = await setup({ cards: [story()], gates: gate, script: teamScript('KAN-1', { gate, work: { 'engineer card': [HANG] } }) });

@@ -955,6 +955,76 @@ test('a lock that a killed git command left is removed, and the work can be save
   assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)', null), null);
 });
 
+const HALF_WRITTEN = 'lib/new.ts.tmp.39930.3c31d88ea228';
+
+test('a file that Claude Code left half written is deleted, and the other unfinished files are saved', () => {
+  const { worktree } = cardAtWork();
+  write(worktree.path, { [HALF_WRITTEN]: 'half', 'left.txt': 'left\n' });
+  worktree.deleteHalfWritten();
+  worktree.saveUnfinished('the Engineer (task 1)', null);
+  assert.equal(existsSync(join(worktree.path, HALF_WRITTEN)), false);
+  assert.deepEqual(git(worktree.path, 'show', '--format=', '--name-only', 'HEAD').split('\n'), ['left.txt']);
+});
+
+test('a half-written file is deleted too in a repo whose git looks into nested repos, and runs nothing of theirs', () => {
+  const { base, clone, worktree } = cardAtWork();
+  const { program, ran } = plantedProgram(base);
+  plantNestedRepo(worktree.path, 'nested', program);
+  commitFiles(worktree.path, { '.gitmodules': '[submodule "nested"]\n path=nested\n url=x\n' });
+  recurseIntoNestedRepos(clone, 'nested');
+  write(worktree.path, { [HALF_WRITTEN]: 'half' });
+  rmSync(`${program}.calls`, { force: true });
+  worktree.deleteHalfWritten();
+  assert.equal(existsSync(join(worktree.path, HALF_WRITTEN)), false);
+  assert.equal(ran(), false);
+});
+
+for (const [what, plant, file = HALF_WRITTEN] of [
+  ['is tracked', (folder, name) => commitFiles(folder, { [name]: 'mine' })],
+  ['is staged', (folder, name) => {
+    write(folder, { [name]: 'mine' });
+    git(folder, 'add', name);
+  }],
+  ['is in the last commit, and was only taken out of the index', (folder, name) => {
+    commitFiles(folder, { [name]: 'mine' });
+    git(folder, 'rm', '-q', '--cached', name);
+  }],
+  ['is named in a new file that is not committed', (folder, name) =>
+    write(folder, { [name]: 'mine', 'list.txt': 'see new.ts.tmp.39930.3c31d88ea228\n' })],
+  ['is named in the design', (folder, name) => {
+    commitFiles(folder, { [`.scratch/${SLUG}/design.md`]: `- ${name} — new — a sample\n` });
+    write(folder, { [name]: 'mine' });
+  }],
+  ['is named in a draft of the plan that git ignores', (folder, name) => {
+    commitFiles(folder, { '.gitignore': '.scratch/\n' });
+    write(folder, { [name]: 'mine', [`.scratch/${SLUG}/plan.md`]: `- Files: ${name}\n` });
+  }],
+  ['has 11 digits at its end', (folder, name) => write(folder, { [name]: 'mine' }), 'new.ts.tmp.39930.3c31d88ea22'],
+  ['has 13 digits at its end', (folder, name) => write(folder, { [name]: 'mine' }), 'new.ts.tmp.39930.3c31d88ea2280'],
+  ['has no number of a process', (folder, name) => write(folder, { [name]: 'mine' }), 'new.ts.tmp.x.3c31d88ea228'],
+  ['has more after its name', (folder, name) => write(folder, { [name]: 'mine' }), `${HALF_WRITTEN}.ts`],
+  ['is in .scratch/', (folder, name) => write(folder, { [name]: 'mine' }), '.scratch/new.md.tmp.39930.3c31d88ea228'],
+]) {
+  test(`a file that looks half written stays when it ${what}`, () => {
+    const { worktree } = cardAtWork();
+    plant(worktree.path, file);
+    worktree.deleteHalfWritten();
+    assert.equal(readFileSync(join(worktree.path, file), 'utf8'), 'mine');
+  });
+}
+
+test('a link or a repo with the name of a half-written file stays, and so does what it leads to', () => {
+  const { base, worktree } = cardAtWork();
+  write(base, { 'theirs.txt': 'theirs' });
+  const link = 'link.ts.tmp.39930.3c31d88ea228';
+  const nested = 'nested.tmp.39930.3c31d88ea228';
+  symlinkSync(join(base, 'theirs.txt'), join(worktree.path, link));
+  makeRepo(join(worktree.path, nested), { files: { 'a.txt': 'a\n' } });
+  worktree.deleteHalfWritten();
+  assert.equal(readFileSync(join(worktree.path, link), 'utf8'), 'theirs');
+  assert.equal(existsSync(join(worktree.path, nested, 'a.txt')), true);
+});
+
 const OPERATIONS = {
   head: (worktree) => worktree.head(),
   isOnBranch: (worktree) => worktree.isOnBranch(),
@@ -965,6 +1035,7 @@ const OPERATIONS = {
   clearScratch: (worktree) => worktree.clearScratch(),
   isCodeChanged: (worktree) => worktree.isCodeChanged('HEAD', 'HEAD'),
   removeIndexLock: (worktree) => worktree.removeIndexLock(),
+  deleteHalfWritten: (worktree) => worktree.deleteHalfWritten(),
   undoConflict: (worktree) => worktree.undoConflict(),
   saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)', null),
   read: (worktree) => worktree.read('README.md'),
@@ -1042,7 +1113,8 @@ test("temper commits on the card's own branch only", () => {
   git(worktree.path, 'checkout', '-q', 'main');
   const main = git(clone, 'rev-parse', 'main');
   const operations = [
-    'commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'removeIndexLock', 'undoConflict', 'saveUnfinished',
+    'commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'removeIndexLock', 'deleteHalfWritten', 'undoConflict',
+    'saveUnfinished',
   ];
   for (const name of operations)
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);

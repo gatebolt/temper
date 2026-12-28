@@ -1,9 +1,12 @@
 import type { Card } from '../board.ts';
+import { continueStory } from '../team/card-ticket.ts';
+import { goesOnSoon } from '../team/core/ticket/story-changes.ts';
 import { blockCutOffCard } from '../team/cut-off-card.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
+import { wasMovedOn } from '../team/moved-on.ts';
 import { holdOrBlock, isToldOfStop, placeOf, restoreCard } from '../team/restored-card.ts';
 import { buildQueue, COLUMN } from '../workflow.ts';
-import { showOnInitiative } from './building.ts';
+import { showOnInitiative, ticketBeingBuilt } from './building.ts';
 import { onCard, unlessGithubFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { asPicked } from './status.ts';
@@ -32,7 +35,20 @@ export async function blockIfCutOff(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
   const now = placeOf(o, card, comments)?.now.kind;
   const isDragged = now === 'stopped' && isToldOfStop(o, comments);
   if (isDragged) return false;
+  if (now === 'stopped' && (await wasMovedOn(o, ctx, card, comments))) return blockUnlessHeldToGoOn(o, m, ctx, card);
   return now === 'done' ? blockUnlessHeldAgain(o, m, ctx, card) : restoreAndBlock(o, m, ctx, card);
+}
+
+// temper ended after the move to In Progress and before the card started, so nothing of it was cut off.
+async function blockUnlessHeldToGoOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
+  const restored = await restoreCard(o, ctx, card);
+  if (restored === null) return false;
+  if ('stopped' in restored) {
+    m.saidToGoOn.add(card.id);
+    await continueStory(o, ctx.board, card, goesOnSoon(false, ticketBeingBuilt(m)));
+  }
+  await holdOrBlock(o, m, ctx, card, restored);
+  return 'cannot' in restored;
 }
 
 // No role was at work on a finished card, so it goes on by itself.

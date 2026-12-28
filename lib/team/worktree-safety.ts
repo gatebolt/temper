@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloneRefusal, distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { requireRegular } from '../transcripts.ts';
@@ -38,11 +38,22 @@ export function readInside(worktree: string, file: string): Buffer {
 
 export function writeInside(worktree: string, file: string, text: string): void {
   const target = path.join(worktree, file);
-  const folder = path.dirname(target);
-  if (realish(folder) !== folder) throw new Error(`${path.dirname(file)} leads elsewhere through a symlink`);
-  mkdirSync(folder, { recursive: true });
+  refuseSymlinkedFolder(worktree, file);
+  mkdirSync(path.dirname(target), { recursive: true });
   rmSync(target, { force: true });
   writeFileSync(target, text, { flag: 'wx' });
+}
+
+// Only a plain file: a link or a folder with that name stays.
+export function deleteInside(worktree: string, file: string): void {
+  const target = path.join(worktree, file);
+  refuseSymlinkedFolder(worktree, file);
+  if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) rmSync(target);
+}
+
+function refuseSymlinkedFolder(worktree: string, file: string): void {
+  const folder = path.dirname(path.join(worktree, file));
+  if (realish(folder) !== folder) throw new Error(`${path.dirname(file)} leads elsewhere through a symlink`);
 }
 
 const gitFolderIn = (clone: string) => path.join(realpathSync(clone), '.git');

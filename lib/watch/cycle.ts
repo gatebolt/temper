@@ -81,9 +81,10 @@ async function mayClaimNext(o: CycleOptions, m: Memo, eachBoard: EachBoard, notT
   if (o.signal?.aborted) return false;
   m.isEachBoardLookedAt = true;
   writeStatus(o, m);
-  if (pausedNow(o, m) || !safetyNetReady(o, m)) return false;
+  const isPaused = pausedNow(o, m);
+  if (!isPaused && !safetyNetReady(o, m)) return false;
   await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
-  if (mayStartRole(m)) return true;
+  if (!isPaused && mayStartRole(m)) return true;
   await eachBoard((ctx) => tellWhoWaits(o, m, ctx));
   return false;
 }
@@ -117,6 +118,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   if (!o.signal?.aborted)
     await eachBoard(async (ctx) => {
       await refresh(ctx);
+      await tellWhoWaits(o, m, ctx);
       await tellWhoWaitsNoMore(o, m, ctx);
       await handBackLeftovers(o, ctx);
     });

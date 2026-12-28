@@ -8,6 +8,7 @@ import { planningFilesOf, workerOf, type AtWork } from './round.ts';
 export function saveUnfinishedWork(atWork: AtWork, slug: string, worktree: CardWorktree): string | null {
   const { role } = atWork.step;
   worktree.removeIndexLock();
+  worktree.deleteHalfWritten();
   worktree.undoConflict();
   if (strayCommitProblem(role, worktree.changedFiles()) !== null) return null;
   return worktree.saveUnfinished(workerOf(atWork), changedDraftOf(role, slug, worktree));
