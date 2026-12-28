@@ -143,6 +143,7 @@ const hostCall = <T>(fn: () => T, kindOf: (err: unknown) => HostErrorKind = () =
   try { return fn(); } catch (err) { throw new HostError(err, kindOf(err)); }
 };
 
+export type FoundPr = { number: number; url: string; state: string; isDraft: boolean };
 export type NewPr = { head: string; base: string; title: string; body: string; draft?: boolean };
 export type GitHost = {
   repo: string;
@@ -157,7 +158,7 @@ export type GitHost = {
   hasEveryCommit(dir: string, branch: string, number: number): boolean;
   ensureClone(dir: string, main: string): void;
   createBranch(from: string, branch: string): void;
-  findPr(head: string): { number: number; url: string; state: string } | null;
+  findPr(head: string): FoundPr | null;
   openPr(pr: NewPr): { number: number; url: string };
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
@@ -319,13 +320,13 @@ export function githubHost({
       netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
     },
     findPr(head: string) {
-      type Found = { number: number; url: string; state: string; isCrossRepository: boolean };
+      type Found = FoundPr & { isCrossRepository: boolean };
       const found = json<Found[]>(['pr', 'list', '--repo', repo, '--head', head, '--state', 'all',
-        '--json', 'number,url,state,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
+        '--json', 'number,url,state,isDraft,isCrossRepository', '--limit', String(PRS_SEARCHED)]);
       // A fork's branch can have the same name.
       const own = found.filter((p) => !p.isCrossRepository);
       const pr = own.find((p) => p.state === 'OPEN') ?? own[0];
-      return pr ? { number: pr.number, url: pr.url, state: pr.state } : null;
+      return pr ? { number: pr.number, url: pr.url, state: pr.state, isDraft: pr.isDraft } : null;
     },
     openPr(pr: NewPr) {
       const url = createPr(pr).trim().split('\n').pop()!;

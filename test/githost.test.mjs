@@ -362,9 +362,16 @@ test('github host: any other answer to markDraft is a refusal, with all that Git
 
 test('github host: findPr finds an existing PR for the head, any state', () => {
   const { host } = ghFixture({ prs: [pr({ state: 'MERGED' })] });
-  assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED' });
+  assert.deepEqual(host.findPr('feat/x'), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', isDraft: false });
   assert.equal(host.findPr('nope'), null);
 });
+
+for (const draft of [true, false]) {
+  test(`github host: findPr says that a pull request ${draft ? 'is' : 'is not'} a draft`, () => {
+    const { host } = ghFixture({ prs: [pr({ draft })] });
+    assert.equal(host.findPr('feat/x').isDraft, draft);
+  });
+}
 
 test('github host: findPr leaves out pull requests from forks, whose branch can have the same name', () => {
   const fork = (number) => pr({ number, isCrossRepository: true });

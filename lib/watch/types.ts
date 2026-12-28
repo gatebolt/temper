@@ -104,6 +104,8 @@ export type Memo = {
   // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also
   // at the poll after that, as a comment can come within the same second as a read.
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
+  // By card id: whether the team finished it was looked up on the card, as there was no record of its pull request.
+  lookedForPullRequest: Set<string>;
   // By card id: STATUS says that temper goes on with the card, and it has not started yet.
   saidToGoOn: Set<string>;
   // The card that is Blocked as Claude's login or billing needs the user. Until it leaves Blocked, no role starts.

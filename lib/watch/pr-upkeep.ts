@@ -85,6 +85,7 @@ async function keepOrLetGo(
   if (prs.get(cardId) === null) {
     m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
+    m.lookedForPullRequest.add(cardId);
     letGo(m, cardId);
     return;
   }

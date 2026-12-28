@@ -22,6 +22,7 @@ import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards, refresh } from './boards.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
+import { pullRequestsAgain } from './pull-requests-again.ts';
 import { landAll } from './landing.ts';
 import { takeUpStoppedCards } from './user-moves.ts';
 import { followUps } from './follow-ups.ts';
@@ -51,6 +52,7 @@ async function refreshIfDirty(ctx: Ctx) {
 async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   resetAnswered(o, ctx.cards);
   await letGoOfDeletedCards(o, m, ctx);
+  await pullRequestsAgain(o, m, ctx);
   await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
   await resumeInitiatives(ctx);

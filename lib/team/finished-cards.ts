@@ -28,7 +28,10 @@ export type FinishedCard = {
 
 type AtHandOver = Pick<FinishedCard, 'names' | 'progress' | 'tipAtHandOver'>;
 
-export const isWork = (event: CardEvent | undefined): event is WorkForTeam =>
+type Kind = { kind: string };
+type WorkIn<Event extends Kind> = Extract<Event, Pick<WorkForTeam, 'kind'>>;
+
+export const isWork = <Event extends Kind>(event: Event | undefined): event is WorkIn<Event> =>
   event?.kind === 'landing-failed' || event?.kind === 'commented';
 
 export function placeOfFinished(
@@ -85,7 +88,7 @@ export function workToGoOn({ isToFix, progress }: FinishedCard): WorkForTeam | n
 
 // Null when the last thing that happened on the card is no work. The Architect's look at a lost place comes before the
 // work, but stands after it.
-export function workAtEnd(events: readonly CardEvent[]): WorkForTeam | null {
+export function workAtEnd<Event extends Kind>(events: readonly Event[]): WorkIn<Event> | null {
   const isLooking = events.at(-1)?.kind === 'place-unclear';
   const last = isLooking
     ? events.findLast(({ kind }) => kind !== 'place-unclear' && kind !== 'stopped')

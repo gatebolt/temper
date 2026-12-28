@@ -170,6 +170,7 @@ export function memoOf(opts: WatchOptions): Memo {
       stoppedCards: new Map(),
       prReplies: new Map(),
       conversationsRead: new Map(),
+      lookedForPullRequest: new Set(),
       saidToGoOn: new Set(),
       claudeHold: null,
       toldToWait: new Map(),

@@ -1,13 +1,11 @@
 import type { Card } from '../board.ts';
-import { openProjectPr } from '../land.ts';
+import { hasPrLine, openProjectPr } from '../land.ts';
 import { prStore } from '../prs.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { loadCardState } from './card-state.ts';
 import { projectBranchOf } from './project-branch.ts';
-
-const hasPrLine = (card: Card) => /^PR: /m.test(card.description);
 
 async function openProjectPrFor(o: CycleOptions, m: Memo, ctx: Ctx, initiative: Card) {
   try {

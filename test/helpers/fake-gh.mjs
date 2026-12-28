@@ -19,7 +19,7 @@ if (a === 'repo' && b === 'view') out(state.defaultBranch + '\\n');
 else if (a === 'pr' && b === 'list') {
   const found = state.prs.filter((p) => p.head === opt('--head')).slice(0, Number(opt('--limit')));
   const fields = opt('--json').split(',');
-  out(found.map((p) => ({ isCrossRepository: false, ...p }))
+  out(found.map((p) => ({ isCrossRepository: false, isDraft: p.draft === true, ...p }))
     .map((p) => Object.fromEntries(fields.map((field) => [field, p[field]]))));
 } else if (a === 'pr' && b === 'create') {
   const draft = argv.includes('--draft');

@@ -517,6 +517,9 @@ function refreshClone({ clone, host, main, step }: Pick<Land, 'clone' | 'host' |
 
 const PR_LINE = /^PR: /;
 
+export const hasPrLine = ({ description }: Pick<Card, 'description'>) =>
+  description.split('\n').some((line) => PR_LINE.test(line));
+
 function withPrLine(description: string, url: string) {
   const rest = description.split('\n').filter((l) => !PR_LINE.test(l)).join('\n').replace(/^\n+/, '');
   return rest ? `PR: ${url}\n\n${rest}` : `PR: ${url}`;

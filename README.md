@@ -764,7 +764,6 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-126: following finished pull requests on a new computer
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
@@ -848,11 +847,10 @@ first time:
   In a repo without drafts, the pull request stays as it is and STATUS says not to merge
   yet. If GitHub refuses the draft for a reason temper doesn't know, the card goes
   straight to Blocked with GitHub's exact message.
-- **After a restart.** On the same machine, the team fixes a finished pull request that
+- **After a restart,** also on a new computer, the team fixes a finished pull request that
   breaks, or a landing that fails, as it did before. temper first reads back from the card
   and its branch what the team did, and installs the packages again. When it can't, the card
-  goes to Blocked, and NEEDS YOU says why. On a new computer, temper doesn't know the
-  finished pull requests until TEMPER-126. A half-built card
+  goes to Blocked, and NEEDS YOU says why. A half-built card
   [goes on where it stopped](#after-a-restart-or-a-crash).
 
 #### What the card tells you
@@ -1057,8 +1055,10 @@ What it costs you:
 - **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
   the card and deletes what the old sessions left on the machine when it starts again.
 - **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
-  was at work, and its log. Move the card to Ready on the new computer. Until TEMPER-126,
-  temper there doesn't follow the pull requests that were already finished.
+  was at work, and its log. Move the card to Ready on the new computer. temper there finds
+  the finished pull requests again from their cards and follows them as before, also one that
+  you merged or closed in the meantime. What it says from then on is in new comments on the
+  card.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
 `Answer:` that you write while temper is off counts. A stopped card that only waited in
