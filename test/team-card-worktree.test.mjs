@@ -945,6 +945,16 @@ test("temper's commits run no hook, neither the repo's own nor a planted one", (
   assert.equal(existsSync(join(worktree.path, 'hook-ran')), false);
 });
 
+test('a lock that a killed git command left is removed, and the work can be saved', () => {
+  const { worktree } = cardAtWork();
+  worktree.removeIndexLock();
+  write(worktree.path, { 'left.txt': 'left\n' });
+  writeFileSync(git(worktree.path, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock'), '');
+  assert.throws(() => worktree.saveUnfinished('the Engineer (task 1)', null), /index\.lock/);
+  worktree.removeIndexLock();
+  assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)', null), null);
+});
+
 const OPERATIONS = {
   head: (worktree) => worktree.head(),
   isOnBranch: (worktree) => worktree.isOnBranch(),
@@ -954,6 +964,7 @@ const OPERATIONS = {
   takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
   isCodeChanged: (worktree) => worktree.isCodeChanged('HEAD', 'HEAD'),
+  removeIndexLock: (worktree) => worktree.removeIndexLock(),
   undoConflict: (worktree) => worktree.undoConflict(),
   saveUnfinished: (worktree) => worktree.saveUnfinished('the Engineer (task 1)', null),
   read: (worktree) => worktree.read('README.md'),
@@ -1030,7 +1041,10 @@ test("temper commits on the card's own branch only", () => {
   git(clone, 'checkout', '-q', '--detach');
   git(worktree.path, 'checkout', '-q', 'main');
   const main = git(clone, 'rev-parse', 'main');
-  for (const name of ['commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'undoConflict', 'saveUnfinished'])
+  const operations = [
+    'commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'removeIndexLock', 'undoConflict', 'saveUnfinished',
+  ];
+  for (const name of operations)
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
   assert.equal(git(clone, 'rev-parse', 'main'), main);
 });

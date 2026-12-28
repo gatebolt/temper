@@ -36,6 +36,8 @@ export type CardWorktree = {
   clearScratch(): void;
   // Makes this its text on disk, and in the branch when that last had another text.
   putBack(file: string, text: string): void;
+  // Left by a git command that was killed. Only once the role has ended.
+  removeIndexLock(): void;
   // Takes back a merge with files still in conflict. Throws when it cannot.
   undoConflict(): void;
   // Gives the commit, or null when there was nothing to save. `draft` is a changed file in .scratch/, which

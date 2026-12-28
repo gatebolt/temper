@@ -100,6 +100,7 @@ export function soFarOf({ step, order, startCommit, failedTries, earlierSessions
 // merges again.
 export function saveUnfinishedWork(atWork: AtWork, slug: string, worktree: CardWorktree): string | null {
   const { role } = atWork.step;
+  worktree.removeIndexLock();
   worktree.undoConflict();
   if (strayCommitProblem(role, worktree.changedFiles()) !== null) return null;
   return worktree.saveUnfinished(workerOf(atWork), changedDraftOf(role, slug, worktree));

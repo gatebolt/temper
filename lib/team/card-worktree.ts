@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
@@ -34,7 +34,7 @@ import { changesBetween } from './worktree-snapshots.ts';
 
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
-type UnfinishedWork = Pick<CardWorktree, 'undoConflict' | 'saveUnfinished'>;
+type UnfinishedWork = Pick<CardWorktree, 'removeIndexLock' | 'undoConflict' | 'saveUnfinished'>;
 type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'putBack'> &
   UnfinishedWork;
 export type BranchOfCard = {
@@ -275,6 +275,10 @@ function lastTextOf(folder: string, git: WorktreeGit, file: string, upTo: string
 
 function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, message }: Committing): UnfinishedWork {
   return {
+    removeIndexLock() {
+      refuseUnsafeCommit();
+      rmSync(pathInGitFolder(git, 'index.lock'), { force: true });
+    },
     undoConflict() {
       refuseUnsafeCommit();
       if (filesInConflict(folder, git).length === 0) return;
@@ -302,10 +306,14 @@ function filesInConflict(folder: string, git: WorktreeGit): string[] {
 
 // A commit takes what is staged in .scratch/ too. With no merge under way, markers there are a role's own quote.
 function markedInStagedScratch(git: WorktreeGit): string[] {
-  if (!existsSync(git('rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD').trim())) return [];
+  if (!existsSync(pathInGitFolder(git, 'MERGE_HEAD'))) return [];
   const flags = ['--cached', '--name-only', '--diff-filter=AMT', '--ignore-submodules=all', '-z'];
   const staged = nulSeparated(git('diff-index', ...flags, 'HEAD', '--', SCRATCH));
   return staged.filter((file) => hasConflictMarkers(git('cat-file', 'blob', `:${file}`)));
+}
+
+function pathInGitFolder(git: WorktreeGit, name: string): string {
+  return git('rev-parse', '--path-format=absolute', '--git-path', name).trim();
 }
 
 function textInside(folder: string, file: string): string | null {
