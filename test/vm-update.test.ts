@@ -198,6 +198,24 @@ LINK-20 is in Blocked. To go on: move the card to Ready.`;
     assert.equal(t.state.active, 'active');
   });
 
+  test('Ctrl-C while --now restarts an older watcher: the restart was all there was to do, and is done', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    atWork(t, '0.16.9');
+    after(t, SWITCH('stop'), () => t.cancel());
+    assert.equal(await update(t, '--now'), 130);
+    assert.doesNotMatch(t.output(), /Cancelled/);
+    assert.match(t.output(), /\nLINK-20 is in Blocked\..*\nRestarted: the watcher runs 0\.17\.0\.$/);
+    assert.equal(t.state.active, 'active');
+  });
+
+  test('without --now a watcher that ended by itself with its card is only restarted', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    t.report({ version: '0.16.9', current: CARD, watcherPaused: null });
+    onSleep(t, [() => Object.assign(t.state, { active: 'activating' })]);
+    assert.equal(await update(t), 0, t.output());
+    assert.deepEqual(t.did(), [SWITCH('restart')]);
+  });
+
   test('a paused watcher stays paused, and a stopped one stopped', async () => {
     const paused = await running();
     writePause(paused.home, 'user', () => NOON - 60_000);

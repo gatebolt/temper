@@ -343,6 +343,19 @@ test('start names each board that temper could not read', async (ctx) => {
   }
 });
 
+test('Ctrl-C while start waits for the boards ends the wait, and says that temper is on', async () => {
+  const t = await running();
+  t.state.active = 'inactive';
+  const { sleep } = t.vm;
+  t.vm.sleep = (ms, options) => {
+    t.cancel();
+    return sleep(ms, options);
+  };
+  assert.equal(await main(['start'], t.vm), 0);
+  assert.equal(t.state.active, 'active');
+  assert.ok(t.output().endsWith('a reboot.\ntemper is on. temper status shows which cards wait for you.'), t.output());
+});
+
 test('start on a paused watcher says it is still paused, and how to resume', async () => {
   const t = await running();
   writePause(t.home, 'user', () => NOON - 26 * 3_600_000);

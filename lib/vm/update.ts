@@ -240,33 +240,37 @@ async function replace(vm: Vm, prefix: string, from: string | null, to: string):
   return exitCode(vm, 1);
 }
 
-// Stops the watcher, if there is one. False when Ctrl-C came meanwhile: then the watcher is started again, if it can be.
-async function switchOff(given: Vm, canStart = true): Promise<boolean> {
+// Stops the watcher, if there is one, and shows each step of it. When that fails it is started again, if it can be.
+async function stopWatcher(given: Vm, canStart = true): Promise<void> {
   const vm = finishing(given);
   const active = await activity(vm);
-  if (active !== null) {
-    let aboutCards: string[];
-    try {
-      aboutCards = await showStop(vm, () => switchService(vm, 'stop'), {
-        isRunning: isWatcherUp(active),
-        startsAgain: true,
-      });
-    } catch (err) {
-      if (canStart) await bringUp(vm, 'start');
-      throw err;
-    }
-    if (!given.signal.aborted) vm.out('The watcher is off.');
-    aboutCards.forEach(vm.out);
+  if (active === null) return;
+  let aboutCards: string[];
+  try {
+    aboutCards = await showStop(vm, () => switchService(vm, 'stop'), {
+      isRunning: isWatcherUp(active),
+      startsAgain: true,
+    });
+  } catch (err) {
+    if (canStart) await bringUp(vm, 'start');
+    throw err;
   }
+  if (!given.signal.aborted) vm.out('The watcher is off.');
+  aboutCards.forEach(vm.out);
+}
+
+// False when Ctrl-C came meanwhile: then the watcher is started again, if it can be.
+async function switchOff(given: Vm, canStart = true): Promise<boolean> {
+  await stopWatcher(given, canStart);
   if (!given.signal.aborted) return true;
-  const outcome = canStart ? await bringUp(vm, 'start') : null;
-  if (outcome?.state === 'down') printDown(vm, 'Nothing was updated', outcome);
+  const outcome = canStart ? await bringUp(given, 'start') : null;
+  if (outcome?.state === 'down') printDown(given, 'Nothing was updated', outcome);
   return false;
 }
 
 // systemd's own restart would start the new watcher before the last steps of the old one were read.
 async function restart(vm: Vm, version: string, { showsStop }: { showsStop: boolean }): Promise<number> {
-  if (showsStop && !(await switchOff(vm))) throw new Cancelled();
+  if (showsStop) await stopWatcher(vm);
   const outcome = await bringUp(vm, showsStop ? 'start' : 'restart');
   if (outcome.state === 'up') vm.out(`Restarted: the watcher runs ${version}.`);
   else if (outcome.state === 'down') printDown(vm, 'It was restarted', outcome);
@@ -297,8 +301,8 @@ temper status says what is wrong with them and how to put it right.
 
 --now doesn't wait: a card being built is cut off and goes to Blocked, and is not
 built again until you act on its NEEDS YOU comment. It shows each step of that, as
-temper stop does. A pull request being opened is
-opened after the next start. An update that was cut off is finished by the next one.`,
+temper stop does. A pull request being opened is opened after the next start. An
+update that was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
     return (await recorded(vm, 'update', (v) => runUpdate(v, now))).code;

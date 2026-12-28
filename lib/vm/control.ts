@@ -213,7 +213,17 @@ the boards.`,
     if (other) vm.out(`The service runs another copy of temper: ${other}. temper install moves it to this one.`);
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
-    (await waitingCards(vm)).forEach(vm.out);
+    (await waitingUnlessCancelled(vm)).forEach(vm.out);
     return 0;
   },
 };
+
+// Ctrl-C ends only the wait for the boards: the start itself is done.
+async function waitingUnlessCancelled(vm: Vm): Promise<string[]> {
+  try {
+    return await waitingCards(vm);
+  } catch (err) {
+    if (!(err instanceof Cancelled)) throw err;
+    return ['temper is on. temper status shows which cards wait for you.'];
+  }
+}
