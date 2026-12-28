@@ -210,6 +210,19 @@ The user can overrule any of these. Those of the build are added here.
 26. **When Kaneo's board can't be read at all, a stuck role is stopped at the first poll after that.** When only writing fails, it is stopped at once. (attack on task 4, S4)
 27. **A stuck role that left its branch Blocks the card at once,** as after a crash. (attack on task 4)
 28. **Half-built cards from before this version can't go on,** as their story files have no investigations and the rules forbid compatibility. Update when no card is half built. The pull request says so. (attack on task 4)
+29. **Tasks 5 and 6 are built in two parts each,** 5a (same machine), 5b (new computer), 6a (act at once) and 6b (the words), as they are about 475 and 295 lines and not 213 and 221. (attacks on tasks 5 and 6)
+30. **A finished card that waited for its fix goes on by itself after a restart.** No role was at work, so decision 8 does not apply. Once the fix has started, it does. (attack on task 5)
+31. **A finished card is held again only when it has work, a comment without a mark, or a reply that is owed,** and is Blocked only when something has to be done on it and temper can't go on with it. (attack on task 5)
+32. **Packages are installed again before the first fix after a restart.** (attack on task 5)
+33. **The mark `restarted` is not read any more.** Each open pull request with an old "temper has restarted" reply starts one round of the Tech lead for nothing: look for them before the release. The pull request says so. (attack on task 5, S9)
+34. **A reply of temper that the user deleted can come once more after a restart.** (attack on task 5)
+35. **"Don't merge yet." is in every reply that says a comment was read,** as a repo without drafts has nothing else. (attack on task 6)
+36. **There is a third text, "as soon as it can",** for a pause, a login or billing problem, a missing program or another card that waits. (attack on task 6, S4)
+37. **The draft is made once for each such reply.** A pull request that the user marks ready by hand stays ready until a newer comment, or until the team starts. (attack on task 6, S1)
+38. **A comment while the card waits for a fix joins that round,** and the Tech lead goes first. (attack on task 6)
+39. **A waiting card that the user moves away gets the reply that the team has stopped.** (attack on task 6, S5)
+40. **A file of the project keeps its path in the repo in a reply.** Folders of the machine, `~/…`, its host name and private addresses are taken out, in every word of the team and not only in questions. (attack on task 6, S9)
+41. **The new rules for the roles are in the rules block, not in the briefs,** as two briefs are full. (attack on task 6, S10)
 
 ## Tasks
 

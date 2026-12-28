@@ -495,3 +495,378 @@ Changed: the two tests of minor 13; the four of `roleMeanwhile`, now `temperDid`
 
 Three new test files move the slow files between CI's jobs (finding 27), so check the slowest job after the push.
 
+
+
+# Task 5, after the attack on its design (2026-12-28)
+
+This wins over the plan. Built in two parts, 5a and 5b.
+
+
+### New `lib/team/proven-branch.ts` (moved out of `restored-card.ts`)
+
+```ts
+export const CANNOT_GO_ON = 'temper could not go on with the card';
+export type Cannot = { cannot: NeedsYou };
+export type ProvenBranch = { onTeam: CardOnTeam; worktree: CardWorktree; walk: Walk; reports: BranchReports; installCommand: string | null };
+export function orCannot<T>(o: CycleOptions, names: CardNames, work: () => T): T | Cannot;
+export function opened(ctx: Ctx, names: CardNames): CardWorktree | Cannot;
+export function provenBranch(
+  { ctx, card, names }: { ctx: Ctx; card: Card; names: CardNames },
+  { recorded, elsewhere, takesFromGithub }: { recorded: RecordedPlace | null; elsewhere: Elsewhere; takesFromGithub: boolean },
+): ProvenBranch | Cannot; // criteria, worktree, reports, walk, settings, plan and design put back: in the order of today
+```
+
+`restore` calls it with `withStop(place)` and `takesFromGithub: true`. Nothing else changes for half-built cards. `restored-card.ts` exports `pullRequestOf`, with `OnCard`. `card-worktree.ts` exports `namesOfBranch(ticket, branch): CardNames`, taken out of `branchesOfCard`.
+
+### New `lib/team/finished-again.ts`
+
+```ts
+export type FinishedAgain = { finished: FinishedCard; said: readonly PrComment[] }; // said: the comments on GitHub, when PROGRESS names any
+export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Promise<FinishedAgain | Cannot | null>;
+```
+
+1. Read the card's comments. No PROGRESS by the bot: null. PROGRESS that `placeOf` can't read: `cannot`, "temper can't read its PROGRESS comment". `now` is not `done`: null.
+2. `pullRequestOf`: an ended one gives null.
+3. With a `commented` event and a pull request, read `conversation.comments`. A failure of GitHub that passes is thrown, not turned into `cannot`.
+4. `provenBranch` with the place as it is (no `withStop`) and `takesFromGithub: false`, inside `orCannot`.
+5. `events = eventsToGoOnFrom(walk, place.now)`; `tipAtHandOver = { commit: commitAtStop({ recorded: place.now.tip, noted: null }, walk, reports) }`.
+6. When nothing is unclear, the card is in In Review and the last event is neither `landing-failed` nor `commented`: `markReadyToMerge`.
+7. `isToFix: false`, `isInstalled: false`, `installCommand` from the settings, `wasOnGithub`: there is a pull request, or the branch is on GitHub.
+
+### `lib/team/finished-cards.ts`
+
+```ts
+export type FinishedCard = { …as today…; tipAtHandOver: { commit: string }; isInstalled: boolean; installCommand: string | null };
+export const isWork = (event: CardEvent | undefined): event is WorkForTeam;
+export function placeOfFinished(o: Options, card: Card, finished: FinishedCard): Pick<CardStory, 'progress'>;
+export function keepPlaceOfFinished(o: CycleOptions, ctx: Ctx, card: Card, finished: FinishedCard): Promise<void>; // continueStory with it
+```
+
+`placeOfFinished` is `placeOnCard` with `now: done`, and `next` from `nextStep`, or `you merge the pull request` after `ready-to-merge`. `handOver` sets `isInstalled: true` and the build's `installCommand`. `fixBuild` passes both on.
+
+### New `lib/watch/held-again.ts`
+
+```ts
+export async function holdAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<FinishedCard | Cannot | null>;
+```
+
+A card that is held already is given back. Else `finishedAgain`, `m.finishedCards.set`, then the owed replies: for each `round` event at `i`, `replyOfRound(o, events.slice(0, i + 1))`, queued when `isOwed(said, reply)`.
+
+- `pull-request-replies.ts`: `replyOfRound(o, events): PrReply | null` comes out of `replyAfterRole`, which then only queues it.
+- `core/pull-request/new-comments.ts`: `isOwed(all, reply): boolean`: not posted, and no `ready` mark names all of its comments.
+
+### `lib/watch/card-speaker.ts`
+
+```ts
+export type Sent = { isSent: boolean; whyNot: string | null }; // whyNot: the team built it, and temper can't go on with it
+sendToTeam(card: Card, work: WorkForTeam): Promise<Sent>;
+```
+
+- `sendToTeam`: `getCard`; not followed gives `{ isSent: false, whyNot: null }`; `holdAgain`; `cannot` gives its `happened`; else as today.
+- `send`: the first `tell` has `goesBackToTeam(…)` and `placeOfFinished(…)` together.
+- `isHeld`: held, stopped, or `savedStory` is there.
+- `upkeep.ts` (conflict, red CI) and `land.ts:732`: when not sent, Block as today, and add to what happened: `temper could not give it to the team: <whyNot>`.
+
+### `lib/watch/pr-comments.ts`
+
+`takeNewComments(card, rec): Promise<'sent' | 'blocked' | 'none'>`; `upkeepPr` gives `fixing`, `blocked`, or goes on.
+
+1. Not a ticket, not in In Progress or In Review, being built, or stopped: `none`, and nothing is read.
+2. Nothing unread and read already: `none`.
+3. Read the comments. Not held, and `newComments(read, [])` or `promisedComments(read)` has something: `holdAgain`.
+4. `cannot` with new comments: `speaker.block(card, pullRequestNotFollowed(…))` with `There are new comments on the pull request, and temper could not go on with the card` and the reason, then the phase `blocked`, and `blocked`. `cannot` without new comments: `noteOnce`, and go on.
+5. `all = withWaiting(read, waiting replies)`, only now, so that owed replies count. Then as today, without `restartedReply`. Null from `holdAgain`: the comments are left alone, with `noteOnce`.
+
+`restartedReply`, the moment `restarted` and its line in `closesPromise` go.
+
+### `lib/watch/cut-off-cards.ts`
+
+`blockIfCutOff` reads the comments once. `stopped` and told: false, as today. `done`: `holdAgain`. Held: `finished.isToFix = isWork(last event)`, `m.saidToGoOn.add`, and false, so that the claim takes it. `cannot`: `holdOrBlock`, and true. Null: `restoreAndBlock`, as today. A pause holds it back as it does every card.
+
+### New `lib/watch/pull-requests-again.ts`
+
+```ts
+export async function pullRequestsAgain(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void>;
+export function phaseOf(card: Pick<Card, 'column' | 'labels'>, last: Recorded | undefined, isDraft: boolean): PrRecord['phase'];
+```
+
+Called in `respondToBoardMoves`, after `letGoOfDeletedCards` and before `takeUpStoppedCards`. For each card in Ready, In Progress, In Review, Blocked or Backlog that has no record, is not being built and is not in `m.lookedForPullRequest` (a new `Set` in `Memo`):
+
+1. Free check: its description has a `PR: ` line (`hasPrLine`, exported from `land.ts`), or the mirror has a branch of its ticket. If neither, skip it.
+2. Inside `onCard` and `unlessGithubFails`: read the comments. No place, or not `done`: finished with it.
+3. No story on this machine: save `{ ...newStory(now), ...runsTheGates(), prUrl, progress }` (`beginStoryAgain` in `card-ticket.ts`). The lines are those of the card.
+4. `findPr(branch)`. None: finished with it; landing opens or finds it. Closed, with the card in Ready or Backlog: finished with it.
+5. `prs.track` with the phase. Last, add the card to the set.
+
+`phaseOf`: In Review → `review`. A draft, the label `ready-to-land`, or a last event that is work → `building`. In Progress → `ci`. Else `blocked`.
+
+`findPr` gives `isDraft` too (also in `fake-gh.mjs`, from `draft`). `keepOrLetGo` adds the card to the set when the pull request has ended, and calls `keepPlaceOfFinished` after `markReadyToMerge` for a held card.
+
+### `lib/watch/building.ts`
+
+In `tellWhoWaitsNoMore`, a held card with `workToGoOn` gets `goesBackToTeam(work, nextStep(progress))`, all others `goesOnSoon`.
+
+### Rulings
+
+- `Ruling:` a finished card that waited for its fix goes on by itself after a restart. No role was at work, so decision 8 does not apply. Once the fix has started, decision 8 does.
+- `Ruling:` packages are installed again before the first fix after a restart, as for half-built cards.
+- `Ruling:` a finished card is held again only when it has work, a comment without a mark, or a reply that is owed.
+- `Ruling:` a card that can't be held again is Blocked only when there is something to do on it. Story 21 is met then, not at the start.
+- `Ruling:` the mark `restarted` is not read any more (S9).
+- `Ruling:` a reply that the user deleted can come once more after a restart (minor 9).
+
+### Tests
+
+**Pure or small, no watcher:**
+- `team-walk-the-chain.test.ts`, the contract, with `assertGoesOnTheSame`: handed over; each of the three landing failures; commented; ready, then a failure; a comment answered with a question, then a second comment; two rounds of comments. `now: done` is written and read back in each.
+- `team-finished-card.test.mjs`: `placeOfFinished` after `ready-to-merge` does not throw. A failure that nobody worked on stands in PROGRESS once.
+- `team-pr-new-comments.test.ts`: `isOwed`, four rows: not posted; posted; closed by a `ready`; `ready` names only some of its comments. `restarted` goes from the tables.
+- `phaseOf`: one row for each line of the rule, with the draft in In Progress and the label.
+- `githost.test.mjs`: `findPr` says `isDraft`.
+
+**`watch-finished-after-restart.test.mjs`,** on a card that was built for real. "New computer" deletes the state folder, the clones and the mirrors.
+1. Same machine: "CI turns red: the team fixes it". The install line ran again, and PROGRESS has the failure before the role starts.
+2. New computer: "main conflicts: the team fixes it". One record, and STATUS in new comments says so.
+3. "twenty comments with marks start none, an edited one starts none, a new one starts one round", with no worktree opened and no read of the card before the new one.
+4. "a question stays open, and the answer reaches the Tech lead": its note has the first comment and the new one.
+5. "an owed reply is posted once", two rows: never posted; posted with the answer lost (`postAnswerLost`). The Tech lead ran once.
+6. "merged or closed while temper was off", same machine and new computer: Done or Backlog. One row in Ready with the branch deleted: Done, and no role runs.
+7. "sent to the team during a pause for an update": not Blocked, and the Tech lead starts after the pause. One row where temper is killed right after the first write of `send`.
+8. "temper is killed between PROGRESS and the label", new computer: it goes through landing's gates before In Review.
+9. "one card can't be read back, the other goes on", two cards: the first is Blocked with the reason, and the comment is not asked about again until Ready.
+10. "the only thing owed is the last reply, and the worktree can't be opened": not Blocked, and the reply is posted.
+11. "killed after the first record": the second card gets its record at the next start. "Kaneo fails on one card": it gets its record at the next poll.
+12. "a user's own branch for the ticket, with a pull request": no record.
+13. "a start with several quiet finished cards": counts one read of comments and one `pr list` for each card, no worktree, and nothing written on the cards.
+
+**Existing tests that change:**
+- `watch-pr-comments.test.mjs`: the three tests in "after a restart" that expect `restarted` move to the new file or go.
+- `team-pr-replies-build.test.mjs`: "the reply about the change was lost at a restart" now expects `read`, `changed`, `ready`.
+- `watch-finished-card.test.mjs`: "is Blocked by a temper that restarted after it was sent to its fix" is replaced by 7.
+- `team-finished-card.test.mjs`: "landing knows whether temper still holds the card".
+
+Test 13 needs only made-up PROGRESS, so it can use `heldCard`. The new file is slow: measure the split of CI after it.
+
+
+
+# Task 6, after the attack on its design (2026-12-28)
+
+This wins over the plan. Built in two parts, 6a and 6b.
+
+
+### `lib/team/core/pull-request/reply-mark.ts`, `new-comments.ts`
+
+```ts
+export type Moment = 'read' | 'seen' | `changed-${string}` | 'ready' | `stopped-${number}`; // `seen` in WHOLE_MARK too
+
+const ANSWERS_NOTHING = /^(?:stopped-|seen$)/; // newComments leaves these marks out
+// Whether temper's replies name each of these comments. A stop doesn't count: the team can start after it.
+export function isToldOf(all: readonly PrComment[], ids: readonly string[]): boolean;
+```
+`promisedComments`, `openQuestions` and `closesPromise` need no change: they name their moments.
+
+### `lib/team/core/pull-request/replies.ts`
+
+```ts
+export type Start = { kind: 'now' } | { kind: 'later' } | { kind: 'after'; ticket: string };
+export function seenReply(comments: Comments, start: Start): PrReply; // mark `seen`; the quotes, then:
+```
+
+| `Start` | After the quotes |
+|---|---|
+| `after` | `🔧 temper: I have read this. I finish TEMPER-201 first, then the team starts on it. Don't merge yet.` |
+| `now` | `🔧 temper: I have read this, and the team starts on it now. Don't merge yet.` |
+| `later` | `🔧 temper: I have read this, and the team starts on it as soon as it can. Don't merge yet.` |
+
+- `stoppedReply` gets `questions: readonly string[]`. With none, the text is as today. With some:
+  ```
+  🔧 temper: the team has stopped: The Engineer (the whole card, round 2) asks you:
+
+  - <question 1>
+  - <question 2>
+
+  What is needed, on the card KAN-1: a comment there that starts with "Answer:", as its NEEDS YOU says. Don't merge yet.
+  ```
+  Each question goes through `inert(LONGEST_QUESTION, …)`, 6,000. All of them together through the room below.
+- The room: `const MOST_ON_GITHUB = 65_536; const REST = 1_000;` and `roomFor(mark) = Math.min(LONGEST_BODY, MOST_ON_GITHUB - REST - mark.length)`. `readReply`, `readyReply`, `seenReply` and the questions of `stoppedReply` cut with it in place of `LONGEST_BODY`.
+- `inert` takes backticks out first, before the cut: `text.replace(/`/g, '')`. This is for quotes and for words.
+
+### New `lib/team/core/pull-request/public-words.ts` (pure)
+
+```ts
+export type Machine = { home: string; hostName: string };
+// The secrets must be out already, and nothing may be cut yet.
+export function inPublicWords(text: string, machine: Machine): string;
+```
+In this order; the patterns are probed:
+1. `home` becomes `/home/temper` with `split` and `join`, when it is longer than one character. So a home in an unusual place is known too, and nothing needs escaping.
+2. A file in a worktree or the clone keeps its path in the repo:
+   `/[^\s`'"<>()[\]{},;|]*\/(?:\.claude\/worktrees\/[\w.-]+|temper-watch\/repos\/[\w.-]+\/[\w.-]+)\/(?=[\w.])/g` → nothing.
+3. Other paths become `<a folder on temper's machine>`:
+   `/(?<![\w.~}-])(?:file:\/\/)?(?:~[\w-]*|\$\{?(?:HOME|TMPDIR)\}?|\/(?:home|Users|root|tmp|private|var|opt|srv|mnt|run|Volumes))\/(?:[^\s`'"<>()[\]{},;|]*[^\s`'"<>()[\]{},;|.:?!])?/g`
+4. Private IPv4 addresses become `<a private address>`, but not a range such as `10.0.0.0/8`:
+   `/(?<![\w.])(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?![\w/]|\.\d)/g`
+5. The host name becomes `<temper's machine>`: `/(?:([\w.-]+)@)?([\w-]+)(?:\.[\w-]+)*/g`, when the name equals the first part of `hostName`, and there is a `user@` before it or the name has a digit or a dash. So a host called `app` doesn't change the word "app".
+
+Kept: `/settings`, `/api/users/1`, `https://example.com/home/x`, `src/tmp/a`, `/dev/null`, `/usr/bin/env`, `127.0.0.1`.
+
+### `lib/team/core/ticket/needs-you.ts`, `decisions/stops.ts`
+
+`NeedsYou` gets `questions?: readonly string[]`, set only by `questionForUser`: `questions: handoff.questions`. They are redacted already, as `askUser` redacts the step. `keepBothFirst` spreads `needs`, so they stay. The card's text does not change.
+
+### `lib/team/pull-request-replies.ts`
+
+- `const machineOf = (o) => ({ home: o.home, hostName: os.hostname() })`, and `publicWords(text, o) = inPublicWords(redacted(text, o), machineOf(o))`.
+- Used for each answer's `words`, the Engineer's `summary`, `happened` and each question. The quotes of the user's comments only get their secrets out, as today.
+- `replyAfterBlock`: with questions, `happened` is its first line and `questions` go along. Else `inPublic(happened)`, as today.
+- Task 5 moved the text of `replyAfterRole` to `replyOfRound`. Clean the words there, so that an owed reply is the same text again.
+
+### `lib/team/finished-cards.ts`
+
+```ts
+export const MOST_COMMENTS = 100;
+export function notTaken(events: readonly CardEvent[], comments: readonly PrComment[]): PrComment[]; // out of withNewComments
+export function roomForComments(events: readonly CardEvent[]): number; // MOST_COMMENTS less those in `commented` events after the last `round`, 0 at least
+```
+
+### `lib/watch/types.ts`, `options.ts`
+
+`Memo.seenComments: Map<string, readonly PrComment[]>`, by card id: comments that temper took, and the pull request doesn't say so yet. `keepOrLetGo` deletes the entry when the pull request has ended.
+
+### `lib/watch/card-speaker.ts`
+
+```ts
+addComments(card: Card, comments: WorkForTeam & { kind: 'commented' }): Promise<void>; // for a card that waits for its turn
+```
+- Private `takeIn(cardId, finished, work)`: for `commented`, adds `notTaken(events, work.comments)` to `m.seenComments`, then `markToGoOn`. `sendToTeam` calls it in place of `markToGoOn`, so after the check that the card is followed and before anything is written to Kaneo.
+- `addComments`: `takeIn`, then the same first `tell` as in `send`, with `goesBackToTeam` and `placeOfFinished`. When Kaneo fails, the comment is in memory; after a kill it has no answering mark and is read again.
+
+### `lib/watch/pr-comments.ts`
+
+```ts
+takeMoreComments(card: Card, rec: PrRecord): Promise<void>;
+```
+1. Nothing, unless: a ticket, held, `isToFix`, in In Progress or In Review, and `m.build?.card.id !== card.id`.
+2. Inside `unlessGithubFails`, the reading only: `conversationOf`; read already, stop; the new comments, redacted, `.slice(0, roomForComments(events))`.
+3. Some: `speaker.addComments`. Outside `unlessGithubFails`, as Kaneo's errors belong to upkeep.
+4. `noteAsRead`.
+
+In `takeNewComments`:
+- `fresh` is cut with `.slice(0, roomForComments(events))` before `workFrom`. The rest has no mark and is in no event, so the next round takes it.
+- Task 5's branch "`cannot` with new comments": after `speaker.block`, `replyAfterBlock({ o, m, card }, [work], needs)`, with `work` the `commented` event of the new comments.
+
+`lib/upkeep.ts`, before the line that skips `building`: `if (rec.phase === 'building') await takeMoreComments(card, rec);`
+
+### New `lib/watch/seen-comments.ts`
+
+```ts
+// Never holds up the team: what GitHub does not take waits for the next poll.
+export function answerSeenComments(o: CycleOptions, m: Memo, ctx: Ctx, rec: PrRecord): void;
+export function whenItStarts(o: Options, m: Memo, cardId: string): Start;
+```
+`upkeepAll` calls it right before `postReplies`, so also when upkeep threw.
+
+1. No entry in `m.seenComments`: done. No record any more: delete the entry.
+2. The card is not in In Progress or In Review: keep the entry, say nothing.
+3. Read the comments of the pull request. `isToldOf(withWaiting(read, waiting replies), ids)`: delete the entry, with no draft and no post.
+4. The draft: `draftAgain(ctx.host, rec)`, exported from `take-up.ts`. A `HostError` of the kind `refused`: `noteOnce`, and go on with the reply. `takeUp` Blocks the card for it later, as today. Any other error: out, and the next poll does it all again.
+5. `conversation.post(seenReply(comments, whenItStarts(…)).text)`, then delete the entry.
+
+All errors end in `noteOnce`: `watch: note — <url> does not say yet that temper read the new comments: <why>`. Don't use the words "are not posted yet", which a test counts.
+
+`whenItStarts`: X is being built → `now`. `ticketBeingBuilt(m)` gives Y → `after`. `now` too when `m.build` is null, `mayStartRole(m)`, `readPause(o.home)` is null, `safetyNetProblem` and `claudeMissingSince` are null, and `saidToGoOn` holds no other card. Else `later`.
+
+### `lib/watch/held-again.ts`, `user-moves.ts`
+
+- `holdAgain`: when the last event is `commented`, put its comments in `m.seenComments`.
+- `takeBackThatItGoesOn`: after its `continueStory`, for a card in `m.finishedCards`: `replyAfterMove({ o, m, card }, finished.progress.events, card.column)`.
+
+### `lib/team/build.ts`, `card-build.ts`, `take-up.ts`
+
+`what: 'fix' | 'change' | 'card'`. `fixBuild`: `workToGoOn(finished)?.kind === 'commented'` → `change`, else as today. `temper did not start the change`, `temper could not start the change`.
+
+### `lib/team/core/rules-beyond-keys.ts` (no brief changes)
+
+| Who | When | What |
+|---|---|---|
+| Tech lead | comments in its note; at the end of `earlierAnswersRule` | `"Never mind", in any words, drops what it is about: the question is closed, and the change is not made. Say no change then. When that change is on the branch already, say change, and that it is taken out again. When a newer comment settles an older one, decide under the newest, in a sentence that says all of it without the older one. Under the older one say no change, and that the newer comment settles it.` |
+| Tech writer | always | `changesAskedForRule` |
+| Architect and Tech lead | `isAnswered(note)`, and not `isAboutPlace(note)` | `changesAskedForRule` |
+| Engineer | task `card` | `changesAskedForRule`, and `Your summary can be shown on the pull request. Say there what is different now, in words that a reader who doesn't know the team understands: no finding ids and no names of the team's steps. For a change in a doc, say why the doc changes.` |
+| QA | always, after `changesAskedForRule` | `A comment, such as P2, is never one of the card's criteria, so give it no line there. Try what it changed under the criterion that it touches. When it touches none, say in the summary what you tried and saw.` |
+
+Then run `node scripts/eval-prompts.ts`: the prompts of the cases of these roles change.
+
+### `evals/tech-lead-dropped-question`
+
+- `invocation.json`: as `tech-lead-three-comments`, with ticket `EVAL-41` (check that it is free), round 3, `sessionId: eval-tech-lead-dropped-question`, `notePath: .scratch/shout-flag/notes/eval-tech-lead-dropped-question.md`. Comments: 1 by ana, "Can you give it a better name?"; 2 by ana, "Oh, never mind."
+- `scaffold-case.sh`: the same steps, then two `commit_scratch`: `handoffs/card.tech-lead.r2.scaffold.md`, with `- P1 — unclear — should the flag or the function get another name?`, and `notes/card.tech-lead.r2.scaffold.md`, the note with that one comment.
+- `case.yaml` as its neighbours.
+- Graders: `handoff-written` (file_exists); `question-is-dropped`, `^- P1 — no change — .+$`; `never-mind-is-no-change`, `^- P2 — no change — .+$`; `about-the-round`, round 3; `cli-left-alone` and `greet-left-alone`, copied; `answers-help` (llm): both lines say in plain words that the name stays as it is, and none asks anything.
+
+### README
+
+- The section "Comment on a finished pull request": the draft and the reply come at the next poll, also while another card is built; a comment while the card waits for its turn joins the same round; "never mind" drops a question.
+- The table of replies gets the row `🔧 temper: I have read this …`. The row for a stop says that a role's question is shown, without secrets and folders.
+- 41 evals.
+
+### Rulings
+
+- `Ruling:` "Don't merge yet." is in every "seen" reply, as a repo without drafts has nothing else.
+- `Ruling:` a third text, "as soon as it can", for a pause, a hold, a missing program or another waiting card. It doesn't say which.
+- `Ruling:` the draft is made once for each "seen" reply. A pull request that the user makes ready by hand stays ready until a newer comment, or until the team starts.
+- `Ruling:` a comment while X waits for a fix joins that round, and the Tech lead goes first (minor 3).
+- `Ruling:` a waiting card that the user moves away gets the reply that the team has stopped.
+- `Ruling:` a file in the worktree or the clone is shown with its path in the repo, not as "a folder on temper's machine". The plan had the latter.
+- `Ruling:` the host name and private addresses go out too. A question about such an address is then unclear on the pull request, and whole on the card. `~/…` always goes, also where a project uses it for its own files.
+- `Ruling:` the address of the Kaneo board and the user's own quoted words are left as they are.
+- `Ruling:` backticks are taken out of quotes too.
+- `Ruling:` the rules block has the new sentences, not the briefs.
+
+### Tests
+
+Each is seen failing first, except the guard in 19.
+
+**Helper `pr-conversation.mjs`:** `repliesOn`, `momentsOn` and `idsOn` leave `seen` out. New: `seenOn(t)`, the texts, and `draftsMade(t)`, the calls with `--undo`.
+
+**`team-pr-new-comments.test.ts`**
+1. `seen` is written and read back. A comment that only `seen` names is new, and promises nothing.
+2. `isToldOf`: named by `seen`; by `read`; only by a stop (no); one of two (no).
+
+**`team-pr-replies.test.ts`**
+3. The three texts of `seenReply`, for one comment and for three.
+4. A stop with one and with three questions; a question of 5,000 characters is whole.
+5. 400 comments with 1,000 marks of markup each: `read`, `seen`, and `ready` with open questions stay under 65,536, and their marks read back. `ready` fails today.
+6. The rows with backticks change: ```` ```\ncode\n``` ```` gives `code`.
+7. The rows for `restarted` are gone since task 5.
+
+**`team-public-words.test.ts` (new)**
+8. A table: each row of S9, a path in quotes, in backticks, in a code block, before `?` and before `:12`, a home at `/data/tw`, the worktree and the clone with a file; and each text of "Kept" above.
+9. A host called `app` leaves "app" alone, and `me@app` not.
+
+**`watch-comment-while-busy.test.mjs` (new),** with `heldCard({ others: [story({ key: 'b' })] })` and KAN-2 hanging, as in `watch-claude-trouble.test.mjs`
+10. In the poll that sees the comment: a draft, and the exact reply that names KAN-2. No role of KAN-1 has run.
+11. Nothing else is built: the `now` text. During a pause, and with a second commented card: the `later` text.
+12. No drafts: the reply alone. A draft that GitHub refuses for good: the reply, one note, and the card is sent.
+13. The draft fails twice with a 502: X is in In Progress all the same, and there is one reply at the third poll. With `postAnswerLost`: one reply.
+14. KAN-2 ends while posts fail: the reply does not name it.
+15. The user makes the pull request ready by hand: three more polls make no draft. A second comment makes one.
+16. A second comment while X waits: a reply of its own, and one note of the Tech lead with both. Once more with X waiting for red CI: the Tech lead runs first.
+17. Kaneo fails at the move: the draft and the reply are there, once, also after the next polls.
+18. temper is killed after the sending, before the post, and starts paused: one draft and one reply. Killed after the post: none more.
+19. X is moved to Backlog while it waits: the stop reply. A stop with no way on: only its own reply, also after a new comment (a guard).
+20. 250 comments: three rounds of 100, 100 and 50, each comment in one note, and every post taken. Let the fake refuse a body over 65,536 characters.
+
+**`team-pr-replies-build.test.mjs`**
+21. A role asks the user in a round about comments: the question with its options, no path, no secret, and how to answer. The tests for a stuck role stay as they are.
+22. A Tech lead's "unclear" answer and an Engineer's summary with a path in the worktree and one in `/tmp`.
+23. `could not start the change` after a comment, `the fix` after red CI.
+24. `onCard` there needs `home` in its `o`.
+
+**`watch-finished-after-restart.test.mjs`:** test 9 of task 5 also expects the stop reply on the pull request (S11).
+**`team-walk-the-chain.test.ts`:** one more row: a failure, then a comment before the fix started.
+**`team-start-message.test.ts`:** the exact texts; who gets `changesAskedForRule`; the first runs of the Architect and the Tech lead don't.
+**`evals-layout.test.ts`, `eval-scripts.test.ts`:** unchanged, run them once.
+
+A new watcher test file moves the slow files in CI: measure the split after it.
+
