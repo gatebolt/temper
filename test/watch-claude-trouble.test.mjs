@@ -70,10 +70,12 @@ describe('temper waits for Claude', () => {
   test('at a usage limit the card waits and goes on by itself', async () => {
     const engineer = GOOD_WORK['engineer 1'];
     const resetsAt = Math.floor((Date.now() + TWO_HOURS) / 1000);
-    const t = await watched({ 'KAN-1': {
-      'engineer 1': [[...SKILLS, ...engineer.slice(0, -1), ...usageLimit(resetsAt)], [engineer.at(-1), DONE]],
+    const t = await watched({}, { cards: [story({ key: 'b' })] });
+    const { closed, open: letItReport } = gate(t);
+    setWork(t, { 'KAN-1': {
+      'engineer 1': [[...SKILLS, ...engineer.slice(0, -1), ...usageLimit(resetsAt)], [closed, engineer.at(-1), DONE]],
       'reviewer 1': [HANG],
-    } }, { cards: [story({ key: 'b' })] });
+    } });
     await untilWaiting(t);
     const until = new Date(resetsAt * 1000 + MIN).toISOString();
     assert.deepEqual(waitsFor(t), { what: 'limit', until, ticket: 'KAN-1' });
@@ -97,6 +99,7 @@ describe('temper waits for Claude', () => {
     assert.match(progressOf(t), /^because: Claude answers again$/m);
     assert.doesNotMatch(progressOf(t), /, failed /);
     assert.match(newestNote(t), /^Cut off:/);
+    letItReport();
     await untilSessions(t, 5);
     assert.deepEqual(rolesThatRan(t).slice(2), ['engineer 1', 'engineer 1', 'reviewer 1'], 'the first session proved the work');
   });
