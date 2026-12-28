@@ -4,12 +4,12 @@ import { doingInWords } from '../lib/team/phase-in-words.ts';
 
 const roundOf = (role, task) => ({ step: { role, task }, failedTries: [] });
 const ENGINEER = roundOf('engineer', 2);
-const ENDED = { round: ENGINEER, log: null };
+const ENDED = { round: ENGINEER, log: null, full: null, filled: null, savedAt: null, isWorkSaved: false, estimates: null };
 
 for (const [phase, words] of [
-  [{ kind: 'running', round: ENGINEER }, 'the Engineer is on task 2'],
-  [{ kind: 'running', round: roundOf('architect', 'card') }, 'the Architect is at work'],
-  [{ kind: 'running', round: roundOf('qa', 'card') }, 'QA is at work'],
+  [{ kind: 'running', round: ENGINEER, full: null }, 'the Engineer is on task 2'],
+  [{ kind: 'running', round: roundOf('architect', 'card'), full: null }, 'the Architect is at work'],
+  [{ kind: 'running', round: roundOf('qa', 'card'), full: null }, 'QA is at work'],
   [{ kind: 'waiting-for-claude', round: ENGINEER }, 'the Engineer waits for Claude'],
   [{ kind: 'trying-again', round: ENGINEER }, 'the Engineer gets a second try'],
   [{ kind: 'ordered', round: ENGINEER }, 'temper is starting the Engineer'],

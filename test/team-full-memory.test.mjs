@@ -36,7 +36,7 @@ function atWork(worker = ENGINEER, { events = [], signal } = {}) {
   };
   const look = (compactions, state = 'running') => {
     const session = { poll: () => ({ state, stoppedByWatcher: false, context: { compactions } }) };
-    const step = lookAtMemory(build, { kind: 'running', round: { step: worker, startCommit, failedTries: [] }, session });
+    const step = lookAtMemory(build, { kind: 'running', round: { step: worker, startCommit, failedTries: [] }, session, full: null });
     if (step !== null) build.seenMemory = step.seen;
     return step?.full ?? null;
   };

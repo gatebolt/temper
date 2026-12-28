@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MirrorRefusal } from '../lib/githost/github.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
+import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 
 const SECRET = 'hunter-2-secret';
@@ -27,6 +28,7 @@ function buildWith(events) {
     phase: { kind: 'between', lastAtWork: 'the Reviewer (task 1)' },
     progress: { plan: PLAN, events },
     onTeam: { base: 'main' },
+    seenMemory: NOTHING_SEEN,
     worktree: { isOnBranch: () => true, changedFiles: () => [] },
     o: { secrets: () => [SECRET] },
   };

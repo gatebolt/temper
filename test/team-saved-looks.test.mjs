@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
+import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { NO_LOOK } from '../lib/team/quiet-look.ts';
 import { saveOldestLook } from '../lib/team/saved-looks.ts';
 import { claimed, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -83,7 +84,7 @@ test('a look that is refused takes no other look with it', async () => {
   const posts = [];
   const build = {
     ticket, card: { ticket: 'KAN-1' }, o: { post: (line) => posts.push(line), secrets: () => [] }, m: {},
-    look: { ...NO_LOOK, unsaved: [lookAt('the Architect'), lookAt('the Engineer')] },
+    look: { ...NO_LOOK, unsaved: [lookAt('the Architect'), lookAt('the Engineer')] }, seenMemory: NOTHING_SEEN,
   };
   while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
   assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);

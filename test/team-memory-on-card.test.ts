@@ -46,7 +46,8 @@ function estimatesWith(fileSizesAt: () => Map<string, number>, plan: readonly Pl
   const posts: string[] = [];
   const o = { post: (line: string) => posts.push(line), limits: { contextTokens: LIMIT }, secrets: () => [] };
   const work = { o, card: { ticket: 'KAN-1' } } as unknown as RoleWork;
-  const team = { progress: { plan: null, events: [] }, worktree: { fileSizesAt } } as unknown as OnTeam;
+  const notFull = { full: null, compactionsSeen: 0 };
+  const team = { progress: { plan: null, events: [] }, worktree: { fileSizesAt }, ...notFull } as unknown as OnTeam;
   return { estimates: estimatesFor(work, team, plan), posts };
 }
 
