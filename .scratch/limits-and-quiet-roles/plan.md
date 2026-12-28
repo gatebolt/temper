@@ -49,9 +49,17 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 | 3 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
 | 4 | the final session | the pull request marked ready |
 
-**Where it stands, 2026-12-28:** five sessions in place of four. Session 1 was compacted and stopped after task 2; session 2 built task 3 alone (the user's order), in two builds: 3a, the parts, and 3b, the look. Next is session 3: tasks 4, 5 and 6, each starting with the attack on its design. Then tasks 7 and 8, then the final session ("Session 4" below).
+**Where it stands, 2026-12-28:** five sessions in place of four. Session 1 was compacted and stopped after task 2; session 2 built task 3 alone; session 3 built tasks 4, 5 and 6, with 5 and 6 in two parts each. Next is session 4: tasks 7 and 8, each starting with the attack on its design. Then the final session ("Session 4" below, which is now the fifth).
 
-**Real size so far:** tasks 1 to 3 are 1,552 added lines in `lib` and `scripts`, against about 922 planned. At that rate the whole comes to about 3,800, not 2,250.
+**For session 4:**
+- Read "What tasks 4 to 6 change for tasks 7 and 8" at the end of `design-corrections.md` first.
+- Write `live-test.md` and prepare the final session while the builders work.
+- For every push with a new slow test file, measure the CI split first: `.superpowers/sdd/plan/fit/` has the scripts, and the ledger says how. 34 jobs now.
+- Builders run `pnpm exec eslint` and `pnpm exec prettier --check` on the files that they changed, as lint failed in CI three times.
+
+**For the final session:** look first at 36 and 28's rest (33) in `minor-findings.md`. The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33). The live test also checks that GitHub accepts a draft for a pull request that is a draft already, and that no Tailscale address or folder shows on the pull request.
+
+**Real size so far:** tasks 1 to 6 are 2,830 added lines in `lib` and `scripts` against main. Tasks 7 and 8 were planned at about 610; at the rate so far the whole comes to about 4,000.
 
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction.
 

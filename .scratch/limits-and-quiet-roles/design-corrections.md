@@ -870,3 +870,17 @@ Each is seen failing first, except the guard in 19.
 
 A new watcher test file moves the slow files in CI: measure the split after it.
 
+
+# What tasks 4 to 6 change for tasks 7 and 8
+
+The designs of tasks 7 and 8 have not been attacked yet: that comes before their code.
+
+- `lib/team/card-build.ts` has 395 lines and `round.ts` 383, of 400: task 7 changes the first and task 8 the second, so something has to move out first. `cardSpeaker` in `lib/watch/card-speaker.ts` has 57 lines of 60.
+- **Task 7:** `lib/team/restored-card.ts` shares its middle part with finished cards now, in `lib/team/proven-branch.ts`. The walk that goes in the log is called there, for both kinds of card, and `finished-again.ts` can walk a second time (`walkOfRebased`). `temper stop` ends a look of the Investigator with the role (`stopWhoeverIsAtWork`), and INVESTIGATIONS gets a line for it.
+- **Task 8, point 1:** `saveUnfinishedWork` in `round.ts` removes `index.lock` first.
+- **Task 8, points 2 and 4:** `user-moves.ts` has `takeUpStoppedCards`, which waits for `m.notLookedAt`, and `takeBackThatItGoesOn`, which posts the stop reply and clears `m.seenComments`.
+- **Task 8, point 3:** `beginStoryAgain` makes a story on a new computer for finished cards, with a new STATUS and PROGRESS once temper says something.
+- **Task 8, point 5:** `cut-off-cards.ts` holds a finished card again in place of Blocking it (`blockIfCutOff`), and waits for `m.notLookedAt`.
+- **Task 8, point 6:** `pull-requests-again.ts` has a cousin of it, minor finding 43: a git error there ends the whole poll. Settle both in one way.
+- **Task 8, point 7:** `lib/upkeep.ts` and `lib/watch/pr-upkeep.ts` have changed: `keepOrLetGo` is async, and answers seen comments right before `postReplies`.
+- **Task 8, step 2** (Kaneo's lost answer to `ready-to-land`, then a restart): task 5 settles it, so the test is all there is.

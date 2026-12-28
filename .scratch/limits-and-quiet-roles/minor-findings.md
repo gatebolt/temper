@@ -64,3 +64,5 @@
 | 60 | 5b | `lib/watch/pull-requests-again.ts` | a landing without drafts that was cut between `openPr` and `prs.track`, and merged while temper was off, isn't moved to Done (by reading) | |
 | 61 | 5b | `pull-requests-again.ts:139` | the check of the clone's branch on the way by the `PR: ` line has no test | |
 | 62 | 6b | `core/pull-request/public-words.ts` | still shown: paths with escaped slashes, the rest of a path after a space, private IPv6, and a home of one folder right after a colour code | |
+| 63 | 6b | `core/pull-request/public-words.ts:21` | a host name that starts with n, r or t gets out after a backslash (`WORK\temper-01`), and a plain-word host in `x\nme@app` with an escaped line end (probed) | |
+| 64 | 6b | `core/pull-request/public-words.ts` | harmless text that goes now: `Chrome 100.70.1.2`, `sed -e/opt/x/`, a link or repo path that holds the whole home, `s3://bucket/data/a` with the home `/data` (probed) | |
