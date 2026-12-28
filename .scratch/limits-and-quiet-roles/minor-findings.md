@@ -95,3 +95,6 @@
 | 91 | 8b | `lib/branch-clean-up.ts`, `leftBranches` | a `to-clean.json` that can't be read holds up the upkeep of that pull request until somebody deletes the file; `prs.json` is the same | |
 | 92 | 8a | `lib/team/half-written.ts:21` | one half-written file that is named keeps the others too; with a conflict marker in another, none of the role's work is saved (rare; the fix is in review 8a, fix round 2). Look at it early | |
 | 93 | 8b | `lib/watch/initiatives.ts` | older than this pull request: Kaneo moves an Initiative to Blocked and refuses the comment, so temper forgets that it Blocked it and never frees it (by reading) | |
+| 94 | 8b | `lib/keys.ts:253` | a deletion that never works also stops the swap, so a role can lose the board after 24 h (ruling 61); possible: make the new key all the same in the last half hour | |
+| 95 | 8b | `test/watch-beside-landing.test.mjs` | the test that each poll "writes the status" checks it once over three polls | |
+| 96 | 8b | `lib/watch/initiatives.ts:42` | unchanged state is saved again at each poll while a move is refused; harmless. And finding 93 is real (probed): also a 403 halfway through `projectBlocks` forgets an Initiative that it just Blocked, so it is never freed. Look at 93 early | |

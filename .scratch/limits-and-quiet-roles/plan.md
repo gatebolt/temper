@@ -49,17 +49,16 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 | 3 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
 | 4 | the final session | the pull request marked ready |
 
-**Where it stands, 2026-12-28:** five sessions in place of four. Session 1 was compacted and stopped after task 2; session 2 built task 3 alone; session 3 built tasks 4, 5 and 6, with 5 and 6 in two parts each. Next is session 4: tasks 7 and 8, each starting with the attack on its design. Then the final session ("Session 4" below, which is now the fifth).
+**Where it stands, 2026-12-28, after session 4 of five:** tasks 1 to 8 are built, reviewed and green in CI. Tasks 7 and 8 were built in two parts each. Next is the final session, which is "Session 4, in this order" below.
 
-**For session 4:**
-- Read "What tasks 4 to 6 change for tasks 7 and 8" at the end of `design-corrections.md` first.
-- Write `live-test.md` and prepare the final session while the builders work.
+**For the final session:**
+- Look first at 92, 93 with 96, 36 and 28's rest (33) in `minor-findings.md`. Find out why the probe of 65 never exited: whether temper's own code holds something open.
+- The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33).
+- The live test is `live-test.md`, checked against the code by reading. Its table at the top has the ten points that need the user's yes: ask them before anything runs.
 - For every push with a new slow test file, measure the CI split first: `.superpowers/sdd/plan/fit/` has the scripts, and the ledger says how. 43 jobs now.
-- Builders run `pnpm exec eslint` and `pnpm exec prettier --check` on the files that they changed, as lint failed in CI three times.
+- `lib/vm/update.ts` and `lib/board.ts` are over 400 lines, as before this pull request; they are outside the folders with that limit.
 
-**For the final session:** look first at 36 and 28's rest (33) in `minor-findings.md`. Find out why the probe of 65 never exited: whether temper's own code holds something open. The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33). The live test also checks that GitHub accepts a draft for a pull request that is a draft already, and that no Tailscale address or folder shows on the pull request.
-
-**Real size so far:** tasks 1 to 6 are 2,830 added lines in `lib` and `scripts` against main. Tasks 7 and 8 were planned at about 610; at the rate so far the whole comes to about 4,000.
+**Real size:** 4384 added and 847 deleted lines in `lib` and `scripts` against main, for tasks 1 to 8.
 
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction.
 
