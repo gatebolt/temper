@@ -5,6 +5,8 @@ export type NeedsYou = {
   // What a role asks the user, in its own words. The pull request shows these, and never the rest of `happened`.
   questions?: readonly string[];
   wayOn: WayOn;
+  // What only the user can put right before the card goes on, where others can have pushed as well.
+  toPutRight?: string;
   also?: readonly string[];
   options: readonly [string, ...string[]];
 };

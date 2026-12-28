@@ -170,8 +170,14 @@ export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
   };
 }
 
-export function othersPushed(happened: string, branch: string, worktree: string | null): NeedsYou {
-  const beforeReady = keepEverybodysCommits(branch, worktree);
+export function othersPushed(
+  happened: string,
+  branch: string,
+  worktree: string | null,
+  toPutRight?: string,
+): NeedsYou {
+  const keepBoth = keepEverybodysCommits(branch, worktree);
+  const beforeReady = toPutRight === undefined ? keepBoth : `${toPutRight}. Then ${keepBoth}`;
   const finish = `keep both in the same way, then ${finishYourself(branch)}`;
   return {
     happened,

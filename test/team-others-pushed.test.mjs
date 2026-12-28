@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { claimed, rewriteOnGithub, tickAlone } from './helpers/build-checks.mjs';
 import {
-  bash, closeBuildRigs, CODE, commit, openBuildRigs, report, teamScript, TEST, writeFile,
+  bash, closeBuildRigs, CODE, commit, DONE, openBuildRigs, report, teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
 import { codeOf, decides, fix, RUN_TEST, session, sessionsBy, testOf } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
@@ -12,6 +12,7 @@ before(openBuildRigs);
 after(closeBuildRigs);
 
 const DESIGN_KEYS = 'design: .scratch/export-csv/design.md\nfiles: 4';
+const DESIGN = '.scratch/kan-1-export-csv/design.md';
 const PLAN = '.scratch/kan-1-export-csv/plan.md';
 const PLANS = session(writeFile(PLAN, `### Task 1: Write ${CODE}
 - Model: Sonnet — an ordinary change
@@ -52,5 +53,26 @@ for (const [what, role, task, round, sessionsBefore, lastSession, reason] of [
     assert.match(needsYou, reason);
     assert.match(needsYou, /- A \(recommended\): first, whatever you then choose, keep both: on the watcher's machine/);
     assert.match(needsYou, /- B: comment `Answer: \.\.\.` on this card with your answer/);
+  });
+}
+
+for (const [what, apiError, toPutRight] of [
+  ['login', 'authentication_failed', "on the watcher's machine, as the watcher's user, run claude and then /login, or do what the error says"],
+  ['billing', 'billing_error', 'check the billing of the Claude account'],
+]) {
+  test(`a ${what} problem is still to be put right when others have pushed, before the commands that keep both`, async () => {
+    const t = await claimed();
+    const { closed, open } = gate(t);
+    const resultEvent = { ...DONE.resultEvent, is_error: true, result: 'it said no' };
+    t.script(teamScript('KAN-1', { work: { 'architect card': [writeFile(DESIGN, '## Files'), closed, { apiError, resultEvent }] } }));
+    await t.untilRunning('architect card');
+    rewriteOnGithub(t);
+    open();
+    await waitFor(async () => (await tickAlone(t)) === 'finished', 'the build to finish');
+    const [needsYou, ...others] = t.needsYou();
+    assert.deepEqual(others, []);
+    const [first] = needsYou.split('\n').filter((line) => line.startsWith('- A (recommended): '));
+    assert.ok(first.startsWith(`- A (recommended): ${toPutRight}. Then keep both: on the watcher's machine`), needsYou);
+    assert.match(first, /, then move the card to Ready: temper goes on where it stopped\.$/);
   });
 }

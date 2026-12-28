@@ -68,8 +68,8 @@ export async function pushUnlessDone(build: Build, ctx: Ctx): Promise<BackupResu
   return pushCommits({ ...build, backup: comparison(ctx, card, worktree, prStore(o.paths.prs), wasOnGithub) });
 }
 
-export function keepEverybodysCommits(build: Build, happened: string): NeedsYou {
-  return othersPushed(happened, build.branch, folderToKeepThemIn(build));
+export function keepEverybodysCommits(build: Build, happened: string, toPutRight?: string): NeedsYou {
+  return othersPushed(happened, build.branch, folderToKeepThemIn(build), toPutRight);
 }
 
 function folderToKeepThemIn({ worktree }: Build): string | null {
@@ -81,7 +81,7 @@ function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
     case 'answer':
       return keepBothFirst(needs, build.branch, folderToKeepThemIn(build));
     case 'ready':
-      return keepEverybodysCommits(build, needs.happened);
+      return keepEverybodysCommits(build, needs.happened, needs.toPutRight);
     case 'none':
       return othersPushedAndLeftToUser(needs.happened, build.branch, folderToKeepThemIn(build));
   }
