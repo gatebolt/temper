@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -1036,6 +1037,39 @@ for (const [what, plant, file = HALF_WRITTEN] of [
     assert.equal(readFileSync(join(worktree.path, file), 'utf8'), 'mine');
   });
 }
+
+// In a process of its own, as a search that never ends would hold up every other test.
+function foundWithin(seconds, folder) {
+  const code = `import { halfWrittenFiles } from ${JSON.stringify(new URL('../lib/team/half-written.ts', import.meta.url).href)};
+console.log(JSON.stringify(halfWrittenFiles(${JSON.stringify(folder)}, '.scratch')));`;
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: seconds * 1000 }));
+}
+
+test('a half-written file is deleted soon beside packages that link to each other in a circle', () => {
+  const { worktree } = cardAtWork();
+  const packages = ['one', 'two', 'three'];
+  write(worktree.path, { [HALF_WRITTEN]: 'half' });
+  for (const name of packages) {
+    const links = join(worktree.path, 'packages', name, 'node_modules');
+    mkdirSync(links, { recursive: true });
+    for (const other of packages.filter((one) => one !== name)) symlinkSync(join('..', '..', other), join(links, other));
+  }
+  assert.deepEqual(foundWithin(15, worktree.path), [HALF_WRITTEN]);
+  worktree.deleteHalfWritten();
+  assert.equal(existsSync(join(worktree.path, HALF_WRITTEN)), false);
+});
+
+test('two half-written files are deleted together, and both stay when one of them is named', () => {
+  const { worktree } = cardAtWork();
+  const other = 'lib/other.ts.tmp.39930.71cfbaff5726';
+  const areThere = () => [HALF_WRITTEN, other].map((file) => existsSync(join(worktree.path, file)));
+  write(worktree.path, { [HALF_WRITTEN]: 'half', [other]: 'half', 'list.txt': `${other}\n` });
+  worktree.deleteHalfWritten();
+  assert.deepEqual(areThere(), [true, true]);
+  rmSync(join(worktree.path, 'list.txt'));
+  worktree.deleteHalfWritten();
+  assert.deepEqual(areThere(), [false, false]);
+});
 
 test('a link or a repo with the name of a half-written file stays, and so does what it leads to', () => {
   const { base, worktree } = cardAtWork();
