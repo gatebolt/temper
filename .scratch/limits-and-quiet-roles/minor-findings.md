@@ -41,3 +41,7 @@
 | 37 | 5a | `withNewestCodeReviewed` | after an unclear walk, comments that were answered count as unread; a card held only for an owed reply goes to the Tech lead with nothing new (by reading) | |
 | 38 | 5a | `lib/team/finished-again.ts`, `held-again.ts`, `cut-off-cards.ts` | eight small breaks that the two main test files don't notice; listed in review 5a, minor 6 | |
 | 39 | 5a | `lib/team/restored-card.ts`, `restore` | GitHub's comments are read before the criteria and the worktree, so for a half-built card a GitHub that is down is met first | |
+| 40 | 5b | `lib/watch/pull-requests-again.ts`, `takeBranchToLand` | commits that somebody pushed on top of the team's last one land after the gates alone on a new computer; on the same machine the card is Blocked with both sides | |
+| 41 | 5b | `phaseOf` | a draft that the user dragged to In Review before it landed is followed as ready (probed) | |
+| 42 | 5b | `phaseOf` | a repo without drafts: a card killed between PROGRESS and the label after a later round reaches In Review without landing's gates (phase probed) | |
+| 43 | 5b | `pull-requests-again.ts`, `makeBranchFromGithub` | a git error that is no `HostError` ends the whole poll, so the other cards wait too (probed with a made-up error) | |
