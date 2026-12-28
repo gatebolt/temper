@@ -6,3 +6,8 @@
 5. (Task 2) The same rule doesn't say that no new task may take the split task's old name. **Goes into task 3.**
 6. (Task 2) `when-full.ts`: `tasksFromSplits` keeps old numbers when a later plan swaps tasks that have not started (proven). Accepted as rare; the comment there claims more than that. For the whole-branch review.
 7. (Task 2) The Tech lead's brief has no section for the note about a full memory. **Goes into task 5**, which changes the brief.
+8. (Task 3a) `when-full.ts`, `hasUserSpokenLast`: any report ends the user's word, so after a question to the Architect the user can be asked the same twice, one whole session later. As designed. The name could say more: `hasUserSpokenSinceLastReport`.
+9. (Task 3a) `split-into: 1`: the Tech lead can still change the text, files and model of the task that is left whole. Nothing breaks; the key's meaning says "as it is".
+10. (Task 3a) The `git status` flags are written in both `work-so-far.ts` and `card-worktree.ts`. One shared list would keep them the same.
+11. (Task 3a) `work-so-far.ts`: git's state letters are in the hash, so `git add` alone counts as new files.
+12. (Task 3a, re-review) `round.ts:210`: the Reviewer in a fix round of a split task still gets the sentence about a reason under `no-failing-test` for the whole round.
