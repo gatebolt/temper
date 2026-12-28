@@ -3,7 +3,7 @@ import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
-import type { DoneHandoff, FailedTry, Handoff, SettledResult } from '../types.ts';
+import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
@@ -12,6 +12,13 @@ import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './way
 const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
+// The reason of a refused report says by itself what was wrong.
+const HOW_IT_FAILED: Record<FailedHow, string> = {
+  refused: '',
+  crashed: 'it crashed: ',
+  stuck: 'it was stuck: ',
+  'not-started': 'it could not be started: ',
+};
 // All tries together. A loop tries five things, and one more each time the user moves the card to Ready.
 const LONGEST_TRIES = 6_250;
 const USUAL_TRIES = 5;
@@ -61,13 +68,17 @@ function endingWith(last: string, options: string[]): NeedsYou['options'] {
   return [first, ...rest];
 }
 
-export function refusedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
-  const reasons = tries.map(({ why }, index) => `try ${index + 1}: ${cutTo(LONGEST_REASON, why)}`);
+// The last try decides what brings the card on: an answer can help a role whose report was refused.
+export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch: string): NeedsYou {
+  const reasons = tries.map(
+    ({ how, why }, index) => `try ${index + 1}: ${HOW_IT_FAILED[how]}${cutTo(LONGEST_REASON, why)}`,
+  );
   const happened = withDetails(
     `${whoStopped(step)} had two tries, and neither gave a report that temper can accept`,
     reasons,
   );
-  return goesOn('refusedTwice', happened, partyInWords(step.role), branch);
+  const stop = tries.at(-1)?.how === 'refused' ? 'refusedAtLast' : 'brokeOffAtLast';
+  return goesOn(stop, happened, partyInWords(step.role), branch);
 }
 
 // The question is cut to size here, so it must be redacted already.
@@ -82,6 +93,7 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
   });
   return {
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
+    questions,
     wayOn: WAY_ON.question,
     options: [first, ...others],
   };
@@ -116,6 +128,11 @@ export function stoppedUntilMainIsRight(happened: string, branch: string): Needs
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
   const beforeReady = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
   return goesOn('branchGone', happened, 'temper', branch, { beforeReady });
+}
+
+export function notAllOnGithub(tip: string, branch: string): NeedsYou {
+  const happened = `temper could not land the card: the team's last commit ${tip} is not in the branch ${branch} on GitHub.`;
+  return stopped(happened, branch, { beforeReady: 'push that commit, if you still have it' });
 }
 
 export function notStarted(happened: string): NeedsYou {
@@ -153,8 +170,9 @@ export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
   };
 }
 
-export function othersPushed(happened: string, branch: string, worktree: string | null): NeedsYou {
-  const beforeReady = keepEverybodysCommits(branch, worktree);
+export function othersPushed(happened: string, branch: string, worktree: string | null, toPutRight?: string): NeedsYou {
+  const keepBoth = keepEverybodysCommits(branch, worktree);
+  const beforeReady = toPutRight === undefined ? keepBoth : `${toPutRight}. Then ${keepBoth}`;
   const finish = `keep both in the same way, then ${finishYourself(branch)}`;
   return {
     happened,
@@ -204,6 +222,11 @@ export function halfBuiltNotFollowed(happened: string, branch: string): NeedsYou
 
 export function pullRequestNotFollowed(happened: string): NeedsYou {
   return { happened, wayOn: WAY_ON.pullRequest, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
+}
+
+// `whyNot`: why temper could not go on with a card that the team built. Null when there is nothing to add.
+export function notGivenToTeam(happened: string, whyNot: string | null): string {
+  return whyNot === null ? happened : `${happened}\ntemper could not give it to the team: ${whyNot}`;
 }
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {

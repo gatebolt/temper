@@ -5,6 +5,7 @@ import { releaseLock, takeLock } from './loop-lock.ts';
 import { versionText } from './version.ts';
 import {
   ClaudeMissing,
+  LONGEST_WITHOUT_CLAUDE_MS,
   MacosRefused,
   UNSANDBOXED_WARNING,
   VersionChanged,
@@ -13,12 +14,19 @@ import {
 } from './watch/refusals.ts';
 import type { Memo, Options } from './watch/types.ts';
 import { dropBuildIfOver, stopBuild } from './watch/building.ts';
+import { writeStatus } from './watch/status.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
+import { beginStopSteps, stopIsOver } from './watch/stop-steps.ts';
 import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
-import { deleteFilesOfKilledSessions, deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
+import {
+  deleteFilesOfKilledSessions,
+  deleteLeftLooks,
+  deleteLeftScratchClones,
+  reapLeftovers,
+} from './watch/leftovers.ts';
 import { safetyNetReady } from './watch/safety-net-ready.ts';
 import { runCycle } from './watch/cycle.ts';
 
@@ -69,7 +77,7 @@ async function renewWatcherKey(o: Options, m: Memo) {
 }
 
 // Retries for ever with backoff so an outage can't end an overnight run; only an unusable bot login, a watcher key
-// Kaneo keeps rejecting, a missing claude or a new version on disk stops it.
+// Kaneo keeps rejecting, a claude that stays missing or a new version on disk stops it.
 export async function runWatcher(given: WatchOptions) {
   if ((given.platform ?? process.platform) === 'darwin') throw new MacosRefused();
   const opts = { ...given };
@@ -79,10 +87,12 @@ export async function runWatcher(given: WatchOptions) {
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
+    beginStopSteps(o);
     await startUp(o, m);
     await cycleUntilStopped(opts, o, m);
   } finally {
     await stopBuild(o, m, null);
+    stopIsOver(o);
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }
@@ -92,8 +102,9 @@ async function startUp(o: Options, m: Memo) {
   o.post(`watch: started — temper ${versionText(m.version)}`);
   o.post(UNSANDBOXED_WARNING);
   await reapLeftovers(o);
+  await deleteLeftLooks(o);
   await deleteFilesOfKilledSessions(o);
-  await deleteLeftovers(o);
+  await deleteLeftScratchClones(o);
   // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
   pausedNow(o, m);
   // Any other failure here is tried again by the first cycle.
@@ -109,6 +120,7 @@ async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
     let status;
     try {
       status = await runCycle(opts);
+      claudeIsBack(o, m);
       if (streak.backoff) o.post('watch: resumed');
       streak.backoff = 0;
       streak.renewed = false;
@@ -120,6 +132,21 @@ async function cycleUntilStopped(opts: WatchOptions, o: Options, m: Memo) {
   }
 }
 
+function claudeIsBack(o: Options, m: Memo) {
+  if (m.claudeMissingSince === null) return;
+  m.claudeMissingSince = null;
+  o.post('watch: note — the program claude is back');
+  writeStatus(o, m);
+}
+
+async function waitForMissingClaude(o: Options, m: Memo, err: ClaudeMissing) {
+  if (m.claudeMissingSince === null) o.post(`watch: waiting — the program claude is missing (${err.detail})`);
+  m.claudeMissingSince ??= o.now();
+  if (o.now() - m.claudeMissingSince >= LONGEST_WITHOUT_CLAUDE_MS) await stopFor(o, m, err);
+  writeStatus(o, m);
+  await backOff(o, m, o.pollMs());
+}
+
 // 'stop' (or a throw) ends the watcher; 'retry' runs the next cycle.
 async function recoverFromFailedCycle(
   o: Options,
@@ -128,6 +155,11 @@ async function recoverFromFailedCycle(
   streak: FailureStreak,
 ): Promise<'stop' | 'retry'> {
   if (o.signal?.aborted) return 'stop';
+  if (err instanceof ClaudeMissing) {
+    await waitForMissingClaude(o, m, err);
+    return 'retry';
+  }
+  claudeIsBack(o, m);
   if (err instanceof VersionChanged) throw err;
   if (err instanceof WatchRefused) {
     await refuse(o, m, err);
@@ -140,7 +172,6 @@ async function recoverFromFailedCycle(
     await renewWatcherKey(o, m);
     return 'retry';
   }
-  if (err instanceof ClaudeMissing) await stopFor(o, m, err);
   const reason = waitingReason(err);
   if (!streak.backoff) o.post(`watch: waiting — ${reason}`);
   streak.backoff = streak.backoff ? Math.min(streak.backoff * 2, o.limits.backoffMaxMs) : o.limits.backoffMs;

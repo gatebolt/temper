@@ -126,6 +126,7 @@ export const investigator: RoleSpec = {
           quietMinutes: 15,
           runningNow: 'node --test test/import.test.ts, for 14 minutes',
           log: '~/.claude/projects/export-csv/3f2a.jsonl',
+          worktree: '~/.local/share/temper-watch/repos/o/app/.claude/worktrees/kan-1-export-csv',
           lastLook: 'working, the test had 6 minutes of processor time',
         },
       },

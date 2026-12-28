@@ -17,6 +17,7 @@ import {
   assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, ROOT, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
+import { longCall } from './helpers/quiet-role.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
 const NO_CONTEXT = { peakTokens: 0, windowTokens: null, compactions: [] };
@@ -73,13 +74,38 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
   });
 
+  test('a session that looks at another role only reads there, and takes no lock of git', async () => {
+    const t = rig();
+    const looksAt = join(dirname(t.worktree), 'kan-1-other');
+    mkdirSync(looksAt);
+    const look = await t.start([HANG], { ...t.orderFor({ role: 'investigator' }), looksAt });
+    const other = await t.start([HANG]);
+    const settingsOf = ({ order }) => roleSessionFiles(t.options, order.invocation.sessionId).settings;
+    const touch = `touch ${join(looksAt, 'a')}`;
+    assert.equal(guardDecision(settingsOf(look), t.worktree, touch)?.permissionDecision, 'deny');
+    assert.equal(guardDecision(settingsOf(other), t.worktree, touch), null);
+    assert.equal((await t.callOf(look)).env.GIT_OPTIONAL_LOCKS, '0');
+    assert.equal((await t.callOf(other)).env.GIT_OPTIONAL_LOCKS, undefined);
+    await Promise.all([look.stop(), other.stop()]);
+  });
+
   test('the start does not wait for the session, and poll says it runs', async () => {
     const t = rig();
     t.options.now = () => 1000;
     const order = t.orderFor();
     const session = await t.start([HANG], order);
-    assert.deepEqual(session.poll(), { state: 'running', lastActivityAt: 1000, context: NO_CONTEXT });
+    assert.deepEqual(session.poll(), { state: 'running', lastActivityAt: 1000, context: NO_CONTEXT, runningNow: null });
     assert.equal(session.order, order);
+    await session.stop();
+  });
+
+  test('poll says which call has no result yet', async () => {
+    const t = rig();
+    const call = longCall(t, 'pnpm test');
+    const session = await t.start([call.action, HANG]);
+    await waitFor(() => session.poll().runningNow === 'pnpm test', 'the call');
+    call.end();
+    await waitFor(() => session.poll().runningNow === null, 'its result');
     await session.stop();
   });
 
@@ -242,7 +268,7 @@ describe('a role session', { concurrency: 4 }, () => {
     const end = await ended(session);
     const { keys, usage, ...rest } = end;
     assert.deepEqual(rest, {
-      state: 'ended', exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '',
+      state: 'ended', exit: { code: 0, signal: null }, stoppedByWatcher: false, cause: null, reportedError: false, errorText: '',
       versions: { claude: '2.1.355', superpowers: null, skills: null }, context: NO_CONTEXT, startedAt: 1000,
       endedAt: 5000,
     });
@@ -299,6 +325,9 @@ describe('a role session', { concurrency: 4 }, () => {
     ['stderr when the final report gives none', [{ stderr: 'it broke' }, { errorResult: {} }], true, 'it broke'],
     ['a stray output line when stderr is empty', [{ raw: 'no such option' }, { exit: 1 }], null, 'no such option'],
     ['nowhere when nothing was said', [{ exit: 1 }], null, ''],
+    ['stderr when the process fails after a good report',
+      [{ resultEvent: { result: 'All done' } }, { stderr: 'it broke' }, { exit: 3 }], false, 'it broke'],
+    ['nowhere when the session ended well', [{ stderr: 'a warning' }, { resultEvent: { result: 'All done' } }], false, ''],
   ]) {
     test(`the error text comes from ${what}`, async () => {
       const end = await ended(await rig().start(actions));

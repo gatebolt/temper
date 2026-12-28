@@ -52,7 +52,11 @@ export function commentsOnLine(t, id, body, place) {
   setPullRequest(t, { lineComments: [...(pullRequests(t)[0].lineComments ?? []), written], updatedAt: `with line ${id}` });
 }
 
-export const repliesOn = (t) => (pullRequests(t)[0].comments ?? []).map(({ body }) => body).filter(isByTemper);
+const saidOn = (t) => (pullRequests(t)[0].comments ?? []).map(({ body }) => body).filter(isByTemper);
+const isSeen = (text) => markIn(text)?.moment === 'seen';
+// Those that say that temper has read a comment are in seenOn.
+export const repliesOn = (t) => saidOn(t).filter((text) => !isSeen(text));
+export const seenOn = (t) => saidOn(t).filter(isSeen);
 export const momentsOn = (t) => repliesOn(t).map((text) => markIn(text).moment.replace(/^stopped-\d+$/, 'stopped'));
 export const idsOn = (t) => repliesOn(t).map((text) => markIn(text).ids);
 export const failsAt = (t, ...calls) => t.setGh({ fail: Object.fromEntries(calls.map((call) => [call, DOWN])) });
@@ -62,6 +66,7 @@ function ghCalls(t) {
   return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
 export const readsOfComments = (t) => ghCalls(t).filter(([, route, ...rest]) => CONVERSATION.test(route) && !rest.includes('POST')).length;
+export const readsOfFirstPullRequest = (t) => ghCalls(t).filter((argv) => argv.join(' ').startsWith(READING)).length;
 export const readsOfUpdatedAt = (t) => ghCalls(t).filter((argv) => argv.includes('.updated_at')).length;
 
 export function userPushes(t, files) {
@@ -71,3 +76,4 @@ export function userPushes(t, files) {
   git(theirs, 'push', '-q');
   return sha;
 }
+export const draftsMade = (t) => ghCalls(t).filter((argv) => argv.includes('--undo')).length;

@@ -36,6 +36,11 @@ export type CardWorktree = {
   clearScratch(): void;
   // Makes this its text on disk, and in the branch when that last had another text.
   putBack(file: string, text: string): void;
+  // Left by a git command that was killed. Only once the role has ended.
+  removeIndexLock(): void;
+  // Left by Claude Code when it ended in the middle of a write. Only files that nobody can miss: neither in git nor
+  // named in any other file.
+  deleteHalfWritten(): void;
   // Takes back a merge with files still in conflict. Throws when it cannot.
   undoConflict(): void;
   // Gives the commit, or null when there was nothing to save. `draft` is a changed file in .scratch/, which
@@ -53,7 +58,12 @@ export type CardWorktree = {
 };
 // The newest commit of the card's branch. Unknown when the clone could not be read.
 export type BranchTip = { commit: string | null };
-export type RoleOrder = { invocation: Invocation; model: Model; worktree: string };
+export type RoleOrder = {
+  invocation: Invocation;
+  model: Model;
+  worktree: string;
+  looksAt?: string; // the worktree of the role that this session looks at, and only reads
+};
 export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
 export type Attached = { links: Link[]; missing: MissingFile[] };
 export type SessionFiles = {

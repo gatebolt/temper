@@ -31,7 +31,10 @@ type RoundAtWork = {
   isCutOff: boolean;
 };
 type Waiting = { question: OpenQuestion | PlaceQuestion; asking: RoundAtWork };
-type WorkEvent = Exclude<CardEvent, { kind: 'asked' | 'answered' | 'user-answered' | 'retried' | 'place-unclear' }>;
+type WorkEvent = Exclude<
+  CardEvent,
+  { kind: 'asked' | 'answered' | 'user-answered' | 'retried' | 'claude-back' | 'place-unclear' }
+>;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
 
 export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user'; whyUser: string | null };
@@ -97,6 +100,8 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...afterUser(state, event.answer), askedAbout: [] };
     case 'retried':
       return afterUser(state, null);
+    case 'claude-back':
+      return { ...state, goingOn: withWordOfUser(state.goingOn, null) };
     case 'place-unclear':
       return afterLostPlace(state, event.what);
     default:
@@ -125,12 +130,9 @@ function afterWork(state: State, event: WorkEvent): State {
   }
 }
 
-// Only the user brings a stopped card on, and what the user says or puts right must be able to help. So the tries start
-// again.
 function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWork {
-  const soFar = stoppedIn ?? atWork.soFar;
   const isCutOff = stoppedIn !== null && stoppedIn.sessions.length > 0;
-  return { ...atWork, soFar: soFar === null ? null : { ...soFar, refusedTries: [] }, isCutOff };
+  return { ...atWork, soFar: stoppedIn ?? atWork.soFar, isCutOff };
 }
 
 function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { kind: 'asked' }>): State {
@@ -192,14 +194,21 @@ function afterExpert(state: State, handoff: DoneHandoff): State {
   return closeNewest(state, open, { from: handoff.role, ...answerIn(handoff) });
 }
 
-// A question for an expert stays open when that expert stopped: what the user says then is for the expert.
+// A question for an expert stays open when that expert stopped: what the user says then is for the expert. What the user
+// says or puts right must be able to help, so the tries of the role that goes on start again.
 function afterUser(state: State, answer: string | null): State {
   const open = state.waiting.at(-1);
-  const said = { from: 'user', answer, notes: null } as const;
-  if (open?.question.askedOf === 'user') return closeNewest(state, open, said);
-  if (answer === null && !state.goingOn.isCutOff) return state;
-  const reply: Reply = { ...said, questions: null };
-  return { ...state, goingOn: { ...state.goingOn, replies: [...state.goingOn.replies, reply] } };
+  if (open?.question.askedOf === 'user') return closeNewest(state, open, { from: 'user', answer, notes: null });
+  const { soFar } = state.goingOn;
+  const withNewTries = { ...state.goingOn, soFar: soFar === null ? null : { ...soFar, failedTries: [] } };
+  return { ...state, goingOn: withWordOfUser(withNewTries, answer) };
+}
+
+// Without an answer it only tells the role that it was cut off, if it was.
+function withWordOfUser(atWork: RoundAtWork, answer: string | null): RoundAtWork {
+  if (answer === null && !atWork.isCutOff) return atWork;
+  const reply: Reply = { from: 'user', questions: null, answer, notes: null };
+  return { ...atWork, replies: [...atWork.replies, reply] };
 }
 
 function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Reply, 'questions'>): State {

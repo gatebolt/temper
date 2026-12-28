@@ -98,7 +98,7 @@ function realSoFar(soFar: RoundSoFar): RoundSoFar {
     ...soFar,
     startCommit: commitOf(soFar.startCommit),
     sessions: soFar.sessions.map(sessionOf),
-    refusedTries: soFar.refusedTries.map((one) => ({ ...one, sessionId: sessionOf(one.sessionId) })),
+    failedTries: soFar.failedTries.map((one) => ({ ...one, sessionId: sessionOf(one.sessionId) })),
   };
 }
 
@@ -224,10 +224,13 @@ function withoutReasons(step: Step): Step {
 }
 
 export function assertGoesOnTheSame(progress: Progress): void {
-  const card = cardOnBranch(progress);
-  const walk = walkTheChain(card.recorded, card.reports, card.elsewhere);
+  assertGoesOnFrom(cardOnBranch(progress));
+}
+
+export function assertGoesOnFrom({ progress, recorded, reports, elsewhere }: CardOnBranch): void {
+  const walk = walkTheChain(recorded, reports, elsewhere);
   assert.ok(!('refused' in walk), 'refused' in walk ? walk.refused : '');
   assert.equal(walk.unclear, null);
-  const [before, after] = [card.progress, walk.progress].map(withoutCiLogs).map(nextStep).map(withoutReasons);
+  const [before, after] = [progress, walk.progress].map(withoutCiLogs).map(nextStep).map(withoutReasons);
   assert.deepEqual(after, before);
 }

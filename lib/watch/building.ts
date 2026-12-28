@@ -1,14 +1,81 @@
 import type { Card } from '../board.ts';
+import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
+import { nextStep } from '../team/core/decisions/next-step.ts';
+import { goesBackToTeam, goesOnSoon, waitsForCard, waitsForResume } from '../team/core/ticket/story-changes.ts';
+import type { CardStory } from '../team/core/ticket/story.ts';
+import { workToGoOn } from '../team/finished-cards.ts';
 import { reasonOf } from '../team/session-result.ts';
+import { isKaneoFailure, refusedForGood } from '../team/ticket-writer.ts';
+import { mayStartRole } from '../team/waiting-for-claude.ts';
+import { readPause } from '../vm/pause.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
+import { isPausedByUser } from './pause.ts';
 import { asPicked, writeStatus } from './status.ts';
+import { NO_STEPS, stepsOfStop } from './stop-steps.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
 // 'ran': there is more to do at once. 'working': a card is being built, and the next poll looks at it again.
 export type CycleStatus = 'ran' | 'working' | 'idle';
+
+// Over once its card is no longer in Blocked, wherever the user put it: the next card then tests Claude.
+export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board, cards }: Ctx): Promise<void> {
+  const { claudeHold } = m;
+  if (claudeHold?.projectId !== projectId) return;
+  const { cardId, ticket } = claudeHold;
+  await onCard(o, ticket, async () => {
+    // A listing comes in pages, and a card can fall between two of them.
+    const column = cards.find(({ id }) => id === cardId)?.column ?? (await board.columnOf(cardId));
+    if (column !== COLUMN.blocked) m.claudeHold = null;
+  });
+}
+
+// In `toldToWait`, where a hold has the ticket of its card.
+export const USERS_PAUSE = 'pause';
+export const SAID_BEFORE_START = 'said before the start';
+
+const isToGoOn = ({ saidToGoOn }: Memo, { id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id);
+
+function whyNobodyStarts(o: CycleOptions, { claudeHold }: Memo): { id: string; said: Pick<CardStory, 'now'> } | null {
+  if (isPausedByUser(o)) return { id: USERS_PAUSE, said: waitsForResume() };
+  return claudeHold === null ? null : { id: claudeHold.ticket, said: waitsForCard(claudeHold.ticket) };
+}
+
+// Those whose STATUS says that temper goes on with them learn what keeps them from it.
+export async function tellWhoWaits(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
+  const why = whyNobodyStarts(o, m);
+  if (why === null) return;
+  for (const card of cards.filter((one) => isToGoOn(m, one) && m.toldToWait.get(one.id) !== why.id)) {
+    await onCard(o, card.ticket, async () => {
+      await continueStory(o, board, card, why.said);
+      m.toldToWait.set(card.id, why.id);
+    });
+  }
+}
+
+// Once the pause and the hold are over. A card that Kaneo fails on is told at the next poll.
+export async function tellWhoWaitsNoMore(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
+  if (!mayStartRole(m) || readPause(o.home) !== null) return;
+  for (const card of cards.filter(({ id }) => m.toldToWait.has(id))) {
+    await onCard(o, card.ticket, async () => {
+      if (isToGoOn(m, card)) await continueStory(o, board, card, whatComesFor(m, card));
+      m.toldToWait.delete(card.id);
+    });
+  }
+}
+
+export function whatComesFor(m: Memo, { id }: Card): Pick<CardStory, 'now' | 'next'> {
+  const finished = m.finishedCards.get(id);
+  const work = finished === undefined ? null : workToGoOn(finished);
+  if (finished === undefined || work === null) return goesOnSoon(false, ticketBeingBuilt(m));
+  return goesBackToTeam(work, nextStep(finished.progress));
+}
+
+export function ticketBeingBuilt({ build }: Memo): string | null {
+  return build === null || build.isFinished() ? null : build.card.ticket;
+}
 
 // A build that has finished is held until everything it started is gone: until then no pause is acknowledged and no
 // other card is claimed.
@@ -91,10 +158,18 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   const { build } = m;
   if (build === null) return;
   const { card, claimedOn } = build;
+  const steps = build.isFinished() ? null : stepsOfStop(o, build.current());
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, why);
+    await build.stop({ ...claimedOn, cards: [] }, why, steps ?? NO_STEPS);
+    steps?.returned();
   } catch (err) {
+    steps?.notTold(whyNotTold(err, o), {
+      isBegun: build.hasWorktree(),
+      isProgressTold: build.hasToldProgress(),
+      isMoveTried: build.hasTriedToBlock(),
+      lastSeenIn: build.lastSeenOutsideInProgress(),
+    });
     const reason = reasonOf(err, o);
     o.post(
       `${card.ticket} watch: note — the card does not say that it stopped, and the next start Blocks it: ${reason}`,
@@ -102,4 +177,11 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   }
   if (!build.isRunning()) m.build = null;
   writeStatus(o, m);
+}
+
+const NO_RIGHTS: readonly number[] = [401, 403];
+
+function whyNotTold(err: unknown, o: Options): string {
+  const isOutOfReach = isKaneoFailure(err) && !refusedForGood(err) && !NO_RIGHTS.includes(err.status);
+  return `because ${isOutOfReach ? "Kaneo can't be reached" : reasonOf(err, o)}`;
 }

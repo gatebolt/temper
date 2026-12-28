@@ -22,7 +22,8 @@ import {
 import type { BotLogin, Check, LinkedProject, Plugin, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
 import { STOPPED, UNTIL_RESUME, pausedNote } from './control.ts';
-import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
+import { bringUp, finishesFirst, printDown, whileIdle } from './drain.ts';
+import { finishing } from './finishing.ts';
 import { clearMark, readMark, writeMark } from './install-mark.ts';
 import { CommandRunning, lockHolder, lockedInTurn, runningText } from './lock.ts';
 import type { Command } from './main.ts';

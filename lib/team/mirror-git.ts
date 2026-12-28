@@ -31,6 +31,13 @@ export function makeBranchFromGithub(ctx: Ctx, branch: string): void {
   ctx.host.fetchInto(ctx.clone, [`refs/remotes/origin/${branch}:refs/heads/${branch}`]);
 }
 
+// `commit` may be shortened, and the mirror may not have it at all.
+export function hasCommitOnGithub(ctx: Ctx, commit: string, branch: string): boolean {
+  if (!branchesOnGithub(ctx).includes(branch)) return false;
+  const commits = inMirror(ctx, 'rev-list', `refs/remotes/origin/${branch}`).split('\n');
+  return commits.some((one) => one.startsWith(commit));
+}
+
 // How a commit of the clone stands to GitHub's branch, as the mirror last fetched it. 'apart' is a branch that has
 // commits which this one lacks, and lacks this one.
 export function standingOnGithub(ctx: Ctx, commit: string, branch: string): 'there' | 'ahead' | 'apart' | 'no-branch' {

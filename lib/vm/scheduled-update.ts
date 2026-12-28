@@ -1,4 +1,5 @@
-// temper scheduled-update: what the nightly timer runs. It is temper update, never with --now, with its ending written down.
+// temper scheduled-update: what the nightly timer runs. It is temper update, never with --now and never
+// through a usage limit, with its ending written down.
 import { appendEvent } from '../events.ts';
 import { readVersion, versionText } from '../version.ts';
 import { readWatchSettings } from '../watch/settings.ts';
@@ -48,7 +49,8 @@ export const scheduledUpdate: Command = {
   summary: 'What the nightly timer runs.',
   help: `Usage: temper scheduled-update
 
-What the nightly timer runs: temper update, which waits for the card being built, and the way it ended written down.`,
+What the nightly timer runs: temper update, which waits for the card being built, and the way it ended written down.
+When that card waits for your usage limit to reset, it gives up, and the next night tries again.`,
   async run(_args, vm) {
     const at = new Date(vm.now()).toISOString();
     const end = (o: UpdateOutcome) => {
@@ -79,7 +81,9 @@ What the nightly timer runs: temper update, which waits for the card being built
       return 0;
     }
     try {
-      const { code, outcome } = await recorded(withWaitLog(vm), WHO, (v) => runUpdate(v, false));
+      const { code, outcome } = await recorded(withWaitLog(vm), WHO, (v) =>
+        runUpdate(v, { now: false, givesUpAtLimit: true }),
+      );
       // A Ctrl-C is no ending: nothing is saved.
       if (!vm.signal.aborted) end(outcome);
       return code;

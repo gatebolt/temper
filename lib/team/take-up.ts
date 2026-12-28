@@ -13,8 +13,16 @@ import { ownStepDone } from './progress-on-card.ts';
 type TakingUp = PhaseOf<'taking-up'>;
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
 
-const NOT_STARTED = { fix: 'temper did not start the fix', card: 'temper did not go on with the card' };
-const COULD_NOT_START = { fix: 'temper could not start the fix', card: 'temper could not go on with the card' };
+const NOT_STARTED = {
+  fix: 'temper did not start the fix',
+  change: 'temper did not start the change',
+  card: 'temper did not go on with the card',
+};
+const COULD_NOT_START = {
+  fix: 'temper could not start the fix',
+  change: 'temper could not start the change',
+  card: 'temper could not go on with the card',
+};
 const GOES_ON = 'temper goes on with the card';
 const TOOK_THE_BRANCH = 'temper took the newest branch from GitHub';
 const FIX_STARTS: Record<PullRequestNow, string> = {
@@ -77,7 +85,7 @@ function whereItStopped(build: Build): Phase {
   return { kind: 'checked-out', isMainNewer: !build.progress.events.some((event) => 'handoff' in event) };
 }
 
-function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {
+export function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {
   if (pullRequest === null) return 'none';
   try {
     host.markDraft(pullRequest.number);

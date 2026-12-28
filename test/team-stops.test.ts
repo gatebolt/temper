@@ -11,7 +11,16 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, optionsIn, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
-import type { Note, Party, QuestionHandoff, Role, SettledResult, TaskRef } from '../lib/team/core/types.ts';
+import type {
+  FailedHow,
+  FailedTry,
+  Note,
+  Party,
+  QuestionHandoff,
+  Role,
+  SettledResult,
+  TaskRef,
+} from '../lib/team/core/types.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -20,8 +29,9 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { questionForUser, refusedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, failedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
+const DIED: SettledResult = { kind: 'died', isCrash: false };
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
 const NOTES_OUT =
@@ -109,7 +119,7 @@ const blockingCheck = (text: string) =>
 const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
 
 test('a stop names the round that ended', () => {
-  const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, { kind: 'died' }, '', BRANCH);
+  const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, DIED, '', BRANCH);
   assert.equal(needs?.happened, 'The Engineer (task 1, round 3) stopped before it was done, and gave no error.');
 });
 
@@ -190,20 +200,61 @@ for (const [what, role, result, happened, wayOn, options] of [
   });
 }
 
-const tryOf = (sessionId: string, why: string) => ({ sessionId, why });
+const tryOf = (sessionId: string, why: string, how: FailedHow = 'refused'): FailedTry => ({ sessionId, how, why });
 
 test('the card stops after two refused tries, with both reasons in order', () => {
   const tries = [tryOf('s1', 'colour: unknown key'), tryOf('s2', 'it ended without writing a report')];
-  assert.deepEqual(refusedTwice(stepOf('architect'), tries, BRANCH), {
+  assert.deepEqual(failedTwice(stepOf('architect'), tries, BRANCH), {
     happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced('try 1: colour: unknown key', 'try 2: it ended without writing a report')}`,
     wayOn: 'answer',
     options: answerOptions('the Architect', 'The Architect'),
   });
 });
 
+for (const [what, [first, last], reasons, wayOn] of [
+  [
+    'two crashes',
+    [tryOf('s1', 'no memory', 'crashed'), tryOf('s2', 'it gave no error', 'crashed')],
+    ['try 1: it crashed: no memory', 'try 2: it crashed: it gave no error'],
+    'ready',
+  ],
+  [
+    'a refused report and then a crash',
+    [tryOf('s1', 'no key'), tryOf('s2', 'no memory', 'crashed')],
+    ['try 1: no key', 'try 2: it crashed: no memory'],
+    'ready',
+  ],
+  [
+    'a crash and then a refused report',
+    [tryOf('s1', 'no memory', 'crashed'), tryOf('s2', 'no key')],
+    ['try 1: it crashed: no memory', 'try 2: no key'],
+    'answer',
+  ],
+  [
+    'a session that could not be started and then a crash',
+    [tryOf('s1', 'no file descriptors left', 'not-started'), tryOf('s2', 'no memory', 'crashed')],
+    ['try 1: it could not be started: no file descriptors left', 'try 2: it crashed: no memory'],
+    'ready',
+  ],
+  [
+    'a refused report and then a stuck session',
+    [tryOf('s1', 'no key'), tryOf('s2', 'the same test ran for ever', 'stuck')],
+    ['try 1: no key', 'try 2: it was stuck: the same test ran for ever'],
+    'ready',
+  ],
+] satisfies [string, [FailedTry, FailedTry], string[], WayOn][]) {
+  test(`the card stops after ${what}, and the last try decides the way on`, () => {
+    assert.deepEqual(failedTwice(stepOf('architect'), [first, last], BRANCH), {
+      happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced(...reasons)}`,
+      wayOn,
+      options: wayOn === 'answer' ? answerOptions('the Architect', 'The Architect') : readyOptions('the Architect'),
+    });
+  });
+}
+
 test('a very long first reason leaves room for the second one in NEEDS YOU', () => {
   const tries = [tryOf('s1', 'a long line\n'.repeat(2_000)), tryOf('s2', 'the second reason')];
-  const text = needsYouText(refusedTwice(stepOf('architect'), tries, BRANCH));
+  const text = needsYouText(failedTwice(stepOf('architect'), tries, BRANCH));
   assert.match(
     text,
     /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
@@ -264,7 +315,7 @@ test('a short log of failed CI is shown whole', () => {
 });
 
 test('the card stops after a session that died, with its error', () => {
-  assert.deepEqual(stopFor('architect', { kind: 'died' }, 'API Error: 529 overloaded'), {
+  assert.deepEqual(stopFor('architect', DIED, 'API Error: 529 overloaded'), {
     happened: `The Architect (the whole card, round 1) stopped before it was done:\n${fenced('API Error: 529 overloaded')}`,
     wayOn: 'ready',
     options: readyOptions('the Architect'),
@@ -288,9 +339,9 @@ const ANSWERING = { ...stepOf('architect'), round: 2, note: QUESTION_NOTE };
 const BOTH = 'The Architect (the whole card, round 2), who was answering the Engineer (task 2),';
 
 test('a stop of an expert that was answering names the role that asked too', () => {
-  const died = stopAfter(ANSWERING, { kind: 'died' }, '', BRANCH);
+  const died = stopAfter(ANSWERING, DIED, '', BRANCH);
   assert.equal(died?.happened, `${BOTH} stopped before it was done, and gave no error.`);
-  const refused = refusedTwice(ANSWERING, [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH);
+  const refused = failedTwice(ANSWERING, [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH);
   assert.match(refused.happened, /^The Architect .*, who was answering the Engineer \(task 2\), had two tries/);
 });
 
@@ -313,8 +364,21 @@ test('a question for the user is shown in full, with the ways to answer it', () 
   assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?'])), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
     wayOn: 'answer',
+    questions: ['Which separator?', 'Is a header needed?'],
     options: WAYS_TO_ANSWER,
   });
+});
+
+test('only a question of a role has questions, also when others have pushed', () => {
+  const asked = questionForUser(openQuestion());
+  assert.deepEqual(stops.keepBothFirst(asked, BRANCH, '/clone/wt').questions, asked.questions);
+  const withQuestions = Object.entries(EVERY_STOP).filter(([, [, everyNeed]]) =>
+    everyNeed.some((needs) => needs?.questions !== undefined),
+  );
+  assert.deepEqual(
+    withQuestions.map(([name]) => name),
+    ['questionForUser', 'keepBothFirst'],
+  );
 });
 
 test('a question that was for a colleague says why it came to the user, however long it is', () => {
@@ -344,14 +408,14 @@ test('a code fence in the error of a stuck role does not end the block early', (
 
 test('a code fence in the error of a session that died does not end the block early', () => {
   assert.equal(
-    stopFor('architect', { kind: 'died' }, 'failed\n```\nexit 1')?.happened,
+    stopFor('architect', DIED, 'failed\n```\nexit 1')?.happened,
     'The Architect (the whole card, round 1) stopped before it was done:\n````text\nfailed\n```\nexit 1\n````',
   );
 });
 
 test('a session that died with no error says so', () => {
   assert.equal(
-    stopFor('architect', { kind: 'died' })?.happened,
+    stopFor('architect', DIED)?.happened,
     'The Architect (the whole card, round 1) stopped before it was done, and gave no error.',
   );
 });
@@ -431,7 +495,7 @@ test('with no worktree, commits of others are kept in one that the user makes', 
 test('a stop that the user can answer keeps its options when others have pushed, after the commands', () => {
   for (const needs of [
     questionForUser(openQuestion()),
-    refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
+    failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
     whatWasTried(ASKED, BRANCH),
   ]) {
     assert.deepEqual(stops.keepBothFirst(needs, BRANCH, '/clone/wt'), {
@@ -498,17 +562,26 @@ test('files that cannot be read are told, with what to do about them before the 
   }
 });
 
-const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead'] as const;
+test('what broke is told alone, or with why temper could not give it to the team', () => {
+  assert.equal(stops.notGivenToTeam('CI failed.', null), 'CI failed.');
+  assert.equal(
+    stops.notGivenToTeam('CI failed.', 'Its branch is gone.'),
+    'CI failed.\ntemper could not give it to the team: Its branch is gone.',
+  );
+});
+
+const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
 const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
-  stopAfter: ['ready', [stopFor('architect', { kind: 'died' })]],
+  stopAfter: ['ready', [stopFor('architect', DIED)]],
   questionForUser: ['answer', [questionForUser(openQuestion())]],
-  refusedTwice: ['answer', [refusedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
+  failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
+  notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],

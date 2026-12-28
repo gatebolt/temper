@@ -86,6 +86,7 @@ const quietNote: Note = {
   quietMinutes: 15,
   runningNow: null,
   log: 'session.jsonl',
+  worktree: '/w/.claude/worktrees/kan-1-export-csv',
   lastLook: null,
 };
 
@@ -213,6 +214,14 @@ const answered: RetryNote = {
   notes: null,
 };
 
+for (const reason of ['session-crashed', 'session-stuck', 'session-not-started'] as const) {
+  test(`a case file takes a second try after ${reason}`, () => {
+    const retryNotes = [{ ...refused, reason }];
+    const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
 test('a case file takes an answer', () => {
   const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes: [answered], notePath: 'n.md' } };
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
@@ -228,7 +237,7 @@ for (const [what, retryNotes] of [
   test(`a list of retry notes ${what} is refused`, () => {
     const file = caseFile({ ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } });
     assert.throws(() => readEvalCase(file), {
-      message: `${file}: invocation.retryNotes is not a list of refused handoffs, decisions and answers, each with its reason's fields`,
+      message: `${file}: invocation.retryNotes is not a list of failed tries, decisions and answers, each with its reason's fields`,
     });
   });
 }

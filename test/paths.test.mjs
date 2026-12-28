@@ -23,3 +23,15 @@ test('sessions.jsonl is a known state file beside events.log', () => {
   assert.equal(isStateName('sessions.txt'), false);
   assert.ok(statePaths('/home/u').sessions.endsWith(join('temper-watch', 'sessions.jsonl')));
 });
+
+test('stop-steps.jsonl is a known state file', () => {
+  assert.equal(isStateName('stop-steps.jsonl'), true);
+  assert.equal(isStateName('stop-steps.txt'), false);
+  assert.ok(statePaths('/home/u').stopSteps.endsWith(join('temper-watch', 'stop-steps.jsonl')));
+});
+
+test('to-clean.json is a known state file', () => {
+  assert.equal(isStateName('to-clean.json'), true);
+  assert.equal(isStateName('to-clean.json.123.tmp'), true);
+  assert.ok(statePaths('/home/u').toClean.endsWith(join('temper-watch', 'to-clean.json')));
+});

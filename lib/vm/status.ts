@@ -37,6 +37,7 @@ import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
 import { readOutcome } from './update-outcome.ts';
 import type { UpdateOutcome } from './update-outcome.ts';
+import { waitingInWords } from './waiting-cards.ts';
 
 const EVENTS = 10;
 
@@ -85,8 +86,6 @@ type LimitSettings = { stallMinutes: number | null; cardCostLimitUsd: number | n
 export function limitsLine(settings: LimitSettings | null): string {
   if (settings === null) return `Limits: unknown — ${WATCH_SHOWN} can't be read`;
   const { stallMinutes, cardCostLimitUsd } = settings;
-  if (stallMinutes === null && cardCostLimitUsd === null)
-    return 'Limits: stall off, cost off — temper limits sets them';
   const stall = said('stall', stallMinutes);
   const cost = said('cost', cardCostLimitUsd);
   return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
@@ -161,6 +160,33 @@ function prState({ ticket, phase }: OpenPr, ticketBeingBuilt: string | undefined
   return ticket === ticketBeingBuilt ? 'being built' : 'a draft';
 }
 
+function withNeeds(ticket: string, waitsForUser: NonNullable<StatusFile['waitsForUser']>): string {
+  const waiting = waitsForUser.find((card) => card.ticket === ticket);
+  return waiting === undefined ? ticket : waitingInWords(waiting);
+}
+
+function waitLine(vm: Vm, { what, until, ticket }: NonNullable<StatusFile['waitsFor']>): string {
+  const at = until === null ? '' : localTime(vm, until);
+  switch (what) {
+    case 'limit':
+      return `Waiting for your usage limit to reset: goes on at ${at} (${ticket}).`;
+    case 'outage':
+      return `Claude takes no requests now: temper tries again at ${at} (${ticket}).`;
+    case 'limit-at-look':
+      return `${cannotLook(at)}: your usage limit was reached (${ticket}).`;
+    case 'outage-at-look':
+      return `${cannotLook(at)}: Claude took no requests (${ticket}).`;
+    case 'login':
+      return `Claude can't sign in: see ${ticket}.`;
+    case 'billing':
+      return `Claude has a billing problem: see ${ticket}.`;
+    case 'claude-missing':
+      return `The program claude is missing: temper looks for it until ${at}.`;
+  }
+}
+
+const cannotLook = (until: string): string => `A role is quiet, and the Investigator can't look at it before ${until}`;
+
 function printNow(vm: Vm, state: ServiceState | null) {
   const report: Partial<StatusFile> | null = readStatus(vm);
   const at = state !== 'running' && report?.updatedAt;
@@ -169,6 +195,7 @@ function printNow(vm: Vm, state: ServiceState | null) {
     vm.out('  no report from the watcher yet');
     return;
   }
+  if (state === 'running' && report.waitsFor) vm.out(`  ${waitLine(vm, report.waitsFor)}`);
   // One line each, whatever the report holds.
   const line = (label: string, text: string) => vm.out(`  ${label.padEnd(11)}${text.replace(/\s+/g, ' ')}`);
   const { queue = [], prs = [], blocked = [], paused = [] } = report;
@@ -179,7 +206,7 @@ function printNow(vm: Vm, state: ServiceState | null) {
   prs.forEach((pr, n) =>
     line(n ? '' : 'Open PRs:', `${pr.ticket ?? pr.url}, ${prState(pr, ticketBeingBuilt, blocked)}`),
   );
-  line('Blocked:', blocked.join(', ') || 'none');
+  line('Blocked:', blocked.map((ticket) => withNeeds(ticket, report.waitsForUser ?? [])).join(', ') || 'none');
   if (paused.length) line('Paused:', paused.join(', '));
 }
 

@@ -9,9 +9,10 @@ import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { aboutText, expectedAbout } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import {
-  orderRound, resultOfRound, saveUnfinishedWork, secondTry, soFarOf, workerOf,
+  orderRound, resultOfRound, secondTry, soFarOf, whyTriedAgain, workerOf,
 } from '../lib/team/round.ts';
 import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
+import { saveUnfinishedWork } from '../lib/team/unfinished-work.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -120,6 +121,8 @@ async function playRound(t, round, { card = t.card, plan = null, events = [], ac
   const end = await ended(session);
   return { round, session, ...resultOfRound(t.options, card, round, end, { plan, events }, t.worktree) };
 }
+
+const asRefused = (why) => ({ how: 'refused', why });
 
 const NOTHING_DONE = { plan: null, events: [] };
 const PLANNED = { ...NOTHING_DONE, plan: [TASK] };
@@ -279,7 +282,7 @@ test('a decision has a note file even when the step has no note', () => {
 test('a second try keeps the decision, under the reason for the refusal', () => {
   const t = cardAtWork();
   const first = orderRound(t.card, { ...ENGINEER, decision: DECISION }, t.worktree);
-  const { notePath } = secondTry(first, 'summary is missing', t.worktree).order.invocation;
+  const { notePath } = secondTry(first, asRefused('summary is missing'), t.worktree).order.invocation;
   assert.match(t.worktree.read(notePath), /^Handoff refused:\n[^]*\n\nDecided:\n[^]*\nanswer: Quote every field\.$/);
 });
 
@@ -300,7 +303,7 @@ test("the Check's notes are in history and on disk, and not in the branch that i
   const first = orderRound(t.card, { ...QA, role: 'check', round: 2, note }, t.worktree);
   assert.equal(inBranch(), '');
   assert.equal(first.startCommit, t.worktree.head());
-  const second = secondTry(first, 'summary is missing', t.worktree);
+  const second = secondTry(first, asRefused('summary is missing'), t.worktree);
   assert.equal(inBranch(), '');
   for (const { notePath, retryNotes } of [first.order.invocation, second.order.invocation]) {
     const text = noteFileText(note, retryNotes);
@@ -626,7 +629,7 @@ describe('a decision that hides a changed plan or design', { concurrency: 4 }, (
   const edit = (file) => [editOnDisk(file), commitOnly(file)];
   const putBack = (file) => [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
   const tryAgain = (t, { round, result }, actionsFor) =>
-    playRound(t, secondTry(round, whyTryAgain(result), t.worktree), { actionsFor });
+    playRound(t, secondTry(round, asRefused(whyTryAgain(result)), t.worktree), { actionsFor });
   const refusal = (file, problem) => ({ kind: 'refused', refused: `${file}: ${problem}` });
 
   for (const isCleared of [false, true]) {
@@ -745,7 +748,7 @@ describe('a round about comments that changes the plan or the design', { concurr
           kind: 'refused', refused: `${file}: it changed, but this round leaves it as it is: ${PUT_BACK}`,
         });
         const putBack = [writeFile(file, PLANNING[file].trimEnd()), commitOnly(file)];
-        const again = secondTry(first.round, whyTryAgain(first.result), t.worktree);
+        const again = secondTry(first.round, asRefused(whyTryAgain(first.result)), t.worktree);
         const { result } = await playRound(t, again, { ...known, actionsFor: reports(by, ...putBack) });
         assert.equal(result.kind, 'accepted', JSON.stringify(result));
       });
@@ -765,7 +768,18 @@ for (const [what, plan] of [['no plan', null], ['a plan without the task', [{ ..
 test('a session that crashed has died, even when it left the git config unsafe', async () => {
   const t = cardAtWork();
   const actionsFor = () => [{ sh: 'git config filter.x.clean /bin/x' }, { stderr: 'it broke' }, { exit: 3 }];
-  assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, { kind: 'died' });
+  assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, { kind: 'died', isCrash: true });
+});
+
+test('a session at its usage limit is unavailable, not dead', async () => {
+  const t = cardAtWork();
+  const rejected = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_798_513_200 } };
+  const actionsFor = () => [
+    { raw: JSON.stringify(rejected) }, { apiError: 'rate_limit', resultEvent: { is_error: true } }, { exit: 1 },
+  ];
+  assert.deepEqual((await play(t, ARCHITECT, { actionsFor })).result, {
+    kind: 'unavailable', why: { kind: 'limit', resetsAt: 1_798_513_200_000 },
+  });
 });
 
 describe('a report with no design or plan to read', { concurrency: 4 }, () => {
@@ -962,20 +976,20 @@ describe('a second try', { concurrency: 4 }, () => {
     const first = await playRound(t, orderRound(t.card, step, t.worktree), { ...options, actionsFor: firstActionsFor });
     assert.ok(isUnaccepted(first.result), JSON.stringify(first.result));
     const why = whyTryAgain(first.result);
-    return { first, why, second: await playRound(t, secondTry(first.round, why, t.worktree), options) };
+    return { first, why, second: await playRound(t, secondTry(first.round, asRefused(why), t.worktree), options) };
   }
 
   test('starts where the first one started, although the first one committed since', () => {
     const t = cardAtWork();
     const first = orderRound(t.card, ARCHITECT, t.worktree);
     git(t.worktree.path, 'commit', '-q', '--allow-empty', '-m', 'the first try commits');
-    const second = secondTry(first, 'files is missing', t.worktree);
+    const second = secondTry(first, asRefused('files is missing'), t.worktree);
     assert.notEqual(t.worktree.head(), first.startCommit);
     assert.equal(second.startCommit, first.startCommit);
     assert.equal(second.mainAtStart, first.mainAtStart);
     assert.equal(second.step, ARCHITECT);
     assert.deepEqual(second.failedTries, [
-      { sessionId: first.order.invocation.sessionId, why: 'files is missing', answersBefore: 0 },
+      { sessionId: first.order.invocation.sessionId, how: 'refused', why: 'files is missing', answersBefore: 0 },
     ]);
     assert.deepEqual(first.failedTries, []);
   });
@@ -983,7 +997,7 @@ describe('a second try', { concurrency: 4 }, () => {
   test('has a session and a committed note of its own, with the reason above the job', () => {
     const t = cardAtWork();
     const first = orderRound(t.card, QA, t.worktree);
-    const { order } = secondTry(first, 'docs is missing', t.worktree);
+    const { order } = secondTry(first, asRefused('docs is missing'), t.worktree);
     const { sessionId, notePath, retryNotes, ...invocation } = order.invocation;
     const { sessionId: firstId, notePath: firstPath, retryNotes: none, ...firstInvocation } = first.order.invocation;
     assert.notEqual(sessionId, firstId);
@@ -1000,8 +1014,37 @@ describe('a second try', { concurrency: 4 }, () => {
 
   test('has a note even when the job has none', () => {
     const t = cardAtWork();
-    const { invocation } = secondTry(orderRound(t.card, ARCHITECT, t.worktree), 'files is missing', t.worktree).order;
+    const { invocation } = secondTry(orderRound(t.card, ARCHITECT, t.worktree), asRefused('files is missing'), t.worktree).order;
     assert.match(t.worktree.read(invocation.notePath), /^Handoff refused:\n[^]*\nwhy: files is missing$/);
+  });
+
+  for (const [how, reason, title] of [
+    ['crashed', 'session-crashed', 'Crashed:'], ['stuck', 'session-stuck', 'Stuck:'],
+    ['not-started', 'session-not-started', 'Not started:'],
+  ]) {
+    test(`after one that ${how} has a note that says so`, () => {
+      const t = cardAtWork();
+      const first = orderRound(t.card, ARCHITECT, t.worktree);
+      const { retryNotes, notePath } = secondTry(first, { how, why: 'it broke' }, t.worktree).order.invocation;
+      assert.deepEqual(retryNotes.map((note) => note.reason), [reason]);
+      assert.ok(t.worktree.read(notePath).startsWith(`${title}\n`));
+    });
+  }
+
+  test('says how the try before it failed, and a round that goes on after a stop does not', () => {
+    const t = cardAtWork();
+    const first = orderRound(t.card, ARCHITECT, t.worktree);
+    assert.equal(whyTriedAgain(first), undefined);
+    for (const [how, words] of [
+      ['refused', 'its last report was refused'], ['crashed', 'its last session crashed'],
+      ['stuck', 'its last session was stuck'], ['not-started', 'its last session could not be started'],
+    ]) {
+      const second = secondTry(first, { how, why: 'no' }, t.worktree);
+      assert.equal(whyTriedAgain(second), words);
+      const goingOn = orderRound(t.card, { ...ARCHITECT, soFar: soFarOf(second) }, t.worktree);
+      assert.equal(goingOn.failedTries.length, 1);
+      assert.equal(whyTriedAgain(goingOn), undefined);
+    }
   });
 
   test('commits the reason with a secret in it redacted', async () => {
@@ -1208,7 +1251,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     const refused = await play(t, ENGINEER, {
       plan: [TASK], actionsFor: (order) => [...loadSkills('engineer'), ...handOver(order, 'half a report')],
     });
-    const again = secondTry(refused.round, whyTryAgain(refused.result), t.worktree);
+    const again = secondTry(refused.round, asRefused(whyTryAgain(refused.result)), t.worktree);
     const second = await playRound(t, again, { plan: [TASK], actionsFor: asksOf('architect') });
     const reply = await playNext(t, { events: [...READY_TO_BUILD, asked(second)] }, answersAlone());
     const step = nextStep({ plan: [TASK], events: [...READY_TO_BUILD, asked(second), answered(t, reply)] });
@@ -1228,13 +1271,13 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     });
     const soFar = {
       startCommit: t.worktree.head(), sessions: ['s1', 's2', 's3'], model: 'Sonnet', reason: 'ordinary',
-      refusedTries: [{ sessionId: 's2', why: 'between', answersBefore: 1 }],
+      failedTries: [{ sessionId: 's2', how: 'refused', why: 'between', answersBefore: 1 }],
     };
     const step = { ...ENGINEER, round: 3, decision: DECISION, answers: [said('first'), said('second')], soFar };
     const wordsOf = ({ order }) => order.invocation.retryNotes.map(({ answer, why }) => answer ?? why);
     const round = orderRound(t.card, step, t.worktree);
     assert.deepEqual(wordsOf(round), ['Quote every field.', 'first', 'between', 'second']);
-    const refusedAgain = secondTry(round, 'after', t.worktree);
+    const refusedAgain = secondTry(round, asRefused('after'), t.worktree);
     assert.deepEqual(wordsOf(refusedAgain), ['Quote every field.', 'first', 'between', 'second', 'after']);
     assert.deepEqual(refusedAgain.earlierSessions, ['s1', 's2', 's3', round.order.invocation.sessionId]);
   });
@@ -1283,7 +1326,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     const PUT_BACK = 'put back the text the branch last had before this round, and commit that';
     const askedOf = (to) => [...READY_TO_BUILD, {
       kind: 'asked', handoff: { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.', to, questions: [QUESTION] },
-      soFar: { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' },
+      soFar: { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' },
     }];
     const PLAN_KEYS = [`plan: ${PLAN_FILE}`, 'points: 3', 'tasks: 1', 'answer: Quote it.'];
     const DESIGN_KEYS = [`design: ${DESIGN_FILE}`, 'files: 3', 'answer: Quote it.'];
@@ -1335,7 +1378,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     const TASKS = [TASK, SECOND_TASK, THIRD_TASK];
     const askedAbout = (task) => ({
       kind: 'asked', handoff: { kind: 'question', role: task === 'card' ? 'check' : 'engineer', task, round: 1, sessionId: 's1', summary: 'Asked.', to: 'tech-lead', questions: [QUESTION] },
-      soFar: { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' },
+      soFar: { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' },
     });
     const planAnswer = async (events, tasks) => {
       const t = cardWithPlanning();
@@ -1406,7 +1449,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
         kind: 'refused',
         refused: `${DESIGN_FILE}: it changed, but only the Architect changes it: put back the text the branch last had at commit ${architectsCommit}, and commit that`,
       });
-      const again = await playRound(t, secondTry(round, whyTryAgain(result), t.worktree), {
+      const again = await playRound(t, secondTry(round, asRefused(whyTryAgain(result)), t.worktree), {
         plan: TWO, events, actionsFor: answersAlone(...edit(DESIGN_FILE, WIDER_DESIGN)),
       });
       assert.equal(again.result.kind, 'accepted', JSON.stringify(again.result));

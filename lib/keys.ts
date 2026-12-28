@@ -20,6 +20,8 @@ export type KeyRecord = {
 };
 type SessionKeys = {
   ticket: string; projectId: string; file: string; current: HeldKey; used: HeldKey[]; swapProblem: string | null;
+  // Kaneo may have more keys of this session than `current`.
+  hasOldKeys: boolean;
 };
 
 export const SWAP_AFTER_MS = 22 * 3_600_000;
@@ -136,6 +138,29 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
     }
   }
 
+  // The session reads its key from the file, so the new one counts only once it is there.
+  async function swapSessionKey(s: BotSession, held: SessionKeys) {
+    // First, as Kaneo can make a key and its answer is lost.
+    held.hasOldKeys = true;
+    const made = await createSessionKey(s, held.current.name);
+    held.used.push(made);
+    writeKeyFile(held.file, made.key);
+    held.current = made;
+    post(keyLine('swapped', made));
+  }
+
+  // By name, as Kaneo can have one whose id temper never got.
+  async function deleteOldKeys(s: BotSession, held: SessionKeys, say: (line: string) => void) {
+    const { current: newest } = held;
+    for (const k of await s.listKeys()) {
+      if (k.name !== newest.name || k.id === newest.id) continue;
+      await s.deleteKey(k.id);
+      say(keyLine('deleted', k));
+    }
+    for (const k of held.used) if (k !== newest) k.deletedAt ??= now();
+    held.hasOldKeys = false;
+  }
+
   const record = (k: HeldKey): KeyRecord => ({ name: k.name, id: k.id, start: k.start, createdAt: new Date(k.createdAt).toISOString(),
     expiresAt: k.expiresAt, deletedAt: k.deletedAt ? new Date(k.deletedAt).toISOString() : null });
 
@@ -207,34 +232,36 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       const file = path.join(keysDir, sessionId);
       const key = await session((s) => createSessionKey(s, names.session(ticket, sessionId)));
       // Held before its file is written: when that fails, endSession still finds the key to delete.
-      sessions.set(sessionId, { ticket, projectId, file, current: key, used: [key], swapProblem: null });
+      sessions.set(sessionId, { ticket, projectId, file, current: key, used: [key], swapProblem: null, hasOldKeys: false });
       post(keyLine('created', key));
       writeKeyFile(file, key.key);
       return { file, record: record(key) };
     },
-    // As the watcher's own swap, and said on the card too: the session goes on with the new key from the same file.
+    // As the watcher's own swap, and said on the card too: the session goes on with the new key from the same file. The
+    // old key goes at a later call when Kaneo does not delete it now.
     async maybeSwapSessionKey(sessionId: string) {
       const held = sessions.get(sessionId);
-      if (!held || now() - held.current.createdAt < SWAP_AFTER_MS) return null;
+      if (!held) return null;
       const old = held.current;
+      const isDue = now() - old.createdAt >= SWAP_AFTER_MS;
+      if (!isDue && !held.hasOldKeys) return null;
       try {
         await session(async (s) => {
-          held.current = await createSessionKey(s, old.name);
-          held.used.push(held.current);
-          writeKeyFile(held.file, held.current.key);
-          post(keyLine('swapped', held.current));
-          await s.deleteKey(old.id);
-          old.deletedAt = now();
-          post(keyLine('deleted', old));
+          // Before another one is made, as a swap that fails at each call would leave a key each time.
+          if (held.hasOldKeys) await deleteOldKeys(s, held, post);
+          if (!isDue) return;
+          await swapSessionKey(s, held);
+          await deleteOldKeys(s, held, post);
         });
         held.swapProblem = null;
       } catch (err) {
-        const why = `watch: note — could not swap ${old.name}'s key: ${(err as Error).message}`;
+        const failed = isDue && held.current === old ? `swap ${old.name}'s key` : `delete ${old.name}'s old key`;
+        const why = `watch: note — could not ${failed}: ${(err as Error).message}`;
         if (held.swapProblem !== why) post(why);
         held.swapProblem = why;
-        return null;
       }
       const next = held.current;
+      if (next === old) return null;
       await board(held.projectId)?.comment(held.ticket, `Key swapped — ${old.name} (${old.id}, starts ${old.start}) → `
         + `${next.id}, starts ${next.start}`).catch((err) => post(`watch: note — could not say the key swap on `
         + `${held.ticket}: ${(err as Error).message}`));
@@ -250,9 +277,12 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       const postLater = (line: string) => lines.push(line);
       for (const file of [held.file, keyTempOf(held.file)]) deleteKeyFile(file, last.name, postLater);
       try {
-        await session((s) => s.deleteKey(last.id), postLater);
-        last.deletedAt = now();
-        postLater(keyLine('deleted', last));
+        await session(async (s) => {
+          await s.deleteKey(last.id);
+          last.deletedAt = now();
+          postLater(keyLine('deleted', last));
+          if (held.hasOldKeys) await deleteOldKeys(s, held, postLater);
+        }, postLater);
       } catch (err) {
         postLater(`watch: note — could not delete ${last.name}'s key: ${(err as Error).message}`);
       }

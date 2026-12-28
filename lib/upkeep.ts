@@ -3,15 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Board, Card } from './board.ts';
+import { cleanUp, leftBranchOf, type LeftBranches } from './branch-clean-up.ts';
 import { compareWithMain, type FailedCheck } from './githost/checks.ts';
 import type { GitHost } from './githost/github.ts';
-import { deleteBranch, removeWorktree, userIdentity } from './land.ts';
+import { userIdentity } from './land.ts';
 import { statePaths } from './paths.ts';
 import type { PrRecord, PrStore } from './prs.ts';
-import { distrustedConfig, runGit, safeGit } from './safe-git.ts';
+import { runGit } from './safe-git.ts';
 import { fillFromGithub, scratchGit } from './scratch-gates.ts';
-import { firstLine } from './watch/text.ts';
-import { pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails } from './team/core/decisions/stops.ts';
+import {
+  notGivenToTeam, pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails,
+} from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
 import {
   pullRequestEnded, readyToMerge, temperStopped, waitsForChecks, waitsForMain,
@@ -30,54 +32,6 @@ const CI_TEXT_KEPT = 9_000;
 function fenced(text: string) {
   const fence = fenceLongerThanAnyIn(text);
   return `${fence}\n${text.trimEnd()}\n${fence}`;
-}
-
-// `git rev-parse` ends the same for a ref that is absent and for one that git can't read. `git symbolic-ref` ends with
-// 1 for the first and 128 for the second.
-const ENDED_WITH_NO = 1;
-const statusOf = (err: unknown) => (err as { status?: unknown }).status;
-
-function isAbsent(clone: string, ref: string) {
-  try {
-    safeGit(clone, ['symbolic-ref', '-q', ref]);
-    return false;
-  } catch (err) { return statusOf(err) === ENDED_WITH_NO; }
-}
-
-function hasBranch(clone: string, branch: string) {
-  const ref = `refs/heads/${branch}`;
-  try {
-    safeGit(clone, ['rev-parse', '--verify', '-q', ref]);
-    return true;
-  } catch (err) {
-    if (statusOf(err) === ENDED_WITH_NO && isAbsent(clone, ref)) return false;
-    throw err;
-  }
-}
-
-type CleanUp = { clone: string; host: GitHost; say: (what: string) => void };
-
-// Why the pull request's local worktree and branch must stay, or null. A card can write the clone's refs, so only
-// GitHub says what GitHub has.
-function whyKept({ clone, host }: CleanUp, { branch, number }: PrRecord): string | null {
-  try {
-    const risky = distrustedConfig(clone, host.remote);
-    if (risky) return `clone ${risky}`;
-    if (!hasBranch(clone, branch) || host.hasEveryCommit(clone, branch, number)) return null;
-    return 'it has commits that GitHub lacks';
-  } catch (err) {
-    return `temper could not compare it with GitHub: ${firstLine(err)}`;
-  }
-}
-
-// The PR's local worktree and branch go once it is merged or closed, unless that would lose commits.
-function cleanUp(from: CleanUp, rec: PrRecord) {
-  const { clone, host, say } = from;
-  const step = (name: string, what: string) => say(`${name} — ${what}`);
-  const why = whyKept(from, rec);
-  if (why !== null) return step('clone', `${rec.branch} and its worktree are kept: ${why}`);
-  removeWorktree({ clone, host, step }, rec.branch);
-  if (hasBranch(clone, rec.branch)) deleteBranch({ clone, host, step }, rec.branch);
 }
 
 // Whether <main> is in the PR's branch, as the host's mirror last fetched them from GitHub: never the clone's refs,
@@ -183,12 +137,12 @@ async function followRedCi({
   const checks: [string, ...string[]] = [first, ...others];
   const log = endOf(firstLogOf(host, failed));
   const failure = { reason: 'ci-failed', commit: head, checks, log } as const;
-  if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
+  const { isSent, whyNot } = await sendToTeam(card, { kind: 'landing-failed', failure });
+  if (isSent) return 'fixing';
   await showFailure(namesAndLog(checks, log));
-  await blockFor(pullRequestStopped(
-    `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the end of a log, `
-    + 'if GitHub has one.',
-    rec.branch));
+  const happened = `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the `
+    + 'end of a log, if GitHub has one.';
+  await blockFor(pullRequestStopped(notGivenToTeam(happened, whyNot), rec.branch));
   say('CI red — blocked');
   return 'blocked';
 }
@@ -196,12 +150,14 @@ async function followRedCi({
 // `rec` is the PR's record in `prs`, the PR store. `clone` is the watcher's clone of the repo, whose worktree and
 // branch go when the PR does. The caller has fetched the host's mirror this cycle: upkeep asks it whether main has
 // moved, and fetches into a scratch clone only when it has.
+// `left` gets the branch when GitHub could not say whether it can go.
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 export async function upkeepPr({
-  rec, board, host, clone, prs, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
-  sendToTeam, finishSending, takeNewComments, handBack = async () => {}, stopBuild = async () => {},
+  rec, board, host, clone, prs, left, home = os.homedir(), events = () => {}, sessions = [], secrets, tell, block,
+  sendToTeam, finishSending, takeNewComments, takeMoreComments, handBack = async () => {}, stopBuild = async () => {},
 }: CardSpeaker & PrComments & {
-  rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore; home?: string;
+  rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore;
+  left: Pick<LeftBranches, 'add'>; home?: string;
   events?: (line: string) => void; sessions?: string[]; secrets: () => string[];
   handBack?: (card: Card) => Promise<void>;
   stopBuild?: (why: string) => Promise<void>;
@@ -214,7 +170,7 @@ export async function upkeepPr({
   const hasEnded = state === 'merged' || state === 'closed';
   if (hasEnded) await stopBuild(`its pull request was ${state}`);
   const forget = () => {
-    cleanUp({ clone, host, say }, rec);
+    if (cleanUp({ clone, host, say }, rec) === 'github-failed') left.add(leftBranchOf(clone, rec));
     prs.drop(rec.cardId);
     say(`${state} — ${rec.url}`);
   };
@@ -238,6 +194,7 @@ export async function upkeepPr({
   }
   if (card.column === COLUMN.done) return 'skipped';
 
+  if (rec.phase === 'building') await takeMoreComments(card, rec);
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.
   if (['building', 'blocked'].includes(rec.phase) || card.labels.includes(LABEL.readyToLand)) return 'skipped';
 
@@ -250,7 +207,8 @@ export async function upkeepPr({
   }
 
   if (await finishSending(card)) return 'fixing';
-  if (await takeNewComments(card, rec)) return 'fixing';
+  const comments = await takeNewComments(card, rec);
+  if (comments !== 'none') return comments === 'sent' ? 'fixing' : 'blocked';
 
   const blockFor = async (needs: NeedsYou) => {
     await block(card, needs);
@@ -268,9 +226,10 @@ export async function upkeepPr({
   }
   if (Array.isArray(merge)) {
     const failure = { reason: 'conflict', files: merge } as const;
-    if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
+    const { isSent, whyNot } = await sendToTeam(card, { kind: 'landing-failed', failure });
+    if (isSent) return 'fixing';
     const happened = withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge);
-    await blockFor(pullRequestStopped(happened, rec.branch));
+    await blockFor(pullRequestStopped(notGivenToTeam(happened, whyNot), rec.branch));
     say(`conflict with ${main} — blocked`);
     return 'blocked';
   }

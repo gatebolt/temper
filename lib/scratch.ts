@@ -9,7 +9,7 @@ import { pathProblem } from './vm/files.ts';
 export const HALF_MADE = /\.new-\w{6}$/;
 
 // The real folders in `dir`: none when a link is in its place, or above it as far as `root`.
-function foldersIn(root: string, dir: string): string[] {
+export function foldersIn(root: string, dir: string): string[] {
   if (!existsSync(dir) || pathProblem(root, dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name));
 }

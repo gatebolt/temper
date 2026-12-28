@@ -10,7 +10,9 @@ export class WatchRefused extends Error {
   }
 }
 
-// Without claude no card can run, so the watcher stops instead of Blocking every card in turn.
+// Claude Code is away for a moment while it updates itself. Without it no card can run, so after this long the watcher
+// stops instead of Blocking every card in turn.
+export const LONGEST_WITHOUT_CLAUDE_MS = 10 * 60_000;
 export class ClaudeMissing extends Error {
   declare detail: string;
   constructor(detail: string) {

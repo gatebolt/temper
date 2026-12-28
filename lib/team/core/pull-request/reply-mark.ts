@@ -1,4 +1,4 @@
-export type Moment = 'read' | `changed-${string}` | 'ready' | `stopped-${number}` | 'restarted';
+export type Moment = 'read' | 'seen' | `changed-${string}` | 'ready' | `stopped-${number}`;
 // `unclear` has those of `ids` that the Tech lead asked about, and is empty in every mark but `read`.
 export type ReplyMark = { moment: Moment; ids: readonly string[]; unclear: readonly string[] };
 export type PrReply = { mark: string; text: string }; // `text` ends with `mark`
@@ -7,7 +7,7 @@ export const TEMPER_SPEAKS = '🔧 temper:';
 const QUOTE = '>';
 const ASKED = '?';
 const WHOLE_MARK =
-  /^<!-- temper:pr-reply (read|changed-\w+|ready|stopped-\d+|restarted)((?: (?:comment|review|line)-\d+\??)+) -->$/;
+  /^<!-- temper:pr-reply (read|seen|changed-\w+|ready|stopped-\d+)((?: (?:comment|review|line)-\d+\??)+) -->$/;
 const LINE_END = /\r\n|\r|\n/;
 
 export function markText({ moment, ids, unclear }: ReplyMark): string {

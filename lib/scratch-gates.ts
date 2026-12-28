@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,7 +64,7 @@ function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs
   env: NodeJS.ProcessEnv; signal?: AbortSignal; say: (line: string) => void; killGraceMs: number;
 }) {
   return new Promise<{ status: number | null; stderr: string; error?: Error }>((resolve) => {
-    const child = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child: ChildProcess = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     let pending = '';
     let grace: NodeJS.Timeout | undefined;
@@ -72,6 +72,16 @@ function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs
     const onAbort = () => { kill('SIGTERM'); grace = setTimeout(() => kill('SIGKILL'), killGraceMs); };
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
+    const end = (status: number | null, error?: Error) => {
+      clearTimeout(grace);
+      signal?.removeEventListener('abort', onAbort);
+      if (pending) say(pending);
+      resolve({ status, stderr, error });
+    };
+    child.on('error', (err) => end(null, err));
+    child.on('close', (code) => end(code));
+    // With no file descriptor left there are no pipes, and the error comes next.
+    if (!child.stdout || !child.stderr) return;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => {
       pending += d;
@@ -81,14 +91,6 @@ function spawnGates(cmd: string, args: string[], { env, signal, say, killGraceMs
     });
     // Only the start of a failed gate's output is read for its error line.
     child.stderr.on('data', (d) => { if (stderr.length < STDERR_KEPT) stderr += d; });
-    const end = (status: number | null, error?: Error) => {
-      clearTimeout(grace);
-      signal?.removeEventListener('abort', onAbort);
-      if (pending) say(pending);
-      resolve({ status, stderr, error });
-    };
-    child.on('error', (err) => end(null, err));
-    child.on('close', (code) => end(code));
   });
 }
 

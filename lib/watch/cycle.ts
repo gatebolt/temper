@@ -1,6 +1,15 @@
 import { letGoOfDeletedCards } from '../team/stopped-cards.ts';
+import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { COLUMN } from '../workflow.ts';
-import { claimNext, dropBuildIfOver, tickBuild, type CycleStatus } from './building.ts';
+import {
+  claimNext,
+  dropBuildIfOver,
+  endHoldIfOver,
+  tellWhoWaits,
+  tellWhoWaitsNoMore,
+  tickBuild,
+  type CycleStatus,
+} from './building.ts';
 import { resolveClaude } from './refusals.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import { writeStatus } from './status.ts';
@@ -13,6 +22,7 @@ import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards, refresh } from './boards.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
+import { pullRequestsAgain } from './pull-requests-again.ts';
 import { landAll } from './landing.ts';
 import { takeUpStoppedCards } from './user-moves.ts';
 import { followUps } from './follow-ups.ts';
@@ -42,9 +52,10 @@ async function refreshIfDirty(ctx: Ctx) {
 async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   resetAnswered(o, ctx.cards);
   await letGoOfDeletedCards(o, m, ctx);
+  await pullRequestsAgain(o, m, ctx);
   await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
-  await resumeInitiatives(ctx);
+  await resumeInitiatives(o, ctx);
   await projectBlocks(o, ctx);
 }
 
@@ -54,11 +65,35 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await landAll(o, m, ctx);
   await refreshIfDirty(ctx);
   await followUps(o, ctx);
-  await rollUps(ctx);
+  await rollUps(o, ctx);
   await refreshIfDirty(ctx);
   await projectPrs(o, m, ctx);
   await refreshIfDirty(ctx);
   await handBackLeftovers(o, ctx);
+}
+
+type EachBoard = (fn: (ctx: Ctx) => Promise<void>) => Promise<void>;
+
+// Only while no card is being built.
+async function getReadyToClaim(
+  o: CycleOptions,
+  m: Memo,
+  eachBoard: EachBoard,
+  notToClaim: Set<string>,
+): Promise<boolean> {
+  stopIfUpdated(o, m);
+  await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
+  if (o.signal?.aborted) return false;
+  m.isEachBoardLookedAt = true;
+  writeStatus(o, m);
+  const maySessionStart = !pausedNow(o, m) && safetyNetReady(o, m);
+  await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
+  if (maySessionStart && mayStartRole(m)) return true;
+  await eachBoard(async (ctx) => {
+    await tellWhoWaits(o, m, ctx);
+    await tellWhoWaitsNoMore(o, m, ctx);
+  });
+  return false;
 }
 
 async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
@@ -66,12 +101,13 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
   };
+  m.isListingOld = false;
   const ctxs = await openBoards(o, m);
   m.ctxs = ctxs;
   const dropRefused = () => {
     for (const ctx of ctxs.filter((c) => c.refused)) ctxs.splice(ctxs.indexOf(ctx), 1);
   };
-  const eachBoard = async (fn: (ctx: Ctx) => Promise<void>) => {
+  const eachBoard: EachBoard = async (fn) => {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
@@ -82,19 +118,17 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   await eachBoard((ctx) => settleBoard(o, m, ctx));
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
+  if (m.isListingOld) return 'ran';
   dropBuildIfOver(m);
-  const notToClaim = new Set<string>();
-  if (m.build === null) {
-    stopIfUpdated(o, m);
-    await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
-    if (o.signal?.aborted) return 'idle';
-    if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
-  }
+  const notToClaim = new Set(m.notLookedAt);
+  if (m.build === null && !(await getReadyToClaim(o, m, eachBoard, notToClaim))) return 'idle';
   const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();
   if (!o.signal?.aborted)
     await eachBoard(async (ctx) => {
       await refresh(ctx);
+      await tellWhoWaits(o, m, ctx);
+      await tellWhoWaitsNoMore(o, m, ctx);
       await handBackLeftovers(o, ctx);
     });
   writeStatus(o, m);

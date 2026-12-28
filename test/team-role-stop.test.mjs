@@ -10,7 +10,7 @@ import { notePathFor } from '../lib/team/core/card-files.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, HANG, NOTE, openRoleRigs,
+  assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
@@ -66,6 +66,24 @@ describe('stopping a role session, and a failed start', { concurrency: 4 }, () =
     assert.deepEqual(session.poll().exit, { code: null, signal: 'SIGKILL' });
     assert.equal(session.poll().stoppedByWatcher, true);
   });
+
+  for (const [what, lastly, isAborted, stoppedByWatcher, cause] of [
+    ['with an error while temper is told to end was stopped by temper', { sh: 'kill -TERM $PPID' }, true, true, null],
+    ['with an error while temper goes on has crashed', { sh: 'kill -TERM $PPID' }, false, false, { kind: 'crash' }],
+    ['well while temper is told to end keeps its result', RESULT, true, false, null],
+  ]) {
+    test(`a session that ends ${what}`, async () => {
+      const t = rig();
+      const stopping = new AbortController();
+      t.options.signal = stopping.signal;
+      const { closed, open } = gate(t);
+      const session = await t.start([closed, lastly]);
+      if (isAborted) stopping.abort();
+      open();
+      const end = await ended(session);
+      assert.deepEqual([end.stoppedByWatcher, end.cause], [stoppedByWatcher, cause]);
+    });
+  }
 
   test('two stops at once both wait for the end', async () => {
     const t = rig();

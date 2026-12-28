@@ -1008,7 +1008,7 @@ test('the README says who fixes what goes wrong, when somebody senior decides an
   assert.match(section, /The Tech lead decides/);
   assert.match(section, /If that fix fails too, the card goes to Blocked/);
   assert.match(section, /fails on main too[^.]*, the card goes straight to Blocked/);
-  assert.match(section, /After a restart[^.]*goes to Blocked until TEMPER-126/);
+  assert.match(section, /After a restart,\*\* also on a new computer, the team fixes a finished pull request that breaks/);
   assert.match(section, /GitHub's exact message/);
 });
 
@@ -1017,10 +1017,13 @@ test('the README tells one way to go on after a restart or a crash, and what eac
   const section = all.slice(all.indexOf('##### After a restart or a crash'), all.indexOf('### The GitHub flow'));
   assert.match(section, /goes to Blocked\..*You move it to Ready\. temper never goes on by itself\..*the Architect looks first/);
   for (const what of ['A restart', 'A crash or a reboot', 'A computer that is gone']) assert.ok(section.includes(`**${what}`), what);
-  assert.match(section, /only waited in In Progress is Blocked once more after a restart/);
+  assert.match(section, /A stopped card that was moved to In Progress, by you or by temper, and had not started again, goes on by itself/);
+  assert.doesNotMatch(all, /Blocked once more after a restart/);
   assert.match(section, /changed `Install:` line only after it has started again/);
-  assert.match(all, /temper keeps four comments on the card/);
-  assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until/);
+  assert.match(section, /temper there finds the finished pull requests again from their cards/);
+  assert.doesNotMatch(all, /TEMPER-126/);
+  assert.match(all, /temper keeps five comments on the card/);
+  assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until|temper has restarted/);
 });
 
 test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {

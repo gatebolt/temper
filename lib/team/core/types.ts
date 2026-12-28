@@ -1,3 +1,5 @@
+import type { Unavailable } from './why-ended.ts';
+
 export const ROLES = [
   'researcher',
   'architect',
@@ -50,7 +52,14 @@ export type Note = NoteHeader &
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
     | { reason: 'investigate'; problem: string }
-    | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
+    | {
+        reason: 'quiet-session';
+        quietMinutes: number;
+        runningNow: string | null;
+        log: string;
+        worktree: string; // of the role that is quiet
+        lastLook: string | null;
+      }
     | { reason: 'question'; questions: Questions }
     | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
     | { reason: 'changes-requested'; comments: [RequestedChange, ...RequestedChange[]] }
@@ -79,9 +88,11 @@ export type UnacceptedReport = { kind: 'refused'; refused: string } | { kind: 'n
 export type SettledResult =
   | { kind: 'accepted'; handoff: Handoff; failedGates: readonly string[] }
   | { kind: 'broken-tool'; reason: string }
-  | { kind: 'died' };
-export type SessionResult = SettledResult | UnacceptedReport;
-export type FailedTry = { sessionId: string; why: string };
+  | { kind: 'died'; isCrash: boolean };
+export type SessionResult = SettledResult | UnacceptedReport | { kind: 'unavailable'; why: Unavailable };
+export type FailedHow = 'refused' | 'crashed' | 'stuck' | 'not-started';
+export type TryAgain = { how: FailedHow; why: string };
+export type FailedTry = TryAgain & { sessionId: string };
 export type Refusal = { refused: string };
 export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
@@ -131,7 +142,13 @@ export type Decision = {
   answer: string;
   newCard: string | null;
 };
-export type RetryNote = { reason: 'handoff-refused'; to: Role; about: About; why: string } | Decision | Answered;
+export type FailedTryNote = {
+  reason: 'handoff-refused' | 'session-crashed' | 'session-stuck' | 'session-not-started';
+  to: Role;
+  about: About;
+  why: string;
+};
+export type RetryNote = FailedTryNote | Decision | Answered;
 export type Answered = {
   reason: 'answered';
   from: Party;

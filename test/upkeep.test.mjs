@@ -9,6 +9,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost, HostError } from '../lib/githost/github.ts';
+import { leftBranches } from '../lib/branch-clean-up.ts';
 import { prStore } from '../lib/prs.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
@@ -81,6 +82,7 @@ process.exit(r.status ?? 1);
   const prs = prStore(join(home, '.local', 'state', 'temper-watch', 'prs.json'));
   prs.track({ cardId: card.id, projectId: project.id, repo: 'o/app', number: 1, url: URL, branch, kind });
   prs.update(card.id, { phase });
+  const left = leftBranches(join(home, '.local', 'state', 'temper-watch', 'to-clean.json'));
 
   const hostGit = () =>
     (existsSync(gitLog) ? readFileSync(gitLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
@@ -97,18 +99,19 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToTeam: async () => false,
+    sendToTeam: async () => ({ isSent: false, whyNot: null }),
     finishSending: async () => false,
-    takeNewComments: async () => false,
+    takeNewComments: async () => 'none',
+    takeMoreComments: async () => {},
   };
   return {
-    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
+    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, left, setPr, setGh, host,
     // The watcher fetches GitHub into the host's mirror once a cycle, before upkeep.
     upkeep: async (over = {}) => {
       host.fetch();
       const start = hostGit().length;
       try {
-        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
+        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, left, home, events: (l) => lines.push(l),
           secrets: () => [], ...onTheCard, ...over });
       } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
@@ -350,7 +353,7 @@ test('a long log of a failed CI keeps its end', async () => {
 });
 
 // What the watcher gives upkeep for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return { isSent: true, whyNot: null }; } });
 
 test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
@@ -629,7 +632,7 @@ test('new comments are looked for after what was half sent, and before main is m
   const asked = [];
   const speaker = (isHalfSent) => ({
     finishSending: async () => { asked.push('half sent'); return isHalfSent; },
-    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
+    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return 'sent'; },
   });
   const host = { ...t.host, checks: () => assert.fail('looked at CI') };
   assert.equal(await t.upkeep({ host, ...speaker(true) }), 'fixing');
@@ -639,6 +642,28 @@ test('new comments are looked for after what was half sent, and before main is m
   assert.deepEqual(t.pushes(), []);
 });
 
+test('a card that is Blocked for its new comments is left at that', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t);
+  const host = { ...t.host, checks: () => assert.fail('looked at CI') };
+  assert.equal(await t.upkeep({ host, takeNewComments: async () => 'blocked' }), 'blocked');
+  assert.deepEqual(t.pushes(), []);
+});
+
+for (const [what, breaks, checks, said] of [
+  ['red CI', () => {}, ['fail'], /CI failed on the pull request/],
+  ['a conflict', (t) => moveMain(t, 'thing.txt', 'other\n'), ['pass'], /conflicts in these files/],
+]) {
+  test(`${what} on a card that could not be given to the team Blocks it, and says why it could not`, async () => {
+    const t = await setup({ column: 'In Review', phase: 'review', checks });
+    breaks(t);
+    assert.equal(await t.upkeep({ sendToTeam: async () => ({ isSent: false, whyNot: 'Its branch is gone.' }) }), 'blocked');
+    const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
+    assert.match(needsYou, said);
+    assert.match(needsYou, /temper could not give it to the team: Its branch is gone\./);
+  });
+}
+
 for (const [what, options] of [
   ['a draft that is being built', { phase: 'building' }],
   ['a pull request that is left to the user', { column: 'Blocked', phase: 'blocked' }],
@@ -647,6 +672,15 @@ for (const [what, options] of [
   test(`${what} is left alone: its comments are never taken`, async () => {
     const t = await setup(options);
     assert.equal(await t.upkeep({ takeNewComments: () => assert.fail('comments taken') }), 'skipped');
+  });
+}
+
+for (const [phase, asked] of [['building', ['KAN-1 on #1']], ['blocked', []]]) {
+  test(`more comments are asked for only while the card is with the team: ${phase}`, async () => {
+    const t = await setup({ phase });
+    const askedFor = [];
+    await t.upkeep({ takeMoreComments: async (card, rec) => { askedFor.push(`${card.ticket} on #${rec.number}`); } });
+    assert.deepEqual(askedFor, asked);
   });
 }
 
@@ -760,6 +794,11 @@ function assertBothKept(t, why) {
   assert.ok(t.lines.some((l) => l.includes(line)), t.lines.join('\n'));
 }
 
+function assertNoLaterTry(t) {
+  assert.deepEqual(t.left.all(), []);
+  assert.ok(!t.lines.some((line) => line.includes('tries again')), t.lines.join('\n'));
+}
+
 function assertBothRemoved(t) {
   assert.equal(t.hasBranch(), false, 'the branch is deleted');
   assert.equal(existsSync(t.worktree), false, 'the worktree is removed');
@@ -776,6 +815,7 @@ for (const [state, phase] of [['CLOSED', 'blocked'], ['CLOSED', 'building'], ['M
     t.setPr({ state });
     await t.upkeep();
     assertBothKept(t, 'it has commits that GitHub lacks');
+    assertNoLaterTry(t);
   });
 }
 
@@ -808,12 +848,26 @@ test('a commit that the stopped build pushed last is on GitHub, so its branch go
   assertBothRemoved(t);
 });
 
-test('both are kept when GitHub cannot say what the pull request held', async () => {
+test('both are kept for a later try when GitHub cannot say what the pull request held', async () => {
   const t = await setup({ phase: 'review' });
+  const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
   git(['--git-dir', t.remote, 'update-ref', '-d', 'refs/pull/1/head']);
   t.setPr({ state: 'CLOSED' });
   assert.equal(await t.upkeep(), 'backlog');
-  assertBothKept(t, 'temper could not compare it with GitHub');
+  assertBothKept(t, 'temper could not compare it with GitHub: ');
+  assert.ok(t.lines.some((line) => line.endsWith(', and tries again')), t.lines.join('\n'));
+  assert.deepEqual(t.prs.all(), []);
+  const { id: cardId, projectId } = t.card;
+  assert.deepEqual(t.left.all(), [{ cardId, projectId, branch: t.branch, number: 1, url: URL, tip }]);
+});
+
+test('the branch is noted for a later try before the pull request is forgotten, as temper can be killed in between', async () => {
+  const t = await setup({ phase: 'review' });
+  git(['--git-dir', t.remote, 'update-ref', '-d', 'refs/pull/1/head']);
+  t.setPr({ state: 'MERGED' });
+  const followedAtNote = [];
+  await t.upkeep({ left: { add: () => followedAtNote.push(t.prs.all().length) } });
+  assert.deepEqual([followedAtNote, t.prs.all()], [[1], []]);
 });
 
 test('both are kept when git cannot say whether the branch is there', async () => {
@@ -825,6 +879,7 @@ test('both are kept when git cannot say whether the branch is there', async () =
   assert.equal(await t.upkeep(), 'backlog');
   writeFileSync(ref, tip);
   assertBothKept(t, 'temper could not compare it with GitHub');
+  assertNoLaterTry(t);
 });
 
 test('both are kept when git may not read the branch', async () => {
@@ -835,6 +890,7 @@ test('both are kept when git may not read the branch', async () => {
   assert.equal(await t.upkeep(), 'backlog');
   chmodSync(ref, 0o644);
   assertBothKept(t, 'temper could not compare it with GitHub');
+  assertNoLaterTry(t);
 });
 
 test('a branch that is gone from the clone already leaves nothing to keep', async () => {

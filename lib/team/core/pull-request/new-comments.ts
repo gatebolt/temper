@@ -3,10 +3,18 @@ import { isByTemper, markIn, markText, type PrReply, type ReplyMark } from './re
 
 export type Promised = { ids: readonly string[]; isChanged: boolean };
 
+const ANSWERS_NOTHING = /^(?:stopped-|seen$)/;
+
 export function newComments(all: readonly PrComment[], taken: readonly string[]): PrComment[] {
-  const answered = marksOfReplies(all).filter(({ moment }) => !moment.startsWith('stopped-'));
+  const answered = marksOfReplies(all).filter(({ moment }) => !ANSWERS_NOTHING.test(moment));
   const known = new Set([...taken, ...answered.flatMap(({ ids }) => ids)]);
   return all.filter(({ id, text }) => !isByTemper(text) && !known.has(id));
+}
+
+// Whether temper's replies name each of these comments. A stop doesn't count: the team can start after it.
+export function isToldOf(all: readonly PrComment[], ids: readonly string[]): boolean {
+  const named = marksOfReplies(all).flatMap((mark) => (mark.moment.startsWith('stopped-') ? [] : mark.ids));
+  return ids.every((id) => named.includes(id));
 }
 
 export function promisedComments(all: readonly PrComment[]): Promised | null {
@@ -38,10 +46,16 @@ export function isPosted(all: readonly PrComment[], { mark }: PrReply): boolean 
   return marksOfReplies(all).some((posted) => markText(posted) === mark);
 }
 
+// Not once "Ready to merge" names all of its comments: the user may have deleted it.
+export function isOwed(all: readonly PrComment[], reply: PrReply): boolean {
+  const ids = markIn(reply.mark)?.ids ?? [];
+  return !isPosted(all, reply) && !marksOfReplies(all).some((mark) => closesPromise(mark, ids));
+}
+
 function marksOfReplies(all: readonly PrComment[]): ReplyMark[] {
   return all.flatMap(({ text }) => (isByTemper(text) ? (markIn(text) ?? []) : []));
 }
 
 function closesPromise({ moment, ids }: ReplyMark, promised: readonly string[]): boolean {
-  return (moment === 'ready' || moment === 'restarted') && promised.every((id) => ids.includes(id));
+  return moment === 'ready' && promised.every((id) => ids.includes(id));
 }

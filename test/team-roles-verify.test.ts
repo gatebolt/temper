@@ -326,6 +326,7 @@ const QUIET: Note = {
   quietMinutes: 15,
   runningNow: 'node --test test/import.test.ts, for 14 minutes',
   log: '~/.claude/projects/x/3f2a.jsonl',
+  worktree: '/w/.claude/worktrees/kan-1-export-csv',
   lastLook: null,
 };
 const PROOF_OF_LOOK = ['cause: the import test is slow', ...EVIDENCE];

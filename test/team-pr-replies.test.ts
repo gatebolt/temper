@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isPosted, type Promised } from '../lib/team/core/pull-request/new-comments.ts';
-import {
-  changedReply,
-  readReply,
-  readyReply,
-  restartedReply,
-  stoppedReply,
-} from '../lib/team/core/pull-request/replies.ts';
+import { changedReply, readReply, readyReply, seenReply, stoppedReply } from '../lib/team/core/pull-request/replies.ts';
 import { isByTemper, markIn, type Moment, type PrReply } from '../lib/team/core/pull-request/reply-mark.ts';
 import type { CommentAnswer, PrComment } from '../lib/team/core/types.ts';
 
@@ -41,7 +35,14 @@ Don't merge yet.`;
 
 const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
 const CHANGE = { summary: 'the button now says "Download"', commit: COMMIT };
-const STOP = { at: 1_766_750_400_000, ticket: 'TEMPER-9', happened: 'QA failed three times', needed: 'say what to do' };
+const STOP = {
+  at: 1_766_750_400_000,
+  ticket: 'TEMPER-9',
+  happened: 'QA failed three times',
+  questions: [],
+  needed: 'say what to do',
+};
+const ASKED = { ...STOP, happened: 'The Engineer (the whole card, round 2) asks you:' };
 const promised = (comments: readonly PrComment[], isChanged: boolean): Promised => ({
   ids: comments.map(({ id }) => id),
   isChanged,
@@ -51,12 +52,8 @@ const withoutMark = ({ text, mark }: PrReply) => {
   return text.slice(0, -`\n\n${mark}`.length);
 };
 
-const RESTARTED =
-  "🔧 temper: temper has restarted, so it can't act on this. " +
-  'Make the change on the branch yourself, or make a new card for it.';
-
 type Case = { name: string; reply: PrReply; moment: Moment; text: string; unclear?: string[] };
-const casesFor = (comments: readonly PrComment[], read: string, quotes: string): Case[] => [
+const casesFor = (comments: readonly PrComment[], read: string): Case[] => [
   {
     name: 'read',
     reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)),
@@ -90,12 +87,6 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
       '🔧 temper: the team has stopped: QA failed three times. ' +
       "What is needed, on the card TEMPER-9: say what to do. Don't merge yet.",
   },
-  {
-    name: 'restarted',
-    reply: restartedReply(comments),
-    moment: 'restarted',
-    text: `${quotes}\n\n${RESTARTED}`,
-  },
 ];
 
 const ONE_READ = `> The button should say "Download"
@@ -103,12 +94,10 @@ const ONE_READ = `> The button should say "Download"
 🔧 temper: Tech lead: the button's text becomes "Download". The Engineer makes this change.
 
 Don't merge yet.`;
-const ONE_QUOTE = '> The button should say "Download"';
-const THREE_QUOTES = `${ONE_QUOTE}\n\n> lib/export/csv.ts:12: Why not JSON?\n\n> Move the button`;
 
 for (const [comments, cases] of [
-  [[BUTTON], casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
-  [THREE, casesFor(THREE, THREE_READ, THREE_QUOTES)],
+  [[BUTTON], casesFor([BUTTON], ONE_READ)],
+  [THREE, casesFor(THREE, THREE_READ)],
 ] as const) {
   for (const { name, reply, moment, text, unclear = [] } of cases) {
     test(`${name}, to ${comments.length} comment(s): the exact text, and a mark that is read back`, () => {
@@ -193,10 +182,44 @@ test('a quote is cut at 300 characters and words at 1,000, before their markup i
     `> ${escaped(300)}\n\n🔧 temper: Tech lead: no change needed: ${escaped(1_000)}.`,
   );
   const asIs = '*'.repeat(300);
-  assert.ok(restartedReply([{ ...BUTTON, text: asIs }]).text.startsWith(`> ${'\\*'.repeat(300)}\n\n`));
+  assert.ok(readOne(asIs, { kind: 'no change', words: 'no' }).text.startsWith(`> ${'\\*'.repeat(300)}\n\n`));
   assert.ok(changedReply([BUTTON], { ...CHANGE, summary: long }).text.includes(`${escaped(1_000)} (abc1234).`));
   const stopped = stoppedReply([BUTTON], { ...STOP, happened: long, needed: long }).text;
   assert.equal(stopped.split(`: ${escaped(1_000)}.`).length, 3);
+});
+
+for (const [what, questions, list] of [
+  [
+    'one question',
+    ['Which file? A: csv.ts (recommended), B: rows.ts'],
+    '- Which file? A: csv.ts (recommended), B: rows.ts',
+  ],
+  ['three questions', ['Which file?', 'Is a header\nneeded?', 'Why?'], '- Which file?\n- Is a header needed?\n- Why?'],
+] as const) {
+  test(`a stop with ${what} shows each as an item of a list, and then how to answer`, () => {
+    const reply = stoppedReply([BUTTON], { ...ASKED, questions });
+    assert.equal(
+      withoutMark(reply),
+      `🔧 temper: the team has stopped: The Engineer (the whole card, round 2) asks you:
+
+${list}
+
+What is needed, on the card TEMPER-9: say what to do. Don't merge yet.`,
+    );
+    assert.deepEqual(markIn(reply.text), { moment: 'stopped-1766750400000', ids: ['comment-1'], unclear: [] });
+  });
+}
+
+test('a question of 5,000 characters is shown whole, and one of more than 6,000 is cut', () => {
+  const whole = 'a'.repeat(5_000);
+  assert.ok(stoppedReply([BUTTON], { ...ASKED, questions: [whole] }).text.includes(`\n- ${whole}\n\nWhat is needed`));
+  const cut = stoppedReply([BUTTON], { ...ASKED, questions: ['a'.repeat(7_000), 'Why?'] }).text;
+  assert.ok(cut.includes(`\n- ${'a'.repeat(6_000)} … cut to fit\n- Why?\n`));
+});
+
+test('backticks are taken out before a text is cut, so they take no room', () => {
+  const words = `${'`'.repeat(900)}${'a'.repeat(1_000)}`;
+  assert.ok(changedReply([BUTTON], { ...CHANGE, summary: words }).text.includes(`: ${'a'.repeat(1_000)} (abc1234).`));
 });
 
 // GitHub refuses a comment of more than 65,536 characters.
@@ -209,19 +232,62 @@ test('very many comments are cut to fit, but the mark and "Don\'t merge yet." st
   );
   assert.ok(withoutMark(read).endsWith("\n… cut to fit\n\nDon't merge yet."));
   assert.equal(withoutMark(read).length, 60_000 + "\n… cut to fit\n\nDon't merge yet.".length);
-  const restarted = restartedReply(many);
-  assert.ok(withoutMark(restarted).endsWith(`\n… cut to fit\n\n${RESTARTED}`));
   const ready = readyReply(promised(many, true), many);
   assert.match(withoutMark(ready), /\n… cut to fit\n\n🔧 temper: .* or merge without an answer\.$/);
-  for (const reply of [read, restarted, ready]) {
+  for (const reply of [read, ready]) {
     assert.ok(reply.text.length < 65_536);
     assert.equal(markIn(reply.text)?.ids.length, 120);
   }
 });
 
+const THREE_QUOTED = `> The button should say "Download"
+
+> lib/export/csv.ts:12: Why not JSON?
+
+> Move the button`;
+const ONE_QUOTED = '> The button should say "Download"';
+
+for (const [start, said] of [
+  [
+    { kind: 'after', ticket: 'TEMPER-201' },
+    "🔧 temper: I have read this. I finish TEMPER-201 first, then the team starts on it. Don't merge yet.",
+  ],
+  [{ kind: 'now' }, "🔧 temper: I have read this, and the team starts on it now. Don't merge yet."],
+  [{ kind: 'later' }, "🔧 temper: I have read this, and the team starts on it as soon as it can. Don't merge yet."],
+] as const) {
+  test(`comments are said to be read when the team starts ${start.kind}`, () => {
+    for (const [comments, quotes] of [
+      [[BUTTON], ONE_QUOTED],
+      [THREE, THREE_QUOTED],
+    ] as const) {
+      const reply = seenReply(comments, start);
+      assert.equal(withoutMark(reply), `${quotes}\n\n${said}`);
+      assert.deepEqual(markIn(reply.text), { moment: 'seen', ids: comments.map(({ id }) => id), unclear: [] });
+      assert.ok(isByTemper(reply.text));
+    }
+  });
+}
+
+test('the longer the mark, the less of the comments is quoted, so that GitHub takes the reply', () => {
+  const markup = '*'.repeat(1_000);
+  const many = Array.from({ length: 400 }, (_, i) => ({ ...BUTTON, id: `comment-${3_012_345_678 + i}`, text: markup }));
+  const answers = many.map((_, i) => ({ n: i + 1, kind: 'unclear', words: markup }) as const);
+  for (const reply of [
+    readReply(many, answers),
+    seenReply(many, { kind: 'later' }),
+    readyReply(promised(many, true), many),
+    stoppedReply(many, { ...ASKED, questions: Array(12).fill('*'.repeat(6_000)) }),
+  ]) {
+    assert.ok(reply.text.length < 65_536, String(reply.text.length));
+    assert.equal(markIn(reply.text)?.ids.length, 400);
+    assert.match(reply.text, /\n… cut to fit\n/);
+  }
+});
+
 for (const [what, text, shown] of [
   ['the end of an HTML comment', 'a --> b <!-- c', 'a --> b \\<!-- c'],
-  ['a backtick fence', '```\ncode\n```', '\\`\\`\\` code \\`\\`\\`'],
+  ['a backtick fence', '```\ncode\n```', 'code'],
+  ['code in backticks', 'use `a_b`, not ``c``', 'use a_b, not c'],
   ['a tilde fence', '~~~\ncode', '\\~\\~\\~ code'],
   ['a new line', 'a\n\nb\r\nc', 'a b c'],
   ['a lone carriage return', 'a\r\r@bob', 'a @\u200Bbob'],
@@ -241,7 +307,7 @@ for (const [what, text, shown] of [
     const others = [
       changedReply([BUTTON], { ...CHANGE, summary: text }),
       stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
-      restartedReply([{ ...BUTTON, text }]),
+      stoppedReply([BUTTON], { ...ASKED, questions: [text] }),
       readyReply(promised([BUTTON], false), [{ ...BUTTON, text }]),
     ];
     for (const reply of others) assert.ok(reply.text.includes(shown));
@@ -256,8 +322,8 @@ test('a reply that is among the comments again is posted, one for another commit
   const asComment = ({ text }: PrReply): PrComment => ({ id: 'comment-50', author: 'ana', text, place: null });
   const changed = changedReply(THREE, CHANGE);
   const stopped = stoppedReply(THREE, STOP);
-  const all = [...THREE, asComment(changed), asComment(stopped), asComment(restartedReply(THREE))];
-  for (const reply of [changed, stopped, restartedReply(THREE)]) assert.equal(isPosted(all, reply), true);
+  const all = [...THREE, asComment(changed), asComment(stopped)];
+  for (const reply of [changed, stopped]) assert.equal(isPosted(all, reply), true);
   assert.equal(isPosted(all, changedReply(THREE, { ...CHANGE, commit: 'f'.repeat(40) })), false);
   assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, at: STOP.at + 1 })), false);
   assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS)), false);

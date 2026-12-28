@@ -197,9 +197,10 @@ const texts: readonly [string, Note, string][] = [
       quietMinutes: 15,
       runningNow: 'node --test test/import.test.ts, for 14 minutes',
       log: '~/.claude/projects/x/3f2a.jsonl',
+      worktree: '/w/.claude/worktrees/kan-1-export-csv',
       lastLook: 'working, the test had used 6 minutes of processor time',
     },
-    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: node --test test/import.test.ts, for 14 minutes\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: working, the test had used 6 minutes of processor time`,
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: node --test test/import.test.ts, for 14 minutes\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: working, the test had used 6 minutes of processor time`,
   ],
   [
     'a quiet-session note with nothing running and no look before',
@@ -209,9 +210,10 @@ const texts: readonly [string, Note, string][] = [
       quietMinutes: 15,
       runningNow: null,
       log: '~/.claude/projects/x/3f2a.jsonl',
+      worktree: '/w/.claude/worktrees/kan-1-export-csv',
       lastLook: null,
     },
-    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: none`,
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
   ],
 ];
 
@@ -237,12 +239,12 @@ test('noteText: its finding lines read back as the findings they came from', () 
   assert.deepEqual(readFindings(items, 'R'), [blocking, minor]);
 });
 
-const refused: RetryNote = {
+const refused = {
   reason: 'handoff-refused',
   to: 'engineer',
   about: { role: 'engineer', task: 2, round: 2 },
   why: 'tests is missing',
-};
+} satisfies RetryNote;
 const refusedLines = [
   'Handoff refused:',
   'from: watcher',
@@ -254,6 +256,29 @@ const refusedLines = [
 
 test('a refused report stands above the job note, which stays as it was', () => {
   assert.equal(noteFileText(reviewNote, [refused]), [...refusedLines, '', noteText(reviewNote)].join('\n'));
+});
+
+for (const [reason, title] of [
+  ['session-crashed', 'Crashed:'],
+  ['session-stuck', 'Stuck:'],
+] as const) {
+  test(`a try that ended as ${reason} is told, with what to do now`, () => {
+    assert.deepEqual(retryNoteText({ ...refused, reason, why: 'no memory\nleft' }).split('\n'), [
+      title,
+      ...refusedLines.slice(1, -1),
+      'why: no memory left',
+      'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.',
+    ]);
+  });
+}
+
+test('a try that could not be started is told, and that it left no work', () => {
+  assert.deepEqual(retryNoteText({ ...refused, reason: 'session-not-started', why: 'no room' }).split('\n'), [
+    'Not started:',
+    ...refusedLines.slice(1, -1),
+    'why: no room',
+    'what to do: your job as it was. The last session never ran, so it left no work.',
+  ]);
 });
 
 test('the newest reason stands on top of the older ones', () => {

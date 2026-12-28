@@ -34,9 +34,15 @@ const ANSWER_COMMENTS_RULE = [
   "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
 ].join(' ');
 
+const NEVER_MIND_RULE = [
+  '"Never mind", in any words, drops what it is about: the question is closed, and the change is not made. Say no change then.',
+  'When that change is on the branch already, say change, and that it is taken out again.',
+  'When a newer comment settles an older one, decide under the newest, in a sentence that says all of it without the older one. Under the older one say no change, and that the newer comment settles it.',
+].join(' ');
+
 function earlierAnswersRule({ slug }: Pick<Invocation, 'slug'>): string {
   const scratch = scratchDir(slug);
-  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again.`;
+  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again. ${NEVER_MIND_RULE}`;
 }
 
 const MAKE_CHANGES_RULE =
@@ -44,6 +50,15 @@ const MAKE_CHANGES_RULE =
 
 function changesAskedForRule({ slug }: Pick<Invocation, 'slug'>): string {
   return `People can ask for changes on the pull request once the card is built. A report of the Tech lead in \`${scratchDir(slug)}handoffs/\` then has a \`${COMMENTS.key}\` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.`;
+}
+
+const PUBLIC_SUMMARY_RULE =
+  "Your summary can be shown on the pull request. Say there what is different now, in words that a reader who doesn't know the team understands: no finding ids and no names of the team's steps. For a change in a doc, say why the doc changes.";
+const NOT_A_CRITERION_RULE =
+  "A comment, such as P2, is never one of the card's criteria, so give it no line there. Try what it changed under the criterion that it touches. When it touches none, say in the summary what you tried and saw.";
+
+function changesForAnswerRule({ note, slug }: Invocation): string {
+  return isAnswered(note) ? changesAskedForRule({ slug }) : '';
 }
 
 function isAboutComments({ note }: Invocation): boolean {
@@ -152,6 +167,9 @@ function testOrderRules(invocation: Invocation): string {
   return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
 }
 
+const NAMED_LINES_RULE =
+  "After your session, temper opens each file that you name with a line. When one isn't there, your look doesn't count. So name a file that will still be there, by its path in the worktree or its full path, and never one in `$TMPDIR`, which is deleted when you end.";
+
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: ({ slug }) =>
     paragraphs(
@@ -169,6 +187,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
         `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
       ),
       decisionRule(invocation),
+      changesForAnswerRule(invocation),
     );
   },
   'tech-lead': (invocation) =>
@@ -176,23 +195,30 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
       answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
+      changesForAnswerRule(invocation),
     ),
   engineer: (invocation) =>
     paragraphs(
       wholeCardFixRule(invocation),
+      invocation.task === 'card' ? paragraphs(changesAskedForRule(invocation), PUBLIC_SUMMARY_RULE) : '',
       isAboutComments(invocation) ? MAKE_CHANGES_RULE : '',
       conflictRule(invocation),
       outsideDesignRule(invocation),
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),
+  investigator: ({ note }) => (note?.reason === 'quiet-session' ? NAMED_LINES_RULE : ''),
   'tech-writer': (invocation) =>
-    paragraphs(movedWorkRule(invocation), `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`),
+    paragraphs(
+      changesAskedForRule(invocation),
+      movedWorkRule(invocation),
+      `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
+    ),
   qa: ({ note, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
-    return paragraphs(changesAskedForRule({ slug }), levelAndShots);
+    return paragraphs(changesAskedForRule({ slug }), NOT_A_CRITERION_RULE, levelAndShots);
   },
   check: ({ gates, base, retryNotes, slug }) =>
     paragraphs(

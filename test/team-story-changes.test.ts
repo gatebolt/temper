@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { becauseOf } from '../lib/team/core/ticket/story-changes.ts';
+import { withInvestigation } from '../lib/team/core/ticket/investigations.ts';
+import { becauseOf, couldNotLookAt, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
+import { newStory, type CardStory, type StepCost } from '../lib/team/core/ticket/story.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
 const BY_A_ROLE = 'Written by a role or a person.';
 const REVIEWER: HandoffName = { role: 'reviewer', task: 1, round: 1, sessionId: 'a-session' };
 const ARCHITECT: HandoffName = { role: 'architect', task: 'card', round: 1, sessionId: 'a-session' };
 const COMMITS = { startCommit: 'a', endCommit: 'b' };
-const SO_FAR: RoundSoFar = { startCommit: 'a', sessions: [], refusedTries: [], model: 'Opus', reason: BY_A_ROLE };
+const SO_FAR: RoundSoFar = { startCommit: 'a', sessions: [], failedTries: [], model: 'Opus', reason: BY_A_ROLE };
 
 const blocking = (id: string): Finding => ({ id, severity: 'blocking', location: BY_A_ROLE, text: BY_A_ROLE });
 const minor = (id: string): Finding => ({ id, severity: 'minor', location: null, text: BY_A_ROLE });
@@ -70,6 +72,7 @@ const BECAUSE = {
   ],
   'user-answered': [[{ kind: 'user-answered', answer: BY_A_ROLE, comments: ['c1'] }, 'you answered']],
   retried: [[{ kind: 'retried' }, 'you moved the card to Ready']],
+  'claude-back': [[{ kind: 'claude-back' }, 'Claude answers again']],
   'others-committed': [[{ kind: 'others-committed', from: 'a', to: 'b' }, 'others committed to the branch']],
   'base-merged': [[{ kind: 'base-merged' }, 'temper merged the base branch']],
   'scratch-cleared': [[{ kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch']],
@@ -87,4 +90,120 @@ test('why it is the turn of this step comes from the last event, and is never wh
 
 test('before the first event, it is that temper has claimed the card', () => {
   assert.equal(becauseOf([]), 'temper has claimed the card');
+});
+
+const LOOK: LookOnCard = {
+  at: 1_000,
+  worker: 'the Engineer (task 2)',
+  ticket: 'KAN-1',
+  about: { role: 'engineer', task: 2 },
+  quietMinutes: 15,
+  running: null,
+  verdict: { result: 'working', cause: 'the test reads `a.csv`', evidence: [] },
+  stopBecause: null,
+  temperDid: 'left-alone',
+  metOutage: false,
+  session: null,
+};
+const LOOKED = 'The Investigator looked at the Engineer (task 2), quiet for 15 minutes';
+
+test('a look goes on the card with its cost, note and report, and leaves what is now and next to the role', () => {
+  const story = { ...newStory(0), now: 'the Engineer (task 2) is at work', next: 'the Reviewer (task 2)' };
+  const [note, log] = ['start-message.md', 'log.md'].map((name) => ({ name, url: `https://k/${name}` }));
+  const session = {
+    sessionId: 'a-session',
+    endedAt: 2_000,
+    cost: 0.25,
+    note: 'Quiet session:',
+    noteLinks: [note],
+    report: 'look: working',
+    ending: ['exit: code 0'],
+    links: [log],
+    missing: [{ name: 'a.jsonl', reason: 'it is empty', keptAt: null }],
+  };
+  const to = 'the Investigator, about the Engineer (task 2)';
+  const { investigations, ...others } = lookEnded(story, { ...LOOK, session });
+  assert.deepEqual(investigations, withInvestigation('KAN-1', [], LOOK));
+  assert.deepEqual(others, {
+    steps: [
+      { at: 2_000, text: `${LOOKED}: working, the test reads \\\`a.csv\\\``, cost: 0.25 },
+      { at: 2_000, text: 'a.jsonl is not attached: it is empty. There is no copy of it', cost: 'none' },
+    ],
+    notes: [{ at: 1_000, to, text: 'Quiet session:', links: [note] }],
+    reports: [
+      { at: 2_000, from: to, sessionId: 'a-session', text: 'look: working', ending: ['exit: code 0'], links: [log] },
+    ],
+  });
+});
+
+test('a look that could not start is one step without a cost, and a very long cause is cut', () => {
+  const verdict = { result: 'failed', cause: 'x'.repeat(9_000), evidence: [] } as const;
+  const { steps, notes, reports } = lookEnded(newStory(0), { ...LOOK, verdict });
+  assert.deepEqual(steps, [{ at: 1_000, text: `${LOOKED}: failed, ${'x'.repeat(500)} … cut to fit`, cost: 'none' }]);
+  assert.deepEqual([notes, reports], [[], []]);
+});
+
+describe('looks that meet an outage', () => {
+  const meets = (story: CardStory, more: Partial<LookOnCard>): CardStory => ({
+    ...story,
+    ...lookEnded(story, {
+      ...LOOK,
+      verdict: { result: 'failed', cause: 'no', evidence: [] },
+      metOutage: true,
+      ...more,
+    }),
+  });
+  const costing = (cost: StepCost): Partial<LookOnCard> => ({
+    session: {
+      sessionId: 'a',
+      endedAt: 2_000,
+      cost,
+      note: null,
+      noteLinks: [],
+      report: null,
+      ending: [],
+      links: [],
+      missing: [],
+    },
+  });
+  const first = meets(newStory(0), costing(0.25));
+
+  test('one after another they share a step, with the cost of all, and each has its report', () => {
+    const { steps, reports } = meets(meets(first, costing(0.5)), costing('none'));
+    assert.deepEqual(
+      steps.map(({ text, cost }) => [text, cost]),
+      [[`${LOOKED}: failed, no. 3 looks in a row met this outage`, 0.75]],
+    );
+    assert.equal(reports.length, 3);
+  });
+
+  test('a cost that is not known stays on the card beside the known ones', () => {
+    const { steps } = meets(first, costing('unknown'));
+    assert.deepEqual(
+      steps.map(({ cost }) => cost),
+      [0.25, 'unknown'],
+    );
+  });
+
+  test('a look after the role spoke has a step of its own', () => {
+    const MINUTE = 60_000;
+    const later = (minutes: number, quietMinutes: number) =>
+      meets(first, { at: minutes * MINUTE, quietMinutes, ...costing(0.25) }).steps.length;
+    assert.deepEqual([later(30, 30), later(30, 15)], [1, 2]);
+  });
+
+  test('a look at another role, and one that met something else, has a step of its own', () => {
+    assert.equal(meets(first, { worker: 'the Reviewer (task 2)' }).steps.length, 2);
+    const other = meets(first, { metOutage: false });
+    assert.equal(other.steps.length, 2);
+    assert.equal(meets(other, {}).steps.length, 3);
+  });
+});
+
+test('why a quiet role could not be looked at: without an error nothing is quoted, and markup in one is escaped', () => {
+  const said = (error: string) => couldNotLookAt('the Engineer (task 2)', 'billing', error).now;
+  const start =
+    "the Engineer (task 2) is quiet, and the Investigator could not look at it: Claude can't be used because of a billing problem";
+  assert.ok(said('').startsWith(`${start}. To put that right: check the billing of the Claude account. temper looks`));
+  assert.ok(said('see `a`\nand more').startsWith(`${start} (see \\\`a\\\` and more). To put that right: `));
 });

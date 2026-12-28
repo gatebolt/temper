@@ -27,7 +27,7 @@ import { versionText } from './version.ts';
 import type { LandingFailure } from './team/core/decisions/history.ts';
 import { stopForMain } from './team/core/decisions/main-gates.ts';
 import {
-  leftToUser, notStarted, othersPushed, othersPushedAndLeftToUser, stopped, withDetails,
+  leftToUser, notGivenToTeam, notStarted, othersPushed, othersPushedAndLeftToUser, stopped, withDetails,
 } from './team/core/decisions/stops.ts';
 import {
   looksAtMain, pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
@@ -517,6 +517,16 @@ function refreshClone({ clone, host, main, step }: Pick<Land, 'clone' | 'host' |
 
 const PR_LINE = /^PR: /;
 
+export const hasPrLine = ({ description }: Pick<Card, 'description'>) =>
+  description.split('\n').some((line) => PR_LINE.test(line));
+
+// Null for a pull request of another repo too.
+export function numberInPrLine({ description }: Pick<Card, 'description'>, repo: string): number | null {
+  const line = description.split('\n').find((one) => PR_LINE.test(one));
+  const [, found, number] = /\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)\s*$/.exec(line ?? '') ?? [];
+  return found === repo ? Number(number) : null;
+}
+
 function withPrLine(description: string, url: string) {
   const rest = description.split('\n').filter((l) => !PR_LINE.test(l)).join('\n').replace(/^\n+/, '');
   return rest ? `PR: ${url}\n\n${rest}` : `PR: ${url}`;
@@ -571,10 +581,12 @@ async function finishInitiativeFix({ card, board, prs, target, step }: Land): Pr
 }
 
 // What a refusal quotes, from GitHub or a gate, can hold a secret.
-async function leaveToUser(land: Land, refusal: Refusal, branch: string | null): Promise<LandResult> {
+async function leaveToUser(
+  land: Land, refusal: Refusal, branch: string | null, whyNotSent: string | null,
+): Promise<LandResult> {
   const { board, card, secrets, step } = land;
   const reason = redact(refusal.message, withJsonForms(secrets()));
-  const happened = withDetails('temper could not land the card', [reason]);
+  const happened = notGivenToTeam(withDetails('temper could not land the card', [reason]), whyNotSent);
   const whatToDo = land.isHeld(card) ? refusal.whatToDo : refusal.whatToDoAlone;
   await land.block(card, branch === null ? notStarted(happened) : whatToDo(happened, branch));
   await board.unlabel(card.id, LABEL.readyToLand);
@@ -729,12 +741,11 @@ export async function landCard({
   }
   if (refusal) {
     const { failure } = refusal;
-    if (failure !== null && await sendToTeam(card, { kind: 'landing-failed', failure })) {
-      return { ok: false, reason: refusal.message };
-    }
+    const sent = failure === null ? null : await sendToTeam(card, { kind: 'landing-failed', failure });
+    if (sent?.isSent) return { ok: false, reason: refusal.message };
     movedTo = await movedAwayTo(land);
     if (movedTo !== null) return leaveWhereMoved(land, movedTo);
-    return leaveToUser(land, refusal, branch);
+    return leaveToUser(land, refusal, branch, sent?.whyNot ?? null);
   }
   if (kind === 'ticket') return finishTicket(land, branch as string, outcome as Pr);
   if (kind === 'project') return finishProject(land, branch, outcome as string);

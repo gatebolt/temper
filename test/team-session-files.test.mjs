@@ -238,8 +238,8 @@ test('notes with a secret in their path are found and attached, without it in th
   assert.equal(textOf('source-***.md'), '# Quotes\n');
 });
 
-async function setUpQa(shots) {
-  const t = await setUp({ role: 'qa' });
+async function setUpQa(shots, options = {}) {
+  const t = await setUp({ role: 'qa', ...options });
   mkdirSync(join(t.worktree, SHOTS), { recursive: true });
   for (const [name, content] of Object.entries(shots)) writeFileSync(join(t.worktree, SHOTS, name), content);
   return t;
@@ -267,6 +267,19 @@ test('a screenshot that cannot be read is missing, and the ones after it are att
   assert.match(missing[1].reason, /is not a regular file/);
   assert.deepEqual(posts, missing.map(noteOf));
   assert.equal(names().at(-1), 'c2-there.png');
+});
+
+test('a screenshot over the upload limit is not attached, with its size and path, and the next one is', async () => {
+  const uploadLimitBytes = 2_000;
+  const [atLimit, over] = [Buffer.alloc(uploadLimitBytes, 'a'), Buffer.alloc(uploadLimitBytes + 1, 'b')];
+  const { files, order, posts, worktree } = await setUpQa(
+    { 'c1-over.png': over, 'c2-at-limit.png': atLimit }, { limits: { uploadLimitBytes } });
+  const { links, missing } = await files.attachHistory(order, [`${SHOTS}c1-over.png`, `${SHOTS}c2-at-limit.png`]);
+  const reason = 'it is too large to attach: 2001 bytes, and the limit is 2000';
+  assert.deepEqual(missing, [missingFile('c1-over.png', reason, join(worktree, SHOTS, 'c1-over.png'))]);
+  assert.deepEqual(posts, missing.map(noteOf));
+  assert.ok(links.some(({ name }) => name.startsWith('c2-at-limit.png')), JSON.stringify(links));
+  assert.ok(!names().some((name) => name.startsWith('c1-over')));
 });
 
 test('a screenshot reached through a symlink is never read, wherever in its path the link is', async () => {

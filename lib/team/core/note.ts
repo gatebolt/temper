@@ -104,6 +104,7 @@ function quietSessionLines(note: Extract<Note, { reason: 'quiet-session' }>): st
     `quiet for: ${note.quietMinutes} minutes`,
     `running now: ${note.runningNow ?? 'none'}`,
     `log: ${note.log}`,
+    `worktree: ${note.worktree}`,
     `last look: ${note.lastLook ?? 'none'}`,
   ];
 }

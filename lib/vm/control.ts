@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import type { CurrentCard } from '../watch/types.ts';
 import type { Vm } from './context.ts';
+import { finishing } from './finishing.ts';
 import { readMark, writeMark } from './install-mark.ts';
 import { lockHolder, runningText } from './lock.ts';
 import type { Command } from './main.ts';
@@ -10,6 +11,7 @@ import {
   activity,
   disable,
   enable,
+  isWatcherUp,
   otherCopy,
   readStatus,
   renewUnit,
@@ -18,6 +20,8 @@ import {
   unfit,
 } from './service.ts';
 import type { ServiceState } from './service.ts';
+import { leftByEndedWatcher, reportedCard, showStop } from './show-stop.ts';
+import { waitingCards } from './waiting-cards.ts';
 
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
 export const NOT_RENEWED = "The service file couldn't be renewed";
@@ -46,10 +50,6 @@ function isBusy(vm: Vm) {
   if (holder) vm.err(runningText(holder));
   return holder !== null;
 }
-
-// What the watcher is doing with the card, as a sentence without its full stop.
-export const atWork = ({ ticket, phase }: CurrentCard) =>
-  phase === 'land' ? `${ticket}'s pull request is being opened` : `${ticket} is being built`;
 
 // What comes of a card that is cut off, as a sentence without its full stop.
 export const afterCutOff = ({ ticket, phase }: CurrentCard) =>
@@ -98,18 +98,17 @@ export const resume: Command = {
 
 Undo pause: start taking cards again.
 
-It doesn't switch on a watcher that is stopped: temper start does.`,
+It doesn't switch temper on when it is off: temper start does, and resume says so.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
-    if (!readPause(vm.home)) {
-      vm.out('Not paused, so there is nothing to resume.');
-      return 0;
-    }
     const state = await serviceState(vm);
-    clearPause(vm.home);
-    if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
-    else vm.out(`Resumed. ${state === 'missing' ? NOT_INSTALLED : STOPPED}`);
+    const wasPaused = readPause(vm.home) !== null;
+    if (wasPaused) clearPause(vm.home);
+    if (state === 'stopped') vm.out('temper is off. Type: temper start');
+    else if (!wasPaused) vm.out('Not paused, so there is nothing to resume.');
+    else if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
+    else vm.out(`Resumed. ${NOT_INSTALLED}`);
     return 0;
   },
 };
@@ -123,42 +122,50 @@ Switch the watcher off now. A card being built is cut off and goes to
 Blocked, and is not built again until you act on its NEEDS YOU comment. A pull
 request being opened is opened after temper start.
 
-It asks first when a card is being built or its pull request is being opened.
-The watcher stays off until temper start, also after a reboot, and open PRs
-aren't followed meanwhile. To let the card finish, use temper pause.`,
+It shows each step once it is done, such as saving the unfinished work, and then
+where the card is and how to go on with it. The watcher stays off until temper
+start, also after a reboot, and open PRs aren't followed meanwhile. To let the
+card finish, use temper pause.`,
   async run(args, vm) {
     takesNothing(args);
-    const state = await serviceState(vm);
-    if (state === 'missing') {
+    const active = await activity(vm);
+    if (active === null) {
       vm.out('No watcher is installed on this VM, so there is nothing to stop.');
       return 0;
-    }
-    const card = currentCard(vm, state);
-    if (card) {
-      const cutOff = atWork(card);
-      if (!vm.term.isTTY) {
-        vm.err(`${cutOff} and would be cut off. Use temper pause to let it finish, or run temper stop in a terminal.`);
-        return 1;
-      }
-      const agreed = await vm.term.confirm(
-        `${cutOff} and will be cut off. Use temper pause to let it finish. Stop now?`,
-      );
-      if (!agreed) {
-        vm.out('Nothing was stopped: the watcher is still running.');
-        return 1;
-      }
     }
     // An install that is cut off has the service off from now on too.
     const mark = readMark(vm.home);
     if (mark) writeMark(vm.home, { ...mark, on: false });
-    // Also when it is stopped: one that failed is still switched on, and would be back after a reboot.
-    await disable(vm);
-    const was = state === 'running' ? 'Stopped' : 'Already stopped';
-    vm.out(`${was}: the watcher stays off until temper start, even after a reboot.`);
-    if (card) vm.out(`${afterCutOff(card)}.`);
+    const aboutCards = await stopsAllTheSame(vm, () => switchOffForGood(finishing(vm), active));
+    vm.out('temper is off. It stays off until you type: temper start');
+    aboutCards.forEach(vm.out);
     return 0;
   },
 };
+
+// Gives what became of the cards. Also when nothing runs, the service is disabled: one that failed is still switched on,
+// and would be back after a reboot.
+async function switchOffForGood(vm: Vm, active: string): Promise<string[]> {
+  if (active === 'activating') {
+    const card = reportedCard(vm);
+    await disable(vm);
+    return leftByEndedWatcher(card, { startsAgain: false });
+  }
+  const isRunning = isWatcherUp(active);
+  if (!isRunning) vm.out(active === 'deactivating' ? 'temper is stopping already.' : 'Already off.');
+  return showStop(vm, () => disable(vm), { isRunning, startsAgain: false });
+}
+
+// systemd goes on with a stop that it was asked for, whatever becomes of this command.
+async function stopsAllTheSame<T>(vm: Vm, stopIt: () => Promise<T>): Promise<T> {
+  const say = () => vm.err('temper stops all the same. Ctrl-C once more leaves this command.');
+  vm.signal.addEventListener('abort', say);
+  try {
+    return await stopIt();
+  } finally {
+    vm.signal.removeEventListener('abort', say);
+  }
+}
 
 export const start: Command = {
   name: 'start',
@@ -169,7 +176,11 @@ Undo stop: switch the watcher back on.
 
 It comes back after a reboot too. A paused watcher stays paused: temper resume
 ends that. It also puts this version's service file in place, unless the
-service runs another copy of temper.`,
+service runs another copy of temper.
+
+It ends with the cards that wait for you and what each one needs, and names each
+board that it couldn't read. It waits up to 30 seconds until the watcher has read
+the boards.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
@@ -202,6 +213,17 @@ service runs another copy of temper.`,
     if (other) vm.out(`The service runs another copy of temper: ${other}. temper install moves it to this one.`);
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
+    (await waitingUnlessCancelled(vm)).forEach(vm.out);
     return 0;
   },
 };
+
+// Ctrl-C ends only the wait for the boards: the start itself is done.
+async function waitingUnlessCancelled(vm: Vm): Promise<string[]> {
+  try {
+    return await waitingCards(vm);
+  } catch (err) {
+    if (!(err instanceof Cancelled)) throw err;
+    return ['temper is on. temper status shows which cards wait for you.'];
+  }
+}

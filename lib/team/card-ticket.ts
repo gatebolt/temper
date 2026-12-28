@@ -4,6 +4,7 @@ import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import { ROLE_LABEL } from '../workflow.ts';
+import { runsTheGates } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory } from './core/ticket/story.ts';
 import type { Role } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -15,6 +16,8 @@ export type CardTicket = {
   write(changes: Partial<CardStory>): Promise<void>;
   // For a write that is not made again: the next one also makes its changes.
   keepUnwritten(): void;
+  // For a write that Kaneo refused for good: no later one makes its changes.
+  dropUnwritten(): void;
   // For what only keeps the ticket up to date: Kaneo refusing it for good is a note. Gives whether it was written.
   tryToWrite(changes: Partial<CardStory>): Promise<boolean>;
   // Leaves the story as it is: a failed write may still have to put its changes on the ticket.
@@ -55,6 +58,10 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     write,
     keepUnwritten() {
       story = lastTried;
+    },
+    dropUnwritten() {
+      lastTried = storyToChange();
+      saveStory(options, card.ticket, lastTried);
     },
     async tryToWrite(changes) {
       return (await whyRefused(options, card, () => write(changes))) === null;
@@ -114,6 +121,16 @@ export function savedStory(options: Options, ticket: string): CardStory | null {
 // Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.
 function saveStory(options: Options, ticket: string, story: CardStory): void {
   writeJson(storyFile(options, ticket), redactedStory(story, options.secrets()));
+}
+
+// For a finished card on a computer that has no story of it: the first thing that temper says makes new comments.
+export function beginStoryAgain(
+  options: Options,
+  { ticket }: Card,
+  known: Pick<CardStory, 'prUrl' | 'progress'>,
+): void {
+  if (savedStory(options, ticket) !== null) return;
+  saveStory(options, ticket, { ...newStory(options.now()), ...runsTheGates(), ...known });
 }
 
 // For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all

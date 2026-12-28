@@ -62,7 +62,7 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
 
 test('a question that only the user can answer stops the card with who asked and what, with secrets out', async () => {
   const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.' };
-  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
   const asked = { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar };
   const { phase, changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
   assert.deepEqual(phase, { kind: 'closing' });
@@ -76,7 +76,7 @@ test('a question that only the user can answer stops the card with who asked and
 
 test('a secret that starts before the place where a long question is cut, and ends after it, is not shown in part', async () => {
   const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.', to: 'user' };
-  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
   const question = `${'x'.repeat(5_990)} ${SECRET} ${'y'.repeat(2_000)}`;
   const asked = { kind: 'asked', handoff: { ...handoff, questions: [question] }, soFar };
   const { changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
@@ -87,7 +87,7 @@ test('a secret that starts before the place where a long question is cut, and en
 
 test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
   const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
-  const soFar = { startCommit: 'a', sessions: ['s1'], refusedTries: [], model: 'Opus', reason: 'ordinary' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'ordinary' };
   const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
   const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
   const committed = [];

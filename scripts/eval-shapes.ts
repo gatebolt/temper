@@ -72,7 +72,13 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'wip-saved': { commit: isText },
   'root-cause': {},
   investigate: { problem: isText },
-  'quiet-session': { quietMinutes: isWholeAboveZero, runningNow: isTextOrNull, log: isText, lastLook: isTextOrNull },
+  'quiet-session': {
+    quietMinutes: isWholeAboveZero,
+    runningNow: isTextOrNull,
+    log: isText,
+    worktree: isText,
+    lastLook: isTextOrNull,
+  },
   question: { questions: isFilledTextList },
   'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
   'changes-requested': { comments: isFilledChangeList },
@@ -81,6 +87,9 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'handoff-refused': { why: isText },
+  'session-crashed': { why: isText },
+  'session-stuck': { why: isText },
+  'session-not-started': { why: isText },
   decision: { from: isOneOf(ROLES), why: isText, answer: isText, newCard: isTextOrNull },
   answered: {
     from: isOneOf(PARTIES),

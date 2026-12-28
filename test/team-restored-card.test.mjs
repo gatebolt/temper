@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
-import { restoreCard } from '../lib/team/restored-card.ts';
+import { restoreCard, whyNothingIsLeft } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
 import { reapLeftovers } from '../lib/watch/leftovers.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
@@ -153,6 +153,16 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
     assert.equal(stopped.progress.events.at(-1).soFar.sessions.length, 1);
   });
 
+  test('without the file that its Engineer left half written, which keeps nothing else from being committed', async () => {
+    const t = await killedWhile('engineer 1');
+    const halfWritten = `${CODE}.tmp.39930.3c31d88ea228`;
+    t.writeInWorktree({ [CODE]: 'half', [halfWritten]: '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> main\n' });
+    const { whyFilesNotCommitted } = await restored(t);
+    assert.equal(whyFilesNotCommitted, null);
+    assert.equal(git(t.worktree, 'show', `HEAD:${CODE}`), 'half');
+    assert.equal(git(t.worktree, 'status', '--porcelain'), '');
+  });
+
   test('with the code file that its Reviewer changed still not committed', async () => {
     const t = await killedWhile('reviewer 1');
     t.writeInWorktree({ [CODE]: 'changed by the Reviewer' });
@@ -165,7 +175,8 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
   test('and tells what could not be saved', async () => {
     const t = await killedWhile('engineer 1');
     t.writeInWorktree({ [CODE]: 'half' });
-    writeFileSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
+    // temper removes a lock that is a file.
+    mkdirSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock', 'a-folder'), { recursive: true });
     const { whyFilesNotCommitted } = await restored(t);
     assert.match(whyFilesNotCommitted, /^temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/s);
   });
@@ -408,4 +419,37 @@ test('a card with no branch of the team is not restored, and nothing is written 
   t.pushFiles({ 'old.txt': 'old\n' }, 'feat/KAN-1-older-name');
   assert.equal(await restore(t), null);
   assert.deepEqual(t.comments(), []);
+});
+
+describe('why nothing is left of a card that the team has worked on', { concurrency: 4 }, () => {
+  const whyNothing = async (t, ctx = t.ctx) => {
+    const [card] = await t.ctx.board.listCards();
+    return whyNothingIsLeft(t.o, ctx, card, await t.ctx.board.comments(card));
+  };
+
+  test('a repo that cannot be read is not called a branch that is gone', async () => {
+    const t = await stoppedCard(ENGINEER_DIES);
+    const { happened } = await whyNothing(t, { ...t.ctx, clone: join(t.base, 'not-there') });
+    assert.match(happened, /^temper could not go on with the card:\n/);
+    assert.doesNotMatch(happened, /is gone/);
+  });
+
+  test('a branch without any work of the team is not called gone', async () => {
+    const t = await stoppedCard(ENGINEER_DIES);
+    const { happened, options } = await whyNothing(t);
+    assert.equal(happened, 'temper has no work of the team to go on from.');
+    assert.match(options[0], new RegExp(`from the branch ${BRANCH}`));
+  });
+
+  test('nothing is said when its pull request has ended', async () => {
+    const t = await stoppedCard(ENGINEER_DIES);
+    rmSync(t.o.paths.prs);
+    t.github.setState({ prs: t.github.state().prs.map((pr) => ({ ...pr, state: 'MERGED' })) });
+    assert.equal(await whyNothing(t), null);
+  });
+
+  test('nothing is said on a card that temper never wrote PROGRESS on', async () => {
+    const t = await buildRig();
+    assert.equal(await whyNothing(t), null);
+  });
 });

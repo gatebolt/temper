@@ -627,11 +627,11 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
-- **`temper limits`** shows the stall time and the cost limit per card, both off by default.
-  `temper limits stall 30` saves a stall time, which has no effect until
-  [TEMPER-126](#what-temper-builds-today), the stall limit;
+- **`temper limits`** shows the stall time and the cost limit per card.
+  `temper limits stall 30` sets how long a role is quiet before temper looks at it: at
+  least 15 minutes, which is also what `off` means;
   `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
-  without a `$`); `off` removes either. A running watcher uses a new cost limit from its
+  without a `$`), and `off` removes that limit. A running watcher uses new limits from its
   next card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
@@ -641,16 +641,37 @@ Run it again at any time to repair the setup.
 
 | | `temper pause` | `temper stop` |
 |---|---|---|
-| The card being built | is finished | is cut off, after asking you, and goes to Blocked |
+| The card being built | is finished | is cut off, and goes to Blocked |
 | A pull request being opened | is opened | is opened after `temper start` |
 | New cards | wait | wait |
 | Open PRs | are still followed | are not followed |
 | After a reboot | still paused | still stopped |
 | To undo it | `temper resume` | `temper start` |
 
+`temper stop` shows each step once it is done:
+
+```
+TEMPER-200 is being built: the Engineer is on task 2.
+Stopping the Engineer... stopped.
+Saving its unfinished work... saved on the branch and on GitHub.
+Writing PROGRESS on the card... written.
+```
+
+Then it says that temper is off, where the card is and how to go on with it:
+`TEMPER-200 is in Blocked. To go on: type temper start, then move the card to Ready.`
+A step that failed says so, and why. Ctrl-C doesn't keep temper on: it stops all the same.
+
 A card that is cut off is not built again by itself: move it to Ready, and temper goes on
 where it stopped. If Kaneo can't be reached at that moment, the card stays In Progress and
 goes to Blocked after the next start.
+
+`temper start` ends with the cards that wait for you and what each one needs, such as
+`Waiting for you: TEMPER-200 (move it to Ready), TEMPER-198 (answer its question).` It
+waits up to 30 seconds until the watcher has read the boards. A board that it couldn't
+read has a line of its own, `Not read:`, with the reason, and its cards aren't listed.
+`temper status` shows the cards in its `Blocked:` line. "See the card" means that temper doesn't know what the card
+needs, or that Ready and an answer are not enough. While temper is off, `temper resume`
+ends a pause and tells you to type `temper start`.
 
 Cards that wait for you in Blocked, or that you put on hold, keep their place: see
 [After a restart or a crash](#after-a-restart-or-a-crash).
@@ -667,16 +688,18 @@ after [any restart](#after-a-restart-or-a-crash). It also adds a plugin that is 
 switches on one that is switched off. It never moves the Tech writer's two plugins:
 when one is at another commit than temper pins, it warns and gives the commands to
 run. When temper is the newest already, it leaves the plugins as they are.
-`--now` cuts the card off instead, and it goes to Blocked with a NEEDS YOU comment. A
-pull request being opened is opened after the next start. Plain `npm install -g`
-leaves all four plugins as they are, and a card being built then may use files from
-both versions.
+`--now` cuts the card off instead, and it goes to Blocked with a NEEDS YOU comment. It
+shows each step, as [`temper stop`](#pause-it-or-stop-it) does. A pull request being
+opened is opened after the next start. Plain `npm install -g` leaves all four plugins as
+they are, and a card being built then may use files from both versions.
 
 Each VM also runs `temper update` by itself each night after 03:00, waiting for the
-card being built. A version with a new first number (1.0.0) is left for you to
-install with `temper update`. `temper status` shows the last run and the next, and
-`temper logs` the history (`auto-update:` lines). `temper auto-update off` stops it,
-and `temper auto-update on` starts it again.
+card being built. When that card waits for your usage limit to reset, or its role is quiet and
+can't be looked at before then, the nightly run gives up, and the next night tries again.
+A version with a new first number (1.0.0) is left for you to install with `temper update`.
+`temper status` shows the last run and the next, and `temper logs` the history
+(`auto-update:` lines). `temper auto-update off` stops it, and `temper auto-update on`
+starts it again.
 
 If you install temper again under another Node (as with nvm or fnm) or in another
 global npm folder, run `temper install` after it. The service runs the old copy until
@@ -708,10 +731,10 @@ every round, also while a card is being built.
   card that goes on after your answer or a move to Ready. All of them wait for the card
   being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
-  when you drag a new card there, goes to Blocked first, unless it is a stopped card that
-  you dragged there from Blocked: that one goes on. Move a card that went to Blocked to
-  Ready, and temper [goes on where it stopped](#after-a-restart-or-a-crash), or builds a
-  new card.
+  when you drag a new card there, goes to Blocked first. Two go on by themselves: a stopped
+  card that was moved there, by you or by temper, and had not started again, and a card that
+  the team had finished. Move a card that went to Blocked to Ready, and temper
+  [goes on where it stopped](#after-a-restart-or-a-crash), or builds a new card.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -764,7 +787,6 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-126: the stall limit, and fixing a finished pull request after a restart
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
@@ -848,14 +870,15 @@ first time:
   In a repo without drafts, the pull request stays as it is and STATUS says not to merge
   yet. If GitHub refuses the draft for a reason temper doesn't know, the card goes
   straight to Blocked with GitHub's exact message.
-- **After a restart.** temper keeps finished cards in memory only. After a restart, such as
-  an update, a finished pull request that breaks, or a landing that fails, goes to Blocked
-  until TEMPER-126. A half-built card
+- **After a restart,** also on a new computer, the team fixes a finished pull request that
+  breaks, or a landing that fails, as it did before. temper first reads back from the card
+  and its branch what the team did, and installs the packages again. When it can't, the card
+  goes to Blocked, and NEEDS YOU says why. A half-built card
   [goes on where it stopped](#after-a-restart-or-a-crash).
 
 #### What the card tells you
 
-temper keeps four comments on the card and edits them in place:
+temper keeps five comments on the card and edits them in place:
 
 - **PROGRESS** says where the card is: each step that is done with its commits, what
   happens now, why, and what comes next. temper goes on from it after a restart, so leave
@@ -866,7 +889,10 @@ temper keeps four comments on the card and edits them in place:
 - **NOTES** holds what temper told each role, with each start message attached.
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
+  One over `uploadLimitBytes` stays on the VM, and the card says where.
   A report that temper can't accept has the line `report not accepted: <why>`.
+- **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
+  look, what the Investigator found, with its evidence, and what temper did.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
@@ -875,8 +901,11 @@ temper writes a new comment, **NEEDS YOU**.
 
 Write what you want in plain words: a comment on the pull request, a comment on a line, or a
 review with a text. No fixed word is needed. temper brings the card back to In Progress at
-once. The pull request becomes a draft again when the team takes the card up, after the card
-it is building, if there is one. The Tech lead reads every new comment and decides what
+its next look at the pull request, also while it builds another card. The pull request then
+becomes a draft again, and a reply says that temper has read your comment, and which card it
+finishes first, if there is one. In a repo without drafts there is only the reply. If you mark
+the pull request ready by hand, it stays so until your next comment, or until the team starts.
+The Tech lead reads every new comment and decides what
 happens with it. A change goes through the Engineer, the Reviewer, QA and the Check, and to
 the same pull request.
 
@@ -884,37 +913,47 @@ the same pull request.
   GitHub bots don't count.
 - **An approval with a text**, such as "LGTM", is a comment too. The Tech lead then says that
   nothing changes.
+- **"Never mind"**, in any words, drops an earlier comment or question. When its change is on
+  the branch already, the team takes it out again.
 - **An edit doesn't count.** temper reads each comment once. To change what you asked for,
   write a new comment.
-- **While the team works**, a new comment waits. It starts the next round once the team has
-  finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
+- **While the card waits for its turn**, a new comment joins the same round, and gets a reply
+  of its own. One round has at most 100 new comments. The rest go into the next.
+- **While the team works on the card**, a new comment waits. It starts the next round once the
+  team has finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
   or Done.
+- **While another finished card lands**, temper reads new comments only after that landing.
 
 temper replies on the pull request, from your GitHub account. Each reply names who speaks:
 
 | The reply | What it means |
 |---|---|
+| `🔧 temper: I have read this …`, under your quoted comment | The team starts on it now, as soon as it can, or after the card that the reply names. |
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
 | `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
-| `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
-| `🔧 temper: temper has restarted …` | temper can't act on the comment. |
+| `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When a role has a question for you, the reply shows it whole. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 
-The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply
-that the team has stopped. When GitHub can't be reached, the work goes on and
-the replies come later, in order.
+The Tech lead's reply ends with "Don't merge yet." when a change will be made. So do a reply
+that temper has read your comment and one that the team has stopped. When GitHub can't be
+reached, the work goes on and the replies come later, in order.
+
+What temper and the team say there is cleaned first. Taken out are the secrets that temper
+knows, the name of its machine, private IPv4 addresses, those of Tailscale too, and paths in
+these folders: temper's home, `~`, `/home`, `/Users`, `/root`, `/tmp`, `/private`, `/var`,
+`/opt`, `/srv`, `/mnt`, `/run` and `/Volumes`. A path in another folder, such as `/etc`, is
+shown. A file of your repo is named by its path in the repo. The card shows the paths and
+addresses in full.
 
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. It comes back to the Tech lead with your next comment, whatever that one is about.
 
-**After a restart**, such as an update, temper can't act on comments on a finished pull
-request until TEMPER-126. Each new comment gets one reply that says so. Make the change on
-the branch yourself, or make a new card for it. A card in Testing or Blocked can get this
-reply too. A change that was half done goes on once you move its card to Ready, and new
-comments are read when the card is finished. The first
-time you start a version of temper that reads comments, it knows none of the old ones. So
-it answers the old comments on each open pull request that it follows once, in one reply
-that quotes them and says "temper has restarted".
+**After a restart**, such as an update, comments go on as before on the same machine. temper
+reads what you wrote while it was off, a question stays open, and an answer that it still
+owed you comes once it runs again. If you deleted one of its replies, that one can come once
+more. When there is a new comment and temper can't go on with the card, the card goes to
+Blocked, and its NEEDS YOU says why. Put that right and move the card to Ready: temper then
+reads the comment.
 
 #### When a card stops
 
@@ -925,15 +964,21 @@ do. Every commit stays on its branch. These stop a card:
   branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it gets stuck, has a question that only you can settle, crashes, ends two
-  tries without a report temper can accept, or leaves changed files that aren't committed.
+- **A role:** it reports that it can't go on, has a question that only you can settle, fails
+  two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
+  report temper can't accept, or when temper stops the role because a [look](#budgets)
+  finds it stuck. A role that can't be started stops the card at once, except when the
+  machine has no file handles left: that counts as a failed try.
+- **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
+  other card starts until you have put it right and moved this card to Ready. If you move
+  the card elsewhere or delete it, temper tries the next one.
 - **The work:** the Tech lead sizes the card above 5 points, or a fix still fails
   [after somebody senior decided](#when-something-goes-wrong).
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
-- **After a restart:** the card was being built when temper ended, a finished pull request
-  breaks, or a landing fails.
+- **After a restart:** the card was being built when temper ended, or its finished pull
+  request needs the team and temper can't go on with it.
 - **The finished pull request:** a GitHub check fails on main too, or temper keeps failing
   to follow it.
 - **The start of a fix:** the branch was deleted on GitHub, the card's worktree has files
@@ -991,11 +1036,19 @@ What you can do depends on where it stopped:
 - **A GitHub check on its finished pull request fails on main too.** Put it right on main
   first, then move the card to Ready. temper merges main into the branch and follows
   the pull request again. Or close the pull request, and the card moves to Backlog.
-- **Its finished pull request broke after a restart**, on red CI or a conflict. Fix it on the
-  branch, push, and move the card to Ready: temper follows the pull request again. Or
-  close the pull request, and the card moves to Backlog.
-- **Its landing failed after a restart.** Finish the card yourself, or start again, both as
-  above.
+- **temper couldn't give its finished pull request to the team after a restart**, on red CI, a
+  conflict, new comments or a red gate at landing. NEEDS YOU says why. Put that right and move
+  the card to Ready. Or, when it broke, fix it on the branch, push, and move the card to Ready.
+  Or close the pull request, and the card moves to Backlog.
+
+A usage limit or an outage of Claude doesn't stop the card, and uses up no try. The card stays
+in In Progress, and no other card starts. temper goes on by itself: one minute after the limit
+resets, or, when Claude gives no time, after 1 minute and then longer each time, up to 15
+minutes. STATUS and `temper status` say until when. Finished pull requests are followed
+meanwhile. If temper ends during the wait, the card goes to Blocked, as always.
+
+When the program `claude` is missing, as during its own update, temper looks for it for 10
+minutes before the watcher stops.
 
 When GitHub or Kaneo can't be reached during a build or a land, the card doesn't stop.
 temper tries GitHub again on every round. With Kaneo down, it waits 65 seconds, then
@@ -1031,7 +1084,8 @@ However temper ended, there is one way to go on:
    not finished and where that is.
 2. You move it to Ready. temper never goes on by itself.
 3. temper reads PROGRESS, and checks that the report and the commits of each step are on
-   the branch. After a crash it has done so before step 1.
+   the branch. After a crash it has done so before step 1. `temper logs` has a line for each
+   step that it checked, and one for where the card goes on.
 4. When something is unclear, the Architect looks first.
 5. A new session starts at the first step that isn't proven done.
 
@@ -1043,17 +1097,19 @@ What it costs you:
 - **A crash or a reboot:** the same. temper saves the unfinished files, puts the role's log on
   the card and deletes what the old sessions left on the machine when it starts again.
 - **A computer that is gone:** what wasn't on GitHub yet, such as the files of the role that
-  was at work, and its log. Move the card to Ready on the new computer. Until TEMPER-126,
-  temper there doesn't follow the pull requests that were already finished.
+  was at work, and its log. Move the card to Ready on the new computer. temper there finds
+  the finished pull requests again from their cards and follows them as before, also one that
+  you merged or closed in the meantime. A finished card whose PROGRESS it can't read goes to
+  Blocked. What it says from then on is in new comments on the card.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
-`Answer:` that you write while temper is off counts. A card that only waited in In Progress
-is Blocked once more after a restart, and so is a card on hold in Backlog that you then drag
-to In Progress: move it to Ready. A stopped card that you drag from Blocked to In Progress
-yourself goes on. A card that was cut off and has an open blocker or a `Paused` label goes to
-Blocked once that is gone. For a stopped card, temper reads a changed `Install:` line only
-after it has started again. A card whose branch is gone everywhere can't go on, unless no
-step was done yet: then it is built from the start.
+`Answer:` that you write while temper is off counts. A stopped card that was moved to
+In Progress, by you or by temper, and had not started again, goes on by itself after a
+restart, also when it was on hold in Backlog. So does a finished card that waited there for
+its fix. No role was at work on either. A card that was cut off and has an open blocker or a
+`Paused` label goes to Blocked once that is gone. For a stopped card, temper reads a changed
+`Install:` line only after it has started again. A card whose branch is gone everywhere can't
+go on, unless no step was done yet: then it is built from the start.
 
 ### The GitHub flow
 
@@ -1133,14 +1189,24 @@ card, with no restart.
 
 ### Budgets
 
-There is no total time limit, and no limit at all unless you set one:
+There is no total time limit, and no cost limit unless you set one:
 
 - **Cost.** `temper limits cost 40` caps a card at $40, summed over all its sessions.
   It is checked before each role starts, so one session can run past it. The card then
   goes to Blocked. A running watcher picks the change up from its next card.
-- **Stall.** `temper limits stall 30` is saved, but it has no effect until TEMPER-126,
-  the stall limit. Until then, a session that truly hangs holds the watcher until
-  `temper stop`.
+- **Stall.** A role that prints nothing for 15 minutes gets a look, and
+  `temper limits stall 30` makes that 30. The Investigator, in a session of its own beside
+  the role, reads the role's log and worktree, and looks at what runs on the machine. It
+  changes nothing there, and the role goes on meanwhile. A look takes at most 15 minutes,
+  and the next one comes 15 minutes after it ended, for as long as the role stays quiet.
+  What each look found is on the card, and its cost counts as the card's. When a look finds
+  the role stuck, or the fourth look in a row finds no progress, temper stops the role and
+  tries once more, in a new session that goes on from its work. The second time, the card
+  goes to Blocked. When Claude doesn't accept the sign-in or has a billing problem, the
+  Investigator can't look: temper leaves the role alone, the card's STATUS says what is wrong
+  and how to put it right, and `temper status` names the problem and the card. When a look
+  meets your usage limit or an outage of Claude, the role is left alone too, and STATUS and
+  `temper status` say why it can't be looked at, and when the next look comes at the earliest.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
@@ -1484,7 +1550,7 @@ flowchart TD
     end
 
     ci{"CI on the PR"}:::temper
-    broken{"Fails on main too, or<br/>temper has restarted since?"}:::temper
+    broken{"Fails on main too?"}:::temper
     review["In Review, with the PR link"]:::temper
     blocked["Blocked, with a NEEDS YOU comment"]:::temper
     you(["You do what the comment says"]):::you
@@ -1589,13 +1655,14 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (no effect until TEMPER-126, the stall limit) and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it; absent means 15) and `cardCostLimitUsd` (absent means no limit), both set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
 | Watcher session log | `~/.local/state/temper-watch/sessions.jsonl` | the same as the event log; one JSON line per role's session; `temper logs --sessions` shows it |
+| Steps of the last stop | `~/.local/state/temper-watch/stop-steps.jsonl` | until the watcher starts again; `temper stop` shows them |
 | Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
-| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its PR is merged or closed, if GitHub has every commit |
+| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its PR is merged or closed, if GitHub has every commit. While GitHub can't be asked, temper tries again at each poll |
 
 ## Design decisions
 
@@ -1730,7 +1797,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 37 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 41 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```

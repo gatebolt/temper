@@ -4,7 +4,7 @@ import {
   type AcceptedRound,
   type CardEvent,
   type LandingFailure,
-  type RefusedTry,
+  type PlacedTry,
   type RoundSoFar,
 } from '../decisions/history.ts';
 import { aboutText } from '../parties.ts';
@@ -28,7 +28,7 @@ export type Place = {
 };
 export type EventWithoutFacts = Extract<
   CardEvent,
-  { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' }
+  { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
 >;
 
 export const COMMIT_LENGTH = 12;
@@ -38,6 +38,7 @@ export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
   'scratch-cleared': 'temper: took .scratch/ out of the branch',
   'ready-to-merge': 'temper: the pull request is ready to merge',
   retried: 'you: moved the card to Ready',
+  'claude-back': 'temper: Claude answers again',
 };
 // Why it stopped. After both of these a NEEDS YOU has to follow.
 export const AS_NEEDS_YOU_SAYS = 'temper stopped, as its NEEDS YOU comment says';
@@ -166,15 +167,15 @@ function roundSoFar(soFar: RoundSoFar): string {
   return `since ${short(soFar.startCommit)}, ${sessionsSoFar(soFar)}`;
 }
 
-function sessionsSoFar({ model, sessions, refusedTries }: RoundSoFar): string {
-  const refused = refusedTries.length === 0 ? '' : `, refused ${triesThatFit(refusedTries)}`;
-  return `on ${model}, sessions ${idsOrNone(sessions)}${refused}`;
+function sessionsSoFar({ model, sessions, failedTries }: RoundSoFar): string {
+  const failed = failedTries.length === 0 ? '' : `, failed ${triesThatFit(failedTries)}`;
+  return `on ${model}, sessions ${idsOrNone(sessions)}${failed}`;
 }
 
-function triesThatFit(tries: readonly RefusedTry[]): string {
+function triesThatFit(tries: readonly PlacedTry[]): string {
   const room = Math.floor(LONGEST_JSON / tries.length);
   return JSON.stringify(
-    tries.map(({ sessionId, why, answersBefore }) => [sessionId, textThatFits(why, room), answersBefore]),
+    tries.map(({ sessionId, how, why, answersBefore }) => [sessionId, how, textThatFits(why, room), answersBefore]),
   );
 }
 

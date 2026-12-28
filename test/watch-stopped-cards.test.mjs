@@ -75,7 +75,7 @@ test('a held card that is moved to Done with no pull request is kept, and Ready 
   await t.move('s', 'Ready');
   await runCycle(t.opts);
   assert.equal(t.columnNow('s'), 'In Progress');
-  assert.match(t.comments('s').at(-1), /Going on where it stopped$/);
+  assert.match(t.comments('s').at(-1), /Waits here, as temper is paused$/);
 });
 
 test('a held card in Done is kept while its pull request is open, and let go once that is merged', async () => {

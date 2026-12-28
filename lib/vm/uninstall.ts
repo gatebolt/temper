@@ -8,9 +8,9 @@ import { shareDir, statePaths } from '../paths.ts';
 import { reapLeftover } from '../session.ts';
 import { PLUGINS, TOKENS_URL, deleteWatcherKeys, oneLine, storedToken } from './checks.ts';
 import type { Vm } from './context.ts';
-import { atWork, currentCard } from './control.ts';
+import { currentCard } from './control.ts';
 import { isLink, realOf } from './disk.ts';
-import { finishing } from './drain.ts';
+import { finishing } from './finishing.ts';
 import { deleteMost, entries, isThere, measure, mountIn, pathProblem, reasonOf, shown, sizeText } from './files.ts';
 import type { Tally } from './files.ts';
 import { composeProjects, copies, foundText, hasIgnored, removeProjects, seeText, workOnlyHere } from './leftovers.ts';
@@ -30,6 +30,7 @@ import {
   updateUnitPath,
   removeTimer,
 } from './service.ts';
+import { atWork } from './show-stop.ts';
 import { Cancelled } from './terminal.ts';
 
 const REMOVE_TEMPER = 'To remove temper itself: npm uninstall -g @gatebolt/temper';

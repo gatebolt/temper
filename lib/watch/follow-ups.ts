@@ -1,8 +1,9 @@
 import { isTemperComment, movedTo, sortByCreated } from '../board.ts';
 import type { Card, Comment } from '../board.ts';
 import { COLUMN } from '../workflow.ts';
-import type { Ctx, Options } from './types.ts';
+import type { Ctx, CycleOptions } from './types.ts';
 import { loadBoardState, saveBoardState } from './card-state.ts';
+import { onCard } from './forbidden.ts';
 
 const quoted = (text: string) =>
   text
@@ -12,7 +13,7 @@ const quoted = (text: string) =>
 
 // Done-card comments after "Moved to Done" are follow-ups; one known Done card is re-read per cycle to spare the
 // rate limit.
-export async function followUps(o: Options, ctx: Ctx) {
+export async function followUps(o: CycleOptions, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
   const handled = new Set(state.handledComments ?? []);
   const known = new Set(state.doneCards ?? []);
@@ -25,7 +26,7 @@ export async function followUps(o: Options, ctx: Ctx) {
       scanCursor: nextCursor,
     });
 
-  for (const card of toRead) {
+  const followCard = async (card: Card) => {
     const comments = sortByCreated(await ctx.board.comments(card));
     if (!known.has(card.id)) {
       markBuildCommentsHandled(comments, handled);
@@ -40,7 +41,8 @@ export async function followUps(o: Options, ctx: Ctx) {
       ctx.dirty = true;
       save();
     }
-  }
+  };
+  for (const card of toRead) await onCard(o, card.ticket, () => followCard(card));
   save();
 }
 

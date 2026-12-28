@@ -59,7 +59,7 @@ function soFarOf(step: RoleStep): RoundSoFar {
   return {
     startCommit: `before ${name}`,
     sessions: [`${name} s1`],
-    refusedTries: [{ sessionId: 's0', why: 'no key', answersBefore: 0 }],
+    failedTries: [{ sessionId: 's0', how: 'refused', why: 'no key', answersBefore: 0 }],
     model,
     reason,
   };
@@ -67,7 +67,7 @@ function soFarOf(step: RoleStep): RoundSoFar {
 
 // The start commit and the sessions stay, as they may hold the proof.
 function withNewTries(soFar: RoundSoFar): RoundSoFar {
-  return { ...soFar, refusedTries: [] };
+  return { ...soFar, failedTries: [] };
 }
 
 function asks(asker: RoleStep, to: Party, question = QUESTION): AskedEvent {
@@ -335,6 +335,27 @@ for (const [event, answer] of [
     ]);
   });
 }
+
+test('a role that goes on after a wait for Claude is told that it was cut off, and keeps its failed try', () => {
+  const soFar = soFarOf(ENGINEER);
+  assert.deepEqual(roleAfter([...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'claude-back' }]), {
+    ...ENGINEER,
+    answers: [{ ...TO_ENGINEER, from: 'user', questions: null, answer: null, notes: null }],
+    soFar,
+  });
+});
+
+test('the word of the user after a stop between two sessions gives that role new tries', () => {
+  const soFar = soFarOf(ENGINEER);
+  const waited: CardEvent[] = [...BEFORE_TASK_2, { kind: 'stopped', soFar }, { kind: 'claude-back' }];
+  const step = roleAfter([...waited, { kind: 'stopped', soFar: null }, { kind: 'retried' }]);
+  assert.deepEqual([step.answers.length, step.soFar], [1, withNewTries(soFar)]);
+});
+
+test('an answer to a question leaves the role the failed try that it had when it asked', () => {
+  const events: CardEvent[] = [...BEFORE_TASK_2, asks(ENGINEER, 'user'), { kind: 'retried' }];
+  assert.deepEqual(roleAfter(events).soFar, soFarOf(ENGINEER));
+});
 
 test('a card moved to Ready before the next role had begun tells that role nothing', () => {
   for (const before of [BEFORE_TASK_2, ENGINEER_ASKED]) {

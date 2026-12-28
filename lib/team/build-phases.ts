@@ -1,7 +1,4 @@
-import { existsSync } from 'node:fs';
-import { findTranscript } from '../transcripts.ts';
 import { assignBot } from '../watch/assignment.ts';
-import { costOver } from '../watch/card-state.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
@@ -9,7 +6,7 @@ import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
-import { nextStep, type RoleStep } from './core/decisions/next-step.ts';
+import { nextStep } from './core/decisions/next-step.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -18,15 +15,14 @@ import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
+import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
-import { roleSessionFiles } from './role-command.ts';
-import { orderRound, secondTry, workerOf } from './round.ts';
-import { budgetOf } from './session-accounts.ts';
-import { reasonOf, redactedAll } from './session-result.ts';
+import { reasonOf } from './session-result.ts';
 import { takeUp } from './take-up.ts';
-import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
+import { handToLanding, worktreeProblem } from './temper-steps.ts';
+import { waitForClaude } from './waiting-for-claude.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
 // changed. When it throws, the same phase's work may be done again, so each phase's work must be safe to repeat.
@@ -59,11 +55,21 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
 }
 
 type RolePhase = PhaseOf<
-  'trying-again' | 'ordered' | 'announced' | 'not-started' | 'running' | 'ended' | 'saving' | 'making-card'
+  | 'waiting-for-claude'
+  | 'trying-again'
+  | 'ordered'
+  | 'announced'
+  | 'not-started'
+  | 'running'
+  | 'ended'
+  | 'saving'
+  | 'making-card'
 >;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
+    case 'waiting-for-claude':
+      return waitForClaude(build, phase);
     case 'trying-again':
       return orderSecondTry(build, phase);
     case 'ordered':
@@ -88,7 +94,7 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
   // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
   await assignBot(o, ctx, card);
-  return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress } };
+  return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress, lastKnownColumn: COLUMN.inProgress } };
 }
 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
@@ -218,41 +224,6 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
 }
 
-// Notes, decisions and answers quote reports, landing logs and file names.
-function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
-  const { note, decision, answers } = step;
-  return { ...step, ...redactedAll({ note, decision, answers }, o) };
-}
-
-function orderRole(build: Build, step: RoleStep): Advance {
-  const { o, branch, onTeam } = build;
-  const problem = costProblem(build);
-  if (problem !== null) return blocked(stopped(problem, branch));
-  const ordered = withSessionsHere(withoutSecrets(step, o), o);
-  return { phase: { kind: 'ordered', round: orderRound(onTeam, ordered, worktreeOf(build)) } };
-}
-
-// On another computer, or without its state folder, temper has no log of an earlier session to read proof from.
-function withSessionsHere(step: RoleStep, o: CycleOptions): RoleStep {
-  if (step.soFar === null) return step;
-  const isHere = (id: string) =>
-    findTranscript(o.home, id, o.env) !== null && existsSync(roleSessionFiles(o, id).snapshots);
-  return { ...step, soFar: { ...step.soFar, sessions: step.soFar.sessions.filter(isHere) } };
-}
-
-// The files that the first try left uncommitted are the second one's to go on with.
-function orderSecondTry(build: Build, { round, why }: PhaseOf<'trying-again'>): Advance {
-  const worktree = worktreeOf(build);
-  const problem = branchProblem(worktree, workerOf(round)) ?? costProblem(build);
-  if (problem !== null) return blocked(stopped(problem, build.branch));
-  return { phase: { kind: 'ordered', round: secondTry(round, why, worktree) } };
-}
-
-function costProblem({ o, card }: Build): string | null {
-  const cost = costOver(o, budgetOf(o, card));
-  return cost === null ? null : withDetails('The card has reached its cost limit', [cost]);
-}
-
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {
   const progress = { ...build.progress, events: [...build.progress.events, event] };
   await build.ticket.write(ownStepDone(build, progress, did));
@@ -260,7 +231,7 @@ async function finishOwnStep(build: Build, event: CardEvent, did: string): Promi
 }
 
 async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
-  const { o, m, card, ticket, onTeam, names, progress } = build;
+  const { o, m, card, ticket, onTeam, names, progress, installCommand } = build;
   const worktree = worktreeOf(build);
   worktree.clearScratch();
   // Landing pushes only once its gates pass, and tries again what GitHub did not take here.
@@ -269,7 +240,8 @@ async function handOver(build: Build, ctx: Ctx): Promise<Advance> {
   if (notOnGithub !== null) o.noteOnce(`${card.ticket} watch: note — ${notOnGithub}`);
   const tipAtHandOver = { commit: worktree.tip() };
   const wasOnGithub = build.backup?.wasOnGithub() ?? false;
-  const finished = { onTeam, names, worktree, progress, isToFix: false, tipAtHandOver, wasOnGithub };
+  const known = { onTeam, names, worktree, progress, tipAtHandOver, wasOnGithub, installCommand };
+  const finished = { ...known, isToFix: false, isInstalled: true };
   await handToLanding(o, m, ctx, { card, ticket, prUrl: lastPush.prUrl, finished });
   return { phase: { kind: 'finished' } };
 }

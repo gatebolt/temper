@@ -42,7 +42,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
   retryNotes: {
     test: isRetryNoteList,
-    is: "a list of refused handoffs, decisions and answers, each with its reason's fields",
+    is: "a list of failed tries, decisions and answers, each with its reason's fields",
   },
   notePath: { test: orNull(isText), is: 'null or a path' },
   reviewRange: {

@@ -103,7 +103,7 @@ test('a healthy VM with a card building', async () => {
     text,
     `temper ${VERSION}   running since 09:12
 Auto-update: on — hasn't run yet; next run tomorrow 03:22
-Limits: stall off, cost off — temper limits sets them
+Limits: stall 15 min, cost off — temper limits changes them
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -136,15 +136,15 @@ describe('the Limits line', { concurrency: 4 }, () => {
   const limitsLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
     (await status(t)).text.split('\n').find((line) => line.startsWith('Limits:'));
 
-  test('status says both are off when nothing is set', async () => {
-    assert.equal(await limitsLine(await healthy()), 'Limits: stall off, cost off — temper limits sets them');
+  test('status shows the stall time in use when nothing is set', async () => {
+    assert.equal(await limitsLine(await healthy()), 'Limits: stall 15 min, cost off — temper limits changes them');
   });
 
   test('status shows the values when set', async () => {
     const t = await healthy();
     writeWatchKey(t.home, 'stallMinutes', 30);
     writeWatchKey(t.home, 'cardCostLimitUsd', 40);
-    assert.equal(await limitsLine(t), 'Limits: stall 30 min (no effect yet), cost $40.00 — temper limits changes them');
+    assert.equal(await limitsLine(t), 'Limits: stall 30 min, cost $40.00 — temper limits changes them');
   });
 
   test("status says unknown when watch.json can't be read", async () => {
@@ -1169,6 +1169,48 @@ test('paused by the user', async () => {
   assert.match(text, /Building: {2}LINK-20/);
 });
 
+for (const [waitsFor, line] of [
+  [
+    { what: 'limit', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    'Waiting for your usage limit to reset: goes on at 14:06 (LINK-20).',
+  ],
+  [
+    { what: 'limit', until: '2026-12-19T14:06:00.000Z', ticket: 'LINK-20' },
+    'Waiting for your usage limit to reset: goes on at 2026-12-19 14:06 (LINK-20).',
+  ],
+  [
+    { what: 'outage', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    'Claude takes no requests now: temper tries again at 14:06 (LINK-20).',
+  ],
+  [
+    { what: 'limit-at-look', until: '2026-12-19T14:06:00.000Z', ticket: 'LINK-20' },
+    "A role is quiet, and the Investigator can't look at it before 2026-12-19 14:06: your usage limit was reached (LINK-20).",
+  ],
+  [
+    { what: 'outage-at-look', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    "A role is quiet, and the Investigator can't look at it before 14:06: Claude took no requests (LINK-20).",
+  ],
+  [{ what: 'login', until: null, ticket: 'LINK-18' }, "Claude can't sign in: see LINK-18."],
+  [{ what: 'billing', until: null, ticket: 'LINK-18' }, 'Claude has a billing problem: see LINK-18.'],
+  [
+    { what: 'claude-missing', until: '2026-12-17T14:15:00.000Z', ticket: null },
+    'The program claude is missing: temper looks for it until 14:15.',
+  ],
+] as const) {
+  test(`the watcher waits: ${line}`, async () => {
+    const t = await healthy();
+    t.report({ ...REPORT, waitsFor });
+    assert.ok(nowOf((await status(t)).text).startsWith(`Now\n  ${line}\n  Building:`));
+  });
+}
+
+test('a watcher that is stopped waits for nothing', async () => {
+  const t = await healthy();
+  t.state.active = 'inactive';
+  t.report({ ...REPORT, waitsFor: { what: 'login', until: null, ticket: 'LINK-18' } });
+  assert.doesNotMatch(nowOf((await status(t)).text), /sign in/);
+});
+
 test('stopped on purpose: only a warning, and what the watcher last reported is not passed off as now', async () => {
   const t = await healthy();
   t.state.active = 'inactive';
@@ -1190,6 +1232,24 @@ test('stopped on purpose: only a warning, and what the watcher last reported is 
   t.vm.out('--');
   await main(['status'], t.vm);
   assert.ok(t.output().includes(`--\ntemper ${VERSION}   stopped, and paused since 12:00\n`));
+});
+
+test('each Blocked card has what it needs, where the watcher knows it waits for the user', async () => {
+  const t = await healthy();
+  const blocked = ['LINK-18', 'LINK-17', 'LINK-16', 'LINK-2'];
+  const waitsForUser = [
+    { ticket: 'LINK-18', needs: 'ready' },
+    { ticket: 'LINK-17', needs: 'answer' },
+    { ticket: 'LINK-16', needs: null },
+  ];
+  t.report({ ...REPORT, blocked, waitsForUser });
+  assert.match(
+    nowOf((await status(t)).text),
+    /Blocked: {3}LINK-18 \(move it to Ready\), LINK-17 \(answer its question\), LINK-16 \(see the card\), LINK-2$/m,
+  );
+  const early = await healthy();
+  early.report({ ...REPORT, blocked, waitsForUser: null });
+  assert.match(nowOf((await status(early)).text), /Blocked: {3}LINK-18, LINK-17, LINK-16, LINK-2$/m);
 });
 
 test('stopped while a pull request was being opened: it is opened once the watcher runs again', async () => {

@@ -8,13 +8,14 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 // A stand-in for `claude -p "<a role's start message>"`. It appends {pid, argv, cwd, env} as one JSON line to
 // $FAKE_CLAUDE_LOG, then runs the actions $FAKE_CLAUDE_SCRIPT (a JSON file) holds for the session: the key is its session
 // id, else "<ticket> <role> <task>", else "*". A list of sessions in place of the actions has one for each start of that role on
-// that task.
+// that task. A session with no actions of its own fails, and a second try cannot help it.
 // Actions:
 //   {emit: text}            an assistant text message, as stream-json
 //   {raw: text}             a raw stdout line
 //   {result: usage}         a result event carrying that usage
 //   {errorResult: usage}    an is_error result event
 //   {resultEvent: fields}   a result event with exactly these fields (modelUsage, total_cost_usd)
+//   {apiError, resultEvent} the same, after the message in which claude names the API error that ended its turn
 //   {stderr: text}          a line on stderr
 //   {board: [verb, args]}   any real temper-board verb
 //   {sh: command}           a /bin/sh command, its stdout appended to $FAKE_CLAUDE_SH_LOG
@@ -24,6 +25,8 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //   {bashes: [command]}     Bash calls sent in one message
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
 //   {background: command}   a Bash call left running in the background
+//   {running, started, until}  a Bash call of that command which does not end before the file `until` exists. The file
+//                           `started` says that the call is printed. Meanwhile it prints heartbeats, as claude does
 //   {skill: name}           a skill loaded
 //   {report: n, edits}      the role's n-th example report, about this session's own work, commits and QA level, committed as
 //                           its handoff. `edits` are [text, replacement] pairs made in the example first
@@ -57,9 +60,10 @@ const workerOf = (call) => {
   return [call.env.TEMPER_CARD, role, task].join(' ');
 };
 const worker = workerOf({ argv, env: process.env });
-const scripted = script[sessionId] ?? script[worker] ?? script['*'] ?? [];
+const NOTHING_SCRIPTED = [{ apiError: 'model_not_found', resultEvent: { is_error: true } }];
+const scripted = script[sessionId] ?? script[worker] ?? script['*'] ?? NOTHING_SCRIPTED;
 const earlierStarts = earlierCalls.filter((call) => workerOf(call) === worker).length;
-const actions = Array.isArray(scripted[0]) ? scripted[earlierStarts] ?? [] : scripted;
+const actions = Array.isArray(scripted[0]) ? scripted[earlierStarts] ?? NOTHING_SCRIPTED : scripted;
 
 const transcriptDir = join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 const transcript = join(transcriptDir, sessionId + '.jsonl');
@@ -78,14 +82,20 @@ const logTurn = (type, message, extra = {}) => {
   record({ parentUuid: null, isSidechain: false, message, type, uuid: randomUUID(), timestamp: new Date().toISOString(), ...extra, cwd: loggedFolder, sessionId, version: '2.1.353' });
   process.stdout.write(JSON.stringify({ type, message, parent_tool_use_id: null, session_id: sessionId }) + '\\n');
 };
-const callTool = (name, input, run, messageId = 'msg_' + randomUUID()) => {
-  const id = 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const newCallId = () => 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const logCall = (id, name, input, messageId = 'msg_' + randomUUID()) => {
   const usage = { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
   const content = [{ type: 'tool_use', id, name, input, caller: { type: 'direct' } }];
-  loggedFolder = shellFolder;
-  const { result, toolUseResult } = run(id);
   logTurn('assistant', { model: 'claude-fake', id: messageId, type: 'message', role: 'assistant', content, stop_reason: 'tool_use', usage });
+};
+const logResult = (id, { result, toolUseResult }) =>
   logTurn('user', { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', ...result }] }, { toolUseResult });
+const callTool = (name, input, run, messageId) => {
+  const id = newCallId();
+  loggedFolder = shellFolder;
+  const ended = run(id);
+  logCall(id, name, input, messageId);
+  logResult(id, ended);
 };
 const runSnapshotHook = (toolUseId, toolInput) => {
   const { hooks } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
@@ -112,6 +122,19 @@ const runInBackground = (command) => {
   const backgroundTaskId = randomUUID().slice(0, 9);
   return { result: { content: 'Command running in background with ID: ' + backgroundTaskId + '.', is_error: false }, toolUseResult: { ...bashDetails(''), backgroundTaskId } };
 };
+const callUntil = async (command, { started, until }) => {
+  const id = newCallId();
+  loggedFolder = shellFolder;
+  runSnapshotHook(id, { command });
+  logCall(id, 'Bash', { command });
+  writeFileSync(started, '');
+  const heartbeat = { type: 'tool_progress', tool_use_id: id, tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
+  while (!existsSync(until)) {
+    process.stdout.write(JSON.stringify(heartbeat) + '\\n');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  logResult(id, { result: { content: 'it ended', is_error: false }, toolUseResult: bashDetails('it ended') });
+};
 const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); }, messageId);
 
 for (const a of actions) {
@@ -128,7 +151,13 @@ for (const a of actions) {
   else if ('raw' in a) process.stdout.write(a.raw + '\\n');
   else if ('stderr' in a) process.stderr.write(a.stderr + '\\n');
   else if ('result' in a) out({ type: 'result', subtype: 'success', is_error: false, usage: a.result });
-  else if ('resultEvent' in a) out({ type: 'result', subtype: 'success', is_error: false, ...a.resultEvent });
+  else if ('resultEvent' in a) {
+    if ('apiError' in a) {
+      const message = { role: 'assistant', content: [{ type: 'text', text: 'API Error' }] };
+      out({ type: 'assistant', parent_tool_use_id: null, error: a.apiError, message });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, ...a.resultEvent });
+  }
   else if ('errorResult' in a) out({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: a.errorResult });
   else if ('board' in a) board(a.board[0], a.board[1]);
   else if ('sh' in a) {
@@ -143,6 +172,7 @@ for (const a of actions) {
   }
   else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
   else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
+  else if ('running' in a) await callUntil(a.running, a);
   else if ('report' in a) {
     const { exampleReport } = await import(pathToFileURL(${JSON.stringify(EXAMPLE_REPORT)}).href);
     const { file, text } = exampleReport({ startMessage: argv[1], folder: process.cwd(), ...a });

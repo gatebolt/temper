@@ -467,8 +467,8 @@ describe('a session that did not end well has died, whatever it handed over', { 
     }
     return { t, order, round, end: await ended(session) };
   };
-  const died = ({ t, order, round, end }) =>
-    assert.deepEqual(readSessionResult(t.options, order, end, round), { kind: 'died' });
+  const died = ({ t, order, round, end }, isCrash) =>
+    assert.deepEqual(readSessionResult(t.options, order, end, round), { kind: 'died', isCrash });
 
   for (const [what, lastActions] of [
     ['a crash after its final report', [RESULT, { exit: 3 }]],
@@ -477,15 +477,23 @@ describe('a session that did not end well has died, whatever it handed over', { 
     ['no final report', []],
     ['a signal', [RESULT, edit('kill -9 $PPID')]],
   ]) {
-    test(what, async () => died(await endAfter(lastActions)));
+    test(what, async () => died(await endAfter(lastActions), true));
   }
 
-  test('a stop by temper', async () => died(await endAfter([RESULT, HANG], true)));
+  test('a stop by temper', async () => died(await endAfter([RESULT, HANG], true), false));
+
+  test('a model that does not exist', async () =>
+    died(await endAfter([{ apiError: 'model_not_found', resultEvent: { is_error: true } }]), false));
+
+  test('an outage is told apart, whatever it handed over', async () => {
+    const { t, order, round, end } = await endAfter([{ apiError: 'overloaded', resultEvent: { is_error: true } }]);
+    assert.deepEqual(readSessionResult(t.options, order, end, round), { kind: 'unavailable', why: { kind: 'outage' } });
+  });
 
   test('a stop by temper that the process answered with exit 0', async () => {
     const session = await endAfter([RESULT]);
     assert.deepEqual(session.end.exit, { code: 0, signal: null });
-    died({ ...session, end: { ...session.end, stoppedByWatcher: true } });
+    died({ ...session, end: { ...session.end, stoppedByWatcher: true } }, false);
   });
 });
 

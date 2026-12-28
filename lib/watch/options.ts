@@ -4,9 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendEvent } from '../events.ts';
 import { githubHost, type GitHost } from '../githost/github.ts';
+import { KaneoError } from '../kaneo.ts';
 import { TREE_LIMIT_BYTES } from '../agent-tree.ts';
 import { landCard } from '../land.ts';
 import { mirrorDir, statePaths } from '../paths.ts';
+import { quietMsFrom } from '../team/core/decisions/quiet-role.ts';
 import { KILL_GRACE_MS } from '../reap.ts';
 import { upkeepPr } from '../upkeep.ts';
 import { readVersion } from '../version.ts';
@@ -65,11 +67,13 @@ function abortableSleep(signal?: AbortSignal) {
     });
 }
 
-// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
+// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop. It fails
+// as Kaneo out of reach does: Kaneo has refused nothing.
 function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
   const late = new AbortController();
+  const outOfTime = new KaneoError({ status: 0, code: 'NETWORK', message: 'the watcher is stopping' });
   const begin = () => {
-    setTimeout(() => late.abort(new Error('the watcher is stopping')), ms).unref();
+    setTimeout(() => late.abort(outOfTime), ms).unref();
   };
   if (signal?.aborted) begin();
   else signal?.addEventListener('abort', begin, { once: true });
@@ -110,8 +114,7 @@ function settingsOrRefusal(home: string, m: Memo) {
 // A limit the caller gives wins over watch.json, null included.
 function limitsFrom(given: Partial<Limits> | undefined, settings: WatchSettings): Limits {
   const limits = { ...DEFAULT_LIMITS, ...given } as Limits;
-  const settingsStallMs = settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
-  limits.stallMs = given?.stallMs !== undefined ? given.stallMs : settingsStallMs;
+  limits.quietMs ??= quietMsFrom(settings.stallMinutes);
   limits.cardCostLimitUsd = given?.cardCostLimitUsd !== undefined ? given.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   return limits;
@@ -169,11 +172,19 @@ export function memoOf(opts: WatchOptions): Memo {
       finishedCards: new Map(),
       stoppedCards: new Map(),
       prReplies: new Map(),
+      seenComments: new Map(),
       conversationsRead: new Map(),
+      lookedForPullRequest: new Map(),
+      notLookedAt: new Set(),
       saidToGoOn: new Set(),
+      claudeHold: null,
+      toldToWait: new Map(),
+      claudeMissingSince: null,
       blockedCursor: new Map(),
       settings: null,
       ctxs: null,
+      isListingOld: false,
+      isEachBoardLookedAt: false,
       timeEntries: new Map(),
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version,
       watcherPaused: null,

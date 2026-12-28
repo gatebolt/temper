@@ -39,14 +39,19 @@ const COMMITS = { startCommit: START, endCommit: END };
 const SO_FAR: RoundSoFar = {
   startCommit: START,
   sessions: [EARLIER_SESSION, SESSION],
-  refusedTries: [],
+  failedTries: [],
   model: 'Sonnet',
   reason: 'the task is small',
 };
 const REFUSED_ONCE: RoundSoFar = {
   ...SO_FAR,
-  refusedTries: [
-    { sessionId: EARLIER_SESSION, why: 'files is missing, session "x"\nand so is proof', answersBefore: 1 },
+  failedTries: [
+    {
+      sessionId: EARLIER_SESSION,
+      how: 'refused',
+      why: 'files is missing, session "x"\nand so is proof',
+      answersBefore: 1,
+    },
   ],
 };
 const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', failure }) as const;
@@ -66,6 +71,7 @@ const EVENTS = {
   ],
   'user-answered': [{ kind: 'user-answered', answer: 'All.', comments: ['cm4x8k2', 'cm4x8k9'] }],
   retried: [{ kind: 'retried' }],
+  'claude-back': [{ kind: 'claude-back' }],
   commented: [
     {
       kind: 'commented',
@@ -169,7 +175,7 @@ test('the lines are those of the agreed format', () => {
   const now: Now = { kind: 'role', worker: ENGINEER, soFar: SO_FAR };
   const [from, to] = [short(START), short(END)];
   const sessions = `on Sonnet, sessions ${EARLIER_SESSION} ${SESSION}`;
-  const refused = `, refused [["${EARLIER_SESSION}","files is missing, session \\"x\\"\\nand so is proof",1]]`;
+  const failed = `, failed [["${EARLIER_SESSION}","refused","files is missing, session \\"x\\"\\nand so is proof",1]]`;
   assert.deepEqual(progressLines(place({ events, now })), [
     'card: TEMPER-200',
     'branch: feat/TEMPER-200-csv-export',
@@ -180,14 +186,15 @@ test('the lines are those of the agreed format', () => {
     `- architect, the whole card, round 1: answered, ${from}..${to}, session ${SESSION}`,
     `- check, the whole card, round 1: gates in doubt, ${from}..${to}, session ${SESSION}`,
     `- engineer, task 2, round 3: asked the tech-lead, ${from}..${to}, ${sessions}`,
-    `- engineer, task 2, round 3: asked you, ${from}..${to}, ${sessions}${refused}`,
+    `- engineer, task 2, round 3: asked you, ${from}..${to}, ${sessions}${failed}`,
     '- you: answered in comment cm4x8k2 cm4x8k9',
     '- you: moved the card to Ready',
+    '- temper: Claude answers again',
     '- you: commented on the pull request, comment-12 line-7',
     `- others: committed ${from}..${to}`,
     '- temper: stopped',
     `- temper: stopped a round, since ${from}, ${sessions}`,
-    `- temper: stopped a round, since ${from}, ${sessions}${refused}`,
+    `- temper: stopped a round, since ${from}, ${sessions}${failed}`,
     '- temper: merged the base branch',
     '- temper: took .scratch/ out of the branch',
     '- temper: the pull request is ready to merge',
@@ -207,17 +214,26 @@ test('file names with a comma, a space, a quote and a line break read back the s
   assert.deepEqual(failureReadBack(failure), failure);
 });
 
-const TWO_REFUSED: RoundSoFar = {
+const TWO_FAILED: RoundSoFar = {
   ...SO_FAR,
   sessions: [],
-  refusedTries: [
-    { sessionId: EARLIER_SESSION, why: 'files is missing\nand so is proof', answersBefore: 0 },
-    { sessionId: SESSION, why: 'the test\n\nnever failed', answersBefore: 2 },
+  failedTries: [
+    { sessionId: EARLIER_SESSION, how: 'crashed', why: 'it said "no"\nand ended', answersBefore: 0 },
+    { sessionId: SESSION, how: 'stuck', why: 'the "same" test\n\nran for ever', answersBefore: 2 },
   ],
+};
+const NOT_STARTED: RoundSoFar = {
+  ...SO_FAR,
+  failedTries: [{ sessionId: SESSION, how: 'not-started', why: 'no file descriptors left', answersBefore: 0 }],
 };
 const WORKER = { role: 'tech-writer', task: 'card', round: 2 } as const;
 for (const [what, now, line] of [
-  ['a round with two refused tries and no sessions', { kind: 'role', worker: WORKER, soFar: TWO_REFUSED }, null],
+  [
+    'a round with a crashed try, a stuck one and no sessions',
+    { kind: 'role', worker: WORKER, soFar: TWO_FAILED },
+    null,
+  ],
+  ['a round whose first try never started', { kind: 'role', worker: WORKER, soFar: NOT_STARTED }, null],
   ['between two steps', { kind: 'temper' }, 'now: temper, between two steps'],
   [
     'stopped, and nothing asked',
@@ -279,12 +295,12 @@ for (const [what, character] of [
 ]) {
   test(`a long text ${what} is cut and still reads back`, () => {
     const long = character.repeat(20_000);
-    const refusedTries = TWO_REFUSED.refusedTries.map((refused) => ({ ...refused, why: long }));
+    const failedTries = TWO_FAILED.failedTries.map((failed) => ({ ...failed, why: long }));
     const written = place({
       events: [
         landingFailed({ reason: 'land-failed', detail: long }),
         landingFailed({ reason: 'conflict', files: [long, 'lib/a.ts'] }),
-        { kind: 'stopped', soFar: { ...SO_FAR, refusedTries } },
+        { kind: 'stopped', soFar: { ...SO_FAR, failedTries } },
       ],
       because: long,
       next: long,
@@ -298,7 +314,7 @@ for (const [what, character] of [
     assert.equal(conflict.failure.files[1], 'lib/a.ts');
     assert.ok(stopped.kind === 'stopped');
     assert.deepEqual(
-      stopped.soFar?.refusedTries.map(({ why }) => why.endsWith('… cut to fit')),
+      stopped.soFar?.failedTries.map(({ why }) => why.endsWith('… cut to fit')),
       [true, true],
     );
   });
@@ -325,7 +341,7 @@ test('the CI log is not in it', () => {
 });
 
 const ROUND_LINE = `- architect, the whole card, round 1: passed, ${short(START)}..${short(END)}, session ${SESSION}`;
-const REFUSED_ROUND = `- temper: stopped a round, since ${short(START)}, on Opus, sessions ${SESSION}, refused`;
+const FAILED_ROUND = `- temper: stopped a round, since ${short(START)}, on Opus, sessions ${SESSION}, failed`;
 for (const [what, line] of [
   ['an unknown line', 'There is nothing more in this part.'],
   ['an unknown event', '- temper: went home'],
@@ -337,9 +353,11 @@ for (const [what, line] of [
   ['a list of files with a number', '- temper: conflict in ["lib/a.ts",1]'],
   ['an unclear place that is no text', '- temper: could not tell where the card was: 5'],
   ['a landing failure that is no text', '- temper: landing failed: 5'],
-  ['a refused try without its reason', `${REFUSED_ROUND} [["${SESSION}"]]`],
-  ['a refused try of half a session', `${REFUSED_ROUND} [["7c9e6679","no key",0]]`],
-  ['a refused try with less than no answers', `${REFUSED_ROUND} [["${SESSION}","no key",-1]]`],
+  ['a failed try without its reason', `${FAILED_ROUND} [["${SESSION}","crashed"]]`],
+  ['a failed try of half a session', `${FAILED_ROUND} [["7c9e6679","crashed","no key",0]]`],
+  ['a failed try with less than no answers', `${FAILED_ROUND} [["${SESSION}","crashed","no key",-1]]`],
+  ['a failed try that does not say how', `${FAILED_ROUND} [["${SESSION}","no key",0]]`],
+  ['a try that failed in an unknown way', `${FAILED_ROUND} [["${SESSION}","bored","no key",0]]`],
   [
     'a question whose session is not known',
     `- engineer, task 1, round 1: asked you, ${short(START)}..${short(END)}, on Opus, sessions none`,
@@ -373,7 +391,7 @@ for (const key of ['card', 'branch', 'done', 'now']) {
 }
 
 for (const soFar of [null, SO_FAR, REFUSED_ONCE]) {
-  test(`a card that was at work has stopped, and all else stays: ${soFar?.refusedTries.length ?? 'no'} refused tries`, () => {
+  test(`a card that was at work has stopped, and all else stays: ${soFar?.failedTries.length ?? 'no'} failed tries`, () => {
     const now: Now = soFar === null ? { kind: 'temper' } : { kind: 'role', worker: ENGINEER, soFar };
     for (const events of [[], Object.values(EVENTS).flat()]) {
       const lines = progressLines(place({ events, now }));

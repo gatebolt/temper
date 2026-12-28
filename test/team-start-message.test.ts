@@ -525,6 +525,7 @@ test("a look at a quiet session is shown the note's first line, its work and the
     quietMinutes: 15,
     runningNow: null,
     log: 'session.jsonl',
+    worktree: '/w/.claude/worktrees/kan-1-export-csv',
     lastLook: null,
   };
   const block = rulesBlock(invocation('investigator', { note, notePath: 'n.md' }));
@@ -537,6 +538,10 @@ test("a look at a quiet session is shown the note's first line, its work and the
     /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes\|no$/m,
   );
   assert.match(block, /^look: working$/m);
+  const opensLines = /After your session, temper opens each file that you name with a line\./;
+  assert.match(block, opensLines);
+  assert.match(block, /never one in `\$TMPDIR`/);
+  assert.doesNotMatch(rulesBlock(invocation('investigator')), opensLines, 'temper opens no line of another job');
 });
 
 test('the stuck ending shows its own starting lines', () => {
@@ -617,15 +622,16 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
   });
 }
 
+const LOOK_FOR_PLACE: Note = {
+  from: 'watcher',
+  to: 'architect',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'question',
+  questions: ['Where is this card?'],
+};
+
 test('the Architect that looks where the card is gives an answer alone, and hears nothing of writing a design', () => {
-  const look: Note = {
-    from: 'watcher',
-    to: 'architect',
-    about: { role: null, task: 'card', round: 2 },
-    reason: 'question',
-    questions: ['Where is this card?'],
-  };
-  const block = rulesBlock(invocation('architect', { task: 'card', round: 2, note: look, notePath: 'n.md' }));
+  const block = rulesBlock(invocation('architect', { task: 'card', round: 2, note: LOOK_FOR_PLACE, notePath: 'n.md' }));
   assert.match(block, /^- answer, required: "answer: <value>"$/m);
   assert.doesNotMatch(block, /^- (design|files)\b/m);
   assert.doesNotMatch(block, /[Ww]rite (a|the) design|## Files|when your answer changes it/);
@@ -848,7 +854,7 @@ test('a Tech lead with comments is told how to answer them, and not how to write
 
 test('a Tech lead with comments is told where its earlier questions and the comments they were about are', () => {
   const rule =
-    'A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list `.scratch/export-csv/handoffs/`. Your earlier reports are named `card.tech-lead.r<round>.<session>.md`, and those about comments have a `comments` key. The file with the same name in `.scratch/export-csv/notes/` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again.';
+    'A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list `.scratch/export-csv/handoffs/`. Your earlier reports are named `card.tech-lead.r<round>.<session>.md`, and those about comments have a `comments` key. The file with the same name in `.scratch/export-csv/notes/` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again. "Never mind", in any words, drops what it is about: the question is closed, and the change is not made. Say no change then. When that change is on the branch already, say change, and that it is taken out again. When a newer comment settles an older one, decide under the newest, in a sentence that says all of it without the older one. Under the older one say no change, and that the newer comment settles it.';
   const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
   assert.ok(isTold(invocation('tech-lead', withComments('tech-lead'))));
   assert.ok(!isTold(invocation('tech-lead')));
@@ -870,14 +876,41 @@ test('an Engineer with changes to make is told to make each one, and to ask for 
   assert.doesNotMatch(rulesBlock(invocation('engineer', { task: 'card' })), /Make each change that the note lists/);
 });
 
-test('whoever judges the whole card is told that the changes asked for on the pull request are part of it', () => {
+test('whoever judges, changes or describes the whole card, or answers a role, is told that the changes asked for on the pull request are part of it', () => {
   const rule =
     'People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/export-csv/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.';
   const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
   for (const role of ['qa', 'check', 'reviewer'] as const) assert.ok(isTold(invocation(role, { task: 'card' })), role);
   assert.ok(isTold(REVIEW_OF_A_FIX));
-  assert.ok(!isTold(invocation('reviewer', { task: 2 })));
-  for (const role of ['engineer', 'tech-lead', 'tech-writer', 'architect'] as const) {
+  assert.ok(isTold(invocation('tech-writer', { task: 'card' })));
+  assert.ok(isTold(invocation('engineer', { task: 'card' })));
+  assert.ok(isTold(invocation('engineer', withComments('engineer'))));
+  for (const role of ['architect', 'tech-lead'] as const) {
+    for (const note of [questionNote(role), { ...decisionNeeded, to: role }]) {
+      assert.ok(isTold(invocation(role, { note, notePath: 'n.md' })), `${role}, ${note.reason}`);
+    }
     assert.ok(!isTold(invocation(role, { task: 'card' })), role);
   }
+  assert.ok(!isTold(invocation('architect', { note: LOOK_FOR_PLACE, notePath: 'n.md' })));
+  assert.ok(!isTold(invocation('tech-lead', withComments('tech-lead'))));
+  for (const role of ['reviewer', 'engineer'] as const) assert.ok(!isTold(invocation(role, { task: 2 })), role);
+});
+
+test('an Engineer of the whole card is told that its summary is read by people who do not know the team', () => {
+  const rule =
+    "Your summary can be shown on the pull request. Say there what is different now, in words that a reader who doesn't know the team understands: no finding ids and no names of the team's steps. For a change in a doc, say why the doc changes.";
+  const isTold = (run: Invocation) => rulesBlock(run).split('\n').includes(rule);
+  assert.ok(isTold(invocation('engineer', withComments('engineer'))));
+  assert.ok(isTold(invocation('engineer', { task: 'card' })));
+  assert.ok(!isTold(invocation('engineer', { task: 2 })));
+});
+
+test("QA is told that a comment on the pull request is none of the card's criteria", () => {
+  const rule =
+    "A comment, such as P2, is never one of the card's criteria, so give it no line there. Try what it changed under the criterion that it touches. When it touches none, say in the summary what you tried and saw.";
+  assert.ok(
+    rulesBlock(invocation('qa', { task: 'card' }))
+      .split('\n')
+      .includes(rule),
+  );
 });

@@ -1,0 +1,32 @@
+{
+  "invocation": {
+    "role": "investigator",
+    "ticket": "EVAL-39",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-investigator-quiet-stuck",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "watcher",
+      "to": "investigator",
+      "about": { "role": "engineer", "task": 1, "round": 1 },
+      "reason": "quiet-session",
+      "quietMinutes": 15,
+      "runningNow": "node --test test/greet.test.js, for 15 minutes",
+      "log": ".scratch/quiet/engineer.jsonl",
+      "worktree": ".scratch/quiet/engineer-worktree",
+      "lastLook": null
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/shout-flag/notes/eval-investigator-quiet-stuck.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

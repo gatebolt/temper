@@ -8,7 +8,7 @@ import {
   startedTasks,
   type AcceptedRound,
   type Progress,
-  type RefusedTry,
+  type PlacedTry,
   type RoundSoFar,
 } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
@@ -24,11 +24,12 @@ import {
   type PlanTask,
 } from './core/plan.ts';
 import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
-import { strayCommitProblem } from './core/roles/field-checks.ts';
 import {
   ROLE_NAMES,
   type CardType,
   type DoneHandoff,
+  type FailedHow,
+  type FailedTryNote,
   type Invocation,
   type NoteFile,
   type Refusal,
@@ -37,13 +38,14 @@ import {
   type Role,
   type SessionResult,
   type TaskRef,
+  type TryAgain,
 } from './core/types.ts';
 import type { SessionEnded } from './role-session.ts';
 import {
   brokenTool,
-  endedWell,
   readSessionResult,
   redacted,
+  resultOfBadEnd,
   type ResultOptions,
   type RoundFacts,
 } from './session-result.ts';
@@ -53,22 +55,28 @@ export type Round = {
   order: RoleOrder;
   startCommit: string;
   mainAtStart: string;
-  failedTries: readonly RefusedTry[]; // oldest first
+  failedTries: readonly PlacedTry[]; // oldest first
   earlierSessions: readonly string[]; // oldest first, with those of the failed tries
 };
 type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
-export type AtWork = { step: Pick<RoleStep, 'role' | 'task'>; failedTries: readonly RefusedTry[] };
+export type AtWork = { step: Pick<RoleStep, 'role' | 'task'>; failedTries: readonly PlacedTry[] };
 type KnownText = { commit: string; when: string; mayChange: boolean };
 type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
 export type RoundResult = { result: SessionResult } & PlanningRead;
 
+const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: string }> = {
+  refused: { note: 'handoff-refused', why: 'its last report was refused' },
+  crashed: { note: 'session-crashed', why: 'its last session crashed' },
+  stuck: { note: 'session-stuck', why: 'its last session was stuck' },
+  'not-started': { note: 'session-not-started', why: 'its last session could not be started' },
+};
 const CARD_TYPE: CardType = 'story';
 const COMMIT_IT = 'commit it with git add -f';
 
 // The step's note, decision and answers are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
   const { soFar } = step;
-  const failedTries = soFar?.refusedTries ?? [];
+  const failedTries = soFar?.failedTries ?? [];
   const invocation = invocationFor(card, step, failedTries);
   commitNote(invocation, worktree);
   const startCommit = soFar?.startCommit ?? worktree.head();
@@ -85,31 +93,14 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
 export function soFarOf({ step, order, startCommit, failedTries, earlierSessions }: Round): RoundSoFar {
   const { model, reason } = step;
   const sessions = [...earlierSessions, order.invocation.sessionId];
-  return { startCommit, sessions, refusedTries: failedTries, model, reason };
+  return { startCommit, sessions, failedTries, model, reason };
 }
 
-// Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role
-// merges again.
-export function saveUnfinishedWork(atWork: AtWork, slug: string, worktree: CardWorktree): string | null {
-  const { role } = atWork.step;
-  worktree.undoConflict();
-  if (strayCommitProblem(role, worktree.changedFiles()) !== null) return null;
-  return worktree.saveUnfinished(workerOf(atWork), changedDraftOf(role, slug, worktree));
-}
-
-// The next role's report is refused for a design or a plan that is not committed, so the draft must be.
-function changedDraftOf(role: Role, slug: string, worktree: CardWorktree): string | null {
-  const own = planningFilesOf(slug).find(({ owner }) => owner === role);
-  if (own === undefined) return null;
-  const onDisk = worktree.readOnDisk(own.file);
-  return onDisk === null || onDisk === worktree.lastText(own.file, 'HEAD') ? null : own.file;
-}
-
-// `why` is committed as it is, so it must be redacted already.
-export function secondTry(round: Round, why: string, worktree: CardWorktree): Round {
+// What failed is committed as it is, so it must be redacted already.
+export function secondTry(round: Round, failed: TryAgain, worktree: CardWorktree): Round {
   const { step, order, earlierSessions } = round;
   const { sessionId } = order.invocation;
-  const failedTries = [...round.failedTries, { sessionId, why, answersBefore: step.answers.length }];
+  const failedTries = [...round.failedTries, { sessionId, ...failed, answersBefore: step.answers.length }];
   const invocation = invocationToTryAgain(order.invocation, step, failedTries);
   commitNote(invocation, worktree);
   return {
@@ -126,10 +117,12 @@ function commitNote(invocation: Invocation, worktree: CardWorktree): void {
   if (invocation.role === 'check') worktree.clearScratch();
 }
 
-// Not so when the role goes on after a question or a stop, though its round has a refused try.
-export function isTryAfterRefusal({ failedTries, earlierSessions }: Round): boolean {
-  const refused = failedTries.at(-1);
-  return refused !== undefined && refused.sessionId === earlierSessions.at(-1);
+// Undefined too when the role goes on after a question or a stop, though its round has a failed try.
+export function whyTriedAgain({ failedTries, earlierSessions }: Round): string | undefined {
+  const failed = failedTries.at(-1);
+  return failed !== undefined && failed.sessionId === earlierSessions.at(-1)
+    ? AFTER_FAILURE[failed.how].why
+    : undefined;
 }
 
 export function workerOf({ step, failedTries }: AtWork): string {
@@ -144,7 +137,8 @@ export function resultOfRound(
   progress: Progress,
   worktree: CardWorktree,
 ): RoundResult {
-  if (!endedWell(ended)) return { result: { kind: 'died' } };
+  const badEnd = resultOfBadEnd(ended);
+  if (badEnd !== null) return { result: badEnd };
   try {
     worktree.refuseUnsafe();
     const facts = factsOf(card, round, progress, worktree);
@@ -163,7 +157,7 @@ export function resultOfRound(
 function invocationFor(
   { ticket, slug, base, gates }: CardOnTeam,
   step: RoleStep,
-  failedTries: readonly RefusedTry[],
+  failedTries: readonly PlacedTry[],
 ): Invocation {
   const { role, task, round } = step;
   const sessionId = randomUUID();
@@ -181,14 +175,14 @@ function invocationFor(
   };
 }
 
-function invocationToTryAgain(failed: Invocation, step: RoleStep, failedTries: readonly RefusedTry[]): Invocation {
+function invocationToTryAgain(failed: Invocation, step: RoleStep, failedTries: readonly PlacedTry[]): Invocation {
   const { slug, role, task, round } = failed;
   const sessionId = randomUUID();
   const notePath = notePathFor({ slug, task, role, round, sessionId });
   return { ...failed, sessionId, ...noteFileFor(step, failedTries, notePath) };
 }
 
-function noteFileFor(step: RoleStep, failedTries: readonly RefusedTry[], notePath: string): NoteFile {
+function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath: string): NoteFile {
   const { note } = step;
   const retryNotes = retryNotesFor(step, failedTries);
   const newest = retryNotes.at(-1);
@@ -197,15 +191,15 @@ function noteFileFor(step: RoleStep, failedTries: readonly RefusedTry[], notePat
 }
 
 // In the order they happened, as the note file shows the newest on top.
-function retryNotesFor(step: RoleStep, failedTries: readonly RefusedTry[]): RetryNote[] {
+function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
   const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
-  const untilLastRefusal = failedTries.flatMap(({ why, answersBefore }, index): RetryNote[] => [
+  const untilLastFailure = failedTries.flatMap(({ how, why, answersBefore }, index): RetryNote[] => [
     ...answers.slice(failedTries[index - 1]?.answersBefore ?? 0, answersBefore),
-    { reason: 'handoff-refused', to: role, about, why },
+    { reason: AFTER_FAILURE[how].note, to: role, about, why },
   ]);
-  const sinceLastRefusal = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
-  return [...(decision === null ? [] : [decision]), ...untilLastRefusal, ...sinceLastRefusal];
+  const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
+  return [...(decision === null ? [] : [decision]), ...untilLastFailure, ...sinceLastFailure];
 }
 
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {
@@ -277,7 +271,7 @@ function planningFilesProblem(
   return null;
 }
 
-function planningFilesOf(slug: string): PlanningFile[] {
+export function planningFilesOf(slug: string): PlanningFile[] {
   return [
     { key: 'design', owner: 'architect', file: designPath(slug) },
     { key: 'plan', owner: 'tech-lead', file: planPath(slug) },

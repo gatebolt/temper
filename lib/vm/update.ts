@@ -22,9 +22,10 @@ import {
 } from './checks.ts';
 import type { Check, ServiceFacts } from './checks.ts';
 import type { Vm } from './context.ts';
-import { NOT_INSTALLED, NOT_RENEWED, STOPPED, pausedNote } from './control.ts';
+import { NOT_INSTALLED, NOT_RENEWED, STOPPED, currentCard, pausedNote } from './control.ts';
 import { isLink } from './disk.ts';
-import { bringUp, finishesFirst, finishing, printDown, whileIdle } from './drain.ts';
+import { bringUp, finishesFirst, printDown, whileIdle } from './drain.ts';
+import { finishing } from './finishing.ts';
 import { isUnderLock, locked } from './lock.ts';
 import type { Command } from './main.ts';
 import { isLeftBy } from './pause.ts';
@@ -37,11 +38,13 @@ import {
   isEnabled,
   readStatus,
   renewUnit,
+  isWatcherUp,
   serviceState,
   switchService,
   unitPath,
   whyFailed,
 } from './service.ts';
+import { showStop } from './show-stop.ts';
 import { Cancelled } from './terminal.ts';
 import { syncTimer } from './timer-sync.ts';
 import { recorded } from './update-outcome.ts';
@@ -237,26 +240,38 @@ async function replace(vm: Vm, prefix: string, from: string | null, to: string):
   return exitCode(vm, 1);
 }
 
-// Stops the watcher, if there is one. False when Ctrl-C came meanwhile: then the watcher is started again, if it can be.
-async function switchOff(given: Vm, canStart = true): Promise<boolean> {
+// Stops the watcher, if there is one, and shows each step of it. When that fails it is started again, if it can be.
+async function stopWatcher(given: Vm, canStart = true): Promise<void> {
   const vm = finishing(given);
-  if ((await serviceState(vm)) !== 'missing') {
-    try {
-      await switchService(vm, 'stop');
-    } catch (err) {
-      if (canStart) await bringUp(vm, 'start');
-      throw err;
-    }
-    if (!given.signal.aborted) vm.out('The watcher is off.');
+  const active = await activity(vm);
+  if (active === null) return;
+  let aboutCards: string[];
+  try {
+    aboutCards = await showStop(vm, () => switchService(vm, 'stop'), {
+      isRunning: isWatcherUp(active),
+      startsAgain: true,
+    });
+  } catch (err) {
+    if (canStart) await bringUp(vm, 'start');
+    throw err;
   }
+  if (!given.signal.aborted) vm.out('The watcher is off.');
+  aboutCards.forEach(vm.out);
+}
+
+// False when Ctrl-C came meanwhile: then the watcher is started again, if it can be.
+async function switchOff(given: Vm, canStart = true): Promise<boolean> {
+  await stopWatcher(given, canStart);
   if (!given.signal.aborted) return true;
-  const outcome = canStart ? await bringUp(vm, 'start') : null;
-  if (outcome?.state === 'down') printDown(vm, 'Nothing was updated', outcome);
+  const outcome = canStart ? await bringUp(given, 'start') : null;
+  if (outcome?.state === 'down') printDown(given, 'Nothing was updated', outcome);
   return false;
 }
 
-async function restart(vm: Vm, version: string): Promise<number> {
-  const outcome = await bringUp(vm, 'restart');
+// systemd's own restart would start the new watcher before the last steps of the old one were read.
+async function restart(vm: Vm, version: string, { showsStop }: { showsStop: boolean }): Promise<number> {
+  if (showsStop) await stopWatcher(vm);
+  const outcome = await bringUp(vm, showsStop ? 'start' : 'restart');
   if (outcome.state === 'up') vm.out(`Restarted: the watcher runs ${version}.`);
   else if (outcome.state === 'down') printDown(vm, 'It was restarted', outcome);
   else vm.out(outcome.state === 'off' ? STOPPED : NOT_INSTALLED);
@@ -285,20 +300,24 @@ stays so. When temper is the newest already, the plugins are left as they are:
 temper status says what is wrong with them and how to put it right.
 
 --now doesn't wait: a card being built is cut off and goes to Blocked, and is not
-built again until you act on its NEEDS YOU comment. A pull request being opened is
-opened after the next start. An update that was cut off is finished by the next one.`,
+built again until you act on its NEEDS YOU comment. It shows each step of that, as
+temper stop does. A pull request being opened is opened after the next start. An
+update that was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
-    return (await recorded(vm, 'update', (v) => runUpdate(v, now))).code;
+    return (await recorded(vm, 'update', (v) => runUpdate(v, { now }))).code;
   },
 };
 
+type Patience = { now: boolean; givesUpAtLimit?: boolean };
+
 // Today's update, under the lock. The scheduled run goes through here too, so each run is recorded once.
-export const runUpdate = (vm: Vm, now: boolean): Promise<number> => locked(vm, 'update', (own) => run(own, now));
+export const runUpdate = (vm: Vm, patience: Patience): Promise<number> =>
+  locked(vm, 'update', (own) => run(own, patience));
 
 export { newest };
 
-async function run(vm: Vm, now: boolean): Promise<number> {
+async function run(vm: Vm, { now, givesUpAtLimit }: Patience): Promise<number> {
   const asked = await readNpm(limited(vm), ['prefix', '-g']);
   if (vm.signal.aborted) throw new Cancelled();
   const prefix = asked.stdout.trim();
@@ -320,7 +339,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   const facts = await serviceFacts(vm);
   if (facts.state === null) throw new Error(facts.problem);
   const idle = async (fn: () => Promise<number>) => {
-    const code = await whileIdle(vm, 'update', { now, keepPause: () => !isWhole(vm, prefix) }, () =>
+    const code = await whileIdle(vm, 'update', { now, givesUpAtLimit, keepPause: () => !isWhole(vm, prefix) }, () =>
       finishesFirst(vm, fn),
     );
     const paused = code !== 1 && pausedNote(vm);
@@ -363,7 +382,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
     return 0;
   }
   vm.out(`temper ${version} is installed, but the watcher still runs ${running}.`);
-  return idle(() => restart(vm, version));
+  return idle(async () => restart(vm, version, { showsStop: now && currentCard(vm, await serviceState(vm)) !== null }));
 }
 
 // A newer temper can need plugins the VM doesn't have yet.

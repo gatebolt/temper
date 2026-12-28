@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
@@ -11,6 +11,7 @@ import type { CardNames, CardWorktree, NotTaken } from './card-types.ts';
 import { hasConflictMarkers } from './core/conflict-markers.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
+import { halfWrittenFiles } from './half-written.ts';
 import {
   branchesOnGithub,
   branchIsGone,
@@ -23,6 +24,7 @@ import {
   nulSeparated,
 } from './mirror-git.ts';
 import {
+  deleteInside,
   madeWorktreeAt,
   readInside,
   refuseUnsafeClone,
@@ -34,7 +36,7 @@ import { changesBetween } from './worktree-snapshots.ts';
 
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
-type UnfinishedWork = Pick<CardWorktree, 'undoConflict' | 'saveUnfinished'>;
+type UnfinishedWork = Pick<CardWorktree, 'removeIndexLock' | 'deleteHalfWritten' | 'undoConflict' | 'saveUnfinished'>;
 type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'putBack'> &
   UnfinishedWork;
 export type BranchOfCard = {
@@ -61,6 +63,10 @@ export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): Ca
   return { ticket, slug: `${ticket.toLowerCase()}-${name}`, branch: `feat/${ticket}-${name}` };
 }
 
+export function namesOfBranch(ticket: string, branch: string): CardNames {
+  return { ticket, slug: branch.slice(branch.indexOf('/') + 1).toLowerCase(), branch };
+}
+
 export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
   const inClone = ticketBranches(ctx.clone, ticket);
   const onGithub = branchesOnGithub(ctx).filter((branch) => isTicketBranch(branch, ticket));
@@ -71,9 +77,8 @@ export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
       ...(isInClone ? [ctx.host.take(ctx.clone, branch)] : []),
       ...(isOnGithub ? [`refs/remotes/origin/${branch}`] : []),
     ];
-    const slug = branch.slice(branch.indexOf('/') + 1).toLowerCase();
     return {
-      names: { ticket, slug, branch },
+      names: namesOfBranch(ticket, branch),
       isInClone,
       isOnGithub,
       isUnused: !isOnGithub && !tips.some((tip) => isAheadOfMain(ctx, tip)),
@@ -275,6 +280,14 @@ function lastTextOf(folder: string, git: WorktreeGit, file: string, upTo: string
 
 function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, message }: Committing): UnfinishedWork {
   return {
+    removeIndexLock() {
+      refuseUnsafeCommit();
+      rmSync(pathInGitFolder(git, 'index.lock'), { force: true });
+    },
+    deleteHalfWritten() {
+      refuseUnsafeCommit();
+      for (const file of halfWrittenFiles(folder, SCRATCH)) deleteInside(folder, file);
+    },
     undoConflict() {
       refuseUnsafeCommit();
       if (filesInConflict(folder, git).length === 0) return;
@@ -302,10 +315,14 @@ function filesInConflict(folder: string, git: WorktreeGit): string[] {
 
 // A commit takes what is staged in .scratch/ too. With no merge under way, markers there are a role's own quote.
 function markedInStagedScratch(git: WorktreeGit): string[] {
-  if (!existsSync(git('rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD').trim())) return [];
+  if (!existsSync(pathInGitFolder(git, 'MERGE_HEAD'))) return [];
   const flags = ['--cached', '--name-only', '--diff-filter=AMT', '--ignore-submodules=all', '-z'];
   const staged = nulSeparated(git('diff-index', ...flags, 'HEAD', '--', SCRATCH));
   return staged.filter((file) => hasConflictMarkers(git('cat-file', 'blob', `:${file}`)));
+}
+
+function pathInGitFolder(git: WorktreeGit, name: string): string {
+  return git('rev-parse', '--path-format=absolute', '--git-path', name).trim();
 }
 
 function textInside(folder: string, file: string): string | null {

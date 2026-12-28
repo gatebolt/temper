@@ -47,7 +47,7 @@ function whoWasAtWork({ progress }: Pick<Build, 'progress'>, wasAt: Now): string
 }
 
 const workerAtWork = ({ worker, soFar }: RoleAtWork): string =>
-  workerOf({ step: worker, failedTries: soFar.refusedTries });
+  workerOf({ step: worker, failedTries: soFar.failedTries });
 
 // PROGRESS said that the role had stopped, and temper ended before NEEDS YOU did.
 function workerOfLastStop(progress: Progress): string | null {

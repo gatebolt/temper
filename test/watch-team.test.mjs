@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
+import { prStore } from '../lib/prs.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -9,7 +10,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { BRANCH, CODE, COST, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
-import { ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { MIN, ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import {
   filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
 } from './helpers/team-watcher.mjs';
@@ -260,7 +261,11 @@ describe('a watcher told to stop while a role works', () => {
 
 test('a claude that is gone stops the watcher, with the role stopped, the ticket true and a pause acknowledged', async () => {
   const t = await setup({ cards: [story()], gates: GATE, script: ARCHITECT_HANGS });
-  const watcher = watch(t);
+  let ahead = 0;
+  const watcher = watch(t, { sleep: async (ms) => {
+    if (!existsSync(t.opts.claude)) writeFileSync(t.clockFile, String(ahead += 5 * MIN));
+    await sleep(ms);
+  } });
   await roleStarted(t, 'architect card');
   const pause = writePause(t.home, 'update');
   rmSync(t.opts.claude);
@@ -535,7 +540,7 @@ describe('STATUS after the team is done', () => {
     let ahead = 0;
     watch(t, { now: () => Date.now() + ahead });
     await waitFor(() => /^temper waits for GitHub/.test(now(t)), 'landing to wait');
-    const failures = () => count(t.events(), 'upkeep of https://github.com/o/app/pull/1 failed: HTTP 502');
+    const failures = () => prStore(join(t.state, 'prs.json')).all()[0].failure?.count ?? 0;
     t.setGh({ fail: { 'pr ready': 'HTTP 502', 'pr view': 'HTTP 502' } });
     await waitFor(() => failures() > 0, 'upkeep to fail');
     ahead = 20 * 60_000;
@@ -544,23 +549,27 @@ describe('STATUS after the team is done', () => {
     assert.equal(t.columnNow('s'), 'In Progress');
     assert.ok(t.labelsNow('s').includes('ready-to-land'));
     assert.deepEqual(t.needsYou('s'), []);
+    assert.equal(count(t.events(), 'upkeep of https://github.com/o/app/pull/1 failed: HTTP 502'), 1);
     t.setGh({ fail: {} });
     await inColumn(t, 'In Review');
   });
 
-  test('red CI after a restart Blocks the card; moved out of Blocked, its pull request is followed again', async () => {
+  test('red CI after a restart Blocks a card that temper cannot open; put right and moved out of Blocked, it is followed again', async () => {
     const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1') });
     const checks = (outcome) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, checks: [outcome] })) });
     const watcher = watch(t);
     await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
     await watcher.stop();
+    const worktree = join(t.clone(), WORKTREE);
+    git(['-C', worktree, 'checkout', '-q', '-b', 'another']);
     checks('fail');
     watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /CI failed on the pull request https:\/\/github\.com\/o\/app\/pull\/1/);
+    assert.match(t.needsYou('s')[0], /CI failed on the pull request https:\/\/github\.com\/o\/app\/pull\/1[^]*temper could not give it to the team: /);
     assert.equal(now(t), 'temper has stopped, and the card waits for you');
     assert.deepEqual(rolesThatRan(t), TEAM);
+    git(['-C', worktree, 'checkout', '-q', '-']);
     checks('pending');
     await t.move('s', 'In Progress');
     await waitFor(() => now(t) === 'the pull request is ready, and temper waits for its checks', 'STATUS to follow');

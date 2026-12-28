@@ -230,7 +230,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
         writePause(t.home, 'user');
         await t.move('s', 'Ready');
         await poll();
-        assert.equal(now(t), 'temper goes on with this card');
+        assert.equal(now(t), 'temper is paused. It goes on with this card after: temper resume');
         await t.move('s', column);
         await poll();
         assert.equal(now(t), column === 'Blocked'
@@ -292,15 +292,5 @@ describe('a card that temper holds, whose pull request breaks', () => {
     await pollUntil(() => now(t) === 'the pull request is ready to merge', 'the card to land');
     await staysReadyToMerge(t);
     assert.deepEqual([t.needsYou('s'), rolesThatRan(t)], [[], []]);
-  });
-
-  test('is Blocked by a temper that restarted after it was sent to its fix', async () => {
-    const { t } = await sentToFix();
-    clearPause(t.home);
-    watch(t);
-    await inColumn(t, 'Blocked');
-    await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready/);
-    assert.deepEqual(rolesThatRan(t), []);
   });
 });

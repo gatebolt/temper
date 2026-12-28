@@ -317,11 +317,13 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     return columnName(column?.name ?? task.status);
   }
 
-  // Null as columnOf says it. The list alone can't: it comes in pages, and a card can fall between two of them.
+  // Null as columnOf says it, and for an archived card, which Kaneo keeps beside the columns. The list alone can't tell:
+  // it comes in pages, and a card can fall between two of them.
   async function findCard(id: string): Promise<Card | null> {
     const card = (await listCards()).find((c) => c.id === id);
     if (card) return card;
-    if ((await columnOf(id)) === null) return null;
+    const task = await taskOnBoard(id);
+    if (task === null || !(await columns()).some(({ slug }) => slug === task.status)) return null;
     throw new Error(`Kaneo's list of cards leaves out ${id}`);
   }
 

@@ -6,13 +6,20 @@ import type { Promised } from './new-comments.ts';
 import { TEMPER_SPEAKS, markText, type PrReply, type ReplyMark } from './reply-mark.ts';
 
 type Comments = readonly PrComment[];
+type Stop = { at: number; ticket: string; happened: string; questions: readonly string[]; needed: string };
+// When the team starts on the comments. `ticket`: the card that temper finishes first.
+export type Start = { kind: 'now' } | { kind: 'later' } | { kind: 'after'; ticket: string };
 
 const LONGEST_QUOTE = 300;
 const LONGEST_WORDS = 1_000;
-// GitHub takes 65,536 characters. The rest is for the mark and the last sentence.
+const LONGEST_QUESTION = 6_000;
 const LONGEST_BODY = 60_000;
+const MOST_ON_GITHUB = 65_536;
+// For the sentences around what is cut to fit.
+const REST = 1_000;
 const SHORT_COMMIT = 7;
 const DONT_MERGE = "Don't merge yet.";
+const BACKTICKS = /`/g;
 const RETURN = /\r\n?/g;
 // A character reference can stand for @ or #, and tildes can open a code block.
 const STILL_MARKUP = /&(?=#?\w+;)|~/g;
@@ -24,10 +31,27 @@ export function readReply(comments: Comments, answers: readonly CommentAnswer[])
   );
   const isToChange = answers.some(({ kind }) => kind === 'change');
   const unclear = comments.filter((_, index) => answerTo(index + 1, answers).kind === 'unclear');
-  return marked({ moment: 'read', ids: idsOf(comments), unclear: idsOf(unclear) }, [
-    cutTo(LONGEST_BODY, paragraphs(answered)),
-    ...(isToChange ? [DONT_MERGE] : []),
-  ]);
+  return marked(
+    { moment: 'read', ids: idsOf(comments), unclear: idsOf(unclear) },
+    isToChange ? [DONT_MERGE] : [],
+    answered,
+  );
+}
+
+export function seenReply(comments: Comments, start: Start): PrReply {
+  const said = `${TEMPER_SPEAKS} I have read this${whenItStarts(start)}. ${DONT_MERGE}`;
+  return marked({ moment: 'seen', ids: idsOf(comments), unclear: [] }, [said], comments.map(quoted));
+}
+
+function whenItStarts(start: Start): string {
+  switch (start.kind) {
+    case 'after':
+      return `. I finish ${start.ticket} first, then the team starts on it`;
+    case 'now':
+      return ', and the team starts on it now';
+    case 'later':
+      return ', and the team starts on it as soon as it can';
+  }
 }
 
 export function changedReply(comments: Comments, { summary, commit }: { summary: string; commit: string }): PrReply {
@@ -40,13 +64,8 @@ export function changedReply(comments: Comments, { summary, commit }: { summary:
 
 export function readyReply({ ids, isChanged }: Promised, questions: Comments): PrReply {
   const outcome = isChanged ? 'the Reviewer, QA and the Check have passed the change.' : 'the team is done.';
-  const said = `${TEMPER_SPEAKS} ${outcome}`;
-  return marked(
-    { moment: 'ready', ids, unclear: [] },
-    questions.length === 0
-      ? [`${said} Ready to merge.`]
-      : [cutTo(LONGEST_BODY, paragraphs(questions.map(quoted))), `${said} ${stillOpen(questions)}`],
-  );
+  const end = questions.length === 0 ? 'Ready to merge.' : stillOpen(questions);
+  return marked({ moment: 'ready', ids, unclear: [] }, [`${TEMPER_SPEAKS} ${outcome} ${end}`], questions.map(quoted));
 }
 
 function stillOpen({ length }: Comments): string {
@@ -55,27 +74,24 @@ function stillOpen({ length }: Comments): string {
     : "The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.";
 }
 
-export function stoppedReply(
-  comments: Comments,
-  { at, ticket, happened, needed }: { at: number; ticket: string; happened: string; needed: string },
-): PrReply {
-  return marked({ moment: `stopped-${at}`, ids: idsOf(comments), unclear: [] }, [
-    `${TEMPER_SPEAKS} the team has stopped: ${sentence(happened)} ` +
-      `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`,
-  ]);
+export function stoppedReply(comments: Comments, { at, ticket, happened, questions, needed }: Stop): PrReply {
+  const replyMark: ReplyMark = { moment: `stopped-${at}`, ids: idsOf(comments), unclear: [] };
+  const stop = `${TEMPER_SPEAKS} the team has stopped:`;
+  const next = `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`;
+  if (questions.length === 0) return marked(replyMark, [`${stop} ${sentence(happened)} ${next}`]);
+  const list = questions.map((question) => `- ${inert(LONGEST_QUESTION, question)}`).join('\n');
+  return marked(replyMark, [`${stop} ${inertWords(happened)}`, cutTo(roomFor(markText(replyMark)), list), next]);
 }
 
-export function restartedReply(comments: Comments): PrReply {
-  return marked({ moment: 'restarted', ids: idsOf(comments), unclear: [] }, [
-    cutTo(LONGEST_BODY, paragraphs(comments.map(quoted))),
-    `${TEMPER_SPEAKS} temper has restarted, so it can't act on this. ` +
-      'Make the change on the branch yourself, or make a new card for it.',
-  ]);
-}
-
-function marked(replyMark: ReplyMark, body: readonly string[]): PrReply {
+// Only what is above gives way when the reply gets too long for GitHub.
+function marked(replyMark: ReplyMark, said: readonly string[], above: readonly string[] = []): PrReply {
   const mark = markText(replyMark);
-  return { mark, text: paragraphs([...body, mark]) };
+  const fitting = above.length === 0 ? [] : [cutTo(roomFor(mark), paragraphs(above))];
+  return { mark, text: paragraphs([...fitting, ...said, mark]) };
+}
+
+function roomFor(mark: string): number {
+  return Math.min(LONGEST_BODY, MOST_ON_GITHUB - REST - mark.length);
 }
 
 function answerTo(n: number, answers: readonly CommentAnswer[]): CommentAnswer {
@@ -116,7 +132,7 @@ function inertWords(words: string): string {
 
 // GitHub ends a line at a lone carriage return too.
 function inert(longest: number, text: string): string {
-  const plain = asPlainText(cutTo(longest, text.replace(RETURN, '\n')));
+  const plain = asPlainText(cutTo(longest, text.replace(BACKTICKS, '').replace(RETURN, '\n')));
   return inertOnGithub(plain.replace(STILL_MARKUP, '\\$&'));
 }
 

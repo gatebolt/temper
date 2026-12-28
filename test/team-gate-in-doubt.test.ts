@@ -99,7 +99,7 @@ test('main that conflicts when it is merged for a gate in doubt gets a fix, and 
 test('code that others commit during a Check that ends with a gate in doubt is tested and checked once', () => {
   const before = eventsBefore('check card r1');
   const { model, reason } = roleAfter(before);
-  const soFar = { startCommit: 'c0', sessions: ['s1'] as const, refusedTries: [], model, reason };
+  const soFar = { startCommit: 'c0', sessions: ['s1'] as const, failedTries: [], model, reason };
   const byOthers: CardEvent = { kind: 'others-committed', from: 'c1', to: 'c2' };
   const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers]);
   const order = ['merge-base', 'qa card r2', 'clear-scratch', 'check card r2', 'land'];

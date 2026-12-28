@@ -44,8 +44,9 @@ test('the Architect answers the Engineer, who goes on, and the card is ready to 
   await t.pollUntil(() => sessionsBy(t, 'architect', 'card').length === 2, 'the Architect to answer');
   const [askerId] = sessionsBy(t, 'engineer', 1);
   assertLogIsKept(t, askerId);
-  assert.equal(git(t.worktree, 'show', 'HEAD~1:lib/left.txt'), 'x');
-  assert.equal(git(t.worktree, 'log', '-1', '--skip=1', '--format=%s'), 'chore(KAN-1): save the unfinished work of the Engineer (task 1)');
+  const saved = git(t.worktree, 'log', '--fixed-strings', '--grep=save the unfinished work of the Engineer (task 1)', '--format=%H');
+  assert.match(saved, /^[0-9a-f]{40}$/);
+  assert.equal(git(t.worktree, 'show', `${saved}:lib/left.txt`), 'x');
 
   await assertReadyToLand(t);
   assert.deepEqual(rolesThatRan(t), [

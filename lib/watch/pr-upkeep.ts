@@ -1,8 +1,9 @@
 import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
+import { cleanUp, leftBranches, type LeftBranch } from '../branch-clean-up.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import type { UpkeepResult } from '../upkeep.ts';
-import { markReadyToMerge } from '../team/finished-cards.ts';
+import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts';
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
@@ -15,6 +16,7 @@ import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../te
 import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
 import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { postReplies, prComments } from './pr-comments.ts';
+import { answerSeenComments } from './seen-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
@@ -27,6 +29,7 @@ type Failure = NonNullable<PrRecord['failure']>;
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
 export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
+  cleanUpLeft(o, m, ctxs);
   const prs = prStore(o.paths.prs);
   for (let rec of prs.all()) {
     const ctx = ctxs.find((c) => c.projectId === rec.projectId);
@@ -37,9 +40,41 @@ export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
     }
+    answerSeenComments(o, m, ctx, rec);
     // After upkeep, which can have made "Ready to merge" untrue.
     postReplies(o, m, ctx, rec);
   }
+}
+
+// The branches that stayed when their pull requests ended, as GitHub failed then. Before any claim, as a card that is
+// built again gets a branch of the same name.
+function cleanUpLeft(o: CycleOptions, m: Memo, ctxs: Ctx[]): void {
+  const left = leftBranches(o.paths.toClean);
+  const unlessItThrows = (what: string, work: () => void) => {
+    try {
+      work();
+    } catch (err) {
+      o.noteOnce(`watch: note — could not clean up ${what}: ${firstLine(err)}`);
+    }
+  };
+  unlessItThrows('after the pull requests that have ended', () => {
+    for (const one of left.all()) {
+      const ctx = ctxs.find(({ projectId }) => projectId === one.projectId);
+      if (ctx === undefined || isWorkedOn(m, ctx, one)) continue;
+      unlessItThrows(one.branch, () => {
+        const ticket = ctx.cards.find(({ id }) => id === one.cardId)?.ticket ?? one.branch;
+        const say = (what: string) => o.noteOnce(`${ticket} upkeep: ${what}`);
+        if (cleanUp({ clone: ctx.clone, host: ctx.host, say }, one) === 'over') left.drop(one.cardId);
+      });
+    }
+  });
+}
+
+// Then its worktree can have work that is in no commit. After a restart only the column tells.
+function isWorkedOn({ build, stoppedCards }: Memo, { cards }: Ctx, { cardId }: LeftBranch): boolean {
+  const column = cards.find(({ id }) => id === cardId)?.column;
+  const isStarted = column === COLUMN.inProgress || column === COLUMN.blocked;
+  return isStarted || build?.card.id === cardId || stoppedCards.has(cardId);
 }
 
 async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord) {
@@ -51,6 +86,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     host: ctx.host,
     clone: ctx.clone,
     prs,
+    left: leftBranches(o.paths.toClean),
     home: o.home,
     events: o.post,
     secrets: o.secrets,
@@ -65,8 +101,12 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     ...speaker,
     ...prComments(o, m, ctx, speaker),
   });
-  keepOrLetGo(m, prs, rec, did);
+  await keepOrLetGo(o, m, ctx, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
+  if (did === 'cardless' && prs.get(rec.cardId) !== null) {
+    const what = `the card of ${rec.url} is not on the board any more, so temper only follows the pull request`;
+    o.noteOnce(`watch: note — ${what}`);
+  }
   if (['waiting', 'skipped', 'cardless'].includes(did)) return;
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
@@ -74,10 +114,19 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
-function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
+async function keepOrLetGo(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  prs: PrStore,
+  { cardId }: PrRecord,
+  did: UpkeepResult,
+): Promise<void> {
   if (prs.get(cardId) === null) {
     m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
+    m.seenComments.delete(cardId);
+    m.lookedForPullRequest.set(cardId, null);
     letGo(m, cardId);
     return;
   }
@@ -85,7 +134,11 @@ function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepRes
   // So that the next poll reads the pull request, and says there that it is ready.
   m.conversationsRead.delete(cardId);
   const finished = m.finishedCards.get(cardId);
-  if (finished !== undefined) markReadyToMerge(finished);
+  if (finished === undefined) return;
+  markReadyToMerge(finished);
+  // A card that the listing lacks is skipped: a restart still takes one in In Review for one that was ready.
+  const card = ctx.cards.find(({ id }) => id === cardId);
+  if (card !== undefined) await keepPlaceOfFinished(o, ctx, card, finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {
@@ -105,14 +158,13 @@ const waitsForTeam = ({ finishedCards, stoppedCards }: Memo, { cardId, phase }: 
 
 const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
 
-// Noted each time until the card is Blocked for it, then quiet: the card's comment says it once. A half-built draft is
-// never marked blocked here, so each of its failures is noted.
+// Noted once for each streak: the record has the count.
 async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
   const before = rec.failure?.message === message ? rec.failure : { count: 0, since: o.now() };
   const failure = { message, count: before.count + 1, since: before.since, blocked: !!rec.failure?.blocked };
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
-  o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
+  if (failure.count === 1) o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
   // While its card is built or is still to go on, the team is not done, and its next push tries GitHub again.
   if (isBeingBuilt(m, rec) || waitsForTeam(m, rec) || !isLasting(failure, o.now())) return;
   try {
@@ -123,7 +175,7 @@ async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, re
     if (rec.phase === 'building') await blockHalfBuilt(speaker, card, rec, failure);
     else await blockUnfollowed(speaker, card, prs, rec, failure);
   } catch (err) {
-    o.post(`watch: note — could not block the card of ${rec.url}: ${firstLine(err)}`);
+    o.noteOnce(`watch: note — could not block the card of ${rec.url}: ${firstLine(err)}`);
   }
 }
 

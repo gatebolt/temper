@@ -1,24 +1,27 @@
 import type { CurrentCard, StatusFile } from '../watch/types.ts';
 import type { Vm } from './context.ts';
-import { afterCutOff, atWork } from './control.ts';
+import { afterCutOff } from './control.ts';
+import { finishing } from './finishing.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import {
+  UNIT,
+  activity,
+  isEnabled,
+  isWatcherUp,
+  readStatus,
+  serviceState,
+  stateOf,
+  switchService,
+  unfit,
+} from './service.ts';
+import { atWork } from './show-stop.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
-// A stop alone can take the 90 s systemd gives a service to end.
-const FINISH_MS = 120_000;
 const UP_SECONDS = 10;
 const JOURNAL_LINES = 10;
-
-// The same VM for what must be finished once the watcher is off: Ctrl-C ends none of it, so everything has a limit.
-export const finishing = (vm: Vm): Vm => ({
-  ...vm,
-  run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs: FINISH_MS, ...options, evenCancelled: true }),
-  sleep: (ms) => vm.sleep(ms, { evenCancelled: true }),
-});
 
 const isOurs = (pause: Pause | null, by: Pause['by']) => pause?.by === by && pause.pid === process.pid;
 
@@ -30,32 +33,49 @@ function hold(vm: Vm, by: Pause['by']): Pause {
   return takePause(vm.home, by, vm.now);
 }
 
+type Busy = { text: string; card: CurrentCard | null; stuckAtLimit: string | null };
+
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
-async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; card: CurrentCard | null } | null> {
+async function busyWith(vm: Vm, { since }: Pause): Promise<Busy | null> {
   const active = await activity(limited(vm));
   // Between two restarts nothing runs, and a watcher that starts again finds the pause.
-  if (stateOf(active) !== 'running' || active === 'activating') return null;
+  if (!isWatcherUp(active)) return null;
   const report: (Partial<Omit<StatusFile, 'current'>> & { current?: CurrentCard | null }) | null = readStatus(vm);
   const card = report?.current;
   if (card) {
     const text = card.phase === 'land' ? `Waiting: ${atWork(card)}.` : `Waiting for ${card.ticket} to finish.`;
-    return { text, card };
+    return { text, card, stuckAtLimit: whatLimitHoldsUp(report?.waitsFor ?? null) };
   }
   if (report?.watcherPaused?.since === since) return null;
-  return { text: 'Waiting for the watcher to finish its round (up to a minute).', card: null };
+  const text = 'Waiting for the watcher to finish its round (up to a minute).';
+  return { text, card: null, stuckAtLimit: null };
+}
+
+// A quiet role counts too: one that hangs ends only after a look, and that comes after the reset.
+function whatLimitHoldsUp(waitsFor: StatusFile['waitsFor']): string | null {
+  switch (waitsFor?.what) {
+    case 'limit':
+      return `${waitsFor.ticket} waits for your usage limit to reset`;
+    case 'limit-at-look':
+      return `the role at work on ${waitsFor.ticket} is quiet and can't be looked at before your usage limit resets`;
+    default:
+      return null;
+  }
 }
 
 // Runs `fn` while no card is being built and none can start. The caller holds the lock. This command's
 // pause ends with it, unless `keepPause` says that what it leaves must not run. With `now` it doesn't wait for the card at work.
 // With `besideCard` a card may go on being built: it waits only until no other can start after it.
+// With `givesUpAtLimit` it throws when the usage limit holds up the card, which can take a week.
 export async function whileIdle<T>(
   vm: Vm,
   by: Exclude<Pause['by'], 'user'>,
   {
     now,
     besideCard = false,
+    givesUpAtLimit = false,
     keepPause = () => false,
-  }: { now: boolean; besideCard?: boolean; keepPause?: () => boolean },
+  }: { now: boolean; besideCard?: boolean; givesUpAtLimit?: boolean; keepPause?: () => boolean },
   fn: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -63,6 +83,9 @@ export async function whileIdle<T>(
     for (;;) {
       const pause = hold(vm, by);
       const found = now ? null : await busyWith(vm, pause);
+      if (givesUpAtLimit && found?.stuckAtLimit) {
+        throw new Error(`${found.stuckAtLimit}, and the next nightly run tries again`);
+      }
       const busy = besideCard && found?.card ? null : found;
       // Once more: the user may have ended the pause and begun another meanwhile.
       if (busy === null && hold(vm, by).since === pause.since) break;

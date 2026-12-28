@@ -14,6 +14,7 @@ import { notePathFor } from './core/card-files.ts';
 import type { ContextSize } from './core/context-size.ts';
 import { noteFileText } from './core/note.ts';
 import { sessionOutputReader, type OutputReader } from './core/session-output.ts';
+import { whyEnded, type EndCause } from './core/why-ended.ts';
 import { deleteSettingsFiles, roleCommand, roleSessionFiles, roleStartMessage } from './role-command.ts';
 import type { TeamContext } from './role-command.ts';
 
@@ -21,6 +22,7 @@ export type SessionEnded = {
   state: 'ended';
   exit: SessionExit;
   stoppedByWatcher: boolean;
+  cause: EndCause;
   reportedError: boolean | null;
   errorText: string;
   usage: Usage | null;
@@ -30,7 +32,9 @@ export type SessionEnded = {
   startedAt: number;
   endedAt: number;
 };
-export type SessionPoll = { state: 'running'; lastActivityAt: number; context: ContextSize } | SessionEnded;
+export type SessionPoll =
+  | { state: 'running'; lastActivityAt: number; context: ContextSize; runningNow: string | null } // not redacted
+  | SessionEnded;
 export type RoleSession = {
   readonly order: RoleOrder;
   readonly startMessage: string;
@@ -40,6 +44,7 @@ export type RoleSession = {
 };
 
 type Preparation = { team: TeamContext; order: RoleOrder; prompt: string; temporaryFolder: string };
+type AtExit = Pick<SessionEnded, 'exit' | 'stoppedByWatcher'>;
 type RunningRole = { session: Session; output: OutputReader; startedAt: number; lastActivityAt: () => number };
 
 export class RoleNotStarted extends Error {
@@ -126,15 +131,21 @@ function follow(preparation: Preparation, running: RunningRole): RoleSession {
   const finished = session.exited.then(async (exit) => {
     const endedAt = preparation.team.options.now();
     await attempt(preparation, 'end what it left running', session.reap);
-    const facts = await finalFacts(preparation, running);
+    const facts = await finalFacts(preparation, running, { exit, stoppedByWatcher });
     const keys = await cleanUp(preparation);
-    end = { state: 'ended', exit, stoppedByWatcher, ...facts, keys, startedAt, endedAt };
+    end = { state: 'ended', exit, ...facts, keys, startedAt, endedAt };
   });
 
   return {
     order: preparation.order,
     startMessage: preparation.prompt,
-    poll: () => end ?? { state: 'running', lastActivityAt: lastActivityAt(), context: output.context() },
+    poll: () =>
+      end ?? {
+        state: 'running',
+        lastActivityAt: lastActivityAt(),
+        context: output.context(),
+        runningNow: output.openCall(),
+      },
     async stop() {
       if (session.exit === null) {
         stoppedByWatcher = true;
@@ -146,25 +157,37 @@ function follow(preparation: Preparation, running: RunningRole): RoleSession {
   };
 }
 
-async function finalFacts(preparation: Preparation, { session, output }: RunningRole) {
+async function finalFacts(preparation: Preparation, { session, output }: RunningRole, atExit: AtExit) {
   const { team, order } = preparation;
   const { env, home, secrets } = team.options;
   const usageInTranscript = () => sessionUsage(env.HOME ?? home, order.invocation.sessionId, env);
   const report = output.finalReport();
   const transcriptUsage = report ? null : await attempt(preparation, 'read its tokens', usageInTranscript);
   return {
+    ...howItEnded(team.options, output, atExit),
     reportedError: report?.isError ?? null,
-    errorText: redact(errorTextOf(session, output), withJsonForms(secrets())),
+    errorText: redact(errorTextOf(session, output, atExit), withJsonForms(secrets())),
     usage: transcriptUsage ?? output.usage(),
     versions: output.versions(),
     context: output.context(),
   };
 }
 
-function errorTextOf(session: Session, output: OutputReader): string {
-  const report = output.finalReport();
-  if (report?.isError === false) return '';
-  return report?.errorText || session.lastStderrLine() || output.lastStrayLine() || '';
+function howItEnded({ signal }: TeamContext['options'], output: OutputReader, atExit: AtExit) {
+  const endedWell = !atExit.stoppedByWatcher && isGoodEnd(output, atExit);
+  // systemd ends the roles together with temper, before temper stops them itself.
+  const stoppedByWatcher = atExit.stoppedByWatcher || (!endedWell && signal?.aborted === true);
+  const [apiError, apiFailure, limit] = [output.apiError(), output.apiFailure(), output.limit()];
+  return { stoppedByWatcher, cause: whyEnded({ endedWell, stoppedByWatcher, apiError, apiFailure, limit }) };
+}
+
+function isGoodEnd(output: OutputReader, { exit }: AtExit): boolean {
+  return exit.code === 0 && output.finalReport()?.isError === false;
+}
+
+function errorTextOf(session: Session, output: OutputReader, atExit: AtExit): string {
+  if (isGoodEnd(output, atExit)) return '';
+  return output.finalReport()?.errorText || session.lastStderrLine() || output.lastStrayLine() || '';
 }
 
 async function cleanUp(preparation: Preparation): Promise<KeyRecord[]> {

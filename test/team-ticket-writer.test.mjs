@@ -125,9 +125,9 @@ test('a new writer finds each comment by its whole heading', async () => {
   assert.match(contentOf(fake, STATUS), /the Engineer is building/);
 });
 
-test('a second build of the same card leaves the comments of the first as they were', async () => {
+test('a second build of the same card leaves the comments of the first that are still true as they were', async () => {
   const { fake, writer, newWriter } = await openCard();
-  await writer.write(story());
+  await writer.write(story({ now: 'temper has stopped, and the card waits for you' }));
   const before = structuredClone(fake.state.comments);
   await newWriter().write(story({ startedAt: STARTED_AT + 60_000 }));
   assert.equal(fake.state.comments.length, 6);
@@ -253,6 +253,89 @@ test('a new writer leaves a comment that says the same as it is, and PROGRESS ke
   await writer.write(story({ progress: ['now: there'] }));
   assert.ok(progressChangedAt(fake.state.comments, userId) > changedAt);
   assert.equal(progressChangedAt([], userId), null);
+});
+
+describe('the comments of an older build that say that a role is at work', () => {
+  const MOVED = 'This part is from another computer. The newest is below.';
+  const AT_WORK = ['card: KAN-1', '', 'now: temper, between two steps'];
+  const WORKING = { now: 'the Engineer is at work', progress: AT_WORK };
+  const NEW_BUILD = { startedAt: STARTED_AT + 60_000, progress: AT_WORK };
+  const isEditOf = (id) => ({ method, path }) => method === 'PUT' && path === `/api/comment/${id}`;
+  const idOf = (fake, heading) => fake.state.comments.find(({ content }) => content.startsWith(`${heading}\n`)).id;
+
+  async function withOlderBuild() {
+    const t = await openCard();
+    await t.writer.write(story({ ...WORKING, steps: manySteps(2) }));
+    return t;
+  }
+
+  test('say that the newest is below, once that is written', async () => {
+    const { fake, newWriter } = await withOlderBuild();
+    const requests = await requestsDuring(fake, () => newWriter().write(story(NEW_BUILD)));
+    const edits = [PROGRESS, STATUS].map((heading) => `PUT /api/comment/${idOf(fake, heading)}`);
+    assert.deepEqual(requests.slice(-2), edits);
+    assert.deepEqual(requests.filter((request) => request.startsWith('PUT')), edits);
+    for (const heading of [PROGRESS, STATUS]) assert.ok(contentOf(fake, heading).includes(`\n${MOVED}`));
+    assert.match(contentOf(fake, STATUS), /step 0 .*\n.*step 1 /);
+  });
+
+  test('are put right once by one writer, and not again by the next', async () => {
+    const { fake, newWriter } = await withOlderBuild();
+    const writer = newWriter();
+    await writer.write(story(NEW_BUILD));
+    const changed = { ...NEW_BUILD, now: 'the Reviewer is at work' };
+    assert.equal((await requestsDuring(fake, () => writer.write(story(changed)))).length, 1);
+    const again = await requestsDuring(fake, () => newWriter().write(story(changed)));
+    assert.deepEqual(again.filter((request) => request.startsWith('PUT')), []);
+  });
+
+  test('stay when temper is killed before all of the new ones are there, and the old PROGRESS still reads', async () => {
+    const { fake, newWriter } = await withOlderBuild();
+    const before = structuredClone(fake.state.comments);
+    fake.state.commentRefusal = 503;
+    await assert.rejects(newWriter().write(story(NEW_BUILD)), KaneoError);
+    assert.deepEqual(fake.state.comments.slice(0, before.length), before);
+    assert.deepEqual(progressOnCard(before, before[0].userId), AT_WORK);
+  });
+
+  test('are put right at the next write when Kaneo was out of reach', async () => {
+    const { fake, newWriter } = await withOlderBuild();
+    const writer = newWriter();
+    fake.state.loseCommentAnswerTo = 'PUT';
+    await assert.rejects(writer.write(story(NEW_BUILD)), KaneoError);
+    await writer.write(story(NEW_BUILD));
+    for (const heading of [PROGRESS, STATUS]) assert.ok(contentOf(fake, heading).includes(MOVED));
+  });
+
+  test('stay when Kaneo refuses that for good, and the write counts', async () => {
+    const { fake, board, newWriter } = await withOlderBuild();
+    const { editComment } = board;
+    let refusals = 0;
+    board.editComment = async (id, text) => {
+      if (!text.includes(MOVED)) return editComment(id, text);
+      refusals += 1;
+      throw new KaneoError({ status: 400, code: undefined, message: 'no' });
+    };
+    const writer = newWriter();
+    await writer.write(story(NEW_BUILD));
+    await writer.write(story({ ...NEW_BUILD, now: 'the Reviewer is at work' }));
+    assert.equal(refusals, 2, 'each is tried once');
+    assert.match(contentOf(fake, STATUS), /the Engineer is at work/);
+    assert.match(contentOf(fake, STATUS.replace('10:01', '10:02')), /the Reviewer is at work/);
+  });
+
+  test("that somebody else copied stay in the copy, and temper's own is put right", async () => {
+    const { fake, card, newWriter } = await withOlderBuild();
+    const own = fake.state.comments.find(({ content }) => content.startsWith(STATUS));
+    const copy = commentBy('u_person', card, `${own.content}\nMy copy.`);
+    fake.state.comments.unshift(copy);
+    const before = copy.content;
+    await newWriter().write(story(NEW_BUILD));
+    assert.equal(copy.content, before);
+    assert.ok(own.content.includes(MOVED));
+    assert.doesNotMatch(own.content, /My copy/);
+    assert.ok(fake.requests.some(isEditOf(own.id)));
+  });
 });
 
 describe('progressOnCard', () => {

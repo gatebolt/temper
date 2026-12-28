@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -34,6 +34,21 @@ export type Session = {
   lastStderrLine(): string | null;
 };
 
+// Not the session's own fault, so another try can help.
+export class OutOfFiles extends Error {
+  readonly code = 'EMFILE';
+  constructor(command: string) {
+    super(`the machine has no file descriptors left, so ${command} could not be started`);
+    this.name = 'OutOfFiles';
+  }
+}
+
+// ENFILE is the machine's own limit, EMFILE that of this process.
+export function isOutOfFiles(err: unknown): boolean {
+  const { code } = (err ?? {}) as { code?: unknown };
+  return code === 'EMFILE' || code === 'ENFILE';
+}
+
 // The pid file's `<pgid> <runId>` line is what reapLeftover reads.
 export function startSession({
   command, args, cwd, env, pidFile, stderrLog, secrets = () => [], killGraceMs = KILL_GRACE_MS, onLine,
@@ -43,11 +58,20 @@ export function startSession({
 }): Session {
   const runId = newRunId();
   mkdirSync(path.dirname(stderrLog), { recursive: true });
-  const child = spawn(command, args, {
+  const child: ChildProcess = spawn(command, args, {
     cwd, env: { ...env, [RUN_ID_VAR]: runId }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let exit: SessionExit | null = null;
+  // Before anything that can throw: an error that nobody listens for ends the watcher.
+  const exited = new Promise<SessionExit>((resolve) => {
+    child.on('exit', (code, signal) => resolve((exit = { code, signal })));
+    child.on('error', (err: NodeJS.ErrnoException) => resolve((exit = { code: err.code ?? 'spawn error', signal: null })));
+  });
+  const { stdout, stderr } = child;
+  // With no file descriptor left there are no pipes either.
+  if (!stdout || !stderr) throw new OutOfFiles(command);
   let lastStderrLine: string | null = null;
-  createInterface({ input: child.stderr }).on('line', (text) => {
+  createInterface({ input: stderr }).on('line', (text) => {
     const line = redact(text, secrets());
     lastStderrLine = line.trim() || lastStderrLine;
     appendIfPossible(stderrLog, `${line}\n`);
@@ -62,18 +86,13 @@ export function startSession({
     try { rmSync(pidFile, { force: true }); } catch { /* the write's error says more */ }
     throw err;
   }
-  let exit: SessionExit | null = null;
-  const exited = new Promise<SessionExit>((resolve) => {
-    child.on('exit', (code, signal) => resolve((exit = { code, signal })));
-    child.on('error', (err: NodeJS.ErrnoException) => resolve((exit = { code: err.code ?? 'spawn error', signal: null })));
-  });
   const closed = new Promise((resolve) => child.on('close', resolve));
   // Null once the process runs; the error's exit when it could not be started.
   const spawned = new Promise<SessionExit | null>((resolve) => {
     child.once('spawn', () => resolve(null));
     child.once('error', (err: NodeJS.ErrnoException) => { if (!child.pid) resolve({ code: err.code ?? 'spawn error', signal: null }); });
   });
-  createInterface({ input: child.stdout }).on('line', onLine);
+  createInterface({ input: stdout }).on('line', onLine);
   const group = (sig: NodeJS.Signals) => { try { process.kill(-child.pid!, sig); } catch { /* already gone */ } };
 
   return {

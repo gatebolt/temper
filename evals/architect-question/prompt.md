@@ -119,6 +119,8 @@ In the design, list the files under one `## Files` heading, one list item for ea
 
 Give answer alone when the design stays the same. Write the design only when your answer changes it, and then give design and files, both together, beside answer. A file this card added is still new. A file that is on `origin/main`, also one merged in since, is a change. Keep every file of a finished task.
 
+People can ask for changes on the pull request once the card is built. A report of the Tech lead in `.scratch/shout-flag/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.
+
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 
 ```text

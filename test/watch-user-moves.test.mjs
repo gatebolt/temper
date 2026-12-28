@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import {
   notStarted, pullRequestStopped, stopped, stoppedUntilMainIsRight,
@@ -44,13 +46,14 @@ async function watched(options) {
 }
 const fails = (status) => new Response(JSON.stringify({ message: `it is ${status}` }), { status });
 
-// The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting.
+// The Architect of the first card ends its first session with `ending`. The pause keeps every card from starting. It
+// is that of a command, as STATUS tells the user's own.
 async function heldCard(ending = ASKS, { then = [[HANG]], cards = [], other = [], work = {} } = {}) {
   const t = await watched({ cards: [story(), ...cards], other });
   write(t.base, { 'script.json': JSON.stringify({ ...teamScript('KAN-1', { work: { 'architect card': [ending, ...then] } }), ...work }) });
   await pollUntil(t, () => t.columnNow('s') === 'Blocked', 'the card to stop');
   assert.equal(isHeld(t), true);
-  writePause(t.home, 'user');
+  writePause(t.home, 'update');
   return t;
 }
 
@@ -524,9 +527,10 @@ test('an answered card that waits is not Blocked when GitHub is out of reach for
   for (let minute = 5; minute <= 30; minute += 5) {
     t.opts.now = () => began + minute * MIN;
     await poll(t);
+    const [{ failure }] = JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'));
+    assert.deepEqual([failure.count, t.columnNow('s'), t.needsYou('s').length], [minute / 5, 'In Progress', 1]);
   }
-  assert.equal(count(t.events(), 'pull/1 failed: HTTP 502'), 6);
-  assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Progress', 1]);
+  assert.equal(count(t.events(), 'pull/1 failed: HTTP 502'), 1, 'noted once for all six polls');
 });
 
 describe('after a restart', () => {

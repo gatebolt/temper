@@ -1,6 +1,8 @@
 import type { Card } from '../board.ts';
 import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
+import { LONGEST_WITHOUT_CLAUDE_MS } from './refusals.ts';
+import { loadBoardState } from './card-state.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
 
@@ -45,7 +47,7 @@ const botIdentity = (m: Memo) => {
 };
 
 // What status.json says of the boards. Until this watcher has read them, what the last one wrote stands.
-function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'blocked' | 'paused'> {
+function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'blocked' | 'paused' | 'waitsForUser'> {
   const ctxs = m.ctxs;
   if (!ctxs) {
     const saved = readJson<Partial<StatusFile> | null>(o, o.paths.status, null);
@@ -54,6 +56,7 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
       prs: saved?.prs ?? [],
       blocked: saved?.blocked ?? [],
       paused: saved?.paused ?? [],
+      waitsForUser: null,
     };
   }
   const tickets = new Map(ctxs.flatMap((c) => c.cards.map((card) => [card.id, card.ticket])));
@@ -65,11 +68,29 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
       .map((r) => ({ ticket: tickets.get(r.cardId) ?? null, url: r.url, phase: r.phase })),
     blocked: all.filter((c) => c.column === COLUMN.blocked).map((c) => c.ticket),
     paused: all.filter((c) => c.labels.includes(LABEL.paused)).map((c) => c.ticket),
+    waitsForUser: m.isEachBoardLookedAt ? ctxs.flatMap((ctx) => waitsForUser(o, ctx)) : null,
   };
+}
+
+// Without the Initiatives that are only Blocked because of their cards.
+function waitsForUser(o: Options, ctx: Ctx): NonNullable<StatusFile['waitsForUser']> {
+  const { blockedByRule = [], waysOn = {} } = loadBoardState(o, ctx);
+  return ctx.cards
+    .filter(({ id, column }) => column === COLUMN.blocked && !blockedByRule.includes(id))
+    .map(({ id, ticket }) => ({ ticket, needs: waysOn[id] ?? null }));
 }
 
 // What temper is at: a card that lands goes before the one being built, which waits for it.
 const currentCard = (m: Memo) => m.current ?? m.build?.current() ?? null;
+
+function waitsFor({ claudeMissingSince, claudeHold, build }: Memo): StatusFile['waitsFor'] {
+  if (claudeMissingSince !== null) {
+    const until = new Date(claudeMissingSince + LONGEST_WITHOUT_CLAUDE_MS).toISOString();
+    return { what: 'claude-missing', until, ticket: null };
+  }
+  if (claudeHold !== null) return { what: claudeHold.why, until: null, ticket: claudeHold.ticket };
+  return build?.waitsFor() ?? null;
+}
 
 export function writeStatus(o: Options, m: Memo) {
   writeJson(o.paths.status, {
@@ -80,6 +101,7 @@ export function writeStatus(o: Options, m: Memo) {
     watcherPaused: m.watcherPaused,
     kaneoRequestsLastMinute: m.keys?.client().recentRequests() ?? 0,
     actingAs: botIdentity(m),
+    waitsFor: waitsFor(m),
     skipped: [...m.skipped.values()],
   } satisfies StatusFile);
 }

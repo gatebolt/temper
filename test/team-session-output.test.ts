@@ -100,6 +100,25 @@ test("a helper agent's user message after the result changes nothing", () => {
   assert.deepEqual(output.finalReport(), { isError: false, errorText: '' });
 });
 
+test('an API error and an API failure are forgotten once Claude goes on', () => {
+  const failing = { ...message(10), error: 'overloaded' };
+  const failed = result({ is_error: true, terminal_reason: 'api_error', api_error_status: 529 });
+  const output = reading(failing, failed);
+  assert.equal(output.apiError(), 'overloaded');
+  assert.deepEqual(output.apiFailure(), { status: 529 });
+  output.readLine(JSON.stringify(userMessage(null)));
+  assert.equal(output.apiError(), null);
+  assert.equal(output.apiFailure(), null);
+});
+
+test('the newest limit counts, whatever its status, and stays when Claude goes on', () => {
+  const limit = (info: object) => ({ type: 'rate_limit_event', rate_limit_info: info });
+  const output = reading(limit({ status: 'rejected', resetsAt: 5 }), message(10));
+  assert.deepEqual(output.limit(), { status: 'rejected', resetsAt: 5000, needsCredits: false });
+  output.readLine(JSON.stringify(limit({ status: 'allowed' })));
+  assert.deepEqual(output.limit(), { status: 'allowed', resetsAt: null, needsCredits: false });
+});
+
 for (const [what, size] of [
   ['an infinite', '1e999'],
   ['a negative', '-5'],
@@ -107,6 +126,8 @@ for (const [what, size] of [
   test(`${what} size or window is unknown`, () => {
     const output = reading(init);
     output.readLine(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":${size}}}`);
+    output.readLine(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":${size}}}`);
+    assert.equal(output.limit()?.resetsAt, null);
     output.readLine(`{"type":"result","modelUsage":{"${MAIN}":{"contextWindow":${size}}}}`);
     assert.deepEqual(output.context(), { peakTokens: 0, windowTokens: null, compactions: [{ tokensBefore: null }] });
   });
@@ -180,4 +201,60 @@ test('the recorded compaction gives the size before it', () => {
     windowTokens: null,
     compactions: [{ tokensBefore: 33_774 }],
   });
+});
+
+const toolCall = (id: string, name: string, input: object, parent: string | null = null) => ({
+  type: 'assistant',
+  parent_tool_use_id: parent,
+  message: { content: [{ type: 'tool_use', id, name, input }] },
+});
+const toolResult = (id: string, parent: string | null = null) => ({
+  type: 'user',
+  parent_tool_use_id: parent,
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+});
+const bashCall = (id: string, command: string) => toolCall(id, 'Bash', { command });
+
+test('no call is open before the first one, and none once each has its result', () => {
+  assert.equal(reading(init, message(30_000)).openCall(), null);
+  assert.equal(reading(bashCall('t1', 'pnpm test'), toolResult('t1')).openCall(), null);
+});
+
+test('the open call is the command of a Bash call, and the name of any other tool', () => {
+  assert.equal(reading(bashCall('t1', 'pnpm test')).openCall(), 'pnpm test');
+  assert.equal(reading(toolCall('t1', 'WebFetch', { url: 'https://nodejs.org' })).openCall(), 'WebFetch');
+});
+
+test('of the calls without a result the newest is the open one', () => {
+  const both = [bashCall('t1', 'pnpm test'), bashCall('t2', 'pnpm lint')];
+  assert.equal(reading(...both).openCall(), 'pnpm lint');
+  assert.equal(reading(...both, toolResult('t2')).openCall(), 'pnpm test');
+  assert.equal(reading(...both, toolResult('t1')).openCall(), 'pnpm lint');
+});
+
+test("a helper agent's calls are not the session's own", () => {
+  const helper = [toolCall('t2', 'Bash', { command: 'ls' }, 't1')];
+  assert.equal(reading(toolCall('t1', 'Agent', {}), ...helper).openCall(), 'Agent');
+  assert.equal(reading(...helper).openCall(), null);
+});
+
+test('content that is no list of calls opens none', () => {
+  const plain = { type: 'user', parent_tool_use_id: null, message: { content: 'go on' } };
+  const odd = { type: 'assistant', parent_tool_use_id: null, message: { content: [null, { type: 'tool_use' }] } };
+  assert.equal(reading(plain, odd, { type: 'assistant' }).openCall(), null);
+});
+
+test('a heartbeat of a long command is no activity', () => {
+  const heartbeat = {
+    type: 'tool_progress',
+    tool_use_id: 't1',
+    tool_name: 'Bash',
+    parent_tool_use_id: null,
+    elapsed_time_seconds: 30,
+    heartbeat: true,
+  };
+  const isActivity = (event: object) => sessionOutputReader().readLine(JSON.stringify(event)).isActivity;
+  assert.equal(isActivity(heartbeat), false);
+  assert.equal(isActivity({ ...heartbeat, heartbeat: false }), true);
+  assert.equal(isActivity({ type: 'system', subtype: 'api_retry', attempt: 1 }), true);
 });

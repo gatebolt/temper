@@ -27,6 +27,7 @@ type Section = { title: string; explanation: string; entries: Entry[] };
 
 const BLANK_LINE = '\n\n';
 const PROGRESS_TITLE = '📍 **PROGRESS**';
+const STATUS_TITLE = '▶️ **STATUS**';
 const REPORTS_TITLE = '📄 **REPORTS**';
 const BUILD_STARTED = ' — build started ';
 const LATER_PART = ', part ';
@@ -36,7 +37,9 @@ const TIMES = 'Times are UTC; a time without a date is on the day the build star
 
 export function ticketComments(story: CardStory, room: number): TicketComment[] {
   const progress = story.progress.length === 0 ? [] : [progressSection(story)];
-  return [...progress, statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
+  const investigations = story.investigations.length === 0 ? [] : [investigationsSection(story)];
+  const always = [statusSection(story), notesSection(story), reportsSection(story)];
+  return [...progress, ...always, ...investigations].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
 }
@@ -46,9 +49,12 @@ export function isLaterPartOf(heading: string, line: string): boolean {
 }
 
 export const progressHeading = (line: string): HeadingFacts | null => headingFacts(PROGRESS_TITLE, line);
+export const statusHeading = (line: string): HeadingFacts | null => headingFacts(STATUS_TITLE, line);
 export const reportsHeading = (line: string): HeadingFacts | null => headingFacts(REPORTS_TITLE, line);
 
-// `buildStarted` sorts as text in the order of time.
+// As in `buildStarted`, which sorts as text in the order of time.
+export const buildStartOf = (startedAt: number): string => `${dateAndTime(startedAt)} UTC`;
+
 function headingFacts(title: string, line: string): HeadingFacts | null {
   const start = `${title}${BUILD_STARTED}`;
   if (!line.startsWith(start)) return null;
@@ -132,7 +138,7 @@ function statusSection(story: CardStory): Section {
     return plainEntry(index === 0 ? BLANK_LINE : '\n', time, text);
   });
   return {
-    title: '▶️ **STATUS**',
+    title: STATUS_TITLE,
     explanation: `What is happening now, and what each step came to. ${TIMES}`,
     entries: [
       plainEntry(BLANK_LINE, 'Now', nowText(story)),
@@ -185,6 +191,22 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
   };
 }
 
+function investigationsSection({ investigations: [cardLine, ...looks] }: CardStory): Section {
+  return {
+    title: '🔎 **INVESTIGATIONS**',
+    explanation: 'What the Investigator found at each look at a quiet role, and what temper did next. Times are UTC.',
+    entries: [
+      plainEntry(BLANK_LINE, 'The card', cardLine),
+      ...looks.map((look, index) => ({
+        separator: BLANK_LINE,
+        lead: null,
+        continued: continuedLine(`Investigation ${index + 1}`),
+        passages: [{ text: look, isFenced: true }],
+      })),
+    ],
+  };
+}
+
 function messageEntry(name: string, text: string | null, kind: 'note' | 'report', details: Passage[]): Entry {
   const entry = { separator: BLANK_LINE, continued: continuedLine(name) };
   if (text === null) return { ...entry, lead: `${name}: no ${kind}`, passages: details };
@@ -214,7 +236,7 @@ function linkPassages(links: readonly Link[]): Passage[] {
 
 function sectionComments({ title, explanation, entries }: Section, startedAt: number, room: number): TicketComment[] {
   const headingOf = (part: number) =>
-    `${title}${BUILD_STARTED}${dateAndTime(startedAt)} UTC${part === 1 ? '' : `${LATER_PART}${part}`}`;
+    `${title}${BUILD_STARTED}${buildStartOf(startedAt)}${part === 1 ? '' : `${LATER_PART}${part}`}`;
   const commentOf = (body: string, part: number): TicketComment => {
     const heading = headingOf(part);
     return { heading, text: `${heading}\n${explanation}${BLANK_LINE}${body}` };
@@ -230,6 +252,6 @@ function timeOf(at: number, startedAt: number): string {
   return day === startDay ? time : `${day} ${time}`;
 }
 
-function dateAndTime(at: number): string {
+export function dateAndTime(at: number): string {
   return new Date(at).toISOString().slice(0, 'YYYY-MM-DDTHH:MM'.length).replace('T', ' ');
 }

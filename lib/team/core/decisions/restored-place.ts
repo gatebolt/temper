@@ -4,7 +4,7 @@ import { strayCommitProblem } from '../roles/field-checks.ts';
 import type { Now } from '../ticket/progress.ts';
 import type { RecordedPlace } from '../ticket/read-progress.ts';
 import type { CardEvent, RoundSoFar } from './history.ts';
-import { nextStep } from './next-step.ts';
+import { nextStep, nextStepIfKnown } from './next-step.ts';
 import type { BranchReports, Walk } from './walk-the-chain.ts';
 
 type Events = readonly CardEvent[];
@@ -42,7 +42,7 @@ function stopAtProof({ progress: { plan }, provenUpTo }: Walk, events: Events): 
   const step = nextStep({ plan, events });
   if (step.kind !== 'run' || step.soFar !== null) return { kind: 'stopped', soFar: null };
   const { model, reason } = step;
-  const soFar: RoundSoFar = { startCommit: provenUpTo, sessions: [], refusedTries: [], model, reason };
+  const soFar: RoundSoFar = { startCommit: provenUpTo, sessions: [], failedTries: [], model, reason };
   return { kind: 'stopped', soFar };
 }
 
@@ -57,8 +57,8 @@ export function commitAtStop(
   const known = (recorded === null ? null : fullCommit(recorded)) ?? noted;
   if (known !== null) return known;
   const files = filesSince(provenUpTo);
-  const step = nextStep(progress);
-  const isOfTeam = files.length === 0 || (step.kind === 'run' && strayCommitProblem(step.role, files) === null);
+  const step = nextStepIfKnown(progress);
+  const isOfTeam = files.length === 0 || (step?.kind === 'run' && strayCommitProblem(step.role, files) === null);
   return isOfTeam ? tip : provenUpTo;
 }
 

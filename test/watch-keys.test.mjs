@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -109,7 +109,8 @@ test("a stopped watcher deletes its role's key and file", async () => {
 });
 
 test("a role past 22 hours on the watcher's clock gets a new key in the same file without being stopped", async () => {
-  const t = await setup({ cards: [story()] });
+  // A role that is quiet for so long would get a look, with a key of its own.
+  const t = await setup({ cards: [story()], limits: { quietMs: Infinity } });
   const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
   await whileARoleWorks(t, { lastly: [READ_THE_CARD] }, async (call) => {
     writeFileSync(t.clockFile, String(KEY_AGE_AT_SWAP));
@@ -174,4 +175,116 @@ test('endSession deletes the key and returns its record, though nothing can be p
   assert.ok(refused.some((line) => line.startsWith('watch: key — deleted ')), refused.join('\n'));
   assert.deepEqual(sessionKeysLeft(), []);
   assert.equal(existsSync(`${file}.tmp`), false);
+});
+
+describe("a role's key that is due to be swapped", () => {
+  const ROLE = 'abcdef12-z';
+  const refuse = () => new Response('{"message":"Kaneo is down"}', { status: 500 });
+
+  // `net.answer(path, send)` can answer in place of Kaneo. `send` passes the request on.
+  async function dueKey() {
+    const t = await setup();
+    const net = { answer: null, sent: 0 };
+    const clock = { now: Date.now() };
+    const [lines, said] = [[], []];
+    const keys = keyManager({
+      login: { url: fake.url, email: BOT_EMAIL, password: BOT_PASSWORD }, secrets: [], keysDir: join(t.base, 'keys'),
+      now: () => clock.now, post: (line) => lines.push(line), board: () => ({ comment: async (_ticket, text) => { said.push(text); } }),
+      fetch: async (url, init) => {
+        net.sent += 1;
+        const send = () => globalThis.fetch(url, init);
+        return (await net.answer?.(String(url), send)) ?? send();
+      },
+    });
+    const { file } = await keys.sessionKey({ ticket: 'KAN-1', sessionId: ROLE, projectId: 'p' });
+    clock.now += KEY_AGE_AT_SWAP;
+    const inKaneo = () => sessionKeysLeft().map(({ key }) => key);
+    const inFile = () => /^key=(.*)$/m.exec(readFileSync(file, 'utf8'))[1];
+    return { keys, net, lines, said, file, inKaneo, inFile, first: inFile(), swap: () => keys.maybeSwapSessionKey(ROLE) };
+  }
+  const only = (part, answer) => (url, send) => (url.includes(part) ? answer(send) : undefined);
+  const andLoseTheAnswer = async (send) => { await send(); throw new TypeError('socket hang up'); };
+
+  test('is swapped though the old one can not be deleted, which the next polls try again', async () => {
+    const { keys, net, lines, said, inKaneo, inFile, first, swap } = await dueKey();
+    const { record: another } = await keys.sessionKey({ ticket: 'KAN-1', sessionId: '12abcdef-y', projectId: 'p' });
+    net.answer = only('api-key/delete', refuse);
+    const swapped = await swap();
+    const second = inFile();
+    assert.notEqual(second, first);
+    assert.ok(inKaneo().includes(first) && inKaneo().includes(second));
+    assert.equal(said.length, 1, 'the card is told of the swap');
+    assert.deepEqual([await swap(), await swap()], [null, null]);
+    assert.equal(lines.filter((line) => line.startsWith("watch: note — could not delete temper-")).length, 1, lines.join('\n'));
+    net.answer = null;
+    assert.equal(await swap(), null);
+    assert.deepEqual(sessionKeysLeft().map(({ id }) => id).toSorted(), [another.id, swapped.id].toSorted());
+    assert.deepEqual([inFile(), said.length], [second, 1]);
+    const { sent } = net;
+    assert.equal(await swap(), null);
+    assert.equal(net.sent, sent, 'nothing is left to do');
+  });
+
+  test('is swapped once when the answer to the deletion is lost', async () => {
+    const { keys, net, inKaneo, inFile, swap } = await dueKey();
+    net.answer = only('api-key/delete', andLoseTheAnswer);
+    assert.notEqual(await swap(), null);
+    net.answer = null;
+    assert.equal(await swap(), null);
+    assert.deepEqual(inKaneo(), [inFile()]);
+    const records = await keys.endSession(ROLE);
+    assert.deepEqual(records.map(({ deletedAt }) => deletedAt !== null), [true, true]);
+  });
+
+  test('is still there when the answer with the new one is lost, and the next poll leaves one key', async () => {
+    const { net, said, inKaneo, inFile, first, swap } = await dueKey();
+    net.answer = only('api-key/create', andLoseTheAnswer);
+    assert.equal(await swap(), null);
+    assert.equal(inKaneo().length, 2);
+    assert.ok(inKaneo().includes(first));
+    assert.deepEqual([inFile(), said], [first, []]);
+    net.answer = null;
+    assert.notEqual(await swap(), null);
+    assert.notEqual(inFile(), first);
+    assert.deepEqual(inKaneo(), [inFile()]);
+  });
+
+  test('is still there when the file of the new one can not be written, and the next poll swaps it', async () => {
+    const { lines, said, file, inKaneo, inFile, first, swap } = await dueKey();
+    mkdirSync(`${file}.tmp`);
+    assert.equal(await swap(), null);
+    assert.ok(inKaneo().includes(first), 'the key in the file works');
+    assert.deepEqual([inFile(), said], [first, []]);
+    assert.match(lines.at(-1), /^watch: note — could not swap temper-\S+ KAN-1 abcdef12's key: /);
+    rmSync(`${file}.tmp`, { recursive: true });
+    assert.notEqual(await swap(), null);
+    assert.notEqual(inFile(), first);
+    assert.deepEqual([inKaneo(), said.length], [[inFile()], 1]);
+  });
+
+  test('has one key too many at most, however often its file can not be written', async () => {
+    const { file, inKaneo, first, swap } = await dueKey();
+    mkdirSync(`${file}.tmp`);
+    for (let i = 0; i < 4; i += 1) {
+      assert.equal(await swap(), null);
+      assert.equal(inKaneo().length, 2, `after ${i + 1} polls`);
+      assert.ok(inKaneo().includes(first), 'the key in the file works');
+    }
+  });
+
+  for (const [what, path, answer] of [
+    ['the old one could not be deleted', 'api-key/delete', refuse],
+    ['the answer with the new one was lost', 'api-key/create', andLoseTheAnswer],
+  ]) {
+    test(`leaves no key when the role ends after ${what}`, async () => {
+      const { keys, net, inKaneo, swap } = await dueKey();
+      net.answer = only(path, answer);
+      await swap();
+      assert.equal(inKaneo().length, 2);
+      net.answer = null;
+      const records = await keys.endSession(ROLE);
+      assert.deepEqual(inKaneo(), []);
+      assert.ok(records.every(({ deletedAt }) => deletedAt !== null));
+    });
+  }
 });

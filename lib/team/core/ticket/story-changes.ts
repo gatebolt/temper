@@ -1,4 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
+import { oneLine } from '../../../watch/text.ts';
+import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import {
   isFailing,
   type CardEvent,
@@ -12,7 +14,9 @@ import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
-import { keysLine } from './comments.ts';
+import { dateAndTime, keysLine } from './comments.ts';
+import { withInvestigation, type Investigation } from './investigations.ts';
+import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
@@ -35,8 +39,27 @@ type RoleEnd = Attachments & {
   next: string | null;
 };
 
+export type LookOnCard = Investigation & {
+  ticket: string;
+  worker: string; // whom it looked at
+  metOutage: boolean;
+  session:
+    | (Attachments & {
+        sessionId: string;
+        endedAt: number;
+        cost: StepCost;
+        note: string | null;
+        noteLinks: Link[];
+        report: string | null;
+        ending: string[];
+      })
+    | null; // null: not started
+};
+
 type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
 
+const LONGEST_ERROR = 500;
+const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
@@ -48,6 +71,7 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
   retried: 'you moved the card to Ready',
+  'claude-back': 'Claude answers again',
   'others-committed': 'others committed to the branch',
   'base-merged': 'temper merged the base branch',
   'scratch-cleared': 'temper took .scratch/ out of the branch',
@@ -103,6 +127,8 @@ export function resultInWords(result: SessionResult): string {
       return 'its report could not be checked';
     case 'died':
       return 'stopped before it was done';
+    case 'unavailable':
+      return 'stopped, as Claude could not be used';
   }
 }
 
@@ -113,6 +139,48 @@ function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'acce
 
 export function atWork(worker: string): Pick<CardStory, 'now'> {
   return { now: `${worker} is at work` };
+}
+
+// `error` must be redacted already: a secret that is cut, or has its markup escaped, is no longer recognised.
+export function couldNotLookAt(worker: string, why: ForTheUser, error: string): Pick<CardStory, 'now'> {
+  const { happened, toPutRight } = FOR_THE_USER[why];
+  return {
+    now:
+      `${worker} is quiet, and the Investigator could not look at it: ${happened}${inBrackets(error)}. ` +
+      `To put that right: ${toPutRight}. temper looks again by itself, so leave the card where it is`,
+  };
+}
+
+// `error` must be redacted already, as above.
+export function cannotLookYet(worker: string, { until, waitedFor }: Wait, error: string): Pick<CardStory, 'now'> {
+  const why = waitedFor === 'limit' ? 'your usage limit was reached' : `Claude took no requests${inBrackets(error)}`;
+  return {
+    now:
+      `${worker} is quiet, and the Investigator can't look at it before ${dateAndTime(until)} UTC: ${why}. ` +
+      'temper leaves the role alone meanwhile',
+  };
+}
+
+const inBrackets = (error: string): string => (error === '' ? '' : ` (${asPlainText(cutTo(LONGEST_ERROR, error))})`);
+
+// `error` is cut to size here, so it must be redacted already.
+export function waitsForClaude({ until, waitedFor }: Wait, error: string): Pick<CardStory, 'now'> {
+  const at = `${dateAndTime(until)} UTC`;
+  if (waitedFor === 'limit') return { now: `temper waits for your usage limit to reset, and goes on at ${at}` };
+  const now = `Claude takes no requests now, and temper tries again at ${at}`;
+  return { now: error === '' ? now : `${now}: ${oneLine(cutTo(LONGEST_ERROR, error))}` };
+}
+
+export function whyWaitsForClaude({ until }: Wait): string {
+  return `temper waits for Claude until ${dateAndTime(until)} UTC`;
+}
+
+export function waitsForCard(ticket: string): Pick<CardStory, 'now'> {
+  return { now: `temper goes on with this card once Claude can be used again: see ${ticket}` };
+}
+
+export function waitsForResume(): Pick<CardStory, 'now'> {
+  return { now: 'temper is paused. It goes on with this card after: temper resume' };
 }
 
 export function savingHistory(worker: string): Pick<CardStory, 'now'> {
@@ -215,11 +283,17 @@ export function roleStarts(
 
 export function roleNotStarted(
   { steps, reports }: CardStory,
-  { at, worker, what, keys }: { at: number; worker: string; what: string; keys: readonly KeyRecord[] },
+  {
+    at,
+    worker,
+    what,
+    keys,
+    next,
+  }: { at: number; worker: string; what: string; keys: readonly KeyRecord[]; next: string | null },
 ): Partial<CardStory> {
   const ending = [`it ${what}`, keysLine(keys)];
   return {
-    ...waitingFor(null),
+    ...waitingFor(next),
     steps: [...steps, plainStep(at, `${atLineStart(worker)} ${what}`)],
     reports: [...reports, { at, from: worker, text: null, ending, links: [] }],
   };
@@ -234,6 +308,52 @@ export function roleEnded(
     steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
     reports: [...reports, { at, from: worker, sessionId, text: report, ending, links }],
   };
+}
+
+// The role that was looked at is still at work, so what is next stays. `verdict` must be redacted already: escaping its
+// markup can hide a secret.
+export function lookEnded(
+  { steps, notes, reports, investigations: before }: CardStory,
+  look: LookOnCard,
+): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations'> {
+  const { ticket, at, worker, quietMinutes, verdict, metOutage, session } = look;
+  const investigations = withInvestigation(ticket, before, look);
+  const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
+  const text = `The Investigator looked at ${worker}, quiet for ${quietMinutes} minutes: ${verdict.result}, ${cause}`;
+  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, investigations };
+  const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
+  const investigator = `the Investigator, about ${worker}`;
+  const step = { at: endedAt, text, cost };
+  const lookSteps = metOutage
+    ? withOutage(steps, step, { worker, quietSince: at - quietMinutes * MINUTE })
+    : [...steps, step];
+  return {
+    steps: [...lookSteps, ...missingSteps(endedAt, missing)],
+    notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
+    reports: [...reports, { at: endedAt, from: investigator, sessionId, text: report, ending, links }],
+    investigations,
+  };
+}
+
+// An outage can last for hours, and would else fill STATUS with a step for each look.
+function withOutage(
+  steps: CardStory['steps'],
+  newest: CardStory['steps'][number],
+  { worker, quietSince }: { worker: string; quietSince: number },
+): CardStory['steps'] {
+  const last = steps.at(-1);
+  const cost = last?.outage?.worker === worker && quietSince <= last.at ? sumOf(last.cost, newest.cost) : null;
+  if (!last?.outage || cost === null) return [...steps, { ...newest, outage: { worker, looks: 1 } }];
+  const looks = last.outage.looks + 1;
+  const text = `${newest.text}. ${looks} looks in a row met this outage`;
+  return [...steps.slice(0, -1), { ...newest, text, cost, outage: { worker, looks } }];
+}
+
+// Null when one step can't show both.
+function sumOf(one: StepCost, other: StepCost): StepCost | null {
+  if (typeof one === 'number' && typeof other === 'number') return one + other;
+  if (one === 'none' || one === other) return other;
+  return other === 'none' ? one : null;
 }
 
 export function temperDid({ steps }: CardStory, at: number, text: string, next: string): Partial<CardStory> {

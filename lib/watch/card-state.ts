@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
+import type { WayOn } from '../team/core/decisions/ways-on.ts';
 import { COLUMN } from '../workflow.ts';
 import type { BoardState, CardState, Ctx, Options } from './types.ts';
 import { readJson, writeJson } from './json-file.ts';
@@ -9,6 +10,12 @@ export const cardFile = (o: Options, ticket: string) => path.join(o.paths.cards,
 const boardFile = (o: Options, ctx: Ctx) => path.join(o.paths.state, 'boards', `${ctx.projectId}.json`);
 export const loadBoardState = (o: Options, ctx: Ctx) => readJson<BoardState>(o, boardFile(o, ctx), {});
 export const saveBoardState = (o: Options, ctx: Ctx, state: BoardState) => writeJson(boardFile(o, ctx), state);
+
+// For the list of cards that wait for the user, also after a restart.
+export function keepWayOn(o: Options, ctx: Ctx, { id }: Card, wayOn: WayOn): void {
+  const state = loadBoardState(o, ctx);
+  saveBoardState(o, ctx, { ...state, waysOn: { ...state.waysOn, [id]: wayOn } });
+}
 
 const dollars = (n: number) => `$${n.toFixed(2)}`;
 
