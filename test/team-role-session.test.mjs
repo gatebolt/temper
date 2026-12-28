@@ -17,6 +17,7 @@ import {
   assertKeyGone, cardsFilesOf, closeRoleRigs, ended, FILES_WHILE_RUNNING, gate, HANG, NOTE, openRoleRigs,
   pauseCleanUp, RESULT, rig, ROOT, temporaryFoldersOf,
 } from './helpers/role-rig.mjs';
+import { longCall } from './helpers/quiet-role.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 
 const NO_CONTEXT = { peakTokens: 0, windowTokens: null, compactions: [] };
@@ -93,8 +94,18 @@ describe('a role session', { concurrency: 4 }, () => {
     t.options.now = () => 1000;
     const order = t.orderFor();
     const session = await t.start([HANG], order);
-    assert.deepEqual(session.poll(), { state: 'running', lastActivityAt: 1000, context: NO_CONTEXT });
+    assert.deepEqual(session.poll(), { state: 'running', lastActivityAt: 1000, context: NO_CONTEXT, runningNow: null });
     assert.equal(session.order, order);
+    await session.stop();
+  });
+
+  test('poll says which call has no result yet', async () => {
+    const t = rig();
+    const call = longCall(t, 'pnpm test');
+    const session = await t.start([call.action, HANG]);
+    await waitFor(() => session.poll().runningNow === 'pnpm test', 'the call');
+    call.end();
+    await waitFor(() => session.poll().runningNow === null, 'its result');
     await session.stop();
   });
 

@@ -25,6 +25,8 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //   {bashes: [command]}     Bash calls sent in one message
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
 //   {background: command}   a Bash call left running in the background
+//   {running, started, until}  a Bash call of that command which does not end before the file `until` exists. The file
+//                           `started` says that the call is printed. Meanwhile it prints heartbeats, as claude does
 //   {skill: name}           a skill loaded
 //   {report: n, edits}      the role's n-th example report, about this session's own work, commits and QA level, committed as
 //                           its handoff. `edits` are [text, replacement] pairs made in the example first
@@ -80,14 +82,20 @@ const logTurn = (type, message, extra = {}) => {
   record({ parentUuid: null, isSidechain: false, message, type, uuid: randomUUID(), timestamp: new Date().toISOString(), ...extra, cwd: loggedFolder, sessionId, version: '2.1.353' });
   process.stdout.write(JSON.stringify({ type, message, parent_tool_use_id: null, session_id: sessionId }) + '\\n');
 };
-const callTool = (name, input, run, messageId = 'msg_' + randomUUID()) => {
-  const id = 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const newCallId = () => 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const logCall = (id, name, input, messageId = 'msg_' + randomUUID()) => {
   const usage = { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
   const content = [{ type: 'tool_use', id, name, input, caller: { type: 'direct' } }];
-  loggedFolder = shellFolder;
-  const { result, toolUseResult } = run(id);
   logTurn('assistant', { model: 'claude-fake', id: messageId, type: 'message', role: 'assistant', content, stop_reason: 'tool_use', usage });
+};
+const logResult = (id, { result, toolUseResult }) =>
   logTurn('user', { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', ...result }] }, { toolUseResult });
+const callTool = (name, input, run, messageId) => {
+  const id = newCallId();
+  loggedFolder = shellFolder;
+  const ended = run(id);
+  logCall(id, name, input, messageId);
+  logResult(id, ended);
 };
 const runSnapshotHook = (toolUseId, toolInput) => {
   const { hooks } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
@@ -113,6 +121,19 @@ const runInBackground = (command) => {
   spawn('/bin/sh', ['-c', command], { cwd: shellFolder, stdio: 'ignore' }).unref();
   const backgroundTaskId = randomUUID().slice(0, 9);
   return { result: { content: 'Command running in background with ID: ' + backgroundTaskId + '.', is_error: false }, toolUseResult: { ...bashDetails(''), backgroundTaskId } };
+};
+const callUntil = async (command, { started, until }) => {
+  const id = newCallId();
+  loggedFolder = shellFolder;
+  runSnapshotHook(id, { command });
+  logCall(id, 'Bash', { command });
+  writeFileSync(started, '');
+  const heartbeat = { type: 'tool_progress', tool_use_id: id, tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
+  while (!existsSync(until)) {
+    process.stdout.write(JSON.stringify(heartbeat) + '\\n');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  logResult(id, { result: { content: 'it ended', is_error: false }, toolUseResult: bashDetails('it ended') });
 };
 const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); }, messageId);
 
@@ -151,6 +172,7 @@ for (const a of actions) {
   }
   else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
   else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
+  else if ('running' in a) await callUntil(a.running, a);
   else if ('report' in a) {
     const { exampleReport } = await import(pathToFileURL(${JSON.stringify(EXAMPLE_REPORT)}).href);
     const { file, text } = exampleReport({ startMessage: argv[1], folder: process.cwd(), ...a });

@@ -109,7 +109,8 @@ test("a stopped watcher deletes its role's key and file", async () => {
 });
 
 test("a role past 22 hours on the watcher's clock gets a new key in the same file without being stopped", async () => {
-  const t = await setup({ cards: [story()] });
+  // A role that is quiet for so long would get a look, with a key of its own.
+  const t = await setup({ cards: [story()], limits: { quietMs: Infinity } });
   const made = keepKeys((k) => { k.expiresAt = '2100-01-01T00:00:00.000Z'; });
   await whileARoleWorks(t, { lastly: [READ_THE_CARD] }, async (call) => {
     writeFileSync(t.clockFile, String(KEY_AGE_AT_SWAP));

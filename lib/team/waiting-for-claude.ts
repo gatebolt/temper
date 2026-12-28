@@ -1,4 +1,4 @@
-import type { StatusFile } from '../watch/types.ts';
+import type { Memo, StatusFile } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import { goOnAfterWait } from './core/decisions/claude-trouble.ts';
 import { nextStep } from './core/decisions/next-step.ts';
@@ -8,6 +8,8 @@ import { orderRole } from './order-role.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { saveUnfinishedWork, soFarOf, workerOf } from './round.ts';
 import { branchProblem } from './temper-steps.ts';
+
+export const mayStartRole = (m: Memo): boolean => m.claudeHold === null;
 
 type Waiting = PhaseOf<'waiting-for-claude'>;
 

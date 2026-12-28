@@ -18,6 +18,16 @@ export function addSession(o: Options, card: Card, sessionId: string): void {
   writeJson(cardFile(o, card.ticket), { ...state, sessions: [...state.sessions, sessionId] });
 }
 
+// The last session of a card is that of its role, which goes on.
+export function addSessionBeside(o: Options, card: Card, sessionId: string): void {
+  const state = budgetOf(o, card);
+  const { sessions } = state;
+  writeJson(cardFile(o, card.ticket), {
+    ...state,
+    sessions: [...sessions.slice(0, -1), sessionId, ...sessions.slice(-1)],
+  });
+}
+
 export function accountFor(o: Options, card: Card, session: EndedSession): void {
   o.post(`${card.ticket} watch: role ended — ${session.outcome}, ${costInWords(session.ended.usage)}`);
   try {

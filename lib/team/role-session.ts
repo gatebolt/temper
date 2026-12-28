@@ -32,7 +32,9 @@ export type SessionEnded = {
   startedAt: number;
   endedAt: number;
 };
-export type SessionPoll = { state: 'running'; lastActivityAt: number; context: ContextSize } | SessionEnded;
+export type SessionPoll =
+  | { state: 'running'; lastActivityAt: number; context: ContextSize; runningNow: string | null } // not redacted
+  | SessionEnded;
 export type RoleSession = {
   readonly order: RoleOrder;
   readonly startMessage: string;
@@ -137,7 +139,13 @@ function follow(preparation: Preparation, running: RunningRole): RoleSession {
   return {
     order: preparation.order,
     startMessage: preparation.prompt,
-    poll: () => end ?? { state: 'running', lastActivityAt: lastActivityAt(), context: output.context() },
+    poll: () =>
+      end ?? {
+        state: 'running',
+        lastActivityAt: lastActivityAt(),
+        context: output.context(),
+        runningNow: output.openCall(),
+      },
     async stop() {
       if (session.exit === null) {
         stoppedByWatcher = true;

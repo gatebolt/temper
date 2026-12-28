@@ -1,10 +1,10 @@
 import { letGoOfDeletedCards } from '../team/stopped-cards.ts';
+import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { COLUMN } from '../workflow.ts';
 import {
   claimNext,
   dropBuildIfOver,
   endHoldIfOver,
-  mayStartRole,
   tellWhoWaits,
   tellWhoWaitsNoMore,
   tickBuild,

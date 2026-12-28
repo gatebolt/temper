@@ -8,6 +8,7 @@ import {
   type Progress,
   type WorkForTeam,
 } from '../decisions/history.ts';
+import type { Verdict } from '../decisions/quiet-role.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { asPlainText } from '../markdown.ts';
@@ -36,6 +37,24 @@ type RoleEnd = Attachments & {
   report: string | null;
   ending: string[];
   next: string | null;
+};
+
+export type LookOnCard = {
+  at: number; // when it started
+  worker: string; // whom it looked at
+  quietMinutes: number;
+  verdict: Pick<Verdict, 'result' | 'cause'>;
+  session:
+    | (Attachments & {
+        sessionId: string;
+        endedAt: number;
+        cost: StepCost;
+        note: string | null;
+        noteLinks: Link[];
+        report: string | null;
+        ending: string[];
+      })
+    | null; // null: not started
 };
 
 type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
@@ -256,6 +275,24 @@ export function roleEnded(
     ...waitingFor(next),
     steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
     reports: [...reports, { at, from: worker, sessionId, text: report, ending, links }],
+  };
+}
+
+// The role that was looked at is still at work, so what is next stays. `verdict` must be redacted already: escaping its
+// markup can hide a secret.
+export function lookEnded(
+  { steps, notes, reports }: CardStory,
+  { at, worker, quietMinutes, verdict, session }: LookOnCard,
+): Pick<CardStory, 'steps' | 'notes' | 'reports'> {
+  const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
+  const text = `The Investigator looked at ${worker}, quiet for ${quietMinutes} minutes: ${verdict.result}, ${cause}`;
+  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports };
+  const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
+  const investigator = `the Investigator, about ${worker}`;
+  return {
+    steps: [...steps, { at: endedAt, text, cost }, ...missingSteps(endedAt, missing)],
+    notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
+    reports: [...reports, { at: endedAt, from: investigator, sessionId, text: report, ending, links }],
   };
 }
 

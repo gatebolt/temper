@@ -23,6 +23,7 @@ import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
+import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
 import { workerOf, type Round } from './round.ts';
@@ -93,7 +94,7 @@ function buildAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, left: LeftBy
 function runBuild(claimedOn: Ctx, build: Build): CardBuild {
   const { o, card } = build;
   const startedAt = new Date(o.now()).toISOString();
-  const isRunning = () => build.atWork?.running() ?? false;
+  const isRunning = () => [build.atWork, build.look.running?.session].some((work) => work?.running());
   const isFinished = () => build.phase.kind === 'finished';
   return {
     card,
@@ -147,6 +148,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     backup: null,
     prUrl: null,
     atWork: null,
+    look: NO_LOOK,
   };
 }
 
@@ -175,7 +177,7 @@ async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'f
 async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   if (build.phase.kind === 'finished') return;
   // Before Kaneo is asked anything, as it may not answer.
-  await stopWhoeverIsAtWork(build.phase);
+  await stopWhoeverIsAtWork(build);
   if (await finishIfCardIsGone(build, ctx, columnOrLastKnown)) return;
   await startEnding(build, ctx, ending.kind === 'pull-request-ended' ? ending : (build.ending ?? ending));
   while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
@@ -316,7 +318,7 @@ async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void
   const { phase } = build;
   build.ending = ending;
   if (ON_THE_WAY_OUT.includes(phase.kind)) return;
-  await stopWhoeverIsAtWork(phase);
+  await stopWhoeverIsAtWork(build);
   if (phase.kind === 'running') enter(build, endRole(build, ctx, phase));
   // STATUS already says the role started, so it must also say that it did not.
   else if (phase.kind === 'announced') build.phase = notStartedAfterAll(build, phase);
@@ -328,19 +330,20 @@ function notStartedAfterAll({ o }: Build, { round }: PhaseOf<'announced'>): Phas
   return { kind: 'not-started', round, what: 'was not started, as the build ended first', keys: [], at: o.now() };
 }
 
-async function stopWhoeverIsAtWork(phase: Phase): Promise<void> {
+async function stopWhoeverIsAtWork({ phase, look }: Build): Promise<void> {
   if (phase.kind === 'installing') await phase.install.stop();
   if (phase.kind === 'asking-main') await phase.question.stop();
-  if (phase.kind === 'running') await phase.session.stop();
+  if (phase.kind === 'running') await Promise.all([phase.session.stop(), stopLook(look)]);
 }
 
 // Nothing more can go on a card that was deleted.
 async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
   const { phase, o, card } = build;
-  await stopWhoeverIsAtWork(phase);
+  await stopWhoeverIsAtWork(build);
   if (phase.kind === 'running') {
     keepLog(o, phase.round.order.invocation);
     accountForDeletedCard(build, ctx, phase);
+    build.look = lookOfEndedRole(build, ctx, phase);
   }
   const lastPush = pushCommits(build);
   build.phase = { kind: 'finished' };

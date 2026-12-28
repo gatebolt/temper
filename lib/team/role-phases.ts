@@ -26,9 +26,11 @@ import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
+import { lookBeside, lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
 import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
+import { saveLooks } from './saved-looks.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
@@ -53,7 +55,10 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
   try {
     const session = await startRole(team, round.order);
     o.post(`${card.ticket} watch: role started — ${workerOf(round)}, on ${round.step.model}`);
-    return { phase: { kind: 'running', round, session }, changes: { atWork: session, openRound: round } };
+    return {
+      phase: { kind: 'running', round, session },
+      changes: { atWork: session, openRound: round, look: NO_LOOK },
+    };
   } catch (err) {
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;
     const reason = reasonOf(err, o);
@@ -70,20 +75,29 @@ export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-star
 }
 
 export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<Advance> {
-  const { o, ticket, prUrl } = build;
+  const { o, ticket, prUrl, look } = build;
   const { round, session } = phase;
   const now = session.poll();
   // temper is about to stop, and that stop then says why the card stopped.
   if (now.state === 'ended' && now.stoppedByWatcher) return { phase };
-  if (now.state === 'ended') return endRole(build, ctx, phase);
-  await o.keys.maybeSwapSessionKey(round.order.invocation.sessionId);
+  if (now.state === 'ended') {
+    await stopLook(look);
+    return endRole(build, ctx, phase);
+  }
+  for (const { order } of [session, ...(look.running === null ? [] : [look.running.session])]) {
+    await o.keys.maybeSwapSessionKey(order.invocation.sessionId);
+  }
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
   await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
-  return { phase };
+  if (look.unsaved.length > 0)
+    return { phase, changes: { look: await saveLooks(build, ctx, { isLastChance: false }) } };
+  return { phase, changes: { look: (await lookBeside(build, ctx, phase)).look } };
 }
 
-export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): Advance {
+// The role and its look must have ended.
+export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Advance {
+  const { round, session } = phase;
   const ended = session.poll();
   if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
   const { onTeam: card, progress, waitsInARow } = build;
@@ -95,7 +109,8 @@ export function endRole(build: Build, ctx: Ctx, { round, session }: PhaseOf<'run
   // The build itself gets these events only once this advance is entered.
   if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
   const waits = { waitsInARow: role.result.kind === 'unavailable' ? waitsInARow + 1 : 0 };
-  return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes } };
+  const look = lookOfEndedRole(build, ctx, phase);
+  return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes, look } };
 }
 
 // Each of them would be Blocked for the same reason.
@@ -141,6 +156,10 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
+  // On the build before the role is saved, so that they are not saved twice when that fails.
+  if (build.look.unsaved.length > 0) {
+    return { phase: { kind: 'saving', role }, changes: { look: await saveLooks(build, ctx, { isLastChance }) } };
+  }
   const after = sameRoleAfter(build, role) ?? nextStepAfter(build, ctx, role);
   const onCard = after?.onCard ?? { next: null, place: {} };
   const refusedFiles = await saveRole(build, ctx, role, { ...onCard, isLastChance });

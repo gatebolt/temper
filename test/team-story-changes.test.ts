@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { becauseOf } from '../lib/team/core/ticket/story-changes.ts';
+import { becauseOf, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
+import { newStory } from '../lib/team/core/ticket/story.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
 const BY_A_ROLE = 'Written by a role or a person.';
@@ -88,4 +89,47 @@ test('why it is the turn of this step comes from the last event, and is never wh
 
 test('before the first event, it is that temper has claimed the card', () => {
   assert.equal(becauseOf([]), 'temper has claimed the card');
+});
+
+const LOOK: LookOnCard = {
+  at: 1_000,
+  worker: 'the Engineer (task 2)',
+  quietMinutes: 15,
+  verdict: { result: 'working', cause: 'the test reads `a.csv`' },
+  session: null,
+};
+const LOOKED = 'The Investigator looked at the Engineer (task 2), quiet for 15 minutes';
+
+test('a look goes on the card with its cost, note and report, and leaves what is now and next to the role', () => {
+  const story = { ...newStory(0), now: 'the Engineer (task 2) is at work', next: 'the Reviewer (task 2)' };
+  const [note, log] = ['start-message.md', 'log.md'].map((name) => ({ name, url: `https://k/${name}` }));
+  const session = {
+    sessionId: 'a-session',
+    endedAt: 2_000,
+    cost: 0.25,
+    note: 'Quiet session:',
+    noteLinks: [note],
+    report: 'look: working',
+    ending: ['exit: code 0'],
+    links: [log],
+    missing: [{ name: 'a.jsonl', reason: 'it is empty', keptAt: null }],
+  };
+  const to = 'the Investigator, about the Engineer (task 2)';
+  assert.deepEqual(lookEnded(story, { ...LOOK, session }), {
+    steps: [
+      { at: 2_000, text: `${LOOKED}: working, the test reads \\\`a.csv\\\``, cost: 0.25 },
+      { at: 2_000, text: 'a.jsonl is not attached: it is empty. There is no copy of it', cost: 'none' },
+    ],
+    notes: [{ at: 1_000, to, text: 'Quiet session:', links: [note] }],
+    reports: [
+      { at: 2_000, from: to, sessionId: 'a-session', text: 'look: working', ending: ['exit: code 0'], links: [log] },
+    ],
+  });
+});
+
+test('a look that could not start is one step without a cost, and a very long cause is cut', () => {
+  const verdict = { result: 'failed', cause: 'x'.repeat(9_000) } as const;
+  const { steps, notes, reports } = lookEnded(newStory(0), { ...LOOK, verdict });
+  assert.deepEqual(steps, [{ at: 1_000, text: `${LOOKED}: failed, ${'x'.repeat(500)} … cut to fit`, cost: 'none' }]);
+  assert.deepEqual([notes, reports], [[], []]);
 });

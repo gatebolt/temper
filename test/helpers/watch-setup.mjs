@@ -154,7 +154,7 @@ export async function setup({
   const opts = {
     home, env, claude, pluginDir: ROOT, perMinute: Infinity,
     hostFor: (repo) => hosts[repo],
-    limits: { stallMs: 10_000, killGraceMs: 300, refusalWaitMs: 5, ...limits },
+    limits: { killGraceMs: 300, refusalWaitMs: 5, ...limits },
     pollMs: () => 5, sleep, now: () => started + (Date.now() - started) + fakeMs(), platform: 'linux',
     ...(land ? { land } : {}), ...(upkeep ? { upkeep } : {}),
   };

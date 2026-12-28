@@ -3,6 +3,7 @@ import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
 import { goesOnSoon, waitsForCard } from '../team/core/ticket/story-changes.ts';
 import { reasonOf } from '../team/session-result.ts';
+import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
 import { asPicked, writeStatus } from './status.ts';
@@ -11,8 +12,6 @@ import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
 // 'ran': there is more to do at once. 'working': a card is being built, and the next poll looks at it again.
 export type CycleStatus = 'ran' | 'working' | 'idle';
-
-export const mayStartRole = (m: Memo): boolean => m.claudeHold === null;
 
 // Over once its card is no longer in Blocked, wherever the user put it: the next card then tests Claude.
 export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board, cards }: Ctx): Promise<void> {

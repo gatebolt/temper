@@ -10,6 +10,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { TryAgain } from './core/types.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
+import type { Look } from './quiet-look.ts';
 import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
@@ -79,6 +80,8 @@ type Changing = {
   prUrl: string | null;
   // The last role, install or question to main, which may have left something running.
   atWork: { running(): boolean } | null;
+  // Of the Investigator, at the role that runs now.
+  look: Look;
 };
 export type Build = RoleWork & {
   names: CardNames;

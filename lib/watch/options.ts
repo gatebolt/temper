@@ -7,6 +7,7 @@ import { githubHost, type GitHost } from '../githost/github.ts';
 import { TREE_LIMIT_BYTES } from '../agent-tree.ts';
 import { landCard } from '../land.ts';
 import { mirrorDir, statePaths } from '../paths.ts';
+import { quietMsFrom } from '../team/core/decisions/quiet-role.ts';
 import { KILL_GRACE_MS } from '../reap.ts';
 import { upkeepPr } from '../upkeep.ts';
 import { readVersion } from '../version.ts';
@@ -110,8 +111,7 @@ function settingsOrRefusal(home: string, m: Memo) {
 // A limit the caller gives wins over watch.json, null included.
 function limitsFrom(given: Partial<Limits> | undefined, settings: WatchSettings): Limits {
   const limits = { ...DEFAULT_LIMITS, ...given } as Limits;
-  const settingsStallMs = settings.stallMinutes === null ? null : settings.stallMinutes * 60_000;
-  limits.stallMs = given?.stallMs !== undefined ? given.stallMs : settingsStallMs;
+  limits.quietMs ??= quietMsFrom(settings.stallMinutes);
   limits.cardCostLimitUsd = given?.cardCostLimitUsd !== undefined ? given.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   return limits;

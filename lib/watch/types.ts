@@ -14,7 +14,7 @@ import type { WatchList } from '../watch-list.ts';
 import type { WatchSettings } from './settings.ts';
 
 export type Limits = {
-  stallMs: number | null;
+  quietMs: number;
   killGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;
