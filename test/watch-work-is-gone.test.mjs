@@ -3,9 +3,9 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { BRANCH, FAILS, GATE, teamScript } from './helpers/build-rig.mjs';
+import { BRANCH, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
-import { kill, now } from './helpers/team-watcher.mjs';
+import { kill, now, rolesThatRan } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { fake, git, setup, story } from './helpers/watch-setup.mjs';
 
@@ -68,6 +68,19 @@ describe('a card that stopped without a word, and whose branch is gone', { concu
     const said = `temper stopped before the team's first step was done, and the branch ${BRANCH} is gone.`;
     assert.ok(t.needsYou('s')[0].includes(said), t.needsYou('s')[0]);
     assert.match(t.needsYou('s')[0], /then move the card to Ready/);
+  });
+
+  test('while a role was at work does not say any more that it is', async () => {
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: { 'architect card': [HANG] } }) });
+    await waitFor(async () => (await poll(t), rolesThatRan(t).length === 1), 'the Architect to start', { tries: 400 });
+    await kill(t);
+    assert.equal(now(t), 'the Architect is at work');
+    await t.move('s', 'Blocked');
+    deleteBranchEverywhere(t);
+    await polls(t, 2);
+    assert.equal(t.needsYou('s').length, 1);
+    assert.equal(now(t), 'temper has stopped, and the card waits for you');
+    assert.deepEqual(t.labelsNow('s'), ['type:story']);
   });
 
   test('as its pull request was merged goes to Done, and says nothing', async () => {

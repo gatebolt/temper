@@ -6,7 +6,7 @@ import { workAtEnd } from '../team/finished-cards.ts';
 import { wasMovedOn } from '../team/moved-on.ts';
 import { holdOrBlock, isToldOfStop, placeOf, restoreCard } from '../team/restored-card.ts';
 import { buildQueue, COLUMN } from '../workflow.ts';
-import { showOnInitiative, ticketBeingBuilt } from './building.ts';
+import { SAID_BEFORE_START, showOnInitiative, ticketBeingBuilt, whatComesFor } from './building.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { asPicked } from './status.ts';
@@ -61,6 +61,10 @@ async function blockUnlessHeldAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
   }
   finished.isToFix = workAtEnd(finished.progress.events) !== null;
   m.saidToGoOn.add(card.id);
+  // The card is held already, so when Kaneo fails here, tellWhoWaitsNoMore puts STATUS right.
+  m.toldToWait.set(card.id, SAID_BEFORE_START);
+  await continueStory(o, ctx.board, card, whatComesFor(m, card));
+  m.toldToWait.delete(card.id);
   return false;
 }
 

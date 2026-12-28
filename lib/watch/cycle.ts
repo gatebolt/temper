@@ -81,11 +81,13 @@ async function mayClaimNext(o: CycleOptions, m: Memo, eachBoard: EachBoard, notT
   if (o.signal?.aborted) return false;
   m.isEachBoardLookedAt = true;
   writeStatus(o, m);
-  const isPaused = pausedNow(o, m);
-  if (!isPaused && !safetyNetReady(o, m)) return false;
+  const maySessionStart = !pausedNow(o, m) && safetyNetReady(o, m);
   await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
-  if (!isPaused && mayStartRole(m)) return true;
-  await eachBoard((ctx) => tellWhoWaits(o, m, ctx));
+  if (maySessionStart && mayStartRole(m)) return true;
+  await eachBoard(async (ctx) => {
+    await tellWhoWaits(o, m, ctx);
+    await tellWhoWaitsNoMore(o, m, ctx);
+  });
   return false;
 }
 

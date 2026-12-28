@@ -34,6 +34,7 @@ export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board
 
 // In `toldToWait`, where a hold has the ticket of its card.
 export const USERS_PAUSE = 'pause';
+export const SAID_BEFORE_START = 'said before the start';
 
 const isToGoOn = ({ saidToGoOn }: Memo, { id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id);
 
@@ -65,7 +66,7 @@ export async function tellWhoWaitsNoMore(o: CycleOptions, m: Memo, { board, card
   }
 }
 
-function whatComesFor(m: Memo, { id }: Card): Pick<CardStory, 'now' | 'next'> {
+export function whatComesFor(m: Memo, { id }: Card): Pick<CardStory, 'now' | 'next'> {
   const finished = m.finishedCards.get(id);
   const work = finished === undefined ? null : workToGoOn(finished);
   if (finished === undefined || work === null) return goesOnSoon(false, ticketBeingBuilt(m));

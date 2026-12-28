@@ -131,7 +131,8 @@ export type Memo = {
   saidToGoOn: Set<string>;
   // The card that is Blocked as Claude's login or billing needs the user. Until it leaves Blocked, no role starts.
   claudeHold: { cardId: string; projectId: string; ticket: string; why: 'login' | 'billing' } | null;
-  // By card id: what its STATUS says it waits for, the user's pause or the ticket of a hold. It can outlast either.
+  // By card id: what its STATUS says it waits for, the user's pause, the ticket of a hold, or what temper
+  // said before it started. It can outlast each.
   toldToWait: Map<string, string>;
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.

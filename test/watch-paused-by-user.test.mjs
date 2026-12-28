@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { DONE, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
+import { fakeBin } from './helpers/fake-bin.mjs';
+import { setPullRequest } from './helpers/finished-card.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
-import { now, stopWatchers } from './helpers/team-watcher.mjs';
+import { commentedCard } from './helpers/pr-conversation.mjs';
+import { kill, now, stopWatchers } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { fake, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
@@ -98,4 +102,64 @@ test('with a pause and a login that is gone, a card says the pause first, and th
   await t.move('b', 'Backlog');
   await untilSessions(t, 3);
   assert.equal(sessionTickets(t).at(-1), 'KAN-1');
+});
+
+test('after the pause, a card does not say it any more while Safety Net can not be installed', async () => {
+  const t = await stoppedCard([[FAILS], [HANG]]);
+  writePause(t.home, 'user');
+  await t.move('s', 'Ready');
+  await poll(t);
+  assert.equal(now(t), PAUSED);
+  rmSync(join(t.state, 'safety-net'), { recursive: true });
+  memoOf(t.opts).safetyNet = null;
+  t.opts.npm = fakeBin(join(t.base, 'npmbin'), 'npm', '#!/bin/sh\nexit 1\n');
+  clearPause(t.home);
+  await polls(t, 2);
+  assert.match(t.events(), /no card session can start/);
+  assert.deepEqual([now(t), t.calls().length], [GOES_ON, 1]);
+});
+
+describe('a pause that ended while temper was off is not told any more on a finished card', () => {
+  const WILL_FIX = 'CI failed on the pull request, and temper will fix it';
+
+  // KAN-1 is finished and its CI is red. KAN-2 has stopped, and goes first.
+  async function bothSayThePause() {
+    const { t } = await commentedCard({ phase: 'ci', others: [story({ key: 'b', position: -1 })] });
+    memoOf(t.opts).finishedCards.get(t.tasks.s.id).progress = { plan: null, events: [] };
+    writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify({
+      ...teamScript('KAN-1', { work: { 'architect card': [HANG] } }),
+      ...teamScript('KAN-2', { work: { 'architect card': [[FAILS], [HANG]] } }),
+    }));
+    await untilBlocked(t, 'b');
+    await pollUntil(t, () => now(t) === 'the pull request is ready to merge', 'the card to be ready to merge');
+    writePause(t.home, 'user');
+    setPullRequest(t, { checks: ['fail'] });
+    await t.move('b', 'Ready');
+    await pollUntil(t, () => now(t) === PAUSED && now(t, 'b') === PAUSED, 'both to say the pause');
+    await kill(t);
+    return t;
+  }
+
+  test('also while another card is built', async () => {
+    const t = await bothSayThePause();
+    clearPause(t.home);
+    await untilSessions(t, 2);
+    await polls(t, 3);
+    assert.deepEqual(sessionTickets(t), ['KAN-2', 'KAN-2']);
+    assert.equal(now(t), WILL_FIX);
+  });
+
+  test('also when Kaneo fails at first', async () => {
+    const t = await bothSayThePause();
+    clearPause(t.home);
+    let refused = 0;
+    t.fetch = async (url, init) => {
+      if (refused > 0 || !String(init?.body).includes(WILL_FIX)) return globalThis.fetch(url, init);
+      refused += 1;
+      return new Response('{"message":"down"}', { status: 503 });
+    };
+    await untilSessions(t, 2);
+    await polls(t, 3);
+    assert.deepEqual([refused, now(t)], [1, WILL_FIX]);
+  });
 });
