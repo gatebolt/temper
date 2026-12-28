@@ -6,8 +6,9 @@ import { stopped } from './core/decisions/stops.ts';
 import { waitsForClaude, whyWaitsForClaude } from './core/ticket/story-changes.ts';
 import { orderRole } from './order-role.ts';
 import { placeOnCard } from './progress-on-card.ts';
-import { saveUnfinishedWork, soFarOf, workerOf } from './round.ts';
+import { soFarOf, workerOf } from './round.ts';
 import { branchProblem } from './temper-steps.ts';
+import { saveUnfinishedWork } from './unfinished-work.ts';
 
 export const mayStartRole = (m: Memo): boolean => m.claudeHold === null;
 

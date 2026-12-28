@@ -31,9 +31,10 @@ import { verdictOn, type Verdict } from './failed-tries.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, saveUnfinishedWork, workerOf, type Round } from './round.ts';
+import { resultOfRound, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { isUnaccepted, reasonOf, redacted, redactedAll, whyTryAgain } from './session-result.ts';
+import { saveUnfinishedWork } from './unfinished-work.ts';
 
 export type RoleWork = {
   o: CycleOptions;

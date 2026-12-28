@@ -9,9 +9,10 @@ import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { aboutText, expectedAbout } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import {
-  orderRound, resultOfRound, saveUnfinishedWork, secondTry, soFarOf, whyTriedAgain, workerOf,
+  orderRound, resultOfRound, secondTry, soFarOf, whyTriedAgain, workerOf,
 } from '../lib/team/round.ts';
 import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
+import { saveUnfinishedWork } from '../lib/team/unfinished-work.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { startLines } from './helpers/handoff-text.ts';

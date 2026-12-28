@@ -26,10 +26,11 @@ import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
-import { saveUnfinishedWork, workerOf, type AtWork } from './round.ts';
+import { workerOf, type AtWork } from './round.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
 import { savedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
+import { saveUnfinishedWork } from './unfinished-work.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
 
