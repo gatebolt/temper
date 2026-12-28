@@ -50,8 +50,9 @@ team/core/ticket/{investigations,story-changes}.ts ──minutesInWords──> t
 
 - `quiet-role.ts`: decides the quiet time and when a look comes. Two constants go, one comes: `DEFAULT_STALL_MINUTES = 15`.
 - `limits-command.ts`: shows and stores the setting. `stallInUse`, `isTooShort` and `SHORTEST_STALL` go; about 15 lines shorter.
+- `quiet-look.ts`: gives the number of failed waits in a row to the back-off that roles already use (task 3).
 - `line-format.ts`: gains `minutesInWords(minutes: number): string`, used by the four files that word a number of quiet minutes.
-- No new file, and no new dependency between folders. About 30 lines of code change.
+- No new file, and no new dependency between folders. About 40 lines of code change.
 - Why so: the rule stays in one pure function, so the command, the status and the watcher can't disagree. The wording gets one function, not four copies of the same condition.
 
 ## Global Constraints
@@ -111,7 +112,7 @@ team/core/ticket/{investigations,story-changes}.ts ──minutesInWords──> t
   - `test/vm-status.test.ts`, in "status shows the values when set" or beside it: `stallMinutes` 5 gives `Limits: stall 5 min, cost off — temper limits changes them`.
   - `test/watch-quiet-role.test.mjs`: the test "the stall time in watch.json is…" is renamed `the stall time in watch.json is how long a role is quiet before a look`, with `['{}', 15], ['{"stallMinutes": 1}', 1], ['{"stallMinutes": 60}', 60]`.
 
-- [ ] **Step 4: Run the changed tests by name and see them fail** on the old minimum, the old second wait or the old text.
+- [ ] **Step 4: Run the changed tests by name and see them fail** on the old minimum, the old second wait or the old text. Some rows are guards that pass before and after: `null` and `60` in the tables, `null → 85`, and `stall: 1` in "not before Claude takes requests again". Leave them as they are, and name them in the report.
 
 - [ ] **Step 5: Change `quiet-role.ts`**
 
@@ -124,7 +125,7 @@ team/core/ticket/{investigations,story-changes}.ts ──minutesInWords──> t
 - [ ] **Step 7: Change the README**
 
   - Everyday commands: `temper limits stall 30` sets how long a role is quiet before temper looks at it, and how long it waits before each next look: any whole number of minutes from 1. `off` means the default, 15.
-  - Budgets, Stall: 15 minutes is the default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The next look comes that same time after the last one ended. "A look takes at most 15 minutes" stays. Add: "Use very short times, such as 1, only for testing: four looks can then pass within minutes, so temper may stop a slow but healthy role."
+  - Budgets, Stall: 15 minutes is the default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The next look comes that same time after the last one ended. "A look takes at most 15 minutes" stays. Add: "Use very short times, such as 1, only for testing: four looks can then pass within minutes, so temper may stop a slow but healthy role. A look that can't work, as when Claude isn't signed in, is repeated just as often."
   - Files table: `stallMinutes` is described as how long a role is quiet before temper looks at it, and the wait before each next look: a whole number from 1; absent means 15.
 
 - [ ] **Step 8: Run the changed tests by name, then each of the four changed test files once in full.** Expected: all pass.
@@ -150,7 +151,7 @@ team/core/ticket/{investigations,story-changes}.ts ──minutesInWords──> t
 
 - [ ] **Step 2: Write the failing test of a card build** in `team-quiet-look.test.mjs`, beside the one with 60 minutes
 
-  `with a stall time of 1 minute, a role gets a look after 1 minute and the next one a minute later`: `quietArchitect(SAYS_WORKING, { limits: { quietMs: quietMsFrom(1) } })`, `pass(t, 1)`, one look on the card, STATUS matches `/looked at the Architect, quiet for 1 minute: working/`; `pass(t, 1)`, a second look, STATUS matches `/quiet for 2 minutes: working/`. When something runs, INVESTIGATIONS says `, for 1 minute` at the end of its `running:` line.
+  `with a stall time of 1 minute, a role gets a look after 1 minute and the next one a minute later`: `quietArchitect(SAYS_WORKING, { limits: { quietMs: quietMsFrom(1) } })`, `pass(t, 1)`, one look on the card, STATUS matches `/looked at the Architect, quiet for 1 minute: working/`; `pass(t, 1)`, a second look, STATUS matches `/quiet for 2 minutes: working/`. After the first look, `recorded(t, 'running')` equals `` [`${LONG_TEST}, for 1 minute`] `` (both from `helpers/quiet-role.mjs`). Use `untilLookOnCard`, not `nextLook`, which always moves the clock 15 minutes.
 
 - [ ] **Step 3: Run them by name and see them fail** on "1 minutes" (and on the missing function).
 
@@ -160,11 +161,37 @@ team/core/ticket/{investigations,story-changes}.ts ──minutesInWords──> t
 
 - [ ] **Step 6: Commit** — `feat(TEMPER-152): say 1 minute, not 1 minutes, for a quiet role`
 
+### Task 3: Looks back off during an outage of Claude
+
+Found by the design review. An outage has no reset time, and a look always asks for the first back-off, 1 minute. The fixed 15 minutes hid that. With a stall time of 1, looks that must fail would start every minute or two for as long as the outage lasts (user story 14).
+
+**Files:**
+- Modify: `lib/team/core/decisions/quiet-role.ts` (`Looks`, `looksSince`, `afterLook`), `lib/team/quiet-look.ts` (`NO_LOOK`, `startLook`, `settle`)
+- Test: `test/team-quiet-role.test.ts`, `test/team-look-without-claude.test.mjs`
+
+**Interfaces:**
+- Consumes: `troubleWith(why, { now, triesSoFar, errorText, branch })`, unchanged: its waits are 1, 2, 4, 8, then 15 minutes.
+- Produces: `Looks.waitsInARow: number`, the same name a waiting role has in `Build`.
+
+- [ ] **Step 1: Write the failing decision tests** in `team-quiet-role.test.ts`: each look with a `notBefore` adds 1 to `waitsInARow`; a look without one, and a role that speaks during a look, set it to 0; `looksSince` sets it to 0 when the role has spoken since the last look.
+
+- [ ] **Step 2: Write the failing card build test** in `team-look-without-claude.test.mjs`, beside the outage test
+
+  `with a stall time of 1 minute, the looks during an outage come further and further apart`: `quietArchitect([OUTAGE, OUTAGE, OUTAGE], { limits: { quietMs: quietMsFrom(1) } })`. After looks 1, 2 and 3, `minutesLeft(t)` is 1, 2 and 4; the clock moves by exactly that before the next look.
+
+- [ ] **Step 3: Run them by name and see them fail.**
+
+- [ ] **Step 4: Count the waits.** `afterLook` counts from `looksSince(looks, lastActivityAt)`. `startLook` puts `looksSince(look.soFar, watched.lastActivityAt)` in the look it starts, so `settle` can pass `look.soFar.waitsInARow` as `triesSoFar`. The existing outage test at the default of 15 stays as it is and passes: no back-off is longer than 15 minutes.
+
+- [ ] **Step 5: Run them by name, then both changed test files once in full.** Expected: all pass.
+
+- [ ] **Step 6: Commit** — `feat(TEMPER-152): space out looks while claude has an outage`
+
 ## The rest of the session
 
 1. Before task 1: one fresh reviewer attacks this design on paper, both tasks at once. The plan is corrected first.
 2. After task 1's commit: push, and open the draft pull request. Each later commit is pushed too.
 3. After each task: typecheck and lint by the controller, then the task's review.
-4. After task 2: `claude plugin validate .`, and CI on the draft as the gates.
+4. After task 3: `claude plugin validate .`, and CI on the draft as the gates.
 5. The whole-branch review, then `temper:check` and `temper:finish`. The evals and a live test are not run: no brief changes, and the user asked for no live test.
 6. The testing record and the rulings go on TEMPER-152; the pull request text stays short.

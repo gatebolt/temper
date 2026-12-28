@@ -31,6 +31,7 @@ The stall setting can be any whole number of minutes from 1, and it sets both wa
 
 - The decision module for quiet roles turns the stall setting into the quiet time: the number of minutes when one is set, else 15. It applies no minimum.
 - The next look comes one quiet time after the last look ended. The separate fixed wait between looks goes away. The rest of that rule stays: a role that has spoken since gets its full quiet time again, and no look comes before Claude takes requests again.
+- During an outage of Claude, looks back off as a waiting role does: 1, 2, 4, 8, then 15 minutes, never sooner than the stall time. At the default nothing changes.
 - The rule for giving up stays: four looks in a row without progress, or one look that finds the role stuck.
 - `temper limits stall <minutes>` stores the number as given. The code and messages for a time that is "too short" go away. After `off`, the answer calls 15 minutes the default, and also says when a running watcher uses it, as it does for every other value.
 - `temper limits`, its help, `temper status` and `temper tree` go on using the one function that says which stall time is in use, so they can't disagree.
@@ -63,3 +64,4 @@ The stall setting can be any whole number of minutes from 1, and it sets both wa
 
 - The watcher polls every 30 to 60 seconds, so at a stall time of 1 a look can start up to about a minute late.
 - With a stall time of 1, four looks without progress can come within minutes, so temper may stop a slow but healthy role. That is accepted, and is why the README limits very short times to testing.
+- When Claude isn't signed in or has a billing problem, a look fails and the next comes one stall time later, until the user puts it right. At a stall time of 1 that writes to the card every minute or two. That is accepted for a time meant for testing.
