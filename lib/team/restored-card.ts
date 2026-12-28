@@ -33,6 +33,7 @@ import { redactedComments } from './pull-request-replies.ts';
 import { sessionFiles } from './session-files.ts';
 import { redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
+import { logWalk, whereItGoesOn } from './walk-in-log.ts';
 
 type OnCard = { o: CycleOptions; ctx: Ctx; card: Card };
 type Found = {
@@ -216,6 +217,7 @@ function restore(
   const waits = waitsFor(o, place, comments);
   const wayOn = found.isUntold ? 'ready' : waits.wayOn;
   const kept = { ...waits, wayOn, ...atItsPlace(o, walk, wasAt, { teamsTip, reports }) };
+  logWalk(o, card.ticket, walk.checked, whereItGoesOn(kept.progress));
   const { projectId } = ctx;
   const { wasOnGithub } = found;
   const files = sessionFiles(o, ctx.board, card);

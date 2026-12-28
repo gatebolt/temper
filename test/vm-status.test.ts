@@ -1226,6 +1226,24 @@ test('stopped on purpose: only a warning, and what the watcher last reported is 
   assert.ok(t.output().includes(`--\ntemper ${VERSION}   stopped, and paused since 12:00\n`));
 });
 
+test('each Blocked card has what it needs, where the watcher knows it waits for the user', async () => {
+  const t = await healthy();
+  const blocked = ['LINK-18', 'LINK-17', 'LINK-16', 'LINK-2'];
+  const waitsForUser = [
+    { ticket: 'LINK-18', needs: 'ready' },
+    { ticket: 'LINK-17', needs: 'answer' },
+    { ticket: 'LINK-16', needs: null },
+  ];
+  t.report({ ...REPORT, blocked, waitsForUser });
+  assert.match(
+    nowOf((await status(t)).text),
+    /Blocked: {3}LINK-18 \(move it to Ready\), LINK-17 \(answer its question\), LINK-16 \(see the card\), LINK-2$/m,
+  );
+  const early = await healthy();
+  early.report({ ...REPORT, blocked, waitsForUser: null });
+  assert.match(nowOf((await status(early)).text), /Blocked: {3}LINK-18, LINK-17, LINK-16, LINK-2$/m);
+});
+
 test('stopped while a pull request was being opened: it is opened once the watcher runs again', async () => {
   const t = await healthy();
   t.state.active = 'inactive';

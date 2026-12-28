@@ -5,7 +5,7 @@ import { reasonOf } from '../team/session-result.ts';
 import { withJsonForms } from '../transcripts.ts';
 import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
-import { markBlocked } from './card-state.ts';
+import { keepWayOn, markBlocked } from './card-state.ts';
 import { handBack } from './assignment.ts';
 
 export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
@@ -16,6 +16,7 @@ export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): 
   await ctx.board.moveCard(card.id, COLUMN.blocked, redact(needsYouText({ ...needs, happened, also }), forms));
   o.post(`${card.ticket} watch: blocked — ${inOneLine(happened)}`);
   await noteFailure(o, card, async () => {
+    keepWayOn(o, ctx, card, needs.wayOn);
     markBlocked(o, card);
     await handBack(o, ctx, card);
   });

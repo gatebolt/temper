@@ -37,6 +37,7 @@ import { WATCH_SHOWN } from './watch-file.ts';
 import { Cancelled } from './terminal.ts';
 import { readOutcome } from './update-outcome.ts';
 import type { UpdateOutcome } from './update-outcome.ts';
+import { waitingInWords } from './waiting-cards.ts';
 
 const EVENTS = 10;
 
@@ -159,6 +160,11 @@ function prState({ ticket, phase }: OpenPr, ticketBeingBuilt: string | undefined
   return ticket === ticketBeingBuilt ? 'being built' : 'a draft';
 }
 
+function withNeeds(ticket: string, waitsForUser: NonNullable<StatusFile['waitsForUser']>): string {
+  const waiting = waitsForUser.find((card) => card.ticket === ticket);
+  return waiting === undefined ? ticket : waitingInWords(waiting);
+}
+
 function waitLine(vm: Vm, { what, until, ticket }: NonNullable<StatusFile['waitsFor']>): string {
   const at = until === null ? '' : localTime(vm, until);
   switch (what) {
@@ -194,7 +200,7 @@ function printNow(vm: Vm, state: ServiceState | null) {
   prs.forEach((pr, n) =>
     line(n ? '' : 'Open PRs:', `${pr.ticket ?? pr.url}, ${prState(pr, ticketBeingBuilt, blocked)}`),
   );
-  line('Blocked:', blocked.join(', ') || 'none');
+  line('Blocked:', blocked.map((ticket) => withNeeds(ticket, report.waitsForUser ?? [])).join(', ') || 'none');
   if (paused.length) line('Paused:', paused.join(', '));
 }
 

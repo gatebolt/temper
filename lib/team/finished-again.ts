@@ -15,11 +15,12 @@ import {
 } from './core/decisions/walk-the-chain.ts';
 import type { RecordedPlace } from './core/ticket/read-progress.ts';
 import type { PrComment, Refusal } from './core/types.ts';
-import { isWork, markReadyToMerge, type FinishedCard } from './finished-cards.ts';
+import { isWork, markReadyToMerge, workAtEnd, type FinishedCard } from './finished-cards.ts';
 import { branchesOnGithub } from './mirror-git.ts';
 import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
 import { botId, elsewhere, placeInStory, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
+import { logWalk, whereItGoesOn } from './walk-in-log.ts';
 
 // `said`: the comments on GitHub, when PROGRESS names any.
 export type FinishedAgain = { finished: FinishedCard; said: readonly PrComment[] };
@@ -47,7 +48,9 @@ export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Prom
     const proven = provenBranch({ ctx, card, names }, { walkBy, takesFromGithub: false });
     if ('cannot' in proven) return proven;
     const isOnGithub = pullRequest !== null || branchesOnGithub(ctx).includes(names.branch);
-    return { finished: finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven), said };
+    const finished = finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven);
+    logWalk(o, card.ticket, proven.walk.checked, whatIsLeftOf(finished));
+    return { finished, said };
   });
 }
 
@@ -62,6 +65,12 @@ export function whyPlaceIsLost(o: CycleOptions, card: Card, comments: readonly C
   const hasPart = progressChangedAt(comments, botId(o)) !== null;
   const isDoneInStory = placeInStory(o, card)?.now.kind === 'done';
   return hasPart || isDoneInStory ? "temper can't find all of its PROGRESS comment." : null;
+}
+
+function whatIsLeftOf({ progress }: FinishedCard): string {
+  const isUnclear = progress.events.at(-1)?.kind === 'place-unclear';
+  const isDone = workAtEnd(progress.events) === null && !isUnclear;
+  return isDone ? 'nothing is left for the team' : whereItGoesOn(progress);
 }
 
 function finishedFrom(

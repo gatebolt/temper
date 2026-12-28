@@ -78,7 +78,10 @@ type EachBoard = (fn: (ctx: Ctx) => Promise<void>) => Promise<void>;
 async function mayClaimNext(o: CycleOptions, m: Memo, eachBoard: EachBoard, notToClaim: Set<string>): Promise<boolean> {
   stopIfUpdated(o, m);
   await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
-  if (o.signal?.aborted || pausedNow(o, m) || !safetyNetReady(o, m)) return false;
+  if (o.signal?.aborted) return false;
+  m.isEachBoardLookedAt = true;
+  writeStatus(o, m);
+  if (pausedNow(o, m) || !safetyNetReady(o, m)) return false;
   await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
   if (mayStartRole(m)) return true;
   await eachBoard((ctx) => tellWhoWaits(o, m, ctx));

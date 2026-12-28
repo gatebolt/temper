@@ -21,6 +21,7 @@ import {
 } from './service.ts';
 import type { ServiceState } from './service.ts';
 import { leftByEndedWatcher, reportedCard, showStop } from './show-stop.ts';
+import { waitingCards } from './waiting-cards.ts';
 
 export const NOT_INSTALLED = 'No watcher is installed on this VM: run temper install.';
 export const NOT_RENEWED = "The service file couldn't be renewed";
@@ -97,18 +98,17 @@ export const resume: Command = {
 
 Undo pause: start taking cards again.
 
-It doesn't switch on a watcher that is stopped: temper start does.`,
+It doesn't switch temper on when it is off: temper start does, and resume says so.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
-    if (!readPause(vm.home)) {
-      vm.out('Not paused, so there is nothing to resume.');
-      return 0;
-    }
     const state = await serviceState(vm);
-    clearPause(vm.home);
-    if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
-    else vm.out(`Resumed. ${state === 'missing' ? NOT_INSTALLED : STOPPED}`);
+    const wasPaused = readPause(vm.home) !== null;
+    if (wasPaused) clearPause(vm.home);
+    if (state === 'stopped') vm.out('temper is off. Type: temper start');
+    else if (!wasPaused) vm.out('Not paused, so there is nothing to resume.');
+    else if (state === 'running') vm.out('Resumed: the watcher takes cards again.');
+    else vm.out(`Resumed. ${NOT_INSTALLED}`);
     return 0;
   },
 };
@@ -176,7 +176,10 @@ Undo stop: switch the watcher back on.
 
 It comes back after a reboot too. A paused watcher stays paused: temper resume
 ends that. It also puts this version's service file in place, unless the
-service runs another copy of temper.`,
+service runs another copy of temper.
+
+It ends with the cards that wait for you and what each one needs. It waits up
+to 30 seconds until the watcher has read the boards.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
@@ -199,6 +202,7 @@ service runs another copy of temper.`,
       if (err instanceof Cancelled) throw err;
       vm.err(`${NOT_RENEWED}: ${(err as Error).message}`);
     }
+    const startedAt = isWatcherUp(active) ? null : vm.now();
     await enable(vm);
     if (active === 'activating') {
       vm.out('The watcher ended by itself and systemd is starting it again: temper logs shows why it ended.');
@@ -209,6 +213,7 @@ service runs another copy of temper.`,
     if (other) vm.out(`The service runs another copy of temper: ${other}. temper install moves it to this one.`);
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
+    vm.out(await waitingCards(vm, startedAt));
     return 0;
   },
 };

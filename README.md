@@ -665,6 +665,13 @@ A card that is cut off is not built again by itself: move it to Ready, and tempe
 where it stopped. If Kaneo can't be reached at that moment, the card stays In Progress and
 goes to Blocked after the next start.
 
+`temper start` ends with the cards that wait for you and what each one needs, such as
+`Waiting for you: TEMPER-200 (move it to Ready), TEMPER-198 (answer its question).` It
+waits up to 30 seconds until the watcher has read the boards. `temper status` shows the
+same in its `Blocked:` line. "See the card" means that temper doesn't know what the card
+needs, or that Ready and an answer are not enough. While temper is off, `temper resume`
+ends a pause and tells you to type `temper start`.
+
 Cards that wait for you in Blocked, or that you put on hold, keep their place: see
 [After a restart or a crash](#after-a-restart-or-a-crash).
 
@@ -1071,7 +1078,8 @@ However temper ended, there is one way to go on:
    not finished and where that is.
 2. You move it to Ready. temper never goes on by itself.
 3. temper reads PROGRESS, and checks that the report and the commits of each step are on
-   the branch. After a crash it has done so before step 1.
+   the branch. After a crash it has done so before step 1. `temper logs` has a line for each
+   step that it checked, and one for where the card goes on.
 4. When something is unclear, the Architect looks first.
 5. A new session starts at the first step that isn't proven done.
 

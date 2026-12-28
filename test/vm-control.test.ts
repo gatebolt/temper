@@ -18,6 +18,7 @@ const BUILDING = {
   current: { ticket: 'LINK-20', phase: 'tests', startedAt: '2026-12-17T11:48:00.000Z' },
   watcherPaused: null,
 };
+const SHOWN_LATER = "The boards aren't read yet. temper status shows soon which cards wait for you.";
 const IDLE = { ...BUILDING, current: null };
 
 async function running(options: Parameters<typeof fakeVm>[0] = {}) {
@@ -67,7 +68,8 @@ test('pause and resume on a watcher that is off say so', async () => {
   assert.doesNotMatch(t.output(), /LINK-20/);
   assert.match(t.output(), /The watcher is stopped: temper start switches it back on\.$/);
   assert.equal(await main(['resume'], t.vm), 0);
-  assert.match(t.output(), /Resumed\. The watcher is stopped: temper start switches it back on\.$/);
+  assert.match(t.output(), /\ntemper is off\. Type: temper start$/);
+  assert.equal(readPause(t.home), null);
   assert.equal(t.state.active, 'inactive');
 
   const bare = fakeVm();
@@ -194,10 +196,71 @@ test('start undoes stop, and is safe to run twice', async () => {
   await main(['stop'], t.vm);
   assert.equal(await main(['start'], t.vm), 0);
   assert.deepEqual([t.state.enabled, t.state.active], [true, 'active']);
-  assert.match(t.output(), /Started: the watcher is on, and comes back after a reboot\.$/);
+  assert.match(t.output(), /Started: the watcher is on, and comes back after a reboot\.\nThe boards aren't read yet\./);
   assert.equal(await main(['start'], t.vm), 0);
-  assert.match(t.output(), /Already running\.$/);
+  assert.match(t.output(), /Already running\.\nThe boards aren't read yet\./);
   assert.equal(t.state.active, 'active');
+});
+
+test('resume while temper is off names temper start, also without a pause', async () => {
+  const t = await running();
+  t.state.active = 'inactive';
+  assert.equal(await main(['resume'], t.vm), 0);
+  assert.equal(t.output(), 'temper is off. Type: temper start');
+  assert.equal(t.state.active, 'inactive');
+});
+
+const seconds = (n: number) => new Date(NOON + n * 1000).toISOString();
+const WAITING = [
+  { ticket: 'LINK-18', needs: 'ready' },
+  { ticket: 'LINK-17', needs: 'answer' },
+  { ticket: 'LINK-16', needs: 'none' },
+  { ticket: 'LINK-15', needs: null },
+];
+const ALL_WAITING =
+  'Waiting for you: LINK-18 (move it to Ready), LINK-17 (answer its question), LINK-16 (see the card), LINK-15 (see the card).';
+
+// What the watcher has reported after so many seconds.
+async function startMeets(reports: Record<number, object>, active = 'inactive') {
+  const t = await running();
+  t.state.active = active;
+  if (reports[0]) t.report(reports[0]);
+  const { sleep } = t.vm;
+  t.vm.sleep = async (ms, options) => {
+    await sleep(ms, options);
+    const report = reports[(t.vm.now() - NOON) / 1000];
+    if (report) t.report(report);
+  };
+  assert.equal(await main(['start'], t.vm), 0);
+  return { t, last: t.output().split('\n').at(-1), waited: (t.vm.now() - NOON) / 1000 };
+}
+
+test('start ends with the cards that wait for the user, once this watcher has read the boards', async () => {
+  const old = { updatedAt: seconds(-60), waitsForUser: [{ ticket: 'LINK-1', needs: 'ready' }] };
+  const { last, waited } = await startMeets({
+    0: old,
+    2: { updatedAt: seconds(2), waitsForUser: null },
+    3: { updatedAt: seconds(3), waitsForUser: WAITING },
+  });
+  assert.equal(last, ALL_WAITING);
+  assert.equal(waited, 3);
+});
+
+test('start says when no card waits', async () => {
+  const { last } = await startMeets({ 1: { updatedAt: seconds(1), waitsForUser: [] } });
+  assert.equal(last, 'No card waits for you.');
+});
+
+test('start waits 30 seconds for the boards at most, also with the report of an older temper', async () => {
+  const { last, waited } = await startMeets({ 0: { updatedAt: seconds(1), blocked: ['LINK-18'] } });
+  assert.equal(last, SHOWN_LATER);
+  assert.equal(waited, 30);
+});
+
+test('start on a watcher that runs already shows its list at once', async () => {
+  const { last, waited } = await startMeets({ 0: { updatedAt: seconds(-20), waitsForUser: WAITING } }, 'active');
+  assert.equal(last, ALL_WAITING);
+  assert.equal(waited, 0);
 });
 
 test('start on a paused watcher says it is still paused, and how to resume', async () => {
@@ -205,7 +268,10 @@ test('start on a paused watcher says it is still paused, and how to resume', asy
   writePause(t.home, 'user', () => NOON - 26 * 3_600_000);
   await main(['stop'], t.vm);
   assert.equal(await main(['start'], t.vm), 0);
-  assert.match(t.output(), /Still paused since 2026-12-16 10:00: no new card starts until temper resume\.$/);
+  assert.match(
+    t.output(),
+    /Still paused since 2026-12-16 10:00: no new card starts until temper resume\.\nThe boards aren't read yet\./,
+  );
   assert.equal(readPause(t.home)?.by, 'user');
 });
 
@@ -215,9 +281,9 @@ test('start renews a service file that differs, so that another version of tempe
   const own = readFileSync(t.unit, 'utf8');
   const other = own.replace('RestartSec=30', 'RestartSec=5');
   for (const [active, said] of [
-    ['inactive', /Started: the watcher is on, and comes back after a reboot\.$/],
-    ['activating', /temper logs shows why it ended\.$/],
-    ['active', /Already running\.\nIts service file was renewed, and counts from its next start\.$/],
+    ['inactive', /Started: the watcher is on, and comes back after a reboot\.\nThe boards aren't read yet\./],
+    ['activating', /temper logs shows why it ended\.\nThe boards/],
+    ['active', /Already running\.\nIts service file was renewed, and counts from its next start\.\nThe boards/],
   ] as [string, RegExp][]) {
     writeFileSync(t.unit, other);
     t.state.active = active;
@@ -228,7 +294,7 @@ test('start renews a service file that differs, so that another version of tempe
     assert.equal(t.state.active, 'active');
   }
   assert.equal(await main(['start'], t.vm), 0);
-  assert.match(t.output(), /Already running\.$/);
+  assert.match(t.output(), /Already running\.\nThe boards aren't read yet\./);
 });
 
 test('start still switches the watcher on when its service file can not be renewed', async () => {
@@ -251,7 +317,8 @@ test("start leaves another copy's service file as it is, and says which copy run
     assert.equal(
       t.output(),
       `Started: the watcher is on, and comes back after a reboot.
-The service runs another copy of temper: ${script}. temper install moves it to this one.`,
+The service runs another copy of temper: ${script}. temper install moves it to this one.
+${SHOWN_LATER}`,
     );
   }
 });

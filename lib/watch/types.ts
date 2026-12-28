@@ -7,6 +7,7 @@ import type { statePaths } from '../paths.ts';
 import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { StoppedCard } from '../team/card-types.ts';
+import type { WayOn } from '../team/core/decisions/ways-on.ts';
 import type { PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
 import type { FinishedCard } from '../team/finished-cards.ts';
@@ -137,6 +138,8 @@ export type Memo = {
   blockedCursor: Map<string, number>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
+  // Since this watcher started, the cards that were cut off before it included.
+  isEachBoardLookedAt: boolean;
   timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null;
   watcherPaused: StatusFile['watcherPaused'];
@@ -162,6 +165,8 @@ export type BoardState = {
   handledComments?: string[];
   doneCards?: string[];
   scanCursor?: number;
+  // By card id: what brings on each card that temper Blocked.
+  waysOn?: Record<string, WayOn>;
 };
 
 export type StatusFile = {
@@ -171,6 +176,9 @@ export type StatusFile = {
   queue: string[];
   prs: { ticket: string | null; url: string; phase: PrRecord['phase'] }[];
   blocked: string[];
+  // The Blocked cards that the user has to bring on. `needs` is null for a card that temper has no word of. The whole is
+  // null until this watcher has looked at each board.
+  waitsForUser: { ticket: string; needs: WayOn | null }[] | null;
   paused: string[];
   watcherPaused: { since: string; idle: true } | null;
   kaneoRequestsLastMinute: number;

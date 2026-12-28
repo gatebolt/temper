@@ -13,7 +13,7 @@ export async function resumeInitiatives(ctx: Ctx) {
 }
 
 // The Initiatives the watcher itself Blocked are kept in the board's state, so a restart still frees them; one the
-// user Blocked, or moved out of Blocked, is forgotten.
+// user Blocked, or moved out of Blocked, is forgotten. So is what a card needed once it has left Blocked.
 export async function projectBlocks(o: Options, ctx: Ctx) {
   const state = loadBoardState(o, ctx);
   const byRule = new Set(state.blockedByRule ?? []);
@@ -27,8 +27,12 @@ export async function projectBlocks(o: Options, ctx: Ctx) {
       await handBack(o, ctx, card);
     }
   }
-  const kept = [...byRule].filter((id) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked);
-  if (moves.length || kept.length !== (state.blockedByRule ?? []).length) {
-    saveBoardState(o, ctx, { ...state, blockedByRule: kept });
+  const isBlocked = (id: string) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked;
+  const kept = [...byRule].filter(isBlocked);
+  const waysOn = Object.entries(state.waysOn ?? {});
+  const waysKept = waysOn.filter(([id]) => isBlocked(id));
+  const hasLeft = kept.length !== (state.blockedByRule ?? []).length || waysKept.length !== waysOn.length;
+  if (moves.length || hasLeft) {
+    saveBoardState(o, ctx, { ...state, blockedByRule: kept, waysOn: Object.fromEntries(waysKept) });
   }
 }
