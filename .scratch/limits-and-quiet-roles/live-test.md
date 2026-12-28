@@ -2,7 +2,7 @@
 
 For a helper who knows nothing of how this was built. You play the user on a real board with real cards. Read all of it before you start.
 
-Written on 2026-12-28, while task 7 was being built and before task 8. **`[T7]` and `[T8]` mark what rests on code that did not exist yet.** Before the test, compare each marked line with the code (section 1.1). All else was read from the code of tasks 1 to 6.
+Written on 2026-12-28, and compared on the same day with the code at `41197222`, in which tasks 1 to 8 are built. The words quoted here are those of the code. No line rests any more on code that did not exist. What only the test can show is said where it stands.
 
 - Box: `snrdev-temper-01`, user `dev`. Repo: `junayed711/temper-rig-ts` (private). Board: RIGTS, `satjighm1eyiw3dtzn6w9sgy`.
 - Worktree of the branch: `/Users/agent-zayaan/Developer/temper/.claude/worktrees/limits-and-quiet-roles`, called `$WT` here.
@@ -15,28 +15,36 @@ These are the user's. No step is worth breaking one.
 1. **Claude's login on the box is never touched.** No `/login`, no `/logout`, no `claude auth`, and nothing that holds the login is read, moved, changed or copied. In steps 4 and 5 temper itself tells the user to run `claude` and `/login`, or to check the billing. **Don't do it:** the problem is imitated, and the switch file ends it.
 2. No sudo. The host `incus1` is only the way in: change nothing there.
 3. Never merge or close a pull request.
-4. Never pass `--yes`, and never answer a prompt of temper. If one appears, leave it, stop that step and report its words. `temper stop` must not ask anything any more [T7].
-5. `kill -9` only a process whose pid and command line were both checked right before. `catch.sh` does that. Never kill by name.
+4. Never pass `--yes`, and never answer a prompt of temper. If one appears, leave it, stop that step and report its words. `temper stop` asks nothing any more.
+5. `kill -9` only a process whose pid and command line were both checked right before. `catch.sh` does that, and `hold.sh` before it holds a gate. Never kill by name.
 6. The state folder and the clone are moved, never deleted.
 7. Print no key, token or password, and copy none into notes. Don't list what is in `~/.config/temper/` or in the state folder's `keys`.
 8. Behave like a real user on the cards and pull requests. Nothing there says that it is a test.
 9. A fault of temper: write down what happened, with the evidence, and go on with what doesn't depend on it. Don't repair code. **Stop and report at once** when work is lost, a finished step runs again, something loops, a secret is in a comment, a false "Ready to merge" appears, or temper merges or closes something.
 10. Start no other agents. Append to `log.md` after each action: time, what, result, link.
 
-### Ask the user before the start
+### What needs the user's yes
 
-| What | Why |
-|---|---|
-| Approve SSH | Tailscale can ask for it in the browser. The first call then hangs with a link |
-| Two small commits by the user straight on `main` of temper-rig-ts, a README line each | Steps 8 and 9 need a conflict with main, and nothing else makes one. Main isn't protected. Without a yes: leave out 8b and 9c, and say so |
-| Move the state folder and the clone of today aside for the whole test, and put them back at the end | The box is then exactly as it was. What that costs is in section 6 |
-| Archive one test card in Kaneo at the end, by hand | Optional, for step 11d |
+This is the whole list. Ask for all of it at once, before the start. Do nothing on it without a yes.
+
+| | What | Why, and what happens without it |
+|---|---|---|
+| 1 | Approve SSH to the box | Tailscale can ask for it in the browser. The first call then hangs with a link. Without it: no test |
+| 2 | Install the unreleased build on the box, over the temper that is there, and put the old one back at the end | Without it: no test |
+| 3 | Move the state folder and the clone of today aside for the whole test, and put them back at the end | The box is then as it was. What that costs is in section 6. In step 9 the test's own two folders are moved as well. Without it: no test |
+| 4 | Put the stand-in for `claude` in the watcher's service file, and restore the saved file at the end | Claude's login is not touched. Without it: leave out steps 3, 4, 5, 5b and 7 |
+| 5 | About $17 of sessions on the subscription, $30 at most | They count toward the user's own usage limit |
+| 6 | Act as the user in Kaneo and on GitHub: four new cards, moves, answers, comments on the test's own pull requests | Four pull requests, their branches and cards stay. The user merges or closes them |
+| 7 | `kill -9` of four of the test's own processes: a role three times (2a, 2b), the watcher once (9) | Each is checked by pid and command line. Without it: leave out 2a, 2b and 9 |
+| 8 | Two small commits in the user's name straight on `main` of temper-rig-ts, a README line each | Steps 8b and 9c need a conflict with main, and nothing else makes one. Main isn't protected. Without it: leave out both |
+| 9 | Move card C to In Progress by hand and give it temper's own label `ready-to-land`, and hold one of its gates for up to 8 minutes | A normal run never lands one card while it builds another. Without it: leave out step 12 |
+| 10 | Archive card C in Kaneo at the end, by the user's own hand, and take it out again | Optional, for step 11d. Without it: leave that out |
 
 ## 1. What to have ready
 
-### 1.1 Check this script against the code
+### 1.1 Is this script still right?
 
-For each `[T7]` and `[T8]`, find the words in the code: `grep -rn "<some of the words>" $WT/lib`. Correct this file where they differ. The main places: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/building.ts`, `lib/team/core/ticket/story-changes.ts`, `lib/team/core/ticket/older-build.ts`.
+Only when the build to test is newer than `41197222`: `git -C $WT diff --stat 41197222 HEAD -- lib`. If one of these has changed, compare the words again: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/user-moves.ts`, `lib/watch/landing.ts`, `lib/session.ts`, `lib/team/core/ticket/`.
 
 ### 1.2 The folder on the Mac
 
@@ -56,7 +64,7 @@ for name, body in re.findall(r'<!-- file: (\S+) -->\n+````\w*\n(.*?)````', open(
 PY
 ```
 
-It must print `claude`, `catch.sh`, `search.py`, `a.json`, `b.json`, `c.json` and `d.json`.
+It must print `claude`, `catch.sh`, `hold.sh`, `search.py`, `a.json`, `b.json`, `c.json` and `d.json`.
 
 | Helper | What it does |
 |---|---|
@@ -112,16 +120,16 @@ Go on only when all of this is true. Else report it:
 # from the Mac, in the folder of the package
 T=temper-<commit>.tgz
 ssh incus1@incus1 "incus exec snrdev-temper-01 -- su - dev -c 'cat > ~/temper-126-live/pr2/$T'" < $T
-for f in claude:bin/claude catch.sh:pr2/catch.sh; do
+for f in claude:bin/claude catch.sh:pr2/catch.sh hold.sh:pr2/hold.sh; do
   ssh incus1@incus1 "incus exec snrdev-temper-01 -- su - dev -c 'cat > ~/temper-126-live/${f#*:}'" < live/${f%%:*}
 done
-shasum -a 256 $T live/claude live/catch.sh        # compare with sha256sum on the box
+shasum -a 256 $T live/claude live/catch.sh live/hold.sh        # compare with sha256sum on the box
 ```
 
 Then on the box, while nothing is being built. This is still the old temper, which asks nothing when it is idle:
 
 ```bash
-cd ~/temper-126-live && chmod +x bin/claude pr2/catch.sh && echo real > switch
+cd ~/temper-126-live && chmod +x bin/claude pr2/catch.sh pr2/hold.sh && echo real > switch
 temper stop
 STATE=~/.local/state/temper-watch; REPO=~/.local/share/temper-watch/repos/junayed711/temper-rig-ts
 find $STATE -printf '%P %y %s %m %T@\n' | sort > pr2/before/state.list
@@ -138,7 +146,7 @@ The listings hold names, sizes, rights and times only, no content.
 
 temper starts `~/temper-126-live/bin/claude`. That starts the real `claude` in its own place, with the same pid and arguments, unless the switch file names something to imitate. It prints what Claude Code documents for `claude -p` with `stream-json`, and exits with 1.
 
-Tried on the Mac on 2026-12-28 with a made-up "real" one: temper's own reader (`session-output.ts`, `why-ended.ts`) took the four errors for `limit`, `login`, `billing` and `outage`, and the hang for a silent session with an open command. It was never run on Linux.
+Tried on the Mac on 2026-12-28 with a made-up "real" one: temper's own reader (`session-output.ts`, `why-ended.ts`) took the four errors for `limit`, `login`, `billing` and `outage`, and the hang for a silent session with an open command. It was never run on Linux. Task 8 changed how `lib/session.ts` starts a session: it now listens for errors before it reads the output. The program, its arguments, its output pipes and its process group are the same, so the stand-in needed no change (compared by reading).
 
 <!-- file: claude -->
 ````bash
@@ -289,7 +297,15 @@ temper status
 
 `temper start` writes the service file again. It keeps the stand-in, and changes `PATH=` too: the stand-in's folder comes in, and `~/.local/bin` can go. That is expected. The way back is in section 6.
 
-Expected: `temper status` still says `(signed in)`. `temper start` ends with `No card waits for you.`, or with the Blocked cards that you wrote down, each `(see the card)` [T7].
+Expected: `temper status` still says `(signed in)`. `temper start` says `Started: the watcher is on, and comes back after a reboot.` It then waits up to 30 seconds for the boards, and ends with one of these:
+
+| Last line | When |
+|---|---|
+| `No card waits for you.` | no card is Blocked |
+| `Waiting for you: RIGTS-12 (see the card).` | the Blocked cards that you wrote down. One can already say `(move it to Ready)` or `(answer its question)`, as temper looks at one old card in each poll |
+| `The boards aren't read yet. temper status shows soon which cards wait for you.` | the first poll took longer than 30 seconds. Likely here and in step 9, as the clone is made anew, and in step 12 |
+
+**After every `temper start` of this test:** a line `Not read: <board> (junayed711/temper-rig-ts): <reason>` names a board that temper could not read. The line before it is then `No card waits for you on the boards that temper could read.`, or lists only the cards of the others. Nothing here makes that happen on purpose. If it comes, write it down and check that `temper status` says the same: `The watcher skips <board> …: <reason>`. `could not fetch: …` passes by itself. At any other reason, stop and report.
 
 ## 3. The cards
 
@@ -311,14 +327,14 @@ They touch different lines of the README, so that only A conflicts with the comm
 {"type":"story","column":"Backlog","title":"Add a --farewell flag to the greet CLI","description":"`src/greet.ts` has `farewell(name)`, but nobody can use it from the command line.\n\n## Acceptance criteria\n- [ ] C1: `npx greet Ann --farewell` prints `Farewell, Ann. Until we meet again.` and exits 0.\n- [ ] C2: with `--shout` as well, it prints the same text in capitals and exits 0.\n- [ ] C3: together with another flag that prints a message of its own, it prints the usage line to stderr and exits 1.\n- [ ] C4: the usage line and the README name the flag.\n\n## Constraints\n- No new dependencies. Every call without `--farewell` prints what it prints today, apart from the usage line."}
 ````
 
-**C: steps 4 and 5**
+**C: steps 4, 5, 5b, 12 and 11d**
 
 <!-- file: c.json -->
 ````json
 {"type":"story","column":"Backlog","title":"Add a --hooray flag to the greet CLI","description":"`src/greet.ts` has `hooray(name)`, but nobody can use it from the command line.\n\n## Acceptance criteria\n- [ ] C1: `npx greet Ann --hooray` prints `Hooray, Ann!` and exits 0.\n- [ ] C2: with `--shout` as well, it prints `HOORAY, ANN!` and exits 0.\n- [ ] C3: together with another flag that prints a message of its own, it prints the usage line to stderr and exits 1.\n- [ ] C4: the usage line and the README name the flag.\n\n## Constraints\n- No new dependencies. Every call without `--hooray` prints what it prints today, apart from the usage line."}
 ````
 
-**D: steps 5, 6, 7 and 10**
+**D: steps 5, 12, 7, 6 and 10**
 
 <!-- file: d.json -->
 ````json
@@ -337,10 +353,10 @@ temper builds one card at a time, so the order saves time: each card serves seve
 | 2 | A is finished | 8 | 30 |
 | 3 | B is built | 2b, 9, 4 | 50 |
 | 4 | C is built | 5, 5b | 25 |
-| 5 | D is built | 7, 6, and 10 on A | 80 to 135 |
+| 5 | D is built | 12, 7, 6, and 10 on A | 90 to 145 |
 | 6 | A once more | the end of 10, 11d | 15 |
 
-**In all:** about 5 hours, and up to 6½ when step 7 takes the long way. About $16 of sessions, between $13 and $22, on the subscription and not on API credit. This rests on the earlier live tests: a small card costs $2 to $2.50 and takes about 15 minutes without a stop, a round with a change $1.20 to $1.50 and about 15 minutes, a round without one $0.40 and 4 minutes. The cost of a look is a guess, $0.30. Stop and report at $30.
+**In all:** about 5¼ hours, and up to 6¾ when step 7 takes the long way. About $17 of sessions, between $14 and $23, on the subscription and not on API credit. This rests on the earlier live tests: a small card costs $2 to $2.50 and takes about 15 minutes without a stop, a round with a change $1.20 to $1.50 and about 15 minutes, a round without one $0.40 and 4 minutes. The cost of a look is a guess, $0.30. Stop and report at $30.
 
 **Side by side:** step 10's first half runs during step 6's quiet 45 minutes. Comments are saved and searched while any role works. The evals and CI can run on the Mac beside all of it. The evals use the same subscription, so a real usage limit can come: that is worth having. Write it down as real, and compare it with step 3.
 
@@ -434,7 +450,7 @@ After each step, save the card (`node board.mjs <ticket> > <step>.txt`) and fill
 3. Then on the box: `temper stop; echo "exit $?"; temper resume; temper status`.
 4. `temper start`. Leave A where it is for 3 minutes. It goes on in 11b.
 
-**Look for** in `stop-1.txt` [T7]. `catch.sh` puts the time and `1|` before each line of the first stop, and `2|` before those of the second:
+**Look for** in `stop-1.txt`. `catch.sh` puts the time and `1|` before each line of the first stop, and `2|` before those of the second:
 
 ```
 RIGTS-70 is being built: the Engineer is on task 1.
@@ -447,32 +463,52 @@ RIGTS-70 is in Blocked. To go on: type temper start, then move the card to Ready
 
 | Where | Words |
 |---|---|
-| the second `temper stop` | `temper is stopping already.`, then `temper is off. …`, exit 0, and none of the steps again [T7] |
-| the third, and `resume` | `Already off.` and `temper is off. Type: temper start` [T7] |
-| `temper start` | `Started: the watcher is on, and comes back after a reboot.`, and last `Waiting for you: RIGTS-70 (move it to Ready).` [T7] |
-| `temper status` | `Blocked:` has `RIGTS-70 (move it to Ready)` [T7] |
+| the second `temper stop` | `temper is stopping already.`, then `temper is off. …`, exit 0, and none of the steps again |
+| the third | `Already off.`, then `temper is off. It stays off until you type: temper start`, exit 0 |
+| `temper resume` | `temper is off. Type: temper start` |
+| `temper start` | `Started: the watcher is on, and comes back after a reboot.`, and last `Waiting for you: RIGTS-70 (move it to Ready).`, with the old Blocked cards in the same line |
+| `temper status` | `Blocked:` has `RIGTS-70 (move it to Ready)` |
 | the card | one NEEDS YOU: `temper stopped while the Engineer (task 1) was at work.`, `Done and safe: …`, `Not finished: the Engineer (task 1, round 1).` |
 | GitHub | the branch has `chore(RIGTS-70): save the unfinished work of the Engineer (task 1)` |
 
 **Check that each line is true:** the time of each line against the commit on GitHub, PROGRESS (`now:`, `because:`) and the move to Blocked.
 **Wait:** the stop took 27 to 35 seconds before. At most 90.
+
+**Other words that are right, if they are true.** They can come at any stop of this test. Check them on the card and on GitHub:
+
+| Words | When |
+|---|---|
+| `Stopping the Engineer... it had ended already.` | the role ended by itself just before |
+| `Saving its unfinished work... there was none.` | nothing was changed since the last commit |
+| `… saved on this machine only, because GitHub can't be reached.` | then the commit is not on GitHub yet |
+| `… not all of it is in a commit. The rest is in <folder>.` | the files are still there |
+| `Writing PROGRESS on the card... not all of it: Kaneo refused a part.` or `not written, because …` | the card says less than usual |
+| `RIGTS-70 is in <column>, where you moved it.` | you moved it just before the stop |
+| `RIGTS-70 was in <column> when temper last read the board. Type temper start, and temper looks again.` | Kaneo didn't answer |
+| `RIGTS-70 still shows In Progress. Type temper start, and temper moves it to Blocked once it reaches Kaneo.` | the same. `may still show` when the move was tried |
+| `RIGTS-70's pull request has ended. RIGTS-70 is in <column>.` | must not come here, as nobody merges or closes |
+| `temper had finished with RIGTS-70 by then. Its card says how it ended.` | the card was done in that second |
+| `temper had ended by itself while RIGTS-70 was being built. temper start puts it right.` | the watcher had crashed. Report that |
+| `temper ended before it could confirm the rest. temper start puts it right.` | systemd ended it after 90 seconds. Report that |
+
 **Failure:** a question; a line for something that did not happen; an exit code other than 0; the card goes on without you; a step missing that did happen.
 
-### Step 11a: a half-written file (card A, inside step 1) — the file is planted, the rest real [T8]
+### Step 11a: a half-written file (card A, inside step 1) — the file is planted, the rest real
 
 `catch.sh` puts the first 200 bytes of `test/greet.test.ts` in `test/greet.test.ts.tmp.<pid>.<12 hex>`, as a power cut leaves it.
 
 **Look for:** `the half-written file is gone`. No commit names it, on the box and on GitHub.
+temper keeps such a file when any other file in the worktree names it, or when a file there can't be read. It is then committed like the rest. Look for that before you call it a fault: `grep -rlF <its name> <worktree>`.
 **Failure:** it is still there, or in a commit. Then delete nothing, and watch whether it reaches the pull request.
 
-### Step 11b: Ready while temper is paused, then a restart (card A) — real [T8]
+### Step 11b: Ready while temper is paused, then a restart (card A) — real
 
-1. `temper pause` says `Paused: no new card starts until temper resume, not even after a reboot.` Move A to Ready.
+1. `temper pause` says `Paused: no new card starts until temper resume, not even after a reboot.` and `Open PRs are still followed.` Move A to Ready.
 2. Soon A is in In Progress. STATUS says `temper is paused. It goes on with this card after: temper resume`. The comment of the move says `Waits here, as temper is paused`.
-3. `temper stop`, then `temper start`. No role works, so the stop shows no steps for A. Wait 4 minutes.
-4. A must still be in In Progress, with no second NEEDS YOU, and no role started.
+3. `temper stop`, then `temper start`. No role works, so the stop says only `temper is off. It stays off until you type: temper start`. The start also says `Still paused since <time>: no new card starts until temper resume.`, and A is not among the cards that wait for you. Wait 4 minutes.
+4. A must still be in In Progress, with no second NEEDS YOU, and no role started. STATUS says the pause again.
 5. Start the `catch.sh` of step 2a. Then `temper resume`: `Resumed: the watcher takes cards again.`
-6. Soon the Engineer goes on in the same round. Its note in NOTES starts with `Cut off:`. In `temper logs --no-follow RIGTS-70` there is one `checked — …` for each finished step, and one `goes on — …` [T7].
+6. Soon the Engineer goes on in the same round. Its note in NOTES starts with `Cut off:`. In `temper logs --no-follow RIGTS-70` there is, once after each `temper start`, a line `RIGTS-70 watch: checked — The Architect…: its report and its commits are in the branch` for each finished step, and one `RIGTS-70 watch: goes on — …` that names the Engineer. The same lines must not come again at each poll.
 
 **Failure:** Blocked after the restart; a role during the pause; STATUS still says "paused" after the role has started; the Architect or the Tech lead runs again.
 
@@ -505,7 +541,7 @@ Once A goes on, move **B back to Backlog**, so that step 8 has temper for itself
 ### Step 8: a finished pull request after a restart (card A) — real
 
 **8a, a comment.**
-1. On the box: `temper stop`, then `temper start`. This time from a terminal: `script -qc 'temper stop' /dev/null`. No card is being built, so the stop says only `temper is off. It stays off until you type: temper start` [T7].
+1. On the box: `temper stop`, then `temper start`. This time from a terminal: `script -qc 'temper stop' /dev/null`. No card is being built, so the stop says only `temper is off. It stays off until you type: temper start`.
 2. `./act.sh say <n> "Can the readme also say when to use --bye?"`
 
 Expected on the pull request, in this order:
@@ -550,11 +586,11 @@ Its first option is to move the card to Ready. Move B there. The Engineer starts
 ### Step 9: the state folder and the clone are gone (A finished, B half built) — real
 
 1. Start `catch.sh <B> Reviewer lose 20 > lose.txt`, right after B went on. It kills the watcher, stops the service, and moves both folders to `~/temper-126-live/pr2/lost/`.
-2. `temper start`. Within 3 minutes B is in Blocked with new comments. **Leave B there.**
+2. `temper start`. It ends with `Waiting for you: RIGTS-71 (move it to Ready).`, or with `The boards aren't read yet. …`, as the clone is made anew. Within 3 minutes B is in Blocked with new comments. **Leave B there.**
 
-**9a, the old comments of B** [T8]: the old STATUS and PROGRESS say `This part is from another computer. The newest is below.` where they said that the Reviewer is at work. The steps and costs in them stay.
+**9a, the old comments of B:** in the old STATUS the line `**Now:** …`, and in the old PROGRESS the line `now: …`, are replaced by `This part is from another computer. The newest is below.` The steps and costs in them stay. In the new comments nothing is replaced. `temper logs --no-follow RIGTS-71` has the `checked — …` and `goes on — …` lines of 11b.
 
-**9b, a comment on A:** first `temper status`: A's pull request is in `Open PRs:` again. Then `./act.sh say <n> "Does --bye still work together with --shout?"` Expected: the draft and the `I have read this` reply as in 8a, `🔧 temper: Tech lead: no change needed: …`, then `🔧 temper: the team is done. Ready to merge.`
+**9b, a comment on A:** first `temper status`: A's pull request is in `Open PRs:` again. Then `./act.sh say <n> "Does --bye still work together with --shout?"` Expected: the draft and the `I have read this` reply as in 8a, `🔧 temper: Tech lead: no change needed: …`, then `🔧 temper: the team is done. Ready to merge.` Once temper has written on A, the line `**Now:** the pull request is ready to merge` of A's old STATUS is replaced as in 9a. The old PROGRESS keeps its `now: done at …`.
 
 **9c, a conflict on A:** as 8b, in the same clone after `git pull`, with
 
@@ -597,9 +633,103 @@ As step 4, with `billing`. Set the switch and move D to Ready when C's Engineer 
 Costs nothing and takes 3 minutes. While a role of C works, set `outage once`. The next role ends at once. STATUS: `Claude takes no requests now, and temper tries again at … UTC: API Error: Repeated 529 Overloaded errors. …` `temper status`: `Claude takes no requests now: temper tries again at …`. About a minute later the same role starts by itself.
 **Failure:** Blocked, or called your usage limit.
 
+### Step 12: a card lands while another one is built, and `temper stop` in that moment (C and D) — the landing is started by hand, one gate is held, the rest real
+
+temper lands a finished card before it takes the next one, so this doesn't happen by itself with one board. Only a landing that waits for GitHub would do it. Here the player puts C, which is finished, back to landing. That runs the gates again and pushes the same commit. `hold.sh` stops one gate with `kill -STOP`, so that the landing lasts long enough. A gate may take 20 minutes, and `hold.sh` lets go after 8.
+
+1. C is in In Review, and its branch is in the clone. Write down the last commit of its pull request.
+2. Set the switch to `hang once reviewer <D>` (for step 7), and move D to Ready.
+3. When D's Architect has started, start this on the box: `cd ~/temper-126-live/pr2; setsid nohup ./hold.sh <C> <D> > hold.txt 2>&1 < /dev/null &`
+4. On the Mac, in one line. The column must come first, as landing takes the label off a card in In Review:
+
+```bash
+node user.mjs move <C> 'In Progress' && $WT/bin/temper-board card-label --project satjighm1eyiw3dtzn6w9sgy --json '{"ref":"<C>","name":"ready-to-land"}'
+```
+
+5. `hold.sh` does the rest: it holds the gate, waits for D's next role, prints `temper status` and the log of C, and types `temper stop`.
+
+<!-- file: hold.sh -->
+````bash
+#!/bin/bash
+# hold.sh <card that lands> <card being built>
+# Holds a gate of the landing, waits until the next role of the other card has worked for 20 seconds, then `temper stop`.
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+LANDS=$1 BUILT=$2 STATE=~/.local/state/temper-watch
+now() { date -u +%H:%M:%S; }
+args_of() { tr '\0' '\n' < "/proc/$1/cmdline" 2> /dev/null; }
+
+# temper's own process that runs the gates of this landing: by its program and its folder.
+gates_pid() {
+  local pid
+  for pid in $(pgrep -u "$(id -u)" -f temper-gates); do
+    args_of "$pid" | grep -q '/temper-gates$' && args_of "$pid" | grep -q "^$STATE/land/$LANDS-" && { echo "$pid"; return; }
+  done
+}
+# "<pid> <role>" of the role at work on the other card.
+role_at_work() {
+  local file pid role
+  for file in $(ls -t "$STATE"/cards/*.pid 2> /dev/null); do
+    read -r pid _ < "$file"
+    role=$(args_of "$pid" | sed -n "s/^You are the \(.*\) on card $BUILT,.*/\1/p" | head -1)
+    [ -n "$role" ] && { echo "$pid $role"; return; }
+  done
+}
+
+end=$((SECONDS + 900))
+while :; do
+  P=$(gates_pid)
+  G=$([ -n "$P" ] && pgrep -P "$P" | head -1)
+  # The gate leads a process group of its own.
+  [ -n "$G" ] && [ "$(ps -o pgid= -p "$G" | tr -d ' ')" = "$G" ] && break
+  [ $SECONDS -ge $end ] && { echo "$(now) GAVE UP: no gate of $LANDS was seen"; exit 1; }
+  sleep 0.5
+done
+echo "$(now) at work on $BUILT: $(role_at_work)"
+WHAT=$(args_of "$G" | tr '\n' ' ')
+kill -STOP -- "-$G" && echo "$(now) HOLD the gate, pid $G: $WHAT"
+held=$SECONDS
+while :; do
+  read -r R WHO <<< "$(role_at_work)"
+  age=$([ -n "$R" ] && ps -o etimes= -p "$R" | tr -d ' ')
+  # Started after the hold, and at work for 20 seconds.
+  [ -n "$age" ] && [ "$age" -ge 20 ] && [ "$age" -lt $((SECONDS - held)) ] && break
+  [ $((SECONDS - held)) -ge 480 ] && { kill -CONT -- "-$G"; echo "$(now) GAVE UP and let the gate go: no next role on $BUILT"; exit 1; }
+  sleep 1
+done
+echo "$(now) the next role on $BUILT works: the $WHO, pid $R, $age s"
+temper status | sed -n '/^Now/,/^Last/p'
+temper logs --no-follow "$LANDS" | grep ' land: ' | tail -8
+echo "--- temper stop, $(now)"
+temper stop < /dev/null 2>&1 | while IFS= read -r line; do echo "$(now) $line"; done; echo "exit ${PIPESTATUS[0]}"
+ps -o pid,stat,args -p "$G" | tail -n +2 | grep . && echo "THE GATE IS STILL THERE" || echo "the gate is gone"
+````
+
+**Look for** in `hold.txt`: a role of D started **after** the gate was held, while the log of C has no `land: gates — <the held gate>: pass` of this landing (the lines of C's first landing are older). `Building:` in `temper status` says `RIGTS-72 (opening its pull request), 3 min`. D's STATUS named the new role in that time (`watch.log`). Then the stop, with the role that was at work:
+
+```
+RIGTS-72's pull request is being opened.
+RIGTS-73 is being built: the Tech lead is at work.
+Stopping the Tech lead... stopped.
+Saving its unfinished work... there was none.
+Writing PROGRESS on the card... written.
+temper is off. It stays off until you type: temper start
+RIGTS-72's pull request is opened once temper runs again.
+RIGTS-73 is in Blocked. To go on: type temper start, then move the card to Ready.
+```
+
+The Engineer or the Reviewer `is on task 1`. The line about the saving can be any true one of step 1.
+
+6. C is still in In Progress, with the label. Its STATUS says `temper was stopped while it ran the gates, and runs them again once it is started`.
+7. `temper start`. It probably ends with `The boards aren't read yet. …`, as C lands first. Without your help C loses the label and goes back to In Review. Its pull request has the same last commit as in 1, and is no draft.
+8. Move D to Ready. It goes on with the role that was stopped.
+
+**Wait:** up to 8 minutes for the next role, 3 to 5 for C after the start.
+**Failure:** D's next role starts only after the gates; one of the two cards is missing in what `temper stop` says; C is Blocked, built again or gets a new commit; the gate is still there after the stop.
+If `hold.sh` gave up, C lands as usual. Write that down, and try once more only if D still has two roles to come before the Reviewer.
+
 ### Step 7: a role that hangs (card D) — the hang is imitated, the Investigator is real
 
-1. Set the switch to `hang once reviewer <D>`. Move D to Ready.
+1. The switch says `hang once reviewer <D>` since step 12, and D is being built. If step 12 was left out, set it now and move D to Ready.
 2. Note when the Reviewer starts. `imitated.log` has the line.
 3. After 15 to 16 minutes the log has `role started — the Investigator, about the Reviewer (task 1), on Sonnet`.
 
@@ -657,11 +787,12 @@ If a role asks the user in place of the Tech lead, the reply is `🔧 temper: th
 **Wait:** 3 minutes for 2 and 3, up to 5 for 5 and 6 once D is done.
 **Failure:** a draft or reply only after D; one reply for each poll; a comment lost; "see the card" in place of the question; A starts beside D.
 
-### Step 11d, optional: an archived card [T8]
+### Step 11d, optional: an archived card
 
 Only if the user archives **C** in Kaneo, when all else is done. Its pull request stays open.
-**Look for:** `the card of <link> is not on the board any more, so temper only follows the pull request`, once, and not again in 3 more polls. A new comment on A is still answered. Then the user takes C out of the archive.
-Nobody knows yet what Kaneo gives as the status of an archived card. Write down what you see.
+**Look for** in `temper logs --no-follow`: `watch: note — the card of <link> is not on the board any more, so temper only follows the pull request`, once, and not again in 3 more polls. The other cards go on: step 10's last comment on A (its point 6) can be written now, to show both at once. Then the user takes C out of the archive.
+The code takes a card as gone when its status is none of the board's columns. That Kaneo gives an archived card such a status is not checked anywhere, and this step shows it. `Kaneo's list of cards leaves out <id>` in the log means that it doesn't: write down the words.
+What temper does when the pull request of an archived card is merged can't be shown, as nothing may be merged.
 
 ### What can't be shown live, or only in part
 
@@ -672,7 +803,11 @@ Nobody knows yet what Kaneo gives as the status of an archived card. Write down 
 | `no progress` four times | only if the Investigator says so in step 7 |
 | Kaneo or GitHub down during a stop | would need a change to the network. Tests only |
 | Stuck twice in one step | 35 more minutes: `hang reviewer` without `once`. Only if the user wants it |
-| T8: a Blocked card without NEEDS YOU whose branch is gone; GitHub down in a clean-up; gates beside a role; a screenshot over the limit; a failed key swap; no file descriptors | each needs a fault at one exact moment, or a merge. Tests only |
+| Two cards at once by themselves | step 12 puts C back to landing by hand and holds a gate. The landing, the polls and the stop are real |
+| A Blocked card without NEEDS YOU whose branch is gone; GitHub down in a clean-up; a failed key swap | each needs a fault at one exact moment, a merge, or a role of 22 hours. Tests only |
+| A role that could not be started (`because: its last session could not be started`, a note that starts with `Not started:`) | the machine must run out of file descriptors. Tests only |
+| A screenshot over the limit | the cards are about a command line and have none, and it needs a small `uploadLimitBytes` in the user's `watch.json`. Tests only |
+| `Not read: …` at `temper start` | only if GitHub or Kaneo fails by itself, see section 2 |
 | `temper update --now` | needs a newer version on npm. Tests only |
 | This version started on the state folder of the old one | the test starts with an empty one, see section 6. It is seen first when the user updates the box |
 
@@ -694,6 +829,7 @@ One row for each step, in `report.md`:
 | 4 | | | | | | imitated | | | |
 | 5 | | | | | | imitated | | | |
 | 5b | | | | | | imitated | | | |
+| 12 | | | | | | landing by hand, gate held | | | |
 | 7 | | | | | | hang imitated | | | |
 | 6 | | | | | | real | | | |
 | 10 | | | | | | real | | | |
@@ -808,7 +944,7 @@ P=$(systemctl --user show temper-watch -p MainPID --value); tr '\0' ' ' < /proc/
 systemctl --user is-enabled temper-watch | diff - $B/enabled.txt
 temper limits | diff - $B/limits.txt
 temper status | diff - $B/status.txt                   # only times and events differ; "(signed in)" is still there
-ps -eo pid,args | grep -E 'temper-126-live|test-results|greet-for-long' | grep -v grep   # nothing
+ps -eo pid,args | grep -E 'temper-126-live|temper-gates|test-results|greet-for-long' | grep -v grep   # nothing
 ```
 
 If the service file differs after `temper start`, show the difference and copy the saved one back once more. The service then uses it from its next start.
