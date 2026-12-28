@@ -331,3 +331,167 @@ export function deleteFilesOfLooks(build: Build, looks: readonly SettledLook[]):
 - The README says in two places that TEMPER-126 still has to stop a stuck role: the list of cards, and "Stall" under Budgets.
 - Tests: `quietArchitect`, `nextLook`, `SAYS_STUCK` and `SAYS_NO_PROGRESS` in `test/helpers/quiet-role.mjs`.
 - The attack on the design of task 4 has not been done: it comes before its code.
+
+# Task 4, after the attack on its design (2026-12-28)
+
+This wins over the plan and over the section above.
+
+
+### Signatures
+
+```ts
+// new lib/team/core/ticket/investigations.ts (pure)
+export type TemperDid = 'left-alone' | 'role-went-on' | 'role-had-ended' | 'stopped-card' | 'tries-again' | 'gives-up';
+export type Investigation = {
+  at: number; // when it started
+  about: Pick<HandoffName, 'role' | 'task'>;
+  quietMinutes: number;
+  running: string | null;
+  verdict: Verdict; // of core/decisions/quiet-role.ts
+  stopBecause: string | null;
+  temperDid: TemperDid;
+};
+// The texts must be redacted already.
+export function withInvestigation(ticket: string, before: readonly string[], newest: Investigation): string[];
+
+// new lib/team/cited-lines.ts
+// The first `<file>:<line>` in the evidence that is in none of the folders. Null when all are there.
+export function lineNotThere(evidence: readonly string[], folders: readonly string[]): string | null;
+
+// core/ticket/story.ts, in CardStory; newStory gives []
+investigations: string[]; // `card: <ticket>`, then one text for each look; empty until the first look
+
+// core/ticket/story-changes.ts
+export type LookOnCard = Investigation & { ticket: string; worker: string; session: … as now … };
+export function lookEnded(story: CardStory, look: LookOnCard): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations'>;
+
+// quiet-look.ts
+export type LookEnded = { at; about; quietMinutes; running; verdict; stopBecause; temperDid: TemperDid }; // roleMeanwhile goes
+export function withWhatTemperDid(look: Look, temperDid: TemperDid): Look; // of the newest unsaved look
+
+// role-phases.ts
+export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>, stuckBecause: string | null = null): Advance;
+
+// role-steps.ts: OnTeam gets `stuckBecause: string | null`; EndedRole gets `wasStuck: boolean`
+// failed-tries.ts
+export function verdictOn(
+  round: Round,
+  result: ResultOfRole,
+  ended: { errorText: string; stuckBecause: string | null },
+  branch: string,
+): Verdict;
+
+// card-ticket.ts, in CardTicket
+dropUnwritten(): void; // for a write that Kaneo refused for good: no later one makes its changes
+// card-types.ts, in CardWorktree
+removeIndexLock(): void; // left by a git command that was killed; only once the role has ended
+```
+
+### The text
+
+```
+🔎 **INVESTIGATIONS** — build started <time> UTC
+What the Investigator found at each look at a quiet role, and what temper did next. Times are UTC.
+
+card: TEMPER-200
+```
+
+Then, for each look, a blank line and a fenced block with exactly the lines of decision 15.
+
+- `role`: `<role>, <taskText(task)>`, so `engineer, task 2` or `architect, the whole card`.
+- `time`: `dateAndTime(at)` and ` UTC`.
+- `running`: the text, or `nothing that temper can see`.
+- `cause`: `stopBecause ?? verdict.cause`.
+- `evidence:` with one `- ` line each, or `evidence: none`.
+- Each value goes through `oneLine`.
+- The number is how many looks the story has, plus one.
+
+| `TemperDid` | `temper did:` |
+|---|---|
+| `left-alone` | `left it alone` |
+| `role-went-on` | `nothing, as the role went on by itself` |
+| `role-had-ended` | `nothing, as the role had ended` |
+| `stopped-card` | `stopped it, as temper stopped work on this card` |
+| `tries-again` | `stopped it, to try once more in a new session that goes on from its work` |
+| `gives-up` | `stopped it, to move the card to Blocked, as this was its second try` |
+
+`comments.ts`: `investigationsSection` comes last, and only when the story has investigations. The `card:` line is a plain entry. Each block is an entry with `lead: null`, `continued: 'Investigation <n>, continued:'` and one fenced passage.
+
+### The steps
+
+1. **`lookAtRole`**, in this order:
+   1. The role ended by temper's stop: `{ phase }`, as today. Ended by itself: `stopLook`, then `endRole`, as today.
+   2. `const { look, ended } = await lookBeside(build, ctx, phase)`.
+   3. `ended?.stopBecause` is set and `o.signal?.aborted` is not true: `return endStuckRole(build, ctx, phase, look, ended.stopBecause)`.
+   4. `look !== build.look`: `return { phase, changes: { look } }`.
+   5. The key swap, `showRole`, `tryToWrite`, and `saveOldestLook` when something is unsaved, as today. Else `{ phase }`.
+2. **`endStuckRole`** (private, in `role-phases.ts`): `build.look = look`, then `await phase.session.stop()`, then `return endRole(build, ctx, phase, stuckBecause)`. The look goes on the build first: if the stop throws, the look would else be settled and counted twice.
+3. **`endRole`** gives `stuckBecause` to `settleEndedRole` in `team`. Its look is `lookOfEndedRole(…)`, and with `stuckBecause` set `withWhatTemperDid(thatLook, …)`:
+   - `!role.ended.stoppedByWatcher` → `role-had-ended`. The role was faster, and its report counts.
+   - `role.tryAgain !== null` → `tries-again`.
+   - `round.failedTries.length > 0` → `gives-up`.
+   - else → `stopped-card`.
+4. **`settleEndedRole`**: `const stuckBecause = ended.stoppedByWatcher ? team.stuckBecause : null`, to `verdictOn`; `wasStuck: stuckBecause !== null`. `saveRole` then says `<Worker>: was stopped by temper, as it was stuck`.
+5. **`verdictOn`**: after the refused report, `stuckBecause !== null && result.kind === 'died'` gives `afterFailure(round, { how: 'stuck', why: cutTo(LONGEST_ERROR, stuckBecause) }, branch)`.
+6. **`quiet-look.ts`**:
+   - `AtStart` gets `about`, from `watched.phase.round.step`.
+   - `follow` awaits `setImmediate()` between `settle` and `endLook`, with the comment `// What the role printed while this look was settled is read first.`
+   - `endLook`: ended → `role-had-ended`; spoke → `role-went-on`; silent → `left-alone`, or `stopped-card` when `stopBecause` is set, until `endRole` knows better.
+   - `lookOfEndedRole`: stopped too → `stopped-card`, else `role-had-ended`.
+   - `verdictOf` also gets the look's order. With `lineNotThere(evidence, [order.looksAt, order.worktree])` it gives `failed`, with the cause `its report names <file>:<line>, which temper can't find`. This runs before the worktree is removed, as now.
+7. **`cited-lines.ts`**: only items for which `isLocationItem` is true. `fileOfLocation` and `lineOfLocation` exist in `line-format.ts`. A relative file is read with `readInside(folder, file)`. An absolute one is resolved with `realpathSync` first, then read with `readInside` from its own folder. Any error, or line 0, counts as not there.
+8. **`saved-looks.ts`**: `lookOnCard` adds `ticket`, `about`, `running`, `stopBecause` and `temperDid`. For `left out`: `attempt(build, 'its text is still in the story file', () => ticket.dropUnwritten())`.
+9. **`card-ticket.ts`**: `dropUnwritten` sets `lastTried = storyToChange()` and saves that story.
+10. **`removeIndexLock`** in `unfinishedWork` of `card-worktree.ts`: `refuseUnsafeCommit()`, then `rmSync` with `force` on `git rev-parse --path-format=absolute --git-path index.lock`. `saveUnfinishedWork` in `round.ts` calls it first, before `undoConflict`.
+11. **README**: 767 loses "stopping a role that is stuck"; 859 says five comments, with INVESTIGATIONS from the first look on; 921 adds a stuck role to the two tries; 1159-1161 say that a stuck role is stopped and tried once more, and that the second time Blocks the card.
+
+### Rulings
+
+- Ruling: "temper did" says what temper did and what for, not what comes later, as the new session or the move can still fail. STATUS and NEEDS YOU say how it went on.
+- Ruling: a sixth line for a role that is stopped together with its look.
+- Ruling: each block is shown in a code fence, with exactly the lines of decision 15.
+- Ruling: the fourth look without progress keeps `result: no progress`, and its cause says that it was the fourth.
+- Ruling: a look that names a line in a file that temper can't find is `failed`, and does not count against the role.
+- Ruling: when Kaneo's board can't be read at all, a stuck role is stopped at the first poll after that.
+- Ruling: a stuck role that left the branch goes to Blocked at once, as after a crash.
+- Ruling: story files from before this version are not read, as the rules forbid compatibility. The pull request says so.
+
+### Tests
+
+Each is seen failing first. `quietArchitect` gets `then`: the sessions of the Architect after the first. In `looks` of `test/helpers/quiet-role.mjs`, the evidence `test/import.test.ts:8` becomes a line of a file that is in the test repo.
+
+`test/team-investigations.test.ts` (new, pure):
+1. The exact text of decision 15, with the title, the explanation and the `card:` line.
+2. All six `temper did` lines; `nothing that temper can see`; `evidence: none`; `architect, the whole card`.
+3. Line breaks in `running`, `cause` and `evidence` stay on one line.
+4. The fourth look without progress shows `stopBecause` as its cause.
+5. A long record goes on in part 2. With one more look, part 1 is the same text.
+6. A story without a look has no INVESTIGATIONS comment.
+
+`test/team-cited-lines.test.ts` (new):
+7. A line that is there, in either folder and at an absolute path, passes. A missing file, a line after the end, line 0 and a symlink out of the folder do not. A command is left alone.
+
+`test/team-stuck-role.test.mjs` (new, with a real build):
+8. Stuck once: the session is gone; the unfinished file is committed; the second session's note starts with `Stuck:` and has the cause; PROGRESS says `because: its last session was stuck`; the block says `tries-again`; the card is In Progress.
+9. Stuck twice: Blocked, NEEDS YOU has both causes, and the second block says `gives-up`.
+10. A crash and then stuck: Blocked, with both reasons.
+11. Four looks without progress stop the role. Three do not.
+12. The cost limit is reached at the first stuck: Blocked for the cost, and the record does not say that a session started.
+13. A secret in the cause is in neither the committed note nor the comment. A cause of 9,000 characters is cut in the note.
+14. Comments fail: look 1 (no progress) can't be saved, look 2 says stuck, and the role is stopped all the same. Once Kaneo answers, both blocks are there once, in order, and the second session starts. Fails with today's order of `lookAtRole`.
+15. The role prints a line while its look is settled: it goes on, and the block says `role-went-on`. Do it with a `refuseUnsafe` in a hand-made build that blocks for a moment while a real child process prints. Fails without `setImmediate`.
+16. The role ends by itself just before the stop: its report counts, and the block says `role-had-ended`.
+17. An `index.lock` in the worktree at the stop: the second session starts.
+18. A first stuck session whose worktree can't be read: Blocked, and the block says `stopped-card`.
+
+`test/team-saved-looks.test.mjs`:
+19. Kaneo refuses a block for good, then `stop` with one 503 on the label: the role's report is on the card, PROGRESS says stopped, and the story file has no trace of the look (finding 28). The hand-made ticket there needs `dropUnwritten`.
+20. The first INVESTIGATIONS comment is stored and its answer is lost: one comment with one block.
+
+`test/watch-quiet-role.test.mjs`:
+21. temper is killed after look 1, the card goes on from Ready, and the next look is `investigation: 2` in the same comment.
+
+Changed: the two tests of minor 13; the four of `roleMeanwhile`, now `temperDid`; `LOOK` in `team-story-changes.test.ts`; the list of methods in `team-card-worktree.test.mjs:1033`, with a test that `removeIndexLock` removes the lock.
+
+Three new test files move the slow files between CI's jobs (finding 27), so check the slowest job after the push.
+

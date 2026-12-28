@@ -203,6 +203,13 @@ The user can overrule any of these. Those of the build are added here.
 19. **A look that Kaneo refuses for good is left off the card,** and the log says so, with where the look's own log is. A look must never Block a card. When Kaneo is only out of reach, the look goes on the card later. (review of task 3)
 20. **After a role spoke during a look, the next look hears nothing of that look's finding,** as it was about something that is over. (review of task 3)
 21. **CI runs the tests in 28 jobs, not 24.** Two new test files put four slow files in one job, which passed the 5-minute limit.
+22. **INVESTIGATIONS says what temper did and what for,** not what comes after, as the new session or the move to Blocked can still fail. STATUS and NEEDS YOU say how it went on. (attack on task 4, S1)
+23. **"temper did" has a sixth line,** `stopped it, as temper stopped work on this card`, for a role that is stopped together with its look. (attack on task 4, S9)
+24. **Each investigation is shown in a code fence,** with exactly the lines of decision 15, as Markdown would else change them. (attack on task 4, S8)
+25. **A look that names a line which temper can't find is `failed`,** and does not count against the role. (attack on task 4, S7)
+26. **When Kaneo's board can't be read at all, a stuck role is stopped at the first poll after that.** When only writing fails, it is stopped at once. (attack on task 4, S4)
+27. **A stuck role that left its branch Blocks the card at once,** as after a crash. (attack on task 4)
+28. **Half-built cards from before this version can't go on,** as their story files have no investigations and the rules forbid compatibility. Update when no card is half built. The pull request says so. (attack on task 4)
 
 ## Tasks
 
