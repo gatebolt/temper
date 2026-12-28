@@ -8,6 +8,7 @@ import type { PrRecord } from '../prs.ts';
 import type { RightsResult } from '../rights.ts';
 import type { StoppedCard } from '../team/card-types.ts';
 import type { PrReply } from '../team/core/pull-request/reply-mark.ts';
+import type { PrComment } from '../team/core/types.ts';
 import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -101,6 +102,8 @@ export type Memo = {
   stoppedCards: Map<string, StoppedCard>;
   // By card id, oldest first: what is still to be said on its pull request.
   prReplies: Map<string, PrReply[]>;
+  // By card id: comments that temper took, and the pull request doesn't say so yet.
+  seenComments: Map<string, readonly PrComment[]>;
   // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also
   // at the poll after that, as a comment can come within the same second as a read.
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;

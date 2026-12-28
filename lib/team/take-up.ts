@@ -77,7 +77,7 @@ function whereItStopped(build: Build): Phase {
   return { kind: 'checked-out', isMainNewer: !build.progress.events.some((event) => 'handoff' in event) };
 }
 
-function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {
+export function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {
   if (pullRequest === null) return 'none';
   try {
     host.markDraft(pullRequest.number);

@@ -15,6 +15,7 @@ import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../te
 import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
 import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { postReplies, prComments } from './pr-comments.ts';
+import { answerSeenComments } from './seen-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 
 // The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
@@ -37,6 +38,7 @@ export async function upkeepAll(o: PullRequestOptions, m: Memo, ctxs: Ctx[]) {
     } catch (err) {
       await upkeepThrew(o, m, ctx, prs, rec, err);
     }
+    answerSeenComments(o, m, ctx, rec);
     // After upkeep, which can have made "Ready to merge" untrue.
     postReplies(o, m, ctx, rec);
   }
@@ -85,6 +87,7 @@ async function keepOrLetGo(
   if (prs.get(cardId) === null) {
     m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
+    m.seenComments.delete(cardId);
     m.lookedForPullRequest.add(cardId);
     letGo(m, cardId);
     return;

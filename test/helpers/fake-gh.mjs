@@ -81,6 +81,10 @@ else if (a === 'api') {
   } else if (route[0] === 'issues' && route[2] === 'comments' && opt('--method') === 'POST') {
     const p = numbered();
     const { body } = JSON.parse(fs.readFileSync(0, 'utf8'));
+    if (body.length > 65536) {
+      process.stderr.write('gh: Validation Failed (HTTP 422)\\nBody is too long (maximum is 65536 characters)\\n');
+      process.exit(1);
+    }
     const now = new Date().toISOString().replace(/\\.\\d+/, '');
     p.comments = [...(p.comments ?? []), { id: 9000 + (p.comments ?? []).length, body, created_at: now,
       user: { login: state.login ?? 'owner', type: 'User' } }];

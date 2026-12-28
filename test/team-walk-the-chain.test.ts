@@ -493,6 +493,20 @@ test('a pull request comment is kept when the steps before it are done again', (
   assertCommentIsHandled(walk);
 });
 
+test('a pull request comment that came before the fix of a failure had started comes first', () => {
+  const [comment] = COMMENTED.slice(-1);
+  const walk = walked(cardWith([...FINISHED_CARD, { kind: 'landing-failed', failure: CI_FAILED }, comment]));
+  assert.equal(walk.unclear, null);
+  assert.deepEqual(kindsAndNames(walk).slice(-2), ['landing-failed', 'commented']);
+  const next = nextAfter(walk);
+  assert.equal(nameOf(next), 'tech-lead card r2');
+  assert.ok(next.note?.reason === 'changes-requested');
+  assert.deepEqual(
+    next.note.comments.map(({ text }) => text),
+    ['Rename it'],
+  );
+});
+
 test('a pull request comment that came after the step that is not proven is kept too', () => {
   const card = cardWith(COMMENTED);
   for (const files of [CODE, {}]) {

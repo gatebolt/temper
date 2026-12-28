@@ -1,7 +1,6 @@
 import type { Card } from '../board.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { commentsToRead } from '../team/core/decisions/comment-round.ts';
-import type { WorkForTeam } from '../team/core/decisions/history.ts';
 import { pullRequestNotFollowed } from '../team/core/decisions/stops.ts';
 import {
   isPosted,
@@ -13,10 +12,11 @@ import {
 import { readyReply } from '../team/core/pull-request/replies.ts';
 import { markIn, type PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
-import { takenComments, type FinishedCard } from '../team/finished-cards.ts';
-import { queueReply, redactedComments } from '../team/pull-request-replies.ts';
+import { MOST_COMMENTS, roomForComments, takenComments, type FinishedCard } from '../team/finished-cards.ts';
+import { queueReply, redactedComments, replyAfterBlock } from '../team/pull-request-replies.ts';
 import { COLUMN } from '../workflow.ts';
-import { isFollowed, type CardSpeaker } from './card-speaker.ts';
+import { isFollowed, type CardSpeaker, type Commented } from './card-speaker.ts';
+import { unlessGithubFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -25,6 +25,8 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 export type CommentsTaken = 'sent' | 'blocked' | 'none';
 export type PrComments = {
   takeNewComments(card: Card, rec: PrRecord): Promise<CommentsTaken>;
+  // For a card that waits for its turn to be built.
+  takeMoreComments(card: Card, rec: PrRecord): Promise<void>;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
 type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
@@ -35,6 +37,7 @@ export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpea
   const following = { o, m, ctx, speaker };
   return {
     takeNewComments: (card, rec) => takeNewComments(following, card, rec),
+    takeMoreComments: (card, rec) => takeMoreComments(following, card, rec),
   };
 }
 
@@ -50,7 +53,7 @@ async function takeNewComments(following: Following, card: Card, rec: PrRecord):
   const { unread, taken } = commentsSoFar(finished);
   const all = withWaiting(read, m.prReplies.get(card.id) ?? []);
   const fresh = redactedComments(newComments(all, taken), o);
-  const work = finished === null ? null : workFrom([...unread, ...fresh]);
+  const work = finished === null ? null : workFrom([...unread, ...fresh.slice(0, roomIn(finished))]);
   if (work !== null) return (await speaker.sendToTeam(card, work)).isSent ? 'sent' : 'none';
   if (fresh.length > 0) {
     o.noteOnce(
@@ -61,6 +64,26 @@ async function takeNewComments(following: Following, card: Card, rec: PrRecord):
   conversation.noteAsRead();
   return 'none';
 }
+
+async function takeMoreComments(following: Following, card: Card, rec: PrRecord): Promise<void> {
+  const { o, m, speaker } = following;
+  const finished = m.finishedCards.get(card.id);
+  if (rec.kind !== 'ticket' || isWithTeamOrUser(m, card) || !finished?.isToFix) return;
+  const room = roomIn(finished);
+  if (room === 0) return;
+  let fresh: PrComment[] = [];
+  await unlessGithubFails(o, card, async () => {
+    const conversation = conversationOf(following, rec);
+    if (conversation.isReadAlready) return;
+    fresh = redactedComments(newComments(conversation.comments(), commentsSoFar(finished).taken), o);
+    // Those that have no room are read again after the round.
+    if (fresh.length <= room) conversation.noteAsRead();
+  });
+  const work = workFrom(fresh.slice(0, room));
+  if (work !== null) await speaker.addComments(card, work);
+}
+
+const roomIn = ({ progress }: FinishedCard): number => roomForComments(progress.events);
 
 // Its comments wait until the card is finished and back in In Progress or In Review.
 function isWithTeamOrUser({ build, stoppedCards }: Memo, card: Card): boolean {
@@ -76,16 +99,18 @@ async function finishedCardFor(
 ): Promise<FinishedCard | 'blocked' | null> {
   const held = m.finishedCards.get(card.id);
   if (held !== undefined) return held;
-  const hasNew = newComments(read, []).length > 0;
-  if (!hasNew && promisedComments(read) === null) return null;
+  const unanswered = workFrom(redactedComments(newComments(read, []), o).slice(0, MOST_COMMENTS));
+  if (unanswered === null && promisedComments(read) === null) return null;
   const again = await holdAgain(o, m, ctx, card);
   if (again === null || !('cannot' in again)) return again;
   const { happened } = again.cannot;
-  if (!hasNew) {
+  if (unanswered === null) {
     o.noteOnce(`${card.ticket} watch: note — a reply on ${url} may be missing: ${firstLine(happened)}`);
     return null;
   }
-  await speaker.block(card, pullRequestNotFollowed(`${NOT_TAKEN}.\n${happened}`));
+  const needs = pullRequestNotFollowed(`${NOT_TAKEN}.\n${happened}`);
+  await speaker.block(card, needs);
+  replyAfterBlock({ o, m, card }, [unanswered], needs);
   prStore(o.paths.prs).update(card.id, { phase: 'blocked', noneSeen: 0 });
   return 'blocked';
 }
@@ -95,7 +120,7 @@ function commentsSoFar(finished: FinishedCard | null | undefined): { unread: rea
   return { unread: commentsToRead(events) ?? [], taken: takenComments(events) };
 }
 
-function workFrom([first, ...others]: readonly PrComment[]): WorkForTeam | null {
+function workFrom([first, ...others]: readonly PrComment[]): Commented | null {
   return first === undefined ? null : { kind: 'commented', comments: [first, ...others] };
 }
 

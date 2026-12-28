@@ -6,7 +6,14 @@ import { nextStep } from '../team/core/decisions/next-step.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { goesBackToTeam, temperStopped, whyBackToTeam } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
-import { dropFix, markToGoOn, placeOfFinished, workToGoOn, type FinishedCard } from '../team/finished-cards.ts';
+import {
+  dropFix,
+  markToGoOn,
+  notTaken,
+  placeOfFinished,
+  workToGoOn,
+  type FinishedCard,
+} from '../team/finished-cards.ts';
 import { replyAfterBlock } from '../team/pull-request-replies.ts';
 import { COLUMN, KEPT_BY_USER, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
@@ -23,10 +30,13 @@ export type CardSpeaker = {
   // Back to the team, with work that has no secrets in it. Not when the team never built the card, or the user moved it
   // out of In Progress and In Review: the caller then Blocks it for a failure, and leaves comments for later.
   sendToTeam(card: Card, work: WorkForTeam): Promise<Sent>;
+  // More comments for a card that waits for its turn: they go into the same round.
+  addComments(card: Card, work: Commented): Promise<void>;
   // For a card that Kaneo kept from being sent. False when the card is not on its way to the team.
   finishSending(card: Card): Promise<boolean>;
 };
 
+export type Commented = Extract<WorkForTeam, { kind: 'commented' }>;
 // `whyNot`: the team built the card, and temper cannot go on with it.
 export type Sent = { isSent: boolean; whyNot: string | null };
 
@@ -51,11 +61,23 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     return true;
   }
 
+  // The pull request then says that new comments are read, also when Kaneo fails on the card.
+  function takeIn(cardId: string, finished: FinishedCard, work: WorkForTeam): void {
+    if (work.kind === 'commented') {
+      const unsaid = m.seenComments.get(cardId) ?? [];
+      const fresh = notTaken(finished.progress.events, work.comments);
+      if (fresh.length > 0) m.seenComments.set(cardId, [...unsaid, ...fresh]);
+    }
+    markToGoOn(finished, work);
+  }
+
+  const tellOfWork = (card: Card, finished: FinishedCard, work: WorkForTeam): Promise<void> =>
+    tell(card, { ...goesBackToTeam(work, nextStep(finished.progress)), ...placeOfFinished(o, card, finished) });
+
   // PROGRESS comes first, as a restart loses what is only in memory. The label and the record come last: they bring
   // landing or upkeep back here when Kaneo fails before.
   async function send(card: Card, finished: FinishedCard, work: WorkForTeam): Promise<void> {
-    const next = nextStep(finished.progress);
-    await tell(card, { ...goesBackToTeam(work, next), ...placeOfFinished(o, card, finished) });
+    await tellOfWork(card, finished, work);
     if (card.column !== COLUMN.inProgress && (await isStillThere(card))) {
       await ctx.board.moveCard(card.id, COLUMN.inProgress, `Back to the team: ${whyBackToTeam(work)}`);
     }
@@ -85,8 +107,16 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
       const finished = isFollowed(card) ? await holdAgain(o, m, ctx, card) : null;
       if (finished === null) return { isSent: false, whyNot: null };
       if ('cannot' in finished) return { isSent: false, whyNot: finished.cannot.happened };
-      if (!finished.isToFix) markToGoOn(finished, work);
+      if (!finished.isToFix) takeIn(id, finished, work);
       return { isSent: await finishSending(card), whyNot: null };
+    },
+    async addComments(card, work) {
+      const finished = heldCard(card);
+      if (finished === undefined) return;
+      takeIn(card.id, finished, work);
+      await tellOfWork(card, finished, work);
+      // Its STATUS no longer says that it waits for another card.
+      m.toldToWait.delete(card.id);
     },
     finishSending,
   };

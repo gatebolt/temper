@@ -308,6 +308,7 @@ describe('after a restart on the same machine', () => {
     assert.equal(count(t.needsYou('s')[0], 'could not go on with the card'), 1);
     assert.match(t.needsYou('s')[0], /worktrees\/kan-1-export-csv is not a worktree of temper's clone on feat\/KAN-1-export-csv/);
     assert.match(t.needsYou('s')[0], /move the card to Ready: temper follows the pull request again/);
+    assert.deepEqual([momentsOn(t), idsOn(t)], [['stopped'], [['comment-1']]]);
     const reads = readsOfFirstPullRequest(t);
     await polls(t, 3);
     assert.deepEqual([readsOfFirstPullRequest(t), techLeadsOf(t)], [reads, 1]);

@@ -56,6 +56,19 @@ export async function keepPlaceOfFinished(
   await continueStory(o, ctx.board, card, placeOfFinished(o, card, finished));
 }
 
+// The most in one round, so that GitHub takes the replies.
+export const MOST_COMMENTS = 100;
+
+export function roomForComments(events: readonly CardEvent[]): number {
+  return Math.max(0, MOST_COMMENTS - takenSinceRound(events).length);
+}
+
+// The comments that no role has had to do with yet.
+export function takenSinceRound(events: readonly CardEvent[]): PrComment[] {
+  const lastRound = events.findLastIndex(({ kind }) => kind === 'round');
+  return events.slice(lastRound + 1).flatMap((event) => (event.kind === 'commented' ? event.comments : []));
+}
+
 export function progressToGoOn({ isToFix, progress }: FinishedCard): Progress {
   if (isToFix) return progress;
   const { plan, events } = progress;
@@ -75,10 +88,13 @@ function withWork(events: readonly CardEvent[], work: WorkForTeam): readonly Car
   return [...workedOn, work];
 }
 
-// Only comments that are not in the events yet.
-function withNewComments(events: readonly CardEvent[], comments: readonly PrComment[]): readonly CardEvent[] {
+export function notTaken(events: readonly CardEvent[], comments: readonly PrComment[]): PrComment[] {
   const taken = takenComments(events);
-  const [first, ...others] = comments.filter(({ id }) => !taken.includes(id));
+  return comments.filter(({ id }) => !taken.includes(id));
+}
+
+function withNewComments(events: readonly CardEvent[], comments: readonly PrComment[]): readonly CardEvent[] {
+  const [first, ...others] = notTaken(events, comments);
   return first === undefined ? events : [...events, { kind: 'commented', comments: [first, ...others] }];
 }
 

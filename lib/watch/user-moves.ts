@@ -5,6 +5,7 @@ import { leftToUser } from '../team/core/decisions/stops.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts';
+import { replyAfterMove } from '../team/pull-request-replies.ts';
 import { botId, holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
@@ -60,6 +61,8 @@ async function takeBackThatItGoesOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
     const why =
       card.column === COLUMN.blocked ? 'and the card waits for you' : `as the card was moved to ${card.column}`;
     await continueStory(o, ctx.board, card, temperStopped(why));
+    const finished = m.finishedCards.get(card.id);
+    if (finished !== undefined) replyAfterMove({ o, m, card }, finished.progress.events, card.column);
   }
   m.saidToGoOn.delete(card.id);
 }

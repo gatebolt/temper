@@ -877,8 +877,11 @@ temper writes a new comment, **NEEDS YOU**.
 
 Write what you want in plain words: a comment on the pull request, a comment on a line, or a
 review with a text. No fixed word is needed. temper brings the card back to In Progress at
-once. The pull request becomes a draft again when the team takes the card up, after the card
-it is building, if there is one. The Tech lead reads every new comment and decides what
+its next look at the pull request, also while it builds another card. The pull request then
+becomes a draft again, and a reply says that temper has read your comment, and which card it
+finishes first, if there is one. In a repo without drafts there is only the reply. If you mark
+the pull request ready by hand, it stays so until your next comment, or until the team starts.
+The Tech lead reads every new comment and decides what
 happens with it. A change goes through the Engineer, the Reviewer, QA and the Check, and to
 the same pull request.
 
@@ -888,21 +891,24 @@ the same pull request.
   nothing changes.
 - **An edit doesn't count.** temper reads each comment once. To change what you asked for,
   write a new comment.
-- **While the team works**, a new comment waits. It starts the next round once the team has
-  finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
+- **While the card waits for its turn**, a new comment joins the same round, and gets a reply
+  of its own. One round has at most 100 new comments. The rest go into the next.
+- **While the team works on the card**, a new comment waits. It starts the next round once the
+  team has finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
   or Done.
 
 temper replies on the pull request, from your GitHub account. Each reply names who speaks:
 
 | The reply | What it means |
 |---|---|
+| `🔧 temper: I have read this …`, under your quoted comment | The team starts on it now, as soon as it can, or after the card that the reply names. |
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
 | `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
 | `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 
-The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply
-that the team has stopped. When GitHub can't be reached, the work goes on and
+The Tech lead's reply ends with "Don't merge yet." when a change will be made. So do a reply
+that temper has read your comment and one that the team has stopped. When GitHub can't be reached, the work goes on and
 the replies come later, in order.
 
 A question that nobody answers doesn't hold the pull request back: you can merge without an

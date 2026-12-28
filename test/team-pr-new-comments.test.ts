@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   isOwed,
   isPosted,
+  isToldOf,
   newComments,
   openQuestions,
   promisedComments,
@@ -30,7 +31,7 @@ test('the hidden mark is an HTML comment that names the moment and the comments'
   );
 });
 
-for (const moment of ['read', 'changed-abc1234', 'ready', 'stopped-2'] as const) {
+for (const moment of ['read', 'seen', 'changed-abc1234', 'ready', 'stopped-2'] as const) {
   test(`the mark of ${moment} is read back as it was written`, () => {
     const mark = { moment, ids: ['comment-1', 'review-22', 'line-3'], unclear: [] };
     assert.deepEqual(markIn(`words\n\n${markText(mark)}`), mark);
@@ -220,3 +221,23 @@ test('a mark without a question mark asks nothing, nor does one that the user pa
   assert.deepEqual(openQuestions([FIRST, reply('read', 'comment-1')]), []);
   assert.deepEqual(openQuestions([FIRST, comment('comment-9', `look:\n\n${ASKED.text}`)]), []);
 });
+
+test('a comment that temper only said it has read is still new, and promises nothing', () => {
+  const all = [FIRST, SECOND, quotingReply('seen', FIRST.id)];
+  assert.deepEqual(newComments(all, []), [FIRST, SECOND]);
+  assert.equal(promisedComments(all), null);
+  assert.deepEqual(openQuestions(all), []);
+});
+
+for (const [what, replies, isTold] of [
+  ['temper said that it has read both', [quotingReply('seen', FIRST.id, SECOND.id)], true],
+  ['each is named by a reply of its own', [quotingReply('seen', FIRST.id), quotingReply('seen', SECOND.id)], true],
+  ['the Tech lead answered both', [quotingReply('read', FIRST.id, SECOND.id)], true],
+  ['only a stop names them', [reply('stopped-2', FIRST.id, SECOND.id)], false],
+  ['one of the two is not named', [quotingReply('seen', FIRST.id)], false],
+  ['nothing is said', [], false],
+] as const) {
+  test(`whether the pull request says that the comments are read: ${what}`, () => {
+    assert.equal(isToldOf([FIRST, SECOND, ...replies], [FIRST.id, SECOND.id]), isTold);
+  });
+}

@@ -3,10 +3,18 @@ import { isByTemper, markIn, markText, type PrReply, type ReplyMark } from './re
 
 export type Promised = { ids: readonly string[]; isChanged: boolean };
 
+const ANSWERS_NOTHING = /^(?:stopped-|seen$)/;
+
 export function newComments(all: readonly PrComment[], taken: readonly string[]): PrComment[] {
-  const answered = marksOfReplies(all).filter(({ moment }) => !moment.startsWith('stopped-'));
+  const answered = marksOfReplies(all).filter(({ moment }) => !ANSWERS_NOTHING.test(moment));
   const known = new Set([...taken, ...answered.flatMap(({ ids }) => ids)]);
   return all.filter(({ id, text }) => !isByTemper(text) && !known.has(id));
+}
+
+// Whether temper's replies name each of these comments. A stop doesn't count: the team can start after it.
+export function isToldOf(all: readonly PrComment[], ids: readonly string[]): boolean {
+  const named = marksOfReplies(all).flatMap((mark) => (mark.moment.startsWith('stopped-') ? [] : mark.ids));
+  return ids.every((id) => named.includes(id));
 }
 
 export function promisedComments(all: readonly PrComment[]): Promised | null {

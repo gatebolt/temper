@@ -100,6 +100,7 @@ process.exit(r.status ?? 1);
     sendToTeam: async () => ({ isSent: false, whyNot: null }),
     finishSending: async () => false,
     takeNewComments: async () => 'none',
+    takeMoreComments: async () => {},
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
@@ -669,6 +670,15 @@ for (const [what, options] of [
   test(`${what} is left alone: its comments are never taken`, async () => {
     const t = await setup(options);
     assert.equal(await t.upkeep({ takeNewComments: () => assert.fail('comments taken') }), 'skipped');
+  });
+}
+
+for (const [phase, asked] of [['building', ['KAN-1 on #1']], ['blocked', []]]) {
+  test(`more comments are asked for only while the card is with the team: ${phase}`, async () => {
+    const t = await setup({ phase });
+    const askedFor = [];
+    await t.upkeep({ takeMoreComments: async (card, rec) => { askedFor.push(`${card.ticket} on #${rec.number}`); } });
+    assert.deepEqual(askedFor, asked);
   });
 }
 

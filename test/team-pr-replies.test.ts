@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isPosted, type Promised } from '../lib/team/core/pull-request/new-comments.ts';
-import { changedReply, readReply, readyReply, stoppedReply } from '../lib/team/core/pull-request/replies.ts';
+import { changedReply, readReply, readyReply, seenReply, stoppedReply } from '../lib/team/core/pull-request/replies.ts';
 import { isByTemper, markIn, type Moment, type PrReply } from '../lib/team/core/pull-request/reply-mark.ts';
 import type { CommentAnswer, PrComment } from '../lib/team/core/types.ts';
 
@@ -196,6 +196,49 @@ test('very many comments are cut to fit, but the mark and "Don\'t merge yet." st
   for (const reply of [read, ready]) {
     assert.ok(reply.text.length < 65_536);
     assert.equal(markIn(reply.text)?.ids.length, 120);
+  }
+});
+
+const THREE_QUOTED = `> The button should say "Download"
+
+> lib/export/csv.ts:12: Why not JSON?
+
+> Move the button`;
+const ONE_QUOTED = '> The button should say "Download"';
+
+for (const [start, said] of [
+  [
+    { kind: 'after', ticket: 'TEMPER-201' },
+    "🔧 temper: I have read this. I finish TEMPER-201 first, then the team starts on it. Don't merge yet.",
+  ],
+  [{ kind: 'now' }, "🔧 temper: I have read this, and the team starts on it now. Don't merge yet."],
+  [{ kind: 'later' }, "🔧 temper: I have read this, and the team starts on it as soon as it can. Don't merge yet."],
+] as const) {
+  test(`comments are said to be read when the team starts ${start.kind}`, () => {
+    for (const [comments, quotes] of [
+      [[BUTTON], ONE_QUOTED],
+      [THREE, THREE_QUOTED],
+    ] as const) {
+      const reply = seenReply(comments, start);
+      assert.equal(withoutMark(reply), `${quotes}\n\n${said}`);
+      assert.deepEqual(markIn(reply.text), { moment: 'seen', ids: comments.map(({ id }) => id), unclear: [] });
+      assert.ok(isByTemper(reply.text));
+    }
+  });
+}
+
+test('the longer the mark, the less of the comments is quoted, so that GitHub takes the reply', () => {
+  const markup = '*'.repeat(1_000);
+  const many = Array.from({ length: 400 }, (_, i) => ({ ...BUTTON, id: `comment-${3_012_345_678 + i}`, text: markup }));
+  const answers = many.map((_, i) => ({ n: i + 1, kind: 'unclear', words: markup }) as const);
+  for (const reply of [
+    readReply(many, answers),
+    seenReply(many, { kind: 'later' }),
+    readyReply(promised(many, true), many),
+  ]) {
+    assert.ok(reply.text.length < 65_536, String(reply.text.length));
+    assert.equal(markIn(reply.text)?.ids.length, 400);
+    assert.match(reply.text, /\n… cut to fit\n/);
   }
 });
 
