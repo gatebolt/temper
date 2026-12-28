@@ -1,16 +1,24 @@
-import type { Card } from '../board.ts';
-import { hasPrLine } from '../land.ts';
+import type { Card, Comment } from '../board.ts';
+import { hasPrLine, numberInPrLine } from '../land.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { isTicketBranch, ticketBranches } from '../safe-git.ts';
 import { beginStoryAgain } from '../team/card-ticket.ts';
-import type { Recorded } from '../team/core/ticket/read-progress.ts';
+import { cardNames } from '../team/card-worktree.ts';
+import { notAllOnGithub, stopped } from '../team/core/decisions/stops.ts';
+import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
+import type { Recorded, RecordedPlace } from '../team/core/ticket/read-progress.ts';
+import { whyPlaceIsLost } from '../team/finished-again.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
 import { branchesOnGithub, hasCommitOnGithub, makeBranchFromGithub } from '../team/mirror-git.ts';
 import { botId, placeOf } from '../team/restored-card.ts';
 import { progressOnCard } from '../team/ticket-writer.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
+import { cardSpeaker, isFollowed } from './card-speaker.ts';
 import { onCard, unlessGithubFails } from './forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
+
+type OnCard = { o: CycleOptions; m: Memo; ctx: Ctx; card: Card };
+type Found = Pick<PrRecord, 'number' | 'url' | 'branch'>;
 
 const LOOKED_IN: readonly string[] = [COLUMN.ready, COLUMN.inProgress, COLUMN.inReview, COLUMN.blocked, COLUMN.backlog];
 const LEFT_CLOSED_IN: readonly string[] = [COLUMN.ready, COLUMN.backlog];
@@ -18,13 +26,15 @@ const LEFT_CLOSED_IN: readonly string[] = [COLUMN.ready, COLUMN.backlog];
 // The records of the pull requests that the team finished, made again from the cards on a computer that has none.
 // Upkeep then follows them as before, also one that has ended since.
 export async function pullRequestsAgain(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
+  for (const { id } of ctx.cards) m.notLookedAt.delete(id);
   for (const card of cardsToLookAt(o, m, ctx)) {
     if (o.signal?.aborted) return;
+    m.notLookedAt.add(card.id);
     await onCard(o, card.ticket, () =>
       unlessGithubFails(o, card, async () => {
-        await followFinished(o, ctx, card);
-        // Last, so that the next poll looks again when Kaneo or GitHub fails.
-        m.lookedForPullRequest.add(card.id);
+        const isLeftClosed = await followAgain({ o, m, ctx, card });
+        m.lookedForPullRequest.set(card.id, isLeftClosed ? null : card.column);
+        m.notLookedAt.delete(card.id);
       }),
     );
   }
@@ -37,45 +47,112 @@ function cardsToLookAt(o: CycleOptions, m: Memo, ctx: Ctx): Card[] {
       .all()
       .map(({ cardId }) => cardId),
   );
+  const isLookedAt = ({ id, column }: Card) => {
+    const lookedIn = m.lookedForPullRequest.get(id);
+    return lookedIn === null || lookedIn === column;
+  };
   const unknown = ctx.cards.filter(
-    ({ id, column }) =>
-      LOOKED_IN.includes(column) && !recorded.has(id) && !m.lookedForPullRequest.has(id) && m.build?.card.id !== id,
+    (card) =>
+      LOOKED_IN.includes(card.column) && !recorded.has(card.id) && !isLookedAt(card) && m.build?.card.id !== card.id,
   );
   if (unknown.length === 0) return [];
   const branches = branchesOnGithub(ctx);
-  return unknown.filter((card) => hasPrLine(card) || branches.some((branch) => isTicketBranch(branch, card.ticket)));
+  // One that was looked at before had a branch then, which GitHub may have deleted since.
+  return unknown.filter(
+    (card) =>
+      m.lookedForPullRequest.has(card.id) ||
+      hasPrLine(card) ||
+      branches.some((branch) => isTicketBranch(branch, card.ticket)),
+  );
 }
 
-async function followFinished(o: CycleOptions, ctx: Ctx, card: Card): Promise<void> {
+// Gives whether the user closed the pull request and took the card over.
+async function followAgain(on: OnCard): Promise<boolean> {
+  const { o, ctx, card } = on;
   const comments = await ctx.board.comments(card);
   const place = placeOf(o, card, comments);
-  if (place === null || place.now.kind !== 'done') return;
-  const { branch, events, now } = place;
+  if (place !== null) return followFrom(on, place, comments);
+  const whyLost = whyPlaceIsLost(o, card, comments);
+  if (whyLost !== null) await followWithoutPlace(on, whyLost);
+  return false;
+}
+
+async function followFrom(
+  on: OnCard,
+  { branch, events, now }: RecordedPlace,
+  comments: readonly Comment[],
+): Promise<boolean> {
+  const { o, ctx, card } = on;
   const found = ctx.host.findPr(branch);
-  // The user put the card there after they closed it.
-  if (found?.state === 'CLOSED' && LEFT_CLOSED_IN.includes(card.column)) return;
   const progress = progressOnCard(comments, botId(o)) ?? [];
+  if (found?.state === 'MERGED') {
+    followMerged(on, { ...found, branch }, progress);
+    return false;
+  }
+  if (now.kind !== 'done') return false;
+  // The user put the card there after they closed it.
+  if (found?.state === 'CLOSED' && LEFT_CLOSED_IN.includes(card.column)) return true;
   beginStoryAgain(o, card, { prUrl: found?.url ?? null, progress });
-  if (card.labels.includes(LABEL.readyToLand)) takeBranchToLand(ctx, card, { branch, tip: now.tip });
+  const phase = phaseOf(card, events, found?.isDraft ?? false);
+  if (card.labels.includes(LABEL.readyToLand)) await takeBranchToLand(on, { branch, tip: now.tip });
   // Landing opens it.
-  if (found === null) return;
-  const { number, url, isDraft } = found;
+  if (found !== null) record(on, { ...found, branch }, phase);
+  return false;
+}
+
+// However far the team was, so that the card is not built once more.
+function followMerged(on: OnCard, found: Found, progress: string[]): void {
+  beginStoryAgain(on.o, on.card, { prUrl: found.url, progress });
+  record(on, found, phaseOf(on.card, [], false));
+}
+
+// Only landing writes the pull request on the card, so a card in In Progress that has it was finished. For any other
+// one the branch still says how far the team was.
+async function followWithoutPlace(on: OnCard, whyLost: string): Promise<void> {
+  const { o, ctx, card } = on;
+  const { host } = ctx;
+  const branch = branchesOnGithub(ctx).find((one) => isTicketBranch(one, card.ticket)) ?? cardNames(card).branch;
+  const number = numberInPrLine(card, host.repo);
+  const url = number === null ? null : `https://github.com/${host.repo}/pull/${number}`;
+  if (number !== null && url !== null && host.prState(number) === 'merged') {
+    followMerged(on, { number, url, branch }, []);
+    return;
+  }
+  if (!isFollowed(card) || (card.column === COLUMN.inProgress && !hasPrLine(card))) return;
+  beginStoryAgain(o, card, { prUrl: url, progress: [] });
+  await block(on, stopped(whyLost, branch));
+}
+
+async function block({ o, m, ctx, card }: OnCard, needs: NeedsYou): Promise<void> {
+  await cardSpeaker(o, m, ctx).block(card, needs);
+  card.column = COLUMN.blocked;
+  ctx.dirty = true;
+}
+
+// Landing takes the branch from the clone. A branch that lacks some of the team's work must not land.
+async function takeBranchToLand(on: OnCard, { branch, tip }: { branch: string; tip: string }): Promise<void> {
+  const { ctx, card } = on;
+  if (ticketBranches(ctx.clone, card.ticket).length > 0) return;
+  if (hasCommitOnGithub(ctx, tip, branch)) {
+    makeBranchFromGithub(ctx, branch);
+    return;
+  }
+  await block(on, notAllOnGithub(tip, branch));
+  await ctx.board.unlabel(card.id, LABEL.readyToLand);
+}
+
+function record({ o, ctx, card }: OnCard, { number, url, branch }: Found, phase: PrRecord['phase']): void {
+  const { projectId, host } = ctx;
   prStore(o.paths.prs).track({
     cardId: card.id,
-    projectId: ctx.projectId,
-    repo: ctx.host.repo,
+    projectId,
+    repo: host.repo,
     number,
     url,
     branch,
     kind: 'ticket',
-    phase: phaseOf(card, events, isDraft),
+    phase,
   });
-}
-
-// Landing takes the branch from the clone. It has to refuse a branch that lacks some of the team's work.
-function takeBranchToLand(ctx: Ctx, { ticket }: Card, { branch, tip }: { branch: string; tip: string }): void {
-  if (ticketBranches(ctx.clone, ticket).length > 0) return;
-  if (hasCommitOnGithub(ctx, tip, branch)) makeBranchFromGithub(ctx, branch);
 }
 
 export function phaseOf(

@@ -88,7 +88,7 @@ async function keepOrLetGo(
     m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
     m.seenComments.delete(cardId);
-    m.lookedForPullRequest.add(cardId);
+    m.lookedForPullRequest.set(cardId, null);
     letGo(m, cardId);
     return;
   }

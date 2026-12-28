@@ -107,7 +107,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
   dropBuildIfOver(m);
-  const notToClaim = new Set<string>();
+  const notToClaim = new Set(m.notLookedAt);
   if (m.build === null && !(await mayClaimNext(o, m, eachBoard, notToClaim))) return 'idle';
   const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();

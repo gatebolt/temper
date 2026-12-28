@@ -23,7 +23,10 @@ function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean;
 export async function landAll(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   const prs = prStore(o.paths.prs);
   const isLeftToLanding = (card: Card) =>
-    card.type !== null && card.labels.includes(LABEL.readyToLand) && card.id !== m.build?.card.id;
+    card.type !== null &&
+    card.labels.includes(LABEL.readyToLand) &&
+    card.id !== m.build?.card.id &&
+    !m.notLookedAt.has(card.id);
   for (const card of ctx.cards.filter(isLeftToLanding)) {
     if (o.signal?.aborted) return;
     const logged = await landOne(o, m, ctx, prs, card);

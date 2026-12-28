@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { HostError } from '../lib/githost/github.ts';
 import { prStore } from '../lib/prs.ts';
 import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { writePause } from '../lib/vm/pause.ts';
@@ -48,6 +49,34 @@ async function readyCard({ others = [], ...options } = {}) {
   await until(() => recordOf(t).phase === 'review', 'the card to be ready to merge');
   assert.match(progressComment(t).content, /\nnow: done at/);
   return t;
+}
+
+const showPrLine = (t) => { taskOf(t).description = `PR: ${URL_OF_FIRST}\n\n${taskOf(t).description}`; };
+const editProgress = (t, from, to) => {
+  const comment = progressComment(t);
+  const edited = comment.content.replace(from, to);
+  assert.notEqual(edited, comment.content);
+  comment.content = edited;
+};
+const makeUnreadable = (t) => editProgress(t, 'card: KAN-1', 'card: KAN-2');
+const makeUnfinished = (t) => editProgress(t, /now: done at (\w+), handed to landing/, 'now: stopped at $1, waits for Ready');
+const deleteBranch = (t) => git(['--git-dir', remote(t), 'branch', '-D', BRANCH]);
+
+function githubFailsOnce(t) {
+  const host = t.hosts['o/app'];
+  const { findPr } = host;
+  host.findPr = () => {
+    host.findPr = findPr;
+    throw new HostError('HTTP 502: Bad Gateway');
+  };
+}
+function kaneoFailsOnce(t) {
+  let hasFailed = false;
+  failOn(t, (method, url) => {
+    const isFirst = !hasFailed && method === 'GET' && url.endsWith(`/comment/${t.tasks.s.id}`);
+    hasFailed ||= isFirst;
+    return isFirst;
+  });
 }
 
 // Finished as the first card is, with a branch and a pull request of its own.
@@ -143,10 +172,10 @@ describe('on a new computer', () => {
     ]) {
       test(`${state}, with the card in ${from}${isBranchDeleted ? ' and the branch deleted' : ''}: ${to}`, async () => {
         const t = await readyCard();
-        taskOf(t).description = `PR: ${URL_OF_FIRST}\n\n${taskOf(t).description}`;
+        showPrLine(t);
         await t.move('s', from);
         setPullRequest(t, { state });
-        if (isBranchDeleted) git(['--git-dir', remote(t), 'branch', '-D', BRANCH]);
+        if (isBranchDeleted) deleteBranch(t);
         await goToNewComputer(t);
         const [reads, before] = [readsOfComments(t), t.comments('s').length];
         await polls(t, 3);
@@ -159,6 +188,138 @@ describe('on a new computer', () => {
         assert.equal(lookUps(t), asked, 'it is not looked at again');
       });
     }
+  });
+
+  describe('a merged card is not built again', () => {
+    for (const { what, from, spoil = () => {}, failsOnce = () => {} } of [
+      { what: 'GitHub fails once', from: 'Ready', failsOnce: githubFailsOnce },
+      { what: 'Kaneo fails once', from: 'Ready', failsOnce: kaneoFailsOnce },
+      { what: 'GitHub fails once', from: 'In Progress', failsOnce: githubFailsOnce },
+      { what: 'a fix was under way', from: 'Ready', spoil: makeUnfinished },
+      { what: 'a fix was under way', from: 'In Progress', spoil: makeUnfinished },
+      { what: 'PROGRESS cannot be read', from: 'Ready', spoil: makeUnreadable },
+    ]) {
+      test(`${what}, with the card in ${from}`, async () => {
+        const t = await readyCard();
+        showPrLine(t);
+        spoil(t);
+        await t.move('s', from);
+        setPullRequest(t, { state: 'MERGED' });
+        deleteBranch(t);
+        await goToNewComputer(t);
+        failsOnce(t);
+        await polls(t, 3);
+        assert.deepEqual([t.columnNow('s'), rolesThatRan(t), t.needsYou('s'), records(t)], ['Done', [], [], []]);
+      });
+    }
+
+    test('it was merged after temper had looked at the stopped card', async () => {
+      const t = await readyCard();
+      makeUnfinished(t);
+      await t.move('s', 'Backlog');
+      await goToNewComputer(t);
+      await polls(t, 2);
+      setPullRequest(t, { state: 'MERGED' });
+      deleteBranch(t);
+      await t.move('s', 'Ready');
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), rolesThatRan(t), t.needsYou('s')], ['Done', [], []]);
+    });
+
+    test('until the user brings it back from Done', async () => {
+      const t = await readyCard();
+      setPullRequest(t, { state: 'MERGED' });
+      deleteBranch(t);
+      await pollUntil(t, () => t.columnNow('s') === 'Done', 'the card to be done');
+      await t.move('s', 'Ready');
+      await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
+    });
+  });
+
+  describe('a finished card whose PROGRESS cannot be read', () => {
+    const NOT_READ = "temper can't read its PROGRESS comment.";
+    for (const { from, spoil = makeUnreadable, why = NOT_READ } of [
+      { from: 'In Review' },
+      { from: 'In Progress' },
+      { from: 'In Review', why: "temper can't find all of its PROGRESS comment.",
+        spoil: (t) => editProgress(t, / UTC\n/, ' UTC, part 2\n') },
+    ]) {
+      test(`in ${from}, it is Blocked once: ${why}`, async () => {
+        const t = await readyCard();
+        showPrLine(t);
+        spoil(t);
+        await t.move('s', from);
+        await goToNewComputer(t);
+        comments(t, 1, BUTTON);
+        await polls(t, 3);
+        assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, rolesThatRan(t)], ['Blocked', 1, []]);
+        assert.ok(t.needsYou('s')[0].includes(why), t.needsYou('s')[0]);
+        assert.ok(newest(t, 'STATUS').includes('temper has stopped'), newest(t, 'STATUS'));
+      });
+    }
+
+    for (const from of ['Blocked', 'Backlog']) {
+      test(`in ${from}, it is left alone until it is moved to In Review`, async () => {
+        const t = await readyCard();
+        showPrLine(t);
+        makeUnreadable(t);
+        await t.move('s', from);
+        await goToNewComputer(t);
+        const before = t.comments('s').length;
+        await polls(t, 3);
+        assert.deepEqual([t.columnNow('s'), t.comments('s').length], [from, before]);
+        await t.move('s', 'In Review');
+        await polls(t, 2);
+        assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['Blocked', 1]);
+      });
+    }
+
+    test('in Ready, no new build starts', async () => {
+      const t = await readyCard();
+      showPrLine(t);
+      makeUnreadable(t);
+      await t.move('s', 'Ready');
+      await goToNewComputer(t);
+      await polls(t, 4);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, rolesThatRan(t)], ['Blocked', 1, []]);
+      assert.equal(git(['--git-dir', remote(t), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/feat/']), BRANCH);
+    });
+  });
+
+  test('an open pull request of a card in Blocked is followed again once the card is moved to Ready', async () => {
+    const t = await readyCard();
+    await t.move('s', 'Blocked');
+    await goToNewComputer(t);
+    await poll(t);
+    assert.equal(recordOf(t)?.phase, 'blocked');
+    await t.move('s', 'Ready');
+    await pollUntil(t, () => t.columnNow('s') === 'In Review', 'the card to be in In Review');
+    assert.deepEqual([rolesThatRan(t), t.needsYou('s')], [[], []]);
+  });
+
+  test('an open pull request of a card in Ready is followed again, also when GitHub fails once', async () => {
+    const t = await readyCard();
+    // Without a file of the team, its branch counts as the user's own.
+    const worktree = join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
+    commitFiles(worktree, { '.scratch/kan-1-export-csv/handoffs/card.architect.md': 'a report\n' });
+    t.hosts['o/app'].pushBranch(t.clone(), BRANCH);
+    await t.move('s', 'Ready');
+    await goToNewComputer(t);
+    githubFailsOnce(t);
+    await polls(t, 4);
+    assert.deepEqual([t.columnNow('s'), rolesThatRan(t), t.needsYou('s')], ['In Review', [], []]);
+    comments(t, 1, BUTTON);
+    await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
+  });
+
+  test('a card that the user moved to Ready after they closed its pull request does not go back to Backlog', async () => {
+    const t = await readyCard();
+    setPullRequest(t, { state: 'CLOSED' });
+    await t.move('s', 'Ready');
+    await goToNewComputer(t);
+    await polls(t, 3);
+    assert.deepEqual([records(t), t.columnNow('s')], [[], 'Blocked']);
+    assert.match(t.needsYou('s')[0], /This card already has the branch/);
   });
 
   // As temper leaves a card that it has just handed to landing.
@@ -177,7 +338,15 @@ describe('on a new computer', () => {
     assert.deepEqual([t.labelsNow('s').includes('ready-to-land'), pullRequests(t)[0].draft], [false, false]);
   });
 
-  test('a card that waited for landing with work that never got to GitHub does not land', async () => {
+  test('a card that waited for landing is not Blocked when GitHub fails once', async () => {
+    const t = await readyCard();
+    await handedToLanding(t);
+    githubFailsOnce(t);
+    await pollUntil(t, () => t.columnNow('s') !== 'In Progress', 'the card to land');
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s')], ['In Review', []]);
+  });
+
+  test('a card that waited for landing with work that never got to GitHub does not land, and says so', async () => {
     const t = await readyCard();
     const worktree = join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
     commitFiles(worktree, { 'lib/last.ts': 'export {};\n' });
@@ -187,6 +356,8 @@ describe('on a new computer', () => {
     await handedToLanding(t);
     await polls(t, 3);
     assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, pullRequests(t)[0].draft], ['Blocked', 1, true]);
+    assert.ok(t.needsYou('s')[0].includes(`the team's last commit ${tip} is not in the branch ${BRANCH} on GitHub`), t.needsYou('s')[0]);
+    assert.equal(t.labelsNow('s').includes('ready-to-land'), false);
   });
 
   describe('each card gets its record', () => {

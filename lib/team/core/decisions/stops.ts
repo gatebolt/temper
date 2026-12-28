@@ -128,6 +128,11 @@ export function stoppedUntilBranchIsBack(happened: string, branch: string): Need
   return goesOn('branchGone', happened, 'temper', branch, { beforeReady });
 }
 
+export function notAllOnGithub(tip: string, branch: string): NeedsYou {
+  const happened = `temper could not land the card: the team's last commit ${tip} is not in the branch ${branch} on GitHub.`;
+  return stopped(happened, branch, { beforeReady: 'push that commit, if you still have it' });
+}
+
 export function notStarted(happened: string): NeedsYou {
   return {
     happened,

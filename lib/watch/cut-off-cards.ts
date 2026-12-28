@@ -13,7 +13,7 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 // next poll looks again.
 export async function blockCutOffCards(o: CycleOptions, m: Memo, ctx: Ctx, notToClaim: Set<string>): Promise<void> {
   const isUnknown = ({ id, column }: Card) =>
-    column === COLUMN.inProgress && !m.stoppedCards.has(id) && !m.finishedCards.has(id);
+    column === COLUMN.inProgress && !m.stoppedCards.has(id) && !m.finishedCards.has(id) && !m.notLookedAt.has(id);
   for (const card of buildQueue(asPicked(o, m, ctx.cards)).filter(isUnknown)) {
     if (o.signal?.aborted) return;
     notToClaim.add(card.id);

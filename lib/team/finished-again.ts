@@ -19,7 +19,7 @@ import { isWork, markReadyToMerge, type FinishedCard } from './finished-cards.ts
 import { branchesOnGithub } from './mirror-git.ts';
 import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
 import { botId, elsewhere, placeInStory, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
-import { progressOnCard } from './ticket-writer.ts';
+import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
 
 // `said`: the comments on GitHub, when PROGRESS names any.
 export type FinishedAgain = { finished: FinishedCard; said: readonly PrComment[] };
@@ -56,11 +56,12 @@ function walkOfFinished(place: RecordedPlace, reports: BranchReports, said: Else
   return 'refused' in walk ? walkOfRebased(place, reports, said) : walk;
 }
 
-// Null when there is no sign that the team has finished it.
-function whyPlaceIsLost(o: CycleOptions, card: Card, comments: readonly Comment[]): string | null {
+// For a card whose place cannot be told. Null when temper never wrote PROGRESS on it, as far as this machine knows.
+export function whyPlaceIsLost(o: CycleOptions, card: Card, comments: readonly Comment[]): string | null {
   if (progressOnCard(comments, botId(o)) !== null) return "temper can't read its PROGRESS comment.";
+  const hasPart = progressChangedAt(comments, botId(o)) !== null;
   const isDoneInStory = placeInStory(o, card)?.now.kind === 'done';
-  return isDoneInStory ? "temper can't find all of its PROGRESS comment." : null;
+  return hasPart || isDoneInStory ? "temper can't find all of its PROGRESS comment." : null;
 }
 
 function finishedFrom(

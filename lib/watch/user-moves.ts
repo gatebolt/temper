@@ -18,7 +18,7 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 // Only moves the cards: each goes on when it is claimed, and In Progress is claimed before Ready.
 export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   // A card with no type is never picked.
-  const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id);
+  const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id && !m.notLookedAt.has(id));
   const isUnknownInReady = (c: Card) => c.column === COLUMN.ready && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
   for (const card of cards.filter(isUnknownInReady)) {
     await onCard(o, card.ticket, () =>
