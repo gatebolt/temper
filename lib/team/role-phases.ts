@@ -68,7 +68,7 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
     const what = `could not be started: ${reason}`;
     const phase = { kind: 'not-started', round, what, keys: err.keys, at: o.now() } as const;
     if (isOutOfFiles(err.cause) && round.failedTries.length === 0) {
-      return { phase: { ...phase, tryAgain: { how: 'crashed', why: `it ${what}` } } };
+      return { phase: { ...phase, tryAgain: { how: 'not-started', why: reason } } };
     }
     return { phase, changes: { ending: { kind: 'block', needs: stopped(happened, branch) } } };
   }

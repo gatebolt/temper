@@ -272,6 +272,15 @@ for (const [reason, title] of [
   });
 }
 
+test('a try that could not be started is told, and that it left no work', () => {
+  assert.deepEqual(retryNoteText({ ...refused, reason: 'session-not-started', why: 'no room' }).split('\n'), [
+    'Not started:',
+    ...refusedLines.slice(1, -1),
+    'why: no room',
+    'what to do: your job as it was. The last session never ran, so it left no work.',
+  ]);
+});
+
 test('the newest reason stands on top of the older ones', () => {
   const older = { ...refused, why: 'the first reason' };
   const newer = { ...refused, why: 'the second reason' };

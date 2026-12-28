@@ -222,6 +222,10 @@ const TWO_FAILED: RoundSoFar = {
     { sessionId: SESSION, how: 'stuck', why: 'the "same" test\n\nran for ever', answersBefore: 2 },
   ],
 };
+const NOT_STARTED: RoundSoFar = {
+  ...SO_FAR,
+  failedTries: [{ sessionId: SESSION, how: 'not-started', why: 'no file descriptors left', answersBefore: 0 }],
+};
 const WORKER = { role: 'tech-writer', task: 'card', round: 2 } as const;
 for (const [what, now, line] of [
   [
@@ -229,6 +233,7 @@ for (const [what, now, line] of [
     { kind: 'role', worker: WORKER, soFar: TWO_FAILED },
     null,
   ],
+  ['a round whose first try never started', { kind: 'role', worker: WORKER, soFar: NOT_STARTED }, null],
   ['between two steps', { kind: 'temper' }, 'now: temper, between two steps'],
   [
     'stopped, and nothing asked',

@@ -90,7 +90,7 @@ export type SettledResult =
   | { kind: 'broken-tool'; reason: string }
   | { kind: 'died'; isCrash: boolean };
 export type SessionResult = SettledResult | UnacceptedReport | { kind: 'unavailable'; why: Unavailable };
-export type FailedHow = 'refused' | 'crashed' | 'stuck';
+export type FailedHow = 'refused' | 'crashed' | 'stuck' | 'not-started';
 export type TryAgain = { how: FailedHow; why: string };
 export type FailedTry = TryAgain & { sessionId: string };
 export type Refusal = { refused: string };
@@ -143,7 +143,7 @@ export type Decision = {
   newCard: string | null;
 };
 export type FailedTryNote = {
-  reason: 'handoff-refused' | 'session-crashed' | 'session-stuck';
+  reason: 'handoff-refused' | 'session-crashed' | 'session-stuck' | 'session-not-started';
   to: Role;
   about: About;
   why: string;

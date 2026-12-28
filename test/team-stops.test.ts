@@ -231,6 +231,12 @@ for (const [what, [first, last], reasons, wayOn] of [
     'answer',
   ],
   [
+    'a session that could not be started and then a crash',
+    [tryOf('s1', 'no file descriptors left', 'not-started'), tryOf('s2', 'no memory', 'crashed')],
+    ['try 1: it could not be started: no file descriptors left', 'try 2: it crashed: no memory'],
+    'ready',
+  ],
+  [
     'a refused report and then a stuck session',
     [tryOf('s1', 'no key'), tryOf('s2', 'the same test ran for ever', 'stuck')],
     ['try 1: no key', 'try 2: it was stuck: the same test ran for ever'],

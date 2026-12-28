@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { assertStopped, claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
   BRANCH, closeBuildRigs, commit, COST, DONE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
@@ -314,8 +315,8 @@ describe('no file descriptor is left when a role is started', { concurrency: 3 }
   const NOT_STARTED = `could not be started: ${OUT_OF_FILES}`;
 
   // `times`: how many starts fail.
-  async function outOfFiles(times) {
-    const t = await claimed(architects(GOOD));
+  async function outOfFiles(times, architect = GOOD) {
+    const t = await claimed(architects(architect));
     const { sessionKey } = t.o.keys;
     let failures = 0;
     t.o.keys.sessionKey = async (session) => {
@@ -334,8 +335,30 @@ describe('no file descriptor is left when a role is started', { concurrency: 3 }
     await t.untilRunning('tech-lead card');
     assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card']);
     assert.equal(count(t.comment('STATUS'), `The Architect ${NOT_STARTED}`), 1);
-    assert.match(t.comment('NOTES'), new RegExp(`why: it ${NOT_STARTED}`));
     assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
+  });
+
+  test('once: PROGRESS and the note say that no session ran, and PROGRESS reads back', async () => {
+    const t = await claimed({ work: { 'architect card': [HANG] } });
+    const { sessionKey } = t.o.keys;
+    t.o.keys.sessionKey = async () => {
+      t.o.keys.sessionKey = sessionKey;
+      throw Object.assign(new Error(OUT_OF_FILES), { code: 'EMFILE' });
+    };
+    await t.untilRunning('architect card');
+    const progress = t.comment('PROGRESS');
+    assert.match(progress, /^because: its last session could not be started$/m);
+    const { now } = readProgress(progress.slice(progress.indexOf('card: ')).split('\n'));
+    assert.deepEqual(now.soFar.failedTries.map(({ how, why }) => [how, why]), [['not-started', OUT_OF_FILES]]);
+    assert.ok(t.comment('NOTES').includes(['```text', 'Not started:', 'from: watcher', 'to: architect',
+      'about: architect, the whole card, round 1', 'attempt: 2 of 2', `why: ${OUT_OF_FILES}`,
+      'what to do: your job as it was. The last session never ran, so it left no work.', '```'].join('\n')), t.comment('NOTES'));
+  });
+
+  test('once, and then the second try crashes: NEEDS YOU says how each failed', async () => {
+    const t = await outOfFiles(1, [{ stderr: 'no memory' }, { exit: 3 }]);
+    await assertStopped(t, new RegExp(`had two tries, and neither gave a report that temper can accept:\n\`\`\`text\n`
+      + `try 1: it ${NOT_STARTED}\ntry 2: it crashed: no memory\n\`\`\``));
   });
 
   test('twice in the same step: the card stops, and says why', async () => {

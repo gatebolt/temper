@@ -8,6 +8,7 @@ export const NEW_CARD = 'new-card';
 
 const GO_ON_FROM_ITS_WORK =
   'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.';
+const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -27,6 +28,8 @@ export function retryNoteText(note: RetryNote): string {
       return [...failedTryLines('Crashed:', note), GO_ON_FROM_ITS_WORK].join('\n');
     case 'session-stuck':
       return [...failedTryLines('Stuck:', note), GO_ON_FROM_ITS_WORK].join('\n');
+    case 'session-not-started':
+      return [...failedTryLines('Not started:', note), DO_THE_SAME_JOB].join('\n');
     case 'decision':
       return [
         'Decided:',

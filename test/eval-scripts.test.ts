@@ -214,7 +214,7 @@ const answered: RetryNote = {
   notes: null,
 };
 
-for (const reason of ['session-crashed', 'session-stuck'] as const) {
+for (const reason of ['session-crashed', 'session-stuck', 'session-not-started'] as const) {
   test(`a case file takes a second try after ${reason}`, () => {
     const retryNotes = [{ ...refused, reason }];
     const evalCase = { ...architectCase, invocation: { ...invocation, retryNotes, notePath: 'n.md' } };

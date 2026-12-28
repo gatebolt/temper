@@ -68,6 +68,7 @@ const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: str
   refused: { note: 'handoff-refused', why: 'its last report was refused' },
   crashed: { note: 'session-crashed', why: 'its last session crashed' },
   stuck: { note: 'session-stuck', why: 'its last session was stuck' },
+  'not-started': { note: 'session-not-started', why: 'its last session could not be started' },
 };
 const CARD_TYPE: CardType = 'story';
 const COMMIT_IT = 'commit it with git add -f';

@@ -25,7 +25,7 @@ type Reader<T> = [pattern: RegExp, read: (groups: Groups) => T | null];
 const KEYS = ['card', 'branch', 'done', 'now'] as const;
 const KEYS_FOR_PEOPLE = ['because:', 'next:'];
 const KINDS_WITHOUT_FACTS = Object.keys(LINES_WITHOUT_FACTS) as EventWithoutFacts['kind'][];
-const FAILED_HOWS: readonly FailedHow[] = ['refused', 'crashed', 'stuck'];
+const FAILED_HOWS: readonly FailedHow[] = ['refused', 'crashed', 'stuck', 'not-started'];
 const MODEL_REASON = 'it goes on with the model it had';
 const COMMIT = `[\\da-f]{${COMMIT_LENGTH}}`;
 const IDS = '[^\\s,]+(?: [^\\s,]+)*';

@@ -17,6 +17,7 @@ const HOW_IT_FAILED: Record<FailedHow, string> = {
   refused: '',
   crashed: 'it crashed: ',
   stuck: 'it was stuck: ',
+  'not-started': 'it could not be started: ',
 };
 // All tries together. A loop tries five things, and one more each time the user moves the card to Ready.
 const LONGEST_TRIES = 6_250;

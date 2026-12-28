@@ -1020,6 +1020,7 @@ describe('a second try', { concurrency: 4 }, () => {
 
   for (const [how, reason, title] of [
     ['crashed', 'session-crashed', 'Crashed:'], ['stuck', 'session-stuck', 'Stuck:'],
+    ['not-started', 'session-not-started', 'Not started:'],
   ]) {
     test(`after one that ${how} has a note that says so`, () => {
       const t = cardAtWork();
@@ -1036,7 +1037,7 @@ describe('a second try', { concurrency: 4 }, () => {
     assert.equal(whyTriedAgain(first), undefined);
     for (const [how, words] of [
       ['refused', 'its last report was refused'], ['crashed', 'its last session crashed'],
-      ['stuck', 'its last session was stuck'],
+      ['stuck', 'its last session was stuck'], ['not-started', 'its last session could not be started'],
     ]) {
       const second = secondTry(first, { how, why: 'no' }, t.worktree);
       assert.equal(whyTriedAgain(second), words);
