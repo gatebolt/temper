@@ -178,6 +178,24 @@ test('an initiative the watcher blocked is freed after a restart, one the user b
   assert.equal(await t.column('init'), 'Blocked');
 });
 
+for (const status of [503, 403]) {
+  test(`an initiative is freed although Kaneo answered ${status} to the comment of its move to Blocked`, async () => {
+    const t = await setup({ cards: onlyA({ column: 'Blocked' }) });
+    let refusals = 0;
+    t.opts.fetch = async (url, init) => {
+      if (refusals > 0 || !String(init?.body).includes('Moved to Blocked')) return globalThis.fetch(url, init);
+      refusals += 1;
+      return new Response(JSON.stringify({ message: 'not now' }), { status });
+    };
+    await runCycle(t.opts);
+    assert.deepEqual([refusals, await t.column('init')], [1, 'Blocked']);
+    await runCycle(t.opts);
+    await t.move('a', 'Done');
+    await runCycle(t.opts);
+    assert.equal(await t.column('init'), 'In Progress');
+  });
+}
+
 test('a hand-written comment on a Done card becomes one Backlog follow-up', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Done', title: 'Health endpoint' }] });
   fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });

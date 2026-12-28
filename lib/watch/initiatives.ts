@@ -25,16 +25,19 @@ export async function projectBlocks(o: CycleOptions, ctx: Ctx) {
   for (const move of moves) {
     const card = ctx.cards.find((c) => c.id === move.id) as Card;
     await onCard(o, card.ticket, async () => {
+      if (move.to === COLUMN.blocked) {
+        // Before the move, as Kaneo can make it and then fail.
+        byRule.add(move.id);
+        saveBoardState(o, ctx, { ...state, blockedByRule: [...byRule] });
+      }
       await ctx.board.moveCard(move.id, move.to, move.note);
       card.column = move.to;
-      if (move.to === COLUMN.blocked) {
-        byRule.add(move.id);
-        await handBack(o, ctx, card);
-      }
+      if (move.to === COLUMN.blocked) await handBack(o, ctx, card);
     });
   }
   const isBlocked = (id: string) => ctx.cards.find((c) => c.id === id)?.column === COLUMN.blocked;
-  const kept = [...byRule].filter(isBlocked);
+  const toBlock = new Set(moves.filter(({ to }) => to === COLUMN.blocked).map(({ id }) => id));
+  const kept = [...byRule].filter((id) => isBlocked(id) || toBlock.has(id));
   const waysOn = Object.entries(state.waysOn ?? {});
   const waysKept = waysOn.filter(([id]) => isBlocked(id));
   const hasLeft = kept.length !== (state.blockedByRule ?? []).length || waysKept.length !== waysOn.length;
