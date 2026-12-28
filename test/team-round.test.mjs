@@ -617,6 +617,19 @@ describe('a round on a split task', { concurrency: 2 }, () => {
     assert.deepEqual(reasonsOf(again), ['decision', 'task-split', 'answered', 'handoff-refused']);
   });
 
+  test('says nothing of it to the Engineer in a fix round, and says it to the Reviewer after that', () => {
+    const t = cardAtWork();
+    const blocked = { ...review(1, R1), startCommit: 'c2', endCommit: 'c3' };
+    const nextOnSplitTask = (events) => ({ ...nextStep({ ...PLANNED, events }), isFromSplit: true });
+    const reasonsFor = (nextOnTask) =>
+      orderRound(t.card, nextOnTask, t.worktree).order.invocation.retryNotes.map(({ reason }) => reason);
+    const fix = nextOnSplitTask([...BUILT, blocked]);
+    const reviewAgain = nextOnSplitTask([...BUILT, blocked, roundBy('engineer', 1)]);
+    assert.deepEqual([fix, reviewAgain].map(({ role, round }) => [role, round]), [['engineer', 2], ['reviewer', 2]]);
+    assert.deepEqual(reasonsFor(fix), []);
+    assert.deepEqual(reasonsFor(reviewAgain), ['task-split']);
+  });
+
   test('may prove its work with a test that was there and failed before its code', async () => {
     const t = cardAtWork();
     const [writeTest, runTest, ...codeAndCommit] = testFirst(CODE, TEST);

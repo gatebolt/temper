@@ -13,6 +13,7 @@ import {
 } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
+import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import {
   addedTask,
@@ -41,6 +42,7 @@ import {
   type Role,
   type SessionResult,
   type TaskRef,
+  type TaskSplitNote,
   type TryAgain,
 } from './core/types.ts';
 import type { SessionEnded } from './role-session.ts';
@@ -195,15 +197,20 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
 
 // In the order they happened, as the note file shows the newest on top.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
-  const { role, task, round, decision, answers, isFromSplit } = step;
+  const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
-  const taskSplit: RetryNote[] = isFromSplit ? [{ reason: 'task-split', to: role, about }] : [];
   const untilLastFailure = failedTries.flatMap(({ how, why, answersBefore }, index): RetryNote[] => [
     ...answers.slice(failedTries[index - 1]?.answersBefore ?? 0, answersBefore),
     { reason: AFTER_FAILURE[how].note, to: role, about, why },
   ]);
   const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
-  return [...(decision === null ? [] : [decision]), ...taskSplit, ...untilLastFailure, ...sinceLastFailure];
+  return [...(decision === null ? [] : [decision]), ...taskSplitNotes(step), ...untilLastFailure, ...sinceLastFailure];
+}
+
+// An Engineer in a fix round gives a reason for each finding, and not one for the whole round as this note says.
+function taskSplitNotes({ role, task, round, note, isFromSplit }: RoleStep): TaskSplitNote[] {
+  if (!isFromSplit || (role === 'engineer' && isFixRound(note))) return [];
+  return [{ reason: 'task-split', to: role, about: { role, task, round } }];
 }
 
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {
