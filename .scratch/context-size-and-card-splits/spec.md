@@ -140,6 +140,6 @@ Three existing seams under it, where many cases are cheap:
 
 - **One pull request** (user's decision). The plan doubles its line estimate and draws its sessions from that.
 - The rules on TEMPER-127 for tasks, tests, CI and sessions apply, with the correction of 2026-12-28: a task is done only when CI is green on its last commit.
-- TEMPER-152 changes the same command (`temper limits`) and is being built at the same time, so main is merged before that part is final.
+- TEMPER-152 (#74) is merged, and main is merged into this branch. The live test sets the stall time on the test box to 1 or 2 minutes and puts it back afterwards (user, 2026-12-28).
 - For the release: update the box when no card is half built.
 - 200,000 is a starting value, not a proven one.
