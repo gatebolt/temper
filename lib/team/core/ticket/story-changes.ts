@@ -59,6 +59,7 @@ export type LookOnCard = Investigation & {
 type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
 
 const LONGEST_ERROR = 500;
+const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
@@ -323,7 +324,9 @@ export function lookEnded(
   const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
   const investigator = `the Investigator, about ${worker}`;
   const step = { at: endedAt, text, cost };
-  const lookSteps = metOutage ? withOutage(steps, step, worker) : [...steps, step];
+  const lookSteps = metOutage
+    ? withOutage(steps, step, { worker, quietSince: at - quietMinutes * MINUTE })
+    : [...steps, step];
   return {
     steps: [...lookSteps, ...missingSteps(endedAt, missing)],
     notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
@@ -333,9 +336,13 @@ export function lookEnded(
 }
 
 // An outage can last for hours, and would else fill STATUS with a step for each look.
-function withOutage(steps: CardStory['steps'], newest: CardStory['steps'][number], worker: string): CardStory['steps'] {
+function withOutage(
+  steps: CardStory['steps'],
+  newest: CardStory['steps'][number],
+  { worker, quietSince }: { worker: string; quietSince: number },
+): CardStory['steps'] {
   const last = steps.at(-1);
-  const cost = last?.outage?.worker === worker ? sumOf(last.cost, newest.cost) : null;
+  const cost = last?.outage?.worker === worker && quietSince <= last.at ? sumOf(last.cost, newest.cost) : null;
   if (!last?.outage || cost === null) return [...steps, { ...newest, outage: { worker, looks: 1 } }];
   const looks = last.outage.looks + 1;
   const text = `${newest.text}. ${looks} looks in a row met this outage`;

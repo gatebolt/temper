@@ -185,6 +185,13 @@ describe('looks that meet an outage', () => {
     );
   });
 
+  test('a look after the role spoke has a step of its own', () => {
+    const MINUTE = 60_000;
+    const later = (minutes: number, quietMinutes: number) =>
+      meets(first, { at: minutes * MINUTE, quietMinutes, ...costing(0.25) }).steps.length;
+    assert.deepEqual([later(30, 30), later(30, 15)], [1, 2]);
+  });
+
   test('a look at another role, and one that met something else, has a step of its own', () => {
     assert.equal(meets(first, { worker: 'the Reviewer (task 2)' }).steps.length, 2);
     const other = meets(first, { metOutage: false });
