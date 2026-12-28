@@ -232,6 +232,14 @@ The user can overrule any of these. Those of the build are added here.
 40. **A file of the project keeps its path in the repo in a reply.** Folders of the machine, `~/…`, its host name and private addresses are taken out, in every word of the team and not only in questions. (attack on task 6, S9)
 41. **The new rules for the roles are in the rules block, not in the briefs,** as two briefs are full. (attack on task 6, S10)
 42. **A finished card whose steps can't be proven any more, as after a rebase onto main, goes on from the reports on its branch,** and the Architect looks first. Half-built cards are still refused then. (review of task 5b)
+43. **Task 7 is built in two parts,** 7a (the watcher writes the steps of a stop) and 7b (the commands show them, and what waits for the user), as it is about 615 lines and not 324. (attack on task 7)
+44. **A look of the Investigator and an install that a stop ends get lines of their own.** (attack on task 7)
+45. **The last line of `temper stop` says how the card was really left:** moved by the user, deleted, not started, or waiting for an answer in place of Ready. (attack on task 7, S4)
+46. **`temper stop` ends with exit code 0 also when something could not be saved or told,** as temper is off. The lines say what is missing. (attack on task 7)
+47. **A second `temper stop` waits for the end and does not show the steps again.** (attack on task 7)
+48. **A Blocked card that temper has no word of says "see the card",** also each card that was Blocked before this version. "Your own work" is not used. (attack on task 7, S10)
+49. **An Initiative that is Blocked because of its cards is not in the list of what waits for the user.** (attack on task 7)
+50. **`rotate --now` and `install --now` still end a card without showing steps,** as no story asks for it. (attack on task 7)
 
 ## Tasks
 

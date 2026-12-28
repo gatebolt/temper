@@ -884,3 +884,245 @@ The designs of tasks 7 and 8 have not been attacked yet: that comes before their
 - **Task 8, point 6:** `pull-requests-again.ts` has a cousin of it, minor finding 43: a git error there ends the whole poll. Settle both in one way.
 - **Task 8, point 7:** `lib/upkeep.ts` and `lib/watch/pr-upkeep.ts` have changed: `keepOrLetGo` is async, and answers seen comments right before `postReplies`.
 - **Task 8, step 2** (Kaneo's lost answer to `ready-to-land`, then a restart): task 5 settles it, so the test is all there is.
+
+# Task 7, after the attack on its design (2026-12-28)
+
+Built in two parts that differ from the headings below: **7a** is everything that the watcher writes (`stop-steps.ts`, `phase-in-words.ts`, `stop-in-words.ts`, `closing.ts`, `building.ts`, `options.ts`), **7b** is everything that a command shows, with `waitsForUser` and the walk in the log.
+
+### Part 7a: `temper stop` and `temper update --now`
+
+**`lib/paths.ts`:** `stopSteps: path.join(state, 'stop-steps.jsonl')`; `STATE_FILES` gets `(sessions|stop-steps)\.jsonl`.
+
+**New `lib/watch/stop-steps.ts`** (writes and reads the file; no function throws)
+
+```ts
+export type CardAtStop =
+  | { kind: 'blocked'; wayOn: WayOn }
+  | { kind: 'left'; column: string }        // the user had moved it
+  | { kind: 'deleted' }
+  | { kind: 'not-started' }                 // not claimed yet: nothing was done to it
+  | { kind: 'not-told'; isBegun: boolean; isMoveTried: boolean };
+export type StopRecord =
+  | { kind: 'watcher'; pid: number }
+  | { kind: 'card'; ticket: string; doing: string }
+  | { kind: 'step'; text: string }
+  | { kind: 'card-left'; ticket: string; how: CardAtStop }
+  | { kind: 'over' };
+// What the build says while it stops.
+export type StopSteps = {
+  say(step: string): void;
+  progressWritten(isAllWritten: boolean): void;
+  movesToBlocked(): void;
+  cardIs(how: CardAtStop): void;            // the first one counts
+};
+export const NO_STEPS: StopSteps;           // for every stop that is not temper's own
+export type StopOfCard = StopSteps & { returned(): void; notTold(why: string, isBegun: boolean): void };
+
+export function beginStopSteps(o: Options): void;                       // the file anew, with the pid
+export function stepsOfStop(o: Options, current: CurrentCard): StopOfCard; // writes the `card` record
+export function stopIsOver(o: Options): void;
+export function readStopSteps(home: string): StopRecord[];              // leaves out a last line without its end
+```
+
+- Every text is redacted with `o.secrets()`, then put on one line.
+- `returned()`: when no `cardIs` came, `not-started`.
+- `notTold(why, isBegun)`: when `isBegun` and no `progressWritten` came, the step `Writing PROGRESS on the card... not written, <why>.` Then `cardIs({ kind: 'not-told', isBegun, isMoveTried })`.
+- `progressWritten`: `Writing PROGRESS on the card... written.` or `... not all of it: Kaneo refused a part.`
+
+**`lib/watch.ts`:** `beginStopSteps(o)` right after `takeLock`, inside the `try`. In `finally`: `stopBuild`, `stopIsOver`, `stopKeys`, `releaseLock`.
+
+**`lib/watch/building.ts`, `stopBuild`:** a build that is finished already gets `NO_STEPS`. Else `stepsOfStop(o, build.current())`; `await build.stop(ctx, why, steps)`; `steps.returned()`. In the `catch`: `steps.notTold(whyNotTold(err, o), build.hasWork())` before the post. `whyNotTold`: `because Kaneo can't be reached` when `isKaneoFailure(err) && !refusedForGood(err)`, else `because <reasonOf, first line>`.
+
+**`lib/watch/types.ts`:** `CardBuild.stop(ctx, why, steps: StopSteps)`, `CardBuild.hasWork(): boolean` (it has a worktree), `CurrentCard.doing?: string` (not there while a pull request is opened).
+
+**`lib/watch/options.ts`:** S7.
+
+**New `lib/team/phase-in-words.ts`:** `phaseInWords`, `roundOf`, `whatFailed` and `detailsOf` move here from `card-build.ts` unchanged (about 47 lines). That is done first, in a commit-ready state, before anything is added. New beside them:
+
+```ts
+export function doingInWords(phase: Phase): string;
+```
+
+| Phase | Words |
+|---|---|
+| `running` | `the Engineer is on task 2`; for the whole card `the Architect is at work` |
+| `waiting-for-claude` | `the Engineer waits for Claude` |
+| `trying-again` | `the Engineer gets a second try` |
+| `ordered`, `announced`, `not-started` | `temper is starting the Engineer` |
+| `ended`, `saving` | `temper is saving what the Engineer did` |
+| `installing` | `temper is installing the packages` |
+| `asking-main` | `temper is running the gates on main` |
+| `making-card` | `temper is making a new card` |
+| `between` | `temper is between two steps` |
+| `handing-over` | `temper is handing it over to landing` |
+| `closing`, `finished` | `temper is stopping work on it` |
+| else | `temper is getting it ready` |
+
+**New `lib/team/stop-in-words.ts`** (pure)
+
+```ts
+export function stoppedInWords(phase: Phase, look: Look): string[]; // after stopWhoeverIsAtWork; none when nothing ran
+export function savedInWords(atStop: WorktreeAtStop, push: BackupResult, at: { hadRole: boolean; folder: string }): string | null;
+```
+
+- `Stopping the Engineer... stopped.`, or `... it had ended already.` when `poll()` says ended and not `stoppedByWatcher`. Then `Stopping the Investigator that looked at it... stopped.` when a look was running. `Stopping the install... stopped.` and `Stopping the gates on main... stopped.`
+- `savedInWords`, the first that fits:
+  1. `whyNotSaved`: `Saving its unfinished work... <whyNotSaved>`
+  2. not pushed, `waiting`: `Saving its unfinished work... saved on this machine only, because GitHub can't be reached.`
+  3. not pushed, `refused`: `... saved on this machine only: <first line of the reason>.`
+  4. files that are not committed, or that can't be read: `... not all of it is in a commit. The rest is in <folder>.`
+  5. the tip moved: `... saved on the branch and on GitHub.`
+  6. `... there was none.`
+
+  Without a role at work (`openRound` null): null when all is on GitHub, else `Its newest commits are on this machine only, because GitHub can't be reached.` or with the reason.
+
+**`lib/team/build.ts`:** `Changing` gets `steps: StopSteps`; `WorktreeAtStop` gets `isTipMoved: boolean`.
+
+**`lib/team/card-build.ts`:** `newBuild` sets `NO_STEPS`; `stop` passes its steps to `stopNow`, which sets `build.steps`; `letGo` does not. In `stopNow`, right after `stopWhoeverIsAtWork`, each line of `stoppedInWords` is said. `finishDeletedCard` calls `steps.cardIs({ kind: 'deleted' })`. `current()` gets `doing`; `hasWork` is new.
+
+**`lib/team/closing.ts`:**
+1. `leaveWorktree` reads the tip before and after the save, for `isTipMoved`.
+2. `close`, after `pushUnlessDone`: `savedInWords`, when `atStop` and the worktree are there.
+3. `close`, `column === null`: `deleted`.
+4. `blockAndHold`: after `tryToWrite`, `progressWritten` when there is a worktree; `movesToBlocked()` before `block`; `cardIs({ kind: 'blocked', wayOn: needs.wayOn })` after it, with the final `needs`.
+5. `endAs`, `leave`: `cardIs({ kind: 'left', column })` before `leaveCard`, as the column was just read; `progressWritten` in `leaveCard`.
+
+**New `lib/vm/finishing.ts`:** `FINISH_MS` and `finishing` move here from `drain.ts`, so that there is no circle. `update.ts`, `rotate.ts`, `install.ts` and `drain.ts` import it from there.
+
+**New `lib/vm/show-stop.ts`:** `atWork` moves here from `control.ts` (`drain.ts` and `uninstall.ts` import it from here). It must not import `control.ts`.
+
+```ts
+export async function showStop(
+  vm: Vm,
+  stop: () => Promise<void>,
+  { isRunning, startsAgain }: { isRunning: boolean; startsAgain: boolean },
+): Promise<string[]>; // what became of the cards, for the caller to print after its own line
+```
+
+1. Not running: `await stop()`, `[]`.
+2. Before the stop: `current` from `status.json`, and the pid in `watch.pid`.
+3. The first line: `X is being built: the Engineer is on task 2.`, without `doing` `X is being built.`, for `land` `X's pull request is being opened.`
+4. `stop()` runs. Every 250 ms of real time (`node:timers/promises`, not `vm.sleep`), and once more after it has ended, new records are printed. A `card` record for another card than the first line prints `Y is being built: <doing>.`
+5. When `stop()` failed, its error is thrown, and nothing more is printed.
+6. The lines that it returns (`start` stands for `type temper start, then `, and is empty when `startsAgain`):
+
+| What was found | Line |
+|---|---|
+| `blocked`, `ready` | `X is in Blocked. To go on: <start>move the card to Ready.` |
+| `blocked`, `answer` | `X is in Blocked. To go on: <start>answer its question on the card.` |
+| `blocked`, `none` | `X is in Blocked. To go on: <start>do what its NEEDS YOU says.` |
+| `left` | `X is in Backlog, where you moved it.` |
+| `deleted` | `X was deleted from the board.` |
+| `not-started` | `temper had not started X yet.` |
+| `not-told`, begun | `X still shows In Progress. Type temper start, and temper moves it to Blocked once it reaches Kaneo.` With `isMoveTried`: `may still show`. |
+| `not-told`, not begun | `X still shows In Progress, and nothing was done on it yet. Type temper start, and temper starts it.` |
+| `land` in `status.json` | `X's pull request is opened once temper runs again.` |
+| `over`, no `card` record, and `status.json` named a build | `temper had finished with X by then. Its card says how it ended.` |
+| no `over`, no `card-left`, a card is known | `temper ended before it could confirm the rest. temper start puts it right.` |
+
+With `startsAgain`, "Type temper start, and temper …" is "temper … when it runs again", and "temper start puts it right" is "temper puts it right when it runs again".
+
+**`lib/vm/control.ts`, `stop`:** the question, the refusal without a terminal and "Nothing was stopped" go.
+1. `activity(vm)`. `missing`: as today.
+2. The install mark, as today.
+3. `active`: `showStop(finishing(vm), disable, { isRunning: true, startsAgain: false })`, with one line on Ctrl-C: `temper stops all the same. Ctrl-C once more leaves this command.`
+4. `deactivating`: `temper is stopping already.`, then `disable`, so that it also stays off when an update or a restart was stopping it.
+5. `activating`: `disable`. When `status.json` names a build: `temper had ended by itself while X was being built. temper start puts it right.`
+6. Else `Already off.`, then `disable`.
+7. `temper is off. It stays off until you type: temper start`, then the lines about the cards. Exit code 0 in all these cases.
+
+`afterCutOff` stays, for `whileIdle`'s hint.
+
+**`lib/vm/update.ts`:** `switchOff` calls `showStop` with `startsAgain: true` around `switchService(vm, 'stop')`, and prints its lines after `The watcher is off.`; when Ctrl-C came, it prints the lines all the same. `restart(vm, version, now)`: with `now` and a card at work, `switchOff`, then `bringUp(vm, 'start')`; else as today. `drain.ts` changes only its imports.
+
+### Part 7b: `start`, `resume`, `status`, `logs`
+
+**`lib/watch/types.ts`:** `StatusFile.waitsForUser: { ticket: string; needs: WayOn | null }[] | null`; `BoardState.waysOn?: Record<string, WayOn>` by card id; `Memo.isEachBoardLookedAt: boolean`. `StatusFile.blocked` stays `string[]`.
+
+**`lib/watch/block.ts`:** after the move, inside `noteFailure`, `keepWayOn(o, ctx, card, needs.wayOn)` from `card-state.ts`. It never leaves out others by `ctx.cards`, which is empty at a stop. `projectBlocks` (`initiatives.ts`) leaves out the cards that are no longer Blocked, as it does for `blockedByRule`.
+
+**`lib/watch/status.ts`:** `waitsForUser` is null until `m.isEachBoardLookedAt`. Then: the cards in Blocked, without the Initiatives in `blockedByRule`, each with `waysOn[id] ?? null`.
+
+**`lib/watch/cycle.ts`, `mayClaimNext`:** right after `blockCutOffCards`, unless aborted: `m.isEachBoardLookedAt = true; writeStatus(o, m)`.
+
+**New `lib/vm/waiting-cards.ts`**
+
+```ts
+export const needsInWords = (needs: WayOn | null): string; // 'answer its question' | 'move it to Ready' | 'see the card'
+export async function waitingCards(vm: Vm, startedAt: number | null): Promise<string>; // the whole line
+```
+
+- Reads `status.json` each second, for 30 s at most, until `waitsForUser` is there and, when `startedAt` is given, `updatedAt` is not older.
+- `Waiting for you: TEMPER-200 (move it to Ready), TEMPER-198 (answer its question).`, `No card waits for you.`, or `The boards aren't read yet. temper status shows soon which cards wait for you.`
+
+**`control.ts`:** `start` notes the time before `enable`, and prints `waitingCards` as its last line, after the pause note; `startedAt` is null when the service was `active` already. `resume`: asks for the state first; off: ends the pause if there is one, then `temper is off. Type: temper start`.
+
+**`lib/vm/status.ts`:** the `Blocked:` line adds what is needed, `LINK-18 (move it to Ready)`, for each card that `waitsForUser` names.
+
+**New `lib/team/walk-in-log.ts`**
+
+```ts
+export function logWalk(o: CycleOptions, ticket: string, walk: Walk, goesOnAt: string): void;
+```
+
+- By `o.noteOnce`: `X watch: checked — <line>` for each of `walk.checked`, then `X watch: goes on — <goesOnAt>`, or with `walk.unclear` `X watch: goes on — the Architect looks first: <unclear>`.
+- `provenBranch` has no `o`, and doesn't know the events that temper goes on from. So the callers call it once they have those: `restore` in `restored-card.ts`, with `stepsSoFar(progress).notDone`, and `finishedAgain`, with the same, or `nothing is left for the team` when `workAtEnd` is null. A second walk (`walkOfRebased`) is then the only one in the log.
+
+**README:** the table "Pause it or stop it" (no "after asking you"), the text under it, "Update it", `temper resume`, "After a restart or a crash". The help of `stop`, `start` and `resume`.
+
+### Rulings
+
+- `Ruling:` a stop of the Investigator and an install get lines of their own, as each is something that was ended.
+- `Ruling:` when the user moved, deleted or never started the card, the last line says that in place of the agreed one.
+- `Ruling:` the way on in the last line is that of the card's NEEDS YOU, so it can also be an answer.
+- `Ruling:` a stop that could not save or tell everything ends with exit code 0, as temper is off. The lines say what is missing.
+- `Ruling:` the second `temper stop` waits for the end, and does not show the steps again.
+- `Ruling:` "your own work" is not used. A card with no way on, or one that temper knows nothing of, says "see the card".
+- `Ruling:` cards that were Blocked before this version say "see the card" until temper Blocks them again.
+- `Ruling:` an Initiative that is Blocked because of its cards is not listed.
+- `Ruling:` `rotate --now` and `install --now` stay as they are.
+
+### Tests
+
+*`test/watch-stop-steps.test.mjs`* (whole watcher, fake Kaneo, real git; `readStopSteps` after the stop)
+1. A role at work with a changed file: the four records in this order, and at the time of each the thing is there: the commit on GitHub, PROGRESS on the card, the column Blocked.
+2. GitHub down: "on this machine only", and the commit is in the clone.
+3. A Reviewer that changed a code file: "not all of it is in a commit", never "there was none". Nothing changed: "there was none".
+4. Kaneo down from the stop on: no "written", `not-told`. Kaneo fails only on the comment of the move: `isMoveTried`.
+5. Kaneo answers 429 with a long wait: "can't be reached", not "refused" (S7).
+6. The user moved the card to Backlog; deleted it; the card has no worktree yet: three records of how it was left.
+7. An open question: `wayOn: 'answer'`.
+8. A look beside the role: both lines. A role that has ended well: "had ended already".
+9. No card: only the pid and `over`. A second watcher starts the file anew.
+10. The file is a folder, so that every write fails: the card is Blocked all the same.
+11. A pull request that is closed while the card is built (`letGo`) writes nothing.
+
+*`test/vm-show-stop.test.ts`* (fake VM; the fake `systemctl` or `stop` adds the records)
+1. The agreed text of decisions 3 and 8, line by line, with and without a terminal.
+2. One row for each line of the table above, for `stop` and for `startsAgain`.
+3. A record is printed before `stop()` has ended.
+4. Another pid in the file, `activating`, and a file that changes its pid halfway: no old step.
+5. No `over`: the steps so far, then the sentence. `over` without a card: "had finished with".
+6. A lands and B is built: both are told.
+7. A last line without its end is not shown.
+8. `disable` fails: the error, and no "temper is off".
+9. Join: a real watcher is stopped through `showStop`, and the output is the agreed text.
+
+*`test/vm-control.test.ts`:* replaced: the seven tests of the question and the refusal. New: `deactivating`, `Already off.`, Ctrl-C during the stop, `resume` while off with and without a pause, `start` with a list, with no card, with an old file, with a new file that is still null, and after 30 s. The tests of `start` that end in `$` get the new last line.
+
+*`test/vm-update.test.ts`:* `--now` shows the steps, and never "type temper start"; the path of `restart` with a card, and without one.
+
+*`test/watch-status.test.mjs`:* the new `doing`; `waitsForUser` is null at first, never copied from the old file, and has a card that was cut off as soon as it is there; the way on survives a restart; a Blocked Initiative is not in it.
+
+*`test/vm-status.test.ts`:* the `Blocked:` line with and without `waitsForUser`. *`test/watch-cut-off.test.mjs`:* the walk's lines, once each over three polls, and the line of an unclear walk. *`test/paths.test.mjs`:* `stop-steps.jsonl`. A pure test of `savedInWords` and `doingInWords`, one row for each line.
+
+### For task 8
+
+- **`building.ts`:** `stopBuild` has the steps, and `CardBuild.stop` a third argument. If a tick runs beside landing, `runWatcher` must wait for that tick before `stopBuild`, or `stopNow` and `tick` change the same build at once, and a step can be said that a tick then undoes.
+- **`restored-card.ts`:** only a call of `logWalk` in `restore` and its import. `sayItStopped`, `endLastBuild` and `lostBranch` are not touched.
+- **`StatusFile`:** `blocked` keeps its shape. New are `waitsForUser` and `current.doing`. With a tick beside landing `current` still names the landing card only.
+- **`block.ts`:** every Block through `block()` keeps its way on by itself, so point 4 needs nothing more. `projectBlocks` saves the same file after an `await`: don't run it beside a tick.
+- **`cycle.ts`, `mayClaimNext`:** `isEachBoardLookedAt` is set after `blockCutOffCards`. Point 6 must keep one refused card from ending that loop, or `temper start` never gets its list. Point 5 changes only which cards are Blocked there.
+- **`card-build.ts`** has about 365 lines afterwards. `whatFailed` and `phaseInWords` are in `phase-in-words.ts`.
+- **`closing.ts`:** `leaveWorktree` reads the tip before and after the save. Point 1 must delete the `*.tmp` files inside `saveUnfinishedWork`, so that a save of nothing else stays "there was none".
+- **`options.ts`:** a wait that the stop ends is a `KaneoError` with status 0.
