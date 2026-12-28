@@ -30,6 +30,7 @@ import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
 import { verdictOn, type Verdict } from './failed-tries.ts';
 import { nextAfter, wasStoppedAsFull, type FullSession } from './full-memory.ts';
 import { keepLog } from './local-files.ts';
+import { estimatesFor, memoryAtEnd, nearlyFull } from './memory-on-card.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { resultOfRound, soFarOf, workerOf, type Round } from './round.ts';
@@ -56,9 +57,11 @@ export type EndedRole = {
   problem: NeedsYou | null;
   tryAgain: TryAgain | null;
   wasStuck: boolean;
-  full: FullSession | null; // its memory was full when temper went to stop it
+  full: FullSession | null; // null: its memory was not full, or temper let it go on after that
   filled: MemoryFull | null; // for the card's events
   savedAt: string | null; // the commit with the unfinished work of a role stopped for its full memory
+  isWorkSaved: boolean; // temper made a commit of that work
+  estimates: string | null; // of the tasks in its new plan
   trouble: Trouble | null; // with Claude, and not with what the role did
   designFiles?: string[];
   plan?: PlanTask[];
@@ -73,6 +76,7 @@ export type OnTeam = {
   waitsInARow: number;
   stuckBecause: string | null; // redacted
   full: FullSession | null;
+  compactionsSeen: number;
 };
 type EndOfRole = Pick<EndedRole, 'result' | 'full'> & { errorText: string; stuckBecause: string | null };
 
@@ -116,19 +120,21 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   const errorText = redacted(ended.errorText, o);
   // A role that ended by itself first has done what it reports.
   const stuckBecause = ended.stoppedByWatcher ? team.stuckBecause : null;
-  const full = fullAtEnd(team.full, ended);
+  const full = fullAtEnd(team, ended);
   const verdict = verdictAfter(work, team, round, { result, full, errorText, stuckBecause });
   const wasStuck = stuckBecause !== null;
-  const notReported = { report: null, accepted: null, asked: null, filled: null, savedAt: null };
-  const role = { round, ended, result, log, wasStuck, full, ...notReported, ...planning, ...verdict };
+  const notReported = { report: null, accepted: null, asked: null, estimates: null };
+  const notSaved = { filled: null, savedAt: null, isWorkSaved: false };
+  const role = { round, ended, result, log, wasStuck, full, ...notReported, ...notSaved, ...planning, ...verdict };
   try {
     const question = questionIn(result);
     const wasFull = wasStoppedAsFull(full);
-    if (question !== null || wasFull) saveUnfinishedWork(round, team.card.slug, team.worktree);
+    const saved = question !== null || wasFull ? saveUnfinishedWork(round, team.card.slug, team.worktree) : null;
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (wasFull) {
       const savedAt = team.worktree.head();
-      return { ...role, report, savedAt, filled: fullMemoryOf(round, full, savedAt) };
+      const filled = fullMemoryOf(round, full, savedAt);
+      return { ...role, report, savedAt, isWorkSaved: saved !== null, filled };
     }
     if (question !== null) {
       return { ...role, report, asked: { handoff: question, endCommit: team.worktree.head() } };
@@ -137,15 +143,19 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
       return { ...role, report };
     }
     const accepted = { handoff: result.handoff, startCommit, endCommit: team.worktree.head() };
-    return { ...role, report, accepted };
+    return { ...role, report, accepted, estimates: estimatesFor(work, team, planning.plan) };
   } catch (err) {
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
     return { ...role, problem: role.problem ?? unread, tryAgain: null };
   }
 }
 
-function fullAtEnd(full: FullSession | null, { stoppedByWatcher }: SessionEnded): FullSession | null {
-  return full === null || stoppedByWatcher ? full : { ...full, did: 'role-had-ended' };
+function fullAtEnd({ full, compactionsSeen }: OnTeam, ended: SessionEnded): FullSession | null {
+  if (full !== null) return ended.stoppedByWatcher ? full : { ...full, did: 'role-had-ended' };
+  const { compactions } = ended.context;
+  const newest = compactions.at(-1);
+  if (newest === undefined || compactions.length <= compactionsSeen) return null;
+  return { at: ended.endedAt, tokens: newest.tokensBefore, did: 'role-had-ended' };
 }
 
 function verdictAfter(
@@ -190,27 +200,32 @@ export async function saveRole(
   const { o, m, card, branch, ticket } = work;
   const { round, ended, result, report } = role;
   const worker = workerOf(round);
+  const { sessionId } = round.order.invocation;
+  const { endedAt: at, context } = ended;
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
-  await ticket.write({
-    ...roleEnded(ticket.story(), {
-      at: ended.endedAt,
-      worker,
-      sessionId: round.order.invocation.sessionId,
-      end: ended.stoppedByWatcher
-        ? `${atLineStart(worker)}: was stopped by temper${whyItWasStopped(role)}`
-        : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
-      cost: ended.usage?.cost_usd ?? 'unknown',
-      report,
-      ending: [
-        ...(isUnaccepted(result) ? [notAcceptedLine(whyTryAgain(result))] : []),
-        ...sessionEnding({ ...ended, temperVersion: m.version }),
-      ],
-      links,
-      missing,
-      next,
-    }),
-    ...place,
+  const before = ticket.story();
+  const warned = {
+    ...before,
+    ...nearlyFull(before, { at, worker, sessionId, context, limit: o.limits.contextTokens }),
+  };
+  const withEnd = roleEnded(warned, {
+    at,
+    worker,
+    sessionId,
+    end: ended.stoppedByWatcher
+      ? `${atLineStart(worker)}: was stopped by temper${whyItWasStopped(role)}`
+      : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
+    cost: ended.usage?.cost_usd ?? 'unknown',
+    report,
+    ending: [
+      ...(isUnaccepted(result) ? [notAcceptedLine(whyTryAgain(result))] : []),
+      ...sessionEnding({ ...ended, temperVersion: m.version }),
+    ],
+    links,
+    missing,
+    next,
   });
+  await ticket.write({ ...withEnd, ...memoryAtEnd(o, role, { ...warned, ...withEnd }), ...place });
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // Until the round is over, a later session of it may prove its work with what this one ran.
   if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);

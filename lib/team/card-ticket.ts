@@ -114,8 +114,10 @@ export async function tryToUnlabel(options: CycleOptions, board: Board, card: Ca
   }
 }
 
+// A story from before temper had one of its parts has nothing in that part.
 export function savedStory(options: Options, ticket: string): CardStory | null {
-  return readJson<CardStory | null>(options, storyFile(options, ticket), null);
+  const saved = readJson<Partial<CardStory> | null>(options, storyFile(options, ticket), null);
+  return saved === null ? null : { ...newStory(options.now()), ...saved };
 }
 
 // Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.

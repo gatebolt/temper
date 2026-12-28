@@ -52,6 +52,8 @@ export type CardWorktree = {
   // Its text when it was last in the branch, up to that commit. Each Check takes .scratch/ out.
   lastText(file: string, upTo: string): string | null;
   filesAt(commit: string): Set<string>;
+  // In bytes. Plain files only, so no links, and no nested repos.
+  fileSizesAt(commit: string): Map<string, number>;
   // The newest main commit in the branch, or in the branch as it was at that commit. The mirror says what main is, as a
   // role can move the clone's refs.
   mainInBranch(at?: string): string;

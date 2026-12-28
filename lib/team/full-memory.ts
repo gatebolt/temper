@@ -53,7 +53,7 @@ function newWorkOf(build: Build, round: Round): NewWork {
 // A role that has reported is done, though temper stopped it before its process ended.
 export function asItEnded(o: CycleOptions, team: OnTeam, round: Round, ended: SessionEnded): SessionEnded {
   if (!ended.stoppedByWatcher) return ended;
-  const byItself: SessionEnded = { ...ended, stoppedByWatcher: false, cause: null };
+  const byItself: SessionEnded = { ...ended, stoppedByWatcher: false, stoppedAfterReport: true, cause: null };
   const { card, progress, worktree } = team;
   try {
     worktree.removeIndexLock();

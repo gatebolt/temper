@@ -74,6 +74,17 @@ test('PROGRESS comes first, and there is none while it is empty', () => {
   assert.deepEqual(others, ticketComments(newStory(STARTED_AT), ROOM));
 });
 
+test('FULL MEMORY comes last, and there is none until a memory was full', () => {
+  const full = { at: at(10, 9), role: 'qa', task: 'card', tokens: null, limit: 200_000, saved: null } as const;
+  const story = storyWith({
+    investigations: ['card: KAN-1', 'investigation: 1'],
+    fullMemory: [{ ...full, did: 'carry-on', result: null }],
+  });
+  const titlesOf = (of: CardStory) => ticketComments(of, ROOM).map(({ heading }) => /\*\*(.*)\*\*/.exec(heading)?.[1]);
+  assert.deepEqual(titlesOf(story), ['STATUS', 'NOTES', 'REPORTS', 'INVESTIGATIONS', 'FULL MEMORY']);
+  assert.ok(!titlesOf(newStory(STARTED_AT)).includes('FULL MEMORY'));
+});
+
 test('STATUS says who works now, what is next, what each step came to and the cost', () => {
   const story = storyWith({
     now: 'the Reviewer is checking task 1',
@@ -399,6 +410,14 @@ test('what a killed session never said is unknown, not zero', () => {
     'versions: temper unknown, Claude Code unknown, superpowers unknown, mattpocock-skills unknown',
     'keys: none',
   ]);
+});
+
+test('a session that temper stopped after its report is not taken for one that was killed from outside', () => {
+  const exit = { code: null, signal: 'SIGTERM' };
+  assert.equal(
+    sessionEnding({ ...ENDED, exit, stoppedAfterReport: true })[0],
+    'exit: signal SIGTERM, stopped by temper after its report, as its memory was full',
+  );
 });
 
 for (const [reportedError, expected] of [

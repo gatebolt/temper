@@ -1,3 +1,5 @@
+import type { FullMemory } from './full-memory.ts';
+
 export type Link = { name: string; url: string };
 export type StepCost = number | 'unknown' | 'none';
 export type CardStory = {
@@ -10,12 +12,21 @@ export type CardStory = {
   now: string;
   next: string | null;
   // `outage`: this step stands for the last looks at `worker`, which all met it.
-  steps: { at: number; text: string; cost: StepCost; outage?: { worker: string; looks: number } }[];
+  // `nearlyFull`: the session whose memory this step warns of.
+  steps: {
+    at: number;
+    text: string;
+    cost: StepCost;
+    outage?: { worker: string; looks: number };
+    nearlyFull?: string;
+  }[];
   notes: { at: number; to: string; text: string | null; links: Link[] }[];
   // `sessionId`: not for a role that was not started.
   reports: { at: number; from: string; sessionId?: string; text: string | null; ending: string[]; links: Link[] }[];
   // `card: <ticket>`, then one text for each look of the Investigator. Empty until the first look.
   investigations: string[];
+  // Oldest first. Empty until a memory was full.
+  fullMemory: FullMemory[];
 };
 
 export function newStory(startedAt: number): CardStory {
@@ -30,5 +41,6 @@ export function newStory(startedAt: number): CardStory {
     notes: [],
     reports: [],
     investigations: [],
+    fullMemory: [],
   };
 }

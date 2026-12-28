@@ -22,6 +22,7 @@ export type SessionEnded = {
   state: 'ended';
   exit: SessionExit;
   stoppedByWatcher: boolean;
+  stoppedAfterReport?: true; // temper stopped it for its full memory, but its report counts
   cause: EndCause;
   reportedError: boolean | null;
   errorText: string;

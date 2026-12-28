@@ -184,6 +184,24 @@ test('a file and the list of files are read as committed', () => {
   assert.deepEqual(worktree.filesAt('HEAD'), new Set(['README.md', 'src/é.ts']));
 });
 
+test('the sizes at a commit are those of plain files only, and not of what is on disk', () => {
+  const { base, worktree } = cardAtWork({ files: { 'README.md': 'old\n', 'gone.txt': 'gone\n' } });
+  write(base, { 'outside.txt': 'much longer than the link itself\n' });
+  symlinkSync(join(base, 'outside.txt'), join(worktree.path, 'link.txt'));
+  git(worktree.path, 'add', 'link.txt');
+  git(worktree.path, 'rm', '-q', 'gone.txt');
+  const commit = commitFiles(worktree.path, { 'src/a é b.ts': 'é\n', 'bin/run': '#!/bin/sh\n' });
+  write(worktree.path, { 'README.md': 'much longer, and not committed\n', 'new.txt': 'new\n' });
+  assert.deepEqual(
+    worktree.fileSizesAt(commit),
+    new Map([
+      ['README.md', 4],
+      ['bin/run', 10],
+      ['src/a é b.ts', 3],
+    ]),
+  );
+});
+
 test('a file is read on disk as it is now, and a link, a folder or nothing at all is no file', () => {
   const { base, worktree } = cardAtWork();
   write(base, { 'outside.txt': 'secret\n' });

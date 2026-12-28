@@ -56,6 +56,7 @@ type Committing = {
 };
 
 const SCRATCH = '.scratch';
+const PLAIN_FILE_WITH_SIZE = /^100\d{3} blob \S+ +(\d+)\t(.+)$/s;
 const TOO_LARGE = new Set(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
@@ -197,11 +198,24 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return new Set(nulSeparated(git('ls-tree', '-r', '-z', '--name-only', commit)));
     },
+    fileSizesAt(commit) {
+      refuseUnsafe();
+      return plainFileSizes(nulSeparated(git('ls-tree', '-r', '-l', '-z', commit)));
+    },
     mainInBranch(at) {
       refuseUnsafe();
       return mainInBranch(at);
     },
   };
+}
+
+function plainFileSizes(entries: readonly string[]): Map<string, number> {
+  return new Map(
+    entries.flatMap((entry): [string, number][] => {
+      const [, size, file] = PLAIN_FILE_WITH_SIZE.exec(entry) ?? [];
+      return file === undefined ? [] : [[file, Number(size)]];
+    }),
+  );
 }
 
 function branchChanges(

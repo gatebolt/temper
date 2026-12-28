@@ -2,80 +2,38 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
-import { designPath, planPath } from '../lib/team/core/card-files.ts';
-import { runCycle } from '../lib/watch/cycle.ts';
+import { designPath } from '../lib/team/core/card-files.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { readStopSteps } from '../lib/watch/stop-steps.ts';
 import { alive } from './helpers/alive.mjs';
 import {
-  architectOf, bash, cleanReview, CODE, commit, engineerOf, GATE, GOOD_WORK, HANG, planOf, report, SKILLS, teamScript, TEST,
-  TWO_TASKS, workOnTwoTasks, writeFile,
+  architectOf, bash, cleanReview, CODE, commit, engineerOf, GOOD_WORK, HANG, report, SKILLS, TEST, TWO_TASKS,
+  workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { atEachWrite } from './helpers/each-write.mjs';
 import { asksUser, edit, session } from './helpers/fix-sessions.mjs';
+import {
+  SLUG, FULL, FILLS_UP, TRIES, SPLIT_REPORT, HALF, QUOTES, PLANNED, poll, pollUntil, timesRan, untilRole, isLetGo,
+  untilBlocked, progressOf, statusOf, fullOnCard, savedAt, whatTemperDid, untilFull, inRepo, building, splitsInto,
+  finishes, killedWhen,
+} from './helpers/full-memory.mjs';
 import { longCall, MINUTE } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { DOWN, moveUnseen, watchUntilStopped } from './helpers/stopped-watcher.mjs';
-import { kill, pullRequests, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
+import { pullRequests, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, git, setup, story } from './helpers/watch-setup.mjs';
+import { count, git } from './helpers/watch-setup.mjs';
 
-const SLUG = 'kan-1-export-csv';
-const SIZE = 210_000;
-const FULL = { compact: SIZE };
-const FILLS_UP = [FULL, HANG];
-const TRIES = { tries: 300 };
-const KILLED = 'temper was killed';
-const SPLIT_REPORT = 6;
-const REPORT_WITHOUT_FAILING_TEST = 3;
-const HALF = "export const toCsv = () => 'half';";
 const [FIRST, SECOND] = TWO_TASKS;
-const QUOTES = { code: 'lib/export/quotes.ts', test: 'test/export-quotes.test.ts', criteria: 'C2' };
-const PLANNED = ['architect card', 'tech-lead card'];
 const LEFT_BY_REVIEWER = 'export const tried = true;';
 const DESIGN_FOR_TWO = workOnTwoTasks()['architect card'];
 
 afterEach(stopWatchers);
 
-const poll = (t) => runCycle(t.opts);
-const pollUntil = (t, isTrue, what) => waitFor(async () => (await poll(t), isTrue()), what, TRIES);
-const timesRan = (t, worker) => rolesThatRan(t).filter((ran) => ran === worker).length;
-const untilRole = (t, worker, times = 1) =>
-  pollUntil(t, () => timesRan(t, worker) === times, `${worker} to start for time ${times}`);
-const isLetGo = (t) => memoOf(t.opts).build === null;
-const untilBlocked = (t, needsYou = 1) =>
-  pollUntil(t, () => t.columnNow('s') === 'Blocked' && isLetGo(t) && t.needsYou('s').length === needsYou, 'the card to be Blocked');
-const worktreeOf = (t) => join(t.clone(), '.claude', 'worktrees', SLUG);
-const progressOf = (t) => t.comment('s', 'PROGRESS');
-const statusOf = (t) => t.comment('s', 'STATUS');
 const notesOf = (t) => t.comment('s', 'NOTES');
-const fullOnCard = (t) => count(progressOf(t), '- temper: memory full');
-const whatTemperDid = (t) =>
-  [...t.events().matchAll(/note — the memory of (.*) was full, at 210000 tokens: (.*)$/gm)].map(([, who, did]) => `${who}: ${did}`);
-const untilFull = (t, times) => pollUntil(t, () => whatTemperDid(t).length === times, `full memory ${times}`);
 const roundsOf = (t, worker) => t.prompts()
   .map((prompt) => /\/handoffs\/[^./]+\.[^./]+\.r(\d+)\./.exec(prompt)[1])
   .filter((_, i) => rolesThatRan(t)[i] === worker);
-const savedAt = (t) => /memory full, .* tokens, [\da-f]+\.\.([\da-f]+)/.exec(progressOf(t))[1];
-const inRepo = (t, ...args) => git(['-C', worktreeOf(t), ...args]);
-const setScript = (t, work) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
-
-async function building(work) {
-  const t = await setup({ cards: [story()], gates: GATE });
-  t.fetch = globalThis.fetch;
-  t.opts.fetch = (...request) => t.fetch(...request);
-  setScript(t, typeof work === 'function' ? work(t) : work);
-  return t;
-}
-
-const splitsInto = (into, ...tasks) => session(
-  writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)),
-  report(SPLIT_REPORT, ['tasks: 4', `tasks: ${tasks.length}`], ['split-into: 2', `split-into: ${into}`]),
-);
-
-// Its code was on the branch before this session, so its test can no longer fail before code.
-const finishes = (task) =>
-  [...engineerOf(task).slice(0, -1), report(REPORT_WITHOUT_FAILING_TEST, [TEST, task.test])];
 
 // The Engineer of the only task fills up before its first commit, and the Tech lead splits the task in two.
 const splitCard = (engineerAfter, techLeadAfter = [splitsInto(2, FIRST, SECOND)]) => ({
@@ -289,16 +247,6 @@ describe('a role that is done or gone when its memory is seen to be full', { con
 });
 
 describe('temper, Kaneo or the user gets in between', { concurrency: 1 }, () => {
-  async function killedWhen(t, isReached, what) {
-    t.fetch = async (url, init) => {
-      if (isReached()) throw new Error(KILLED);
-      return globalThis.fetch(url, init);
-    };
-    await waitFor(() => poll(t).then(() => false, isReached), what, TRIES);
-    await kill(t);
-    t.fetch = globalThis.fetch;
-  }
-
   const SPLIT = { work: splitCard([[HANG]], [[HANG]]), full: 'engineer 1', next: 'tech-lead card' };
   const FRESH = { work: { 'architect card': [FILLS_UP, [HANG]] }, full: 'architect card', next: 'architect card' };
   for (const [then, { work, full, next }] of [['split', SPLIT], ['fresh', FRESH]]) {

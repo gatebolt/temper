@@ -9,3 +9,7 @@ export function limitInUse(setting: number | null): number {
 export function warnsAt(limit: number): number {
   return Math.round(limit * WARNING_SHARE);
 }
+
+export function percentOf(limit: number, tokens: number): number {
+  return Math.round((tokens / limit) * 100);
+}

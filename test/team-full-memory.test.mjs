@@ -98,6 +98,8 @@ test('a report counts, and its cost once, though temper meets an error right aft
   assert.match(t.needsYou()[0], /ENOSPC/);
   assert.match(t.comment('PROGRESS'), /- engineer, task 1, round 1: passed, /);
   assert.doesNotMatch(t.comment('PROGRESS'), /memory full/);
+  assert.match(t.comment('REPORTS'), /^exit: signal SIGTERM, stopped by temper after its report, as its memory was full$/m);
+  assert.match(t.comment('FULL MEMORY'), /^temper did: nothing, as the role had ended\nresult: the Engineer finished$/m);
   assert.equal(count(logOf(t), 'role ended — the Engineer'), 1);
   assert.equal(stateOfCard(t).costUsd, 3 * COST);
   const { sessions } = t.o.paths;
