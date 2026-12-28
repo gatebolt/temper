@@ -103,7 +103,7 @@ test('a healthy VM with a card building', async () => {
     text,
     `temper ${VERSION}   running since 09:12
 Auto-update: on — hasn't run yet; next run tomorrow 03:22
-Limits: stall off, cost off — temper limits sets them
+Limits: stall 15 min, cost off — temper limits changes them
 
 Checks
   ✓ Node ${NODE}, git 2.43, gh 2.107, Claude Code 2.1.351 (signed in)
@@ -136,15 +136,15 @@ describe('the Limits line', { concurrency: 4 }, () => {
   const limitsLine = async (t: Awaited<ReturnType<typeof healthy>>) =>
     (await status(t)).text.split('\n').find((line) => line.startsWith('Limits:'));
 
-  test('status says both are off when nothing is set', async () => {
-    assert.equal(await limitsLine(await healthy()), 'Limits: stall off, cost off — temper limits sets them');
+  test('status shows the stall time in use when nothing is set', async () => {
+    assert.equal(await limitsLine(await healthy()), 'Limits: stall 15 min, cost off — temper limits changes them');
   });
 
   test('status shows the values when set', async () => {
     const t = await healthy();
     writeWatchKey(t.home, 'stallMinutes', 30);
     writeWatchKey(t.home, 'cardCostLimitUsd', 40);
-    assert.equal(await limitsLine(t), 'Limits: stall 30 min (no effect yet), cost $40.00 — temper limits changes them');
+    assert.equal(await limitsLine(t), 'Limits: stall 30 min, cost $40.00 — temper limits changes them');
   });
 
   test("status says unknown when watch.json can't be read", async () => {

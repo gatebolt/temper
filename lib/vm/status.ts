@@ -85,8 +85,6 @@ type LimitSettings = { stallMinutes: number | null; cardCostLimitUsd: number | n
 export function limitsLine(settings: LimitSettings | null): string {
   if (settings === null) return `Limits: unknown — ${WATCH_SHOWN} can't be read`;
   const { stallMinutes, cardCostLimitUsd } = settings;
-  if (stallMinutes === null && cardCostLimitUsd === null)
-    return 'Limits: stall off, cost off — temper limits sets them';
   const stall = said('stall', stallMinutes);
   const cost = said('cost', cardCostLimitUsd);
   return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;

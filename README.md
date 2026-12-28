@@ -627,11 +627,11 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
-- **`temper limits`** shows the stall time and the cost limit per card, both off by default.
-  `temper limits stall 30` saves a stall time, which has no effect until
-  [TEMPER-126](#what-temper-builds-today), the stall limit;
+- **`temper limits`** shows the stall time and the cost limit per card.
+  `temper limits stall 30` sets how long a role is quiet before temper looks at it: at
+  least 15 minutes, which is also what `off` means;
   `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
-  without a `$`); `off` removes either. A running watcher uses a new cost limit from its
+  without a `$`), and `off` removes that limit. A running watcher uses new limits from its
   next card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
@@ -764,7 +764,8 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-126: the stall limit, and fixing a finished pull request after a restart
+- TEMPER-126: stopping a role that is stuck, and fixing a finished pull request after a
+  restart
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
@@ -1145,14 +1146,19 @@ card, with no restart.
 
 ### Budgets
 
-There is no total time limit, and no limit at all unless you set one:
+There is no total time limit, and no cost limit unless you set one:
 
 - **Cost.** `temper limits cost 40` caps a card at $40, summed over all its sessions.
   It is checked before each role starts, so one session can run past it. The card then
   goes to Blocked. A running watcher picks the change up from its next card.
-- **Stall.** `temper limits stall 30` is saved, but it has no effect until TEMPER-126,
-  the stall limit. Until then, a session that truly hangs holds the watcher until
-  `temper stop`.
+- **Stall.** A role that prints nothing for 15 minutes gets a look, and
+  `temper limits stall 30` makes that 30. The Investigator, in a session of its own beside
+  the role, reads the role's log and worktree, and looks at what runs on the machine. It
+  changes nothing there, and the role goes on meanwhile. A look takes at most 15 minutes,
+  and the next one comes 15 minutes after it ended, for as long as the role stays quiet.
+  What each look found is on the card, and its cost counts as the card's. Until
+  TEMPER-126, temper stops no role that a look finds stuck, and only says so in its log: a
+  session that truly hangs holds the watcher until `temper stop`.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
@@ -1601,7 +1607,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (no effect until TEMPER-126, the stall limit) and `cardCostLimitUsd` (both set by `temper limits`; absent means no limit), `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it; absent means 15) and `cardCostLimitUsd` (absent means no limit), both set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
