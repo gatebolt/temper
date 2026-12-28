@@ -1,6 +1,6 @@
 import { oneLine } from '../../../watch/text.ts';
 import type { Verdict } from '../decisions/quiet-role.ts';
-import { listLines } from '../line-format.ts';
+import { listLines, minutesInWords } from '../line-format.ts';
 import { taskText } from '../parties.ts';
 import type { HandoffName } from '../types.ts';
 import { dateAndTime } from './comments.ts';
@@ -37,7 +37,7 @@ function blockOf(number: number, look: Investigation): string {
     `investigation: ${number}`,
     `time: ${dateAndTime(at)} UTC`,
     `role: ${about.role}, ${taskText(about.task)}`,
-    `quiet for: ${quietMinutes} minutes`,
+    `quiet for: ${minutesInWords(quietMinutes)}`,
     `running: ${running === null ? 'nothing that temper can see' : oneLine(running)}`,
     `result: ${verdict.result}`,
     `cause: ${oneLine(stopBecause ?? verdict.cause)}`,

@@ -10,6 +10,7 @@ import {
 } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
+import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
@@ -319,7 +320,7 @@ export function lookEnded(
   const { ticket, at, worker, quietMinutes, verdict, metOutage, session } = look;
   const investigations = withInvestigation(ticket, before, look);
   const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
-  const text = `The Investigator looked at ${worker}, quiet for ${quietMinutes} minutes: ${verdict.result}, ${cause}`;
+  const text = `The Investigator looked at ${worker}, quiet for ${minutesInWords(quietMinutes)}: ${verdict.result}, ${cause}`;
   if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, investigations };
   const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
   const investigator = `the Investigator, about ${worker}`;

@@ -147,6 +147,12 @@ describe('the Limits line', { concurrency: 4 }, () => {
     assert.equal(await limitsLine(t), 'Limits: stall 30 min, cost $40.00 — temper limits changes them');
   });
 
+  test('status shows a stall time shorter than the default as it is', async () => {
+    const t = await healthy();
+    writeWatchKey(t.home, 'stallMinutes', 5);
+    assert.equal(await limitsLine(t), 'Limits: stall 5 min, cost off — temper limits changes them');
+  });
+
   test("status says unknown when watch.json can't be read", async () => {
     const t = await healthy();
     writeFileSync(join(t.home, '.config', 'temper', 'watch.json'), '{ nope');

@@ -1,13 +1,13 @@
 const MINUTE = 60_000;
 const LOOKS_WITHOUT_PROGRESS = 4;
-export const LOOK_AGAIN_MS = 15 * MINUTE;
-const SHORTEST_QUIET_MS = 15 * MINUTE;
+const DEFAULT_STALL_MINUTES = 15;
 
 export type Looks = {
   withoutProgress: number;
   lastLookAt: number | null; // when it ended
   lastLook: string | null;
   notBefore: number | null; // Claude takes no requests until then, unless the role speaks
+  waitsInARow: number;
 };
 export type Verdict = {
   result: 'working' | 'no progress' | 'stuck' | 'failed';
@@ -18,7 +18,7 @@ type Quiet = { lastActivityAt: number; quietMs: number };
 type AtLook = { startedAt: number; now: number; lastActivityAt: number; notBefore: number | null };
 
 export function quietMsFrom(stallMinutes: number | null): number {
-  return Math.max((stallMinutes ?? 0) * MINUTE, SHORTEST_QUIET_MS);
+  return (stallMinutes ?? DEFAULT_STALL_MINUTES) * MINUTE;
 }
 
 export function isTimeToLook({ now, ...quiet }: Quiet & { now: number }, looks: Looks): boolean {
@@ -28,7 +28,7 @@ export function isTimeToLook({ now, ...quiet }: Quiet & { now: number }, looks: 
 export function nextLookAt({ lastActivityAt, quietMs }: Quiet, { lastLookAt, notBefore }: Looks): number {
   const lookedSinceItSpoke = lastLookAt !== null && lastLookAt > lastActivityAt;
   if (!lookedSinceItSpoke) return lastActivityAt + quietMs;
-  return Math.max(lastActivityAt + quietMs, lastLookAt + LOOK_AGAIN_MS, notBefore ?? 0);
+  return Math.max(lastLookAt + quietMs, notBefore ?? 0);
 }
 
 export function spokeAfterLastLook({ lastLookAt }: Looks, lastActivityAt: number): boolean {
@@ -37,7 +37,9 @@ export function spokeAfterLastLook({ lastLookAt }: Looks, lastActivityAt: number
 
 // What a role did before it last spoke says nothing about its silence now.
 export function looksSince(looks: Looks, lastActivityAt: number): Looks {
-  return spokeAfterLastLook(looks, lastActivityAt) ? { ...looks, withoutProgress: 0, lastLook: null } : looks;
+  return spokeAfterLastLook(looks, lastActivityAt)
+    ? { ...looks, withoutProgress: 0, lastLook: null, waitsInARow: 0 }
+    : looks;
 }
 
 export function afterLook(
@@ -48,12 +50,16 @@ export function afterLook(
   const before = looksSince(looks, lastActivityAt);
   const spokeDuringLook = lastActivityAt > startedAt;
   if (spokeDuringLook) {
-    return { looks: { withoutProgress: 0, lastLookAt: now, lastLook: null, notBefore: null }, stopBecause: null };
+    return {
+      looks: { withoutProgress: 0, lastLookAt: now, lastLook: null, notBefore: null, waitsInARow: 0 },
+      stopBecause: null,
+    };
   }
   const withoutProgress = countWithoutProgress(before.withoutProgress, verdict);
   const lastLook = verdict.result === 'failed' ? before.lastLook : `${verdict.result}, ${verdict.cause}`;
+  const waitsInARow = notBefore === null ? 0 : before.waitsInARow + 1;
   return {
-    looks: { withoutProgress, lastLookAt: now, lastLook, notBefore },
+    looks: { withoutProgress, lastLookAt: now, lastLook, notBefore, waitsInARow },
     stopBecause: whyStop(verdict, withoutProgress),
   };
 }

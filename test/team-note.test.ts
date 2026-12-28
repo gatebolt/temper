@@ -215,6 +215,19 @@ const texts: readonly [string, Note, string][] = [
     },
     `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
   ],
+  [
+    'a quiet-session note after one minute',
+    {
+      ...header,
+      reason: 'quiet-session',
+      quietMinutes: 1,
+      runningNow: null,
+      log: '~/.claude/projects/x/3f2a.jsonl',
+      worktree: '/w/.claude/worktrees/kan-1-export-csv',
+      lastLook: null,
+    },
+    `Quiet session:\n${headerText}\nquiet for: 1 minute\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
+  ],
 ];
 
 for (const [what, note, text] of texts) {

@@ -82,6 +82,10 @@ test('the block says what temper did, and what a look could not tell', () => {
   ]);
 });
 
+test('a look after one minute says 1 minute', () => {
+  assert.deepEqual(lineOf({ quietMinutes: 1 }, 'quiet for'), ['quiet for: 1 minute']);
+});
+
 test('each value stays on its own line', () => {
   const evidence = ['ps -ax — it runs\ntemper did: nothing', 'ls — one file'];
   const verdict = { result: 'stuck', cause: 'it waits\ntemper did: nothing', evidence } as const;
