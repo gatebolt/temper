@@ -36,3 +36,4 @@
 | 32 | 4 | `lib/team/cited-lines.ts:10` | `localhost:5432 — …` and `14:05 — …` have the form of a line in a file, so such a look is `failed` (probed); the rules allow neither form | |
 | 33 | 4 | `lib/team/card-ticket.ts:61` | finding 28 is left in one order: an outage at a last chance, then a refusal for good, drops the wrong look (by reading). Finding 28 itself is fixed in task 4 | |
 | 34 | 4 | `lib/team/round.ts:103` | a refused report whose leftover git was killed keeps `index.lock`, and the next note then Blocks the card | |
+| 35 | 4 | `test/team-stopped-cards.test.mjs:477` | the save now fails in `removeIndexLock`, so `git merge --abort`, which the name of the test is about, never runs | |
