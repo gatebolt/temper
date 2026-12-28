@@ -84,8 +84,14 @@
 | 80 | 7b | `openBoard` in `lib/watch` | takes a board out of `skipped` before `m.ctxs` is replaced: when Kaneo then fails, its Blocked cards are missing with no `Not read` line for a while (probed) | |
 | 81 | 7b | `lib/vm/running-watcher.ts:18` | a clock set back between two watchers shows the old list until the first report (probed); a watcher that ends by itself with a card at work can give its last list for some seconds (by reading) | |
 | 82 | 7b | `README.md:672`, `lib/vm/update.ts` | a line that is not wrapped; the file has 462 lines, as before this task | |
-| 83 | 8a | `lib/watch` | after `temper resume`, while Safety Net can't be installed, STATUS still says "temper is paused" | |
+| 83 | 8a | `lib/watch` | after `temper resume`, while Safety Net can't be installed, STATUS still says "temper is paused" | fixed in task 8a, round 1 |
 | 84 | 8a | the test of step 2 | also passes without the label check in `workflow.ts`, so it doesn't guard that line | |
 | 85 | 8a | `lib/team/restored-card.ts:316-329` | when only the first of two reads of the branches fails, the card is told "temper has no work of the team to go on from", which is false; Ready still restores it (by reading) | |
 | 86 | 8a | `lib/watch/cut-off-cards.ts`, `user-moves.ts` | on a computer with no saved story a held card keeps its older STATUS until the build writes (by reading) | |
 | 87 | 8a | `lib/team/core/ticket/older-build.ts:6` | a card whose branch was deleted before the first step, moved to Ready while temper was off, says "from another computer" on the same one (by reading) | |
+| 88 | 8b | `lib/keys.ts`, `endSession` | when the current key can't be deleted, the older ones are not tried; the next start deletes them | |
+| 89 | 8b | `lib/watch/user-moves.ts:34`, `notLookedAt` | a Ready card on which git or GitHub fails for good stays there with one line in the log and nothing on the card | |
+| 90 | 8b | `lib/branch-clean-up.ts` | files that the user makes in the worktree of a merged card during a long outage of GitHub are deleted once it is back | |
+| 91 | 8b | `lib/branch-clean-up.ts`, `leftBranches` | a `to-clean.json` that can't be read holds up the upkeep of that pull request until somebody deletes the file; `prs.json` is the same | |
+| 92 | 8a | `lib/team/half-written.ts:21` | one half-written file that is named keeps the others too; with a conflict marker in another, none of the role's work is saved (rare; the fix is in review 8a, fix round 2). Look at it early | |
+| 93 | 8b | `lib/watch/initiatives.ts` | older than this pull request: Kaneo moves an Initiative to Blocked and refuses the comment, so temper forgets that it Blocked it and never frees it (by reading) | |
