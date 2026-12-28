@@ -46,7 +46,7 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 **The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands:** no code yet, nothing pushed, no pull request. Main is merged up to 72219c74 (#74). The whole design was attacked once and corrected; each task's own design is still attacked before its code. Next is session 1: tasks 1 and 2.
+**Where it stands (2026-12-28, after session 1):** tasks 1 and 2 are built, reviewed and green in CI (2cc1ce9c). Draft pull request #75 is open. Main is merged up to 72219c74 (#74). Next is session 2: tasks 3 and 4. `design-corrections.md` wins over this plan, and has what tasks 3 and 5 must take over. Task 3 starts with the attack on its design.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -200,14 +200,14 @@ export type FullMemory = {
 
 **Interfaces:** Produces `memory-limit.ts` as above; `WatchSettings.contextTokens: number | null`; `o.limits.contextTokens: number`.
 
-- [ ] **Tests, each seen failing:**
+- [x] **Tests, each seen failing:**
   - `temper limits context 150000` stores `contextTokens: 150000` and says `Context limit set to 150,000 tokens. A running watcher uses it from its next card.`
   - `context off` removes the key and says `200,000 tokens, the default`.
   - `context 99999` exits 1, changes nothing, and names 100,000 as the lowest value that Claude Code accepts. `0`, `1.5`, `200k` and text are refused.
   - `temper limits` shows all three limits; the help states the default and the lowest value.
   - `watch.json` with `contextTokens: 5` is refused by name, as other bad values are.
   - Contract: the environment of a started role has `CLAUDE_CODE_AUTO_COMPACT_WINDOW` with the limit in use, also over a value in the watcher's own environment. The Investigator gets it too.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): add temper limits context`.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): add temper limits context`.
 
 ### Task 2: A full memory in the card's history
 
@@ -225,13 +225,13 @@ export type FullMemory = {
 - One report never has both `split-into` and `split`.
 - PROGRESS lines: `temper: memory full, <worker>, at <tokens|unknown> tokens, <range so far>, then split` (or `then fresh`), read back exactly.
 
-- [ ] **Tests, each seen failing:** one for each rule above, and:
+- [x] **Tests, each seen failing:** one for each rule above, and:
   - the round of a split task keeps its `startCommit`, so the Reviewer's range holds the work from before the split;
   - a memory that fills up between two failed fixes does not change what `whatNow` says;
   - a task split, then split again with new commits, is split; without them it goes to the user;
   - an Engineer on a split task whose test passes at once has its report accepted with a reason, and without one refused;
   - every event written to PROGRESS and read back walks to the same next step (contract).
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): decide what follows a full memory`.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): decide what follows a full memory`.
 
 ### Task 3: Stopping the role and going on
 

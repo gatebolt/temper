@@ -112,3 +112,7 @@ QA and the Check, once, on everything together
 - `.scratch/context-size-and-card-splits/` has `spec.md`, `decisions.md` (which wins) and `plan.md`: 10 tasks in 6 sessions.
 - **Next:** a fresh session in that worktree with `/temper:work build`. It does not ask the start line again. Session 1 builds tasks 1 and 2, and opens the draft pull request after task 1.
 - Tests: none run yet. The design was only read against the code.
+
+**Handover after session 1 (2026-12-28): tasks 1 and 2 are done.**
+- Draft pull request #75, CI green on 2cc1ce9c. `plan.md`, "Where it stands", says what is next.
+- Rulings of Claude, for the user to correct: the limit goes in the settings file that temper writes for each session; a report on a full task has no `points`; the notes name a range of commits; an Engineer and a Reviewer on a split task get a third small note, but not an Engineer in a fix round; CI has 45 test jobs in place of 43.
