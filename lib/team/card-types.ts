@@ -53,7 +53,12 @@ export type CardWorktree = {
 };
 // The newest commit of the card's branch. Unknown when the clone could not be read.
 export type BranchTip = { commit: string | null };
-export type RoleOrder = { invocation: Invocation; model: Model; worktree: string };
+export type RoleOrder = {
+  invocation: Invocation;
+  model: Model;
+  worktree: string;
+  looksAt?: string; // the worktree of the role that this session looks at, and only reads
+};
 export type MissingFile = { name: string; reason: string; keptAt: string | null; refused: boolean };
 export type Attached = { links: Link[]; missing: MissingFile[] };
 export type SessionFiles = {

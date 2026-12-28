@@ -86,6 +86,7 @@ const quietNote: Note = {
   quietMinutes: 15,
   runningNow: null,
   log: 'session.jsonl',
+  worktree: '/w/.claude/worktrees/kan-1-export-csv',
   lastLook: null,
 };
 

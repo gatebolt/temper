@@ -730,6 +730,59 @@ test('known pass-throughs the guard does not see', async () => {
     'compose file with a host mount');
 });
 
+// A look of the Investigator, from its own worktree, at a role that works in another.
+async function lookAtARole() {
+  const [role, own] = ['kan-1-export-csv', 'look-1'].map((name) => join(loop, '.claude', 'worktrees', name));
+  for (const dir of [role, own]) await mkdir(dir, { recursive: true });
+  const context = join(dirname(contextFile), 'look.context.json');
+  await writeFile(context, JSON.stringify({ ...contextFacts, readOnlyDir: role }));
+  return { role, own, ask: (tool, input) => decide(tool, input, own, context), run: (command) => decide('Bash', { command }, own, context) };
+}
+
+test('a look reads the worktree of the role', async () => {
+  const { role, ask, run } = await lookAtARole();
+  await assertAllowed(ask('Read', { file_path: join(role, 'src', 'app.js') }), 'Read');
+  for (const command of [
+    `cat ${role}/src/app.js`, `ls -la ${role} > /dev/null`, `cp ${role}/out.log /tmp/out.log`,
+    `git -C ${role} status --short`, `cd ${role} && git diff --stat | head`, `git -C ${role} log -3 --oneline`,
+    `git -C ${role} show HEAD:a`, `git -C ${role} blame a`, `git -C ${role} ls-files`, `git -C ${role} ls-tree HEAD`,
+    `git -C ${role} cat-file -p HEAD`, `git -C ${role} rev-parse HEAD`, `git -C ${role} merge-base HEAD main`,
+    'git worktree list',
+  ]) await assertAllowed(run(command), command);
+});
+
+test("a look can't change the worktree of the role", async () => {
+  const { role, ask, run } = await lookAtARole();
+  const reason = /kan-1-export-csv(\/\S+)? is in the worktree of the role that you look at: read it, and change nothing there$/;
+  for (const tool of ['Write', 'Edit']) assert.match((await ask(tool, { file_path: join(role, 'a.js') })).reason, reason);
+  for (const command of [
+    `touch ${role}/a`, `echo x > ${role}/a`, `cd ${role} && echo x > a`, `cd ${role} && rm -rf src`, `mv ${role}/a /tmp/a`,
+    `sed -i s/a/b/ ${role}/a`, `git -C ${role} commit -am x`, `git -C ${role} stash`, `git -C ${role}/src checkout -- .`,
+    `cd ${role} && git commit -am x`, `cd ${role} && git stash`, `cd ${role} && git checkout -- a`,
+    `cd ${role}; git add -A`, `bash -c 'cd ${role} && git reset HEAD~1'`,
+  ]) assert.match((await run(command)).reason ?? 'allowed', reason, command);
+});
+
+test("a look can't reach the worktree of the role through git's own options, or remove it", async () => {
+  const { role, run } = await lookAtARole();
+  for (const command of [
+    `git --work-tree=${role} checkout -- .`, `git --work-tree ${role} checkout -- .`, `GIT_WORK_TREE=${role} git checkout -- .`,
+    `git --git-dir=${role}/.git add -A`, `git worktree remove ${role}`, 'git worktree remove kan-1-export-csv',
+    `git worktree move ${role} /tmp/x`,
+  ]) await assertDenied(run(command), command);
+});
+
+test('a look writes in its own worktree, and a role that looks at nobody is as before', async () => {
+  const { role, own, ask, run } = await lookAtARole();
+  await assertAllowed(ask('Write', { file_path: join(own, 'report.md') }), 'Write its report');
+  for (const command of ['touch a', 'git add -f report.md && git commit -m x', `cd ${role} && cd ${own} && git add a`]) {
+    await assertAllowed(run(command), command);
+  }
+  for (const command of [`touch ${role}/a`, `git -C ${role} commit -am x`, `git --work-tree=${role} status`]) {
+    await assertAllowed(bash(command, role), command);
+  }
+});
+
 test('the guard launcher denies when its body cannot load', async () => {
   const broken = tempDir('temper-guard-broken-');
   await mkdir(join(broken, 'bin'));

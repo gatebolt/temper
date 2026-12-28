@@ -52,7 +52,14 @@ export type Note = NoteHeader &
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
     | { reason: 'investigate'; problem: string }
-    | { reason: 'quiet-session'; quietMinutes: number; runningNow: string | null; log: string; lastLook: string | null }
+    | {
+        reason: 'quiet-session';
+        quietMinutes: number;
+        runningNow: string | null;
+        log: string;
+        worktree: string; // of the role that is quiet
+        lastLook: string | null;
+      }
     | { reason: 'question'; questions: Questions }
     | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
     | { reason: 'changes-requested'; comments: [RequestedChange, ...RequestedChange[]] }

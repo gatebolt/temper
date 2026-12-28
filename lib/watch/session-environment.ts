@@ -23,6 +23,7 @@ type SessionToSpawn = {
   safetyNetDir: string;
   sessionKeyFile: string;
   snapshots: SnapshotPaths;
+  readOnlyDir?: string;
 };
 
 const writeSettings = (o: Options, session: SessionToSpawn) =>
@@ -40,6 +41,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     keyFile: keyFilePath(o.home),
     botFile: botFilePath(o.home),
     snapshots: session.snapshots,
+    readOnlyDir: session.readOnlyDir,
   });
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.

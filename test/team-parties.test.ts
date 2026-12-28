@@ -29,6 +29,7 @@ test("expectedAbout: a look at a quiet session is about the note's work, not the
     quietMinutes: 15,
     runningNow: null,
     log: 'session.jsonl',
+    worktree: '/w/.claude/worktrees/kan-1-export-csv',
     lastLook: null,
   } as const;
   assert.deepEqual(expectedAbout({ task: 'card', round: 1 }, note), note.about);

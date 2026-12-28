@@ -12,10 +12,11 @@ export type Context = {
   mirrorsDir: string; trashDir?: string;
   kaneoUrl?: unknown;
   protectedDirs?: string[];
+  readOnlyDir?: string;
 };
 export type Env = {
   home: string; clone: string; worktrees: string; stateDir: string; safetyNetDir: string; mirrorsDir: string;
-  trashDir: string | null; protectedDirs: string[];
+  trashDir: string | null; protectedDirs: string[]; readOnlyDir: string | null;
   tmp: string[]; projectId: string; kaneoUrl: string; cwd: string;
 };
 
@@ -40,6 +41,7 @@ export function environment(ctx: Context, cwd: unknown): Env {
     mirrorsDir: realish(ctx.mirrorsDir),
     trashDir: typeof ctx.trashDir === 'string' ? realish(ctx.trashDir) : null,
     protectedDirs: (Array.isArray(ctx.protectedDirs) ? ctx.protectedDirs : []).map((d) => realish(d)),
+    readOnlyDir: typeof ctx.readOnlyDir === 'string' ? realish(ctx.readOnlyDir) : null,
     tmp: [...new Set([realish(os.tmpdir()), realish('/tmp')])],
     projectId: ctx.projectId,
     kaneoUrl: typeof ctx.kaneoUrl === 'string' ? ctx.kaneoUrl.replace(/\/+$/, '') : '',
@@ -83,6 +85,12 @@ export function checkReadWords(words: string[], env: Env, cwd: string) {
   }
 }
 
+// The worktree of the role that an Investigator looks at.
+export function readOnlyReason(p: string, env: Env) {
+  if (!env.readOnlyDir || !inside(p, env.readOnlyDir)) return null;
+  return `${p} is in the worktree of the role that you look at: read it, and change nothing there`;
+}
+
 function protectedWriteReason(p: string, env: Env) {
   if (inside(p, env.safetyNetDir)) return `${p} is Safety Net's config`;
   if (inside(p, env.stateDir)) return `${p} is in the watcher's state dir`;
@@ -92,7 +100,7 @@ function protectedWriteReason(p: string, env: Env) {
   if (inside(p, env.clone) && !strictlyInside(p, env.worktrees)) {
     return `${p} is in the clone outside .claude/worktrees/`;
   }
-  return null;
+  return readOnlyReason(p, env);
 }
 
 // A file tool's write: protected paths first, then only the worktrees and the temp dir.

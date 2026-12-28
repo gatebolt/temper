@@ -20,7 +20,12 @@ import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
 import { pausedNow } from './watch/pause.ts';
-import { deleteFilesOfKilledSessions, deleteLeftovers, reapLeftovers } from './watch/leftovers.ts';
+import {
+  deleteFilesOfKilledSessions,
+  deleteLeftLooks,
+  deleteLeftScratchClones,
+  reapLeftovers,
+} from './watch/leftovers.ts';
 import { safetyNetReady } from './watch/safety-net-ready.ts';
 import { runCycle } from './watch/cycle.ts';
 
@@ -94,8 +99,9 @@ async function startUp(o: Options, m: Memo) {
   o.post(`watch: started — temper ${versionText(m.version)}`);
   o.post(UNSANDBOXED_WARNING);
   await reapLeftovers(o);
+  await deleteLeftLooks(o);
   await deleteFilesOfKilledSessions(o);
-  await deleteLeftovers(o);
+  await deleteLeftScratchClones(o);
   // Before Kaneo is asked anything: it may be refusing the sign-in, and a command may be waiting on the pause.
   pausedNow(o, m);
   // Any other failure here is tried again by the first cycle.

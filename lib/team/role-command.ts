@@ -9,6 +9,9 @@ import type { Invocation } from './core/types.ts';
 
 export type TeamContext = { options: CycleOptions; safetyNetDir: string; clone: string; projectId: string };
 
+// A git status in the worktree of a role at work would take its index.lock, and the role's own commit would fail.
+const WITHOUT_GIT_LOCKS = { GIT_OPTIONAL_LOCKS: '0' };
+
 const BRIEFS = new URL('./briefs/', import.meta.url);
 
 const brief = (name: string) => readFileSync(new URL(`${name}.md`, BRIEFS), 'utf8');
@@ -33,7 +36,7 @@ export function deleteSettingsFiles({ paths }: Pick<Options, 'paths'>, sessionId
 
 export function roleCommand(
   { options, safetyNetDir, clone, projectId }: TeamContext,
-  { invocation, model, worktree }: RoleOrder,
+  { invocation, model, worktree, looksAt }: RoleOrder,
   { prompt, keyFile, temporaryFolder }: { prompt: string; keyFile: string; temporaryFolder: string },
 ): Spawn {
   const files = roleSessionFiles(options, invocation.sessionId);
@@ -48,6 +51,7 @@ export function roleCommand(
     safetyNetDir,
     sessionKeyFile: keyFile,
     snapshots: { worktree, file: files.snapshots },
+    readOnlyDir: looksAt,
   });
   return {
     ...spawn,
@@ -56,6 +60,7 @@ export function roleCommand(
       ...spawn.env,
       TMPDIR: temporaryFolder,
       BASH_MAX_TIMEOUT_MS: String(timeForEveryGate(invocation.gates)),
+      ...(looksAt === undefined ? {} : WITHOUT_GIT_LOCKS),
     },
   };
 }

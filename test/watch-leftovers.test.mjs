@@ -4,12 +4,13 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { alive } from './helpers/alive.mjs';
+import { makeRepo } from './helpers/git-fixture.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { runWatcher } from '../lib/watch.ts';
 import { temperProcess } from './helpers/temper-process.ts';
-import { count, setup, sleep, start } from './helpers/watch-setup.mjs';
+import { count, git, setup, sleep, start } from './helpers/watch-setup.mjs';
 
 test('a leftover card session is stopped when the watcher starts; one not carrying its run id is left', async () => {
   const t = await setup();
@@ -107,6 +108,66 @@ test("a scratch clone that can't be deleted is said, and the watcher starts", { 
   await start(t);
   assert.deepEqual(left.map(existsSync), [true, false, false]);
   assert.match(t.events(), /^watch: note — could not delete ~\/\.local\/state\/temper-watch\/land\/KAN-1-aB3_x9: EACCES/m);
+});
+
+// A clone with the worktree of a role and those of looks, as a killed watcher leaves them.
+function looksIn(t, { repo = 'app', looks = 2 } = {}) {
+  const clone = makeRepo(join(t.home, '.local', 'share', 'temper-watch', 'repos', 'o', repo));
+  const add = (name) => {
+    const dir = join(clone, '.claude', 'worktrees', name);
+    git(['-C', clone, 'worktree', 'add', '-q', '--detach', dir]);
+    return dir;
+  };
+  const role = add('kan-1-export-csv');
+  return { clone, role, add, left: Array.from({ length: looks }, () => add(`look-${randomUUID()}`)) };
+}
+
+test('the worktrees of looks that a killed watcher left are deleted at the next start, and no other', async () => {
+  const t = await setup();
+  const [app, lib] = [looksIn(t), looksIn(t, { repo: 'lib', looks: 1 })];
+  const kept = [app.role, lib.role, app.add('look-at-this'), app.add(`look-${randomUUID()}-mine`)];
+  // Killed halfway: git still names this one.
+  rmSync(app.left[0], { recursive: true });
+  await start(t);
+  assert.deepEqual([...app.left, ...lib.left].filter(existsSync), []);
+  assert.deepEqual(kept.filter((dir) => !existsSync(join(dir, 'README.md'))), []);
+  assert.doesNotMatch(git(['-C', app.clone, 'worktree', 'list']), new RegExp(app.left.map((dir) => basename(dir)).join('|')));
+  assert.equal(git(['-C', app.role, 'status', '--porcelain']), '');
+  assert.match(t.events(), /^watch: deleted 3 worktrees of the Investigator that a killed watcher left$/m);
+  await start(t);
+  assert.equal(count(t.events(), 'of the Investigator'), 1);
+});
+
+test('no link is followed to the worktree of a look', async () => {
+  const t = await setup();
+  const { clone, left } = looksIn(t, { looks: 1 });
+  const outside = join(t.base, 'outside');
+  const [linked, inLinkedClone] = [join(outside, 'look'), join(outside, 'worktrees', `look-${randomUUID()}`)];
+  for (const dir of [linked, inLinkedClone]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'file'), 'x');
+  }
+  symlinkSync(linked, join(left[0], 'inside'));
+  symlinkSync(linked, join(clone, '.claude', 'worktrees', `look-${randomUUID()}`));
+  const other = makeRepo(join(dirname(clone), 'other'));
+  mkdirSync(join(other, '.claude'));
+  symlinkSync(join(outside, 'worktrees'), join(other, '.claude', 'worktrees'));
+  await start(t);
+  assert.equal(existsSync(left[0]), false);
+  for (const dir of [linked, inLinkedClone]) assert.ok(existsSync(join(dir, 'file')), dir);
+  assert.match(t.events(), /^watch: deleted 1 worktree of the Investigator that a killed watcher left$/m);
+});
+
+test("the worktree of a look that can't be deleted is said, and the watcher starts", { skip: process.getuid() === 0 }, async (ctx) => {
+  const t = await setup();
+  const { left } = looksIn(t);
+  chmodSync(left[0], 0o500);
+  ctx.after(() => chmodSync(left[0], 0o700));
+  await start(t);
+  assert.deepEqual(left.map(existsSync), [true, false]);
+  const name = basename(left[0]);
+  assert.match(t.events(), new RegExp(`^watch: note — could not delete ~/\\.local/share/temper-watch/repos/o/app/\\.claude/worktrees/${name}: EACCES`, 'm'));
+  assert.match(t.events(), /^watch: deleted 1 worktree of the Investigator that a killed watcher left$/m);
 });
 
 test('what a killed temper left of its sessions is deleted, and the log and what another temper left stay', async (ctx) => {

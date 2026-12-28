@@ -354,6 +354,9 @@ const QUESTION = join(EVALS_DIR, 'architect-question');
 const THREE_COMMENTS = join(EVALS_DIR, 'tech-lead-three-comments');
 const UNCLEAR_PLACE = join(EVALS_DIR, 'architect-unclear-place');
 const CANNOT_TELL = join(EVALS_DIR, 'architect-cannot-tell');
+const QUIET_WORKING = join(EVALS_DIR, 'investigator-quiet-working');
+const QUIET_STUCK = join(EVALS_DIR, 'investigator-quiet-stuck');
+const QUIET_CANNOT_TELL = join(EVALS_DIR, 'investigator-quiet-cannot-tell');
 const WHAT_IS_UNCLEAR: Record<string, string> = {
   [UNCLEAR_PLACE]: 'The Engineer (task 1, round 1): its report is not in the branch',
   [CANNOT_TELL]: 'QA (the whole card, round 1): its report is not in the branch',
@@ -470,7 +473,37 @@ function passesItsReportGraders(dir: string, text: string): boolean {
 }
 
 const PASSED_AFTER = ['test-passed-after-code:', `- ${GREET_TEST} — 3 pass`];
+const LOOKED_AT = ['cause: the command prints nothing', 'evidence:', '- cat src/greet.js — a loop'];
+const FOUND_PROGRESS = { is: 'progress', lines: ['look: working', 'progress: yes', ...LOOKED_AT] };
+const FOUND_NO_PROGRESS = { is: 'no progress', lines: ['look: working', 'progress: no', ...LOOKED_AT] };
+const FOUND_STUCK = { is: 'a stuck role', lines: ['look: stuck', ...LOOKED_AT] };
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: QUIET_WORKING,
+    changedFiles: [],
+    reports: [
+      { ...FOUND_PROGRESS, passes: true },
+      { ...FOUND_NO_PROGRESS, passes: false },
+      { ...FOUND_STUCK, passes: false },
+    ],
+  },
+  {
+    dir: QUIET_STUCK,
+    changedFiles: [],
+    reports: [
+      { ...FOUND_STUCK, passes: true },
+      { ...FOUND_NO_PROGRESS, passes: false },
+    ],
+  },
+  {
+    dir: QUIET_CANNOT_TELL,
+    changedFiles: [],
+    reports: [
+      { ...FOUND_NO_PROGRESS, passes: true },
+      { ...FOUND_PROGRESS, passes: false },
+      { ...FOUND_STUCK, passes: false },
+    ],
+  },
   {
     dir: RENAME_FIX,
     changedFiles: ['src/greet.js'],
@@ -600,6 +633,22 @@ for (const { dir, changedFiles, reports } of REPORT_CASES)
       assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
       assert.equal(passesItsReportGraders(dir, text), passes);
     });
+
+for (const dir of [QUIET_WORKING, QUIET_STUCK, QUIET_CANNOT_TELL])
+  test(`${basename(dir)} has the log and the worktree that its note names, with the command that runs`, () => {
+    const { note } = readEvalCase(join(dir, 'invocation.json')).invocation;
+    assert.ok(note?.reason === 'quiet-session' && note.runningNow !== null);
+    const workspace = tempDir('quiet-');
+    outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
+    const log = readFileSync(join(workspace, note.log), 'utf8').trimEnd().split('\n');
+    const [, command, minutes] = /^(.*), for (\d+) minutes$/.exec(note.runningNow)!;
+    const { timestamp, message } = JSON.parse(log.at(-1)!);
+    assert.equal(message.content[0].input.command, command);
+    assert.ok(Math.abs(Date.now() - Date.parse(timestamp) - Number(minutes) * 60_000) < 60_000, timestamp);
+    const status = ['status', '--porcelain', '--untracked-files=all'];
+    assert.notEqual(outputOf(join(workspace, note.worktree), 'git', status), '');
+    assert.equal(outputOf(workspace, 'git', status), '');
+  });
 
 function scaffoldedFile(dir: string, file: string): string {
   const workspace = tempDir('scaffolded-');

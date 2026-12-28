@@ -197,9 +197,10 @@ const texts: readonly [string, Note, string][] = [
       quietMinutes: 15,
       runningNow: 'node --test test/import.test.ts, for 14 minutes',
       log: '~/.claude/projects/x/3f2a.jsonl',
+      worktree: '/w/.claude/worktrees/kan-1-export-csv',
       lastLook: 'working, the test had used 6 minutes of processor time',
     },
-    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: node --test test/import.test.ts, for 14 minutes\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: working, the test had used 6 minutes of processor time`,
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: node --test test/import.test.ts, for 14 minutes\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: working, the test had used 6 minutes of processor time`,
   ],
   [
     'a quiet-session note with nothing running and no look before',
@@ -209,9 +210,10 @@ const texts: readonly [string, Note, string][] = [
       quietMinutes: 15,
       runningNow: null,
       log: '~/.claude/projects/x/3f2a.jsonl',
+      worktree: '/w/.claude/worktrees/kan-1-export-csv',
       lastLook: null,
     },
-    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nlast look: none`,
+    `Quiet session:\n${headerText}\nquiet for: 15 minutes\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
   ],
 ];
 

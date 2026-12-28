@@ -73,6 +73,21 @@ describe('a role session', { concurrency: 4 }, () => {
     await ended(session);
   });
 
+  test('a session that looks at another role only reads there, and takes no lock of git', async () => {
+    const t = rig();
+    const looksAt = join(dirname(t.worktree), 'kan-1-other');
+    mkdirSync(looksAt);
+    const look = await t.start([HANG], { ...t.orderFor({ role: 'investigator' }), looksAt });
+    const other = await t.start([HANG]);
+    const settingsOf = ({ order }) => roleSessionFiles(t.options, order.invocation.sessionId).settings;
+    const touch = `touch ${join(looksAt, 'a')}`;
+    assert.equal(guardDecision(settingsOf(look), t.worktree, touch)?.permissionDecision, 'deny');
+    assert.equal(guardDecision(settingsOf(other), t.worktree, touch), null);
+    assert.equal((await t.callOf(look)).env.GIT_OPTIONAL_LOCKS, '0');
+    assert.equal((await t.callOf(other)).env.GIT_OPTIONAL_LOCKS, undefined);
+    await Promise.all([look.stop(), other.stop()]);
+  });
+
   test('the start does not wait for the session, and poll says it runs', async () => {
     const t = rig();
     t.options.now = () => 1000;

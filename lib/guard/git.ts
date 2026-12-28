@@ -2,7 +2,7 @@
 // aimed at a repo outside the clone. Destructive git is Safety Net's.
 import { RISKY_GIT_CONFIG } from '../safe-git.ts';
 import { deny } from './deny.ts';
-import { inside, resolveWord } from './paths.ts';
+import { inside, readOnlyReason, resolveWord } from './paths.ts';
 import type { Env } from './paths.ts';
 
 const GIT_CONFIG_READS = new Set(['get', 'get-all', 'get-regexp', 'get-urlmatch', 'get-color', 'get-colorbool',
@@ -20,6 +20,19 @@ const gitConfigDenied = (key: string) => GIT_CONFIG_DENY.some((r) => r.test(key.
 function checkRepoPath(what: string, value: string, env: Env, cwd: string) {
   const p = resolveWord(value, env, cwd);
   if (p && !inside(p, env.clone)) deny(`${what} points outside the clone`);
+  const reason = p && readOnlyReason(p, env);
+  if (reason) deny(`${what}: ${reason}`);
+}
+
+const GIT_READS = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'rev-parse',
+  'merge-base']);
+
+function checkReadOnlyWorktree(sub: string | undefined, rest: string[], env: Env, dir: string) {
+  if (!env.readOnlyDir || sub === undefined) return;
+  const reason = GIT_READS.has(sub) ? null : readOnlyReason(dir, env);
+  if (reason) deny(`git ${sub}: ${reason}`);
+  // `git worktree remove` takes the last part of a path too, so its words don't say which worktree they mean.
+  if (sub === 'worktree' && rest[0] !== 'list') deny('git worktree: a look at a role only lists the worktrees');
 }
 
 // Variables git reads config, credentials or ssh from: refused before any command, since every git child sees them.
@@ -65,6 +78,7 @@ export function checkGit(args: string[], env: Env, cwd: string) {
   }
   const sub = args[i];
   const rest = args.slice(i + 1);
+  checkReadOnlyWorktree(sub, rest, env, dir);
   if (['push', 'send-pack', 'http-push'].includes(sub)) deny(`git ${sub} is the watcher's job, never a card session's`);
   if (sub === 'credential' || sub?.startsWith('credential-')) deny(`git ${sub} would read a stored GitHub token`);
   if (sub === 'remote') {

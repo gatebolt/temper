@@ -32,6 +32,8 @@ A role has printed nothing for a while. Leave it running. It is stuck only when 
 
 Read its log, then the machine, because a command's output reaches the log only when it ends. Compare what you see with the last look. With no proof of progress, say there is none. The cause is why it is quiet.
 
+The note names the role's worktree. You are in another one, which has the branch without the role's uncommitted files. Read the role's worktree there, and change nothing in it. Stop no process and no container that you did not start, and start no container.
+
 ## Evidence
 
 Each piece of evidence is a command you ran with what it printed, or a file and line with what it shows. Code checks the commands against your session log, so copy each as you ran it. Leave out what you guessed, or mark the cause as unproven and say what would prove it.

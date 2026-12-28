@@ -202,3 +202,59 @@ test('the recorded compaction gives the size before it', () => {
     compactions: [{ tokensBefore: 33_774 }],
   });
 });
+
+const toolCall = (id: string, name: string, input: object, parent: string | null = null) => ({
+  type: 'assistant',
+  parent_tool_use_id: parent,
+  message: { content: [{ type: 'tool_use', id, name, input }] },
+});
+const toolResult = (id: string, parent: string | null = null) => ({
+  type: 'user',
+  parent_tool_use_id: parent,
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+});
+const bashCall = (id: string, command: string) => toolCall(id, 'Bash', { command });
+
+test('no call is open before the first one, and none once each has its result', () => {
+  assert.equal(reading(init, message(30_000)).openCall(), null);
+  assert.equal(reading(bashCall('t1', 'pnpm test'), toolResult('t1')).openCall(), null);
+});
+
+test('the open call is the command of a Bash call, and the name of any other tool', () => {
+  assert.equal(reading(bashCall('t1', 'pnpm test')).openCall(), 'pnpm test');
+  assert.equal(reading(toolCall('t1', 'WebFetch', { url: 'https://nodejs.org' })).openCall(), 'WebFetch');
+});
+
+test('of the calls without a result the newest is the open one', () => {
+  const both = [bashCall('t1', 'pnpm test'), bashCall('t2', 'pnpm lint')];
+  assert.equal(reading(...both).openCall(), 'pnpm lint');
+  assert.equal(reading(...both, toolResult('t2')).openCall(), 'pnpm test');
+  assert.equal(reading(...both, toolResult('t1')).openCall(), 'pnpm lint');
+});
+
+test("a helper agent's calls are not the session's own", () => {
+  const helper = [toolCall('t2', 'Bash', { command: 'ls' }, 't1')];
+  assert.equal(reading(toolCall('t1', 'Agent', {}), ...helper).openCall(), 'Agent');
+  assert.equal(reading(...helper).openCall(), null);
+});
+
+test('content that is no list of calls opens none', () => {
+  const plain = { type: 'user', parent_tool_use_id: null, message: { content: 'go on' } };
+  const odd = { type: 'assistant', parent_tool_use_id: null, message: { content: [null, { type: 'tool_use' }] } };
+  assert.equal(reading(plain, odd, { type: 'assistant' }).openCall(), null);
+});
+
+test('a heartbeat of a long command is no activity', () => {
+  const heartbeat = {
+    type: 'tool_progress',
+    tool_use_id: 't1',
+    tool_name: 'Bash',
+    parent_tool_use_id: null,
+    elapsed_time_seconds: 30,
+    heartbeat: true,
+  };
+  const isActivity = (event: object) => sessionOutputReader().readLine(JSON.stringify(event)).isActivity;
+  assert.equal(isActivity(heartbeat), false);
+  assert.equal(isActivity({ ...heartbeat, heartbeat: false }), true);
+  assert.equal(isActivity({ type: 'system', subtype: 'api_retry', attempt: 1 }), true);
+});

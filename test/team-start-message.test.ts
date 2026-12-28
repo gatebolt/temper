@@ -525,6 +525,7 @@ test("a look at a quiet session is shown the note's first line, its work and the
     quietMinutes: 15,
     runningNow: null,
     log: 'session.jsonl',
+    worktree: '/w/.claude/worktrees/kan-1-export-csv',
     lastLook: null,
   };
   const block = rulesBlock(invocation('investigator', { note, notePath: 'n.md' }));

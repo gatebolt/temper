@@ -14,21 +14,31 @@ export type OutputReader = {
   apiError(): string | null;
   apiFailure(): ApiFailure | null;
   limit(): LimitReport | null;
+  openCall(): string | null; // a Bash command, or the name of another tool
   lastStrayLine(): string | null;
 };
+
+type ContentBlock = {
+  type?: unknown;
+  id?: unknown;
+  name?: unknown;
+  input?: { command?: unknown };
+  tool_use_id?: unknown;
+} | null;
 
 type ClaudeEvent = {
   type?: unknown;
   subtype?: unknown;
   model?: unknown;
   parent_tool_use_id?: unknown;
-  message?: { usage?: PromptUsage };
+  message?: { usage?: PromptUsage; content?: unknown };
   compact_metadata?: { pre_tokens?: unknown };
   modelUsage?: Record<string, { contextWindow?: unknown } | undefined>;
   is_error?: unknown;
   result?: unknown;
   errors?: unknown;
   error?: unknown;
+  heartbeat?: unknown;
   terminal_reason?: unknown;
   api_error_status?: unknown;
   rate_limit_info?: { status?: unknown; resetsAt?: unknown; errorCode?: unknown };
@@ -43,6 +53,7 @@ type ReadSoFar = {
   apiError: string | null;
   apiFailure: ApiFailure | null;
   limit: LimitReport | null;
+  openCalls: Map<string, string>; // by id, oldest first
   lastStrayLine: string | null;
 };
 
@@ -66,8 +77,23 @@ function forgetStaleEnd(soFar: ReadSoFar): void {
   soFar.apiFailure = null;
 }
 
+const contentOf = ({ message }: ClaudeEvent): ContentBlock[] =>
+  Array.isArray(message?.content) ? message.content : [];
+
+function rememberCall(soFar: ReadSoFar, block: ContentBlock): void {
+  const id = textOrNull(block?.id);
+  const name = textOrNull(block?.name);
+  if (block?.type !== 'tool_use' || id === null || name === null) return;
+  const command = name === 'Bash' ? textOrNull(block.input?.command) : null;
+  soFar.openCalls.set(id, command ?? name);
+}
+
 function readUser(soFar: ReadSoFar, event: ClaudeEvent): void {
-  if (!isFromHelper(event)) forgetStaleEnd(soFar);
+  if (isFromHelper(event)) return;
+  forgetStaleEnd(soFar);
+  for (const block of contentOf(event)) {
+    if (block?.type === 'tool_result') soFar.openCalls.delete(String(block.tool_use_id));
+  }
 }
 
 function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
@@ -75,6 +101,7 @@ function readAssistant(soFar: ReadSoFar, event: ClaudeEvent): void {
   forgetStaleEnd(soFar);
   soFar.apiError = textOrNull(event.error);
   soFar.context = withPrompt(soFar.context, promptTokensOf(event.message?.usage ?? {}) ?? 0);
+  for (const block of contentOf(event)) rememberCall(soFar, block);
 }
 
 function readSystem(soFar: ReadSoFar, event: ClaudeEvent): void {
@@ -119,17 +146,20 @@ const EVENT_READERS = new Map<unknown, (soFar: ReadSoFar, event: ClaudeEvent) =>
   ['rate_limit_event', readLimit],
 ]);
 
+// Claude Code prints it every 30 seconds while a tool runs, also when that tool hangs.
+const isHeartbeat = ({ type, heartbeat }: ClaudeEvent) => type === 'tool_progress' && heartbeat === true;
+
 function readLine(soFar: ReadSoFar, text: string): { isActivity: boolean } {
   const { activity, usage, versions } = parseStreamLine(text);
-  if (activity) {
-    const event: ClaudeEvent = JSON.parse(text);
-    soFar.usage = usage ?? soFar.usage;
-    soFar.versions = versions ?? soFar.versions;
-    EVENT_READERS.get(event.type)?.(soFar, event);
-  } else if (!isJson(text)) {
-    soFar.lastStrayLine = text.trim() || soFar.lastStrayLine;
+  if (!activity) {
+    if (!isJson(text)) soFar.lastStrayLine = text.trim() || soFar.lastStrayLine;
+    return { isActivity: false };
   }
-  return { isActivity: activity };
+  const event: ClaudeEvent = JSON.parse(text);
+  soFar.usage = usage ?? soFar.usage;
+  soFar.versions = versions ?? soFar.versions;
+  EVENT_READERS.get(event.type)?.(soFar, event);
+  return { isActivity: !isHeartbeat(event) };
 }
 
 export function sessionOutputReader(): OutputReader {
@@ -142,6 +172,7 @@ export function sessionOutputReader(): OutputReader {
     apiError: null,
     apiFailure: null,
     limit: null,
+    openCalls: new Map(),
     lastStrayLine: null,
   };
   return {
@@ -153,6 +184,7 @@ export function sessionOutputReader(): OutputReader {
     apiError: () => soFar.apiError,
     apiFailure: () => soFar.apiFailure,
     limit: () => soFar.limit,
+    openCall: () => [...soFar.openCalls.values()].at(-1) ?? null,
     lastStrayLine: () => soFar.lastStrayLine,
   };
 }
