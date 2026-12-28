@@ -13,7 +13,7 @@ import { reasonOf, redactedAll } from './session-result.ts';
 
 // Safe to repeat until it has worked: the files are attached once, and one write puts every look on the card.
 export async function saveLooks(build: Build, ctx: Ctx, { isLastChance }: { isLastChance: boolean }): Promise<Look> {
-  const { look, ticket, files, o, m, card } = build;
+  const { look, ticket, o, m, card } = build;
   const saved: Look = { ...look, unsaved: [] };
   try {
     const onCard: LookOnCard[] = [];
@@ -32,11 +32,19 @@ export async function saveLooks(build: Build, ctx: Ctx, { isLastChance }: { isLa
   }
   for (const { session } of look.unsaved) {
     if (session === null) continue;
-    const { ended, order } = session;
+    const { ended } = session;
     await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-    attempt(build, 'its files are still on the VM', () => files.deleteLocalCopies(order.invocation.sessionId));
   }
+  deleteFilesOfLooks(build, look);
   return saved;
+}
+
+export function deleteFilesOfLooks(build: Build, { unsaved }: Look): void {
+  for (const { session } of unsaved) {
+    if (session === null) continue;
+    const { sessionId } = session.order.invocation;
+    attempt(build, 'its files are still on the VM', () => build.files.deleteLocalCopies(sessionId));
+  }
 }
 
 async function lookOnCard(build: Build, look: SettledLook, isLastChance: boolean): Promise<LookOnCard> {

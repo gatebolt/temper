@@ -27,6 +27,7 @@ import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
 import { workerOf, type Round } from './round.ts';
+import { deleteFilesOfLooks } from './saved-looks.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
@@ -344,6 +345,7 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
     keepLog(o, phase.round.order.invocation);
     accountForDeletedCard(build, ctx, phase);
     build.look = lookOfEndedRole(build, ctx, phase);
+    deleteFilesOfLooks(build, build.look);
   }
   const lastPush = pushCommits(build);
   build.phase = { kind: 'finished' };

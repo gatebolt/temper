@@ -166,6 +166,8 @@ describe('the card goes during a look', { concurrency: 2 }, () => {
   test('as it is deleted: both sessions end', async () => {
     const t = await duringALook((t) => { t.fake.state.tasks.splice(t.fake.state.tasks.indexOf(t.task), 1); });
     assert.match(logOf(t), /KAN-1 watch: role ended — the Investigator, about the Architect: failed, /);
+    const [, look] = sessionIds(t);
+    assert.deepEqual(globSync(`${look}.*`, { cwd: t.o.paths.cards }), []);
   });
 });
 

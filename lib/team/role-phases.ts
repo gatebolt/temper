@@ -90,8 +90,9 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
   await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
-  if (look.unsaved.length > 0)
+  if (look.unsaved.length > 0) {
     return { phase, changes: { look: await saveLooks(build, ctx, { isLastChance: false }) } };
+  }
   return { phase, changes: { look: (await lookBeside(build, ctx, phase)).look } };
 }
 
@@ -156,7 +157,7 @@ export async function save(
   { role }: PhaseOf<'saving'>,
   { isLastChance }: { isLastChance: boolean },
 ): Promise<Advance> {
-  // On the build before the role is saved, so that they are not saved twice when that fails.
+  // In a step of its own, so that a look is not saved again when saving the role fails.
   if (build.look.unsaved.length > 0) {
     return { phase: { kind: 'saving', role }, changes: { look: await saveLooks(build, ctx, { isLastChance }) } };
   }
