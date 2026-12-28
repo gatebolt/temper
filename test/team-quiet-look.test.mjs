@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { SWAP_AFTER_MS } from '../lib/keys.ts';
@@ -16,7 +18,7 @@ import { git } from './helpers/card-repo.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
   assertRoleGoesOn, logOf, longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect,
-  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, SAYS_WORKING, stateOfCard, untilLookOnCard, untilLookStarted, untilQuietIn,
+  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, SAYS_WORKING, saysStuckAt, stateOfCard, untilLookOnCard, untilLookStarted, untilQuietIn,
 } from './helpers/quiet-role.mjs';
 
 const GOOD_ARCHITECT = GOOD_WORK['architect card'];
@@ -73,15 +75,6 @@ test('the look removes no container of the role', async () => {
 });
 
 describe('how often a role made no progress', { concurrency: 3 }, () => {
-  test('counts while it stays quiet, and the fourth look in a row says that it is stuck', async () => {
-    const { t } = await quietArchitect(SAYS_NO_PROGRESS);
-    for (const times of [1, 2, 3]) await nextLook(t, times);
-    assert.doesNotMatch(logOf(t), SAYS_STOP);
-    await nextLook(t, 4);
-    assert.match(logOf(t), /KAN-1 watch: note — the Investigator finds the Architect stuck: it made no progress in 4 looks in a row: the import test/);
-    await assertRoleGoesOn(t);
-  });
-
   test('starts again when the role speaks between looks', async () => {
     const { t, calls: [first, second] } = await quietArchitect(SAYS_NO_PROGRESS, { commands: ['make one', 'make two'] });
     for (const times of [1, 2, 3]) await nextLook(t, times);
@@ -107,13 +100,6 @@ describe('how often a role made no progress', { concurrency: 3 }, () => {
     assert.doesNotMatch(logOf(t), SAYS_STOP);
     await assertRoleGoesOn(t);
   });
-});
-
-test('a look that says stuck is only said in the log', async () => {
-  const { t } = await quietArchitect(SAYS_STUCK);
-  await nextLook(t, 1);
-  assert.match(logOf(t), /KAN-1 watch: note — the Investigator finds the Architect stuck: the import test/);
-  await assertRoleGoesOn(t);
 });
 
 test('a role that ends during a look', async () => {
@@ -180,6 +166,7 @@ describe('a look that does not work leaves the role alone, and the next comes 15
       ? { ...action, edits: [...action.edits, ['look: working', 'look: asleep']] } : action))), 'its report was refused: '],
     ['ends without a report', [DONE], 'it ended without writing a report'],
     ['crashes', [{ stderr: 'no memory' }, { exit: 3 }], 'it crashed: no memory'],
+    ['names a line that is not there', saysStuckAt('lib/gone.ts:8'), "its report names lib/gone.ts:8, which temper can't find"],
   ]) {
     test(name, async () => {
       const { t } = await quietArchitect(investigator);
@@ -237,15 +224,15 @@ test('a look that hits the usage limit', async () => {
   await assertRoleGoesOn(t);
 });
 
-test("a look's key is swapped when it is due", async () => {
+test('the key of a role is swapped when it is due, though its look had not ended', async () => {
   const { t } = await quietArchitect([HANG]);
   pass(t, 15);
   await untilLookStarted(t);
   await t.poll();
   t.clock.ahead += SWAP_AFTER_MS + MINUTE;
-  await t.poll();
+  await pollTimes(t, 2);
   const swapped = t.posts.filter((line) => line.startsWith('watch: key — swapped'));
-  assert.deepEqual(sessionIds(t).map((id) => swapped.some((line) => line.includes(id.slice(0, 8)))), [true, true]);
+  assert.deepEqual(sessionIds(t).map((id) => swapped.some((line) => line.includes(id.slice(0, 8)))), [true, false]);
 });
 
 test('a stop of temper ends both sessions, and the card says what the look came to', async () => {
@@ -312,28 +299,53 @@ describe('what the role did during a look', () => {
     const order = { invocation: { ticket: 'KAN-1', slug: 'a', task: 'card', role: 'investigator', round: 1, sessionId: 'a-look' } };
     const session = { order, startMessage: '', poll: () => CRASHED, stop: async () => {} };
     const worktree = { path: t.clone, refuseUnsafe() {}, read: () => null, remove() {} };
-    const running = { at, quietMinutes: 15, running: null, worker: 'the Architect', session, worktree, tip: 'a' };
+    const about = { role: 'architect', task: 'card' };
+    const running = { at, about, quietMinutes: 15, running: null, worker: 'the Architect', session, worktree, tip: 'a' };
     const build = { o: t.o, m: t.m, card, branch: BRANCH, look: { ...NO_LOOK, running } };
     const said = polls.map((poll) => ({ ...poll, lastActivityAt: at + poll.after }));
     const phase = { kind: 'running', session: { poll: () => (said.length > 1 ? said.shift() : said[0]) } };
     return { t, build, phase };
   }
 
-  for (const [name, meanwhile, ...polls] of [
-    ['it said nothing', 'silent', { ...RUNS, after: -15 * MINUTE }],
-    ['it spoke', 'spoke', { ...RUNS, after: 1 }],
-    ['it ended while the look was settled', 'ended', { ...RUNS, after: -15 * MINUTE }, { ...CRASHED, after: 0 }],
+  for (const [name, temperDid, ...polls] of [
+    ['it said nothing', 'left-alone', { ...RUNS, after: -15 * MINUTE }],
+    ['it spoke', 'role-went-on', { ...RUNS, after: 1 }],
+    ['it ended while the look was settled', 'role-had-ended', { ...RUNS, after: -15 * MINUTE }, { ...CRASHED, after: 0 }],
   ]) {
     test(name, async () => {
       const { t, build, phase } = await lookThatEnded(...polls);
       const { look, ended } = await lookBeside(build, t.ctx, phase);
-      assert.equal(ended.roleMeanwhile, meanwhile);
+      assert.equal(ended.temperDid, temperDid);
       assert.deepEqual(look.unsaved, [ended]);
     });
   }
 
   test('it ended first', async () => {
     const { t, build, phase } = await lookThatEnded({ ...CRASHED, after: 0 });
-    assert.deepEqual(lookOfEndedRole(build, t.ctx, phase).unsaved.map(({ roleMeanwhile }) => roleMeanwhile), ['ended']);
+    assert.deepEqual(lookOfEndedRole(build, t.ctx, phase).unsaved.map(({ temperDid }) => temperDid), ['role-had-ended']);
+  });
+
+  test('it ended together with its look', async () => {
+    const { t, build, phase } = await lookThatEnded({ ...CRASHED, stoppedByWatcher: true, after: 0 });
+    assert.deepEqual(lookOfEndedRole(build, t.ctx, phase).unsaved.map(({ temperDid }) => temperDid), ['stopped-card']);
+  });
+
+  test('what it printed while temper settled the look is read first', async () => {
+    const { t, build, phase } = await lookThatEnded({ ...RUNS, after: -15 * MINUTE });
+    const [settling, printed] = ['settling', 'printed'].map((name) => join(t.base, name));
+    const until = (file) => `while [ ! -e '${file}' ]; do sleep 0.01; done`;
+    const role = spawn('/bin/sh', ['-c', `${until(settling)}; echo a line; touch '${printed}'; exec sleep 600`]);
+    const { at, session, worktree } = build.look.running;
+    let lastActivityAt = at - 15 * MINUTE;
+    role.stdout.on('data', () => { lastActivityAt = at + 1; });
+    phase.session.poll = () => ({ ...RUNS, lastActivityAt });
+    session.poll = () => ({ ...CRASHED, cause: null });
+    worktree.refuseUnsafe = () => {
+      writeFileSync(settling, '');
+      execFileSync('/bin/sh', ['-c', until(printed)]);
+    };
+    const { ended } = await lookBeside(build, t.ctx, phase);
+    role.kill();
+    assert.equal(ended.temperDid, 'role-went-on');
   });
 });

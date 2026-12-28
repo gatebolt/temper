@@ -8,7 +8,6 @@ import {
   type Progress,
   type WorkForTeam,
 } from '../decisions/history.ts';
-import type { Verdict } from '../decisions/quiet-role.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { asPlainText } from '../markdown.ts';
@@ -16,6 +15,7 @@ import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parti
 import { blockingIn } from '../roles/field-checks.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
 import { dateAndTime, keysLine } from './comments.ts';
+import { withInvestigation, type Investigation } from './investigations.ts';
 import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
@@ -39,11 +39,9 @@ type RoleEnd = Attachments & {
   next: string | null;
 };
 
-export type LookOnCard = {
-  at: number; // when it started
+export type LookOnCard = Investigation & {
+  ticket: string;
   worker: string; // whom it looked at
-  quietMinutes: number;
-  verdict: Pick<Verdict, 'result' | 'cause'>;
   session:
     | (Attachments & {
         sessionId: string;
@@ -281,18 +279,21 @@ export function roleEnded(
 // The role that was looked at is still at work, so what is next stays. `verdict` must be redacted already: escaping its
 // markup can hide a secret.
 export function lookEnded(
-  { steps, notes, reports }: CardStory,
-  { at, worker, quietMinutes, verdict, session }: LookOnCard,
-): Pick<CardStory, 'steps' | 'notes' | 'reports'> {
+  { steps, notes, reports, investigations: before }: CardStory,
+  look: LookOnCard,
+): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations'> {
+  const { ticket, at, worker, quietMinutes, verdict, session } = look;
+  const investigations = withInvestigation(ticket, before, look);
   const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
   const text = `The Investigator looked at ${worker}, quiet for ${quietMinutes} minutes: ${verdict.result}, ${cause}`;
-  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports };
+  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, investigations };
   const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
   const investigator = `the Investigator, about ${worker}`;
   return {
     steps: [...steps, { at: endedAt, text, cost }, ...missingSteps(endedAt, missing)],
     notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
     reports: [...reports, { at: endedAt, from: investigator, sessionId, text: report, ending, links }],
+    investigations,
   };
 }
 

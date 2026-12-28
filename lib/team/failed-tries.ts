@@ -9,9 +9,17 @@ export type Verdict = { problem: NeedsYou | null; tryAgain: TryAgain | null };
 
 const LONGEST_ERROR = 3_000;
 
-// `errorText` goes into a note that is committed, so it must be redacted already.
-export function verdictOn(round: Round, result: ResultOfRole, errorText: string, branch: string): Verdict {
+// Both texts go into a note that is committed, so they must be redacted already.
+export function verdictOn(
+  round: Round,
+  result: ResultOfRole,
+  { errorText, stuckBecause }: { errorText: string; stuckBecause: string | null },
+  branch: string,
+): Verdict {
   if (isUnaccepted(result)) return afterFailure(round, { how: 'refused', why: whyTryAgain(result) }, branch);
+  if (result.kind === 'died' && stuckBecause !== null) {
+    return afterFailure(round, { how: 'stuck', why: cutTo(LONGEST_ERROR, stuckBecause) }, branch);
+  }
   if (result.kind === 'died' && result.isCrash) {
     return afterFailure(round, { how: 'crashed', why: whyCrashed(errorText) }, branch);
   }

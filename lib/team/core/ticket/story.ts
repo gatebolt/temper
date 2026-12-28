@@ -13,6 +13,8 @@ export type CardStory = {
   notes: { at: number; to: string; text: string | null; links: Link[] }[];
   // `sessionId`: not for a role that was not started.
   reports: { at: number; from: string; sessionId?: string; text: string | null; ending: string[]; links: Link[] }[];
+  // `card: <ticket>`, then one text for each look of the Investigator. Empty until the first look.
+  investigations: string[];
 };
 
 export function newStory(startedAt: number): CardStory {
@@ -26,5 +28,6 @@ export function newStory(startedAt: number): CardStory {
     steps: [],
     notes: [],
     reports: [],
+    investigations: [],
   };
 }

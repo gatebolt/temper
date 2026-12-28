@@ -53,13 +53,21 @@ export type EndedRole = {
   asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
   tryAgain: TryAgain | null;
+  wasStuck: boolean;
   trouble: Trouble | null; // with Claude, and not with what the role did
   designFiles?: string[];
   plan?: PlanTask[];
 };
 // `place` is empty when PROGRESS stays as it is.
 export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
-type OnTeam = { card: CardOnTeam; progress: Progress; worktree: CardWorktree; repo: string; waitsInARow: number };
+type OnTeam = {
+  card: CardOnTeam;
+  progress: Progress;
+  worktree: CardWorktree;
+  repo: string;
+  waitsInARow: number;
+  stuckBecause: string | null; // redacted
+};
 
 export async function announceRole(
   work: RoleWork,
@@ -99,11 +107,13 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     ended,
   });
   const errorText = redacted(ended.errorText, o);
+  // A role that ended by itself first has done what it reports.
+  const stuckBecause = ended.stoppedByWatcher ? team.stuckBecause : null;
   const verdict =
     result.kind === 'unavailable'
       ? withoutClaude(troubleWith(result.why, { now: o.now(), triesSoFar: team.waitsInARow, errorText, branch }))
-      : { ...verdictOn(round, result, errorText, branch), trouble: null };
-  const role = { round, ended, result, log, ...planning, ...verdict };
+      : { ...verdictOn(round, result, { errorText, stuckBecause }, branch), trouble: null };
+  const role = { round, ended, result, log, wasStuck: stuckBecause !== null, ...planning, ...verdict };
   try {
     const question = questionIn(result);
     if (question !== null) saveUnfinishedWork(round, team.card.slug, team.worktree);
@@ -137,7 +147,7 @@ export async function saveRole(
   { next, place, isLastChance }: StepOnCard & { isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
-  const { round, ended, result, report } = role;
+  const { round, ended, result, report, wasStuck } = role;
   const worker = workerOf(round);
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
   await ticket.write({
@@ -146,7 +156,7 @@ export async function saveRole(
       worker,
       sessionId: round.order.invocation.sessionId,
       end: ended.stoppedByWatcher
-        ? `${atLineStart(worker)}: was stopped by temper`
+        ? `${atLineStart(worker)}: was stopped by temper${wasStuck ? ', as it was stuck' : ''}`
         : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,

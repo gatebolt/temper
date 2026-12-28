@@ -62,9 +62,9 @@ export function deleteFilesOfLooks(build: Build, looks: readonly SettledLook[]):
 }
 
 async function lookOnCard(build: Build, look: SettledLook, isLastChance: boolean): Promise<LookOnCard> {
-  const { o, m } = build;
-  const { at, worker, quietMinutes, verdict, session } = look;
-  const what = { at, worker, quietMinutes, verdict };
+  const { o, m, card } = build;
+  const { session, ...settled } = look;
+  const what = { ...settled, ticket: card.ticket };
   if (session === null) return { ...what, session: null };
   const { order, ended, report } = session;
   const { sessionId, note, retryNotes } = order.invocation;

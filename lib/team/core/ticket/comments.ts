@@ -36,7 +36,9 @@ const TIMES = 'Times are UTC; a time without a date is on the day the build star
 
 export function ticketComments(story: CardStory, room: number): TicketComment[] {
   const progress = story.progress.length === 0 ? [] : [progressSection(story)];
-  return [...progress, statusSection(story), notesSection(story), reportsSection(story)].flatMap((section) =>
+  const investigations = story.investigations.length === 0 ? [] : [investigationsSection(story)];
+  const always = [statusSection(story), notesSection(story), reportsSection(story)];
+  return [...progress, ...always, ...investigations].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
 }
@@ -182,6 +184,22 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
         ...linkPassages(links),
       ]),
     ),
+  };
+}
+
+function investigationsSection({ investigations: [cardLine, ...looks] }: CardStory): Section {
+  return {
+    title: '🔎 **INVESTIGATIONS**',
+    explanation: 'What the Investigator found at each look at a quiet role, and what temper did next. Times are UTC.',
+    entries: [
+      plainEntry(BLANK_LINE, 'The card', cardLine),
+      ...looks.map((look, index) => ({
+        separator: BLANK_LINE,
+        lead: null,
+        continued: continuedLine(`Investigation ${index + 1}`),
+        passages: [{ text: look, isFenced: true }],
+      })),
+    ],
   };
 }
 

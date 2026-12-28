@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { findTranscript } from '../transcripts.ts';
 import { readGithubTokens } from '../watch/github-tokens.ts';
 import { oneLine } from '../watch/text.ts';
 import type { Ctx } from '../watch/types.ts';
 import { worktreeOf, type Build, type PhaseOf } from './build.ts';
 import type { RoleOrder } from './card-types.ts';
+import { lineNotThere } from './cited-lines.ts';
 import { handoffPathFor, notePathFor } from './core/card-files.ts';
 import { troubleWith } from './core/decisions/claude-trouble.ts';
 import { afterLook, isTimeToLook, looksSince, type Looks, type Verdict } from './core/decisions/quiet-role.ts';
 import { noteFileText } from './core/note.ts';
+import type { Investigation, TemperDid } from './core/ticket/investigations.ts';
 import type { DoneHandoff, Handoff, Invocation, Note, SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { makeLookWorktree, type LookWorktree } from './look-worktree.ts';
@@ -18,9 +21,8 @@ import { accountFor, addSessionBeside } from './session-accounts.ts';
 import { brokenTool, readSessionResult, reasonOf, redacted, resultOfBadEnd } from './session-result.ts';
 import { mayStartRole } from './waiting-for-claude.ts';
 
-type AtStart = { at: number; quietMinutes: number; running: string | null; worker: string };
+type AtStart = Pick<Investigation, 'at' | 'about' | 'quietMinutes' | 'running'> & { worker: string };
 type RunningLook = AtStart & { session: RoleSession; worktree: LookWorktree; tip: string };
-type RoleMeanwhile = 'silent' | 'spoke' | 'ended';
 type LookSession = {
   order: RoleOrder;
   startMessage: string;
@@ -29,15 +31,7 @@ type LookSession = {
   log: string | null; // its copy on the VM
 };
 
-export type LookEnded = {
-  at: number; // when it started
-  quietMinutes: number;
-  running: string | null;
-  verdict: Verdict;
-  stopBecause: string | null; // null too when the role spoke or ended meanwhile
-  roleMeanwhile: RoleMeanwhile;
-};
-export type SettledLook = LookEnded & {
+export type SettledLook = Investigation & {
   worker: string; // whom it looked at
   session: LookSession | null; // null: not started
 };
@@ -62,7 +56,7 @@ export async function lookBeside(
   build: Build,
   ctx: Ctx,
   phase: PhaseOf<'running'>,
-): Promise<{ look: Look; ended: LookEnded | null }> {
+): Promise<{ look: Look; ended: Investigation | null }> {
   const { look, m, o } = build;
   const role = phase.session.poll();
   if (role.state === 'ended') return { look, ended: null };
@@ -89,16 +83,26 @@ export function lookOfEndedRole(build: Build, ctx: Ctx, { session }: PhaseOf<'ru
     ? 'temper stopped it together with the role'
     : 'the role ended first, and temper stopped it';
   const outcome = settle(build, ctx, look.running, lookEnd, whyStopped);
-  return withSettled(look, look.soFar, settledLook(look.running, outcome, null, 'ended'));
+  const temperDid = wasStoppedToo ? 'stopped-card' : 'role-had-ended';
+  return withSettled(look, look.soFar, settledLook(look.running, outcome, null, temperDid));
+}
+
+// Of the newest look that is not on the card yet.
+export function withWhatTemperDid(look: Look, temperDid: TemperDid): Look {
+  const { unsaved } = look;
+  const newest = unsaved.length - 1;
+  return { ...look, unsaved: unsaved.map((one, index) => (index === newest ? { ...one, temperDid } : one)) };
 }
 
 async function startLook(build: Build, ctx: Ctx, watched: Watched) {
   const { o, look, card } = build;
   const at = o.now();
   const quietMinutes = Math.floor((at - watched.lastActivityAt) / MINUTE);
-  const worker = workerOf(watched.phase.round);
+  const { round } = watched.phase;
+  const { role, task } = round.step;
+  const worker = workerOf(round);
   const running = runningInWords(build, watched.runningNow, quietMinutes);
-  const start: AtStart = { at, quietMinutes, running, worker };
+  const start: AtStart = { at, about: { role, task }, quietMinutes, running, worker };
   let worktree: LookWorktree | null = null;
   try {
     const tip = worktreeOf(build).tip();
@@ -177,7 +181,16 @@ async function follow(build: Build, ctx: Ctx, running: RunningLook, watched: Wat
   await stopLook(look);
   const ended = running.session.poll();
   if (ended.state === 'running') return atWork;
-  return endLook(build, watched, running, settle(build, ctx, running, ended, NOT_IN_TIME));
+  const outcome = settle(build, ctx, running, ended, NOT_IN_TIME);
+  // What the role printed while this look was settled is read first.
+  await eventLoopRound();
+  return endLook(build, watched, running, outcome);
+}
+
+// One immediate can come before the next read of the pipes, the second only after it.
+async function eventLoopRound(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
 }
 
 function endLook(build: Build, { phase }: Watched, start: AtStart, outcome: Outcome) {
@@ -185,25 +198,25 @@ function endLook(build: Build, { phase }: Watched, start: AtStart, outcome: Outc
   const { verdict, notBefore } = outcome;
   const role = phase.session.poll();
   if (role.state === 'ended') {
-    const settled = settledLook(start, outcome, null, 'ended');
+    const settled = settledLook(start, outcome, null, 'role-had-ended');
     return { look: withSettled(look, look.soFar, settled), ended: settled };
   }
   const { lastActivityAt } = role;
   const after = afterLook(look.soFar, verdict, { startedAt: start.at, now: o.now(), lastActivityAt, notBefore });
-  const settled = settledLook(start, outcome, after.stopBecause, lastActivityAt > start.at ? 'spoke' : 'silent');
-  if (after.stopBecause !== null) {
-    say(build, `note — the Investigator finds ${start.worker} stuck: ${after.stopBecause}`);
-  }
+  const { stopBecause } = after;
+  if (stopBecause !== null) say(build, `note — the Investigator finds ${start.worker} stuck: ${stopBecause}`);
+  const ifSilent = stopBecause === null ? 'left-alone' : 'stopped-card';
+  const settled = settledLook(start, outcome, stopBecause, lastActivityAt > start.at ? 'role-went-on' : ifSilent);
   return { look: withSettled(look, after.looks, settled), ended: settled };
 }
 
 function settledLook(
-  { at, quietMinutes, running, worker }: AtStart,
+  { at, about, quietMinutes, running, worker }: AtStart,
   { verdict, session }: Outcome,
   stopBecause: string | null,
-  roleMeanwhile: RoleMeanwhile,
+  temperDid: TemperDid,
 ): SettledLook {
-  return { at, quietMinutes, running, worker, verdict, session, stopBecause, roleMeanwhile };
+  return { at, about, quietMinutes, running, worker, verdict, session, stopBecause, temperDid };
 }
 
 function withSettled({ unsaved }: Look, soFar: Looks, settled: SettledLook): Look {
@@ -220,7 +233,7 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   const result = resultOfLook(build, running, ended);
   const report = attempt(build, 'its report could not be read', () => worktree.read(handoffPathFor(order.invocation)));
   const errorText = redacted(ended.errorText, o);
-  const verdict = ended.stoppedByWatcher ? failed(build, whyStopped) : verdictIn(build, result, errorText);
+  const verdict = ended.stoppedByWatcher ? failed(build, whyStopped) : verdictIn(build, order, result, errorText);
   const log = attempt(build, 'its log is not kept', () => keepLog(o, order.invocation));
   const outcome = `the Investigator, about ${worker}: ${verdict.result}, ${verdict.cause}`;
   const { sessionId } = order.invocation;
@@ -255,10 +268,10 @@ function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, end
   });
 }
 
-function verdictIn(build: Build, result: SessionResult, errorText: string): Verdict {
+function verdictIn(build: Build, order: RoleOrder, result: SessionResult, errorText: string): Verdict {
   switch (result.kind) {
     case 'accepted':
-      return verdictOf(build, result.handoff);
+      return verdictOf(build, order, result.handoff);
     case 'refused':
       return failed(build, `its report was refused: ${result.refused}`);
     case 'no-handoff':
@@ -272,14 +285,18 @@ function verdictIn(build: Build, result: SessionResult, errorText: string): Verd
   }
 }
 
-function verdictOf(build: Build, handoff: Handoff): Verdict {
+function verdictOf(build: Build, { looksAt, worktree }: RoleOrder, handoff: Handoff): Verdict {
   if (handoff.kind === 'question') return failed(build, `it asked a question: ${handoff.questions.join(' ')}`);
   if (handoff.kind === 'stuck') return failed(build, `it could not finish: ${handoff.error}`);
-  const { cause, evidence } = handoff.fields;
+  const { cause } = handoff.fields;
+  const evidence = [handoff.fields.evidence].flat();
+  const folders = [looksAt, worktree].filter((folder) => folder !== undefined);
+  const missing = lineNotThere(evidence, folders);
+  if (missing !== null) return failed(build, `its report names ${missing}, which temper can't find`);
   return {
     result: resultIn(handoff),
     cause: quoted(build, String(cause)),
-    evidence: [evidence].flat().map((line) => quoted(build, line)),
+    evidence: evidence.map((line) => quoted(build, line)),
   };
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import { withInvestigation } from '../lib/team/core/ticket/investigations.ts';
 import { becauseOf, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
@@ -94,8 +95,13 @@ test('before the first event, it is that temper has claimed the card', () => {
 const LOOK: LookOnCard = {
   at: 1_000,
   worker: 'the Engineer (task 2)',
+  ticket: 'KAN-1',
+  about: { role: 'engineer', task: 2 },
   quietMinutes: 15,
-  verdict: { result: 'working', cause: 'the test reads `a.csv`' },
+  running: null,
+  verdict: { result: 'working', cause: 'the test reads `a.csv`', evidence: [] },
+  stopBecause: null,
+  temperDid: 'left-alone',
   session: null,
 };
 const LOOKED = 'The Investigator looked at the Engineer (task 2), quiet for 15 minutes';
@@ -115,7 +121,9 @@ test('a look goes on the card with its cost, note and report, and leaves what is
     missing: [{ name: 'a.jsonl', reason: 'it is empty', keptAt: null }],
   };
   const to = 'the Investigator, about the Engineer (task 2)';
-  assert.deepEqual(lookEnded(story, { ...LOOK, session }), {
+  const { investigations, ...others } = lookEnded(story, { ...LOOK, session });
+  assert.deepEqual(investigations, withInvestigation('KAN-1', [], LOOK));
+  assert.deepEqual(others, {
     steps: [
       { at: 2_000, text: `${LOOKED}: working, the test reads \\\`a.csv\\\``, cost: 0.25 },
       { at: 2_000, text: 'a.jsonl is not attached: it is empty. There is no copy of it', cost: 'none' },
@@ -128,7 +136,7 @@ test('a look goes on the card with its cost, note and report, and leaves what is
 });
 
 test('a look that could not start is one step without a cost, and a very long cause is cut', () => {
-  const verdict = { result: 'failed', cause: 'x'.repeat(9_000) } as const;
+  const verdict = { result: 'failed', cause: 'x'.repeat(9_000), evidence: [] } as const;
   const { steps, notes, reports } = lookEnded(newStory(0), { ...LOOK, verdict });
   assert.deepEqual(steps, [{ at: 1_000, text: `${LOOKED}: failed, ${'x'.repeat(500)} … cut to fit`, cost: 'none' }]);
   assert.deepEqual([notes, reports], [[], []]);

@@ -764,8 +764,7 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-126: stopping a role that is stuck, and fixing a finished pull request after a
-  restart
+- TEMPER-126: fixing a finished pull request after a restart
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
@@ -856,7 +855,7 @@ first time:
 
 #### What the card tells you
 
-temper keeps four comments on the card and edits them in place:
+temper keeps five comments on the card and edits them in place:
 
 - **PROGRESS** says where the card is: each step that is done with its commits, what
   happens now, why, and what comes next. temper goes on from it after a restart, so leave
@@ -868,6 +867,8 @@ temper keeps four comments on the card and edits them in place:
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
   A report that temper can't accept has the line `report not accepted: <why>`.
+- **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
+  look, what the Investigator found, with its evidence, and what temper did.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
@@ -926,8 +927,10 @@ do. Every commit stays on its branch. These stop a card:
   branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it gets stuck, has a question that only you can settle, fails two tries, by a
-  crash or a report temper can't accept, or leaves changed files that aren't committed.
+- **A role:** it reports that it can't go on, has a question that only you can settle, fails
+  two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
+  report temper can't accept, or when temper stops the role because a
+  [look](#budgets) finds it stuck.
 - **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
   other card starts until you have put it right and moved this card to Ready. If you move
   the card elsewhere or delete it, temper tries the next one.
@@ -1156,9 +1159,10 @@ There is no total time limit, and no cost limit unless you set one:
   the role, reads the role's log and worktree, and looks at what runs on the machine. It
   changes nothing there, and the role goes on meanwhile. A look takes at most 15 minutes,
   and the next one comes 15 minutes after it ended, for as long as the role stays quiet.
-  What each look found is on the card, and its cost counts as the card's. Until
-  TEMPER-126, temper stops no role that a look finds stuck, and only says so in its log: a
-  session that truly hangs holds the watcher until `temper stop`.
+  What each look found is on the card, and its cost counts as the card's. When a look finds
+  the role stuck, or the fourth look in a row finds no progress, temper stops the role and
+  tries once more, in a new session that goes on from its work. The second time, the card
+  goes to Blocked.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.

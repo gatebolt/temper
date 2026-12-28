@@ -14,6 +14,7 @@ import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
+import type { TemperDid } from './core/ticket/investigations.ts';
 import {
   atWork,
   looksAtMain,
@@ -26,7 +27,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
-import { lookBeside, lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
+import { lookBeside, lookOfEndedRole, NO_LOOK, stopLook, withWhatTemperDid, type Look } from './quiet-look.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
 import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
@@ -75,34 +76,54 @@ export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-star
 }
 
 export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<Advance> {
-  const { o, ticket, prUrl, look } = build;
+  const { o, ticket, prUrl } = build;
   const { round, session } = phase;
   const now = session.poll();
   // temper is about to stop, and that stop then says why the card stopped.
   if (now.state === 'ended' && now.stoppedByWatcher) return { phase };
   if (now.state === 'ended') {
-    await stopLook(look);
+    await stopLook(build.look);
     return endRole(build, ctx, phase);
   }
-  for (const { order } of [session, ...(look.running === null ? [] : [look.running.session])]) {
-    await o.keys.maybeSwapSessionKey(order.invocation.sessionId);
-  }
+  // Before anything is asked of Kaneo: a role that is stuck is stopped although Kaneo is down.
+  const { look, ended } = await lookBeside(build, ctx, phase);
+  // temper is about to stop, and that stop then says why the card stopped.
+  const stuckBecause = o.signal?.aborted === true ? null : (ended?.stopBecause ?? null);
+  if (stuckBecause !== null) return endStuckRole(build, ctx, phase, { look, stuckBecause });
+  if (look !== build.look) return { phase, changes: { look } };
+  // No look lasts long enough for its key to be due.
+  await o.keys.maybeSwapSessionKey(session.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
   await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
-  if (look.unsaved.length > 0) {
-    return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
-  }
-  return { phase, changes: { look: (await lookBeside(build, ctx, phase)).look } };
+  if (look.unsaved.length === 0) return { phase };
+  return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
+}
+
+async function endStuckRole(
+  build: Build,
+  ctx: Ctx,
+  phase: PhaseOf<'running'>,
+  { look, stuckBecause }: { look: Look; stuckBecause: string },
+): Promise<Advance> {
+  // First, as a stop that fails must not settle and count the look again.
+  build.look = look;
+  await phase.session.stop();
+  return endRole(build, ctx, phase, stuckBecause);
 }
 
 // The role and its look must have ended.
-export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Advance {
+export function endRole(
+  build: Build,
+  ctx: Ctx,
+  phase: PhaseOf<'running'>,
+  stuckBecause: string | null = null,
+): Advance {
   const { round, session } = phase;
   const ended = session.poll();
   if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
   const { onTeam: card, progress, waitsInARow } = build;
-  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow };
+  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow, stuckBecause };
   const role = settleEndedRole(build, team, round, ended);
   const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
   if (build.ending === null) holdOtherCards(build, ctx, role);
@@ -110,8 +131,15 @@ export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Adva
   // The build itself gets these events only once this advance is entered.
   if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
   const waits = { waitsInARow: role.result.kind === 'unavailable' ? waitsInARow + 1 : 0 };
-  const look = lookOfEndedRole(build, ctx, phase);
+  const lookAtEnd = lookOfEndedRole(build, ctx, phase);
+  const look = stuckBecause === null ? lookAtEnd : withWhatTemperDid(lookAtEnd, whatTemperDid(role));
   return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes, look } };
+}
+
+function whatTemperDid({ ended, tryAgain, round }: EndedRole): TemperDid {
+  if (!ended.stoppedByWatcher) return 'role-had-ended';
+  if (tryAgain !== null) return 'tries-again';
+  return round.failedTries.length > 0 ? 'gives-up' : 'stopped-card';
 }
 
 // Each of them would be Blocked for the same reason.

@@ -75,7 +75,10 @@ test('a look that is refused takes no other look with it', async () => {
     },
     dropUnwritten() {},
   };
-  const lookAt = (worker) => ({ at: 0, worker, quietMinutes: 15, verdict: { result: 'failed', cause: 'no disk' }, session: null });
+  const lookAt = (worker) => ({
+    at: 0, worker, about: { role: 'engineer', task: 1 }, quietMinutes: 15, running: null,
+    verdict: { result: 'failed', cause: 'no disk', evidence: [] }, stopBecause: null, temperDid: 'left-alone', session: null,
+  });
   const posts = [];
   const build = {
     ticket, card: { ticket: 'KAN-1' }, o: { post: (line) => posts.push(line), secrets: () => [] }, m: {},
@@ -83,6 +86,7 @@ test('a look that is refused takes no other look with it', async () => {
   };
   while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
   assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);
+  assert.equal(story.investigations.length, 2, 'the card, and one look');
   assert.deepEqual(posts, ['KAN-1 watch: note — the look at the Architect is not on the card: too large']);
 });
 

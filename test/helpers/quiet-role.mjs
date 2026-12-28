@@ -13,10 +13,16 @@ export const INVESTIGATOR_LOOKED = 'The Investigator looked at';
 
 const LOOK_REPORT = 2;
 const LOOKED_AT = 'git log --oneline -1';
-const looks = (...edits) => session(bash(LOOKED_AT), report(LOOK_REPORT, ['ps -o pid,time,command -ax', LOOKED_AT], ...edits));
+// temper reads each line that the evidence names, and the example names one of another repo.
+const IN_THE_REPO = ['test/import.test.ts:8', 'README.md:1'];
+const looks = (...edits) =>
+  session(bash(LOOKED_AT), report(LOOK_REPORT, ['ps -o pid,time,command -ax', LOOKED_AT], IN_THE_REPO, ...edits));
 export const SAYS_WORKING = looks();
 export const SAYS_NO_PROGRESS = looks(['progress: yes', 'progress: no']);
-export const SAYS_STUCK = looks(['look: working\nprogress: yes', 'look: stuck']);
+const STUCK = ['look: working\nprogress: yes', 'look: stuck'];
+export const SAYS_STUCK = looks(STUCK);
+export const saysStuck = (cause) => looks(STUCK, ['the import test reads a large fixture one row at a time', cause]);
+export const saysStuckAt = (location) => looks(STUCK, ['README.md:1', location]);
 
 // A command of the role, in which it stays quiet until `end` is called.
 export function longCall({ base }, command = LONG_TEST) {
@@ -30,12 +36,15 @@ export function longCall({ base }, command = LONG_TEST) {
 }
 
 // The Architect is quiet in the first of its `calls`, and temper has read that. `investigator` has the actions of every
-// look, or a list of them for each.
-export async function quietArchitect(investigator, { commands = [LONG_TEST], lastly = [HANG], limits = {} } = {}) {
+// look, or a list of them for each. `then` has the sessions of the Architect after the first.
+export async function quietArchitect(
+  investigator,
+  { commands = [LONG_TEST], lastly = [HANG], then = [], limits = {} } = {},
+) {
   const t = await claimed({ limits });
   const calls = commands.map((command) => longCall(t, command));
   t.script(teamScript('KAN-1', { work: {
-    'architect card': [...calls.map(({ action }) => action), ...lastly],
+    'architect card': [[...calls.map(({ action }) => action), ...lastly], ...then],
     'tech-lead card': [HANG],
     'investigator card': investigator,
   } }));
@@ -63,6 +72,15 @@ export async function nextLook(t, times) {
 export async function pollTimes(t, times) {
   for (let i = 0; i < times; i += 1) await t.poll();
 }
+
+// What the record on the card says after `key`, for each look.
+export const recorded = (t, key) =>
+  [...t.comment('INVESTIGATIONS').matchAll(new RegExp(`^${key}: (.*)$`, 'gm'))].map(([, value]) => value);
+export const TRIES_AGAIN = 'stopped it, to try once more in a new session that goes on from its work';
+export const GIVES_UP = 'stopped it, to move the card to Blocked, as this was its second try';
+export const STOPPED_CARD = 'stopped it, as temper stopped work on this card';
+export const HAD_ENDED = 'nothing, as the role had ended';
+export const LEFT_ALONE = 'left it alone';
 
 export const stateOfCard = (t) => JSON.parse(readFileSync(join(t.o.paths.cards, 'KAN-1.json'), 'utf8'));
 export const logOf = (t) => t.posts.join('\n');

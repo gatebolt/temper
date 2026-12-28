@@ -11,7 +11,7 @@ import { git } from './helpers/card-repo.mjs';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { session } from './helpers/fix-sessions.mjs';
 import { INVESTIGATOR_LOOKED, LONG_TEST, longCall, MINUTE, SAYS_WORKING } from './helpers/quiet-role.mjs';
-import { now, rolesThatRan, roleStarted, stopWatchers, watch } from './helpers/team-watcher.mjs';
+import { kill, now, rolesThatRan, roleStarted, stopWatchers, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { BOT_PASSWORD, count, fake, sessionIdOf, setup, start, story } from './helpers/watch-setup.mjs';
 
@@ -122,6 +122,31 @@ test('temper tree shows the role as running after a look', async () => {
   const running = user.output().split('\n').filter((line) => /running/.test(line));
   assert.equal(running.length, 1, user.output());
   assert.match(running[0], /KAN-1/);
+});
+
+test('after a restart of temper, the next look goes into the same record', async () => {
+  const { t, call, setWork } = await cardWith(LONG_TEST);
+  setWork({ 'architect card': [call.action, HANG], 'investigator card': SAYS_WORKING });
+  await pollUntil(t, call.hasStarted, 'the Architect to be quiet');
+  await poll(t);
+  pass(t, 15);
+  await untilLookOnCard(t, 1);
+  await kill(t);
+  await pollUntil(t, () => t.columnNow('s') === 'Blocked', 'the card to be Blocked');
+  const again = longCall(t, 'make it');
+  setWork({ 'architect card': [again.action, HANG], 'investigator card': SAYS_WORKING });
+  await t.move('s', 'Ready');
+  await pollUntil(t, again.hasStarted, 'the Architect to be quiet again');
+  await poll(t);
+  pass(t, 15);
+  await untilLookOnCard(t, 2);
+  const record = t.comment('s', 'INVESTIGATIONS');
+  assert.equal(count(record, '**INVESTIGATIONS**'), 1);
+  assert.deepEqual(record.match(/^(?:card|investigation|running|temper did): .*$/gm), [
+    'card: KAN-1',
+    'investigation: 1', `running: ${LONG_TEST}, for 15 minutes`, 'temper did: left it alone',
+    'investigation: 2', 'running: make it, for 15 minutes', 'temper did: left it alone',
+  ]);
 });
 
 describe('a look at work when temper ends', { concurrency: 1 }, () => {
