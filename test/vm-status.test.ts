@@ -1182,6 +1182,14 @@ for (const [waitsFor, line] of [
     { what: 'outage', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
     'Claude takes no requests now: temper tries again at 14:06 (LINK-20).',
   ],
+  [
+    { what: 'limit-at-look', until: '2026-12-19T14:06:00.000Z', ticket: 'LINK-20' },
+    "A role is quiet, and the Investigator can't look at it before 2026-12-19 14:06: your usage limit was reached (LINK-20).",
+  ],
+  [
+    { what: 'outage-at-look', until: '2026-12-17T14:06:00.000Z', ticket: 'LINK-20' },
+    "A role is quiet, and the Investigator can't look at it before 14:06: Claude took no requests (LINK-20).",
+  ],
   [{ what: 'login', until: null, ticket: 'LINK-18' }, "Claude can't sign in: see LINK-18."],
   [{ what: 'billing', until: null, ticket: 'LINK-18' }, 'Claude has a billing problem: see LINK-18.'],
   [

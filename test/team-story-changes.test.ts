@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { withInvestigation } from '../lib/team/core/ticket/investigations.ts';
 import { becauseOf, couldNotLookAt, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
-import { newStory } from '../lib/team/core/ticket/story.ts';
+import { newStory, type CardStory, type StepCost } from '../lib/team/core/ticket/story.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
 const BY_A_ROLE = 'Written by a role or a person.';
@@ -102,6 +102,7 @@ const LOOK: LookOnCard = {
   verdict: { result: 'working', cause: 'the test reads `a.csv`', evidence: [] },
   stopBecause: null,
   temperDid: 'left-alone',
+  metOutage: false,
   session: null,
 };
 const LOOKED = 'The Investigator looked at the Engineer (task 2), quiet for 15 minutes';
@@ -140,6 +141,56 @@ test('a look that could not start is one step without a cost, and a very long ca
   const { steps, notes, reports } = lookEnded(newStory(0), { ...LOOK, verdict });
   assert.deepEqual(steps, [{ at: 1_000, text: `${LOOKED}: failed, ${'x'.repeat(500)} … cut to fit`, cost: 'none' }]);
   assert.deepEqual([notes, reports], [[], []]);
+});
+
+describe('looks that meet an outage', () => {
+  const meets = (story: CardStory, more: Partial<LookOnCard>): CardStory => ({
+    ...story,
+    ...lookEnded(story, {
+      ...LOOK,
+      verdict: { result: 'failed', cause: 'no', evidence: [] },
+      metOutage: true,
+      ...more,
+    }),
+  });
+  const costing = (cost: StepCost): Partial<LookOnCard> => ({
+    session: {
+      sessionId: 'a',
+      endedAt: 2_000,
+      cost,
+      note: null,
+      noteLinks: [],
+      report: null,
+      ending: [],
+      links: [],
+      missing: [],
+    },
+  });
+  const first = meets(newStory(0), costing(0.25));
+
+  test('one after another they share a step, with the cost of all, and each has its report', () => {
+    const { steps, reports } = meets(meets(first, costing(0.5)), costing('none'));
+    assert.deepEqual(
+      steps.map(({ text, cost }) => [text, cost]),
+      [[`${LOOKED}: failed, no. 3 looks in a row met this outage`, 0.75]],
+    );
+    assert.equal(reports.length, 3);
+  });
+
+  test('a cost that is not known stays on the card beside the known ones', () => {
+    const { steps } = meets(first, costing('unknown'));
+    assert.deepEqual(
+      steps.map(({ cost }) => cost),
+      [0.25, 'unknown'],
+    );
+  });
+
+  test('a look at another role, and one that met something else, has a step of its own', () => {
+    assert.equal(meets(first, { worker: 'the Reviewer (task 2)' }).steps.length, 2);
+    const other = meets(first, { metOutage: false });
+    assert.equal(other.steps.length, 2);
+    assert.equal(meets(other, {}).steps.length, 3);
+  });
 });
 
 test('why a quiet role could not be looked at: without an error nothing is quoted, and markup in one is escaped', () => {

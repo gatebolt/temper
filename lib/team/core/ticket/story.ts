@@ -9,7 +9,8 @@ export type CardStory = {
   progress: string[];
   now: string;
   next: string | null;
-  steps: { at: number; text: string; cost: StepCost }[];
+  // `outage`: this step stands for the last looks at `worker`, which all met it.
+  steps: { at: number; text: string; cost: StepCost; outage?: { worker: string; looks: number } }[];
   notes: { at: number; to: string; text: string | null; links: Link[] }[];
   // `sessionId`: not for a role that was not started.
   reports: { at: number; from: string; sessionId?: string; text: string | null; ending: string[]; links: Link[] }[];

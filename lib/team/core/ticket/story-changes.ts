@@ -42,6 +42,7 @@ type RoleEnd = Attachments & {
 export type LookOnCard = Investigation & {
   ticket: string;
   worker: string; // whom it looked at
+  metOutage: boolean;
   session:
     | (Attachments & {
         sessionId: string;
@@ -142,13 +143,24 @@ export function atWork(worker: string): Pick<CardStory, 'now'> {
 // `error` must be redacted already: a secret that is cut, or has its markup escaped, is no longer recognised.
 export function couldNotLookAt(worker: string, why: ForTheUser, error: string): Pick<CardStory, 'now'> {
   const { happened, toPutRight } = FOR_THE_USER[why];
-  const quoted = error === '' ? '' : ` (${asPlainText(cutTo(LONGEST_ERROR, error))})`;
   return {
     now:
-      `${worker} is quiet, and the Investigator could not look at it: ${happened}${quoted}. ` +
+      `${worker} is quiet, and the Investigator could not look at it: ${happened}${inBrackets(error)}. ` +
       `To put that right: ${toPutRight}. temper looks again by itself, so leave the card where it is`,
   };
 }
+
+// `error` must be redacted already, as above.
+export function cannotLookYet(worker: string, { until, waitedFor }: Wait, error: string): Pick<CardStory, 'now'> {
+  const why = waitedFor === 'limit' ? 'your usage limit was reached' : `Claude took no requests${inBrackets(error)}`;
+  return {
+    now:
+      `${worker} is quiet, and the Investigator can't look at it before ${dateAndTime(until)} UTC: ${why}. ` +
+      'temper leaves the role alone meanwhile',
+  };
+}
+
+const inBrackets = (error: string): string => (error === '' ? '' : ` (${asPlainText(cutTo(LONGEST_ERROR, error))})`);
 
 // `error` is cut to size here, so it must be redacted already.
 export function waitsForClaude({ until, waitedFor }: Wait, error: string): Pick<CardStory, 'now'> {
@@ -303,19 +315,38 @@ export function lookEnded(
   { steps, notes, reports, investigations: before }: CardStory,
   look: LookOnCard,
 ): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations'> {
-  const { ticket, at, worker, quietMinutes, verdict, session } = look;
+  const { ticket, at, worker, quietMinutes, verdict, metOutage, session } = look;
   const investigations = withInvestigation(ticket, before, look);
   const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
   const text = `The Investigator looked at ${worker}, quiet for ${quietMinutes} minutes: ${verdict.result}, ${cause}`;
   if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, investigations };
   const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
   const investigator = `the Investigator, about ${worker}`;
+  const step = { at: endedAt, text, cost };
+  const lookSteps = metOutage ? withOutage(steps, step, worker) : [...steps, step];
   return {
-    steps: [...steps, { at: endedAt, text, cost }, ...missingSteps(endedAt, missing)],
+    steps: [...lookSteps, ...missingSteps(endedAt, missing)],
     notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
     reports: [...reports, { at: endedAt, from: investigator, sessionId, text: report, ending, links }],
     investigations,
   };
+}
+
+// An outage can last for hours, and would else fill STATUS with a step for each look.
+function withOutage(steps: CardStory['steps'], newest: CardStory['steps'][number], worker: string): CardStory['steps'] {
+  const last = steps.at(-1);
+  const cost = last?.outage?.worker === worker ? sumOf(last.cost, newest.cost) : null;
+  if (!last?.outage || cost === null) return [...steps, { ...newest, outage: { worker, looks: 1 } }];
+  const looks = last.outage.looks + 1;
+  const text = `${newest.text}. ${looks} looks in a row met this outage`;
+  return [...steps.slice(0, -1), { ...newest, text, cost, outage: { worker, looks } }];
+}
+
+// Null when one step can't show both.
+function sumOf(one: StepCost, other: StepCost): StepCost | null {
+  if (typeof one === 'number' && typeof other === 'number') return one + other;
+  if (one === 'none' || one === other) return other;
+  return other === 'none' ? one : null;
 }
 
 export function temperDid({ steps }: CardStory, at: number, text: string, next: string): Partial<CardStory> {

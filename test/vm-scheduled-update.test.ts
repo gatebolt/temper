@@ -185,6 +185,18 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
       assert.equal(readOutcome(t.home)?.why, why);
     });
 
+    test('it gives up too when a quiet role cannot be looked at before the reset', async () => {
+      const t = await nightly();
+      const atLook = { ...waitsFor, what: 'limit-at-look' };
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor: atLook });
+      assert.equal(await scheduled(t), 1);
+      assert.deepEqual([readPause(t.home), lockHolder(t.home)], [null, null]);
+      assert.equal(
+        readOutcome(t.home)?.why,
+        "the role at work on LINK-20 is quiet and can't be looked at before your usage limit resets, and the next nightly run tries again",
+      );
+    });
+
     test("the user's pause stays", async () => {
       const t = await nightly();
       t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor });
@@ -194,14 +206,15 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
       assert.equal(readOutcome(t.home)?.why, why);
     });
 
-    test('for an outage of Claude, which is short, it waits', async () => {
-      const t = await nightly();
-      const outage = { ...waitsFor, what: 'outage' };
-      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor: outage });
-      onSleep(t, [() => t.seen()]);
-      assert.equal(await scheduled(t), 0, t.output());
-      assert.equal(t.version(), '0.18.0');
-    });
+    for (const what of ['outage', 'outage-at-look'])
+      test(`for an outage of Claude, which is short, it waits: ${what}`, async () => {
+        const t = await nightly();
+        const outage = { ...waitsFor, what };
+        t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor: outage });
+        onSleep(t, [() => t.seen()]);
+        assert.equal(await scheduled(t), 0, t.output());
+        assert.equal(t.version(), '0.18.0');
+      });
 
     test('temper update, typed by the user, waits', async () => {
       const t = await nightly();

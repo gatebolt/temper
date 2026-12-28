@@ -18,6 +18,7 @@ import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
 import {
   atWork,
+  cannotLookYet,
   couldNotLookAt,
   looksAtMain,
   roleNotStarted,
@@ -119,7 +120,10 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
 
 function roleInWords(build: Build, worker: string): Pick<CardStory, 'now'> {
   const hindrance = whatHindersLooks(build);
-  return hindrance === null ? atWork(worker) : couldNotLookAt(worker, hindrance.why, hindrance.errorText);
+  if (hindrance === null) return atWork(worker);
+  const { trouble, errorText } = hindrance;
+  if (trouble.kind === 'wait') return cannotLookYet(worker, trouble, errorText);
+  return couldNotLookAt(worker, trouble.why, errorText);
 }
 
 async function endStuckRole(

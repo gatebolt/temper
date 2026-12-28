@@ -33,7 +33,7 @@ function hold(vm: Vm, by: Pause['by']): Pause {
   return takePause(vm.home, by, vm.now);
 }
 
-type Busy = { text: string; card: CurrentCard | null; waitsForLimit: string | null };
+type Busy = { text: string; card: CurrentCard | null; stuckAtLimit: string | null };
 
 // What the watcher is still at, or null when it is idle and, because of this pause, stays so.
 async function busyWith(vm: Vm, { since }: Pause): Promise<Busy | null> {
@@ -44,18 +44,29 @@ async function busyWith(vm: Vm, { since }: Pause): Promise<Busy | null> {
   const card = report?.current;
   if (card) {
     const text = card.phase === 'land' ? `Waiting: ${atWork(card)}.` : `Waiting for ${card.ticket} to finish.`;
-    const waitsForLimit = report?.waitsFor?.what === 'limit' ? report.waitsFor.ticket : null;
-    return { text, card, waitsForLimit };
+    return { text, card, stuckAtLimit: whatLimitHoldsUp(report?.waitsFor ?? null) };
   }
   if (report?.watcherPaused?.since === since) return null;
   const text = 'Waiting for the watcher to finish its round (up to a minute).';
-  return { text, card: null, waitsForLimit: null };
+  return { text, card: null, stuckAtLimit: null };
+}
+
+// A quiet role counts too: one that hangs ends only after a look, and that comes after the reset.
+function whatLimitHoldsUp(waitsFor: StatusFile['waitsFor']): string | null {
+  switch (waitsFor?.what) {
+    case 'limit':
+      return `${waitsFor.ticket} waits for your usage limit to reset`;
+    case 'limit-at-look':
+      return `the role at work on ${waitsFor.ticket} is quiet and can't be looked at before your usage limit resets`;
+    default:
+      return null;
+  }
 }
 
 // Runs `fn` while no card is being built and none can start. The caller holds the lock. This command's
 // pause ends with it, unless `keepPause` says that what it leaves must not run. With `now` it doesn't wait for the card at work.
 // With `besideCard` a card may go on being built: it waits only until no other can start after it.
-// With `givesUpAtLimit` it throws when the card waits for the usage limit, which can take a week.
+// With `givesUpAtLimit` it throws when the usage limit holds up the card, which can take a week.
 export async function whileIdle<T>(
   vm: Vm,
   by: Exclude<Pause['by'], 'user'>,
@@ -72,10 +83,8 @@ export async function whileIdle<T>(
     for (;;) {
       const pause = hold(vm, by);
       const found = now ? null : await busyWith(vm, pause);
-      if (givesUpAtLimit && found?.waitsForLimit) {
-        throw new Error(
-          `${found.waitsForLimit} waits for your usage limit to reset, and the next nightly run tries again`,
-        );
+      if (givesUpAtLimit && found?.stuckAtLimit) {
+        throw new Error(`${found.stuckAtLimit}, and the next nightly run tries again`);
       }
       const busy = besideCard && found?.card ? null : found;
       // Once more: the user may have ended the pause and begun another meanwhile.

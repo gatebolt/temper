@@ -188,7 +188,8 @@ export type StatusFile = {
   actingAs: { name: string; email: string } | null;
   // What keeps temper from using Claude now. `until` is null when it waits for the user.
   waitsFor: {
-    what: 'limit' | 'outage' | 'login' | 'billing' | 'claude-missing';
+    // `-at-look`: only a look at a quiet role waits, and the role itself does not.
+    what: 'limit' | 'outage' | 'limit-at-look' | 'outage-at-look' | 'login' | 'billing' | 'claude-missing';
     until: string | null;
     ticket: string | null;
   } | null;

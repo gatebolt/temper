@@ -8,11 +8,12 @@ import { worktreeOf, type Build, type PhaseOf } from './build.ts';
 import type { RoleOrder } from './card-types.ts';
 import { lineNotThere } from './cited-lines.ts';
 import { handoffPathFor, notePathFor } from './core/card-files.ts';
-import { troubleWith, type ForTheUser } from './core/decisions/claude-trouble.ts';
+import { troubleWith, type Trouble } from './core/decisions/claude-trouble.ts';
 import {
   afterLook,
   isTimeToLook,
   looksSince,
+  nextLookAt,
   spokeAfterLastLook,
   type Looks,
   type Verdict,
@@ -40,10 +41,11 @@ type LookSession = {
 
 export type SettledLook = Investigation & {
   worker: string; // whom it looked at
+  metOutage: boolean;
   session: LookSession | null; // null: not started
 };
-// What the user has to put right before a look can work.
-type Hindrance = { why: ForTheUser; errorText: string };
+// Why Claude could not be used for a look.
+type Hindrance = { trouble: Trouble; errorText: string };
 export type Look = {
   soFar: Looks;
   hindrance: Hindrance | null; // of the last look, if the role was silent all through it
@@ -54,7 +56,6 @@ export type Look = {
 type Watched = { phase: PhaseOf<'running'>; lastActivityAt: number; runningNow: string | null };
 type Outcome = {
   verdict: Verdict;
-  notBefore: number | null;
   hindrance: Hindrance | null;
   session: LookSession | null;
 };
@@ -87,17 +88,24 @@ export async function lookBeside(
   return startLook(build, ctx, watched);
 }
 
-// Null once the role speaks or ends.
-export function whatHindersLooks({ phase, look }: Pick<Build, 'phase' | 'look'>): Hindrance | null {
+// Null once the role speaks or ends. What passes by itself is over once temper looks again.
+export function whatHindersLooks({ phase, look, o }: Pick<Build, 'phase' | 'look' | 'o'>): Hindrance | null {
   if (phase.kind !== 'running') return null;
   const role = phase.session.poll();
   if (role.state === 'ended' || spokeAfterLastLook(look.soFar, role.lastActivityAt)) return null;
-  return look.hindrance;
+  const { hindrance, running, soFar } = look;
+  if (hindrance?.trouble.kind !== 'wait') return hindrance;
+  if (running !== null) return null;
+  const until = nextLookAt({ lastActivityAt: role.lastActivityAt, quietMs: o.limits.quietMs }, soFar);
+  return { ...hindrance, trouble: { ...hindrance.trouble, until } };
 }
 
-export function whatLooksWaitFor(build: Pick<Build, 'phase' | 'look' | 'card'>): StatusFile['waitsFor'] {
-  const hindrance = whatHindersLooks(build);
-  return hindrance === null ? null : { what: hindrance.why, until: null, ticket: build.card.ticket };
+export function whatLooksWaitFor(build: Pick<Build, 'phase' | 'look' | 'o' | 'card'>): StatusFile['waitsFor'] {
+  const trouble = whatHindersLooks(build)?.trouble;
+  if (trouble === undefined) return null;
+  const { ticket } = build.card;
+  if (trouble.kind === 'ask-user') return { what: trouble.why, until: null, ticket };
+  return { what: `${trouble.waitedFor}-at-look`, until: new Date(trouble.until).toISOString(), ticket };
 }
 
 export async function stopLook({ running }: Look): Promise<void> {
@@ -154,7 +162,7 @@ async function startLook(build: Build, ctx: Ctx, watched: Watched) {
     attempt(build, 'its worktree is still there', () => worktree?.remove());
     say(build, `note — the Investigator could not look at ${worker}: ${reason}`);
     const verdict = failed(build, `it could not be started: ${reason}`);
-    return endLook(build, watched, start, { verdict, notBefore: null, hindrance: null, session: null });
+    return endLook(build, watched, start, { verdict, hindrance: null, session: null });
   }
 }
 
@@ -228,13 +236,14 @@ async function eventLoopRound(): Promise<void> {
 
 function endLook(build: Build, { phase }: Watched, start: AtStart, outcome: Outcome) {
   const { o, look } = build;
-  const { verdict, notBefore, hindrance } = outcome;
+  const { verdict, hindrance } = outcome;
   const role = phase.session.poll();
   if (role.state === 'ended') {
     const settled = settledLook(start, outcome, null, 'role-had-ended');
     return { look: withSettled(look, settled), ended: settled };
   }
   const { lastActivityAt } = role;
+  const notBefore = hindrance?.trouble.kind === 'wait' ? hindrance.trouble.until : null;
   const after = afterLook(look.soFar, verdict, { startedAt: start.at, now: o.now(), lastActivityAt, notBefore });
   const { stopBecause } = after;
   if (stopBecause !== null) say(build, `note — the Investigator finds ${start.worker} stuck: ${stopBecause}`);
@@ -247,11 +256,12 @@ function endLook(build: Build, { phase }: Watched, start: AtStart, outcome: Outc
 
 function settledLook(
   { at, about, quietMinutes, running, worker }: AtStart,
-  { verdict, session }: Outcome,
+  { verdict, hindrance, session }: Outcome,
   stopBecause: string | null,
   temperDid: TemperDid,
 ): SettledLook {
-  return { at, about, quietMinutes, running, worker, verdict, session, stopBecause, temperDid };
+  const metOutage = hindrance?.trouble.kind === 'wait' && hindrance.trouble.waitedFor === 'outage';
+  return { at, about, quietMinutes, running, worker, verdict, metOutage, session, stopBecause, temperDid };
 }
 
 function withSettled(look: Look, settled: SettledLook): Look {
@@ -279,9 +289,8 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   attempt(build, 'its worktree is still there', () => worktree.remove());
   const trouble =
     result.kind === 'unavailable' ? troubleWith(result.why, { now: o.now(), triesSoFar: 0, errorText, branch }) : null;
-  const notBefore = trouble?.kind === 'wait' ? trouble.until : null;
-  const hindrance = trouble?.kind === 'ask-user' ? { why: trouble.why, errorText } : null;
-  return { verdict, notBefore, hindrance, session: { order, startMessage, ended, report, log } };
+  const hindrance = trouble === null ? null : { trouble, errorText };
+  return { verdict, hindrance, session: { order, startMessage, ended, report, log } };
 }
 
 function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, ended: SessionEnded): SessionResult {

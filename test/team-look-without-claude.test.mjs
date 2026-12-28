@@ -5,7 +5,8 @@ import { count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import { closeBuildRigs, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SECRET, teamScript } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
-  assertRoleGoesOn, longCall, nextLook, pass, quietArchitect, SAYS_STUCK, SAYS_WORKING, untilLookOnCard, untilQuietIn,
+  assertRoleGoesOn, longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect, recorded, SAYS_STUCK,
+  SAYS_WORKING, untilLookOnCard, untilLookStarted, untilQuietIn,
 } from './helpers/quiet-role.mjs';
 
 const ERROR = 'API Error: it said no';
@@ -13,6 +14,10 @@ const endsWith = (apiError, result = ERROR) => [{ apiError, resultEvent: { ...DO
 const LOGGED_OUT = endsWith('authentication_failed');
 const NO_CREDIT = endsWith('billing_error');
 const OUTAGE = endsWith('overloaded');
+const limitUntil = (resetsAt) => {
+  const limit = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Math.floor(resetsAt / 1000) } };
+  return [{ raw: JSON.stringify(limit) }, ...endsWith('rate_limit')];
+};
 const COULD_NOT_LOOK = 'the Investigator could not look at it';
 const LOGIN_ON_CARD =
   `the Architect is quiet, and ${COULD_NOT_LOOK}: Claude did not accept the sign-in on this machine (${ERROR}). ` +
@@ -27,6 +32,11 @@ before(openBuildRigs);
 after(closeBuildRigs);
 
 const nowOnCard = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))[1];
+const timeOnCard = (t) => t.build.waitsFor()?.until?.slice(0, 16).replace('T', ' ');
+const cannotLook = (t, why) =>
+  `the Architect is quiet, and the Investigator can't look at it before ${timeOnCard(t)} UTC: ${why}. temper leaves the role alone meanwhile`;
+const outageOnCard = (t) => cannotLook(t, `Claude took no requests (${ERROR})`);
+const minutesLeft = (t) => Math.round((Date.parse(t.build.waitsFor().until) - t.o.now()) / MINUTE);
 const untilNow = (t, text) => t.pollUntil(() => nowOnCard(t) === text, `STATUS to say: ${text}`);
 
 async function loggedOutLook(options) {
@@ -67,16 +77,23 @@ describe('looks that meet a problem which only the user can put right', { concur
 });
 
 describe('the problem is no longer named', { concurrency: 3 }, () => {
-  for (const [what, investigator] of [['works', SAYS_WORKING], ['meets an outage', OUTAGE]]) {
-    test(`once a later look ${what}`, async () => {
-      const { t } = await quietArchitect([LOGGED_OUT, investigator]);
-      await nextLook(t, 1);
-      await untilNow(t, LOGIN_ON_CARD);
-      await nextLook(t, 2);
-      await untilNow(t, AT_WORK);
-      assertNamedNowhere(t);
-    });
-  }
+  test('once a later look works', async () => {
+    const { t } = await quietArchitect([LOGGED_OUT, SAYS_WORKING]);
+    await nextLook(t, 1);
+    await untilNow(t, LOGIN_ON_CARD);
+    await nextLook(t, 2);
+    await untilNow(t, AT_WORK);
+    assertNamedNowhere(t);
+  });
+
+  test('once a later look meets an outage, which is named in its place', async () => {
+    const { t } = await quietArchitect([LOGGED_OUT, OUTAGE]);
+    await nextLook(t, 1);
+    await untilNow(t, LOGIN_ON_CARD);
+    await nextLook(t, 2);
+    await untilNow(t, outageOnCard(t));
+    assert.equal(count(t.comment('STATUS'), COULD_NOT_LOOK), 0);
+  });
 
   test('once the role speaks', async () => {
     const { t, calls: [first, second] } = await loggedOutLook({ commands: ['make one', 'make two'] });
@@ -106,6 +123,81 @@ describe('the problem is no longer named', { concurrency: 3 }, () => {
     await t.usersBoard.moveCard(t.task.id, 'Backlog');
     await t.finish();
     assertNamedNowhere(t);
+  });
+});
+
+describe('looks that Claude takes no requests for', { concurrency: 3 }, () => {
+  test('a usage limit: the card and the status say until when, and the look after the reset ends that', async () => {
+    const { t } = await quietArchitect([limitUntil(Date.now() + 240 * MINUTE), SAYS_WORKING]);
+    await nextLook(t, 1);
+    await t.poll();
+    assert.equal(nowOnCard(t), cannotLook(t, 'your usage limit was reached'));
+    const { what, ticket } = t.build.waitsFor();
+    assert.deepEqual([what, ticket, minutesLeft(t)], ['limit-at-look', 'KAN-1', 226]);
+    assert.equal(t.m.claudeHold, null);
+    await assertRoleGoesOn(t);
+    pass(t, 225);
+    await pollTimes(t, 2);
+    assert.equal(looksStarted(t), 1);
+    pass(t, 2);
+    await untilLookOnCard(t, 2);
+    await untilNow(t, AT_WORK);
+    assert.equal(t.build.waitsFor(), null);
+  });
+
+  test('a limit that resets before the next look is due: the time of that look is named', async () => {
+    const { t } = await quietArchitect([limitUntil(Date.now() + 20 * MINUTE)]);
+    await nextLook(t, 1);
+    await t.poll();
+    assert.deepEqual([nowOnCard(t), minutesLeft(t)], [cannotLook(t, 'your usage limit was reached'), 15]);
+  });
+
+  test('an outage: each look names the next, and STATUS has one line for all of them', async () => {
+    const { t } = await quietArchitect([OUTAGE, OUTAGE, OUTAGE, SAYS_WORKING]);
+    for (let times = 1; times <= 3; times += 1) {
+      pass(t, 15);
+      await t.pollUntil(() => recorded(t, 'result').length === times, `look ${times} in the record`);
+      await t.poll();
+      assert.equal(nowOnCard(t), outageOnCard(t));
+      assert.deepEqual([t.build.waitsFor().what, minutesLeft(t)], ['outage-at-look', 15]);
+      assert.equal(looksOnCard(t), 1);
+      await assertRoleGoesOn(t);
+    }
+    assert.match(t.comment('STATUS'), /quiet for 45 minutes: failed, Claude could not be used: API Error: it said no\. 3 looks in a row met this outage \$/);
+    await nextLook(t, 2);
+    await untilNow(t, AT_WORK);
+    assert.equal(t.build.waitsFor(), null);
+  });
+
+  test('while the next look is at work, it is not said that there can be none', async () => {
+    const { t } = await quietArchitect([OUTAGE, [HANG]]);
+    await nextLook(t, 1);
+    await t.poll();
+    assert.equal(nowOnCard(t), outageOnCard(t));
+    pass(t, 15);
+    await untilLookStarted(t, 2);
+    await untilNow(t, AT_WORK);
+    assert.equal(t.build.waitsFor(), null);
+  });
+
+  test('once the role speaks, it is no longer called quiet', async () => {
+    const { t, calls: [first, second] } = await quietArchitect([OUTAGE], { commands: ['make one', 'make two'] });
+    await nextLook(t, 1);
+    await t.poll();
+    assert.equal(nowOnCard(t), outageOnCard(t));
+    pass(t, 1);
+    first.end();
+    await untilQuietIn(t, second);
+    await untilNow(t, AT_WORK);
+    assert.equal(t.build.waitsFor(), null);
+  });
+
+  test('a secret in the error is not on the card', async () => {
+    const { t } = await quietArchitect([endsWith('overloaded', `${'x'.repeat(495)}${SECRET}`)]);
+    await nextLook(t, 1);
+    await t.poll();
+    assert.match(nowOnCard(t), /can't look at it .*x{495}/);
+    assert.ok(!t.comment('STATUS').includes(SECRET.slice(0, 5)), t.comment('STATUS'));
   });
 });
 

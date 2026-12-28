@@ -172,6 +172,10 @@ function waitLine(vm: Vm, { what, until, ticket }: NonNullable<StatusFile['waits
       return `Waiting for your usage limit to reset: goes on at ${at} (${ticket}).`;
     case 'outage':
       return `Claude takes no requests now: temper tries again at ${at} (${ticket}).`;
+    case 'limit-at-look':
+      return `${cannotLook(at)}: your usage limit was reached (${ticket}).`;
+    case 'outage-at-look':
+      return `${cannotLook(at)}: Claude took no requests (${ticket}).`;
     case 'login':
       return `Claude can't sign in: see ${ticket}.`;
     case 'billing':
@@ -180,6 +184,8 @@ function waitLine(vm: Vm, { what, until, ticket }: NonNullable<StatusFile['waits
       return `The program claude is missing: temper looks for it until ${at}.`;
   }
 }
+
+const cannotLook = (until: string): string => `A role is quiet, and the Investigator can't look at it before ${until}`;
 
 function printNow(vm: Vm, state: ServiceState | null) {
   const report: Partial<StatusFile> | null = readStatus(vm);

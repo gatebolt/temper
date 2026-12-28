@@ -14,23 +14,20 @@ export type Verdict = {
   cause: string;
   evidence: readonly string[];
 };
+type Quiet = { lastActivityAt: number; quietMs: number };
 type AtLook = { startedAt: number; now: number; lastActivityAt: number; notBefore: number | null };
 
 export function quietMsFrom(stallMinutes: number | null): number {
   return Math.max((stallMinutes ?? 0) * MINUTE, SHORTEST_QUIET_MS);
 }
 
-export function isTimeToLook(
-  { now, lastActivityAt, quietMs }: { now: number; lastActivityAt: number; quietMs: number },
-  { lastLookAt, notBefore }: Looks,
-): boolean {
+export function isTimeToLook({ now, ...quiet }: Quiet & { now: number }, looks: Looks): boolean {
+  return now >= nextLookAt(quiet, looks);
+}
+
+export function nextLookAt({ lastActivityAt, quietMs }: Quiet, { lastLookAt, notBefore }: Looks): number {
   const lookedSinceItSpoke = lastLookAt !== null && lastLookAt > lastActivityAt;
-  const nextLookAt = Math.max(
-    lastActivityAt + quietMs,
-    lookedSinceItSpoke ? lastLookAt + LOOK_AGAIN_MS : 0,
-    notBefore ?? 0,
-  );
-  return now >= nextLookAt;
+  return Math.max(lastActivityAt + quietMs, lookedSinceItSpoke ? lastLookAt + LOOK_AGAIN_MS : 0, notBefore ?? 0);
 }
 
 export function spokeAfterLastLook({ lastLookAt }: Looks, lastActivityAt: number): boolean {
