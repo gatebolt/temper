@@ -1097,8 +1097,7 @@ What it costs you:
   was at work, and its log. Move the card to Ready on the new computer. temper there finds
   the finished pull requests again from their cards and follows them as before, also one that
   you merged or closed in the meantime. A finished card whose PROGRESS it can't read goes to
-  Blocked. What it says from then on is in new comments on the
-  card.
+  Blocked. What it says from then on is in new comments on the card.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
 `Answer:` that you write while temper is off counts. A stopped card that was moved to
