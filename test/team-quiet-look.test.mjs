@@ -3,10 +3,13 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { SWAP_AFTER_MS } from '../lib/keys.ts';
+import { quietMsFrom } from '../lib/team/core/decisions/quiet-role.ts';
+import { lookBeside, lookOfEndedRole, NO_LOOK } from '../lib/team/quiet-look.ts';
+import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { alive } from './helpers/alive.mjs';
 import { claimed, count, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  BRANCH, closeBuildRigs, CODE, commit, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SKILLS,
+  BRANCH, closeBuildRigs, CODE, commit, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SECRET, SKILLS,
   teamScript, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
@@ -18,6 +21,7 @@ import {
 
 const GOOD_ARCHITECT = GOOD_WORK['architect card'];
 const SAYS_STOP = /the Investigator finds the Architect stuck/;
+const LOOK_STARTED = /role started — the Investigator/;
 const FAILED_LOOK = 'The Investigator looked at the Architect, quiet for 15 minutes: failed, ';
 
 before(openBuildRigs);
@@ -254,4 +258,82 @@ test('a stop of temper ends both sessions, and the card says what the look came 
   assert.equal(looksOnCard(t), 1);
   assertNoLookIsLeft(t);
   assert.ok(existsSync(t.worktree));
+});
+
+test('a look may only read the worktree of the role', async () => {
+  const { t } = await quietArchitect([HANG]);
+  pass(t, 15);
+  await untilLookStarted(t);
+  const { env } = callOfLook(t);
+  const { settings } = roleSessionFiles(t.o, env.TEMPER_SESSION_ID);
+  const context = JSON.parse(readFileSync(settings.replace(/\.json$/, '.context.json'), 'utf8'));
+  assert.equal(context.readOnlyDir, t.worktree);
+  assert.equal(env.GIT_OPTIONAL_LOCKS, '0');
+});
+
+test('a secret that crosses the end of a long command is not half in the note', async () => {
+  const start = 'x'.repeat(290);
+  const { t } = await quietArchitect(SAYS_WORKING, { commands: [`${start}${SECRET} --watch`] });
+  await nextLook(t, 1);
+  assert.ok(t.comment('NOTES').includes(`running now: ${start}*** --watc, for 15 minutes`), t.comment('NOTES'));
+});
+
+test('no look starts while Claude is held for the user', async () => {
+  const { t } = await quietArchitect(SAYS_WORKING);
+  t.m.claudeHold = { cardId: 'another', projectId: t.ctx.projectId, ticket: 'KAN-9', why: 'login' };
+  pass(t, 15);
+  await pollTimes(t, 3);
+  assert.doesNotMatch(logOf(t), LOOK_STARTED);
+  t.m.claudeHold = null;
+  await untilLookOnCard(t);
+});
+
+test('with a stall time of 60 minutes, a role gets no look after 59 and one after 60', async () => {
+  const { t } = await quietArchitect(SAYS_WORKING, { limits: { quietMs: quietMsFrom(60) } });
+  pass(t, 59);
+  await pollTimes(t, 3);
+  assert.doesNotMatch(logOf(t), LOOK_STARTED);
+  pass(t, 1);
+  await untilLookOnCard(t);
+  assert.match(t.comment('STATUS'), /looked at the Architect, quiet for 60 minutes: working/);
+});
+
+describe('what the role did during a look', () => {
+  const RUNS = { state: 'running', context: null, runningNow: null };
+  const CRASHED = {
+    state: 'ended', stoppedByWatcher: false, cause: { kind: 'crash' }, errorText: '', usage: null, startedAt: 0, endedAt: 0,
+  };
+
+  // The look has crashed, and `polls` is what the session of the role says, one after the other.
+  async function lookThatEnded(...polls) {
+    const t = await claimed();
+    const [card] = t.ctx.cards;
+    const at = t.o.now();
+    const order = { invocation: { ticket: 'KAN-1', slug: 'a', task: 'card', role: 'investigator', round: 1, sessionId: 'a-look' } };
+    const session = { order, startMessage: '', poll: () => CRASHED, stop: async () => {} };
+    const worktree = { path: t.clone, refuseUnsafe() {}, read: () => null, remove() {} };
+    const running = { at, quietMinutes: 15, running: null, worker: 'the Architect', session, worktree, tip: 'a' };
+    const build = { o: t.o, m: t.m, card, branch: BRANCH, look: { ...NO_LOOK, running } };
+    const said = polls.map((poll) => ({ ...poll, lastActivityAt: at + poll.after }));
+    const phase = { kind: 'running', session: { poll: () => (said.length > 1 ? said.shift() : said[0]) } };
+    return { t, build, phase };
+  }
+
+  for (const [name, meanwhile, ...polls] of [
+    ['it said nothing', 'silent', { ...RUNS, after: -15 * MINUTE }],
+    ['it spoke', 'spoke', { ...RUNS, after: 1 }],
+    ['it ended while the look was settled', 'ended', { ...RUNS, after: -15 * MINUTE }, { ...CRASHED, after: 0 }],
+  ]) {
+    test(name, async () => {
+      const { t, build, phase } = await lookThatEnded(...polls);
+      const { look, ended } = await lookBeside(build, t.ctx, phase);
+      assert.equal(ended.roleMeanwhile, meanwhile);
+      assert.deepEqual(look.unsaved, [ended]);
+    });
+  }
+
+  test('it ended first', async () => {
+    const { t, build, phase } = await lookThatEnded({ ...CRASHED, after: 0 });
+    assert.deepEqual(lookOfEndedRole(build, t.ctx, phase).unsaved.map(({ roleMeanwhile }) => roleMeanwhile), ['ended']);
+  });
 });

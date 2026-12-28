@@ -9,7 +9,7 @@ import { refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import { closeBuildRigs, COST, GOOD_WORK, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
-  assertRoleGoesOn, logOf, looksOnCard, looksStarted, pass, pollTimes, quietArchitect, reportsFrom, SAYS_WORKING,
+  assertRoleGoesOn, logOf, looksOnCard, looksStarted, nextLook, pass, pollTimes, quietArchitect, reportsFrom, SAYS_WORKING,
   stateOfCard, untilLookStarted,
 } from './helpers/quiet-role.mjs';
 
@@ -83,6 +83,23 @@ test('a look that is refused takes no other look with it', async () => {
   while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
   assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);
   assert.deepEqual(posts, ['KAN-1 watch: note — the look at the Architect is not on the card: too large']);
+});
+
+test('a saved look has its time entry, and its files are deleted', async () => {
+  const { t } = await quietArchitect(SAYS_WORKING);
+  await nextLook(t, 1);
+  assert.equal(timeEntries(t), 1);
+  assert.deepEqual(filesOf(t, sessionIds(t)[1]), []);
+});
+
+test('at a stop, a look whose files cannot be uploaded holds back neither itself nor the role', async () => {
+  const { t } = await quietArchitect([HANG]);
+  pass(t, 15);
+  await untilLookStarted(t);
+  t.ctx.board.upload = async () => { throw DOWN; };
+  await t.build.stop(t.ctx, WHY);
+  assert.deepEqual([reportsFrom(t, INVESTIGATOR), reportsFrom(t, 'the Architect')], [1, 1]);
+  assert.match(t.comment('STATUS'), /the history of the look at the Architect is not attached: Kaneo is down\. It is kept at \S+/);
 });
 
 test('at a stop, a look that Kaneo could not take goes with the next write', async () => {
