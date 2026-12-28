@@ -96,3 +96,11 @@ QA and the Check, once, on everything together
 - *Back to Ready after Done or Backlog:* it counts again, as long as the parent's docs have not started.
 - *Nothing left to build:* when every sub-ticket was taken out and nothing was built, the parent goes to Blocked and asks.
 - temper's own moves are remembered, so only the user's moves count as the user's.
+
+🔧 temper: **The design was attacked on paper before any code, 2026-12-28.** A fresh reviewer read the plan against the code; no test or probe was run.
+
+- **Split cards work without TEMPER-110,** with four changes that are now in the plan: the label `sub-ticket` alone keeps a card out of the watcher's list; a sub-ticket is found again by its first line; that line names the split it came from; a sub-ticket in Done frees the cards that wait for it.
+- **17 serious problems** were found and corrected in the plan. The worst: a report that was finished just before a stop would have been thrown away; a role going on with a split task could never have given the proof that is asked; temper could have taken its own move for the user's and dropped a part.
+- **Decision 8, two of Claude's readings corrected:** moving a sub-ticket to In Progress changes nothing, and Ready while it is being built stops it and goes on by itself, both as for a normal card today. A parent that waits for a sub-ticket goes to Blocked, so that other cards can be built meanwhile.
+- **Size:** 10 tasks in 6 sessions, about 3,040 lines of code, doubled as the rule says. Still one pull request.
+- Not checked: how the real Kaneo treats links of deleted cards, and whether its history always names the user. Tasks 6 and 8 check these first.

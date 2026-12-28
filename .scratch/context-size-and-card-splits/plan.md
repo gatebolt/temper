@@ -49,8 +49,9 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 | 1 | tasks 1 and 2; the draft pull request after task 1 | CI green, a handover on TEMPER-127 |
 | 2 | tasks 3 and 4 | the same |
 | 3 | tasks 5 and 6 | the same |
-| 4 | tasks 7, 8 and 9; meanwhile `live-test.md` from "Live test" below | the same |
-| 5 | the final session | the pull request marked ready |
+| 4 | tasks 7 and 8 | the same |
+| 5 | tasks 9 and 10; meanwhile `live-test.md` from "Live test" below | the same |
+| 6 | the final session | the pull request marked ready |
 
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction; after one, a fresh helper checks that work.
 
@@ -125,17 +126,18 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 | `core/ticket/comments.ts`, `story.ts`, `story-changes.ts`, `full-memory.ts` | the part, the warning line, the estimate lines | 4 | 55 | 110 |
 | new `core/decisions/split-checks.ts` | the five checks, and split only once | 5 | 65 | 130 |
 | new `core/decisions/pieces.ts` | the pieces of a card: whose task, which is next, which column | 5 | 80 | 160 |
-| `core/roles/tech-lead.ts`, `next-step.ts`, `round.ts`, `plan.ts`, the brief, `note.ts` | plan one piece at a time | 5 | 80 | 160 |
+| `core/roles/tech-lead.ts`, `next-step.ts`, `round.ts`, `plan.ts`, `stops.ts`, `rules-beyond-keys.ts`, the brief, `note.ts` | plan one piece at a time | 5 | 80 | 160 |
 | new `lib/team/sub-tickets.ts` | make the sub-tickets, one write a step | 6 | 90 | 180 |
 | `build.ts`, `build-phases.ts`, `restored-place.ts`, `restored-card.ts`, `progress.ts`, `read-progress.ts` | the phase, the event `split-made`, going on half-way | 6 | 60 | 120 |
 | new `lib/watch/sub-tickets.ts` | take them out of `ctx.cards`; follow the parent to Backlog or Done | 7 | 45 | 90 |
-| new `lib/team/sub-ticket-columns.ts` | move each one as its part goes on, and tell the user's moves from temper's | 7 | 60 | 120 |
-| new `lib/team/left-out-piece.ts`; `pieces.ts`, `next-step.ts`, `progress.ts`, `read-progress.ts`, `walk-the-chain.ts`, `card-worktree.ts` | build without a piece: stop, undo the half-done task, drop its criteria | 7 | 90 | 180 |
+| new `lib/team/sub-ticket-columns.ts` | move each one as its part goes on | 7 | 45 | 90 |
+| new `lib/watch/sub-ticket-moves.ts` | who moved a sub-ticket last, from Kaneo's history; bring on a parent that waits for one | 8 | 80 | 160 |
+| new `lib/team/left-out-piece.ts`; `pieces.ts`, `next-step.ts`, `questions.ts`, `history.ts`, `progress.ts`, `read-progress.ts`, `walk-the-chain.ts`, `card-worktree.ts`, `watch/user-moves.ts` | build without a piece: stop, undo the half-done task, drop its criteria | 8 | 150 | 300 |
 | `watch/boards.ts`, `building.ts`, `time-entries.ts`, `workflow.ts`, `claim.ts` | use both | 7 | 30 | 60 |
-| new `lib/team/card-tickets.ts` | which ticket a role's note, report, files and full memory go to | 8 | 85 | 170 |
-| `role-steps.ts`, `card-build.ts`, `core/ticket/story-changes.ts` | write through it; the overview on the parent | 8 | 60 | 120 |
-| evals, README | no code | 9 | — | — |
-| **Total** | | | **1,335** | **about 2,670** |
+| new `lib/team/card-tickets.ts` | which ticket a role's note, report, files and full memory go to | 9 | 100 | 200 |
+| `role-steps.ts`, `role-phases.ts`, `card-build.ts`, `closing.ts`, `saved-looks.ts`, `cut-off-card.ts`, `restored-card.ts`, `core/ticket/story-changes.ts` | write through it in two phases; the overview on the parent | 9 | 110 | 220 |
+| evals, README | no code | 10 | — | — |
+| **Total** | | | **1,520** | **about 3,040** |
 
 Paths without a folder are in `lib/team/`. Tests are not counted.
 
@@ -155,7 +157,12 @@ export function warnsAt(limit: number): number; // 60%
 
 // core/decisions/when-full.ts
 export type WhenFull = 'split' | 'fresh' | 'carry-on' | 'ask-user';
-export type Filled = { worker: Worker; hasNewWork: boolean; timesInSession: number }; // the first time is 1
+export type Filled = {
+  worker: Worker;
+  hasNewCommit: boolean; // of the role, since the last 'memory-full' event or the start of the round
+  hasNewFiles: boolean; // other content of the changed files since the last time it was full
+  timesInSession: number; // the first time is 1
+};
 export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull;
 export function tasksFromSplits(events: readonly CardEvent[]): ReadonlySet<number>;
 
@@ -168,7 +175,7 @@ export function pieceToPlan(progress: Progress): Piece | null;
 // core/ticket/full-memory.ts
 export type FullMemory = {
   at: number; role: Role; task: TaskRef; tokens: number | null; limit: number;
-  saved: string | null; did: WhenFull; result: string | null; // null: not known yet
+  saved: string | null; did: WhenFull | 'role-had-ended'; result: string | null; // null: not known yet
 };
 ```
 
@@ -179,7 +186,7 @@ export type FullMemory = {
 - *Predictable:* the sub-tickets leave the watcher's list in one place, so no other code needs an exception for them.
 - *Loosely coupled:* the decisions know no Kaneo, git or Claude. The walk stays the only way to find a card's place.
 
-**Why a split card needs no TEMPER-110:** the parent is claimed, built, restored and landed as today's single Story. The only refusal in its way is `whyNotBuildable`'s "part of an Epic or an Initiative", which looks at the cards the watcher sees, and sub-tickets are not among them. TEMPER-110 is about project branches and several builds that land on one branch, and a split card has neither.
+**Why a split card needs no TEMPER-110:** the parent is claimed, built, restored and landed as today's single Story. The only refusal in its way is `whyNotBuildable`'s "part of an Epic or an Initiative", which looks at the cards the watcher sees, and sub-tickets are not among them. A fresh reviewer tried to break this on 2026-12-28 and confirmed it, with four changes that are now in tasks 6 and 7. TEMPER-110 is about project branches and several builds that land on one branch, and a split card has neither.
 
 ---
 
@@ -205,17 +212,20 @@ export type FullMemory = {
 **Interfaces:** Produces `whenFull`, `tasksFromSplits`, the event `memory-full`; note `{ reason: 'memory-full'; task: number; tokens: number | null; limit: number; commit: string | null }` to the Tech lead, first line `Memory full:`; retry note `{ reason: 'memory-full'; to; about; tokens; commit }`, first line `Memory full:`; the Tech lead's key `split-into: <count>`.
 
 **Rules**
-- `whenFull`: an Engineer on a numbered task gives `split`, or `ask-user` when the task is in `tasksFromSplits` and `hasNewWork` is false. Every other worker gives `fresh` when this round has no `memory-full` yet; after that `carry-on` when `timesInSession` is 1 or `hasNewWork` is true, else `ask-user`.
-- `next: 'split'` opens temper's own question to the Tech lead about that Engineer, as `place-unclear` does to the Architect. The report ends as `answered`, never as a decision, so no loop of failed fixes counts it. The Engineer then goes on in the same round, from the round's first commit.
+- `whenFull`: an Engineer on a numbered task gives `split`, or `ask-user` when the task is in `tasksFromSplits` and `hasNewCommit` is false: changed files alone don't count for a split task. Every other worker gives `fresh` when this round has no `memory-full` yet; after that `carry-on` when `timesInSession` is 1 or there is a new commit or new files, else `ask-user`.
+- `next: 'split'` opens a question of its own kind to the Tech lead about that Engineer. It is not `handoff: null`, which `withoutOpenLook` takes for the Architect's look, and `rolesThatWait` names the Engineer. Every place that tests `reason === 'question'` knows the new note: `role-phases.ts`, `walk-the-chain.ts`, `next-step.ts` (two), `roles/answer.ts`. `memory-full` is also in `pausedRound`, `hasEngineerAsked`, `commitsOf` and the clean-up in `stopped-cards.ts`. The report ends as `answered`, never as a decision, so no loop of failed fixes counts it. The Engineer then goes on in the same round, from the round's first commit.
 - `next: 'fresh'` keeps the round open: the same role, round and model, with the retry note on top. `failedTries` stays as it was.
 - `split-into: n` says that task t became tasks t to t+n-1. It is at least 2, and the plan must match: t keeps its number, tasks after it keep their names and move up by n-1, finished tasks are unchanged. Without it the report is refused. The Tech lead may ask the user instead.
 - `tasksFromSplits` moves earlier numbers up when a later split comes before them.
+- An Engineer on a task in `tasksFromSplits` may give `no-failing-test` for the whole round, as in a fix round, as its test or code can be there already. The Tech lead is told that everything in the saved commit belongs to task t.
+- One report never has both `split-into` and `split`.
 - PROGRESS lines: `temper: memory full, <worker>, at <tokens|unknown> tokens, <range so far>, then split` (or `then fresh`), read back exactly.
 
 - [ ] **Tests, each seen failing:** one for each rule above, and:
   - the round of a split task keeps its `startCommit`, so the Reviewer's range holds the work from before the split;
   - a memory that fills up between two failed fixes does not change what `whatNow` says;
   - a task split, then split again with new commits, is split; without them it goes to the user;
+  - an Engineer on a split task whose test passes at once has its report accepted with a reason, and without one refused;
   - every event written to PROGRESS and read back walks to the same next step (contract).
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): decide what follows a full memory`.
 
@@ -223,16 +233,16 @@ export type FullMemory = {
 
 **Files:** Create `lib/team/full-memory.ts`. Modify the task 3 files in the table. Test: create `test/watch-full-memory.test.mjs`; `test/helpers/fake-claude.mjs`.
 
-**Interfaces:** Consumes task 2. Produces `lookAtMemory(build, phase): MemoryStep | null`, called in `lookAtRole` after the role was polled and before the quiet look; `Round.sessionStart: string`, the branch's commit when this session began.
+**Interfaces:** Consumes task 2. Produces `lookAtMemory(build, phase): MemoryStep | null`, called in `lookAtRole` after the role was polled and before the quiet look.
 
 **Rules**
 - A compaction counts once: temper keeps how many it has acted on in this session.
-- `hasNewWork`: a commit since `sessionStart` or the last time it was full, or another content of the changed files since then. temper's own commits don't count.
-- For `split` and `fresh`: stop the session, save its unfinished files in a commit, add the event, save the session's history as for any ended role, go on. For `carry-on`: write it down only. For `ask-user`: stop, save, and Block with a new stop `memoryFull`, which takes an `Answer:`.
-- A role that had ended by itself is settled by its report. A role that had crashed is settled as a crash.
+- temper's own commits never count as new work. Commits made before a limit, a crash or a stop still count, as they are measured from the last `memory-full` event.
+- For `split` and `fresh`: stop the session, save its unfinished files in a commit, add the event, save the session's history as for any ended role, go on. `fresh` goes straight to a new order of the role, as after waiting for Claude, and not through `between`, which stops a card for files that the role may not commit. For `carry-on`: write it down only. For `ask-user`: stop, save, and Block with a new stop `memoryFull`, which takes an `Answer:`.
+- A role that had ended by itself is settled by its report. A role that had crashed is settled as a crash. After a stop for a full memory, temper reads the committed report first: when it is accepted, it counts, and nothing is split. FULL MEMORY then says `nothing, as the role had ended`.
 - The look of an Investigator at that role is stopped with it.
 
-- [ ] **Tests, whole watcher with the fakes, each seen failing:** the Engineer of task 2 fills up, the Tech lead splits it, the card ends in a pull request with every task reviewed; a Reviewer fills up and a fresh one finishes; the fresh one fills up twice with new work and finishes; the fresh one fills up twice with nothing new and the card is Blocked; a split task fills up again without a commit and the card is Blocked, and `Answer:` brings it on; the role reports and ends just before the stop (Review Focus 1); temper is killed after the stop and before the event is on the card, and after it; Kaneo is down while the role is stopped; the user moves the card at that moment.
+- [ ] **Tests, whole watcher with the fakes, each seen failing:** the Engineer of task 2 fills up, the Tech lead splits it, the card ends in a pull request with every task reviewed; a Reviewer fills up and a fresh one finishes; the fresh one fills up twice with new work and finishes; the fresh one fills up twice with nothing new and the card is Blocked; a split task fills up again without a commit and the card is Blocked, and `Answer:` brings it on; the role reports and ends just before the stop, and the role has committed its report and is stopped while it prints its last lines (Review Focus 1); a full Reviewer that changed a test file; temper is killed after the stop and before the event is on the card, and after it; Kaneo is down while the role is stopped; the user moves the card at that moment.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): stop a role whose memory is full and go on`.
 
 ### Task 4: FULL MEMORY, the warning and the estimate on the card
@@ -260,11 +270,14 @@ export type FullMemory = {
 - Over 5 points, a report has `split:` **and** the plan of the first piece, in one session. It may be the first plan, an answer or a decision, so a card can also be split half-way.
 - Refused, each with its own words: fewer than two pieces; a piece over 5; a criterion in two pieces, not on the card, left out, or finished already; an unfinished task that has started and has a criterion outside the first piece.
 - A task's criteria all belong to one piece, or to work from before the split.
-- When every task in the plan is finished and a piece has none, the Tech lead plans the next piece: a `plan-piece` note, new tasks after the finished ones, and coverage of exactly the finished criteria and the pieces so far. Then the card goes on with docs, QA, Check and landing, once.
-- Over 5 points when the card is split already: the user is asked, with `tooManyPoints` as today. A card that can't be split: the Tech lead asks the user.
-- The criteria of the split count from then on, not those now on the card.
+- A piece is planned when a plan report for it was accepted after the split: events are counted, not criteria. When every task in the plan is finished and a piece is not planned yet, the Tech lead plans it: a `plan-piece` note, new tasks after the finished ones, and coverage of exactly the finished criteria and the pieces so far. Then the card goes on with docs, QA, Check and landing, once.
+- A criterion is finished only when every task that covers it, in the plan from before the split, is finished.
+- After a split, `points` means the piece being built, and the start message and the brief say so. Over 5 then: the user is asked, with `tooManyPoints` as today. A card that can't be split: the Tech lead asks the user.
+- A piece that was done stays done. A task added later by a decision after QA or the Check belongs to the parent.
+- `plan` is allowed above 5 points only beside `split`.
+- The criteria that count are worked out from the events, never from the card's text after the split. The start messages of the Tech lead, the Tech writer, QA and the Check list them.
 
-- [ ] **Tests, each seen failing:** one for each refusal and rule; the walk of a card with two pieces from the first plan to landing gives the exact order of steps; a split in an answer lets the Engineer who waited go on; the card's criteria edited after the split (Review Focus 4).
+- [ ] **Tests, each seen failing:** one for each refusal and rule; the walk of a card with two pieces from the first plan to landing gives the exact order of steps; a split in an answer lets the Engineer who waited go on; the card's criteria edited after the split, and temper started again after that (Review Focus 4); a half-way split where a finished and an unstarted task share a criterion; a fix task after the Check moves no piece.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the tech lead split a card and plan it by piece`.
 
 ### Task 6: Making the sub-tickets
@@ -273,53 +286,83 @@ export type FullMemory = {
 
 **Interfaces:** Consumes `piecesOf`. Produces the phase `making-sub-tickets`, `LABEL.subTicket = 'sub-ticket'`, the event `split-made`.
 
+**First:** check on the practice board, read-only or with a card made for it, what Kaneo does with the links of a deleted card.
+
 **Rules**
-- After the report with the split is saved, as for a new card of the Architect. Each step does one write, and a repeat first looks for what is there: made in Backlog, label `sub-ticket`, type `story`, child of the parent, then moved to Ready. Last the event, so a card without it makes them again and finds them.
-- A sub-ticket is found by its first line, `Piece <n> of <parent's ticket>, made by temper.`, and its parent. Its text has the piece's points and its criteria, copied with the parent's ids.
+- After the report with the split is saved, as for a new card of the Architect. Each step does one write, and a repeat first looks for what is there: the task made in Backlog, label `sub-ticket`, type `story`, child of the parent, then moved to Ready. `board.createCard` does several of these in one call, so the board gets a call for the task alone. Last the event, so a card without it makes them again and finds them.
+- A sub-ticket is found by its first line alone, `Piece <n> of <parent's ticket>, made by temper (split <session>).`, where the session is that of the report with the split. A missing label, type or parent is then put right. A split that is done again makes new sub-tickets, and the old ones go to Backlog with a line that says why. Its text has the piece's points and its criteria, copied with the parent's ids.
 - The parent's own text is not changed. STATUS says `Split into KAN-41 (Export, 3 points) and KAN-42 (Import, 5 points), because it was 8 points`.
-- PROGRESS line: `temper: split into KAN-41 KAN-42`.
+- PROGRESS line: `temper: split into KAN-41 KAN-42`. `split-made` changes nothing in who waits for an answer.
+- The phase is one of those that a stop still finishes, and it starts whenever a split has no `split-made`, so a stopped or restored card goes on with it.
 
 - [ ] **Tests, whole watcher, each seen failing:** two sub-tickets with the right text, order, labels and parent; Kaneo makes one and loses the reply, at each of the writes in turn; temper killed after each write (Review Focus 2); Kaneo refuses one for good, and the card is Blocked with the reason; the user moves the parent in between.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): make the sub-tickets of a split card`.
 
 ### Task 7: The watcher leaves sub-tickets to their parent
 
-**Files:** Create `lib/watch/sub-tickets.ts`, `lib/team/sub-ticket-columns.ts`. Modify the task 7 files in the table. Test: `test/watch-sub-tickets.test.mjs`, create `test/watch-sub-ticket-moves.test.mjs`.
+**Files:** Create `lib/watch/sub-tickets.ts`, `lib/team/sub-ticket-columns.ts`. Modify `watch/boards.ts`, `building.ts`, `time-entries.ts`, `workflow.ts`, `claim.ts`. Test: `test/watch-sub-tickets.test.mjs`, create `test/watch-sub-ticket-columns.test.mjs`.
 
 **Interfaces:** Consumes `piecesOf`. Produces `Ctx.subTickets: Card[]`; `ctx.cards` never holds one.
 
 **Rules**
-- Every read of the board goes through one function that puts the cards with the label `sub-ticket` and a parent in `subTickets`.
-- A piece is Ready while it waits, In Progress from its first task, Done when all its tasks are finished. temper reads a sub-ticket's column just before it moves it, and moves it only from where temper itself last put it. That column is kept in the parent's saved story. A move that Kaneo refuses for good is a note, not a stop.
-- **Moved by the user to Done or Backlog, and not finished:** the piece is `left-out`. A role at work on it is stopped, a half-done task's commits are undone with a new commit, its finished tasks stay, and its criteria leave those of the card. The next Tech lead, the docs, QA and the Check are told. temper never moves it again. A finished piece that is moved changes nothing.
-- **Moved by the user anywhere else:** the piece is `held`, as a moved card is today. While it is being built, the role is stopped, its work saved, and the parent waits. While it waits, the other pieces go on. When only held pieces are left, the parent is Blocked and names them. Ready brings it on.
-- **Moved back to Ready after Done or Backlog:** the piece counts again until the docs have started. After that the parent's STATUS says that it is too late.
-- **Every piece left out and nothing built:** the parent is Blocked and asks.
-- PROGRESS lines, read back exactly: `you: took KAN-42 out`, `you: put KAN-42 on hold`, `you: brought KAN-42 back`, with the range of an undo.
+- Every read of the board goes through one function. The label `sub-ticket` alone puts a card in `subTickets`, also when its parent is gone.
+- `doneIds` counts sub-tickets in Done, so a card that is blocked by one gets free.
+- A piece is Ready while it waits, In Progress from its first task, Done when all its tasks are finished. At each poll temper compares the wanted column with the real one, so a move that was lost in a crash is made later. A move that Kaneo refuses for good is a note, not a stop.
 - A fix after the last piece moves no sub-ticket.
-- When the parent is in Backlog or Done by the user's hand, sub-tickets that are not Done follow it. When the parent goes on, those that temper moved go back to their piece's column, and those that the user moved stay.
-- A deleted sub-ticket is noted once on the parent, and the build goes on.
+- When the user puts the parent in Backlog or Done, sub-tickets that are not Done follow it. When the parent goes on, those go back to their piece's column.
+- "Deleted" is asked of Kaneo with `columnOf`, as one listing can miss a card. It is noted once on the parent, and the build goes on.
 - A Story that a person put under a parent is still refused as today.
 
-- [ ] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked, and after a restart; the columns through a whole build; the user moves one to Done, to Backlog and to Grilling, each while it waits and while it is built; the same in the moment that temper moves it (Review Focus 3); a half-done task of a left-out piece is not in the pull request; QA and the Check pass without its criteria; one brought back; all left out; temper killed around the undo; the user deletes one; the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until the parent is merged.
+- [ ] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked or deleted, and after a restart; the columns through a whole build; temper killed between the last review and the move to Done; the user deletes one; the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until it is merged, and one that is blocked by a sub-ticket until that is Done.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): move sub-tickets along with their parent`.
 
-### Task 8: The details on the sub-ticket, the questions on the parent
+### Task 8: The user moves a sub-ticket
 
-**Files:** Create `lib/team/card-tickets.ts`. Modify the task 8 files in the table. Test: create `test/watch-split-card.test.mjs`; `test/team-story-changes.test.ts`.
+**Files:** Create `lib/watch/sub-ticket-moves.ts`, `lib/team/left-out-piece.ts`. Modify the task 8 files in the table. Test: create `test/watch-sub-ticket-moves.test.mjs`, `test/team-left-out-piece.test.mjs`; `test/team-pieces.test.ts`, `test/team-walk-the-chain.test.ts`.
+
+**Interfaces:** Consumes tasks 5 and 7. Produces the event `piece-moved`; the piece states `held` and `left-out`.
+
+**First:** check on the practice board that the history always names who moved a card.
+
+**Rules: whose move it was**
+- Kaneo's history names who moved a card, as `moved-on.ts` uses it. The newest move is the user's when it isn't the bot's. Nothing is kept in a file for this, so it also works on another computer.
+- After each own move temper reads the history once more. When the user moved in between, temper puts the ticket where the user put it and treats it as the user's move.
+
+**Rules: what follows**
+- **Done or Backlog, piece not finished:** `left-out`. temper never moves it again. A finished piece that is moved changes nothing, also when it is moved to Ready.
+- **In Progress** changes nothing, as for a normal card. **Ready while it is being built:** the role stops and goes on at the next poll, as today.
+- **Any other column:** `held`. When it waits for its turn, the other pieces go on. When it is being built, the role is stopped, its work is saved, and the parent goes to Blocked with a text that names the sub-ticket, so that other cards can be built. The same when only held pieces are left.
+- **Ready brings on** a held piece, and a left-out one until the Tech writer is started. After that the parent's STATUS says that it is too late.
+- While a parent is Blocked for a sub-ticket, or for a question from one, temper looks at its sub-tickets at each poll and moves the parent to In Progress when the reason is gone. The user moving the parent to Ready goes on with the other pieces, unless the held one is half built: then it is Blocked again.
+- **Every piece left out and nothing built:** the parent is Blocked. The ways on: bring a sub-ticket back to Ready, or move the parent to Backlog or Done.
+- PROGRESS lines, read back exactly: `you: took KAN-42 out`, `you: put KAN-42 on hold`, `you: brought KAN-42 back`, with the range of an undo.
+
+**Rules: building without it**
+- The undo: save unfinished files first; set only the files that the team's commits of that task changed back to the start of its first round, without `.scratch/`; commit only when something differs; then write the event. Never `git revert`, as doing that twice puts the code back. When commits of others touch the same files, Block and ask. The undo's commit is in `commitsOf`.
+- `left-out` closes a waiting question and a paused round of that piece. Rounds of an undone task no longer count when the piece comes back, except for the round number.
+- Its criteria no longer count. A plan may still name them in finished or started tasks: names are checked against all criteria of the split, coverage only against the pieces that are still in. `taskStep` skips the unfinished tasks of left-out and held pieces.
+- The next Tech lead, the Tech writer, QA and the Check are told what was left out, and so is the pull request.
+
+- [ ] **Tests, whole watcher, each seen failing:** moved to Done, Backlog, Grilling, In Progress and Ready, each while it waits and while it is built; the user's move in the same moment as temper's, and temper's move with a lost reply (Review Focus 3); a half-done task of a left-out piece is not in the pull request, also when temper is killed around the undo; someone else's commit on the same file; QA and the Check pass without its criteria, also after a restart; a piece brought back is built and reviewed again; a question from a piece that is then left out; other cards are built while a parent waits; all left out.
+- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the user's move of a sub-ticket win`.
+
+### Task 9: The details on the sub-ticket, the questions on the parent
+
+**Files:** Create `lib/team/card-tickets.ts`. Modify the task 9 files in the table. Test: create `test/watch-split-card.test.mjs`; `test/team-story-changes.test.ts`.
 
 **Interfaces:** Consumes `pieceOfTask`. Produces `ticketsFor(build, task): { details: CardTicket; overview: CardTicket; files: SessionFiles }`; both are the parent's when the task has no piece.
 
 **Rules**
 - For a role on a piece's task, and for the Tech lead who plans that piece: note, report, attached files, full memory, the `role:` label and the steps with their cost go to the sub-ticket. The parent gets one STATUS line for each ended step with its cost, PROGRESS, now and next.
 - Questions, NEEDS YOU, QA, Check, docs and the pull request: the parent. A question names the sub-ticket it comes from.
-- The parent is written first, so a failure of the sub-ticket loses no place. A sub-ticket that is gone or refuses for good: its details go to the parent.
+- Two phases, each safe to repeat: first the sub-ticket, skipped when its story has that `sessionId` already, then the parent, with PROGRESS last. The start note goes the same way. A sub-ticket that is gone (`columnOf` says so) or refuses for good: its details go to the parent.
+- Looks of the Investigator at a role on a piece are details too. A stop, a cut-off and a restart also clean the `role:` label and "is at work" on the sub-ticket.
 - The parent's STATUS starts with one line for each sub-ticket: name, state, cost.
 
-- [ ] **Tests, whole watcher, each seen failing:** a card of 8 points from claim to pull request, with the comments of all three cards checked; a question on Import is asked and answered on the parent; the cost on the parent is the sum; the sub-ticket is deleted while its Engineer works; Kaneo fails on the sub-ticket only; temper killed between the two writes writes no report twice.
+- [ ] **Tests, whole watcher, each seen failing:** a card of 8 points from claim to pull request, with the comments of all three cards checked; a question on Import is asked and answered on the parent; the cost on the parent is the sum; the sub-ticket is deleted while its Engineer works; Kaneo fails on the sub-ticket only; Kaneo failing there for ten polls adds no second line or cost to the parent; temper killed between the two writes loses no report and writes none twice; a killed temper leaves no `role:` label on a sub-ticket.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): keep each part's details on its sub-ticket`.
 
-### Task 9: Evals and README
+### Task 10: Evals and README
 
 **Files:** Modify `evals/tech-lead-oversize/`, `README.md`. Create `evals/tech-lead-full-task/`, `evals/tech-lead-next-piece/`, `evals/reviewer-after-full-memory/`. Test: the repo's own checks of the evals and the README.
 
