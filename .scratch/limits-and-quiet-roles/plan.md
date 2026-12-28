@@ -250,7 +250,7 @@ The user can overrule any of these. Those of the build are added here.
 59. **A role that could not be started is a fourth way of failing, `not-started`,** beside refused, crashed and stuck, as no session ran. (review of task 8b)
 60. **`temper start` names each board that it could not read,** in place of holding the whole list back. (review of task 7b)
 61. **While an old key can't be deleted, no new one is made,** so that at most one key too many is alive. If Kaneo refuses every deletion for the last two hours of a key, that role loses the board. (fix of task 8b)
-62. **A look that meets a login or billing problem does not stop the quiet role.** STATUS and `temper status` name the problem and how to fix it, and the next look comes as before. Decision 10 wins over the spec's "as for any role", as a quiet role can be in a long test. A role that really hangs stays until the login is fixed. (whole-branch review, I1)
+62. **A look that meets a login or billing problem does not stop the quiet role.** STATUS names the problem and how to fix it, `temper status` names the problem and the card, and the next look comes as before. Decision 10 wins over the spec's "as for any role", as a quiet role can be in a long test. A role that really hangs stays until the login is fixed. (whole-branch review, I1)
 
 ## Tasks
 
