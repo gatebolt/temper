@@ -35,26 +35,38 @@ describe('what was saved', () => {
   const NOT_SAVED = 'temper could not save what the Engineer left unfinished: index.lock is there.';
   const saved = (atStop, push, hadRole = true) => savedInWords(atStop, push, { hadRole, folder: FOLDER });
 
-  for (const [what, atStop, push, end] of [
-    ['it could not be saved, whatever GitHub has', { ...CLEAN, whyNotSaved: NOT_SAVED }, OUT_OF_REACH, NOT_SAVED],
-    ['GitHub is down', SAVED, OUT_OF_REACH, "saved on this machine only, because GitHub can't be reached."],
-    ['GitHub refuses the push', SAVED, REFUSED, 'saved on this machine only: branch is protected.'],
-    ['files are not committed', { ...SAVED, notCommitted: ['lib/a.ts'] }, PUSHED,
-      `not all of it is in a commit. The rest is in ${FOLDER}.`],
-    ['the files cannot be read', { ...CLEAN, notCommitted: { unread: 'no index' } }, PUSHED,
-      `not all of it is in a commit. The rest is in ${FOLDER}.`],
-    ['all of it is on GitHub', SAVED, PUSHED, 'saved on the branch and on GitHub.'],
-    ['only the draft is missing', SAVED, NO_DRAFT_YET, 'saved on the branch and on GitHub.'],
-    ['nothing was unfinished', CLEAN, PUSHED, 'there was none.'],
+  const NOT_ALL = `Saving its unfinished work... not all of it is in a commit. The rest is in ${FOLDER}.`;
+  const NONE = 'Saving its unfinished work... there was none.';
+  const ONLY_HERE_AS_DOWN = "Its newest commits are on this machine only, because GitHub can't be reached.";
+  const ONLY_HERE_AS_REFUSED = 'Its newest commits are on this machine only: branch is protected.';
+  const FILE_LEFT = { ...CLEAN, notCommitted: ['lib/a.ts'] };
+
+  for (const [what, atStop, push, lines] of [
+    ['it could not be saved, whatever GitHub has', { ...CLEAN, whyNotSaved: NOT_SAVED }, OUT_OF_REACH,
+      [`Saving its unfinished work... ${NOT_SAVED}`]],
+    ['files are not committed', FILE_LEFT, PUSHED, [NOT_ALL]],
+    ['files are not committed, though a part of it is', { ...FILE_LEFT, isTipMoved: true }, PUSHED, [NOT_ALL]],
+    ['files are not committed, and GitHub is down', FILE_LEFT, OUT_OF_REACH, [NOT_ALL, ONLY_HERE_AS_DOWN]],
+    ['files are not committed, and GitHub refuses the push', FILE_LEFT, REFUSED, [NOT_ALL, ONLY_HERE_AS_REFUSED]],
+    ['the files cannot be read', { ...CLEAN, notCommitted: { unread: 'no index' } }, PUSHED, [NOT_ALL]],
+    ['all of it is on GitHub', SAVED, PUSHED, ['Saving its unfinished work... saved on the branch and on GitHub.']],
+    ['only the draft is missing', SAVED, NO_DRAFT_YET, ['Saving its unfinished work... saved on the branch and on GitHub.']],
+    ['it is saved, and GitHub is down', SAVED, OUT_OF_REACH,
+      ["Saving its unfinished work... saved on this machine only, because GitHub can't be reached."]],
+    ['it is saved, and GitHub refuses the push', SAVED, REFUSED,
+      ['Saving its unfinished work... saved on this machine only: branch is protected.']],
+    ['nothing was unfinished', CLEAN, PUSHED, [NONE]],
+    ['nothing was unfinished, and GitHub is down', CLEAN, OUT_OF_REACH, [NONE, ONLY_HERE_AS_DOWN]],
+    ['nothing was unfinished, and GitHub refuses the push', CLEAN, REFUSED, [NONE, ONLY_HERE_AS_REFUSED]],
   ]) {
-    test(what, () => assert.equal(saved(atStop, push), `Saving its unfinished work... ${end}`));
+    test(what, () => assert.deepEqual(saved(atStop, push), lines));
   }
 
-  for (const [what, push, line] of [
-    ['with all of it on GitHub', PUSHED, null],
-    ['with GitHub down', OUT_OF_REACH, "Its newest commits are on this machine only, because GitHub can't be reached."],
-    ['with a push that is refused', REFUSED, 'Its newest commits are on this machine only: branch is protected.'],
+  for (const [what, push, lines] of [
+    ['with all of it on GitHub', PUSHED, []],
+    ['with GitHub down', OUT_OF_REACH, [ONLY_HERE_AS_DOWN]],
+    ['with a push that is refused', REFUSED, [ONLY_HERE_AS_REFUSED]],
   ]) {
-    test(`no role was at work, ${what}`, () => assert.equal(saved(CLEAN, push, false), line));
+    test(`no role was at work, ${what}`, () => assert.deepEqual(saved(CLEAN, push, false), lines));
   }
 });

@@ -135,6 +135,23 @@ describe('what is said of unfinished work', () => {
     assert.ok(existsSync(join(worktreeOf(t), CODE)));
   });
 
+  for (const [what, actions, line] of [
+    ['a file that the role may not commit', [writeFile(CODE, 'export const half = 1;')],
+      (t) => `Saving its unfinished work... not all of it is in a commit. The rest is in ${worktreeOf(t)}.`],
+    ['nothing that is unfinished', [], () => NOTHING_TO_SAVE],
+  ]) {
+    test(`${what}, and a commit of the role that GitHub lacks: only the commit is called on this machine`, async () => {
+      const { t, stop } = await architectAtWork(actions);
+      await stop(() => {
+        takeGithubDown(t);
+        git(['-C', worktreeOf(t), '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '--allow-empty', '-m', 'one']);
+      });
+      assert.deepEqual(steps(t).slice(1, 3), [
+        line(t), "Its newest commits are on this machine only, because GitHub can't be reached.",
+      ]);
+    });
+  }
+
   test('nothing was changed', async () => {
     const { t, stop } = await architectAtWork();
     await stop();

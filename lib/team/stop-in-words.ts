@@ -28,22 +28,23 @@ function howItEnded(session: RoleSession): string {
   return end.state === 'ended' && !end.stoppedByWatcher ? 'it had ended already.' : 'stopped.';
 }
 
-// Null: no role was at work, and GitHub has every commit.
+// None: no role was at work, and GitHub has every commit.
 export function savedInWords(
   atStop: WorktreeAtStop,
   push: BackupResult,
   { hadRole, folder }: { hadRole: boolean; folder: string },
-): string | null {
-  if (hadRole) return `Saving its unfinished work... ${howItWasSaved(atStop, push, folder)}`;
-  return push.isPushed ? null : `Its newest commits are ${onThisMachineOnly(push)}`;
-}
-
-function howItWasSaved({ whyNotSaved, notCommitted, isTipMoved }: WorktreeAtStop, push: BackupResult, folder: string) {
-  if (whyNotSaved !== null) return whyNotSaved;
-  if (!push.isPushed) return `saved ${onThisMachineOnly(push)}`;
+): string[] {
+  const commitsOnlyHere = push.isPushed ? [] : [`Its newest commits are ${onThisMachineOnly(push)}`];
+  if (!hadRole) return commitsOnlyHere;
+  const saving = (end: string) => `Saving its unfinished work... ${end}`;
+  const { whyNotSaved, notCommitted, isTipMoved } = atStop;
+  if (whyNotSaved !== null) return [saving(whyNotSaved)];
   const isAllCommitted = !('unread' in notCommitted) && notCommitted.length === 0;
-  if (!isAllCommitted) return `not all of it is in a commit. The rest is in ${folder}.`;
-  return isTipMoved ? 'saved on the branch and on GitHub.' : 'there was none.';
+  if (!isAllCommitted) {
+    return [saving(`not all of it is in a commit. The rest is in ${folder}.`), ...commitsOnlyHere];
+  }
+  if (!isTipMoved) return [saving('there was none.'), ...commitsOnlyHere];
+  return [saving(push.isPushed ? 'saved on the branch and on GitHub.' : `saved ${onThisMachineOnly(push)}`)];
 }
 
 function onThisMachineOnly({ refused }: BackupResult): string {

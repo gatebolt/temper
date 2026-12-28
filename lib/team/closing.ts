@@ -131,8 +131,7 @@ export function leaveWorktree(build: Build): WorktreeAtStop {
 
 function saySaved({ steps, worktree, atStop, openRound }: Build, lastPush: BackupResult): void {
   if (worktree === null || atStop === null) return;
-  const saved = savedInWords(atStop, lastPush, { hadRole: openRound !== null, folder: worktree.path });
-  if (saved !== null) steps.say(saved);
+  savedInWords(atStop, lastPush, { hadRole: openRound !== null, folder: worktree.path }).forEach(steps.say);
 }
 
 function saveOpenRound({ o, names, worktree, openRound }: Build): string | null {
