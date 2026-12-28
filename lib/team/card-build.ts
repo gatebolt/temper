@@ -146,6 +146,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     onTeam: { ticket, slug, base: ctx.main, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, events: [] },
     openRound: null,
+    isWorkSaved: false,
     waitsInARow: 0,
     installCommand: settings.install,
     isInstalled: false,

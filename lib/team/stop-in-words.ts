@@ -28,11 +28,11 @@ function howItEnded(session: RoleSession): string {
   return end.state === 'ended' && !end.stoppedByWatcher ? 'it had ended already.' : 'stopped.';
 }
 
-// None: no role was at work, and GitHub has every commit.
+// None: no role was at work, and GitHub has every commit. `isWorkSaved`: before this stop.
 export function savedInWords(
   atStop: WorktreeAtStop,
   push: BackupResult,
-  { hadRole, folder }: { hadRole: boolean; folder: string },
+  { hadRole, isWorkSaved, folder }: { hadRole: boolean; isWorkSaved: boolean; folder: string },
 ): string[] {
   const commitsOnlyHere = push.isPushed ? [] : [`Its newest commits are ${onThisMachineOnly(push)}`];
   if (!hadRole) return commitsOnlyHere;
@@ -43,8 +43,10 @@ export function savedInWords(
   if (!isAllCommitted) {
     return [saving(`not all of it is in a commit. The rest is in ${folder}.`), ...commitsOnlyHere];
   }
-  if (!isTipMoved) return [saving('there was none.'), ...commitsOnlyHere];
-  return [saving(push.isPushed ? 'saved on the branch and on GitHub.' : `saved ${onThisMachineOnly(push)}`)];
+  const where = push.isPushed ? 'on the branch and on GitHub.' : onThisMachineOnly(push);
+  if (isTipMoved) return [saving(`saved ${where}`)];
+  if (isWorkSaved) return [saving(`it was saved already, ${where}`)];
+  return [saving('there was none.'), ...commitsOnlyHere];
 }
 
 function onThisMachineOnly({ refused }: BackupResult): string {

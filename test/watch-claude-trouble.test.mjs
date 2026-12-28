@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
+import { readStopSteps } from '../lib/watch/stop-steps.ts';
 import { alive } from './helpers/alive.mjs';
 import { DONE, FAILS, GATE, GOOD_WORK, HANG, SKILLS, teamScript, TEST, writeFile } from './helpers/build-rig.mjs';
 import { git, write } from './helpers/card-repo.mjs';
@@ -170,6 +171,22 @@ describe('temper waits for Claude', () => {
     assert.match(t.needsYou('s')[0], /temper stopped while the Architect was at work/);
     assert.deepEqual([t.calls().length, waitsFor(t)], [1, null]);
   });
+
+  for (const [what, ran, session, line] of [
+    ['is not said to have been none', 'engineer 1', [writeFile(TEST, 'half a test'), ...OUTAGE],
+      'it was saved already, on the branch and on GitHub.'],
+    ['is said to have been none when there was none', 'architect card', OUTAGE, 'there was none.'],
+  ]) {
+    test(`\`temper stop\` during the wait: unfinished work ${what}`, async () => {
+      const t = await watched({ 'KAN-1': { [ran]: [session, [HANG]] } });
+      const watcher = watch(t);
+      await waitFor(() => existsSync(join(t.state, 'status.json')) && waitsFor(t), 'temper to wait');
+      await waitFor(() => /^Claude takes no requests/.test(now(t)), 'the card to say so');
+      await watcher.stop();
+      const said = readStopSteps(t.home).filter(({ kind }) => kind === 'step').map(({ text }) => text);
+      assert.equal(said[0], `Saving its unfinished work... ${line}`);
+    });
+  }
 
   test("a user's move away ends the wait", async () => {
     const t = await watched(architects(OUTAGE, [HANG]));

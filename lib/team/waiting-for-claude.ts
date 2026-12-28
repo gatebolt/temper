@@ -27,8 +27,8 @@ export async function waitForClaude(build: Build, phase: Waiting): Promise<Advan
   const problem = branchProblem(worktree, workerOf(round));
   if (problem !== null) return blocked(stopped(problem, build.branch));
   if (isOver) return goOn(build, phase);
-  saveUnfinishedWork(round, build.onTeam.slug, worktree);
-  return { phase: { ...phase, isSaved: true } };
+  const commit = saveUnfinishedWork(round, build.onTeam.slug, worktree);
+  return { phase: { ...phase, isSaved: true }, changes: { isWorkSaved: commit !== null } };
 }
 
 export function whatItWaitsFor({ phase, card }: Pick<Build, 'phase' | 'card'>): StatusFile['waitsFor'] {
@@ -55,5 +55,5 @@ function goOn(build: Build, { round }: Waiting): Advance {
   if (step.kind !== 'run') throw new Error(`${workerOf(round)} waited for Claude, but the next step is ${step.kind}`);
   const advance = orderRole(build, step);
   if (advance.phase.kind !== 'ordered') return advance;
-  return { ...advance, changes: { progress, openRound: null } };
+  return { ...advance, changes: { progress, openRound: null, isWorkSaved: false } };
 }

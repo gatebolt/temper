@@ -138,9 +138,14 @@ export function leaveWorktree(build: Build): WorktreeAtStop {
   return { tip: build.tipAtLastStop ?? after, notCommitted: filesLeft(build), whyNotSaved, isTipMoved };
 }
 
-function saySaved({ steps, worktree, atStop, openRound }: Build, lastPush: BackupResult): void {
+function saySaved({ steps, worktree, atStop, openRound, isWorkSaved }: Build, lastPush: BackupResult): void {
   if (worktree === null || atStop === null) return;
-  savedInWords(atStop, lastPush, { hadRole: openRound !== null, folder: worktree.path }).forEach(steps.say);
+  const lines = savedInWords(atStop, lastPush, {
+    hadRole: openRound !== null,
+    isWorkSaved,
+    folder: worktree.path,
+  });
+  lines.forEach(steps.say);
 }
 
 function saveOpenRound({ o, names, worktree, openRound }: Build): string | null {

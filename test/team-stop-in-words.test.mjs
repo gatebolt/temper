@@ -33,7 +33,8 @@ describe('what was saved', () => {
   const CLEAN = { whyNotSaved: null, notCommitted: [], isTipMoved: false };
   const SAVED = { ...CLEAN, isTipMoved: true };
   const NOT_SAVED = 'temper could not save what the Engineer left unfinished: index.lock is there.';
-  const saved = (atStop, push, hadRole = true) => savedInWords(atStop, push, { hadRole, folder: FOLDER });
+  const saved = (atStop, push, { hadRole = true, isWorkSaved = false } = {}) =>
+    savedInWords(atStop, push, { hadRole, isWorkSaved, folder: FOLDER });
 
   const NOT_ALL = `Saving its unfinished work... not all of it is in a commit. The rest is in ${FOLDER}.`;
   const NONE = 'Saving its unfinished work... there was none.';
@@ -67,6 +68,17 @@ describe('what was saved', () => {
     ['with GitHub down', OUT_OF_REACH, [ONLY_HERE_AS_DOWN]],
     ['with a push that is refused', REFUSED, [ONLY_HERE_AS_REFUSED]],
   ]) {
-    test(`no role was at work, ${what}`, () => assert.deepEqual(saved(CLEAN, push, false), lines));
+    test(`no role was at work, ${what}`, () => assert.deepEqual(saved(CLEAN, push, { hadRole: false }), lines));
+  }
+
+  const SAVED_ALREADY = 'Saving its unfinished work... it was saved already,';
+  for (const [what, atStop, push, lines] of [
+    ['with all of it on GitHub', CLEAN, PUSHED, [`${SAVED_ALREADY} on the branch and on GitHub.`]],
+    ['with GitHub down', CLEAN, OUT_OF_REACH, [`${SAVED_ALREADY} on this machine only, because GitHub can't be reached.`]],
+    ['and files came that are not committed', FILE_LEFT, PUSHED, [NOT_ALL]],
+    ['and more was saved now', SAVED, PUSHED, ['Saving its unfinished work... saved on the branch and on GitHub.']],
+  ]) {
+    test(`it was saved when temper began to wait for Claude, ${what}`, () =>
+      assert.deepEqual(saved(atStop, push, { isWorkSaved: true }), lines));
   }
 });

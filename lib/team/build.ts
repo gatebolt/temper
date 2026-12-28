@@ -67,6 +67,8 @@ type Changing = {
   progress: Progress;
   // Started, and without an accepted report so far.
   openRound: Round | null;
+  // Of the open round: temper committed its unfinished work when it began to wait for Claude.
+  isWorkSaved: boolean;
   // How often Claude could not be used since a session last ended for another reason.
   waitsInARow: number;
   installCommand: string | null;
