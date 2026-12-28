@@ -179,7 +179,9 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   writeStatus(o, m);
 }
 
+const NO_RIGHTS: readonly number[] = [401, 403];
+
 function whyNotTold(err: unknown, o: Options): string {
-  const isOutOfReach = isKaneoFailure(err) && !refusedForGood(err);
+  const isOutOfReach = isKaneoFailure(err) && !refusedForGood(err) && !NO_RIGHTS.includes(err.status);
   return `because ${isOutOfReach ? "Kaneo can't be reached" : reasonOf(err, o)}`;
 }

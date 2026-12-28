@@ -165,6 +165,17 @@ describe('Kaneo does not take what temper has to tell', () => {
     assert.deepEqual(readStopSteps(t.home).at(-1), OVER);
   });
 
+  for (const [status, why] of [
+    [401, 'Kaneo rejected the token (401)'],
+    [403, 'not yours'],
+  ]) {
+    test(`it answers ${status}: its own reason is told, not that it can't be reached`, async () => {
+      const { t, net, stop } = await architectAtWork();
+      await stop(() => { net.answer = () => new Response(JSON.stringify({ message: 'not yours' }), { status }); });
+      assert.deepEqual(steps(t).at(-1), `Writing PROGRESS on the card... not written, because ${why}.`);
+    });
+  }
+
   test('only the comment of the move fails: the move was tried', async () => {
     const { t, net, stop } = await architectAtWork();
     await stop(() => {
