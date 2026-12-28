@@ -887,6 +887,7 @@ temper keeps five comments on the card and edits them in place:
 - **NOTES** holds what temper told each role, with each start message attached.
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
+  One over `uploadLimitBytes` stays on the VM, and the card says where.
   A report that temper can't accept has the line `report not accepted: <why>`.
 - **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
   look, what the Investigator found, with its evidence, and what temper did.
@@ -1656,7 +1657,7 @@ It never merges.
 | Watcher session log | `~/.local/state/temper-watch/sessions.jsonl` | the same as the event log; one JSON line per role's session; `temper logs --sessions` shows it |
 | Steps of the last stop | `~/.local/state/temper-watch/stop-steps.jsonl` | until the watcher starts again; `temper stop` shows them |
 | Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
-| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its PR is merged or closed, if GitHub has every commit |
+| Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its PR is merged or closed, if GitHub has every commit. While GitHub can't be asked, temper tries again at each poll |
 
 ## Design decisions
 

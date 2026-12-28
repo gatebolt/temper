@@ -7,7 +7,7 @@ import { wasMovedOn } from '../team/moved-on.ts';
 import { holdOrBlock, isToldOfStop, placeOf, restoreCard } from '../team/restored-card.ts';
 import { buildQueue, COLUMN } from '../workflow.ts';
 import { showOnInitiative, ticketBeingBuilt } from './building.ts';
-import { onCard, unlessGithubFails } from './forbidden.ts';
+import { onCard, unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { asPicked } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -21,7 +21,7 @@ export async function blockCutOffCards(o: CycleOptions, m: Memo, ctx: Ctx, notTo
     if (o.signal?.aborted) return;
     notToClaim.add(card.id);
     await onCard(o, card.ticket, () =>
-      unlessGithubFails(o, card, async () => {
+      unlessItFails(o, card, async () => {
         if (await blockIfCutOff(o, m, ctx, card)) await showOnInitiative(o, m, ctx, card);
         else notToClaim.delete(card.id);
       }),

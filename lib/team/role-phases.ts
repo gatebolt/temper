@@ -1,3 +1,4 @@
+import { isOutOfFiles } from '../session.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import {
   betweenSteps,
@@ -66,13 +67,19 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
     const happened = withDetails(`${atLineStart(workerOf(round))} could not be started`, [reason]);
     const what = `could not be started: ${reason}`;
     const phase = { kind: 'not-started', round, what, keys: err.keys, at: o.now() } as const;
+    if (isOutOfFiles(err.cause) && round.failedTries.length === 0) {
+      return { phase: { ...phase, tryAgain: { how: 'crashed', why: `it ${what}` } } };
+    }
     return { phase, changes: { ending: { kind: 'block', needs: stopped(happened, branch) } } };
   }
 }
 
-export async function tellNotStarted({ ticket }: Build, phase: PhaseOf<'not-started'>): Promise<Advance> {
-  await ticket.write(roleNotStarted(ticket.story(), { ...phase, worker: workerOf(phase.round) }));
-  return { phase: { kind: 'closing' } };
+export async function tellNotStarted({ ticket, ending }: Build, phase: PhaseOf<'not-started'>): Promise<Advance> {
+  const { round, tryAgain } = phase;
+  const failed = ending === null ? tryAgain : undefined;
+  const next = failed === undefined ? null : secondTryInWords(round.step);
+  await ticket.write(roleNotStarted(ticket.story(), { ...phase, worker: workerOf(round), next }));
+  return { phase: failed === undefined ? { kind: 'closing' } : { kind: 'trying-again', round, failed } };
 }
 
 export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<Advance> {

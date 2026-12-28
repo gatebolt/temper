@@ -16,7 +16,7 @@ import { MOST_COMMENTS, roomForComments, takenComments, type FinishedCard } from
 import { queueReply, redactedComments, replyAfterBlock } from '../team/pull-request-replies.ts';
 import { COLUMN } from '../workflow.ts';
 import { isFollowed, type CardSpeaker, type Commented } from './card-speaker.ts';
-import { unlessGithubFails } from './forbidden.ts';
+import { unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -73,7 +73,7 @@ async function takeMoreComments(following: Following, card: Card, rec: PrRecord)
   const room = roomIn(finished);
   if (room === 0) return;
   let fresh: PrComment[] = [];
-  await unlessGithubFails(o, card, async () => {
+  await unlessItFails(o, card, async () => {
     const conversation = conversationOf(following, rec);
     if (conversation.isReadAlready) return;
     fresh = redactedComments(newComments(conversation.comments(), commentsSoFar(finished).taken), o);

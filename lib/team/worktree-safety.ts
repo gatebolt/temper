@@ -29,10 +29,12 @@ export function refuseUnsafeWorktree(ctx: Ctx, worktree: MadeWorktree): void {
   }
 }
 
-export function readInside(worktree: string, file: string): Buffer {
+export function readInside(worktree: string, file: string, mostBytes = Infinity): Buffer {
   const target = path.join(worktree, file);
   if (realpathSync(target) !== target) throw new Error(`${file} leads elsewhere through a symlink`);
   requireRegular(target);
+  const { size } = lstatSync(target);
+  if (size > mostBytes) throw new Error(`it is too large to attach: ${size} bytes, and the limit is ${mostBytes}`);
   return readFileSync(target);
 }
 

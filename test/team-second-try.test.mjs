@@ -308,3 +308,48 @@ test('a secret in both refusals is in neither the note on the ticket nor NEEDS Y
   assert.match(notAccepted(t).join('\n'), /colour \*\*\*.*\n.*shape \*\*\*/);
   assert.equal(JSON.stringify(t.fake.requests.map(({ body }) => body)).includes('hunter'), false);
 });
+
+describe('no file descriptor is left when a role is started', { concurrency: 3 }, () => {
+  const OUT_OF_FILES = 'EMFILE: too many open files';
+  const NOT_STARTED = `could not be started: ${OUT_OF_FILES}`;
+
+  // `times`: how many starts fail.
+  async function outOfFiles(times) {
+    const t = await claimed(architects(GOOD));
+    const { sessionKey } = t.o.keys;
+    let failures = 0;
+    t.o.keys.sessionKey = async (session) => {
+      if (failures === times) return sessionKey(session);
+      failures += 1;
+      throw Object.assign(new Error(OUT_OF_FILES), { code: 'EMFILE' });
+    };
+    return t;
+  }
+  const untilNotStarted = (t) => t.pollUntil(() => t.build.current().phase === BETWEEN_TRIES, 'the first start to fail');
+
+  test('once: the role gets its one more try, and the card goes on', async () => {
+    const t = await outOfFiles(1);
+    await untilNotStarted(t);
+    assert.match(t.comment('STATUS'), /\*\*Next:\*\* the Architect \(try 2 of 2\)\./);
+    await t.untilRunning('tech-lead card');
+    assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card']);
+    assert.equal(count(t.comment('STATUS'), `The Architect ${NOT_STARTED}`), 1);
+    assert.match(t.comment('NOTES'), new RegExp(`why: it ${NOT_STARTED}`));
+    assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
+  });
+
+  test('twice in the same step: the card stops, and says why', async () => {
+    const t = await outOfFiles(2);
+    await assertStopped(t, new RegExp(`The Architect \\(try 2 of 2\\) could not be started:\n\`\`\`text\n${OUT_OF_FILES}`));
+    assert.deepEqual(rolesThatRan(t), []);
+    assert.equal(count(t.comment('STATUS'), NOT_STARTED), 2);
+  });
+
+  test('and temper is told to stop before the second try: the card is Blocked once', async () => {
+    const t = await outOfFiles(1);
+    await untilNotStarted(t);
+    await t.build.stop(t.ctx, WHY);
+    assert.deepEqual([await t.column(), t.needsYou().length, rolesThatRan(t)], ['Blocked', 1, []]);
+    assert.match(t.needsYou()[0], /The watcher was told to stop\./);
+  });
+});

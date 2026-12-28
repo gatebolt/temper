@@ -259,11 +259,17 @@ export function roleStarts(
 
 export function roleNotStarted(
   { steps, reports }: CardStory,
-  { at, worker, what, keys }: { at: number; worker: string; what: string; keys: readonly KeyRecord[] },
+  {
+    at,
+    worker,
+    what,
+    keys,
+    next,
+  }: { at: number; worker: string; what: string; keys: readonly KeyRecord[]; next: string | null },
 ): Partial<CardStory> {
   const ending = [`it ${what}`, keysLine(keys)];
   return {
-    ...waitingFor(null),
+    ...waitingFor(next),
     steps: [...steps, plainStep(at, `${atLineStart(worker)} ${what}`)],
     reports: [...reports, { at, from: worker, text: null, ending, links: [] }],
   };

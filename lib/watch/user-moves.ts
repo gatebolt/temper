@@ -20,7 +20,7 @@ import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
 import { ticketBeingBuilt, USERS_PAUSE } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
-import { onCard, unlessGithubFails } from './forbidden.ts';
+import { onCard, unlessItFails } from './forbidden.ts';
 import { isPausedByUser } from './pause.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -31,10 +31,12 @@ export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Pr
   const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id && !m.notLookedAt.has(id));
   const isUnknownInReady = (c: Card) => c.column === COLUMN.ready && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
   for (const card of cards.filter(isUnknownInReady)) {
+    m.notLookedAt.add(card.id);
     await onCard(o, card.ticket, () =>
-      unlessGithubFails(o, card, async () => {
+      unlessItFails(o, card, async () => {
         const restored = await restoreCard(o, ctx, card);
         if (restored !== null) await holdOrBlock(o, m, ctx, card, restored);
+        m.notLookedAt.delete(card.id);
       }),
     );
   }
@@ -113,7 +115,7 @@ async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: reado
   // First, so that a card that Kaneo fails on does not keep the others from their turn.
   m.blockedCursor.set(ctx.projectId, cursor + 1);
   const card = notHeld[cursor];
-  await onCard(o, card.ticket, () => unlessGithubFails(o, card, () => lookAtNotHeld(o, m, ctx, card)));
+  await onCard(o, card.ticket, () => unlessItFails(o, card, () => lookAtNotHeld(o, m, ctx, card)));
 }
 
 async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {

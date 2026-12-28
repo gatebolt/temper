@@ -193,12 +193,13 @@ function screenshotFiles(
   screenshots: readonly string[],
 ): LocalFile[] {
   const folder = screenshotsDir(invocation.slug);
+  const { uploadLimitBytes } = options.limits;
   return [...new Set(screenshots)].map((file) => {
     const name = redact(file.slice(folder.length), withJsonForms(options.secrets()));
     return {
       name,
       keptAt: path.join(worktree, file),
-      read: () => redactedParts(options, name, readInside(worktree, file), ANY_BYTES),
+      read: () => redactedParts(options, name, readInside(worktree, file, uploadLimitBytes), ANY_BYTES),
     };
   });
 }

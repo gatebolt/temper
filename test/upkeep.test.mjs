@@ -9,6 +9,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost, HostError } from '../lib/githost/github.ts';
+import { leftBranches } from '../lib/branch-clean-up.ts';
 import { prStore } from '../lib/prs.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
@@ -81,6 +82,7 @@ process.exit(r.status ?? 1);
   const prs = prStore(join(home, '.local', 'state', 'temper-watch', 'prs.json'));
   prs.track({ cardId: card.id, projectId: project.id, repo: 'o/app', number: 1, url: URL, branch, kind });
   prs.update(card.id, { phase });
+  const left = leftBranches(join(home, '.local', 'state', 'temper-watch', 'to-clean.json'));
 
   const hostGit = () =>
     (existsSync(gitLog) ? readFileSync(gitLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
@@ -103,13 +105,13 @@ process.exit(r.status ?? 1);
     takeMoreComments: async () => {},
   };
   return {
-    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
+    board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, left, setPr, setGh, host,
     // The watcher fetches GitHub into the host's mirror once a cycle, before upkeep.
     upkeep: async (over = {}) => {
       host.fetch();
       const start = hostGit().length;
       try {
-        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
+        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, left, home, events: (l) => lines.push(l),
           secrets: () => [], ...onTheCard, ...over });
       } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
@@ -792,6 +794,11 @@ function assertBothKept(t, why) {
   assert.ok(t.lines.some((l) => l.includes(line)), t.lines.join('\n'));
 }
 
+function assertNoLaterTry(t) {
+  assert.deepEqual(t.left.all(), []);
+  assert.ok(!t.lines.some((line) => line.includes('tries again')), t.lines.join('\n'));
+}
+
 function assertBothRemoved(t) {
   assert.equal(t.hasBranch(), false, 'the branch is deleted');
   assert.equal(existsSync(t.worktree), false, 'the worktree is removed');
@@ -808,6 +815,7 @@ for (const [state, phase] of [['CLOSED', 'blocked'], ['CLOSED', 'building'], ['M
     t.setPr({ state });
     await t.upkeep();
     assertBothKept(t, 'it has commits that GitHub lacks');
+    assertNoLaterTry(t);
   });
 }
 
@@ -840,12 +848,17 @@ test('a commit that the stopped build pushed last is on GitHub, so its branch go
   assertBothRemoved(t);
 });
 
-test('both are kept when GitHub cannot say what the pull request held', async () => {
+test('both are kept for a later try when GitHub cannot say what the pull request held', async () => {
   const t = await setup({ phase: 'review' });
+  const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
   git(['--git-dir', t.remote, 'update-ref', '-d', 'refs/pull/1/head']);
   t.setPr({ state: 'CLOSED' });
   assert.equal(await t.upkeep(), 'backlog');
-  assertBothKept(t, 'temper could not compare it with GitHub');
+  assertBothKept(t, 'temper could not compare it with GitHub: ');
+  assert.ok(t.lines.some((line) => line.endsWith(', and tries again')), t.lines.join('\n'));
+  assert.deepEqual(t.prs.all(), []);
+  const { id: cardId, projectId } = t.card;
+  assert.deepEqual(t.left.all(), [{ cardId, projectId, branch: t.branch, number: 1, url: URL, tip }]);
 });
 
 test('both are kept when git cannot say whether the branch is there', async () => {
@@ -857,6 +870,7 @@ test('both are kept when git cannot say whether the branch is there', async () =
   assert.equal(await t.upkeep(), 'backlog');
   writeFileSync(ref, tip);
   assertBothKept(t, 'temper could not compare it with GitHub');
+  assertNoLaterTry(t);
 });
 
 test('both are kept when git may not read the branch', async () => {
@@ -867,6 +881,7 @@ test('both are kept when git may not read the branch', async () => {
   assert.equal(await t.upkeep(), 'backlog');
   chmodSync(ref, 0o644);
   assertBothKept(t, 'temper could not compare it with GitHub');
+  assertNoLaterTry(t);
 });
 
 test('a branch that is gone from the clone already leaves nothing to keep', async () => {

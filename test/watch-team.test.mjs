@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
+import { prStore } from '../lib/prs.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -539,7 +540,7 @@ describe('STATUS after the team is done', () => {
     let ahead = 0;
     watch(t, { now: () => Date.now() + ahead });
     await waitFor(() => /^temper waits for GitHub/.test(now(t)), 'landing to wait');
-    const failures = () => count(t.events(), 'upkeep of https://github.com/o/app/pull/1 failed: HTTP 502');
+    const failures = () => prStore(join(t.state, 'prs.json')).all()[0].failure?.count ?? 0;
     t.setGh({ fail: { 'pr ready': 'HTTP 502', 'pr view': 'HTTP 502' } });
     await waitFor(() => failures() > 0, 'upkeep to fail');
     ahead = 20 * 60_000;
@@ -548,6 +549,7 @@ describe('STATUS after the team is done', () => {
     assert.equal(t.columnNow('s'), 'In Progress');
     assert.ok(t.labelsNow('s').includes('ready-to-land'));
     assert.deepEqual(t.needsYou('s'), []);
+    assert.equal(count(t.events(), 'upkeep of https://github.com/o/app/pull/1 failed: HTTP 502'), 1);
     t.setGh({ fail: {} });
     await inColumn(t, 'In Review');
   });

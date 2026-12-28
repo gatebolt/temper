@@ -15,7 +15,7 @@ import { botId, placeOf } from '../team/restored-card.ts';
 import { progressOnCard } from '../team/ticket-writer.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { cardSpeaker, isFollowed } from './card-speaker.ts';
-import { onCard, unlessGithubFails } from './forbidden.ts';
+import { onCard, unlessItFails } from './forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type OnCard = { o: CycleOptions; m: Memo; ctx: Ctx; card: Card };
@@ -33,7 +33,7 @@ export async function pullRequestsAgain(o: CycleOptions, m: Memo, ctx: Ctx): Pro
     if (o.signal?.aborted) return;
     m.notLookedAt.add(card.id);
     await onCard(o, card.ticket, () =>
-      unlessGithubFails(o, card, async () => {
+      unlessItFails(o, card, async () => {
         const isLeftClosed = await followAgain({ o, m, ctx, card });
         m.lookedForPullRequest.set(card.id, isLeftClosed ? null : card.column);
         m.notLookedAt.delete(card.id);

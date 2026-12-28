@@ -1,8 +1,9 @@
 import { UploadRefused, type Card } from '../board.ts';
-import { HostError } from '../githost/github.ts';
+import { HostError, MirrorRefusal } from '../githost/github.ts';
 import { KaneoError } from '../kaneo.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import type { Skipped } from './bot-rights.ts';
+import { ClaudeMissing, VersionChanged, WatchRefused } from './refusals.ts';
 import { firstLine } from './text.ts';
 
 export function skip(o: Options, m: Memo, projectId: string, name: string, { reason, passes }: Skipped) {
@@ -55,13 +56,19 @@ export async function onCard(o: CycleOptions, ticket: string, fn: () => Promise<
   }
 }
 
+// `onCard` deals with Kaneo's failures, and none of the others is about one card.
+const NOT_FOR_THE_CARD = [KaneoError, UploadRefused, ClaudeMissing, WatchRefused, VersionChanged, MirrorRefusal];
+
 // The next poll tries again.
-export async function unlessGithubFails(o: CycleOptions, card: Card, restore: () => Promise<void>): Promise<void> {
+export async function unlessItFails(o: CycleOptions, card: Card, work: () => Promise<void>): Promise<void> {
   try {
-    await restore();
+    await work();
   } catch (err) {
-    if (!(err instanceof HostError)) throw err;
-    const what = 'GitHub fails on this card, so temper goes on with the others';
+    if (NOT_FOR_THE_CARD.some((kind) => err instanceof kind)) throw err;
+    const what =
+      err instanceof HostError
+        ? 'GitHub fails on this card, so temper goes on with the others'
+        : 'temper fails on this card, and goes on with the others';
     o.noteOnce(`${card.ticket} watch: note — ${what}: ${firstLine(err)}`);
   }
 }

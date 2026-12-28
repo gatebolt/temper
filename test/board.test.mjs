@@ -1209,11 +1209,21 @@ test('list-members answered in an unexpected shape names the call', async () => 
 
 test('findCard is null only for a card that is not on this board any more', async () => {
   await boot();
-  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });
+  const client = createClient({ url: fake.url, token });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
   const task = fake.state.addTask({ projectId: project.id, title: 'Found', column: 'In Review' });
   assert.equal((await board.findCard(task.id)).title, 'Found');
+  const list = client.request;
+  client.request = async (method, path, ...rest) => {
+    const answer = await list(method, path, ...rest);
+    if (path.includes('/task/tasks/')) task.status = 'in-review';
+    return answer;
+  };
   task.status = 'archived';
-  await assert.rejects(board.findCard(task.id), /Kaneo's list of cards leaves out/);
+  await assert.rejects(board.findCard(task.id), /Kaneo's list of cards leaves out/, 'it fell between two pages');
+  client.request = list;
+  task.status = 'archived';
+  assert.equal(await board.findCard(task.id), null, 'Kaneo keeps an archived card beside the columns');
   fake.state.tasks = [];
   assert.equal(await board.findCard(task.id), null);
 });

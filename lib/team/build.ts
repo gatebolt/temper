@@ -29,7 +29,15 @@ export type Phase =
   | { kind: 'between'; lastAtWork: string }
   | { kind: 'ordered'; round: Round }
   | { kind: 'announced'; round: Round }
-  | { kind: 'not-started'; round: Round; what: string; keys: readonly KeyRecord[]; at: number }
+  // `tryAgain`: the role gets its one more try.
+  | {
+      kind: 'not-started';
+      round: Round;
+      what: string;
+      keys: readonly KeyRecord[];
+      at: number;
+      tryAgain?: TryAgain;
+    }
   | { kind: 'running'; round: Round; session: RoleSession }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
