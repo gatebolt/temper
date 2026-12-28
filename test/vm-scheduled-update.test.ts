@@ -3,9 +3,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { describe, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
+import { lockHolder } from '../lib/vm/lock.ts';
 import { main } from '../lib/vm/main.ts';
+import { readPause } from '../lib/vm/pause.ts';
 import { readOutcome } from '../lib/vm/update-outcome.ts';
-import { CARD, INSTALL, SWITCH, onSleep, running } from './helpers/update-rig.ts';
+import { CARD, INSTALL, SWITCH, leavePause, onSleep, running } from './helpers/update-rig.ts';
 import type { Options, Running } from './helpers/update-rig.ts';
 import { holdLock, temperProcess } from './helpers/temper-process.ts';
 
@@ -155,6 +157,60 @@ describe('temper scheduled-update', { concurrency: 4 }, () => {
     assert.equal(waits.length, 1);
     assert.match(events(t), /auto-update: updated — 0\.17\.0 → 0\.18\.0\n$/);
     assert.equal(t.version(), '0.18.0');
+  });
+
+  describe('the card being built waits for the usage limit to reset', () => {
+    const waitsFor = { what: 'limit', until: '2026-12-23T12:00:00.000Z', ticket: 'LINK-20' };
+    const why = 'LINK-20 waits for your usage limit to reset, and the next nightly run tries again';
+
+    test('it gives up at once, ends its pause and the lock, and says so', async () => {
+      const t = await nightly();
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor });
+      assert.equal(await scheduled(t), 1);
+      assert.deepEqual([readPause(t.home), lockHolder(t.home)], [null, null]);
+      assert.deepEqual([t.did(), t.version(), t.state.active], [[], '0.17.0', 'active']);
+      assert.equal(readOutcome(t.home)?.why, why);
+      assert.ok(events(t).endsWith(` auto-update: failed — ${why}\n`), events(t));
+      t.seen();
+      assert.equal(await scheduled(t), 0, t.output());
+      assert.equal(t.version(), '0.18.0');
+    });
+
+    test('it gives up when the limit comes while it waits', async () => {
+      const t = await nightly();
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+      onSleep(t, [() => t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor })]);
+      assert.equal(await scheduled(t), 1);
+      assert.equal(readPause(t.home), null);
+      assert.equal(readOutcome(t.home)?.why, why);
+    });
+
+    test("the user's pause stays", async () => {
+      const t = await nightly();
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor });
+      leavePause(t, 0, 'user');
+      assert.equal(await scheduled(t), 1);
+      assert.equal(readPause(t.home)?.by, 'user');
+      assert.equal(readOutcome(t.home)?.why, why);
+    });
+
+    test('for an outage of Claude, which is short, it waits', async () => {
+      const t = await nightly();
+      const outage = { ...waitsFor, what: 'outage' };
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor: outage });
+      onSleep(t, [() => t.seen()]);
+      assert.equal(await scheduled(t), 0, t.output());
+      assert.equal(t.version(), '0.18.0');
+    });
+
+    test('temper update, typed by the user, waits', async () => {
+      const t = await nightly();
+      t.report({ version: '0.17.0', current: CARD, watcherPaused: null, waitsFor });
+      onSleep(t, [() => {}, () => t.seen()]);
+      assert.equal(await main(['update'], t.vm), 0, t.output());
+      assert.match(t.output(), /Waiting for LINK-20 to finish\./);
+      assert.equal(t.version(), '0.18.0');
+    });
   });
 
   test('it never cuts the card off', async () => {

@@ -694,7 +694,8 @@ opened is opened after the next start. Plain `npm install -g` leaves all four pl
 they are, and a card being built then may use files from both versions.
 
 Each VM also runs `temper update` by itself each night after 03:00, waiting for the
-card being built. A version with a new first number (1.0.0) is left for you to
+card being built. When that card waits for your usage limit to reset, the nightly run gives
+up, and the next night tries again. A version with a new first number (1.0.0) is left for you to
 install with `temper update`. `temper status` shows the last run and the next, and
 `temper logs` the history (`auto-update:` lines). `temper auto-update off` stops it,
 and `temper auto-update on` starts it again.

@@ -305,16 +305,19 @@ temper stop does. A pull request being opened is opened after the next start. An
 update that was cut off is finished by the next one.`,
   async run(args, vm) {
     const { now } = parseArgs({ args, options: { now: { type: 'boolean', default: false } } }).values;
-    return (await recorded(vm, 'update', (v) => runUpdate(v, now))).code;
+    return (await recorded(vm, 'update', (v) => runUpdate(v, { now }))).code;
   },
 };
 
+type Patience = { now: boolean; givesUpAtLimit?: boolean };
+
 // Today's update, under the lock. The scheduled run goes through here too, so each run is recorded once.
-export const runUpdate = (vm: Vm, now: boolean): Promise<number> => locked(vm, 'update', (own) => run(own, now));
+export const runUpdate = (vm: Vm, patience: Patience): Promise<number> =>
+  locked(vm, 'update', (own) => run(own, patience));
 
 export { newest };
 
-async function run(vm: Vm, now: boolean): Promise<number> {
+async function run(vm: Vm, { now, givesUpAtLimit }: Patience): Promise<number> {
   const asked = await readNpm(limited(vm), ['prefix', '-g']);
   if (vm.signal.aborted) throw new Cancelled();
   const prefix = asked.stdout.trim();
@@ -336,7 +339,7 @@ async function run(vm: Vm, now: boolean): Promise<number> {
   const facts = await serviceFacts(vm);
   if (facts.state === null) throw new Error(facts.problem);
   const idle = async (fn: () => Promise<number>) => {
-    const code = await whileIdle(vm, 'update', { now, keepPause: () => !isWhole(vm, prefix) }, () =>
+    const code = await whileIdle(vm, 'update', { now, givesUpAtLimit, keepPause: () => !isWhole(vm, prefix) }, () =>
       finishesFirst(vm, fn),
     );
     const paused = code !== 1 && pausedNote(vm);
