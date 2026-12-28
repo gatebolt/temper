@@ -76,3 +76,13 @@
 | 72 | 7a | `lib/team/closing.ts` | PROGRESS told in a poll, then the user moves the card and the new PROGRESS fails at the stop: no line says so (probed) | |
 | 73 | 7a | the same | the same silence when the poll wrote only a part of PROGRESS (by reading) | |
 | 74 | 7a | `test/watch-stop-steps.test.mjs` | was 493 lines; look again after 7b, which moved its helpers out | |
+| 75 | 7b | `lib/vm/update.ts`, `restart` | a watcher that runs but is not enabled stays off after `update --now` with a card at work; the output says so (probed) | |
+| 76 | 7b | `lib/watch/cycle.ts`, `mayClaimNext` | `writeStatus` right before `pausedNow`, which writes the status itself: it can go | |
+| 77 | 7b | `lib/watch/initiatives.ts:30` | a card that falls between two pages of a listing loses its way on for good and says "see the card" | |
+| 78 | 7b | `lib/vm/show-stop.ts:110` | the first line named X, only Y has a record and the watcher was killed: nothing is said of X | |
+| 79 | 7b | `lib/vm/show-stop.ts` | within a second after a watcher was killed with a card, `temper stop` can still say that the card is being built (by reading) | |
+| 80 | 7b | `openBoard` in `lib/watch` | takes a board out of `skipped` before `m.ctxs` is replaced: when Kaneo then fails, its Blocked cards are missing with no `Not read` line for a while (probed) | |
+| 81 | 7b | `lib/vm/running-watcher.ts:18` | a clock set back between two watchers shows the old list until the first report (probed); a watcher that ends by itself with a card at work can give its last list for some seconds (by reading) | |
+| 82 | 7b | `README.md:672`, `lib/vm/update.ts` | a line that is not wrapped; the file has 462 lines, as before this task | |
+| 83 | 8a | `lib/watch` | after `temper resume`, while Safety Net can't be installed, STATUS still says "temper is paused" | |
+| 84 | 8a | the test of step 2 | also passes without the label check in `workflow.ts`, so it doesn't guard that line | |
