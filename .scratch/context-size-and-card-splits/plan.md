@@ -44,6 +44,10 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 ## Sessions
 
+**The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
+
+**Where it stands:** no code yet, nothing pushed, no pull request. Main is merged up to 72219c74 (#74). The whole design was attacked once and corrected; each task's own design is still attacked before its code. Next is session 1: tasks 1 and 2.
+
 | Session | Work | Ends with |
 |---|---|---|
 | 1 | tasks 1 and 2; the draft pull request after task 1 | CI green, a handover on TEMPER-127 |

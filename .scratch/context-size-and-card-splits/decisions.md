@@ -104,3 +104,11 @@ QA and the Check, once, on everything together
 - **Decision 8, two of Claude's readings corrected:** moving a sub-ticket to In Progress changes nothing, and Ready while it is being built stops it and goes on by itself, both as for a normal card today. A parent that waits for a sub-ticket goes to Blocked, so that other cards can be built meanwhile.
 - **Size:** 10 tasks in 6 sessions, about 3,040 lines of code, doubled as the rule says. Still one pull request.
 - Not checked: how the real Kaneo treats links of deleted cards, and whether its history always names the user. Tasks 6 and 8 check these first.
+
+🔧 temper: **The user said go, 2026-12-28.** Confirmed with it: when a sub-ticket is moved elsewhere while it is being built, the parent waits in Blocked until the user moves the sub-ticket on.
+
+**Handover: planned, no code yet.**
+- Worktree `.claude/worktrees/context-size-and-card-splits`, branch `feat/TEMPER-127-context-size-and-card-splits`. Not pushed, no pull request. Main is merged up to #74.
+- `.scratch/context-size-and-card-splits/` has `spec.md`, `decisions.md` (which wins) and `plan.md`: 10 tasks in 6 sessions.
+- **Next:** a fresh session in that worktree with `/temper:work build`. It does not ask the start line again. Session 1 builds tasks 1 and 2, and opens the draft pull request after task 1.
+- Tests: none run yet. The design was only read against the code.
