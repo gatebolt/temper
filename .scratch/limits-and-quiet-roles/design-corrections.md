@@ -305,3 +305,29 @@ notBefore in 4 hours → no look before it, one after it
 **For task 4:** it takes `LookEnded` as above. `roleMeanwhile` picks the `temper did` line, `stopBecause` stops the role in the same tick, before anything is written.
 
 **Heartbeats are not a sign of life (found in a real session on 2026-12-27, Claude Code 2.1.358).** While a tool call runs, Claude Code prints a `tool_progress` line every 30 seconds, with `heartbeat: true`. temper counts each line as activity today, so a role with a hung command would never be quiet. In `core/session-output.ts`, a `tool_progress` line with `heartbeat: true` gives `isActivity: false`. An `api_retry` line stays activity, as Claude Code is then trying. Tests: "a heartbeat of a long command is no activity" in `test/team-session-output.test.ts`, with the line `{"type":"tool_progress","tool_use_id":"t1","tool_name":"Bash","parent_tool_use_id":null,"elapsed_time_seconds":30,"heartbeat":true,...}`; and in "a quiet role gets a look", the fake prints a heartbeat every 30 seconds while its command runs, and the look still comes after 15 minutes.
+
+# For task 4, from the build of task 3
+
+
+```ts
+// lib/team/quiet-look.ts
+export type LookEnded = { at: number; quietMinutes: number; running: string | null; verdict: Verdict; stopBecause: string | null; roleMeanwhile: 'silent' | 'spoke' | 'ended' };
+export type SettledLook = LookEnded & { worker: string; session: { order: RoleOrder; startMessage: string; ended: SessionEnded; report: string | null; log: string | null } | null };
+export type Look = { soFar: Looks; running: RunningLook | null; unsaved: readonly SettledLook[] };
+export const NO_LOOK: Look;
+export function lookBeside(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Promise<{ look: Look; ended: LookEnded | null }>;
+export function stopLook(look: Look): Promise<void>;
+export function lookOfEndedRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>): Look;
+// lib/team/saved-looks.ts
+export function saveOldestLook(build: Build, ctx: Ctx, chance: { isLastChance: boolean }): Promise<Look>; // one look; the rest stay in unsaved
+export function deleteFilesOfLooks(build: Build, looks: readonly SettledLook[]): void;
+```
+
+- `lookAtRole` in `role-phases.ts` uses only `.look` of what `lookBeside` gives. `ended` is there for task 4 to stop the role in the same tick.
+- The changes of `lookAtRole` reach the build only when it returns. If task 4 stops the role in it, `endRole` must see the new look: put it on the build first, or a settled look is lost.
+- A look that ends with its role comes from `lookOfEndedRole`, not from `lookBeside`. INVESTIGATIONS needs both: `look.unsaved` has every one.
+- `running` is redacted, on one line, and ends with `, for <n> minutes`. `verdict.cause` and `evidence` are redacted and on one line, but not cut.
+- The log line `the Investigator finds <worker> stuck: <cause>` is in `endLook`.
+- The README says in two places that TEMPER-126 still has to stop a stuck role: the list of cards, and "Stall" under Budgets.
+- Tests: `quietArchitect`, `nextLook`, `SAYS_STUCK` and `SAYS_NO_PROGRESS` in `test/helpers/quiet-role.mjs`.
+- The attack on the design of task 4 has not been done: it comes before its code.

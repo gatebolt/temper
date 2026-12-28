@@ -49,7 +49,9 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 | 3 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
 | 4 | the final session | the pull request marked ready |
 
-**Where it stands, 2026-12-28:** session 1 was compacted, so it stopped after task 2, by the rule below. Tasks 1 and 2 are done. The next session builds task 3 alone, and ends as session 1 would have; tasks 4, 5 and 6 come after it.
+**Where it stands, 2026-12-28:** five sessions in place of four. Session 1 was compacted and stopped after task 2; session 2 built task 3 alone (the user's order), in two builds: 3a, the parts, and 3b, the look. Next is session 3: tasks 4, 5 and 6, each starting with the attack on its design. Then tasks 7 and 8, then the final session ("Session 4" below).
+
+**Real size so far:** tasks 1 to 3 are 1,552 added lines in `lib` and `scripts`, against about 922 planned. At that rate the whole comes to about 3,800, not 2,250.
 
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction.
 
@@ -198,6 +200,9 @@ The user can overrule any of these. Those of the build are added here.
 16. **The Investigator can read the role's worktree and not write in it.** The guard refuses it, and its git takes no lock there. (attack on task 3, S5)
 17. **Output between two looks starts the count of looks without progress again,** also when the role spoke only during the look. (attack on task 3, S4)
 18. **A heartbeat of Claude Code during a long command is not output of the role.** Seen in a real session: one comes every 30 seconds, and a role with a hung command would else never be quiet.
+19. **A look that Kaneo refuses for good is left off the card,** and the log says so, with where the look's own log is. A look must never Block a card. When Kaneo is only out of reach, the look goes on the card later. (review of task 3)
+20. **After a role spoke during a look, the next look hears nothing of that look's finding,** as it was about something that is over. (review of task 3)
+21. **CI runs the tests in 28 jobs, not 24.** Two new test files put four slow files in one job, which passed the 5-minute limit.
 
 ## Tasks
 

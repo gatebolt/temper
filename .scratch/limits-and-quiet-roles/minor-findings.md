@@ -29,3 +29,7 @@
 | 25 | 3b | `lib/team/quiet-look.ts`, `card-build.ts:98` | no test notices when these go: `isRunning` while a look runs, `refuseUnsafe` at settling, the kept log, the redacted cause, a look that systemd ended | |
 | 26 | 3b | `lib/team/quiet-look.ts`, `verdictIn` | a look that ended because of its setup, such as an unknown model, is told as "it crashed"; "it ended with an error" is true for both | |
 | 27 | 3b | `.github/workflows/ci.yml` | each new test file deals the slow files over the jobs anew, so a job can pass the 5-minute limit after any task (seen once); the number of jobs only reshuffles them. Lasting: split the 6 files over 100 s, or give jobs their files by time | |
+| 28 | 3b | `lib/team/saved-looks.ts:47`, `card-ticket.ts:45-58` | a refused look stays in the story file until the next write; a stop or crash in that minute, with one more Kaneo error, brings it back and the role's report goes missing from the card (probed). Fix: a `dropUnwritten()` on the ticket. Look at it first | |
+| 29 | 3b | `lib/team/saved-looks.ts` | at the last chance, when the start message can't be uploaded, the look's stderr and snapshots are deleted without being uploaded (by reading) | |
+| 30 | 3b | `lib/team/saved-looks.ts` | a look kept for the next write after an outage never gets a time entry (by reading) | |
+| 31 | 3b | `lib/watch/time-entries.ts`, `logTime` | its own note can throw on a full disk (by reading) | |
