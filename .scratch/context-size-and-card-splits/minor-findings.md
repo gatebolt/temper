@@ -13,3 +13,4 @@
 12. (Task 3a, re-review) `round.ts:210`: the Reviewer in a fix round of a split task still gets the sentence about a reason under `no-failing-test` for the whole round.
 13. (Task 3b) `full-memory.ts`, `deleteHalfWritten()` in `asItEnded` has no test: leave a `.tmp.<pid>.<id>` file beside the lock in the lock test.
 14. (Task 3b) No test for two rulings: a refused report of a stopped role is a full memory without a try, and a save that fails Blocks the card with the round open.
+15. (Task 3b, re-review) No test in the repo for an unfinished full role that is ended through `startEnding` after an error; a probe showed the right result (one event, its code saved, the Tech lead next).
