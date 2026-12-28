@@ -251,6 +251,8 @@ The user can overrule any of these. Those of the build are added here.
 60. **`temper start` names each board that it could not read,** in place of holding the whole list back. (review of task 7b)
 61. **While an old key can't be deleted, no new one is made,** so that at most one key too many is alive. If Kaneo refuses every deletion for the last two hours of a key, that role loses the board. (fix of task 8b)
 62. **A look that meets a login or billing problem does not stop the quiet role.** STATUS names the problem and how to fix it, `temper status` names the problem and the card, and the next look comes as before. Decision 10 wins over the spec's "as for any role", as a quiet role can be in a long test. A role that really hangs stays until the login is fixed. (whole-branch review, I1)
+63. **The nightly update gives up when the card at work waits for a usage limit,** and tries again the next night. It would else hold the command lock until the reset, up to a week, and `temper start`, `resume` and `limits` would refuse. That night's run is recorded as failed, with the reason. An outage and a `temper update` that the user typed wait as before. (whole-branch review, M3)
+64. **A rate limit without a usable reset time is told as "Claude takes no requests now",** not as the user's usage limit: temper can't say until when, and tries again after its own waiting time. (attack on task 2; review panel)
 
 ## Tasks
 
