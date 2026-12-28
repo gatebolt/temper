@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
@@ -165,7 +165,8 @@ describe('a card whose role was killed is restored', { concurrency: 4 }, () => {
   test('and tells what could not be saved', async () => {
     const t = await killedWhile('engineer 1');
     t.writeInWorktree({ [CODE]: 'half' });
-    writeFileSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock'), '');
+    // temper removes a lock that is a file.
+    mkdirSync(join(git(t.worktree, 'rev-parse', '--absolute-git-dir'), 'index.lock', 'a-folder'), { recursive: true });
     const { whyFilesNotCommitted } = await restored(t);
     assert.match(whyFilesNotCommitted, /^temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/s);
   });

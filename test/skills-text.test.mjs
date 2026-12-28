@@ -1019,7 +1019,7 @@ test('the README tells one way to go on after a restart or a crash, and what eac
   for (const what of ['A restart', 'A crash or a reboot', 'A computer that is gone']) assert.ok(section.includes(`**${what}`), what);
   assert.match(section, /only waited in In Progress is Blocked once more after a restart/);
   assert.match(section, /changed `Install:` line only after it has started again/);
-  assert.match(all, /temper keeps four comments on the card/);
+  assert.match(all, /temper keeps five comments on the card/);
   assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until/);
 });
 

@@ -475,7 +475,8 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
   }
 
   test('is left as it is, and that is said, when a merge in conflict cannot be taken back', async () => {
-    const lock = { sh: `touch "$(git rev-parse --git-path index.lock)"` };
+    // temper removes a lock that is a file.
+    const lock = { sh: `mkdir -p "$(git rev-parse --git-path index.lock)/a-folder"` };
     const t = await mergesMain({ inFirst: (conflicts) => [conflicts, writeFile('lib/left.ts', 'x'), lock, FAILS] });
     await stops(t, /stopped before it was done/);
     assert.match(t.needsYou()[0], /temper could not save what the Engineer \(task 1\) left unfinished: .*index\.lock/);

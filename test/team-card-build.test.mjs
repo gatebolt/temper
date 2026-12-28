@@ -596,12 +596,13 @@ test("the card's containers are removed after each role", async () => {
   assert.ok(calls.some((call) => call.includes('com.docker.compose.project=temper-kan-1-card')), calls.join('\n'));
 });
 
-test("a role's key is swapped when it is due", async () => {
-  const t = await claimed({ work: { 'architect card': [HANG] } });
+test("a role's key is swapped when it is due, at the latest one poll after a look at it has started", async () => {
+  const t = await claimed({ work: { 'architect card': [HANG], 'investigator card': [HANG] } });
   await t.untilRunning('architect card');
   t.clock.ahead = SWAP_AFTER_MS + 60_000;
-  assert.equal(await t.poll(), 'working');
-  assert.ok(t.posts.some((line) => /watch: key — swapped .* KAN-1 /.test(line)), t.posts.join('\n'));
+  const isSwapped = () => t.posts.some((line) => /watch: key — swapped .* KAN-1 /.test(line));
+  for (let polls = 0; polls < 2 && !isSwapped(); polls += 1) assert.equal(await t.poll(), 'working');
+  assert.ok(isSwapped(), t.posts.join('\n'));
 });
 
 test('an older story of the same card is not written over the new build', async () => {
