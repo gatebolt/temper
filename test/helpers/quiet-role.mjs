@@ -1,6 +1,8 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { alive } from './alive.mjs';
 import { claimed, count } from './build-checks.mjs';
 import { bash, HANG, report, rolesThatRan, teamScript } from './build-rig.mjs';
 import { session } from './fix-sessions.mjs';
@@ -29,8 +31,8 @@ export function longCall({ base }, command = LONG_TEST) {
 
 // The Architect is quiet in the first of its `calls`, and temper has read that. `investigator` has the actions of every
 // look, or a list of them for each.
-export async function quietArchitect(investigator, { commands = [LONG_TEST], lastly = [HANG] } = {}) {
-  const t = await claimed();
+export async function quietArchitect(investigator, { commands = [LONG_TEST], lastly = [HANG], limits = {} } = {}) {
+  const t = await claimed({ limits });
   const calls = commands.map((command) => longCall(t, command));
   t.script(teamScript('KAN-1', { work: {
     'architect card': [...calls.map(({ action }) => action), ...lastly],
@@ -60,4 +62,14 @@ export async function nextLook(t, times) {
 
 export async function pollTimes(t, times) {
   for (let i = 0; i < times; i += 1) await t.poll();
+}
+
+export const stateOfCard = (t) => JSON.parse(readFileSync(join(t.o.paths.cards, 'KAN-1.json'), 'utf8'));
+export const logOf = (t) => t.posts.join('\n');
+export const reportsFrom = (t, who) => count(t.comment('REPORTS'), `, from ${who}:`);
+
+export async function assertRoleGoesOn(t) {
+  assert.equal(await t.poll(), 'working');
+  assert.ok(alive(t.ran()[0].pid), 'the role is still at work');
+  assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
 }

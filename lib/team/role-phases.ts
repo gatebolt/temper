@@ -30,7 +30,7 @@ import { lookBeside, lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts'
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
 import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
-import { saveLooks } from './saved-looks.ts';
+import { saveOldestLook } from './saved-looks.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
@@ -91,7 +91,7 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   await ticket.showRole(round.step.role);
   await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
   if (look.unsaved.length > 0) {
-    return { phase, changes: { look: await saveLooks(build, ctx, { isLastChance: false }) } };
+    return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
   }
   return { phase, changes: { look: (await lookBeside(build, ctx, phase)).look } };
 }
@@ -159,7 +159,7 @@ export async function save(
 ): Promise<Advance> {
   // In a step of its own, so that a look is not saved again when saving the role fails.
   if (build.look.unsaved.length > 0) {
-    return { phase: { kind: 'saving', role }, changes: { look: await saveLooks(build, ctx, { isLastChance }) } };
+    return { phase: { kind: 'saving', role }, changes: { look: await saveOldestLook(build, ctx, { isLastChance }) } };
   }
   const after = sameRoleAfter(build, role) ?? nextStepAfter(build, ctx, role);
   const onCard = after?.onCard ?? { next: null, place: {} };

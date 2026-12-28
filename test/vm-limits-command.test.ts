@@ -106,6 +106,17 @@ test('a stall time of less than 15 minutes is kept as 15, and says so', async ()
   }
 });
 
+test('a shorter stall time than the 15 minutes that are set says that 15 is the shortest', async () => {
+  const text = '{"stallMinutes": 15}';
+  const t = vm({ settings: text });
+  assert.equal(await t.limits('stall', '5'), 0);
+  assert.equal(
+    t.output(),
+    'The stall limit is already 15 min: temper looks at a quiet role after 15 minutes at the earliest.',
+  );
+  assert.equal(t.read(), text);
+});
+
 test('the help says what a stall time and off do', async () => {
   const t = vm();
   assert.equal(await t.limits('--help'), 0);

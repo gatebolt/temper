@@ -6,41 +6,52 @@ import type { Attached } from './card-types.ts';
 import { noteFileText } from './core/note.ts';
 import { sessionEnding } from './core/ticket/comments.ts';
 import { lookEnded, type LookOnCard } from './core/ticket/story-changes.ts';
-import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { attempt, say, type Look, type SettledLook } from './quiet-look.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
 
-// Safe to repeat until it has worked: the files are attached once, and one write puts every look on the card.
-export async function saveLooks(build: Build, ctx: Ctx, { isLastChance }: { isLastChance: boolean }): Promise<Look> {
-  const { look, ticket, o, m, card } = build;
-  const saved: Look = { ...look, unsaved: [] };
-  try {
-    const onCard: LookOnCard[] = [];
-    for (const settled of look.unsaved) onCard.push(await lookOnCard(build, settled, isLastChance));
-    let story: CardStory = ticket.story();
-    for (const one of onCard) story = { ...story, ...lookEnded(story, one) };
-    const { steps, notes, reports } = story;
-    await ticket.write({ steps, notes, reports });
-  } catch (err) {
-    // The watcher tries again while Kaneo is out of reach.
-    if (!isLastChance && failureForTheWatcher(err) !== null) throw err;
-    ticket.keepUnwritten();
-    const who = look.unsaved.map(({ worker }) => worker).join(', ');
-    say(build, `note — could not put the look at ${who} on the card: ${reasonOf(err, o)}`);
-    return saved;
+type WhereItIs = 'on the card' | 'left out' | 'in the next write';
+
+// Safe to repeat until it has worked. One look at a time, so that one that Kaneo refuses takes no other with it.
+export async function saveOldestLook(
+  build: Build,
+  ctx: Ctx,
+  { isLastChance }: { isLastChance: boolean },
+): Promise<Look> {
+  const { look, o, m, card } = build;
+  const [oldest, ...unsaved] = look.unsaved;
+  const whereItIs = await putOnCard(build, oldest, isLastChance);
+  if (oldest.session !== null && whereItIs !== 'in the next write') {
+    const { startedAt, endedAt, usage } = oldest.session.ended;
+    await logTime(o, m, ctx, card, startedAt, endedAt, sessionEntry(usage));
   }
-  for (const { session } of look.unsaved) {
-    if (session === null) continue;
-    const { ended } = session;
-    await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
-  }
-  deleteFilesOfLooks(build, look);
-  return saved;
+  if (whereItIs === 'on the card') deleteFilesOfLooks(build, [oldest]);
+  return { ...look, unsaved };
 }
 
-export function deleteFilesOfLooks(build: Build, { unsaved }: Look): void {
-  for (const { session } of unsaved) {
+async function putOnCard(build: Build, look: SettledLook, isLastChance: boolean): Promise<WhereItIs> {
+  const { ticket, o } = build;
+  try {
+    const onCard = await lookOnCard(build, look, isLastChance);
+    await ticket.write(lookEnded(ticket.story(), onCard));
+    return 'on the card';
+  } catch (err) {
+    const isOutOfReach = failureForTheWatcher(err) !== null;
+    // The watcher tries again.
+    if (isOutOfReach && !isLastChance) throw err;
+    const what = `note — the look at ${look.worker} is not on the card`;
+    const log = look.session?.log ?? null;
+    const keptAt = log === null ? '' : `; its log is kept at ${log}`;
+    say(build, `${what}${isOutOfReach ? ' yet' : ''}: ${reasonOf(err, o)}${keptAt}`);
+    // Every later write would send what Kaneo refuses for good again, those of the role too.
+    if (!isOutOfReach) return 'left out';
+    ticket.keepUnwritten();
+    return 'in the next write';
+  }
+}
+
+export function deleteFilesOfLooks(build: Build, looks: readonly SettledLook[]): void {
+  for (const { session } of looks) {
     if (session === null) continue;
     const { sessionId } = session.order.invocation;
     attempt(build, 'its files are still on the VM', () => build.files.deleteLocalCopies(sessionId));

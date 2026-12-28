@@ -345,7 +345,7 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
     keepLog(o, phase.round.order.invocation);
     accountForDeletedCard(build, ctx, phase);
     build.look = lookOfEndedRole(build, ctx, phase);
-    deleteFilesOfLooks(build, build.look);
+    deleteFilesOfLooks(build, build.look.unsaved);
   }
   const lastPush = pushCommits(build);
   build.phase = { kind: 'finished' };

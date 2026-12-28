@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { existsSync, globSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { KaneoError } from '../lib/kaneo.ts';
+import { newStory } from '../lib/team/core/ticket/story.ts';
+import { NO_LOOK } from '../lib/team/quiet-look.ts';
+import { saveOldestLook } from '../lib/team/saved-looks.ts';
+import { refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
+import { closeBuildRigs, COST, GOOD_WORK, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
+import { session } from './helpers/fix-sessions.mjs';
+import {
+  assertRoleGoesOn, logOf, looksOnCard, looksStarted, pass, pollTimes, quietArchitect, reportsFrom, SAYS_WORKING,
+  stateOfCard, untilLookStarted,
+} from './helpers/quiet-role.mjs';
+
+const GOOD_ARCHITECT = session(...GOOD_WORK['architect card']);
+const INVESTIGATOR = 'the Investigator, about the Architect';
+const DOWN = new KaneoError({ status: 503, code: 'DOWN', message: 'Kaneo is down' });
+const TOO_LARGE = new KaneoError({ status: 413, code: 'TOO_LARGE', message: 'too large' });
+const LOOK_LEFT_OUT = /KAN-1 watch: note — the look at the Architect is not on the card: too large; its log is kept at (?<log>\S+)$/m;
+
+before(openBuildRigs);
+after(closeBuildRigs);
+
+const isAboutALook = (text) => text.includes('Investigator');
+const filesOf = (t, sessionId) => globSync(`${sessionId}.*`, { cwd: t.o.paths.cards });
+const timeEntries = (t) => t.fake.state.timeEntries.length;
+
+test("Kaneo fails while the look's log is uploaded", async () => {
+  const { t } = await quietArchitect(SAYS_WORKING);
+  const { upload } = t.ctx.board;
+  let failed = 0;
+  t.ctx.board.upload = async (cardId, file) => {
+    if (file.name.endsWith('.jsonl.gz') && failed < 3) {
+      failed += 1;
+      throw new KaneoError({ status: 503, code: 'DOWN', message: 'Kaneo is down' });
+    }
+    return upload(cardId, file);
+  };
+  pass(t, 15);
+  await t.pollUntil(() => looksOnCard(t) === 1, 'the look on the card', { retryOutages: true });
+  await pollTimes(t, 2);
+  assert.equal(failed, 3);
+  assert.deepEqual([looksStarted(t), looksOnCard(t)], [1, 1]);
+  assert.equal(reportsFrom(t, 'the Investigator, about the Architect'), 1);
+  assert.equal(stateOfCard(t).costUsd, COST);
+  await assertRoleGoesOn(t);
+});
+
+test('a look that Kaneo refuses for good is left out, and the role that it looked at goes on to its end', async () => {
+  const { t, calls: [call] } = await quietArchitect(SAYS_WORKING, { lastly: GOOD_ARCHITECT });
+  refuseEdits(t, TOO_LARGE, isAboutALook);
+  pass(t, 15);
+  await t.pollUntil(() => LOOK_LEFT_OUT.test(logOf(t)), 'the refusal');
+  await assertRoleGoesOn(t);
+  assert.ok(existsSync(LOOK_LEFT_OUT.exec(logOf(t)).groups.log));
+  const [, look] = sessionIds(t);
+  assert.equal(timeEntries(t), 1, 'the look did run');
+  assert.deepEqual(filesOf(t, look), [`${look}.snapshots.jsonl`]);
+  call.end();
+  await t.untilRunning('tech-lead card');
+  assert.deepEqual(rolesThatRan(t), ['architect card', 'investigator card', 'tech-lead card']);
+  assert.deepEqual([reportsFrom(t, 'the Architect'), reportsFrom(t, INVESTIGATOR), looksOnCard(t)], [1, 0, 0]);
+  assert.match(t.comment('PROGRESS'), /the Architect has finished/);
+  assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
+});
+
+test('a look that is refused takes no other look with it', async () => {
+  let story = newStory(0);
+  const ticket = {
+    story: () => story,
+    write: async (changes) => {
+      if (changes.steps.some(({ text }) => text.includes('the Architect'))) throw TOO_LARGE;
+      story = { ...story, ...changes };
+    },
+  };
+  const lookAt = (worker) => ({ at: 0, worker, quietMinutes: 15, verdict: { result: 'failed', cause: 'no disk' }, session: null });
+  const posts = [];
+  const build = {
+    ticket, card: { ticket: 'KAN-1' }, o: { post: (line) => posts.push(line), secrets: () => [] }, m: {},
+    look: { ...NO_LOOK, unsaved: [lookAt('the Architect'), lookAt('the Engineer')] },
+  };
+  while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
+  assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);
+  assert.deepEqual(posts, ['KAN-1 watch: note — the look at the Architect is not on the card: too large']);
+});
+
+test('at a stop, a look that Kaneo could not take goes with the next write', async () => {
+  const { t } = await quietArchitect([HANG]);
+  pass(t, 15);
+  await untilLookStarted(t);
+  let refusals = 0;
+  refuseEdits(t, DOWN, (text) => isAboutALook(text) && (refusals += 1) === 1);
+  await t.build.stop(t.ctx, WHY);
+  assert.match(logOf(t), /the look at the Architect is not on the card yet: Kaneo is down/);
+  assert.deepEqual([looksOnCard(t), reportsFrom(t, INVESTIGATOR), reportsFrom(t, 'the Architect')], [1, 1, 1]);
+  assert.equal(await t.column(), 'Blocked');
+});

@@ -24,6 +24,7 @@ const ZERO = {
 const MINUTE = 60_000;
 const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
+const SHORTEST_STALL = ': temper looks at a quiet role after 15 minutes at the earliest.';
 const LATER = 'A running watcher uses it from its next card.';
 
 export function said(which: Which, value: number | null): string {
@@ -35,11 +36,11 @@ function stallInUse(minutes: number | null): number {
   return quietMsFrom(minutes) / MINUTE;
 }
 
+const isTooShort = (minutes: number): boolean => minutes < stallInUse(minutes);
+
 function stallAnswer(asked: number | null): string {
   if (asked === null) return `Stall set to ${said('stall', null)}, the shortest time.`;
-  const used = stallInUse(asked);
-  if (asked === used) return `Stall set to ${said('stall', asked)}. ${LATER}`;
-  return `Stall set to ${used} min: temper looks at a quiet role after ${used} minutes at the earliest.`;
+  return `Stall set to ${said('stall', asked)}${isTooShort(asked) ? SHORTEST_STALL : `. ${LATER}`}`;
 }
 
 function costAnswer(value: number | null): string {
@@ -86,7 +87,8 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
   const key = KEYS[which];
   const value = which === 'stall' && asked !== null ? stallInUse(asked) : asked;
   if (current[key] === value) {
-    vm.out(`The ${which} limit is already ${said(which, value)}.`);
+    const why = which === 'stall' && asked !== null && isTooShort(asked) ? SHORTEST_STALL : '.';
+    vm.out(`The ${which} limit is already ${said(which, value)}${why}`);
     return 0;
   }
   await locked(vm, 'limits', async (own) => {

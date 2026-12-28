@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { SWAP_AFTER_MS } from '../lib/keys.ts';
 import { alive } from './helpers/alive.mjs';
-import { claimed, count, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
+import { claimed, count, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  BRANCH, closeBuildRigs, CODE, commit, COST, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SKILLS, teamScript, writeFile,
+  BRANCH, closeBuildRigs, CODE, commit, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SKILLS,
+  teamScript, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
-  longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect, SAYS_NO_PROGRESS, SAYS_STUCK,
-  SAYS_WORKING, untilLookOnCard, untilLookStarted, untilQuietIn,
+  assertRoleGoesOn, logOf, longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect,
+  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, SAYS_WORKING, stateOfCard, untilLookOnCard, untilLookStarted, untilQuietIn,
 } from './helpers/quiet-role.mjs';
 
 const GOOD_ARCHITECT = GOOD_WORK['architect card'];
@@ -25,9 +25,6 @@ after(closeBuildRigs);
 
 const callOfLook = (t) => t.ran()[rolesThatRan(t).findLastIndex((worker) => worker.startsWith('investigator'))];
 const lookFolders = (t) => globSync('.claude/worktrees/look-*', { cwd: t.clone });
-const stateOfCard = (t) => JSON.parse(readFileSync(join(t.o.paths.cards, 'KAN-1.json'), 'utf8'));
-const logOf = (t) => t.posts.join('\n');
-const reportsFrom = (t, who) => count(t.comment('REPORTS'), `, from ${who}:`);
 
 async function untilLookIsQuietToo(t, lastly = [HANG]) {
   const look = longCall(t);
@@ -40,12 +37,6 @@ async function untilLookIsQuietToo(t, lastly = [HANG]) {
 function assertNoLookIsLeft(t) {
   assert.deepEqual(lookFolders(t), []);
   assert.doesNotMatch(git(t.clone, 'worktree', 'list'), /look-/);
-}
-
-async function assertRoleGoesOn(t) {
-  assert.equal(await t.poll(), 'working');
-  assert.ok(alive(t.ran()[0].pid), 'the role is still at work');
-  assert.deepEqual([await t.column(), t.needsYou()], ['In Progress', []]);
 }
 
 test('the look changes nothing on the branch', async () => {
@@ -222,39 +213,6 @@ describe('a look that does not work leaves the role alone, and the next comes 15
     await assertRoleGoesOn(t);
     await assertNextLookIn15Minutes(t, 1);
   });
-});
-
-test("Kaneo fails while the look's log is uploaded", async () => {
-  const { t } = await quietArchitect(SAYS_WORKING);
-  const { upload } = t.ctx.board;
-  let failed = 0;
-  t.ctx.board.upload = async (cardId, file) => {
-    if (file.name.endsWith('.jsonl.gz') && failed < 3) {
-      failed += 1;
-      throw new KaneoError({ status: 503, code: 'DOWN', message: 'Kaneo is down' });
-    }
-    return upload(cardId, file);
-  };
-  pass(t, 15);
-  await t.pollUntil(() => looksOnCard(t) === 1, 'the look on the card', { retryOutages: true });
-  await pollTimes(t, 2);
-  assert.equal(failed, 3);
-  assert.deepEqual([looksStarted(t), looksOnCard(t)], [1, 1]);
-  assert.equal(reportsFrom(t, 'the Investigator, about the Architect'), 1);
-  assert.equal(stateOfCard(t).costUsd, COST);
-  await assertRoleGoesOn(t);
-});
-
-test('a card that refuses the entry of a look for good stops no role', async () => {
-  const { t } = await quietArchitect(SAYS_WORKING);
-  const takeAgain = refuseEdits(t, new KaneoError({ status: 413, code: 'TOO_LARGE', message: 'too large' }),
-    (text) => text.includes('Investigator'));
-  pass(t, 15);
-  await t.pollUntil(() => /could not put the look at the Architect on the card: too large/.test(logOf(t)), 'the refusal');
-  await assertRoleGoesOn(t);
-  takeAgain();
-  await untilLookOnCard(t);
-  assert.equal(reportsFrom(t, 'the Investigator, about the Architect'), 1);
 });
 
 test('a look that hits the usage limit', async () => {
