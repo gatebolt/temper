@@ -33,6 +33,8 @@ const LATER_TYPES = new Map([
   ['improvement', 'an Improvement'],
   ['spike', 'a Spike'],
 ]);
+const FULL_BEFORE_SPLIT =
+  "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
@@ -84,11 +86,11 @@ export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch:
 
 export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: string): NeedsYou {
   const size = tokens === null ? 'an unknown size' : `${tokens} tokens`;
-  const nothingNew =
+  const filled =
     step.role === 'engineer' && step.isFromSplit
-      ? "A session's memory was full on this task before, and the Engineer has made no new commit since."
-      : 'Since the time before it has made no new commit and changed no file.';
-  const happened = `${whoStopped(step)} filled its memory again, at ${size}. ${nothingNew}\n${GO_ON_WITH_LESS}`;
+      ? `filled its memory, at ${size}. ${FULL_BEFORE_SPLIT}`
+      : `filled its memory again, at ${size}. Since the time before it has made no new commit and changed no file.`;
+  const happened = `${whoStopped(step)} ${filled}\n${GO_ON_WITH_LESS}`;
   return goesOn('memoryFull', happened, partyInWords(step.role), branch);
 }
 

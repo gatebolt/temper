@@ -255,13 +255,23 @@ for (const [what, [first, last], reasons, wayOn] of [
 
 const ON_SPLIT_TASK: RoleStep = { ...stepOf('engineer'), task: 2, isFromSplit: true };
 const WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
+const FULL_BEFORE_SPLIT =
+  "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const NOTHING_NEW = 'Since the time before it has made no new commit and changed no file.';
 for (const [what, step, tokens, happened, who, atLineStart] of [
   [
     'an Engineer on a split task',
     ON_SPLIT_TASK,
     210_000,
-    "The Engineer (task 2, round 1) filled its memory again, at 210000 tokens. A session's memory was full on this task before, and the Engineer has made no new commit since.",
+    `The Engineer (task 2, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'an Engineer on a new task of a split, for the first time',
+    { ...ON_SPLIT_TASK, task: 3 },
+    210_000,
+    `The Engineer (task 3, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
     'the Engineer',
     'The Engineer',
   ],
@@ -290,7 +300,7 @@ for (const [what, step, tokens, happened, who, atLineStart] of [
     'QA',
   ],
 ] satisfies [string, RoleStep, number | null, string, string, string][]) {
-  test(`the card stops for the user when the memory is full again of ${what}`, () => {
+  test(`the card stops for the user when the memory is full of ${what}`, () => {
     assert.deepEqual(memoryFullAgain(step, tokens, BRANCH), {
       happened: `${happened}\n${WITH_LESS}`,
       wayOn: 'answer',

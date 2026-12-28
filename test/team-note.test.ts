@@ -329,7 +329,7 @@ for (const [what, facts, size, commits] of [
       size,
       commits,
       'why: the memory of the last session in this round was full',
-      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each changed file that your role may not change. Run again each command that your report gives as proof.',
+      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each file with uncommitted changes that your role may not change. Run again each command that your report gives as proof.',
     ]);
   });
 }
@@ -340,7 +340,7 @@ test('a role on a split task is told that its test or code can be there from bef
   assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
     'Split task:',
     ...refusedLines.slice(1, 4),
-    "what to know: a session's memory was full on this task before, so its test or its code can be on the branch already. Code from an earlier session of this round counts as changed before your first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.",
+    "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.",
   ]);
 });
 
