@@ -179,7 +179,7 @@ describe('a role other than the Engineer whose memory is full', { concurrency: 1
     assert.doesNotMatch(statusOf(t), /second try/);
   });
 
-  test('a fresh Tech writer that fills up twice with a change in between finishes in that session', async () => {
+  test('a fresh Tech writer that fills up twice with a change in between finishes in that session, and the next role is judged afresh', async () => {
     const until = {};
     const t = await building((rig) => {
       Object.assign(until, { first: gate(rig), second: gate(rig) });
@@ -187,17 +187,20 @@ describe('a role other than the Engineer whose memory is full', { concurrency: 1
       return {
         'tech-writer card': [FILLS_UP, session(FULL, until.first.closed, writeFile('README.md', '# exports CSV'), FULL,
           until.second.closed, commit('README.md'), writes)],
-        'qa card': [HANG],
+        'qa card': [FILLS_UP, [HANG]],
       };
     });
     await untilFull(t, 2);
     until.first.open();
     await untilFull(t, 3);
     until.second.open();
-    await pollUntil(t, () => /- tech-writer, .*round 1: passed/.test(progressOf(t)), 'the Tech writer to finish');
-    assert.deepEqual(whatTemperDid(t).map((said) => said.split(': ')[1]), ['fresh', 'carry-on', 'carry-on']);
+    await untilRole(t, 'qa card', 2);
+    assert.match(progressOf(t), /- tech-writer, .*round 1: passed/);
+    assert.deepEqual(whatTemperDid(t), [
+      'the Tech writer: fresh', 'the Tech writer: carry-on', 'the Tech writer: carry-on', 'QA: fresh',
+    ]);
     assert.equal(timesRan(t, 'tech-writer card'), 2);
-    assert.deepEqual([fullOnCard(t), t.needsYou('s').length], [1, 0]);
+    assert.deepEqual([fullOnCard(t), t.needsYou('s').length], [2, 0]);
   });
 
   test('a fresh Reviewer that fills up twice with nothing new stops the card', async () => {
@@ -242,8 +245,19 @@ describe('a role other than the Engineer whose memory is full', { concurrency: 1
 describe('a role that is done or gone when its memory is seen to be full', { concurrency: 1 }, () => {
   const LOCK = { sh: 'touch "$(git rev-parse --git-path index.lock)"' };
   const ENDS_WELL = (t) => ({ onTerm: { file: join(t.base, 'ended'), ms: 0, code: 0 } });
+  test('the report of an Engineer that still prints its last lines counts, and its task is not split', async () => {
+    const t = await building({
+      'engineer 1': [...SKILLS, ...GOOD_WORK['engineer 1'], ...FILLS_UP],
+      'reviewer 1': [HANG],
+    });
+    await untilRole(t, 'reviewer 1');
+    assert.deepEqual(rolesThatRan(t), [...PLANNED, 'engineer 1', 'reviewer 1']);
+    assert.match(statusOf(t), /The Engineer \(task 1\): Added the CSV export/);
+    assert.deepEqual(whatTemperDid(t), ['the Engineer (task 1): split']);
+    assert.deepEqual([fullOnCard(t), t.needsYou('s').length], [0, 0]);
+  });
+
   for (const [what, first, last] of [
-    ['still prints its last lines', () => [], []],
     ['leaves the lock of git behind', () => [], [LOCK]],
     ['ends with code 0 as temper stops it', (t) => [ENDS_WELL(t)], []],
   ]) {

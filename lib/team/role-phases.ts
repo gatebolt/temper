@@ -29,15 +29,7 @@ import {
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
-import {
-  asItEnded,
-  lookAtMemory,
-  nextAfter,
-  NOTHING_SEEN,
-  wasStoppedAsFull,
-  type FullSession,
-  type MemoryStep,
-} from './full-memory.ts';
+import { asItEnded, lookAtMemory, nextAfter, NOTHING_SEEN, wasStoppedAsFull, type MemoryStep } from './full-memory.ts';
 import { questionToMain } from './main-question.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
@@ -58,9 +50,6 @@ import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
 type AfterRole = { onCard: StepOnCard; advance: Advance };
-type WhyStopped = { stuckBecause: string | null; full: FullSession | null };
-
-const NOTHING_WRONG: WhyStopped = { stuckBecause: null, full: null };
 
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const next = turnAfterInWords(build.progress, round.step);
@@ -82,7 +71,7 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
     const session = await startRole(team, round.order);
     o.post(`${card.ticket} watch: role started — ${workerOf(round)}, on ${round.step.model}`);
     return {
-      phase: { kind: 'running', round, session },
+      phase: { kind: 'running', round, session, full: null },
       changes: { atWork: session, openRound: round, look: NO_LOOK, seenMemory: NOTHING_SEEN },
     };
   } catch (err) {
@@ -148,8 +137,11 @@ async function actOnFullMemory(
   { full, seen }: MemoryStep,
 ): Promise<Advance> {
   if (full.did === 'carry-on') return { phase, changes: { seenMemory: seen } };
+  // First, as the ending after an error must still know why the role was stopped.
+  const stopping = { ...phase, full };
+  build.phase = stopping;
   await Promise.all([phase.session.stop(), stopLook(build.look)]);
-  return endRole(build, ctx, phase, { stuckBecause: null, full });
+  return endRole(build, ctx, stopping);
 }
 
 async function endStuckRole(
@@ -161,17 +153,22 @@ async function endStuckRole(
   // First, as a stop that fails must not settle and count the look again.
   build.look = look;
   await phase.session.stop();
-  return endRole(build, ctx, phase, { stuckBecause, full: null });
+  return endRole(build, ctx, phase, stuckBecause);
 }
 
 // The role and its look must have ended.
-export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>, why: WhyStopped = NOTHING_WRONG): Advance {
-  const { round, session } = phase;
+export function endRole(
+  build: Build,
+  ctx: Ctx,
+  phase: PhaseOf<'running'>,
+  stuckBecause: string | null = null,
+): Advance {
+  const { round, session, full } = phase;
   const end = session.poll();
   if (end.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
   const { onTeam: card, progress, waitsInARow } = build;
-  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow, ...why };
-  const ended = why.full === null ? end : asItEnded(build.o, team, round, end);
+  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow, stuckBecause, full };
+  const ended = full === null ? end : asItEnded(build.o, team, round, end);
   const role = settleEndedRole(build, team, round, ended);
   const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
   if (build.ending === null) holdOtherCards(build, ctx, role);
@@ -179,7 +176,7 @@ export function endRole(build: Build, ctx: Ctx, phase: PhaseOf<'running'>, why: 
   // The build itself gets these events only once this advance is entered.
   if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
   const waits = { waitsInARow: role.result.kind === 'unavailable' ? waitsInARow + 1 : 0 };
-  const look = lookAfterRole(build, ctx, phase, role, why);
+  const look = lookAfterRole(build, ctx, phase, role, stuckBecause);
   return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes, look } };
 }
 
@@ -188,11 +185,11 @@ function lookAfterRole(
   ctx: Ctx,
   phase: PhaseOf<'running'>,
   role: EndedRole,
-  { stuckBecause, full }: WhyStopped,
+  stuckBecause: string | null,
 ): Look {
   const look = lookOfEndedRole(build, ctx, phase);
   const wasLooking = build.look.running !== null;
-  if (stuckBecause === null && (full === null || !wasLooking)) return look;
+  if (stuckBecause === null && (phase.full === null || !wasLooking)) return look;
   return withWhatTemperDid(look, whatTemperDid(role));
 }
 

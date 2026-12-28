@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import { withTrailers } from '../lib/conventional.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { lookAtMemory, NOTHING_SEEN } from '../lib/team/full-memory.ts';
+import { claimed, count } from './helpers/build-checks.mjs';
+import { closeBuildRigs, COST, GOOD_WORK, HANG, openBuildRigs, teamScript } from './helpers/build-rig.mjs';
 import { cardRepo, commitFiles } from './helpers/card-repo.mjs';
+import { session } from './helpers/fix-sessions.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
+import { logOf, stateOfCard } from './helpers/quiet-role.mjs';
 
 const CODE = 'lib/export.ts';
 const FULL = { tokensBefore: 210_000 };
@@ -14,6 +18,8 @@ const ENGINEER = { role: 'engineer', task: 1, round: 1 };
 const ARCHITECT = { role: 'architect', task: 'card', round: 1 };
 const FRESH_BEFORE = { kind: 'memory-full', worker: ARCHITECT, next: 'fresh' };
 
+before(openBuildRigs);
+after(closeBuildRigs);
 beforeEach(sealProcessEnv);
 
 function atWork(worker = ENGINEER, { events = [], signal } = {}) {
@@ -72,4 +78,28 @@ test('work that can not be read counts as new, now and the next time', () => {
   assert.equal(look([FULL, FULL]).did, 'carry-on');
   assert.equal(look([FULL, FULL, FULL]).did, 'carry-on');
   assert.match(posts.join('\n'), /note — temper could not tell what the Architect has done so far: /);
+});
+
+test('a report counts, and its cost once, though temper meets an error right after it stopped the full Engineer', async () => {
+  const t = await claimed();
+  const reportsAndFillsUp = [...session(...GOOD_WORK['engineer 1']), { compact: 210_000 }, HANG];
+  t.script(teamScript('KAN-1', { work: { 'engineer 1': reportsAndFillsUp } }));
+  const { post } = t.o;
+  let isRefused = false;
+  t.o.post = (line) => {
+    if (!isRefused && line.includes('role ended — the Engineer')) {
+      isRefused = true;
+      throw new Error('ENOSPC: no space left on device');
+    }
+    post(line);
+  };
+  await t.finish();
+  assert.equal(isRefused, true);
+  assert.match(t.needsYou()[0], /ENOSPC/);
+  assert.match(t.comment('PROGRESS'), /- engineer, task 1, round 1: passed, /);
+  assert.doesNotMatch(t.comment('PROGRESS'), /memory full/);
+  assert.equal(count(logOf(t), 'role ended — the Engineer'), 1);
+  assert.equal(stateOfCard(t).costUsd, 3 * COST);
+  const { sessions } = t.o.paths;
+  assert.equal(readFileSync(sessions, 'utf8').trim().split('\n').length, 3);
 });

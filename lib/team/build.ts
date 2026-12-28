@@ -9,7 +9,7 @@ import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { TryAgain } from './core/types.ts';
-import type { SeenMemory } from './full-memory.ts';
+import type { FullSession, SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import type { Look } from './quiet-look.ts';
@@ -40,7 +40,8 @@ export type Phase =
       at: number;
       tryAgain?: TryAgain;
     }
-  | { kind: 'running'; round: Round; session: RoleSession }
+  // `full`: temper stops the role, as its memory is full.
+  | { kind: 'running'; round: Round; session: RoleSession; full: FullSession | null }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
   // Gates failed in the Check, and temper asks main whether they fail there too.
