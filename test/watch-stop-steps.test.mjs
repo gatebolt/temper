@@ -5,6 +5,9 @@ import { basename, join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { statePaths } from '../lib/paths.ts';
 import { designPath } from '../lib/team/core/card-files.ts';
+import { stopBuild } from '../lib/watch/building.ts';
+import { runCycle } from '../lib/watch/cycle.ts';
+import { memoOf, resolveOptions } from '../lib/watch/options.ts';
 import { beginStopSteps, readStopSteps, stepsOfStop } from '../lib/watch/stop-steps.ts';
 import { alive } from './helpers/alive.mjs';
 import { BRANCH, CODE, DONE, GATE, HANG, SKILLS, teamScript, writeFile } from './helpers/build-rig.mjs';
@@ -32,6 +35,15 @@ afterEach(stopWatchers);
 const worktreeOf = (t) => join(t.clone(), '.claude', 'worktrees', SLUG);
 const steps = (t) => readStopSteps(t.home).filter(({ kind }) => kind === 'step').map(({ text }) => text);
 const howLeft = (t) => readStopSteps(t.home).filter(({ kind }) => kind === 'card-left').map(({ how }) => how);
+// Later than `!alive(pid)`, which is also true before Node has seen the end.
+function isReaped(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+}
 const blocked = (wayOn) => [{ kind: 'blocked', wayOn }];
 const takeGithubDown = (t) => renameSync(t.repos['o/app'].remote, `${t.repos['o/app'].remote}.down`);
 
@@ -159,6 +171,26 @@ describe('what is said of unfinished work', () => {
   });
 });
 
+// Kaneo makes the move to Blocked, and is down from the comment of that move on.
+function goDownAtTheComment(net) {
+  const outage = { hasBegun: false };
+  net.answer = (_url, { body } = {}) => {
+    outage.hasBegun ||= String(body).includes('Moved to Blocked');
+    return outage.hasBegun ? DOWN() : undefined;
+  };
+  return outage;
+}
+
+// The test does the polls, and calls the end of the watcher itself.
+async function polledUntilAtWork() {
+  const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: { 'architect card': [HANG] } }) });
+  const net = { answer: null };
+  t.opts.fetch = async (url, init) => (await net.answer?.(url, init)) ?? globalThis.fetch(url, init);
+  await waitFor(async () => (await runCycle(t.opts), t.calls().length === 1), 'the Architect to start');
+  return { t, net, build: memoOf(t.opts).build };
+}
+const stopBuildOf = ({ opts }) => stopBuild(resolveOptions(opts, memoOf(opts)), memoOf(opts), null);
+
 describe('Kaneo does not take what temper has to tell', () => {
   test('it is down: PROGRESS is not written, and the card is not told', async () => {
     const { t, net, stop } = await architectAtWork();
@@ -188,6 +220,39 @@ describe('Kaneo does not take what temper has to tell', () => {
     assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false }]);
   });
 
+  test('it goes down while a poll tells the card: what that poll had written and tried still counts', async () => {
+    const ask = [...SKILLS, asksUser('architect'), DONE];
+    const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: { 'architect card': ask } }) });
+    const { net, stop } = watchUntilStopped(t);
+    const outage = goDownAtTheComment(net);
+    await waitFor(() => outage.hasBegun, 'the outage');
+    await stop();
+    assert.equal(t.columnNow('s'), 'Blocked');
+    assert.deepEqual(steps(t), []);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: true }]);
+  });
+
+  test('it goes down in the first of two tries to stop the card: the second knows what the first had tried', async () => {
+    const { t, net, build } = await polledUntilAtWork();
+    memoOf(t.opts).build = { ...build, isRunning: () => true };
+    goDownAtTheComment(net);
+    await stopBuildOf(t);
+    await stopBuildOf(t);
+    assert.deepEqual(steps(t), [ARCHITECT_STOPPED, NOTHING_TO_SAVE, PROGRESS_WRITTEN, NOTHING_TO_SAVE]);
+    const notTold = { kind: 'not-told', isBegun: true, isMoveTried: true };
+    assert.deepEqual(howLeft(t), [notTold, notTold]);
+  });
+
+  test('it refuses for good to say where the card is: the reason is told', async () => {
+    const { t, net, stop } = await architectAtWork();
+    const refused = () => new Response(JSON.stringify({ message: 'no such id' }), { status: 400 });
+    await stop(() => {
+      net.answer = (url) => (String(url).endsWith(`/api/task/${t.tasks.s.id}`) ? refused() : undefined);
+    });
+    assert.equal(steps(t).at(-1), 'Writing PROGRESS on the card... not written, because no such id.');
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false }]);
+  });
+
   test('it refuses a part of PROGRESS for good: not all of it is written, and the card is Blocked', async () => {
     const { t, net, stop } = await architectAtWork();
     const refused = () => new Response(JSON.stringify({ message: 'too large' }), { status: 413 });
@@ -213,6 +278,25 @@ describe('how the card was left', () => {
     await stop(() => { fake.state.tasks = []; });
     assert.deepEqual(steps(t), [ARCHITECT_STOPPED]);
     assert.deepEqual(howLeft(t), [{ kind: 'deleted' }]);
+  });
+
+  test('it was deleted after temper had seen it once more', async () => {
+    const { t, net, stop } = await architectAtWork();
+    await stop(() => {
+      net.answer = (_url, { body } = {}) => {
+        if (String(body).includes('stopped by temper')) fake.state.tasks = [];
+      };
+    });
+    assert.deepEqual(steps(t), [ARCHITECT_STOPPED, NOTHING_TO_SAVE]);
+    assert.deepEqual(howLeft(t), [{ kind: 'deleted' }]);
+  });
+
+  test('its build had finished, and only something that it started still ran: nothing is written', async () => {
+    const { t, build } = await polledUntilAtWork();
+    await build.letGo({ ...build.claimedOn, cards: [] }, 'its pull request was closed');
+    memoOf(t.opts).build = { ...build, isRunning: () => true };
+    await stopBuildOf(t);
+    assert.deepEqual(readStopSteps(t.home), []);
   });
 
   async function claimMeets(answer) {
@@ -323,7 +407,7 @@ describe('who was stopped', () => {
     await stop(async () => {
       open();
       const [{ pid }] = t.calls();
-      await waitFor(() => !alive(pid), 'the Architect to end');
+      await waitFor(() => isReaped(pid), 'Node to see the end of the Architect');
     });
     assert.equal(steps(t)[0], 'Stopping the Architect... it had ended already.');
   });
@@ -392,7 +476,7 @@ describe('the file', () => {
     said.cardIs({ kind: 'left', column: 'Backlog' });
     said.cardIs({ kind: 'deleted' });
     said.returned();
-    said.notTold('because of x', true);
+    said.notTold('because of x', { isBegun: true, isProgressTold: true, isMoveTried: false });
     assert.deepEqual(howLeft(o), [{ kind: 'left', column: 'Backlog' }]);
   });
 

@@ -154,7 +154,11 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
     await build.stop({ ...claimedOn, cards: [] }, why, steps ?? NO_STEPS);
     steps?.returned();
   } catch (err) {
-    steps?.notTold(whyNotTold(err, o), build.hasWork());
+    steps?.notTold(whyNotTold(err, o), {
+      isBegun: build.hasWork(),
+      isProgressTold: build.hasToldProgress(),
+      isMoveTried: build.hasTriedToBlock(),
+    });
     const reason = reasonOf(err, o);
     o.post(
       `${card.ticket} watch: note — the card does not say that it stopped, and the next start Blocks it: ${reason}`,

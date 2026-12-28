@@ -26,17 +26,17 @@ export type StopRecord =
 export type StopSteps = {
   say(step: string): void;
   progressWritten(isAllWritten: boolean): void;
-  // Just before the move, as Kaneo can make it and its answer be lost.
-  movesToBlocked(): void;
   // The first one counts.
   cardIs(how: CardAtStop): void;
 };
 export type StopOfCard = StopSteps & {
   returned(): void;
-  // `why` follows "not written, ". `isBegun`: the card has a worktree.
-  notTold(why: string, isBegun: boolean): void;
+  // `why` follows "not written, ".
+  notTold(why: string, soFar: ToldSoFar): void;
 };
 
+// Of the build, as a poll before the stop can have written and tried it.
+type ToldSoFar = { isBegun: boolean; isProgressTold: boolean; isMoveTried: boolean };
 type Writing = Pick<Options, 'paths' | 'secrets'>;
 
 const PROGRESS = 'Writing PROGRESS on the card...';
@@ -45,7 +45,6 @@ const PROGRESS = 'Writing PROGRESS on the card...';
 export const NO_STEPS: StopSteps = {
   say() {},
   progressWritten() {},
-  movesToBlocked() {},
   cardIs() {},
 };
 
@@ -57,8 +56,6 @@ export function stepsOfStop(
   o: Writing,
   { ticket, doing }: Pick<Required<CurrentCard>, 'ticket' | 'doing'>,
 ): StopOfCard {
-  let isProgressTold = false;
-  let isMoveTried = false;
   let isCardTold = false;
 
   const say = (text: string) => add(o, { kind: 'step', text });
@@ -72,15 +69,11 @@ export function stepsOfStop(
   return {
     say,
     progressWritten(isAllWritten) {
-      isProgressTold = true;
       say(`${PROGRESS} ${isAllWritten ? 'written.' : 'not all of it: Kaneo refused a part.'}`);
-    },
-    movesToBlocked() {
-      isMoveTried = true;
     },
     cardIs,
     returned: () => cardIs({ kind: 'not-started' }),
-    notTold(why, isBegun) {
+    notTold(why, { isBegun, isProgressTold, isMoveTried }) {
       if (isBegun && !isProgressTold) say(`${PROGRESS} not written, ${why}.`);
       cardIs({ kind: 'not-told', isBegun, isMoveTried });
     },

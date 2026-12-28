@@ -202,7 +202,7 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
   });
   sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
-  steps.movesToBlocked();
+  build.isMoveTried = true;
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
   steps.cardIs({ kind: 'blocked', wayOn: needs.wayOn });
   replyAfterBlock(build, build.progress.events, needs);
@@ -224,8 +224,10 @@ async function leaveCard(build: Build, ctx: Ctx, { why, prUrl, left }: Leaving):
   await leaveWithUser(o, ctx, card);
 }
 
-function sayProgress({ steps, worktree }: Build, isAllWritten: boolean): void {
-  if (worktree !== null) steps.progressWritten(isAllWritten);
+function sayProgress(build: Build, isAllWritten: boolean): void {
+  if (build.worktree === null) return;
+  build.isProgressTold = true;
+  build.steps.progressWritten(isAllWritten);
 }
 
 // Before the card has a worktree there is nothing to go on from.

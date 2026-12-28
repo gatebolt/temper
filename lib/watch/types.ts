@@ -93,6 +93,9 @@ export type CardBuild = {
   isOver(): boolean;
   // Whether the card has a worktree.
   hasWork(): boolean;
+  // Of the closing, in this stop or in a poll before it.
+  hasToldProgress(): boolean;
+  hasTriedToBlock(): boolean;
   current(): Required<CurrentCard>;
   waitsFor(): StatusFile['waitsFor'];
 };

@@ -73,6 +73,10 @@ type Changing = {
   atStop: WorktreeAtStop | null;
   // Where it says each step of a stop.
   steps: StopSteps;
+  // By the closing: PROGRESS was written, as far as Kaneo took it.
+  isProgressTold: boolean;
+  // By the closing: Kaneo was asked to move the card to Blocked, and may have done so without an answer.
+  isMoveTried: boolean;
   ending: Ending | null;
   // On the card just before temper first asked the user, so none of these answers it. Null: temper did not ask.
   answersBefore: Answers | null;
