@@ -1126,3 +1126,187 @@ export function logWalk(o: CycleOptions, ticket: string, walk: Walk, goesOnAt: s
 - **`card-build.ts`** has about 365 lines afterwards. `whatFailed` and `phaseInWords` are in `phase-in-words.ts`.
 - **`closing.ts`:** `leaveWorktree` reads the tip before and after the save. Point 1 must delete the `*.tmp` files inside `saveUnfinishedWork`, so that a save of nothing else stays "there was none".
 - **`options.ts`:** a wait that the stop ends is a `KaneoError` with status 0.
+
+# Task 8, after the attack on its design (2026-12-28)
+
+Built in two parts: **8a** is points 1 to 5 and step 2, **8b** is points 6 to 11, point 8 first.
+
+Build it in two parts, as the two commits already are: **8a** is points 1 to 5 and step 2, **8b** is points 6 to 11.
+
+### First: what moves out
+
+`saveUnfinishedWork` and `changedDraftOf` go from `round.ts` to a new `lib/team/unfinished-work.ts`. `round.ts` exports `planningFilesOf` and keeps `AtWork` and `workerOf`; it drops to about 365 lines. Imports change in `closing.ts`, `role-steps.ts`, `waiting-for-claude.ts` and `order-role.ts`. Nothing of task 8 is added to `round.ts` or `card-build.ts`.
+
+### 8a
+
+**Point 1**
+
+- `worktree-safety.ts`: `deleteInside(worktree: string, file: string): void`. It refuses a folder reached through a symlink, as `writeInside` does, and deletes only a plain file (`lstat`).
+- `card-types.ts`, `card-worktree.ts`: `deleteHalfWritten(): void` in `CardWorktree` and `UnfinishedWork`. After `refuseUnsafeCommit()` it takes the untracked files outside `.scratch/` (`git ls-files --others --exclude-standard -z`), keeps those that match `/\.tmp\.\d+\.[0-9a-f]{12}$/`, and deletes each whose name no file in the worktree has in its text (P3). Any exit but 1 of `git grep` counts as "named", so the file stays.
+- `unfinished-work.ts`, the order: `removeIndexLock`, `deleteHalfWritten`, `undoConflict`, `strayCommitProblem`, `saveUnfinished`.
+
+A staged file is tracked, so it is never taken. The design, the plan, notes and reports are files in the worktree, so "one that the role names" needs no new argument.
+`Ruling:` a file that is named is committed as before, and a deleted one is not mentioned anywhere: it is half of a write that never happened.
+
+**Point 2**
+
+- `watch/pause.ts`: `isPausedByUser({ home }: Pick<Options, 'home'>): boolean`, by `readPause`. It writes nothing.
+- `story-changes.ts`: `waitsForResume(): Pick<CardStory, 'now'>` gives `temper is paused. It goes on with this card after: temper resume`.
+- `building.ts`: `tellWhoWaits` asks `whyNobodyStarts(o, m): { id: string; said: Pick<CardStory, 'now'> } | null`: the user's pause first (`id: 'pause'`), then the hold (its ticket). `toldToWait` holds that id. `tellWhoWaitsNoMore` also returns while there is any pause (`readPause`).
+- `cycle.ts`, `mayClaimNext`: when `pausedNow` is true, `tellWhoWaits` for each board, then false. In the last `eachBoard` of `cycle`, `tellWhoWaits` comes before `tellWhoWaitsNoMore`.
+- `user-moves.ts`, `moveToInProgress`: paused by the user, it writes `{ ...goesOnSoon(…), ...waitsForResume() }`, sets `toldToWait` to `pause`, and the comment of the move says `Waits here, as temper is paused`.
+
+`Ruling:` the card still moves to In Progress during a pause, as today. `Ruling:` a new card in Ready gets no comment during a pause, as it has no STATUS and nothing false on it.
+
+**Point 3**
+
+- New `lib/team/core/ticket/older-build.ts`, pure: `withoutWorkUnderWay(heading: string, text: string, story: Pick<CardStory, 'startedAt' | 'progress'>): string`. It gives the text back unchanged unless the heading is STATUS or PROGRESS of a build that started **before** this one. The exact sentence is the plan's: `This part is from another computer. The newest is below.` It replaces the line as in S3 and S4.
+- `comments.ts`: export `statusHeading`, beside `progressHeading`.
+- `ticket-writer.ts`, `write`: after the emptied parts, for each `[heading, text]` of `writtenTexts` that this changes, `editOurs`. A refusal for good is swallowed (S5).
+
+A 403 is somebody else's comment, which `wasEdited` knows already: so only temper's own account is changed. `restored-card.ts` needs nothing. A quiet finished card keeps its old comments until temper says something, and they are true.
+
+**Point 4**
+
+- `restored-card.ts`: `whyNothingIsLeft(o, ctx, card, comments): NeedsYou | null`:
+  1. no place, or the pull request has ended: null
+  2. the branch is on none of `branchesOfCard(ctx, ticket)`, and steps were done: today's text of `lostBranch`
+  3. the same, and no step was done: `notStarted("temper stopped before the team's first step was done, and the branch <branch> is gone.")`
+  4. the branch is there: `leftToUser('temper has no work of the team to go on from.', branch)`
+  5. reading the branches throws: through `orCannot`, so the reason is told
+- `user-moves.ts`, `lookAtNotHeld`: when `restoreAndBlock` gives false, `holdOrBlock(o, m, ctx, card, { cannot })` with it. The end of the same function uses it too, in place of `lostBranch(…) ?? leftToUser(…)`; the card has an answer there, so null falls back to `leftToUser` as now.
+
+Once: the new NEEDS YOU is newer than PROGRESS, so `isStopUntold` is false from then on, also when Kaneo's answer was lost. `blockWhereItIs` looks where the card is first. `lostBranch` stays for the claim, where "no step done" means a build from the start.
+
+**Point 5**
+
+- New `lib/team/moved-on.ts`: `wasMovedOn(o, { board }: Ctx, card: Card, comments): Promise<boolean>`. True when the newest `status_changed` of the card is to In Progress and later than `progressChangedAt`. It is asked only for a card whose PROGRESS says `stopped` and that isn't told.
+- `cut-off-cards.ts`, `blockIfCutOff`, after `isDragged`: `now === 'stopped' && await wasMovedOn(…)` goes to `holdToGoOn(o, m, ctx, card): Promise<boolean>`: `restoreCard`; null gives false; `holdOrBlock`; Blocked gives true; else `m.saidToGoOn.add`, `continueStory(…, goesOnSoon(false, ticketBeingBuilt(m)))`, false.
+- `restored-card.ts:61`: `isUntold` is false when `wasMovedOn`.
+
+Why this is safe: temper writes `stopped` first and moves afterwards, so a move to In Progress after it means that somebody wanted the card to go on. A role never runs while PROGRESS says `stopped`: `announce` writes the role first, and no role starts when that fails. A card cut off at the stop itself has its newest move before PROGRESS and is Blocked, as `watch-cut-off.test.mjs:256` wants.
+`Ruling:` a new card that temper had claimed, and that was cut off before its first PROGRESS, is still Blocked (decision 8).
+
+**Step 2:** only the test.
+
+### 8b
+
+**Point 6, and minor finding 43**
+
+- `forbidden.ts`: `unlessGithubFails` becomes `unlessItFails(o, card, work)`. It lets through Kaneo's failures (`onCard` deals with them), `ClaudeMissing`, `WatchRefused`, `VersionChanged` and `MirrorRefusal`. All else is noted once: `GitHub fails on this card, …` as now for a `HostError`, else `temper fails on this card, and goes on with the others: <reason>`. The next poll tries again. Its callers only change the name.
+- `follow-ups.ts`: `onCard` round what is done for each card; the parameter becomes `CycleOptions`.
+- `board.ts`, `findCard`: null also when `task.status` is the slug of no column of the board. A card that fell between two pages has one, and still throws.
+- `pr-upkeep.ts`: `cardless` is noted once: `the card of <url> is not on the board any more, so temper only follows the pull request`. `upkeepFailed` notes the first failure of a streak only, and "could not block the card" goes through `noteOnce`.
+
+An archived card that comes back is followed as before, as its record stayed.
+
+**Point 7**
+
+- New `lib/branch-clean-up.ts`: `hasBranch`, `isAbsent`, `whyKept` and `cleanUp` move there out of `upkeep.ts`, and
+  - `type LeftBranch = { cardId: string; projectId: string; branch: string; number: number; url: string; tip: string }`
+  - `leftBranches(file)` with `all()`, `add(left)` (one for each card) and `drop(cardId)`, written like `prStore`
+  - `cleanUp(from, rec): 'over' | 'github-failed'`. `github-failed` is a `HostError` or a `MirrorRefusal`; everything else is as today, for good
+- `paths.ts`: `toClean: …/to-clean.json`, and `to-clean` in `STATE_FILES`.
+- `upkeep.ts`, `forget`: `cleanUp`; on `github-failed` add the left branch with its commit, and only then `prs.drop`. The line stays `… are kept: temper could not compare it with GitHub: …`, with `, and tries again`. `upkeepPr` gets `left: Pick<LeftBranches, 'add'>`.
+- `pr-upkeep.ts`: `cleanUpLeft(o, m, ctxs)` before the loop of `upkeepAll`, so before any claim. For each entry whose board is open: skip it while `m.build` or `m.stoppedCards` has the card; when the branch no longer has `tip`, drop it with a note; else `cleanUp`, and drop unless `github-failed`. Each in its own try, noted once.
+
+Killed between `add` and `drop`: the record is met again, the card is in Done already, and `add` replaces the entry.
+`Ruling:` a file of its own in place of the plan's `to-clean` phase (S7).
+
+**Point 8**
+
+```ts
+// lib/watch/beside-landing.ts
+export async function besideLanding<T>(o: CycleOptions, m: Memo, land: () => Promise<T>): Promise<T>;
+```
+
+1. `landed = new AbortController()`; `over = AbortSignal.any([landed.signal, o.signal if there is one])`.
+2. Start the loop: while `m.build !== null`, wait `o.pollMs()` with `setTimeout` of `node:timers/promises` and `{ signal: over }`; when `over` is aborted, end; else one tick.
+3. One tick, all in one `try`: `await build.backUp()`, `m.isListingOld = true`, `await tickBuild(o, m, build, [])`, `writeStatus(o, m)`. What it throws goes to `noteOnce`, and that is in a `try` too. The next poll tries again.
+4. `try { return await land(); } finally { landed.abort(); await ticking; }`
+
+- `landing.ts:53`: `besideLanding(o, m, () => o.land({…}))`. The `.catch` that logs the time stays outside.
+- `types.ts`, `options.ts`: `Memo.isListingOld: boolean`. `cycle` sets it false before `openBoards`, and after the `settleBoard` round and the check for a stop: `if (m.isListingOld) return 'ran'`.
+
+| Question | Answer |
+|---|---|
+| Two ticks at once? | No. The cycle itself waits in `landAll`, the loop is one `await` after another, and the landing doesn't return before the last tick has ended |
+| A tick for the card that lands? | No. `isLeftToLanding` leaves out `m.build`'s card (`landing.ts:28`), and nothing is claimed while a card lands, so `m.build` can only become null |
+| Does another card start? | No. The next role of the same card does |
+| `temper stop` | the gates are killed and the wait ends at once; a tick under way ends; then `stopBuild`, as today |
+| A pause | the card at work goes on; the pause is acknowledged after the landing, as today |
+| `kill -9` | the landing starts again from its label, the build is Blocked from its PROGRESS, as today |
+| Who writes the status file? | the same functions, one after another in one process. `current` stays the card that lands |
+| Kaneo or GitHub down | noted once, tried at the next poll. The cycle after the landing meets the same error and backs off, renews the key or waits for `claude`, as today |
+| A landing shorter than a poll | no tick beside it, and nothing changes |
+
+**Point 9**
+
+`readInside(worktree, file, mostBytes = Infinity)`: after `requireRegular`, a larger file throws `it is too large to attach: <n> bytes, and the limit is <m>`. `screenshotFiles` gives `options.limits.uploadLimitBytes`. The card then has today's line: `<name> is not attached: <reason>. It is kept at <path>`. It is not `refused`, so nothing is Blocked.
+`Ruling:` a screenshot over the limit, which goes on the card in parts today, is no longer attached. The plan asks for it.
+
+**Point 10** (`keys.ts`)
+
+- `SessionKeys` gets `hasOldKeys: boolean`.
+- A swap that is due: make the key, push it on `used`, set `hasOldKeys`, write the file, and only then `held.current = made`. A failure is noted as today, and the next poll swaps again.
+- `deleteOldKeys(s, held)`: of `s.listKeys()`, delete each with the name `held.current.name` and another id. Then every key of `used` but the current one gets its `deletedAt`, and `hasOldKeys` is false.
+- `maybeSwapSessionKey` signs in when a swap is due **or** `hasOldKeys`. A failed delete no longer hides the swap: the card is told `Key swapped` as soon as the file is written. The return value stays null without a swap.
+- `endSession`: with `hasOldKeys`, it also deletes the others by name.
+
+**Point 11**
+
+- `session.ts`: `class OutOfFiles extends Error`, `the machine has no file descriptors left, so <command> could not be started`, with `code: 'EMFILE'`; `isOutOfFiles(err): boolean` for `EMFILE` and `ENFILE`. In `startSession` the `error` listener comes right after `spawn`, then the check of the two pipes, then the rest. A pid file that fails with `EMFILE` counts too, as it has the code.
+- `scratch-gates.ts`, `spawnGates`: `child.on('error')` first, and nothing is read from pipes that are missing. The result is `not-run`, as for any gate that can't start.
+- `build.ts`: `not-started` gets `tryAgain?: TryAgain`. Optional, because of `card-build.ts:333`.
+- `role-phases.ts`, `start`: when `isOutOfFiles(err.cause)` and `round.failedTries` is empty, the phase has `tryAgain: { how: 'crashed', why: 'it could not be started: <reason>' }` and the build gets no ending. `tellNotStarted`: with `tryAgain` and no ending, `trying-again`; else `closing`. `roleNotStarted` gets `next`.
+
+A second time in the same step Blocks the card with today's "could not be started".
+`Ruling:` this uses the step's one more try, as the plan says, though temper may be the cause. Waiting instead could wait for ever.
+
+### Tests
+
+Each is seen failing first.
+
+| Point | File | Test |
+|---|---|---|
+| 1 | `team-card-worktree` | a half-written file is deleted and not committed; it stays when it is tracked, staged, named in a new uncommitted file, named in the design, a symlink, or has 11 digits; add the method to the list at line 1045 |
+| 1 | `team-crashed-role` | a crashed Engineer leaves one with a conflict marker: the other files are committed |
+| 1 | `team-restored-card` | the same after a kill |
+| 2 | `watch-user-moves` | Ready during a pause: the exact text; after `clearPause` the card goes on and STATUS no longer has it; a pause while another card is built; a pause by `update` is not told; pause and hold together, one after the other |
+| 3 | new `team-older-build.test.ts` | STATUS keeps its steps and costs; stopped, merged and done lines stay; a newer build is never touched |
+| 3 | `team-ticket-writer` | the old comments change after the new ones; killed before that, the old PROGRESS still reads; refused for good, the write counts; somebody else's copy stays |
+| 3 | `watch-finished-new-computer` or `watch-cut-off` ("the same on a new computer") | the whole way |
+| 4 | `watch-goes-on` | stopped untold, branch gone: one NEEDS YOU after five polls and a restart, also with Kaneo's answer lost; no step done; a repo that can't be read isn't called gone; merged: nothing |
+| 5 | `watch-cut-off` | moved by temper, killed before the start: goes on, no NEEDS YOU; the same after a move to Backlog; without an answer to a question: not asked again; during a pause STATUS is right. The test at line 256 stays as it is |
+| step 2 | `watch-finished-after-restart` | the label is on, the answer lost, a restart: it lands, nothing Blocked |
+| 6 | `board` (change the test at line 1210), `watch-upkeep` | archived: one note in three polls, the second pull request followed, a card of the other board claimed; archived and merged: the branch goes; a card that Kaneo answers with 400: one note |
+| 6 | `watch-finished-new-computer`, `watch-stopped-cards` | a git error on one card, for (a) of S6; a Done card whose comments are refused, for (b): another card is built |
+| 7 | `upkeep`, `watch-upkeep` | GitHub fails at the comparison: Done, record gone, both kept; the next poll cleans up; also after a restart; a branch that moved is kept; the card back in Ready is not followed as an open pull request |
+| 8 | new `watch-beside-landing` | see below |
+| 9 | `team-session-files` | over the limit: not attached, with size and path, the next one attached; at the limit: attached |
+| 10 | `watch-keys` | the delete fails, then works; its answer is lost; the file can't be written: the role keeps a key that works, and the next poll swaps; `endSession` leaves no key |
+| 11 | `session` | a child process with `ulimit -n 128` that fills its descriptors, as in P2: its own error, nothing uncaught |
+| 11 | `team-second-try` | `sessionKey` throws `EMFILE` once: a second try; twice: Blocked; a stop in between: Blocked once |
+
+`watch-beside-landing.test.mjs`, with a `land` that waits until the test lets it go, and `pollMs` of 50:
+
+1. the role ends and the next one starts while the card lands
+2. a quiet role gets its look meanwhile
+3. ticks never overlap: a fake build whose `tick` takes longer than a poll counts how many are inside
+4. the build finishes beside the landing: it lands afterwards, and no role starts for it (S1)
+5. a claim that is halfway is not taken for a move by the user (S1)
+6. a tick that throws: the landing ends well, and a later tick runs
+7. a stop: `stop` is called after the last tick has ended
+8. the landing returns while the wait runs: with `pollMs` of 10 minutes the cycle ends at once
+9. no build, or a short landing: no tick
+10. a pause is acknowledged only after the landing
+
+### Meets task 7
+
+- **`paths.ts`:** both add a path and a name to `STATE_FILES`.
+- **`types.ts`, `status.ts`:** task 7 changes `StatusFile.blocked`; this adds `Memo.isListingOld` and changes only what `toldToWait` means.
+- **`building.ts`:** task 7 puts the steps of a stop in `stopBuild`; points 2 and 8 change `tellWhoWaits` and call `tickBuild`.
+- **`temper stop` during a landing:** now a role can be at work too. `current` names only the card that lands. So `showStop` must print the sentence about the pull request **and** the steps, and `begin()` must be written when the stop arrives, not after the landing has ended (up to 10 seconds later, or more with a slow tick).
+- **`restored-card.ts`:** the walk goes in the log there or in `proven-branch.ts`. `holdToGoOn` restores once more after a start, so the walk of such a card is logged at the hold and not again at the claim.
+- **`closing.ts`:** only the import of `saveUnfinishedWork` changes here. **`card-build.ts`:** not touched here.
+- **`temper start`'s list:** a card of point 4 has no NEEDS YOU until temper looks at it, one Blocked card for each poll. Task 7 needs words for `needs` when a card has none yet.
