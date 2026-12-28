@@ -25,3 +25,4 @@
 | 22 | 3a | `lib/team/core/decisions/quiet-role.ts` | all times are of the wall clock: set back during a look, a role that spoke counts as silent | |
 | 20 | 3a | `lib/team/briefs/investigator.md` | a look could run a test in the role's folder and change files there, as the guard can't see programs | fixed in task 3a, round 2 |
 | 23 | 3a | `lib/guard/git.ts` | a look can still change the role's index with `GIT_INDEX_FILE=…`, and write a file in the role's folder with `git diff --output=…` from its own; only on purpose (both probed) | |
+| 24 | 3a | `lib/team/briefs/investigator.md` | two unclear words after the shortening: "as that pauses the watcher", and "It becomes the Engineer's first failing test" ("It" is the command); 2 words are left | |
