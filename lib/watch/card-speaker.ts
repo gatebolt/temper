@@ -44,6 +44,16 @@ const FOLLOWED_IN: readonly string[] = [COLUMN.inProgress, COLUMN.inReview];
 
 export const isFollowed = ({ column }: Card): boolean => FOLLOWED_IN.includes(column);
 
+// The pull request then says that new comments are read, also when Kaneo fails on the card.
+function takeIn({ seenComments }: Memo, cardId: string, finished: FinishedCard, work: WorkForTeam): void {
+  if (work.kind === 'commented') {
+    const unsaid = seenComments.get(cardId) ?? [];
+    const fresh = notTaken(finished.progress.events, work.comments);
+    if (fresh.length > 0) seenComments.set(cardId, [...unsaid, ...fresh]);
+  }
+  markToGoOn(finished, work);
+}
+
 export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   const heldCard = (card: Card) => (isFollowed(card) ? m.finishedCards.get(card.id) : undefined);
   const tell: CardSpeaker['tell'] = async (card, changes) => {
@@ -59,16 +69,6 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
     if (finished === undefined || work === null) return false;
     await send(card, finished, work);
     return true;
-  }
-
-  // The pull request then says that new comments are read, also when Kaneo fails on the card.
-  function takeIn(cardId: string, finished: FinishedCard, work: WorkForTeam): void {
-    if (work.kind === 'commented') {
-      const unsaid = m.seenComments.get(cardId) ?? [];
-      const fresh = notTaken(finished.progress.events, work.comments);
-      if (fresh.length > 0) m.seenComments.set(cardId, [...unsaid, ...fresh]);
-    }
-    markToGoOn(finished, work);
   }
 
   const tellOfWork = (card: Card, finished: FinishedCard, work: WorkForTeam): Promise<void> =>
@@ -107,13 +107,13 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
       const finished = isFollowed(card) ? await holdAgain(o, m, ctx, card) : null;
       if (finished === null) return { isSent: false, whyNot: null };
       if ('cannot' in finished) return { isSent: false, whyNot: finished.cannot.happened };
-      if (!finished.isToFix) takeIn(id, finished, work);
+      if (!finished.isToFix) takeIn(m, id, finished, work);
       return { isSent: await finishSending(card), whyNot: null };
     },
     async addComments(card, work) {
       const finished = heldCard(card);
       if (finished === undefined) return;
-      takeIn(card.id, finished, work);
+      takeIn(m, card.id, finished, work);
       await tellOfWork(card, finished, work);
       // Its STATUS no longer says that it waits for another card.
       m.toldToWait.delete(card.id);
