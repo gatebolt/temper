@@ -91,7 +91,7 @@ test('setting the value it has says already and writes nothing', async () => {
   assert.equal(t.read(), text);
   const off = vm();
   assert.equal(await off.limits('stall', 'off'), 0);
-  assert.equal(off.output(), 'The stall limit is already 15 min.');
+  assert.equal(off.output(), 'The stall limit is already 15 min, the default.');
   assert.equal(await off.limits('cost', 'off'), 0);
   assert.match(off.output(), /The cost limit is already off\.$/);
   assert.equal(off.read(), '{}');

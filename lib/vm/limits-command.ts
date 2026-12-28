@@ -31,9 +31,13 @@ export function said(which: Which, value: number | null): string {
   return value === null ? 'off' : `$${value.toFixed(2)}`;
 }
 
+function saidInAnswer(which: Which, value: number | null): string {
+  const isDefaultStall = which === 'stall' && value === null;
+  return `${said(which, value)}${isDefaultStall ? ', the default' : ''}`;
+}
+
 function stallAnswer(value: number | null): string {
-  const note = value === null ? ', the default' : '';
-  return `Stall set to ${said('stall', value)}${note}. ${LATER}`;
+  return `Stall set to ${saidInAnswer('stall', value)}. ${LATER}`;
 }
 
 function costAnswer(value: number | null): string {
@@ -79,7 +83,7 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
   }
   const key = KEYS[which];
   if (current[key] === value) {
-    vm.out(`The ${which} limit is already ${said(which, value)}.`);
+    vm.out(`The ${which} limit is already ${saidInAnswer(which, value)}.`);
     return 0;
   }
   await locked(vm, 'limits', async (own) => {
