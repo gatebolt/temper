@@ -432,6 +432,240 @@ New `watch-full-memory.test.mjs`, whole watcher:
 Files to run in full before the commit: the ones above, and `team-build-phases`, `team-quiet-look`, `team-investigations`, `watch-quiet-role`.
 
 
+### Correction to 4.6, 4.7 and 4.8 (from the attack on task 4). It wins over all text above and below.
+
+- `settleEndedRole` runs `saveUnfinishedWork` for a question and for **every** role that was stopped for a full memory, also with `ask-user`, and not only when `next` is not null. The closing then finds nothing left to save.
+- `EndedRole` gets `savedAt: string | null`: `team.worktree.head()` after that save, for a full memory only; null everywhere else, also in the `catch`. When this save fails, the closing tries again and NEEDS YOU says why, as today.
+- `afterReport`, when there is no event: `role.savedAt === null ? {} : { isWorkSaved: true }`, so a later `temper stop` says "saved already" and not "there was none". The round stays open for `ask-user`, so the closing still adds `stopped` with the round.
+- `memoryFullAgain` stays the stop for `ask-user`. Add a test: after `ask-user` with uncommitted files of an Engineer, the files are in temper's commit, and `Answer:` brings the same round on.
+- Wherever `saveRole` or `role-phases.ts` asks whether a role was stopped for its memory, the test is `full !== null && full.did !== 'role-had-ended'`, and not `ended.stoppedByWatcher` alone.
+
+
+## Task 4: corrections after the attack on its design
+
+#### The questions, each with its course of events
+
+**How each block is written**
+
+| `did` | Written | In the same write |
+|---|---|---|
+| `split`, `fresh` | in `saveRole`, once the role was stopped and its files saved | the event in PROGRESS, the report and the STATUS line |
+| `ask-user` | in `saveRole`; the closing Blocks after that | the report and the STATUS line; it has no event |
+| `role-had-ended` | in `saveRole`, with its result | the role's own event, if it has one |
+| `carry-on` | in `actOnFullMemory`, while the role works | a STATUS line; it has no event |
+
+**Kaneo fails, or temper is killed**
+
+| When | What happens |
+|---|---|
+| Kaneo is down in `saveRole` | `saving` is repeated from the same `story()`: one block. If a kill follows, the saved story has block and event, and the restart writes both |
+| Kaneo takes the write and loses the reply | The next write reads the card and finds the comment by its first line: one block |
+| Kaneo refuses for good in `saveRole` | As today: the card is Blocked, and the story keeps the block |
+| Kaneo is down at a `carry-on` | The story keeps it, the role goes on, and the next poll's write brings it |
+| Killed after the stop, before `saveRole` | No block and no event. The card says that the role was cut off, as in task 3 |
+| Killed between the block and its result | The block is in the saved story, and is closed when that role finishes after the restart |
+| The user deletes the comment | It is made again with all blocks |
+| The user moves the card during the stop | The block is written, and its result stays open until the card goes on |
+
+**How a result is found**
+
+| The open block | Closed by | Result |
+|---|---|---|
+| `split` | the accepted report of the Tech lead with `split-into` for that task | `task 3 became tasks 3 and 4`; with 1: `task 3 stays as it is, as you decided` |
+| `fresh` | the accepted, finished report of that role on that task | `the fresh Reviewer finished` |
+| `carry-on`, `ask-user`, and a `split` whose event was lost | the same | `the Reviewer finished` |
+| any of these | a newer block of the same role and task | `its memory was full again: see full: 3` |
+| `role-had-ended` | at once | `the Reviewer finished`, `the Reviewer asked a question`, `the Reviewer got stuck`, or `the Reviewer ended without an accepted report` |
+
+A crash, a refused report, a limit, a question, a stop or a restart leaves a block open. A second try or a session after the answer closes it.
+
+**The estimate**
+
+| A path in the plan | Counts as |
+|---|---|
+| A file in the commit that the Tech lead's report ended with | its size there |
+| Missing, new, deleted, or the new name of a moved file | nothing |
+| A folder, a symlink, a nested repo, a path outside the worktree | nothing |
+| Binary or very large | its size, so the estimate is too high |
+
+Nothing is read from disk, so no link is followed and no large file is loaded. A split task is estimated again with the new plan, as its files changed on the branch too.
+
+#### 4. The corrected design
+
+#### 4.1 `lib/team/core/memory-limit.ts`
+
+```ts
+export function percentOf(limit: number, tokens: number): number; // Math.round((tokens / limit) * 100)
+```
+
+#### 4.2 New `lib/team/core/ticket/full-memory.ts` (pure, no import from `comments.ts`)
+
+```ts
+export type FullMemory = {
+  at: number;
+  role: Role;
+  task: TaskRef;
+  tokens: number | null; // null: not known
+  limit: number;
+  saved: string | null; // the commit; null when temper saved nothing
+  did: WhenFull | 'role-had-ended';
+  result: string | null; // null: not known yet
+};
+export type Finished = Pick<FullMemory, 'role' | 'task'> & { split: { task: number; into: number } | null };
+
+export function withFullMemory(before: readonly FullMemory[], newest: FullMemory): FullMemory[];
+export function withResults(before: readonly FullMemory[], finished: Finished): FullMemory[];
+export function resultAtEnd(role: Role, result: SessionResult): string;
+export function fullMemoryText(one: FullMemory, number: number, time: string): string;
+export function wasFullInWords(worker: string, did: 'carry-on' | 'role-had-ended'): string;
+```
+- `withFullMemory` closes the open blocks of the same role and task with `its memory was full again: see full: <n>`, and adds the newest. `n` is the newest one's number.
+- `withResults` changes only blocks with `result: null`. First the split: `did` is `split`, `role` is `engineer` and `task` is `split.task`. Else the same role and task.
+- `fullMemoryText`, always these seven lines:
+```
+full: 1
+time: 2026-12-28 14:32 UTC
+role: reviewer, task 2
+size: 210000 tokens, limit 200000
+saved: commit 4f1c2ab
+temper did: started a fresh Reviewer that goes on from the saved work
+result: the fresh Reviewer finished
+```
+- `role` is `${role}, ${taskText(task)}`. An unknown size is `size: unknown, limit 200000`. `saved` shows the first 7 characters, or `nothing`. An open result is `not known yet`.
+- `temper did`:
+  - `split`: `asked the Tech lead to split task 3`
+  - `fresh`: `started a fresh Reviewer that goes on from the saved work`
+  - `carry-on`: `let the Reviewer go on past the limit`
+  - `ask-user`: `stopped the Reviewer, as only you can say how to go on`
+  - `role-had-ended`: `nothing, as the role had ended`
+- Names through `ROLE_NAMES` after "fresh", else through `partyInWords`. Three tasks: `task 3 became tasks 3, 4 and 5`.
+- `wasFullInWords`: `The Reviewer (task 1) filled its memory, and goes on past the limit`, and `The Reviewer (task 1) had filled its memory when it ended`.
+
+`Ruling:` a stop of the card is no result. The block says `not known yet` until the role has finished, also on a Blocked card. NEEDS YOU says why the card waits.
+`Ruling:` the explanation is the user's text, without "Times are UTC."
+
+#### 4.3 `ticket/story.ts`, `ticket/comments.ts`, `card-ticket.ts`
+
+- `CardStory.fullMemory: FullMemory[]`, `[]` in `newStory`. A step gets `nearlyFull?: string`, with the comment that it is the session whose memory it warns of.
+- `comments.ts`: `fullMemorySection`, last in `ticketComments`, only when there is a block. Title `🧠 **FULL MEMORY**`, explanation `What happened each time a role's memory filled up, and what temper did next.` One fenced passage for each block, `continued: continuedLine('Full memory <n>')`, and the time is `` `${dateAndTime(at)} UTC` ``.
+- `card-ticket.ts`:
+```ts
+// A story from before temper had one of its parts has nothing in that part.
+export function savedStory(options: Options, ticket: string): CardStory | null {
+  const saved = readJson<Partial<CardStory> | null>(options, storyFile(options, ticket), null);
+  return saved === null ? null : { ...newStory(options.now()), ...saved };
+}
+```
+`Ruling:` this one default is allowed although the project keeps no compatibility with old data, as Review Focus 5 asks for this case. PROGRESS stays strict.
+
+#### 4.4 New `lib/team/core/task-estimate.ts`
+
+```ts
+export function estimatedTokens(bytesOfFiles: number): number; // 45_000 + bytes / 4
+export function estimateInWords(task: number, tokens: number, limit: number): string;
+export function estimatesInWords(tasks: readonly PlanTask[], sizes: ReadonlyMap<string, number>, limit: number): string | null;
+```
+- One task: `Task 2: ~48k, 24%`. Over 100%: `Task 2: ~260k, 130%, more than one session holds`.
+- All: one STATUS step, joined with `\n  - ` as in `take-up.ts`. First line: `Estimated size of each task, in percent of the limit of 200000 tokens`. Null without a task.
+
+`Ruling:` binary and very large files count by their size. The estimate stops no work, and telling them apart costs a second git command.
+`Ruling:` every unfinished task is listed, not only those that have not started.
+
+#### 4.5 `card-types.ts`, `card-worktree.ts`
+
+```ts
+fileSizesAt(commit: string): Map<string, number>; // plain files only
+```
+`refuseUnsafe()`, then `git('ls-tree', '-r', '-l', '-z', commit)`, read with `/^100\d{3} blob \S+ +(\d+)\t(.+)$/s`. No path is given to git.
+
+#### 4.6 New `lib/team/memory-on-card.ts`
+
+```ts
+type InSession = { at: number; worker: string; sessionId: string; context: ContextSize; limit: number };
+
+export function nearlyFull({ steps }: CardStory, session: InSession): Pick<CardStory, 'steps'>;
+export async function tellGoesOn(build: Build, round: Round, full: FullSession): Promise<void>;
+export function memoryAtEnd(o: CycleOptions, role: EndedRole, story: CardStory): Pick<CardStory, 'steps' | 'fullMemory'>;
+export function estimatesFor(work: RoleWork, team: OnTeam, plan: readonly PlanTask[] | undefined): string | null; // never throws
+```
+- `nearlyFull` gives the steps back unchanged when the peak is under `warnsAt(limit)`, when the session has compacted, or when a step has `nearlyFull: sessionId`. Else it adds: `The Engineer (task 2) has filled 62% of its memory: 124000 of 200000 tokens`.
+- `tellGoesOn`: the block with `saved: null` and `result: null`, and the STATUS line at `full.at`, through `tryToWrite`. On a throw: `ticket.keepUnwritten()`.
+- `memoryAtEnd`, in this order: `withResults` when `role.accepted !== null`, with `split: splitOf(step.note, handoff.fields)`; then `withFullMemory` when `role.full !== null`; the step `wasFullInWords` for `role-had-ended`; the step with `role.estimates`.
+  - `did` is `ask-user` for `split` or `fresh` with `role.filled === null` (S4). `saved` is `role.savedAt`. `result` is `resultAtEnd(...)` for `role-had-ended`, else null.
+- `estimatesFor`: null without a plan. The tasks of the new plan that are not in `finishedTasks({ plan, events })`, with the sizes at `HEAD`. An error is a note through `o.post`, and null.
+
+#### 4.7 `role-steps.ts`, `role-phases.ts`
+
+- `OnTeam.compactionsSeen: number`, from `build.seenMemory.compactions` in `endRole`.
+- `EndedRole` gets `savedAt: string | null` and `estimates: string | null`.
+- `settleEndedRole`:
+  - What stops the role and what it leads to is decided as in 4.6 of task 3, from `team.full`. Only the `full` that is put in the returned role becomes `fullAtEnd(team, ended)`: as in task 3 when `team.full` is there; else, when `ended.context.compactions.length > team.compactionsSeen`, `{ at: ended.endedAt, tokens: <of the newest>, did: 'role-had-ended' }`; else null.
+  - `saveUnfinishedWork` runs for a question and for every role that was stopped for a full memory, also with `ask-user`. `savedAt` is `head()` after it, for a full memory only. It is null in the `catch`.
+  - `estimates: estimatesFor(...)` where the report is accepted. Null elsewhere.
+- Wherever `saveRole` or `role-phases.ts` asks whether the role was stopped for its memory, the test is `full !== null && full.did !== 'role-had-ended'`, and not `ended.stoppedByWatcher` alone (S3).
+- `saveRole`:
+```ts
+const before = ticket.story();
+const warned = { ...before, ...nearlyFull(before, { at: ended.endedAt, ... }) };
+const changes = roleEnded(warned, { ... });
+await ticket.write({ ...changes, ...memoryAtEnd(o, role, { ...warned, ...changes }), ...place });
+```
+- `lookAtRole`: its last `tryToWrite` also gets `...nearlyFull(ticket.story(), { at: o.now(), worker, sessionId, context: now.context, limit })`. There is no write of its own, and no state in the build.
+- `actOnFullMemory`, for `carry-on`: `await tellGoesOn(build, round, memory.full)` before it returns `seenMemory`.
+- `afterReport`: without an event, `role.savedAt === null ? {} : { isWorkSaved: true }`.
+
+`Ruling:` the time of a warning is when temper could write it. While Kaneo is down it moves on.
+
+#### 4.8 Order of steps
+
+1. `memory-limit.ts`, `core/ticket/full-memory.ts`, `core/task-estimate.ts`, with their tests.
+2. `story.ts`, `comments.ts`, `card-ticket.ts`.
+3. `card-types.ts`, `card-worktree.ts`.
+4. `memory-on-card.ts`, `role-steps.ts`, `role-phases.ts`, then the watcher tests.
+
+#### 4.9 Tests, each seen failing
+
+New `team-full-memory-part.test.ts`
+1. The two blocks of grill decision 3, exactly, built through `withFullMemory` and `withResults`, in one comment with heading and explanation.
+2. An unknown size, nothing saved, the whole card, an open result, and all five texts of `temper did`.
+3. `withResults`: each row of the table of results; another role or another task changes nothing; a closed block stays; into 1 and into 3.
+4. A newer block of the same role and task closes the older one and names its number; one of another role doesn't.
+5. `resultAtEnd` for each kind of end.
+6. 60 blocks go on in part 2, and a new block changes no older part. A result that is filled in changes the number of no block.
+7. A secret in a result is redacted before the text is cut: through `redactedStory`, with room that cuts inside it.
+
+New `team-task-estimate.test.ts`: no file is 45,000; `~48k, 24%`; a file that isn't there; over 100%; a limit of 100,000; no task gives null.
+`team-memory-limit.test.ts`: `percentOf`.
+`team-ticket-comments.test.ts`: no FULL MEMORY without a block, and it is the last part.
+`team-card-worktree.test.mjs`: `fileSizesAt` with a plain file, a name with a space, a symlink out of the worktree, a folder, a deleted file and a file changed only on disk.
+
+`watch-upkeep.test.mjs`, Review Focus 5, with a saved story that lacks `fullMemory` and `investigations`:
+8. The pull request is merged: STATUS says so.
+9. CI fails: the card goes back to the team, and STATUS says so. One more with `heldCard`: the fix starts and isn't Blocked.
+
+`watch-full-memory.test.mjs`, whole watcher, added to the cases of task 3:
+10. The split: one block, `saved` is temper's commit, and the result comes with the Tech lead's report.
+11. A fresh Reviewer that crashes once and then finishes: open after the crash, closed after the second try.
+12. `carry-on` with Kaneo down for three polls: one block and one STATUS line once it is back. The quiet look still works meanwhile.
+13. `ask-user`: the block names the commit with the unfinished files. After `Answer:` and a finished role, it is closed.
+14. temper is killed after the block of `fresh` is on the card: after the restart and the finished role, the same block has its result, and there is one block.
+15. Kaneo takes the write of the block and loses the reply: one block.
+16. A role compacts and ends before the next poll: a block with `role-had-ended`. The same with a crash: it still gets its second try.
+17. Saving the files fails at a `split`: the block doesn't say that the Tech lead was asked.
+18. A session passes 60% and is polled five times: one warning. The number of Kaneo writes at the later polls is zero.
+19. 60% while Kaneo is down until the role has ended: one warning, before the line about its end.
+20. From 50% to full in one step: no warning.
+21. An accepted plan lists each task. After the split, the list has the split task and the new ones, and no finished one.
+22. Reading the sizes fails: the card goes on, without a list.
+
+For 18 to 20 the fake's `{prompt: tokens}` is there already.
+Files to run in full before the commit: the ones above, and `team-saved-looks.test.mjs`, as it shares `saveRole` and the story.
+
+#### 4.10 Later tasks
+
+Nothing stands in the way of tasks 5 to 9. For task 9: numbers and `see full: <n>` are those of one ticket's story, and each change is a pure function of that story. The Tech lead's own step is on the whole card, so its split must close the block on the ticket of the task that was split, and not on the parent.
+
+
 ## Task 5: what task 2 leaves for it
 
 - A report on a full task has no `points` and no `split`, so it can't split the card.
