@@ -55,7 +55,7 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await pullRequestsAgain(o, m, ctx);
   await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
-  await resumeInitiatives(ctx);
+  await resumeInitiatives(o, ctx);
   await projectBlocks(o, ctx);
 }
 
@@ -65,7 +65,7 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await landAll(o, m, ctx);
   await refreshIfDirty(ctx);
   await followUps(o, ctx);
-  await rollUps(ctx);
+  await rollUps(o, ctx);
   await refreshIfDirty(ctx);
   await projectPrs(o, m, ctx);
   await refreshIfDirty(ctx);

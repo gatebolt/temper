@@ -113,3 +113,44 @@ test('a Done card whose comments Kaneo refuses is noted once, and another card i
   const note = 'KAN-1 watch: note — Kaneo fails on this card, so temper goes on with the others: the card is broken\n';
   assert.equal(count(t.events(), note), 1, t.events());
 });
+
+describe('a card whose moves Kaneo refuses for good', () => {
+  const refuseMovesOf = (t, key) => {
+    t.opts.fetch = async (url, init) => (init?.method === 'PUT' && String(url).endsWith(`/task/status/${t.tasks[key].id}`)
+      ? new Response('{"message":"the card is broken"}', { status: 400 }) : globalThis.fetch(url, init));
+  };
+  const epic = (key, column) => ({ key, type: 'epic', column });
+  const initiative = (key, column) => ({ key, type: 'initiative', column });
+  const child = (key, parent, column) => ({ key, type: 'story', parent, column });
+
+  // Of `cards`, Kaneo refuses to move the first.
+  async function withRefused(cards) {
+    const t = await setup({ cards, other: [story({ key: 'o' })], script: ARCHITECT_WORKS });
+    refuseMovesOf(t, cards[0].key);
+    await pollUntilTheOtherIsBuilt(t, 'APP-1');
+    const note = 'KAN-1 watch: note — Kaneo fails on this card, so temper goes on with the others: the card is broken\n';
+    assert.equal(count(t.events(), note), 1, t.events());
+    assert.equal(t.columnNow(cards[0].key), cards[0].column);
+    return t;
+  }
+
+  test('an Epic to be rolled up: the next Epic is, and another card is built', async () => {
+    const t = await withRefused([epic('e1', 'In Progress'), epic('e2', 'In Progress'),
+      ...['a', 'b'].map((key) => child(key, 'e1', 'Done')), ...['c', 'd'].map((key) => child(key, 'e2', 'Done'))]);
+    assert.equal(t.columnNow('e2'), 'Testing');
+  });
+
+  test('an Initiative in Ready: the next one is picked up, and another card is built', async () => {
+    const t = await withRefused([initiative('i1', 'Ready'), initiative('i2', 'Ready')]);
+    assert.equal(t.columnNow('i2'), 'In Progress');
+  });
+
+  test('an Initiative to be Blocked: the next one is, temper frees that later, and another card is built', async () => {
+    const t = await withRefused([initiative('i1', 'In Progress'), initiative('i2', 'In Progress'),
+      child('a', 'i1', 'Blocked'), child('b', 'i2', 'Blocked')]);
+    assert.equal(t.columnNow('i2'), 'Blocked');
+    await t.move('b', 'Done');
+    await runCycle(t.opts);
+    assert.equal(t.columnNow('i2'), 'In Progress');
+  });
+});
