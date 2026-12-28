@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import {
   notStarted, pullRequestStopped, stopped, stoppedUntilMainIsRight,
@@ -525,9 +527,10 @@ test('an answered card that waits is not Blocked when GitHub is out of reach for
   for (let minute = 5; minute <= 30; minute += 5) {
     t.opts.now = () => began + minute * MIN;
     await poll(t);
+    const [{ failure }] = JSON.parse(readFileSync(join(t.state, 'prs.json'), 'utf8'));
+    assert.deepEqual([failure.count, t.columnNow('s'), t.needsYou('s').length], [minute / 5, 'In Progress', 1]);
   }
-  assert.equal(count(t.events(), 'pull/1 failed: HTTP 502'), 6);
-  assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Progress', 1]);
+  assert.equal(count(t.events(), 'pull/1 failed: HTTP 502'), 1, 'noted once for all six polls');
 });
 
 describe('after a restart', () => {
