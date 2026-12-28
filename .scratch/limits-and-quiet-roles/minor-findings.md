@@ -86,3 +86,6 @@
 | 82 | 7b | `README.md:672`, `lib/vm/update.ts` | a line that is not wrapped; the file has 462 lines, as before this task | |
 | 83 | 8a | `lib/watch` | after `temper resume`, while Safety Net can't be installed, STATUS still says "temper is paused" | |
 | 84 | 8a | the test of step 2 | also passes without the label check in `workflow.ts`, so it doesn't guard that line | |
+| 85 | 8a | `lib/team/restored-card.ts:316-329` | when only the first of two reads of the branches fails, the card is told "temper has no work of the team to go on from", which is false; Ready still restores it (by reading) | |
+| 86 | 8a | `lib/watch/cut-off-cards.ts`, `user-moves.ts` | on a computer with no saved story a held card keeps its older STATUS until the build writes (by reading) | |
+| 87 | 8a | `lib/team/core/ticket/older-build.ts:6` | a card whose branch was deleted before the first step, moved to Ready while temper was off, says "from another computer" on the same one (by reading) | |
