@@ -225,3 +225,22 @@ Ruling: `task-split` is a third small note beside the two in the plan.
 `team-start-message`: the Tech lead gets the split rule and neither "give answer alone" nor "at the end"; Engineer and Reviewer of a split task get the `Split task:` note.
 `team-round`: a report whose plan doesn't match `split-into` is refused, and the `task-split` note stays on a second try.
 `team-story-changes`: the new reason in PROGRESS.
+
+## Task 3: what tasks 1 and 2 leave for it
+
+To be taken into the attack on task 3's design and its brief. Each wins over `plan.md`.
+
+- **The event:** `{ kind: 'memory-full', worker: { role, task, round }, soFar: soFarOf(round), tip, tokens, next }`, with full commits. `tip` is HEAD after the unfinished files were saved. `whenFull` gets the events from before it is added. `carry-on` and `ask-user` make no event.
+- **New work:** measured from `lastFull(events, worker)?.tip`, else from the start of the round. A session that carries on adds no event, so task 3 has to keep its commit and files of the time before.
+- **After it:** `nextStep` gives the same role, task and round after `fresh`, also for the Check. After `split` it gives the Tech lead, then the Engineer in the same round. `split` for a worker on the whole card throws. Never filter `step.answers`.
+- **A test that task 2 could not have:** in a whole build, the Tech lead's split ends as `answered` (`eventOf` in `role-phases.ts`).
+- **The limit in use** is `build.o.limits.contextTokens`, also for task 4.
+- **Wording, from review 2, to settle first:**
+  - The `task-split` note says that code from an earlier session of the round counts as changed, so a reason under `no-failing-test` takes the place of a new failing test.
+  - `SPLIT_TASK_RULE` says that in a fix round everything the Reviewer found stays with the split task, and that no new task gets its old name.
+  - Settle what the Tech lead can report when the user answers "go on as it is".
+
+## Task 5: what task 2 leaves for it
+
+- A report on a full task has no `points` and no `split`, so it can't split the card.
+- The Tech lead's brief needs a short section on the note about a full memory.
