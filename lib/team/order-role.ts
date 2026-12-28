@@ -39,8 +39,11 @@ export function orderSecondTry(build: Build, { round, failed }: PhaseOf<'trying-
   const worktree = worktreeOf(build);
   const problem = branchProblem(worktree, workerOf(round)) ?? costProblem(build);
   if (problem !== null) return blocked(stopped(problem, build.branch));
-  if (failed.how !== 'refused') saveUnfinishedWork(round, build.onTeam.slug, worktree);
-  return { phase: { kind: 'ordered', round: secondTry(round, failed, worktree) } };
+  const commit = failed.how === 'refused' ? null : saveUnfinishedWork(round, build.onTeam.slug, worktree);
+  return {
+    phase: { kind: 'ordered', round: secondTry(round, failed, worktree) },
+    changes: { isWorkSaved: build.isWorkSaved || commit !== null },
+  };
 }
 
 function costProblem({ o, card }: Build): string | null {

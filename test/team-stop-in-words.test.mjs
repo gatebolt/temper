@@ -71,14 +71,14 @@ describe('what was saved', () => {
     test(`no role was at work, ${what}`, () => assert.deepEqual(saved(CLEAN, push, { hadRole: false }), lines));
   }
 
-  const SAVED_ALREADY = 'Saving its unfinished work... it was saved already,';
+  const SAVED_ALREADY = 'Saving its unfinished work... it was saved already';
   for (const [what, atStop, push, lines] of [
-    ['with all of it on GitHub', CLEAN, PUSHED, [`${SAVED_ALREADY} on the branch and on GitHub.`]],
-    ['with GitHub down', CLEAN, OUT_OF_REACH, [`${SAVED_ALREADY} on this machine only, because GitHub can't be reached.`]],
+    ['with all of it on GitHub', CLEAN, PUSHED, [`${SAVED_ALREADY}, on the branch and on GitHub.`]],
+    ['with GitHub down', CLEAN, OUT_OF_REACH, [`${SAVED_ALREADY}.`, ONLY_HERE_AS_DOWN]],
     ['and files came that are not committed', FILE_LEFT, PUSHED, [NOT_ALL]],
     ['and more was saved now', SAVED, PUSHED, ['Saving its unfinished work... saved on the branch and on GitHub.']],
   ]) {
-    test(`it was saved when temper began to wait for Claude, ${what}`, () =>
+    test(`it was saved before the stop, ${what}`, () =>
       assert.deepEqual(saved(atStop, push, { isWorkSaved: true }), lines));
   }
 });

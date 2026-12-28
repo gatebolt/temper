@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -172,19 +172,39 @@ describe('temper waits for Claude', () => {
     assert.deepEqual([t.calls().length, waitsFor(t)], [1, null]);
   });
 
-  for (const [what, ran, session, line] of [
-    ['is not said to have been none', 'engineer 1', [writeFile(TEST, 'half a test'), ...OUTAGE],
-      'it was saved already, on the branch and on GitHub.'],
-    ['is said to have been none when there was none', 'architect card', OUTAGE, 'there was none.'],
+  const HALF_A_TEST = writeFile(TEST, 'half a test');
+  const SAVED_ALREADY = 'it was saved already, on the branch and on GitHub.';
+  const waits = (t) => waitsFor(t) !== null && /^Claude takes no requests/.test(now(t));
+  const isAtWork = (worker) => (t) => now(t) === `${worker} is at work`;
+  for (const [what, work, sessions, isThere, line] of [
+    ['in the first wait', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], [HANG]] }, 3, waits, SAVED_ALREADY],
+    ['in the second wait of one outage', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], OUTAGE, [HANG]] }, 4, waits, SAVED_ALREADY],
+    ['in a wait of a role that left nothing', { 'architect card': [OUTAGE, [HANG]] }, 1, waits, 'there was none.'],
+    ['once the role is at work again', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], [HANG]] }, 4,
+      isAtWork('the Engineer (task 1)'), SAVED_ALREADY],
+    ['once the role has new files', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], [writeFile(TEST, 'more of it'), HANG]] }, 4,
+      (t) => readFileSync(join(inCard(t).worktree, TEST), 'utf8').includes('more of it'),
+      'saved on the branch and on GitHub.'],
+    ['in the second try after a wait and a crash', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], crash('no memory'), [HANG]] }, 5,
+      isAtWork('the Engineer (task 1, try 2 of 2)'), SAVED_ALREADY],
+    ['in the second try after a crash alone', { 'engineer 1': [[HALF_A_TEST, ...crash('no memory')], [HANG]] }, 4,
+      isAtWork('the Engineer (task 1, try 2 of 2)'), SAVED_ALREADY],
+    ['at the next role', { 'engineer 1': [[HALF_A_TEST, ...OUTAGE], session(...GOOD_WORK['engineer 1'])], 'reviewer 1': [HANG] }, 5,
+      isAtWork('the Reviewer (task 1)'), 'there was none.'],
   ]) {
-    test(`\`temper stop\` during the wait: unfinished work ${what}`, async () => {
-      const t = await watched({ 'KAN-1': { [ran]: [session, [HANG]] } });
+    test(`what \`temper stop\` says of unfinished work ${what}`, async () => {
+      const t = await watched({ 'KAN-1': work });
       const watcher = watch(t);
-      await waitFor(() => existsSync(join(t.state, 'status.json')) && waitsFor(t), 'temper to wait');
-      await waitFor(() => /^Claude takes no requests/.test(now(t)), 'the card to say so');
+      await waitFor(() => {
+        const isReady = existsSync(join(t.state, 'status.json')) && t.calls().length > 0;
+        if (!isReady) return false;
+        if (t.calls().length === sessions) return isThere(t);
+        if (waitsFor(t) !== null && minutesLeft(t) > 0) moveClock(t, 3 * MIN);
+        return false;
+      }, `session ${sessions}`);
       await watcher.stop();
-      const said = readStopSteps(t.home).filter(({ kind }) => kind === 'step').map(({ text }) => text);
-      assert.equal(said[0], `Saving its unfinished work... ${line}`);
+      const said = readStopSteps(t.home).flatMap(({ kind, text }) => (kind === 'step' && text.startsWith('Saving') ? [text] : []));
+      assert.deepEqual(said, [`Saving its unfinished work... ${line}`]);
     });
   }
 

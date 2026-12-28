@@ -181,6 +181,7 @@ function afterReport({ o, onTeam, progress }: Build, role: EndedRole): Advance['
     progress: { plan: role.plan ?? progress.plan, events: [...progress.events, event] },
     onTeam: { ...onTeam, designFiles: role.designFiles ?? onTeam.designFiles },
     openRound: null,
+    isWorkSaved: false,
     newCard: wanted === null ? null : withoutSecrets(wanted, o),
   };
 }

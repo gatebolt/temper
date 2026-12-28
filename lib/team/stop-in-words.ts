@@ -43,10 +43,12 @@ export function savedInWords(
   if (!isAllCommitted) {
     return [saving(`not all of it is in a commit. The rest is in ${folder}.`), ...commitsOnlyHere];
   }
-  const where = push.isPushed ? 'on the branch and on GitHub.' : onThisMachineOnly(push);
-  if (isTipMoved) return [saving(`saved ${where}`)];
-  if (isWorkSaved) return [saving(`it was saved already, ${where}`)];
-  return [saving('there was none.'), ...commitsOnlyHere];
+  if (isTipMoved) {
+    return [saving(push.isPushed ? 'saved on the branch and on GitHub.' : `saved ${onThisMachineOnly(push)}`)];
+  }
+  if (!isWorkSaved) return [saving('there was none.'), ...commitsOnlyHere];
+  if (push.isPushed) return [saving('it was saved already, on the branch and on GitHub.')];
+  return [saving('it was saved already.'), ...commitsOnlyHere];
 }
 
 function onThisMachineOnly({ refused }: BackupResult): string {

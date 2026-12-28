@@ -67,7 +67,7 @@ type Changing = {
   progress: Progress;
   // Started, and without an accepted report so far.
   openRound: Round | null;
-  // Of the open round: temper committed its unfinished work when it began to wait for Claude.
+  // Of the role whose report is still to come: temper has committed unfinished work of it.
   isWorkSaved: boolean;
   // How often Claude could not be used since a session last ended for another reason.
   waitsInARow: number;
