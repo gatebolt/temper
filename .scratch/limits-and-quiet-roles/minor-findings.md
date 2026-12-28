@@ -26,3 +26,6 @@
 | 20 | 3a | `lib/team/briefs/investigator.md` | a look could run a test in the role's folder and change files there, as the guard can't see programs | fixed in task 3a, round 2 |
 | 23 | 3a | `lib/guard/git.ts` | a look can still change the role's index with `GIT_INDEX_FILE=…`, and write a file in the role's folder with `git diff --output=…` from its own; only on purpose (both probed) | |
 | 24 | 3a | `lib/team/briefs/investigator.md` | two unclear words after the shortening: "as that pauses the watcher", and "It becomes the Engineer's first failing test" ("It" is the command); 2 words are left | |
+| 25 | 3b | `lib/team/quiet-look.ts`, `card-build.ts:98` | no test notices when these go: `isRunning` while a look runs, `refuseUnsafe` at settling, the kept log, the redacted cause, a look that systemd ended | |
+| 26 | 3b | `lib/team/quiet-look.ts`, `verdictIn` | a look that ended because of its setup, such as an unknown model, is told as "it crashed"; "it ended with an error" is true for both | |
+| 27 | 3b | `.github/workflows/ci.yml` | each new test file deals the slow files over the jobs anew, so a job can pass the 5-minute limit after any task (seen once); the number of jobs only reshuffles them. Lasting: split the 6 files over 100 s, or give jobs their files by time | |
