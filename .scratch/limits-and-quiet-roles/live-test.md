@@ -25,6 +25,8 @@ These are the user's. No step is worth breaking one.
 
 ### What needs the user's yes
 
+**The user said yes to all ten points on 2026-12-28, the optional 10 included, with a cost cap of $30.** Claude's login on the box is never touched. The user takes no part in the test: ask them nothing while it runs. When a step needs them, skip that step, write down why, and carry on. Report at the end.
+
 This is the whole list. Ask for all of it at once, before the start. Do nothing on it without a yes.
 
 | | What | Why, and what happens without it |
