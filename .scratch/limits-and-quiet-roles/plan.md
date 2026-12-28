@@ -54,7 +54,7 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 **For session 4:**
 - Read "What tasks 4 to 6 change for tasks 7 and 8" at the end of `design-corrections.md` first.
 - Write `live-test.md` and prepare the final session while the builders work.
-- For every push with a new slow test file, measure the CI split first: `.superpowers/sdd/plan/fit/` has the scripts, and the ledger says how. 45 jobs now.
+- For every push with a new slow test file, measure the CI split first: `.superpowers/sdd/plan/fit/` has the scripts, and the ledger says how. 42 jobs now.
 - Builders run `pnpm exec eslint` and `pnpm exec prettier --check` on the files that they changed, as lint failed in CI three times.
 
 **For the final session:** look first at 36 and 28's rest (33) in `minor-findings.md`. Find out why the probe of 65 never exited: whether temper's own code holds something open. The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33). The live test also checks that GitHub accepts a draft for a pull request that is a draft already, and that no Tailscale address or folder shows on the pull request.
@@ -210,7 +210,7 @@ The user can overrule any of these. Those of the build are added here.
 18. **A heartbeat of Claude Code during a long command is not output of the role.** Seen in a real session: one comes every 30 seconds, and a role with a hung command would else never be quiet.
 19. **A look that Kaneo refuses for good is left off the card,** and the log says so, with where the look's own log is. A look must never Block a card. When Kaneo is only out of reach, the look goes on the card later. (review of task 3)
 20. **After a role spoke during a look, the next look hears nothing of that look's finding,** as it was about something that is over. (review of task 3)
-21. **CI runs the tests in 45 jobs, not 24.** The number changes with each slow test file, and is measured before each push. Two new test files put four slow files in one job, which passed the 5-minute limit.
+21. **CI runs the tests in 42 jobs, not 24.** The number changes with each slow test file, and is measured before each push. Two new test files put four slow files in one job, which passed the 5-minute limit.
 22. **INVESTIGATIONS says what temper did and what for,** not what comes after, as the new session or the move to Blocked can still fail. STATUS and NEEDS YOU say how it went on. (attack on task 4, S1)
 23. **"temper did" has a sixth line,** `stopped it, as temper stopped work on this card`, for a role that is stopped together with its look. (attack on task 4, S9)
 24. **Each investigation is shown in a code fence,** with exactly the lines of decision 15, as Markdown would else change them. (attack on task 4, S8)

@@ -73,3 +73,6 @@
 | 69 | 7a | `lib/team/closing.ts`, `leaveWorktree` | a tip that can't be read is null, so one failed read of the two counts as moved; no case found where it matters | |
 | 70 | 7a | `lib/team/stop-in-words.ts` | an install or the gates on main that had ended just before the stop are called stopped | |
 | 71 | 7a | tests of the stop | five breaks that no test notices: `left` with the ending's column, `wayOn` of the first stop, `beginStopSteps` after `startUp`, `stopIsOver` after `stopKeys`, `whyNotTold` in one of its two branches; see review 7a, minor 2 | |
+| 72 | 7a | `lib/team/closing.ts` | PROGRESS told in a poll, then the user moves the card and the new PROGRESS fails at the stop: no line says so (probed) | |
+| 73 | 7a | the same | the same silence when the poll wrote only a part of PROGRESS (by reading) | |
+| 74 | 7a | `test/watch-stop-steps.test.mjs` | was 493 lines; look again after 7b, which moved its helpers out | |
