@@ -1198,7 +1198,7 @@ There is no total time limit, and no cost limit unless you set one:
   default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
   Investigator, in a session of its own beside the role, reads the role's log and
   worktree, and looks at what runs on the machine. It changes nothing there, and the role
-  goes on meanwhile. A look takes at most 15 minutes. The next look comes that same time
+  goes on meanwhile. A look takes at most 15 minutes. The next look comes one stall time
   after the last one ended, for as long as the role stays quiet. Use very short times,
   such as 1, only for testing: four looks can then pass within minutes, so temper may stop
   a slow but healthy role. A look that can't work, as when Claude isn't signed in, is
