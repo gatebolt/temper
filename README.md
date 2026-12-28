@@ -1196,21 +1196,22 @@ There is no total time limit, and no cost limit unless you set one:
   goes to Blocked. A running watcher picks the change up from its next card.
 - **Stall.** A role that prints nothing for the stall time gets a look. 15 minutes is the
   default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
-  Investigator, in a session of its own beside the role, reads the role's log and
-  worktree, and looks at what runs on the machine. It changes nothing there, and the role
-  goes on meanwhile. A look takes at most 15 minutes. The next look comes one stall time
-  after the last one ended, for as long as the role stays quiet. Use very short times,
-  such as 1, only for testing: four looks can then pass within minutes, so temper may stop
-  a slow but healthy role. A look that can't work, as when Claude isn't signed in, is
-  repeated just as often. What each look found is on the card, and its cost counts as the
-  card's. When a look finds the role stuck, or the fourth look in a row finds no progress,
-  temper stops the role and tries once more, in a new session that goes on from its work.
-  The second time, the card goes to Blocked. When Claude doesn't accept the sign-in or has
-  a billing problem, the Investigator can't look: temper leaves the role alone, the card's
+  Investigator, in a session of its own beside the role, reads the role's log and worktree,
+  and looks at what runs on the machine. It changes nothing there, and the role goes on
+  meanwhile. A look takes at most 15 minutes. The next look comes one stall time after the
+  last one ended, for as long as the role stays quiet. Use very short times, such as 1,
+  only for testing: four looks can then pass within minutes, so temper may stop a slow but
+  healthy role. What each look found is on the card, and its cost counts as the card's.
+  When a look finds the role stuck, or the fourth look in a row finds no progress, temper
+  stops the role and tries once more, in a new session that goes on from its work. The
+  second time, the card goes to Blocked. When Claude doesn't accept the sign-in or has a
+  billing problem, the Investigator can't look: temper leaves the role alone, the card's
   STATUS says what is wrong and how to put it right, and `temper status` names the problem
-  and the card. When a look meets your usage limit or an outage of Claude, the role is left
-  alone too, and STATUS and `temper status` say why it can't be looked at, and when the
-  next look comes at the earliest.
+  and the card. The next look still comes after the stall time. When a look meets your
+  usage limit or an outage of Claude, the role is left alone too, and STATUS and `temper
+  status` say why it can't be looked at, and when the next look comes at the earliest. In
+  an outage with a short stall time, the looks come further and further apart, up to 15
+  minutes.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
