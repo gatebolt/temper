@@ -25,6 +25,8 @@ const AS_SOON_AS_IT_CAN = "I have read this, and the team starts on it as soon a
 const NOT_SAID = 'does not say yet that temper read the new comments';
 
 const seen = (text, when, id) => `> ${text}\n\n🔧 temper: ${when}\n\n<!-- temper:pr-reply seen comment-${id} -->`;
+const SEEN_BOTH = `> ${BUTTON}\n\n> ${WHY_NOT_JSON}\n\n🔧 temper: ${AS_SOON_AS_IT_CAN}\n\n`
+  + '<!-- temper:pr-reply seen comment-1 comment-2 -->';
 const polls = async (poll, times) => { for (let i = 0; i < times; i += 1) await poll(); };
 const rolesOf = (t, ticket) => rolesThatRan(t).filter((_, i) => sessionTickets(t)[i] === ticket);
 const recordOf = (t) => prStore(join(t.state, 'prs.json')).get(t.tasks.s.id);
@@ -41,6 +43,12 @@ async function busyCard() {
   const held = await commentedCard({ others: [story({ key: 'b' })] });
   setWork(held.t, { 'KAN-1': TECH_LEAD_HANGS, 'KAN-2': { 'architect card': [HANG] } });
   await held.pollUntil(() => rolesOf(held.t, 'KAN-2').length === 1, 'KAN-2 to be built');
+  return held;
+}
+
+async function pausedCard() {
+  const held = await commentedCard();
+  writePause(held.t.home, 'update');
   return held;
 }
 
@@ -96,14 +104,16 @@ describe('a comment on a finished pull request while temper builds another card'
     assert.deepEqual([seenOn(t).length, isDraft(t)], [1, true]);
   });
 
-  test('is answered once when the answer of GitHub to the reply is lost', async () => {
+  test('is answered once when the answer of GitHub to the reply is lost, also when another one comes then', async () => {
     const { t, poll } = await busyCard();
     t.setGh({ postAnswerLost: true });
     comments(t, 1, BUTTON);
     await poll();
     t.setGh({ postAnswerLost: false });
+    comments(t, 2, WHY_NOT_JSON);
     await polls(poll, 3);
-    assert.deepEqual([seenOn(t).length, draftsMade(t)], [1, 1]);
+    assert.deepEqual(seenOn(t), [seen(BUTTON, AFTER_KAN_2, 1), seen(WHY_NOT_JSON, AFTER_KAN_2, 2)]);
+    assert.equal(draftsMade(t), 2);
   });
 
   test('is not told of a card that is over by the time that GitHub takes the reply', async () => {
@@ -203,11 +213,57 @@ describe('a comment on a finished pull request while no card is built', () => {
   });
 
   test('says "as soon as it can" during a pause', async () => {
-    const { t, poll } = await commentedCard();
-    writePause(t.home, 'update');
+    const { t, poll } = await pausedCard();
     comments(t, 1, BUTTON);
     await polls(poll, 2);
     assert.deepEqual([seenOn(t), isDraft(t)], [[seen(BUTTON, AS_SOON_AS_IT_CAN, 1)], true]);
+  });
+
+  test('is not lost when another one comes before GitHub takes the reply', async () => {
+    const { t, poll } = await pausedCard();
+    failsAt(t, POSTING);
+    comments(t, 1, BUTTON);
+    await poll();
+    comments(t, 2, WHY_NOT_JSON);
+    await poll();
+    failsAt(t);
+    await polls(poll, 2);
+    assert.deepEqual(seenOn(t), [SEEN_BOTH]);
+  });
+
+  test('says "as soon as it can" when Kaneo refuses the move of the card', async () => {
+    const { t, poll } = await commentedCard();
+    refuseMoves(t);
+    comments(t, 1, BUTTON);
+    await polls(poll, 2);
+    assert.deepEqual([t.columnNow('s'), seenOn(t)], ['In Review', [seen(BUTTON, AS_SOON_AS_IT_CAN, 1)]]);
+  });
+
+  test('is not answered when the user has moved the waiting card to In Review', async () => {
+    const { t, poll } = await pausedCard();
+    comments(t, 1, BUTTON);
+    await poll();
+    await t.move('s', 'In Review');
+    await poll();
+    comments(t, 2, WHY_NOT_JSON);
+    await polls(poll, 2);
+    assert.deepEqual([seenOn(t).length, momentsOn(t), draftsMade(t)], [1, ['stopped'], 1]);
+    assert.match(now(t), /^temper has stopped/);
+    await t.move('s', 'In Progress');
+    await polls(poll, 2);
+    assert.equal(seenOn(t).at(-1), seen(WHY_NOT_JSON, AS_SOON_AS_IT_CAN, 2));
+  });
+
+  test('is not answered after the stop when GitHub refused the draft until the user moved the card to In Review', async () => {
+    const { t, poll } = await pausedCard();
+    failsAt(t, 'pr ready');
+    comments(t, 1, BUTTON);
+    await poll();
+    await t.move('s', 'In Review');
+    await poll();
+    failsAt(t);
+    await polls(poll, 2);
+    assert.deepEqual([seenOn(t), momentsOn(t), isDraft(t)], [[], ['stopped'], false]);
   });
 
   test('says "as soon as it can" when another card is to go on too', async () => {
@@ -247,7 +303,7 @@ test('250 comments make three rounds, each comment is in one note, and GitHub ta
   assert.ok(!t.events().includes('not posted yet') && !t.events().includes(NOT_SAID), t.events());
 });
 
-test('temper is killed before and after the reply: it comes once, with one draft', async () => {
+test('temper is killed before and after the reply to two comments: it comes once, with one draft', async () => {
   const t = await setup({ cards: [story()], gates: GATE,
     script: teamScript('KAN-1', { work: { 'tech-lead card': [session(...GOOD_WORK['tech-lead card']), [HANG]] } }) });
   t.setGh({ permissions: { owner: 'admin', ana: 'write' } });
@@ -257,12 +313,14 @@ test('temper is killed before and after the reply: it comes once, with one draft
   failsAt(t, POSTING);
   comments(t, 1, BUTTON);
   await poll();
+  comments(t, 2, WHY_NOT_JSON);
+  await poll();
   assert.deepEqual([t.columnNow('s'), seenOn(t)], ['In Progress', []]);
   await kill(t);
   failsAt(t);
   const before = draftsMade(t);
   await polls(poll, 3);
-  assert.deepEqual([seenOn(t), draftsMade(t) - before], [[seen(BUTTON, AS_SOON_AS_IT_CAN, 1)], 1]);
+  assert.deepEqual([seenOn(t), draftsMade(t) - before], [[SEEN_BOTH], 1]);
   await kill(t);
   await polls(poll, 3);
   assert.deepEqual([seenOn(t).length, draftsMade(t) - before], [1, 1]);

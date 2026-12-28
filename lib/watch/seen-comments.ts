@@ -57,6 +57,7 @@ export function whenItStarts(o: Options, m: Memo, cardId: string): Start {
 
 function isNextToStart({ home }: Options, m: Memo, cardId: string): boolean {
   const isTemperReady = m.safetyNetProblem === null && m.claudeMissingSince === null && readPause(home) === null;
-  const isAnotherWaiting = [...m.saidToGoOn].some((id) => id !== cardId);
-  return m.build === null && mayStartRole(m) && isTemperReady && !isAnotherWaiting;
+  // Not there yet when Kaneo refused the move of the card.
+  const isOnlyOneToGoOn = m.saidToGoOn.has(cardId) && m.saidToGoOn.size === 1;
+  return m.build === null && mayStartRole(m) && isTemperReady && isOnlyOneToGoOn;
 }

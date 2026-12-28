@@ -63,6 +63,7 @@ async function takeBackThatItGoesOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
     await continueStory(o, ctx.board, card, temperStopped(why));
     const finished = m.finishedCards.get(card.id);
     if (finished !== undefined) replyAfterMove({ o, m, card }, finished.progress.events, card.column);
+    m.seenComments.delete(card.id);
   }
   m.saidToGoOn.delete(card.id);
 }

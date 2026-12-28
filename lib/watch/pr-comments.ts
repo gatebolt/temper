@@ -68,7 +68,8 @@ async function takeNewComments(following: Following, card: Card, rec: PrRecord):
 async function takeMoreComments(following: Following, card: Card, rec: PrRecord): Promise<void> {
   const { o, m, speaker } = following;
   const finished = m.finishedCards.get(card.id);
-  if (rec.kind !== 'ticket' || isWithTeamOrUser(m, card) || !finished?.isToFix) return;
+  const isWaiting = card.column === COLUMN.inProgress && !isWithTeamOrUser(m, card);
+  if (rec.kind !== 'ticket' || !isWaiting || !finished?.isToFix) return;
   const room = roomIn(finished);
   if (room === 0) return;
   let fresh: PrComment[] = [];
