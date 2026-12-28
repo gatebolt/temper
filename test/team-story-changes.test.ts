@@ -143,6 +143,11 @@ test('a look that could not start is one step without a cost, and a very long ca
   assert.deepEqual([notes, reports], [[], []]);
 });
 
+test('the step of a look after one minute says 1 minute', () => {
+  const { steps } = lookEnded(newStory(0), { ...LOOK, quietMinutes: 1 });
+  assert.match(steps[0].text, /^The Investigator looked at the Engineer \(task 2\), quiet for 1 minute: working/);
+});
+
 describe('looks that meet an outage', () => {
   const meets = (story: CardStory, more: Partial<LookOnCard>): CardStory => ({
     ...story,

@@ -18,6 +18,7 @@ import {
   type Looks,
   type Verdict,
 } from './core/decisions/quiet-role.ts';
+import { minutesInWords } from './core/line-format.ts';
 import { noteFileText } from './core/note.ts';
 import type { Investigation, TemperDid } from './core/ticket/investigations.ts';
 import type { DoneHandoff, Handoff, Invocation, Note, SessionResult } from './core/types.ts';
@@ -209,7 +210,7 @@ function orderLook(
 // Redacted first: a secret with several lines, or one that is cut, is no longer recognised.
 function runningInWords({ o }: Build, runningNow: string | null, quietMinutes: number): string | null {
   if (runningNow === null) return null;
-  return `${oneLine(redacted(runningNow, o)).slice(0, LONGEST_COMMAND)}, for ${quietMinutes} minutes`;
+  return `${oneLine(redacted(runningNow, o)).slice(0, LONGEST_COMMAND)}, for ${minutesInWords(quietMinutes)}`;
 }
 
 async function follow(build: Build, ctx: Ctx, running: RunningLook, watched: Watched) {
