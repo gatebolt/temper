@@ -10,6 +10,7 @@ export const WAY_ON = {
   refusedAtLast: 'answer',
   fixFailedAfterDecision: 'answer',
   tooManyPoints: 'answer',
+  memoryFull: 'answer',
   died: 'ready',
   brokeOffAtLast: 'ready',
   brokenTool: 'ready',

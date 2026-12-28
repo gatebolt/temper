@@ -564,17 +564,44 @@ describe('a report that splits a full task', { concurrency: 3 }, () => {
   const plan = [TASK, SECOND_TASK, third];
   const soFar = { startCommit: 'c1', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
   const events = [...BUILT, review(1), { kind: 'memory-full', worker, soFar, tip: 'c2', tokens: 210_000, next: 'split' }];
-  const splitInto = (...tasks) => {
+  const splitInto = (...tasks) => reportSplit(tasks);
+  const reportSplit = (tasks, { eventsFrom = () => events, edit = (report) => report } = {}) => {
     const t = cardAtWork();
+    const before = eventsFrom(t.worktree.head());
     const file = planPath(t.card.slug);
     const actionsFor = (order) => [
-      writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, exampleFor(order, SPLIT_TASK)),
+      writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, edit(exampleFor(order, SPLIT_TASK))),
     ];
     const card = { ...t.card, designFiles: [CODE, TEST, ROWS, ROWS_TEST] };
-    return play(t, nextStep({ plan, events }), { card, plan, events, actionsFor });
+    return play(t, nextStep({ plan, events: before }), { card, plan, events: before, actionsFor });
   };
   const second = { ...SECOND_TASK, name: 'Finish the rows' };
   const header = { ...SECOND_TASK, n: 3, name: 'Write the header' };
+
+  const askedUser = (startCommit) => ({
+    kind: 'asked',
+    handoff: { role: 'tech-lead', task: 'card', round: 2, sessionId: 's2', kind: 'question', to: 'user', questions: ['May it go on?'] },
+    soFar: { ...soFar, startCommit, sessions: ['s2'] },
+    endCommit: startCommit,
+  });
+  const answeredByUser = (startCommit) =>
+    [...events, askedUser(startCommit), { kind: 'user-answered', answer: 'Go on as it is.', comments: ['a1'] }];
+  const leftAsItIs = (tasks) => reportSplit(tasks, {
+    eventsFrom: answeredByUser,
+    edit: (report) => report.replace('tasks: 4', `tasks: ${tasks.length}`).replace('split-into: 2', 'split-into: 1'),
+  });
+
+  test('gives the same plan when the user lets the task go on as it is', async () => {
+    const { result, plan: read } = await leftAsItIs(plan);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(read, plan);
+  });
+
+  test('is refused when it leaves the task as it is and adds one', async () => {
+    const { result } = await leftAsItIs([TASK, second, header, { ...third, n: 4 }]);
+    const refused = 'split-into is 1, so the plan must have 3 tasks, but it has 4';
+    assert.deepEqual(result, { kind: 'refused', refused: `${planPath('kan-12-export-csv')}: ${refused}` });
+  });
 
   test('gives the new plan, with the later task one higher', async () => {
     const tasks = [TASK, second, header, { ...third, n: 4 }];

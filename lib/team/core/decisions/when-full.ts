@@ -12,11 +12,17 @@ export type Filled = {
 
 export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull {
   const { worker, hasNewCommit, hasNewFiles, timesInSession } = filled;
-  if (worker.role === 'engineer' && worker.task !== 'card') {
-    return isFromSplit(events, worker.task) && !hasNewCommit ? 'ask-user' : 'split';
-  }
-  if (lastFull(events, worker) === null) return 'fresh';
+  const isOnTask = worker.role === 'engineer' && worker.task !== 'card';
+  if (isOnTask && (hasNewCommit || !isFromSplit(events, worker.task))) return 'split';
+  if (isOnTask && !hasUserSpokenLast(events)) return 'ask-user';
+  if (!isOnTask && lastFull(events, worker) === null) return 'fresh';
   return timesInSession === 1 || hasNewCommit || hasNewFiles ? 'carry-on' : 'ask-user';
+}
+
+// Since a role last ended.
+function hasUserSpokenLast(events: readonly CardEvent[]): boolean {
+  const spokenAt = events.findLastIndex(({ kind }) => kind === 'user-answered' || kind === 'retried');
+  return spokenAt > events.findLastIndex((event) => 'handoff' in event || event.kind === 'memory-full');
 }
 
 export function lastFull(events: readonly CardEvent[], { role, task, round }: Worker): MemoryFull | null {

@@ -29,7 +29,7 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { questionForUser, failedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
 const DIED: SettledResult = { kind: 'died', isCrash: false };
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
@@ -249,6 +249,52 @@ for (const [what, [first, last], reasons, wayOn] of [
       happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced(...reasons)}`,
       wayOn,
       options: wayOn === 'answer' ? answerOptions('the Architect', 'The Architect') : readyOptions('the Architect'),
+    });
+  });
+}
+
+const ON_SPLIT_TASK: RoleStep = { ...stepOf('engineer'), task: 2, isFromSplit: true };
+const WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
+const NOTHING_NEW = 'Since the time before it has made no new commit and changed no file.';
+for (const [what, step, tokens, happened, who, atLineStart] of [
+  [
+    'an Engineer on a split task',
+    ON_SPLIT_TASK,
+    210_000,
+    "The Engineer (task 2, round 1) filled its memory again, at 210000 tokens. A session's memory was full on this task before, and the Engineer has made no new commit since.",
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'a Reviewer on a split task',
+    { ...stepOf('reviewer'), isFromSplit: true },
+    210_000,
+    `The Reviewer (task 1, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
+    'the Reviewer',
+    'The Reviewer',
+  ],
+  [
+    'an Engineer on the whole card',
+    { ...stepOf('engineer'), task: 'card' },
+    210_000,
+    `The Engineer (the whole card, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'QA, at a size that is not known',
+    stepOf('qa'),
+    null,
+    `QA (the whole card, round 1) filled its memory again, at an unknown size. ${NOTHING_NEW}`,
+    'QA',
+    'QA',
+  ],
+] satisfies [string, RoleStep, number | null, string, string, string][]) {
+  test(`the card stops for the user when the memory is full again of ${what}`, () => {
+    assert.deepEqual(memoryFullAgain(step, tokens, BRANCH), {
+      happened: `${happened}\n${WITH_LESS}`,
+      wayOn: 'answer',
+      options: answerOptions(who, atLineStart),
     });
   });
 }
@@ -579,6 +625,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
+  memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],

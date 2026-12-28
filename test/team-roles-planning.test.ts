@@ -4,7 +4,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
-import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
+import type { Answered, HandoffFacts, Note, RetryNote, Role } from '../lib/team/core/types.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
@@ -277,8 +277,12 @@ const FULL_MEMORY: Note = {
 };
 
 function splitOfTask(...lines: string[]): ReturnType<typeof readHandoff> {
+  return splitAfter([], ...lines);
+}
+
+function splitAfter(retryNotes: RetryNote[], ...lines: string[]): ReturnType<typeof readHandoff> {
   const text = handoff(...startLines('tech-lead', { about: 'engineer, task 2, round 1' }), ...lines);
-  return readHandoff('card.tech-lead.r2.s1.md', text, { ...facts, note: FULL_MEMORY });
+  return readHandoff('card.tech-lead.r2.s1.md', text, { ...facts, note: FULL_MEMORY, retryNotes });
 }
 
 const SPLIT_TASK = ['answer: The reading is there, so finish that alone.', PLAN, 'tasks: 4'];
@@ -290,11 +294,14 @@ test('Tech lead on a full memory: the report says which task became how many', (
   assert.equal(splitOf(questionTo('tech-lead'), read.fields), null);
 });
 
-const SPLIT_INTO_SHAPE = 'split-into: <a whole number above 1>';
+const SPLIT_INTO_SHAPE = 'split-into: <a whole number above 0>';
+const LEFT_AS_IT_IS = [...SPLIT_TASK, 'split-into: 1'];
+const ONLY_THE_USER = 'split-into: 1 leaves the task as it is, which only the user can decide: split it, or ask them';
 const SPLIT_KEYS = 'the keys are answer, plan, tasks, split-into';
 for (const [what, lines, reason] of [
   ['no split-into', SPLIT_TASK, `split-into is missing, expected "${SPLIT_INTO_SHAPE}"`],
-  ['a split into 1', [...SPLIT_TASK, 'split-into: 1'], `split-into: expected "${SPLIT_INTO_SHAPE}": 1`],
+  ['a split into 0', [...SPLIT_TASK, 'split-into: 0'], `split-into: expected "${SPLIT_INTO_SHAPE}": 0`],
+  ['a task left as it is without the word of the user', LEFT_AS_IT_IS, ONLY_THE_USER],
   ['a split into 02', [...SPLIT_TASK, 'split-into: 02'], `split-into: expected "${SPLIT_INTO_SHAPE}": 02`],
   ['a split of the card beside it', [...SPLIT_TASK, 'split-into: 2', ...SPLIT], `unknown key split; ${SPLIT_KEYS}`],
   ['points beside it', [...SPLIT_TASK, 'split-into: 2', 'points: 3'], `unknown key points; ${SPLIT_KEYS}`],
@@ -304,6 +311,32 @@ for (const [what, lines, reason] of [
     assert.deepEqual(splitOfTask(...lines), { refused: `tech-lead handoff: ${reason}` });
   });
 }
+
+const WORD_OF_USER: Answered = {
+  reason: 'answered',
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 2 },
+  questions: ['May task 2 go on as it is?'],
+  answer: 'Yes, go on as it is.',
+  notes: null,
+};
+
+for (const [what, word] of [
+  ['the user answered', WORD_OF_USER],
+  ['the user moved the card to Ready without an answer', { ...WORD_OF_USER, answer: null }],
+] satisfies [string, Answered][]) {
+  test(`Tech lead on a full memory: the task may stay as it is once ${what}`, () => {
+    const read = splitAfter([word], ...LEFT_AS_IT_IS);
+    assert.ok('fields' in read, JSON.stringify(read));
+    assert.deepEqual(splitOf(FULL_MEMORY, read.fields), { task: 2, into: 1 });
+  });
+}
+
+test('Tech lead on a full memory: an answer of the Architect does not let the task stay as it is', () => {
+  const read = splitAfter([{ ...WORD_OF_USER, from: 'architect' }], ...LEFT_AS_IT_IS);
+  assert.deepEqual(read, { refused: `tech-lead handoff: ${ONLY_THE_USER}` });
+});
 
 test('Tech lead: a split into tasks is taken up to any number', () => {
   assert.ok('fields' in splitOfTask(...SPLIT_TASK, 'split-into: 10'));

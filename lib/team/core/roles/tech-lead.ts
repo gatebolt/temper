@@ -1,6 +1,16 @@
 import { planPath } from '../card-files.ts';
+import { hasWordOfUser } from '../retry-note.ts';
 import { SPLIT_PIECE } from '../split.ts';
-import type { Fields, HandoffFacts, KeyCondition, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
+import type {
+  DoneHandoff,
+  Fields,
+  HandoffFacts,
+  KeyCondition,
+  KeyRule,
+  Note,
+  RoleContext,
+  RoleSpec,
+} from '../types.ts';
 import { ANSWER, withAnswer } from './answer.ts';
 import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
@@ -20,10 +30,10 @@ const KEYS: readonly KeyRule[] = [
 
 export const SPLIT_INTO: KeyRule = {
   key: 'split-into',
-  meaning: 'how many tasks the full task became, itself included',
+  meaning: 'how many tasks the full task became, itself included; 1 only when the user lets it go on as it is',
   shape: 'value',
   required: true,
-  valueFormat: { shape: '<a whole number above 1>', pattern: /^(?:[2-9]|[1-9]\d+)$/ },
+  valueFormat: COUNT,
 };
 
 const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [
@@ -41,6 +51,11 @@ function keys({ note }: RoleContext): readonly KeyRule[] {
 // Null when the report splits no task.
 export function splitOf(note: Note | null, fields: Fields): { task: number; into: number } | null {
   return note?.reason === 'memory-full' ? { task: note.task, into: Number(fields[SPLIT_INTO.key]) } : null;
+}
+
+function leftWholeProblem({ fields }: DoneHandoff, { retryNotes }: HandoffFacts): string | null {
+  if (fields[SPLIT_INTO.key] !== '1' || hasWordOfUser(retryNotes)) return null;
+  return `${SPLIT_INTO.key}: 1 leaves the task as it is, which only the user can decide: split it, or ask them`;
 }
 
 const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [], committedFiles: [] };
@@ -180,7 +195,7 @@ export const techLead: RoleSpec = {
   skills: [],
   findingPrefix: null,
   keys,
-  validate: (handoff, { note }) => commentAnswersProblem(handoff, note),
+  validate: (handoff, facts) => commentAnswersProblem(handoff, facts.note) ?? leftWholeProblem(handoff, facts),
   examples: [
     { text: planHandoff, facts: planFacts, task: 'card', round: 1 },
     { text: splitHandoff, facts: planFacts, task: 'card', round: 1 },

@@ -45,6 +45,11 @@ const FIRST_TIME = { hasNewCommit: false, hasNewFiles: false, timesInSession: 1 
 const LATER = { ...FIRST_TIME, timesInSession: 2 };
 const SPLIT = split(2, 2);
 const FRESH = [full(REVIEWER, 'fresh')];
+const STOPPED: CardEvent = { kind: 'stopped', soFar };
+const ANSWER_OF_USER: CardEvent = { kind: 'user-answered', answer: 'Go on as it is.', comments: ['comment-1'] };
+const AFTER_ANSWER = [...SPLIT, STOPPED, ANSWER_OF_USER];
+const AFTER_READY = [...SPLIT, STOPPED, { kind: 'retried' } satisfies CardEvent];
+const onSplitTask = (what: string) => `an Engineer on a split task after ${what}`;
 
 for (const [what, events, worker, found, expected] of [
   ['an Engineer on a task', [], engineerOn(2), FIRST_TIME, 'split'],
@@ -59,6 +64,38 @@ for (const [what, events, worker, found, expected] of [
   ],
   ['an Engineer on a new task of a split', SPLIT, engineerOn(3), FIRST_TIME, 'ask-user'],
   ['an Engineer on the task after a split', SPLIT, engineerOn(4), FIRST_TIME, 'split'],
+  [onSplitTask("the user's answer"), AFTER_ANSWER, engineerOn(2), FIRST_TIME, 'carry-on'],
+  [onSplitTask('a move to Ready'), AFTER_READY, engineerOn(2), FIRST_TIME, 'carry-on'],
+  [onSplitTask("the user's answer, later, with nothing new"), AFTER_ANSWER, engineerOn(2), LATER, 'ask-user'],
+  [
+    onSplitTask("the user's answer, later, with new files"),
+    AFTER_ANSWER,
+    engineerOn(2),
+    { ...LATER, hasNewFiles: true },
+    'carry-on',
+  ],
+  [
+    onSplitTask("the user's answer, with a new commit"),
+    AFTER_ANSWER,
+    engineerOn(2),
+    { ...FIRST_TIME, hasNewCommit: true },
+    'split',
+  ],
+  [
+    onSplitTask("the user's answer and then a report"),
+    [...AFTER_ANSWER, answered('architect', {})],
+    engineerOn(2),
+    FIRST_TIME,
+    'ask-user',
+  ],
+  [
+    onSplitTask("the user's answer and then a full memory"),
+    [...AFTER_ANSWER, full(REVIEWER, 'fresh')],
+    engineerOn(2),
+    FIRST_TIME,
+    'ask-user',
+  ],
+  [onSplitTask("the user's answer and then a stop"), [...AFTER_ANSWER, STOPPED], engineerOn(2), FIRST_TIME, 'carry-on'],
   ['an Engineer on the whole card', SPLIT, WHOLE_CARD, FIRST_TIME, 'fresh'],
   ['a Reviewer on a task', [], REVIEWER, FIRST_TIME, 'fresh'],
   ['a Reviewer on a split task', SPLIT, REVIEWER, FIRST_TIME, 'fresh'],
@@ -86,6 +123,7 @@ for (const [what, events, tasks] of [
   ['one split', split(2, 3), [2, 3, 4]],
   ['a task that is split again', [...split(2, 2), ...split(2, 2)], [2, 3, 4]],
   ['the second task of a split that is split again', [...split(2, 2), ...split(3, 2)], [2, 3, 4]],
+  ['a task that the user let go on as it is', [...split(4, 2), ...split(2, 1)], [2, 4, 5]],
   ['a later split before earlier numbers', [...split(4, 2), ...split(2, 3)], [2, 3, 4, 6, 7]],
   [
     "an answer of the Architect before the Tech lead's",

@@ -9,9 +9,9 @@ export const NEW_CARD = 'new-card';
 const GO_ON_FROM_ITS_WORK =
   'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.';
 const GO_ON_AND_READ_LITTLE =
-  'what to do: go on from its work in the worktree and on the branch, and read only what you need. Run again each command that your report gives as proof.';
+  'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each changed file that your role may not change. Run again each command that your report gives as proof.';
 const MAY_BE_THERE_FROM_BEFORE =
-  "what to know: this task was split because a session's memory was full. Its test or its code can be on the branch from before, so a reason under no-failing-test for the whole round is enough.";
+  "what to know: a session's memory was full on this task before, so its test or its code can be on the branch already. Code from an earlier session of this round counts as changed before your first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
@@ -21,6 +21,10 @@ export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
 
 export function isOnSplitTask(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some(({ reason }) => reason === 'task-split');
+}
+
+export function hasWordOfUser(retryNotes: readonly RetryNote[]): boolean {
+  return retryNotes.some((note) => note.reason === 'answered' && note.from === 'user' && !isCutOff(note));
 }
 
 // The user moved the card to Ready, and there was no question to answer.

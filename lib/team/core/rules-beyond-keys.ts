@@ -81,9 +81,9 @@ function gotAnswerRule({ retryNotes }: Invocation): string {
 
 const SPLIT_TASK_RULE = [
   'The task in your note was too big for one session. Split it into two or more, each small enough for one session.',
-  'It keeps its number, and the new tasks come straight after it. Later tasks keep their names and move up, and finished tasks stay as they are.',
-  'Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work.',
-  'When it cannot be split, ask the user.',
+  'It keeps its number, and the new tasks come straight after it. No new task gets its old name. Later tasks keep their names and move up, and finished tasks stay as they are.',
+  'Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. In a fix round, all that the Reviewer found stays with it too.',
+  'When it cannot be split, ask the user. If they say that it goes on as it is, leave the plan as it is and give split-into: 1.',
 ].join(' ');
 
 function isAboutFullTask(note: Note | null): boolean {

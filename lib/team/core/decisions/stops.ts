@@ -33,6 +33,7 @@ const LATER_TYPES = new Map([
   ['improvement', 'an Improvement'],
   ['spike', 'a Spike'],
 ]);
+const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
@@ -79,6 +80,16 @@ export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch:
   );
   const stop = tries.at(-1)?.how === 'refused' ? 'refusedAtLast' : 'brokeOffAtLast';
   return goesOn(stop, happened, partyInWords(step.role), branch);
+}
+
+export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: string): NeedsYou {
+  const size = tokens === null ? 'an unknown size' : `${tokens} tokens`;
+  const nothingNew =
+    step.role === 'engineer' && step.isFromSplit
+      ? "A session's memory was full on this task before, and the Engineer has made no new commit since."
+      : 'Since the time before it has made no new commit and changed no file.';
+  const happened = `${whoStopped(step)} filled its memory again, at ${size}. ${nothingNew}\n${GO_ON_WITH_LESS}`;
+  return goesOn('memoryFull', happened, partyInWords(step.role), branch);
 }
 
 // The question is cut to size here, so it must be redacted already.

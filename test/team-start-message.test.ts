@@ -739,7 +739,7 @@ test('a Tech lead asked about the whole card is told to add no task to the plan'
 });
 
 const SPLIT_TASK_RULE =
-  'The task in your note was too big for one session. Split it into two or more, each small enough for one session. It keeps its number, and the new tasks come straight after it. Later tasks keep their names and move up, and finished tasks stay as they are. Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. When it cannot be split, ask the user.';
+  'The task in your note was too big for one session. Split it into two or more, each small enough for one session. It keeps its number, and the new tasks come straight after it. No new task gets its old name. Later tasks keep their names and move up, and finished tasks stay as they are. Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. In a fix round, all that the Reviewer found stays with it too. When it cannot be split, ask the user. If they say that it goes on as it is, leave the plan as it is and give split-into: 1.';
 
 test('a Tech lead with a full memory in its note is told to split that task, and nothing of keeping the plan', () => {
   const note: Note = {
@@ -754,7 +754,10 @@ test('a Tech lead with a full memory in its note is told to split that task, and
   const block = rulesBlock(invocation('tech-lead', { task: 'card', round: 2, note, notePath: 'n.md' }));
   assert.ok(block.split('\n').includes(SPLIT_TASK_RULE), block);
   assert.match(block, /Its first line is `Memory full:`\./);
-  assert.match(block, /^- split-into \(.*\), required: "split-into: <a whole number above 1>"$/m);
+  assert.match(
+    block,
+    /^- split-into \(how many tasks the full task became, itself included; 1 only when the user lets it go on as it is\), required: "split-into: <a whole number above 0>"$/m,
+  );
   assert.match(block, /^split-into: 2$/m);
   assert.doesNotMatch(block, /[Gg]ive answer alone|at the end|^- (points|split)[ ,]/m);
   const [finished] = shownStarts(block);

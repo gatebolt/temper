@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, isFixRound, mayHaveOldTests, noteFileText, noteText } from '../lib/team/core/note.ts';
-import { retryNoteText } from '../lib/team/core/retry-note.ts';
+import { hasWordOfUser, retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type {
   Answered,
@@ -329,7 +329,7 @@ for (const [what, facts, size, commits] of [
       size,
       commits,
       'why: the memory of the last session in this round was full',
-      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Run again each command that your report gives as proof.',
+      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each changed file that your role may not change. Run again each command that your report gives as proof.',
     ]);
   });
 }
@@ -340,7 +340,7 @@ test('a role on a split task is told that its test or code can be there from bef
   assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
     'Split task:',
     ...refusedLines.slice(1, 4),
-    "what to know: this task was split because a session's memory was full. Its test or its code can be on the branch from before, so a reason under no-failing-test for the whole round is enough.",
+    "what to know: a session's memory was full on this task before, so its test or its code can be on the branch already. Code from an earlier session of this round counts as changed before your first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.",
   ]);
 });
 
@@ -349,6 +349,31 @@ test('old tests can be there in a fix round and on a split task, and in no other
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [taskSplit, refused] }), true);
   assert.equal(mayHaveOldTests({ note: reviewNote, retryNotes: [] }), true);
 });
+
+const wordOfUser: Answered = {
+  reason: 'answered',
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 2 },
+  questions: ['May task 2 go on as it is?'],
+  answer: 'Yes, go on as it is.',
+  notes: null,
+};
+
+for (const [what, retryNotes, expected] of [
+  ['an answer of the user', [wordOfUser], true],
+  ['a move to Ready without an answer', [{ ...wordOfUser, answer: null }], true],
+  ['an answer to a stop without a question', [{ ...wordOfUser, questions: null }], true],
+  ['an answer of the user before a refused report', [wordOfUser, refused], true],
+  ['a move to Ready after a stop without a question', [{ ...wordOfUser, questions: null, answer: null }], false],
+  ['an answer of the Architect', [{ ...wordOfUser, from: 'architect' }], false],
+  ['a refused report alone', [refused], false],
+  ['no note', [], false],
+] satisfies [string, RetryNote[], boolean][]) {
+  test(`${what} ${expected ? 'holds' : 'holds no'} word of the user`, () => {
+    assert.equal(hasWordOfUser(retryNotes), expected);
+  });
+}
 
 test('the newest reason stands on top of the older ones', () => {
   const older = { ...refused, why: 'the first reason' };
