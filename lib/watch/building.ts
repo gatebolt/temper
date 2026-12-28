@@ -43,7 +43,7 @@ function whyNobodyStarts(o: CycleOptions, { claudeHold }: Memo): { id: string; s
   return claudeHold === null ? null : { id: claudeHold.ticket, said: waitsForCard(claudeHold.ticket) };
 }
 
-// Their STATUS says that temper goes on with them.
+// Those whose STATUS says that temper goes on with them learn what keeps them from it.
 export async function tellWhoWaits(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
   const why = whyNobodyStarts(o, m);
   if (why === null) return;
@@ -165,7 +165,7 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
     steps?.returned();
   } catch (err) {
     steps?.notTold(whyNotTold(err, o), {
-      isBegun: build.hasWork(),
+      isBegun: build.hasWorktree(),
       isProgressTold: build.hasToldProgress(),
       isMoveTried: build.hasTriedToBlock(),
       lastSeenIn: build.lastSeenOutsideInProgress(),

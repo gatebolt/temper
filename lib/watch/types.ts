@@ -92,8 +92,7 @@ export type CardBuild = {
   isFinished(): boolean;
   // Whether the card is finished and nothing that it started is left.
   isOver(): boolean;
-  // Whether the card has a worktree.
-  hasWork(): boolean;
+  hasWorktree(): boolean;
   // Of the closing, in this stop or in a poll before it.
   hasToldProgress(): boolean;
   hasTriedToBlock(): boolean;
@@ -141,7 +140,7 @@ export type Memo = {
   ctxs: Ctx[] | null;
   // The card being built was looked at beside a landing, so it can be elsewhere than the cards in `ctxs` say.
   isListingOld: boolean;
-  // Since this watcher started, the cards that were cut off before it included.
+  // This watcher has looked at each board, and dealt with the cards that were cut off before it started.
   isEachBoardLookedAt: boolean;
   timeEntries: Parameters<typeof timeAndCostTable>[2];
   version: string | null;

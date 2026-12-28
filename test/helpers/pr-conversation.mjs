@@ -66,7 +66,6 @@ function ghCalls(t) {
   return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
 export const readsOfComments = (t) => ghCalls(t).filter(([, route, ...rest]) => CONVERSATION.test(route) && !rest.includes('POST')).length;
-// Of the first pull request alone, when there are two.
 export const readsOfFirstPullRequest = (t) => ghCalls(t).filter((argv) => argv.join(' ').startsWith(READING)).length;
 export const readsOfUpdatedAt = (t) => ghCalls(t).filter((argv) => argv.includes('.updated_at')).length;
 

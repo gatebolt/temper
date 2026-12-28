@@ -116,7 +116,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
       startedAt,
       doing: doingInWords(build.phase),
     }),
-    hasWork: () => build.worktree !== null,
+    hasWorktree: () => build.worktree !== null,
     hasToldProgress: () => build.isProgressTold,
     hasTriedToBlock: () => build.isMoveTried,
     lastSeenOutsideInProgress: () => (build.lastKnownColumn === COLUMN.inProgress ? null : build.lastKnownColumn),

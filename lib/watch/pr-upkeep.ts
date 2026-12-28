@@ -136,7 +136,7 @@ async function keepOrLetGo(
   const finished = m.finishedCards.get(cardId);
   if (finished === undefined) return;
   markReadyToMerge(finished);
-  // Without it, a restart still takes a card in In Review for one that was ready.
+  // A card that the listing lacks is skipped: a restart still takes one in In Review for one that was ready.
   const card = ctx.cards.find(({ id }) => id === cardId);
   if (card !== undefined) await keepPlaceOfFinished(o, ctx, card, finished);
 }

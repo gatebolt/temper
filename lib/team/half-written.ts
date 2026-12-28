@@ -20,7 +20,7 @@ export function halfWrittenFiles(worktree: string, leftOut: string): string[] {
 }
 
 function mayBeNamed(worktree: string, names: string[]): boolean {
-  // Every file on disk, also one that git ignores or that is in a nested repo. Then what is staged.
+  // Every file on disk, also one that git ignores or that is in a nested repo.
   const everyFile = ['--no-index', '--no-exclude-standard'];
   return (
     mayFind(worktree, names, everyFile) || mayFind(worktree, names, ['--cached']) || mayBeLinkedTo(worktree, names)

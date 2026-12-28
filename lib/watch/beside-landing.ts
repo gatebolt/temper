@@ -28,7 +28,7 @@ async function pollUntil(over: AbortSignal, o: CycleOptions, m: Memo): Promise<v
 const hasWaited = (ms: number, over: AbortSignal): Promise<boolean> =>
   wait(ms, true, { signal: over }).catch(() => false);
 
-// The next one tries again.
+// What fails here, the next poll tries again.
 async function pollBuild(o: CycleOptions, m: Memo, build: CardBuild): Promise<void> {
   try {
     m.isListingOld = true;
