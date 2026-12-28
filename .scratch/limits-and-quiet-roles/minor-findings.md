@@ -19,3 +19,5 @@
 | 15 | 2 | `lib/watch/cycle.ts:76`, `mayClaimNext` | the name reads as a question, but it writes | |
 | 16 | 2 | `lib/watch/building.ts:49` | a finished card's `Next:` becomes "goes on where it stopped" | |
 | 17 | 2 | `lib/watch/building.ts:36` | no new test needs the ticket in the record (by reading) | |
+| 18 | 2 | `test/team-pr-replies-build.test.mjs`, `test/watch-claude-trouble.test.mjs` | both are over 400 lines | |
+| 19 | 2 | `lib/team/role-phases.ts`, `announce` | in a first build STATUS can name the next role without the pull request link, usually for up to a minute (found with the flaky test) | |

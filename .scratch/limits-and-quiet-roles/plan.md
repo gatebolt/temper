@@ -49,6 +49,8 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 | 3 | tasks 7 and 8; meanwhile `live-test.md` from "Live test" below, and `minor-findings.md` | the same: CI takes the place of typecheck, lint and the full suite |
 | 4 | the final session | the pull request marked ready |
 
+**Where it stands, 2026-12-28:** session 1 was compacted, so it stopped after task 2, by the rule below. Tasks 1 and 2 are done. The next session builds task 3 alone, and ends as session 1 would have; tasks 4, 5 and 6 come after it.
+
 Each session starts fresh with `/temper:work build`. Its controller reads this plan, the spec and `decisions.md`, and leaves reading code to the helpers. When a session is compacted: finish the step, write the handover, stop. Every helper's log is searched for a compaction.
 
 **Session 4, in this order:**
