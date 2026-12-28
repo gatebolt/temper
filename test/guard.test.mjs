@@ -772,13 +772,43 @@ test("a look can't reach the worktree of the role through git's own options, or 
   ]) await assertDenied(run(command), command);
 });
 
+test("a look can't move the branch of the role, or change its index", async () => {
+  const { role, run } = await lookAtARole();
+  const branch = 'feat/KAN-1-export-csv';
+  const gitFolder = join(loop, '.git', 'worktrees', 'kan-1-export-csv');
+  for (const command of [
+    `git checkout --ignore-other-worktrees ${branch} && git add -f a.md && git commit -m x`,
+    `git switch --ignore-other-worktrees ${branch} && git reset --hard HEAD~1`,
+    `git update-ref refs/heads/${branch} HEAD~1`, `git branch -m ${branch} other`,
+    `git --git-dir=${gitFolder} reset HEAD~1`, `git --git-dir ${gitFolder} add -A`, `git --git-dir=${gitFolder} commit -m x`,
+    `GIT_DIR=${gitFolder} git reset HEAD~1`, `GIT_DIR=${gitFolder} git commit -m x`, `export GIT_DIR=${gitFolder}`,
+    `GIT_COMMON_DIR=${join(loop, '.git')} git add -A`, `cd ${gitFolder} && git update-ref HEAD HEAD~1`,
+    `git -C ${loop} update-ref refs/heads/${branch} HEAD~1`, `git -C ${role} add a`, 'git stash', 'git fetch',
+  ]) await assertDenied(run(command), command);
+});
+
+test('a look writes no output of git in the worktree of the role', async () => {
+  const { role, run } = await lookAtARole();
+  for (const command of [
+    `git -C ${role} diff --output=a`, `git -C ${role} log -p --output a`, `cd ${role} && git show --output=a HEAD`,
+  ]) await assertDenied(run(command), command);
+  await assertAllowed(run(`git -C ${role} diff --output-indicator-new=+`), 'another option');
+});
+
+test('a look tries what it wants in a repo of its own outside the clone', async () => {
+  const { run } = await lookAtARole();
+  const command = 'cd /tmp/a-try && git init -q && git switch -c x && git reset --hard && git stash';
+  await assertAllowed(run(command), command);
+});
+
 test('a look writes in its own worktree, and a role that looks at nobody is as before', async () => {
   const { role, own, ask, run } = await lookAtARole();
   await assertAllowed(ask('Write', { file_path: join(own, 'report.md') }), 'Write its report');
   for (const command of ['touch a', 'git add -f report.md && git commit -m x', `cd ${role} && cd ${own} && git add a`]) {
     await assertAllowed(run(command), command);
   }
-  for (const command of [`touch ${role}/a`, `git -C ${role} commit -am x`, `git --work-tree=${role} status`]) {
+  for (const command of [`touch ${role}/a`, `git -C ${role} commit -am x`, `git --work-tree=${role} status`,
+    'git switch -c x', `git --git-dir=${join(loop, '.git')} status`]) {
     await assertAllowed(bash(command, role), command);
   }
 });

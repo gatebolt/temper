@@ -134,10 +134,10 @@ describe('what a look means', () => {
     assert.equal(look(NEVER, 'stuck', { started: 15 }).stopBecause, CAUSE);
   });
 
-  for (const result of ['stuck', 'no progress'] as const)
-    test(`a role that spoke while the look found "${result}" goes on, and the count starts again`, () => {
+  for (const result of ['stuck', 'no progress', 'working', 'failed'] as const)
+    test(`after a look that is "${result}", a role that spoke during it goes on, and nothing of the looks counts`, () => {
       const { looks, stopBecause } = look(threeWithoutProgress(), result, { started: 66, ended: 70, spoke: 68 });
-      assert.deepEqual([looks.withoutProgress, stopBecause], [0, null]);
+      assert.deepEqual([looks.withoutProgress, looks.lastLook, stopBecause], [0, null, null]);
     });
 
   test('a failed look changes only when it ended and when the next one may start', () => {

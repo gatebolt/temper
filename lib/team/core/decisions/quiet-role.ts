@@ -46,11 +46,14 @@ export function afterLook(
 ): { looks: Looks; stopBecause: string | null } {
   const before = looksSince(looks, lastActivityAt);
   const spokeDuringLook = lastActivityAt > startedAt;
-  const withoutProgress = spokeDuringLook ? 0 : countWithoutProgress(before.withoutProgress, verdict);
+  if (spokeDuringLook) {
+    return { looks: { withoutProgress: 0, lastLookAt: now, lastLook: null, notBefore }, stopBecause: null };
+  }
+  const withoutProgress = countWithoutProgress(before.withoutProgress, verdict);
   const lastLook = verdict.result === 'failed' ? before.lastLook : `${verdict.result}, ${verdict.cause}`;
   return {
     looks: { withoutProgress, lastLookAt: now, lastLook, notBefore },
-    stopBecause: spokeDuringLook ? null : whyStop(verdict, withoutProgress),
+    stopBecause: whyStop(verdict, withoutProgress),
   };
 }
 

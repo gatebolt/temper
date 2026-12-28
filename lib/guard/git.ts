@@ -1,5 +1,6 @@
 // The git a card may not run: pushes (Safety Net refuses them too), risky config keys, remote rewiring, and git
 // aimed at a repo outside the clone. Destructive git is Safety Net's.
+import path from 'node:path';
 import { RISKY_GIT_CONFIG } from '../safe-git.ts';
 import { deny } from './deny.ts';
 import { inside, readOnlyReason, resolveWord } from './paths.ts';
@@ -22,17 +23,26 @@ function checkRepoPath(what: string, value: string, env: Env, cwd: string) {
   if (p && !inside(p, env.clone)) deny(`${what} points outside the clone`);
   const reason = p && readOnlyReason(p, env);
   if (reason) deny(`${what}: ${reason}`);
+  if (env.readOnlyDir && p && inside(p, path.join(env.clone, '.git'))) {
+    deny(`${what} points into the clone's .git, which the role that you look at uses too`);
+  }
 }
 
 const GIT_READS = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'rev-parse',
   'merge-base']);
+const isOutputFlag = (arg: string) => arg === '--output' || arg.startsWith('--output=');
 
-function checkReadOnlyWorktree(sub: string | undefined, rest: string[], env: Env, dir: string) {
-  if (!env.readOnlyDir || sub === undefined) return;
-  const reason = GIT_READS.has(sub) ? null : readOnlyReason(dir, env);
-  if (reason) deny(`git ${sub}: ${reason}`);
-  // `git worktree remove` takes the last part of a path too, so its words don't say which worktree they mean.
-  if (sub === 'worktree' && rest[0] !== 'list') deny('git worktree: a look at a role only lists the worktrees');
+// All worktrees of the clone share its branches, so a look could move the role's branch from its own.
+function checkGitOfLook(sub: string | undefined, rest: string[], env: Env, dir: string) {
+  if (!env.readOnlyDir || sub === undefined || !inside(dir, env.clone)) return;
+  const reads = GIT_READS.has(sub);
+  const reason = readOnlyReason(dir, env);
+  if (reason && (!reads || rest.some(isOutputFlag))) deny(`git ${sub}: ${reason}`);
+  const commitsReport = sub === 'add' || sub === 'commit';
+  const listsWorktrees = sub === 'worktree' && rest[0] === 'list';
+  if (!reads && !commitsReport && !listsWorktrees) {
+    deny(`git ${sub}: a look at a role only reads the clone and commits its own report`);
+  }
 }
 
 // Variables git reads config, credentials or ssh from: refused before any command, since every git child sees them.
@@ -78,7 +88,7 @@ export function checkGit(args: string[], env: Env, cwd: string) {
   }
   const sub = args[i];
   const rest = args.slice(i + 1);
-  checkReadOnlyWorktree(sub, rest, env, dir);
+  checkGitOfLook(sub, rest, env, dir);
   if (['push', 'send-pack', 'http-push'].includes(sub)) deny(`git ${sub} is the watcher's job, never a card session's`);
   if (sub === 'credential' || sub?.startsWith('credential-')) deny(`git ${sub} would read a stored GitHub token`);
   if (sub === 'remote') {
