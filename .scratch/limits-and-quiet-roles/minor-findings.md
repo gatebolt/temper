@@ -67,3 +67,9 @@
 | 63 | 6b | `core/pull-request/public-words.ts:21` | a host name that starts with n, r or t gets out after a backslash (`WORK\temper-01`), and a plain-word host in `x\nme@app` with an escaped line end (probed) | |
 | 64 | 6b | `core/pull-request/public-words.ts` | harmless text that goes now: `Chrome 100.70.1.2`, `sed -e/opt/x/`, a link or repo path that holds the whole home, `s3://bucket/data/a` with the home `/data` (probed) | |
 | 65 | 5b | a scratch probe of review 5b (`P15`: a finished card in In Progress, Blocked or Ready after a restart), not a test of the repo | the probe passed in about 11 s, then its process never exited; it was stopped from outside after about 4 hours. The cause is unknown: it can be the probe, or temper's own code holding something open (a timer, a child process, a socket). The final review checks which | |
+| 66 | 7a | `lib/watch/building.ts`, `returned()` | a claim whose answer was lost (Kaneo made the move) is recorded as `not-started`, while the card is in In Progress (probed); the sentence shown is still true | |
+| 67 | 7a | `lib/watch/building.ts`, `whyNotTold` | a 401 or 403, also a stop because Kaneo rejects the key, says "can't be reached" of a Kaneo that answered | |
+| 68 | 7a | `lib/team/closing.ts`, `tryToWrite` | also false when the story file can't be written on this machine, and then "Kaneo refused a part" is wrong | |
+| 69 | 7a | `lib/team/closing.ts`, `leaveWorktree` | a tip that can't be read is null, so one failed read of the two counts as moved; no case found where it matters | |
+| 70 | 7a | `lib/team/stop-in-words.ts` | an install or the gates on main that had ended just before the stop are called stopped | |
+| 71 | 7a | tests of the stop | five breaks that no test notices: `left` with the ending's column, `wayOn` of the first stop, `beginStopSteps` after `startUp`, `stopIsOver` after `stopKeys`, `whyNotTold` in one of its two branches; see review 7a, minor 2 | |
