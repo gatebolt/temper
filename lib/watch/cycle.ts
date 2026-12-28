@@ -6,6 +6,7 @@ import {
   endHoldIfOver,
   mayStartRole,
   tellWhoWaits,
+  tellWhoWaitsNoMore,
   tickBuild,
   type CycleStatus,
 } from './building.ts';
@@ -69,6 +70,19 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await handBackLeftovers(o, ctx);
 }
 
+type EachBoard = (fn: (ctx: Ctx) => Promise<void>) => Promise<void>;
+
+// Only while no card is being built.
+async function mayClaimNext(o: CycleOptions, m: Memo, eachBoard: EachBoard, notToClaim: Set<string>): Promise<boolean> {
+  stopIfUpdated(o, m);
+  await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
+  if (o.signal?.aborted || pausedNow(o, m) || !safetyNetReady(o, m)) return false;
+  await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
+  if (mayStartRole(m)) return true;
+  await eachBoard((ctx) => tellWhoWaits(o, m, ctx));
+  return false;
+}
+
 async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   o.noteOnce = (line: string) => {
     if (!m.noted.has(line)) o.post(line);
@@ -79,7 +93,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   const dropRefused = () => {
     for (const ctx of ctxs.filter((c) => c.refused)) ctxs.splice(ctxs.indexOf(ctx), 1);
   };
-  const eachBoard = async (fn: (ctx: Ctx) => Promise<void>) => {
+  const eachBoard: EachBoard = async (fn) => {
     for (const ctx of [...ctxs]) await onBoard(o, m, ctx, () => fn(ctx));
     dropRefused();
   };
@@ -92,22 +106,13 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   if (o.signal?.aborted) return 'idle';
   dropBuildIfOver(m);
   const notToClaim = new Set<string>();
-  if (m.build === null) {
-    stopIfUpdated(o, m);
-    await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
-    if (o.signal?.aborted) return 'idle';
-    if (pausedNow(o, m) || !safetyNetReady(o, m)) return 'idle';
-    await eachBoard((ctx) => endHoldIfOver(o, m, ctx));
-    if (!mayStartRole(m)) {
-      await eachBoard((ctx) => tellWhoWaits(o, m, ctx));
-      return 'idle';
-    }
-  }
+  if (m.build === null && !(await mayClaimNext(o, m, eachBoard, notToClaim))) return 'idle';
   const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();
   if (!o.signal?.aborted)
     await eachBoard(async (ctx) => {
       await refresh(ctx);
+      await tellWhoWaitsNoMore(o, m, ctx);
       await handBackLeftovers(o, ctx);
     });
   writeStatus(o, m);

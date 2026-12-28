@@ -107,8 +107,9 @@ export type Memo = {
   // By card id: STATUS says that temper goes on with the card, and it has not started yet.
   saidToGoOn: Set<string>;
   // The card that is Blocked as Claude's login or billing needs the user. Until it leaves Blocked, no role starts.
-  // `told`: the cards, by id, whose STATUS says so.
-  claudeHold: { cardId: string; projectId: string; ticket: string; why: 'login' | 'billing'; told: Set<string> } | null;
+  claudeHold: { cardId: string; projectId: string; ticket: string; why: 'login' | 'billing' } | null;
+  // By card id: the card of a hold that its STATUS says it waits for. It can outlast that hold.
+  toldToWait: Map<string, string>;
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;

@@ -1,7 +1,7 @@
 import type { Card } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
-import { waitsForCard } from '../team/core/ticket/story-changes.ts';
+import { goesOnSoon, waitsForCard } from '../team/core/ticket/story-changes.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
@@ -26,18 +26,34 @@ export async function endHoldIfOver(o: CycleOptions, m: Memo, { projectId, board
   });
 }
 
+const isToGoOn = ({ saidToGoOn }: Memo, { id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id);
+
 // Their STATUS says that temper goes on with them.
 export async function tellWhoWaits(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
-  const { claudeHold, saidToGoOn } = m;
+  const { claudeHold, toldToWait } = m;
   if (claudeHold === null) return;
-  const { ticket, told } = claudeHold;
-  const isUntold = ({ id, column }: Card) => column === COLUMN.inProgress && saidToGoOn.has(id) && !told.has(id);
-  for (const card of cards.filter(isUntold)) {
+  const { ticket } = claudeHold;
+  for (const card of cards.filter((one) => isToGoOn(m, one) && toldToWait.get(one.id) !== ticket)) {
     await onCard(o, card.ticket, async () => {
       await continueStory(o, board, card, waitsForCard(ticket));
-      told.add(card.id);
+      toldToWait.set(card.id, ticket);
     });
   }
+}
+
+// Once the hold is over. A card that Kaneo fails on is told at the next poll.
+export async function tellWhoWaitsNoMore(o: CycleOptions, m: Memo, { board, cards }: Ctx): Promise<void> {
+  if (!mayStartRole(m)) return;
+  for (const card of cards.filter(({ id }) => m.toldToWait.has(id))) {
+    await onCard(o, card.ticket, async () => {
+      if (isToGoOn(m, card)) await continueStory(o, board, card, goesOnSoon(false, ticketBeingBuilt(m)));
+      m.toldToWait.delete(card.id);
+    });
+  }
+}
+
+export function ticketBeingBuilt({ build }: Memo): string | null {
+  return build === null || build.isFinished() ? null : build.card.ticket;
 }
 
 // A build that has finished is held until everything it started is gone: until then no pause is acknowledged and no

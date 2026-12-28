@@ -314,6 +314,60 @@ describe('only the user can put Claude right', () => {
     }
   });
 
+  describe('once the hold is over, a card that still waits says so no more', () => {
+    const GOES_ON = 'temper goes on with this card after KAN-1, which is being built';
+    // KAN-1 and KAN-2 have stopped and are told to wait for the card `c`.
+    const twoCardsWait = async ({ isOnAnotherBoard = false } = {}) => {
+      const c = [story({ key: 'c', column: 'Backlog' })];
+      const boards = isOnAnotherBoard ? { cards: [story({ key: 'b' })], other: c } : { cards: [story({ key: 'b' }), ...c] };
+      const holder = isOnAnotherBoard ? 'APP-1' : 'KAN-3';
+      const stopsOnce = { 'architect card': [[FAILS], [HANG]] };
+      const t = await watched({ 'KAN-1': stopsOnce, 'KAN-2': stopsOnce, [holder]: { 'architect card': LOGGED_OUT } }, boards);
+      await untilColumn(t, 's', 'Blocked');
+      await untilColumn(t, 'b', 'Blocked');
+      await t.move('c', 'Ready');
+      await untilColumn(t, 'c', 'Blocked');
+      for (const key of ['s', 'b']) await t.move(key, 'Ready');
+      await assertNobodyStarts(t, 3);
+      assert.deepEqual([now(t, 's'), now(t, 'b')], [waitsForHold(holder), waitsForHold(holder)]);
+      return t;
+    };
+    const writesOf = (text) => fake.requests.filter(({ body }) => JSON.stringify(body ?? '').includes(text)).length;
+
+    for (const [what, options, end] of [
+      ['its card left Blocked', {}, (t) => t.move('c', 'Backlog')],
+      ['its board is no longer watched', { isOnAnotherBoard: true },
+        (t) => write(t.home, { '.config/temper/watch.json': JSON.stringify({ watch: ['Home/kan'] }) })],
+    ]) {
+      test(`as ${what}`, async () => {
+        const t = await twoCardsWait(options);
+        await end(t);
+        await untilSessions(t, 4);
+        await polls(t, 3);
+        assert.deepEqual([sessionTickets(t).at(-1), now(t, 'b')], ['KAN-1', GOES_ON]);
+        assert.equal(writesOf(GOES_ON), 1);
+      });
+    }
+
+    test('also when Kaneo fails at first, which stops nothing else', async () => {
+      const t = await twoCardsWait();
+      let refused = 0;
+      t.fetch = async (url, init) => {
+        if (!String(init?.body).includes(GOES_ON)) return globalThis.fetch(url, init);
+        refused += 1;
+        return new Response('{}', { status: 500 });
+      };
+      await t.move('c', 'Backlog');
+      await untilSessions(t, 4);
+      await polls(t, 2);
+      assert.ok(refused > 0);
+      assert.deepEqual([waitsFor(t), memoOf(t.opts).build.isRunning()], [null, true]);
+      t.fetch = globalThis.fetch;
+      await poll(t);
+      assert.equal(now(t, 'b'), GOES_ON);
+    });
+  });
+
   test('after a restart the first card tests it', async () => {
     const t = await heldBy({ ...architects(LOGGED_OUT), 'KAN-2': { 'architect card': LOGGED_OUT } }, B_AND_C);
     await kill(t);

@@ -103,7 +103,7 @@ function holdOtherCards({ m, card }: Build, { projectId }: Ctx, { result }: Ende
   if (result.kind !== 'unavailable') return;
   const { kind: why } = result.why;
   if (why !== 'login' && why !== 'billing') return;
-  m.claudeHold = { cardId: card.id, projectId, ticket: card.ticket, why, told: new Set() };
+  m.claudeHold = { cardId: card.id, projectId, ticket: card.ticket, why };
 }
 
 // Before the history is saved, so that whatever stops the card then, what the role reported still counts.

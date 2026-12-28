@@ -8,6 +8,7 @@ import { goesOnSoon, temperStopped } from '../team/core/ticket/story-changes.ts'
 import { botId, holdOrBlock, isStopUntold, lostBranch, placeOf, restoreCard, waitsFor } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
+import { ticketBeingBuilt } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
 import { onCard, unlessGithubFails } from './forbidden.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
@@ -64,12 +65,10 @@ async function takeBackThatItGoesOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
 }
 
 async function moveToInProgress(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, isAnswered: boolean): Promise<void> {
-  const { build } = m;
-  const beingBuilt = build === null || build.isFinished() ? null : build.card.ticket;
   // Before STATUS is written, as Kaneo may write it without an answer.
   m.saidToGoOn.add(card.id);
-  m.claudeHold?.told.delete(card.id);
-  await continueStory(o, ctx.board, card, goesOnSoon(isAnswered, beingBuilt));
+  m.toldToWait.delete(card.id);
+  await continueStory(o, ctx.board, card, goesOnSoon(isAnswered, ticketBeingBuilt(m)));
   const why = isAnswered ? 'Going on with your answer' : 'Going on where it stopped';
   if (!(await canStillMove(ctx, card))) return;
   await ctx.board.moveCard(card.id, COLUMN.inProgress, why);
