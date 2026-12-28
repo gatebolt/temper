@@ -86,10 +86,26 @@ describe('when temper looks at a quiet role', () => {
   });
 
   test('not before Claude takes requests again', () => {
-    const looks: Looks = { ...NEVER, notBefore: SPOKE + 4 * HOUR };
+    const { looks } = look(NEVER, 'failed', { started: 15, notBefore: SPOKE + 4 * HOUR });
     assert.deepEqual(
-      [15, 239, 240].map((minutes) => isTimeAfter(minutes, { looks })),
+      [32, 239, 240].map((minutes) => isTimeAfter(minutes, { looks })),
       [false, false, true],
+    );
+  });
+
+  test('a role that spoke shows that Claude answers, so its next silence gets a look before that', () => {
+    const { looks } = look(NEVER, 'failed', { started: -10, spoke: -30, notBefore: SPOKE + 4 * HOUR });
+    assert.deepEqual(
+      [14, 15].map((minutes) => isTimeAfter(minutes, { looks })),
+      [false, true],
+    );
+  });
+
+  test('a role that spoke during the look that failed gets the next one 15 minutes after it', () => {
+    const { looks } = look(NEVER, 'failed', { started: -1, ended: 1, notBefore: SPOKE + 4 * HOUR });
+    assert.deepEqual(
+      [15, 16].map((minutes) => isTimeAfter(minutes, { looks })),
+      [false, true],
     );
   });
 });

@@ -7,7 +7,7 @@ export type Looks = {
   withoutProgress: number;
   lastLookAt: number | null; // when it ended
   lastLook: string | null;
-  notBefore: number | null; // Claude takes no requests until then
+  notBefore: number | null; // Claude takes no requests until then, unless the role speaks
 };
 export type Verdict = {
   result: 'working' | 'no progress' | 'stuck' | 'failed';
@@ -27,7 +27,8 @@ export function isTimeToLook({ now, ...quiet }: Quiet & { now: number }, looks: 
 
 export function nextLookAt({ lastActivityAt, quietMs }: Quiet, { lastLookAt, notBefore }: Looks): number {
   const lookedSinceItSpoke = lastLookAt !== null && lastLookAt > lastActivityAt;
-  return Math.max(lastActivityAt + quietMs, lookedSinceItSpoke ? lastLookAt + LOOK_AGAIN_MS : 0, notBefore ?? 0);
+  if (!lookedSinceItSpoke) return lastActivityAt + quietMs;
+  return Math.max(lastActivityAt + quietMs, lastLookAt + LOOK_AGAIN_MS, notBefore ?? 0);
 }
 
 export function spokeAfterLastLook({ lastLookAt }: Looks, lastActivityAt: number): boolean {
@@ -47,7 +48,7 @@ export function afterLook(
   const before = looksSince(looks, lastActivityAt);
   const spokeDuringLook = lastActivityAt > startedAt;
   if (spokeDuringLook) {
-    return { looks: { withoutProgress: 0, lastLookAt: now, lastLook: null, notBefore }, stopBecause: null };
+    return { looks: { withoutProgress: 0, lastLookAt: now, lastLook: null, notBefore: null }, stopBecause: null };
   }
   const withoutProgress = countWithoutProgress(before.withoutProgress, verdict);
   const lastLook = verdict.result === 'failed' ? before.lastLook : `${verdict.result}, ${verdict.cause}`;

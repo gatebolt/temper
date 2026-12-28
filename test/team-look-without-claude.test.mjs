@@ -145,6 +145,31 @@ describe('looks that Claude takes no requests for', { concurrency: 3 }, () => {
     assert.equal(t.build.waitsFor(), null);
   });
 
+  test('a role that speaks and is quiet again before the reset gets a look, which names the limit again', async () => {
+    const limit = limitUntil(Date.now() + 7 * 24 * 60 * MINUTE);
+    const { t, calls: [first, second] } = await quietArchitect([limit, limit], { commands: ['make one', 'make two'] });
+    await nextLook(t, 1);
+    await t.poll();
+    const onCard = nowOnCard(t);
+    assert.equal(onCard, cannotLook(t, 'your usage limit was reached'));
+    pass(t, 1);
+    first.end();
+    await untilQuietIn(t, second);
+    await untilNow(t, AT_WORK);
+    assert.equal(t.build.waitsFor(), null);
+    pass(t, 14);
+    await pollTimes(t, 2);
+    assert.equal(looksStarted(t), 1);
+    pass(t, 1);
+    await untilLookOnCard(t, 2);
+    await untilNow(t, onCard);
+    assert.equal(t.build.waitsFor().what, 'limit-at-look');
+    pass(t, 600);
+    await pollTimes(t, 3);
+    assert.deepEqual([nowOnCard(t), looksStarted(t)], [onCard, 2]);
+    await assertRoleGoesOn(t);
+  });
+
   test('a limit that resets before the next look is due: the time of that look is named', async () => {
     const { t } = await quietArchitect([limitUntil(Date.now() + 20 * MINUTE)]);
     await nextLook(t, 1);
