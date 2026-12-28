@@ -18,6 +18,7 @@ import type { StopSteps } from './stop-steps.ts';
 
 export type Limits = {
   quietMs: number;
+  contextTokens: number;
   killGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;

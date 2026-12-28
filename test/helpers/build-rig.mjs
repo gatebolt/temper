@@ -190,8 +190,8 @@ function watcherFor({ base }, fake, limits) {
   const o = {
     home, env, paths, claude, pluginDir: ROOT, now: () => Date.now() + clock.ahead, kaneo: { url: fake.url },
     limits: {
-      quietMs: 15 * 60_000, killGraceMs: 300, cardCostLimitUsd: null, uploadLimitBytes: 10 * 1024 * 1024,
-      treeLimitBytes: 10 * 1024 * 1024, ...limits,
+      quietMs: 15 * 60_000, contextTokens: 200_000, killGraceMs: 300, cardCostLimitUsd: null,
+      uploadLimitBytes: 10 * 1024 * 1024, treeLimitBytes: 10 * 1024 * 1024, ...limits,
     },
     secrets: () => m.secrets, post: (line) => posts.push(line), noteOnce: (line) => posts.push(line),
   };

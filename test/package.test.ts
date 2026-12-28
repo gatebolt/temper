@@ -147,6 +147,7 @@ test('the plugin folder resolves to dist from the compiled modules', async () =>
     clone: base,
     projectId: 'p',
     kaneoUrl: 'http://localhost:1',
+    contextTokens: 200_000,
     stateDir: join(base, 's'),
     mirrorsDir: join(base, 'm'),
     safetyNet: { dir: join(base, 'sn'), pkgDir: join(base, 'sp') },

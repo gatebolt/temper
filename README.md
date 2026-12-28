@@ -627,12 +627,14 @@ Run it again at any time to repair the setup.
   `temper boards GateBolt/TEMPER` builds from only those, and `--all` from every one.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
-- **`temper limits`** shows the stall time and the cost limit per card.
+- **`temper limits`** shows the stall time, the cost limit per card and the context limit.
   `temper limits stall 30` sets how long a role is quiet before temper looks at it, and
   how long it waits before each next look: any whole number of minutes from 1. `off`
   means the default, 15. `temper limits cost 40` stops building a card once its sessions
-  have cost $40 (type it without a `$`), and `off` removes that limit. A running watcher
-  uses new limits from its next card. See [Budgets](#budgets).
+  have cost $40 (type it without a `$`), and `off` removes that limit.
+  `temper limits context 150000` sets how full a role's memory may get, in tokens: any
+  whole number from 100000. `off` means the default, 200000. A running watcher uses new
+  limits from its next card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
@@ -1194,6 +1196,11 @@ There is no total time limit, and no cost limit unless you set one:
 - **Cost.** `temper limits cost 40` caps a card at $40, summed over all its sessions.
   It is checked before each role starts, so one session can run past it. The card then
   goes to Blocked. A running watcher picks the change up from its next card.
+- **Context.** A role's memory may hold 200,000 tokens by default, and
+  `temper limits context 150000` makes that 150,000. The lowest is 100,000, as Claude Code
+  accepts no less. temper passes the limit to each role's Claude Code session. Claude Code
+  compacts a full memory, that is, it replaces what it holds with a summary. It can do so
+  somewhat later than the limit. A running watcher uses a new limit from its next card.
 - **Stall.** A role that prints nothing for the stall time gets a look. 15 minutes is the
   default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
   Investigator, in a session of its own beside the role, reads the role's log and worktree,
@@ -1660,7 +1667,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it, and the wait before each next look: a whole number from 1; absent means 15) and `cardCostLimitUsd` (absent means no limit), both set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it, and the wait before each next look: a whole number from 1; absent means 15), `cardCostLimitUsd` (absent means no limit) and `contextTokens` (how full a role's memory may get, in tokens: a whole number from 100000; absent means 200000), all three set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |

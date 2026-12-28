@@ -25,15 +25,19 @@ function vm({ settings = '{}' }: { settings?: string | null } = {}) {
   };
 }
 
-const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
+const USAGE =
+  'say which: temper limits stall <minutes>|off, temper limits cost <dollars>|off or temper limits context <tokens>|off';
 const LATER = 'A running watcher uses it from its next card.';
 
-test('no argument shows the stall time in use and the cost limit', async () => {
+test('no argument shows the stall time, the cost limit and the context limit in use', async () => {
   for (const [settings, said] of [
-    ['{}', 'Stall: 15 min. Cost per card: off.'],
-    ['{"stallMinutes": 5}', 'Stall: 5 min. Cost per card: off.'],
-    [null, 'Stall: 15 min. Cost per card: off.'],
-    ['{"stallMinutes": 30, "cardCostLimitUsd": 40}', 'Stall: 30 min. Cost per card: $40.00.'],
+    ['{}', 'Stall: 15 min. Cost per card: off. Context: 200,000 tokens.'],
+    ['{"stallMinutes": 5}', 'Stall: 5 min. Cost per card: off. Context: 200,000 tokens.'],
+    [null, 'Stall: 15 min. Cost per card: off. Context: 200,000 tokens.'],
+    [
+      '{"stallMinutes": 30, "cardCostLimitUsd": 40, "contextTokens": 150000}',
+      'Stall: 30 min. Cost per card: $40.00. Context: 150,000 tokens.',
+    ],
   ] as const) {
     const t = vm({ settings });
     assert.equal(await t.limits(), 0);
@@ -81,6 +85,55 @@ test('stall off and cost off remove the key', async () => {
   assert.match(t.events(), /limits: cost off — set by temper limits cost off\n$/);
 });
 
+test('context 150000 writes contextTokens, keeps other settings and logs it', async () => {
+  const t = vm({ settings: '{"cardCostLimitUsd": 40}' });
+  assert.equal(await t.limits('context', '150000'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40, contextTokens: 150_000 });
+  assert.equal(t.output(), `Context limit set to 150,000 tokens. ${LATER}`);
+  assert.match(t.events(), /limits: context 150,000 tokens — set by temper limits context 150000\n$/);
+});
+
+test('context 100000, the lowest value, is accepted', async () => {
+  const t = vm();
+  assert.equal(await t.limits('context', '100000'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { contextTokens: 100_000 });
+});
+
+test('context off removes the key and says the default', async () => {
+  const t = vm({ settings: '{"stallMinutes": 30, "contextTokens": 150000}' });
+  assert.equal(await t.limits('context', 'off'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { stallMinutes: 30 });
+  assert.equal(t.output(), `Context limit set to 200,000 tokens, the default. ${LATER}`);
+  assert.match(t.events(), /limits: context 200,000 tokens — set by temper limits context off\n$/);
+});
+
+test('setting the context limit it has says already and writes nothing', async () => {
+  const text = '{"contextTokens": 150000}';
+  const t = vm({ settings: text });
+  assert.equal(await t.limits('context', '150000'), 0);
+  assert.equal(t.output(), 'The context limit is already 150,000 tokens.');
+  assert.equal(t.read(), text);
+  const off = vm();
+  assert.equal(await off.limits('context', 'off'), 0);
+  assert.equal(off.output(), 'The context limit is already 200,000 tokens, the default.');
+  assert.equal(off.read(), '{}');
+  assert.equal(existsSync(statePaths(t.home).events), false);
+  assert.equal(existsSync(statePaths(off.home).events), false);
+});
+
+test('a context limit that Claude Code would not use is refused with the lowest value, and nothing is written', async () => {
+  const text = '{"contextTokens": 150000}';
+  for (const value of ['99999', '0', '1.5', '200k', 'abc', '-5', '99999999999999999999']) {
+    const t = vm({ settings: text });
+    assert.equal(await t.limits('context', value), 1, value);
+    assert.equal(
+      t.stderr(),
+      'context must be a whole number of tokens, or off. The lowest is 100,000, as Claude Code accepts no less',
+    );
+    assert.equal(t.read(), text);
+  }
+});
+
 test('setting the value it has says already and writes nothing', async () => {
   const text = '{"stallMinutes": 30, "cardCostLimitUsd": 40}';
   const t = vm({ settings: text });
@@ -107,7 +160,7 @@ test('stall 1 is stored as it is', async () => {
   assert.match(t.events(), /limits: stall 1 min — set by temper limits stall 1\n$/);
 });
 
-test('the help says what a stall time and off do', async () => {
+test('the help says what a stall time, a context limit and off do', async () => {
   const t = vm();
   assert.equal(await t.limits('--help'), 0);
   const lines = t
@@ -121,7 +174,16 @@ test('the help says what a stall time and off do', async () => {
     ),
     help,
   );
-  assert.ok(help.includes('off Removes the cost limit, or sets the stall time back to 15.'), help);
+  assert.ok(
+    help.includes(
+      "context <tokens> How full a role's memory may get: a whole number from 100000, the lowest that Claude Code accepts. Off means 200000.",
+    ),
+    help,
+  );
+  assert.ok(
+    help.includes('off Removes the cost limit, or sets the stall time back to 15 and the context limit to 200000.'),
+    help,
+  );
   assert.match(help, /A running watcher uses new limits from its next card\.$/);
   assert.doesNotMatch(help, /no effect/i);
 });
@@ -163,7 +225,7 @@ test('bad values are refused and nothing is written', async () => {
 });
 
 test('a wrong shape is a usage error', async () => {
-  for (const args of [['stall'], ['stall', '30', 'extra'], ['speed', '3']]) {
+  for (const args of [['stall'], ['stall', '30', 'extra'], ['context'], ['speed', '3']]) {
     const t = vm();
     assert.equal(await t.limits(...args), 2, args.join(' '));
     assert.match(t.stderr(), new RegExp(USAGE.replace(/[|<>]/g, '\\$&')));
@@ -196,6 +258,7 @@ test('every key limits writes to watch.json is one temper knows', async () => {
   };
   assert.equal(await t.limits('stall', '30'), 0, t.output());
   assert.equal(await t.limits('cost', '5'), 0, t.output());
+  assert.equal(await t.limits('context', '150000'), 0, t.output());
   assertKnown();
   assert.equal(await t.limits('stall', 'off'), 0, t.output());
   assertKnown();

@@ -382,7 +382,7 @@ test('the help lists the commands in order, each with what it does', async () =>
   rotate       Replace the GitHub token or AI Snr Dev's Kaneo password.
   boards       Set which boards the watcher builds from, or show them.
   auto-update  Switch the nightly self-update on or off, or say which is set.
-  limits       Show or set the stall time and the cost limit per card.
+  limits       Show or set the stall time, the cost limit per card and the context limit.
   logs         Follow what the watcher is doing.
   tree         Show a build's agents as a live tree.
   session      Show a build's readable record, live.

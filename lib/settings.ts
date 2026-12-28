@@ -38,14 +38,14 @@ const snapshotHook = ({ worktree, file }: SnapshotPaths, nodePath: string) => ({
 // Safety Net runs first, on every tool; temper's guard then adds the rules Safety Net can't express. A leading
 // `/` makes a permission path absolute.
 export function buildSettings({
-  guardScript, contextFile, safetyNet, keyFile, botFile, snapshots, nodePath = process.execPath,
+  guardScript, contextFile, safetyNet, keyFile, botFile, contextTokens, snapshots, nodePath = process.execPath,
 }: {
   guardScript: string; contextFile: string; safetyNet: SafetyNetPaths; keyFile: string; botFile?: string;
-  snapshots: SnapshotPaths; nodePath?: string;
+  contextTokens: number; snapshots: SnapshotPaths; nodePath?: string;
 }) {
   return {
     // NODE_USE_ENV_PROXY so temper-board reaches Kaneo through a proxy.
-    env: { NODE_USE_ENV_PROXY: '1' },
+    env: { NODE_USE_ENV_PROXY: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextTokens) },
     permissions: {
       deny: [...BASH_DENIES, `Read(/${keyFile})`, ...(botFile ? [botFile, botTempOf(botFile)].map((file) => `Read(/${file})`) : []), `Edit(/${safetyNet.dir}/**)`, `Write(/${safetyNet.dir}/**)`],
     },
@@ -69,12 +69,12 @@ export function buildSettings({
 // worktrees folder in the clone.
 export function writeSessionSettings({
   out, clone: givenClone, projectId, kaneoUrl, composeProject, stateDir, mirrorsDir, trashDir,
-  protectedDirs, readOnlyDir, safetyNet, keyFile, botFile, snapshots,
+  protectedDirs, readOnlyDir, safetyNet, keyFile, botFile, contextTokens, snapshots,
 }: {
   out: string; clone: string; projectId: string; kaneoUrl: string; composeProject?: string;
   stateDir: string; mirrorsDir: string; trashDir?: string; protectedDirs?: string[]; readOnlyDir?: string;
   safetyNet: SafetyNetPaths;
-  keyFile: string; botFile?: string; snapshots: SnapshotPaths;
+  keyFile: string; botFile?: string; contextTokens: number; snapshots: SnapshotPaths;
 }) {
   if (!URL.canParse(kaneoUrl)) throw new Error('the Kaneo URL is not a URL');
   const clone = realpathSync(givenClone);
@@ -90,7 +90,9 @@ export function writeSessionSettings({
     ...(trashDir ? { trashDir } : {}), ...(protectedDirs?.length ? { protectedDirs } : {}),
     ...(readOnlyDir ? { readOnlyDir } : {}) };
   writeFileSync(contextFile, `${JSON.stringify(context, null, 2)}\n`);
-  const settings = buildSettings({ guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile, snapshots });
+  const settings = buildSettings({
+    guardScript: GUARD_BIN, contextFile, safetyNet, keyFile, botFile, contextTokens, snapshots,
+  });
   writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   const envFile = path.join(dir, `${stem}.env.sh`);
   writeFileSync(envFile, envFileText({ composeProject }));
