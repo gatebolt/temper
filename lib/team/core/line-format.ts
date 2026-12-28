@@ -31,3 +31,7 @@ export function listLines(key: string, items: readonly string[]): string[] {
 export function valueOrListLines(key: string, values: readonly string[]): string[] {
   return values.length === 1 ? [`${key}: ${values[0]}`] : listLines(key, values);
 }
+
+export function minutesInWords(minutes: number): string {
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}

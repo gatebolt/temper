@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { quietMsFrom } from '../lib/team/core/decisions/quiet-role.ts';
 import { count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import { closeBuildRigs, DONE, GOOD_WORK, HANG, openBuildRigs, rolesThatRan, SECRET, teamScript } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
@@ -37,6 +38,8 @@ const cannotLook = (t, why) =>
   `the Architect is quiet, and the Investigator can't look at it before ${timeOnCard(t)} UTC: ${why}. temper leaves the role alone meanwhile`;
 const outageOnCard = (t) => cannotLook(t, `Claude took no requests (${ERROR})`);
 const minutesLeft = (t) => Math.round((Date.parse(t.build.waitsFor().until) - t.o.now()) / MINUTE);
+const untilRecorded = (t, times) =>
+  t.pollUntil(() => recorded(t, 'result').length === times, `look ${times} in the record`);
 const untilNow = (t, text) => t.pollUntil(() => nowOnCard(t) === text, `STATUS to say: ${text}`);
 
 async function loggedOutLook(options) {
@@ -181,7 +184,7 @@ describe('looks that Claude takes no requests for', { concurrency: 3 }, () => {
     const { t } = await quietArchitect([OUTAGE, OUTAGE, OUTAGE, SAYS_WORKING]);
     for (let times = 1; times <= 3; times += 1) {
       pass(t, 15);
-      await t.pollUntil(() => recorded(t, 'result').length === times, `look ${times} in the record`);
+      await untilRecorded(t, times);
       await t.poll();
       assert.equal(nowOnCard(t), outageOnCard(t));
       assert.deepEqual([t.build.waitsFor().what, minutesLeft(t)], ['outage-at-look', 15]);
@@ -192,6 +195,30 @@ describe('looks that Claude takes no requests for', { concurrency: 3 }, () => {
     await nextLook(t, 2);
     await untilNow(t, AT_WORK);
     assert.equal(t.build.waitsFor(), null);
+  });
+
+  test('with a stall time of 1 minute, the looks during an outage come further and further apart', async () => {
+    const { t } = await quietArchitect([OUTAGE, OUTAGE, OUTAGE], { limits: { quietMs: quietMsFrom(1) } });
+    for (const [times, minutesBefore, minutesAfter] of [[1, 1, 1], [2, 1, 2], [3, 2, 4]]) {
+      pass(t, minutesBefore);
+      await untilRecorded(t, times);
+      assert.equal(minutesLeft(t), minutesAfter);
+    }
+  });
+
+  test('with a stall time of 1 minute, a role that speaks during an outage starts the waits again', async () => {
+    const { t, calls: [first, second] } = await quietArchitect([OUTAGE, OUTAGE, OUTAGE], {
+      commands: ['make one', 'make two'], limits: { quietMs: quietMsFrom(1) },
+    });
+    pass(t, 1);
+    await untilRecorded(t, 1);
+    pass(t, 1);
+    await untilRecorded(t, 2);
+    first.end();
+    await untilQuietIn(t, second);
+    pass(t, 1);
+    await untilRecorded(t, 3);
+    assert.equal(minutesLeft(t), 1);
   });
 
   test('while the next look is at work, it is not said that there can be none', async () => {

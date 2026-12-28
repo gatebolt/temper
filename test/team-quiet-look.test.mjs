@@ -17,8 +17,8 @@ import {
 import { git } from './helpers/card-repo.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
-  assertRoleGoesOn, logOf, longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect,
-  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, SAYS_WORKING, saysStuckAt, stateOfCard, untilLookOnCard, untilLookStarted, untilQuietIn,
+  assertRoleGoesOn, logOf, LONG_TEST, longCall, looksOnCard, looksStarted, MINUTE, nextLook, pass, pollTimes, quietArchitect,
+  recorded, reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, SAYS_WORKING, saysStuckAt, stateOfCard, untilLookOnCard, untilLookStarted, untilQuietIn,
 } from './helpers/quiet-role.mjs';
 
 const GOOD_ARCHITECT = GOOD_WORK['architect card'];
@@ -283,6 +283,17 @@ test('with a stall time of 60 minutes, a role gets no look after 59 and one afte
   pass(t, 1);
   await untilLookOnCard(t);
   assert.match(t.comment('STATUS'), /looked at the Architect, quiet for 60 minutes: working/);
+});
+
+test('with a stall time of 1 minute, a role gets a look after 1 minute and the next one a minute later', async () => {
+  const { t } = await quietArchitect(SAYS_WORKING, { limits: { quietMs: quietMsFrom(1) } });
+  pass(t, 1);
+  await untilLookOnCard(t);
+  assert.match(t.comment('STATUS'), /looked at the Architect, quiet for 1 minute: working/);
+  assert.deepEqual(recorded(t, 'running'), [`${LONG_TEST}, for 1 minute`]);
+  pass(t, 1);
+  await untilLookOnCard(t, 2);
+  assert.match(t.comment('STATUS'), /quiet for 2 minutes: working/);
 });
 
 describe('what the role did during a look', () => {

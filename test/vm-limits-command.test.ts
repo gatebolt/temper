@@ -31,7 +31,7 @@ const LATER = 'A running watcher uses it from its next card.';
 test('no argument shows the stall time in use and the cost limit', async () => {
   for (const [settings, said] of [
     ['{}', 'Stall: 15 min. Cost per card: off.'],
-    ['{"stallMinutes": 5}', 'Stall: 15 min. Cost per card: off.'],
+    ['{"stallMinutes": 5}', 'Stall: 5 min. Cost per card: off.'],
     [null, 'Stall: 15 min. Cost per card: off.'],
     ['{"stallMinutes": 30, "cardCostLimitUsd": 40}', 'Stall: 30 min. Cost per card: $40.00.'],
   ] as const) {
@@ -70,8 +70,11 @@ test('stall off and cost off remove the key', async () => {
   const t = vm({ settings: '{"stallMinutes": 30, "cardCostLimitUsd": 40}' });
   assert.equal(await t.limits('stall', 'off'), 0, t.output());
   assert.deepEqual(JSON.parse(t.read()), { cardCostLimitUsd: 40 });
-  assert.equal(t.output(), 'Stall set to 15 min, the shortest time.');
+  assert.equal(t.output(), `Stall set to 15 min, the default. ${LATER}`);
   assert.match(t.events(), /limits: stall 15 min — set by temper limits stall off\n$/);
+  const fifteen = vm({ settings: '{"stallMinutes": 15}' });
+  assert.equal(await fifteen.limits('stall', 'off'), 0, fifteen.output());
+  assert.equal(fifteen.output(), `Stall set to 15 min, the default. ${LATER}`);
   assert.equal(await t.limits('cost', 'off'), 0);
   assert.deepEqual(JSON.parse(t.read()), {});
   assert.match(t.output(), new RegExp(`Cost limit off\\. ${LATER}$`));
@@ -88,7 +91,7 @@ test('setting the value it has says already and writes nothing', async () => {
   assert.equal(t.read(), text);
   const off = vm();
   assert.equal(await off.limits('stall', 'off'), 0);
-  assert.equal(off.output(), 'The stall limit is already 15 min.');
+  assert.equal(off.output(), 'The stall limit is already 15 min, the default.');
   assert.equal(await off.limits('cost', 'off'), 0);
   assert.match(off.output(), /The cost limit is already off\.$/);
   assert.equal(off.read(), '{}');
@@ -96,25 +99,12 @@ test('setting the value it has says already and writes nothing', async () => {
   assert.equal(existsSync(statePaths(t.home).events), false);
 });
 
-test('a stall time of less than 15 minutes is kept as 15, and says so', async () => {
-  for (const settings of ['{}', '{"stallMinutes": 5}']) {
-    const t = vm({ settings });
-    assert.equal(await t.limits('stall', '5'), 0, t.output());
-    assert.deepEqual(JSON.parse(t.read()), { stallMinutes: 15 });
-    assert.equal(t.output(), 'Stall set to 15 min: temper looks at a quiet role after 15 minutes at the earliest.');
-    assert.match(t.events(), /limits: stall 15 min — set by temper limits stall 5\n$/);
-  }
-});
-
-test('a shorter stall time than the 15 minutes that are set says that 15 is the shortest', async () => {
-  const text = '{"stallMinutes": 15}';
-  const t = vm({ settings: text });
-  assert.equal(await t.limits('stall', '5'), 0);
-  assert.equal(
-    t.output(),
-    'The stall limit is already 15 min: temper looks at a quiet role after 15 minutes at the earliest.',
-  );
-  assert.equal(t.read(), text);
+test('stall 1 is stored as it is', async () => {
+  const t = vm();
+  assert.equal(await t.limits('stall', '1'), 0, t.output());
+  assert.deepEqual(JSON.parse(t.read()), { stallMinutes: 1 });
+  assert.equal(t.output(), `Stall set to 1 min. ${LATER}`);
+  assert.match(t.events(), /limits: stall 1 min — set by temper limits stall 1\n$/);
 });
 
 test('the help says what a stall time and off do', async () => {
@@ -126,7 +116,9 @@ test('the help says what a stall time and off do', async () => {
     .map((line) => line.trim().replace(/ +/g, ' '));
   const help = lines.join(' ');
   assert.ok(
-    help.includes('stall <minutes> How long a role is quiet before temper looks at it: at least 15. Off means 15.'),
+    help.includes(
+      'stall <minutes> How long a role is quiet before temper looks at it, and then between looks: a whole number from 1. Off means 15.',
+    ),
     help,
   );
   assert.ok(help.includes('off Removes the cost limit, or sets the stall time back to 15.'), help);

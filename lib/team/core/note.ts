@@ -1,7 +1,7 @@
 import { oneLine } from '../../watch/text.ts';
 import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
-import { listLines, valueOrListLines } from './line-format.ts';
+import { listLines, minutesInWords, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
 import { retryNoteText } from './retry-note.ts';
 import type { Finding, Note, Questions, RequestedChange, RetryNote } from './types.ts';
@@ -101,7 +101,7 @@ function namedValueLines(note: UnlistedNote): string[] {
 
 function quietSessionLines(note: Extract<Note, { reason: 'quiet-session' }>): string[] {
   return [
-    `quiet for: ${note.quietMinutes} minutes`,
+    `quiet for: ${minutesInWords(note.quietMinutes)}`,
     `running now: ${note.runningNow ?? 'none'}`,
     `log: ${note.log}`,
     `worktree: ${note.worktree}`,
