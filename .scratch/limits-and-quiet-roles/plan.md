@@ -57,7 +57,7 @@ Four sessions, decided by the user on 2026-12-27. This replaces two tasks per se
 - For every push with a new slow test file, measure the CI split first: `.superpowers/sdd/plan/fit/` has the scripts, and the ledger says how. 34 jobs now.
 - Builders run `pnpm exec eslint` and `pnpm exec prettier --check` on the files that they changed, as lint failed in CI three times.
 
-**For the final session:** look first at 36 and 28's rest (33) in `minor-findings.md`. The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33). The live test also checks that GitHub accepts a draft for a pull request that is a draft already, and that no Tailscale address or folder shows on the pull request.
+**For the final session:** look first at 36 and 28's rest (33) in `minor-findings.md`. Find out why the probe of 65 never exited: whether temper's own code holds something open. The pull request's text needs the two points for the release: update when no card is half built (ruling 28), and look for open pull requests with an old "temper has restarted" reply (ruling 33). The live test also checks that GitHub accepts a draft for a pull request that is a draft already, and that no Tailscale address or folder shows on the pull request.
 
 **Real size so far:** tasks 1 to 6 are 2,830 added lines in `lib` and `scripts` against main. Tasks 7 and 8 were planned at about 610; at the rate so far the whole comes to about 4,000.
 
