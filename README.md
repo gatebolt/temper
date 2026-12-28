@@ -1208,10 +1208,10 @@ There is no total time limit, and no cost limit unless you set one:
   billing problem, the Investigator can't look: temper leaves the role alone, the card's
   STATUS says what is wrong and how to put it right, and `temper status` names the problem
   and the card. The next look still comes after the stall time. When a look meets your
-  usage limit or an outage of Claude, the role is left alone too, and STATUS and `temper
-  status` say why it can't be looked at, and when the next look comes at the earliest. In
-  an outage with a short stall time, the looks come further and further apart, up to 15
-  minutes.
+  usage limit or an outage of Claude, the role is left alone too, and STATUS and
+  `temper status` say why it can't be looked at, and when the next look comes at the
+  earliest. In an outage with a short stall time, the looks come further and further
+  apart, up to 15 minutes.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
