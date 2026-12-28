@@ -259,21 +259,25 @@ describe('on a new computer', () => {
       assert.equal(count(newest(t, 'PROGRESS'), '- temper: conflict in'), 1, newest(t, 'PROGRESS'));
     });
 
-    test('the user rebased the commits after the first review: the Architect looks first', async () => {
+    test('the user rebased the branch onto a newer main: the Architect looks first', async () => {
       const t = await built({ 'architect card': [session(...GOOD_WORK['architect card']), [HANG]] });
       await pollUntil(t, () => nowOnCard(t) === READY_TO_MERGE, 'the card to be ready to merge');
-      const [, reviewed] = /- reviewer, task 1, round 1: passed, \w+\.\.(\w+),/.exec(newest(t, 'PROGRESS'));
+      const { seed } = t.repos['o/app'];
+      commitFiles(seed, { 'lib/theirs.ts': 'export {};\n' });
+      git(['-C', seed, 'push', '-q', 'origin', 'main']);
       const theirs = join(t.base, 'rebased');
       git(['clone', '-q', '-b', BRANCH, remote(t), theirs]);
-      git([...ID, '-C', theirs, 'rebase', '-q', '--force-rebase', reviewed]);
+      git([...ID, '-C', theirs, 'rebase', '-q', 'origin/main']);
       git(['-C', theirs, 'push', '-q', '--force']);
       await goToNewComputer(t);
       t.setGh({ permissions: { ana: 'write' } });
       comments(t, 1, BUTTON);
-      await pollUntil(t, () => rolesThatRan(t).length > TEAM.length, 'the Architect to start');
+      const isOver = () => rolesThatRan(t).length > TEAM.length || t.columnNow('s') === 'Blocked';
+      await pollUntil(t, isOver, 'the Architect to start');
       assert.deepEqual([rolesThatRan(t), t.needsYou('s')], [[...TEAM, 'architect card'], []]);
-      assert.equal(count(newest(t, 'PROGRESS'), '- temper: could not tell where the card was:'), 1, newest(t, 'PROGRESS'));
-      assert.equal(count(newest(t, 'PROGRESS'), '- you: commented on the pull request, comment-1\n'), 1, newest(t, 'PROGRESS'));
+      const progress = newest(t, 'PROGRESS');
+      assert.equal(count(progress, '- temper: could not tell where the card was: "PROGRESS names commits that are not in the branch'), 1, progress);
+      assert.equal(count(progress, '- you: commented on the pull request, comment-1\n'), 1, progress);
     });
 
     test("temper was killed between PROGRESS and the label: landing's gates run before In Review", async () => {

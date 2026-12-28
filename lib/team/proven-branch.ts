@@ -6,9 +6,9 @@ import { openWorktree } from './card-worktree.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { criteriaOf } from './core/criteria.ts';
 import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
-import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
+import type { BranchReports, Walk } from './core/decisions/walk-the-chain.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import type { RecordedPlace } from './core/ticket/read-progress.ts';
+import type { Refusal } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
@@ -22,7 +22,7 @@ export type ProvenBranch = {
   installCommand: string | null;
 };
 type OnBranch = { ctx: Ctx; card: Card; names: CardNames };
-type Known = { recorded: RecordedPlace | null; elsewhere: Elsewhere; takesFromGithub: boolean };
+type Known = { walkBy: (reports: BranchReports) => Walk | Refusal; takesFromGithub: boolean };
 
 export const CANNOT_GO_ON = 'temper could not go on with the card';
 
@@ -43,7 +43,7 @@ export function opened(ctx: Ctx, names: CardNames): CardWorktree | Cannot {
 // The card's worktree, and the steps that the reports and the commits on its branch prove.
 export function provenBranch(
   { ctx, card, names }: OnBranch,
-  { recorded, elsewhere, takesFromGithub }: Known,
+  { walkBy, takesFromGithub }: Known,
 ): ProvenBranch | Cannot {
   const { ticket, slug, branch } = names;
   const criteria = criteriaOf(card.description);
@@ -55,7 +55,7 @@ export function provenBranch(
   // What it refuses is told when the card goes on: here the branch counts as it is in the clone.
   if (takesFromGithub) worktree.takeFromGithub();
   const reports = branchReports(worktree, slug);
-  const walk = walkTheChain(recorded, reports, elsewhere);
+  const walk = walkBy(reports);
   if ('refused' in walk) return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch) };
   const settings = readRepoSettings(ctx.host, ctx.main);
   if ('refused' in settings) {

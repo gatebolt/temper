@@ -20,7 +20,7 @@ import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
 import { leftToUser } from './core/decisions/stops.ts';
-import type { BranchReports, Elsewhere, Walk } from './core/decisions/walk-the-chain.ts';
+import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { asksForAnswer } from './core/decisions/ways-on.ts';
 import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
 import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
@@ -205,13 +205,11 @@ function restore(
   const { o, ctx, card } = on;
   const { names, place, comments } = found;
   const wasAt = place?.now ?? NOTHING;
+  const recorded = place === null ? null : withStop(place);
+  const said = elsewhere(o, comments, saidOnPullRequest(ctx, place, pullRequest));
   const proven = provenBranch(
     { ctx, card, names },
-    {
-      recorded: place === null ? null : withStop(place),
-      elsewhere: elsewhere(o, comments, saidOnPullRequest(ctx, place, pullRequest)),
-      takesFromGithub: true,
-    },
+    { walkBy: (reports) => walkTheChain(recorded, reports, said), takesFromGithub: true },
   );
   if ('cannot' in proven) return proven;
   const { onTeam, worktree, walk, reports, installCommand } = proven;

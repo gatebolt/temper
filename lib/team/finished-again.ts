@@ -6,8 +6,15 @@ import type { CardNames } from './card-types.ts';
 import { cardNames, namesOfBranch } from './card-worktree.ts';
 import { commitAtStop, eventsToGoOnFrom } from './core/decisions/restored-place.ts';
 import { stopped } from './core/decisions/stops.ts';
+import {
+  walkOfRebased,
+  walkTheChain,
+  type BranchReports,
+  type Elsewhere,
+  type Walk,
+} from './core/decisions/walk-the-chain.ts';
 import type { RecordedPlace } from './core/ticket/read-progress.ts';
-import type { PrComment } from './core/types.ts';
+import type { PrComment, Refusal } from './core/types.ts';
 import { isWork, markReadyToMerge, type FinishedCard } from './finished-cards.ts';
 import { branchesOnGithub } from './mirror-git.ts';
 import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
@@ -36,12 +43,17 @@ export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Prom
     const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
     if (pullRequest?.isOpen === false) return null;
     const said = saidOnPullRequest(ctx, place, pullRequest);
-    const known = { recorded: place, elsewhere: elsewhere(o, comments, said), takesFromGithub: false };
-    const proven = provenBranch({ ctx, card, names }, known);
+    const walkBy = (reports: BranchReports) => walkOfFinished(place, reports, elsewhere(o, comments, said));
+    const proven = provenBranch({ ctx, card, names }, { walkBy, takesFromGithub: false });
     if ('cannot' in proven) return proven;
     const isOnGithub = pullRequest !== null || branchesOnGithub(ctx).includes(names.branch);
     return { finished: finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven), said };
   });
+}
+
+function walkOfFinished(place: RecordedPlace, reports: BranchReports, said: Elsewhere): Walk | Refusal {
+  const walk = walkTheChain(place, reports, said);
+  return 'refused' in walk ? walkOfRebased(place, reports, said) : walk;
 }
 
 // Null when there is no sign that the team has finished it.

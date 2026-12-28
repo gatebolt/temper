@@ -44,6 +44,7 @@ type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 type WrittenStep = { name: HandoffName; firstCommit: string; commit: string };
 
 const NO_PROGRESS = 'PROGRESS was not there';
+const COMMITS_ARE_GONE = 'PROGRESS names commits that are not in the branch';
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourself';
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
@@ -54,7 +55,19 @@ export function walkTheChain(
   reports: BranchReports,
   elsewhere: Elsewhere,
 ): Walk | Refusal {
-  const walked = recorded === null ? walkReports(reports) : walkEvents(recorded.events, reports, elsewhere);
+  const walked =
+    recorded === null ? walkReports(reports, NO_PROGRESS) : walkEvents(recorded.events, reports, elsewhere);
+  return walkFrom(walked, reports);
+}
+
+// For a finished card when no code can be proven with PROGRESS, as people rebase a pull request: the reports are still in
+// the branch. The comments of people are only in PROGRESS, so all of them are read once more.
+export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
+  const commentedLater = commentedIn(events, elsewhere);
+  return walkFrom({ ...walkReports(reports, COMMITS_ARE_GONE), commentedLater }, reports);
+}
+
+function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {
   const proven = walked.unclear === null ? walked : withAllCodeReviewed(walked, reports);
   if ('refused' in proven) return proven;
   const { events, provenUpTo, unclear } = proven;
@@ -79,9 +92,7 @@ function walkEvents(recorded: readonly Recorded[], reports: BranchReports, elsew
     const event = provenEvent(one, events, reports, elsewhere);
     if ('refused' in event) {
       const kept = withoutOpenLook(events);
-      const commentedLater = recorded
-        .slice(kept.length)
-        .flatMap((later) => (later.kind === 'commented' ? [commentedWith(later.comments, elsewhere)] : []));
+      const commentedLater = commentedIn(recorded.slice(kept.length), elsewhere);
       return { events: kept, provenUpTo: newestCommit(kept, reports), unclear: event.refused, commentedLater };
     }
     events.push(event);
@@ -122,6 +133,10 @@ function provenEvent(
     default:
       return recorded;
   }
+}
+
+function commentedIn(recorded: readonly Recorded[], elsewhere: Elsewhere): Commented[] {
+  return recorded.flatMap((one) => (one.kind === 'commented' ? [commentedWith(one.comments, elsewhere)] : []));
 }
 
 function commentedWith(ids: readonly string[], { prComments }: Elsewhere): Commented {
@@ -256,7 +271,7 @@ function checkedStep(event: CardEvent): string[] {
   return [`${roleAtWork(event.handoff)}: its report and its commits are in the branch`];
 }
 
-function walkReports(reports: BranchReports): Proven {
+function walkReports(reports: BranchReports, whyByReports: string): Proven {
   const written = stepsIn(reports.all());
   const events: CardEvent[] = [];
   const commentedLater: Commented[] = []; // the branch doesn't show them
@@ -264,12 +279,12 @@ function walkReports(reports: BranchReports): Proven {
   for (const [index, step] of written.entries()) {
     const found = foundStep(step, written[index + 1], { events, provenUpTo }, reports);
     if ('refused' in found) {
-      return { events, provenUpTo, unclear: `${NO_PROGRESS}. ${aboutStep(step.name, found).refused}`, commentedLater };
+      return { events, provenUpTo, unclear: `${whyByReports}. ${aboutStep(step.name, found).refused}`, commentedLater };
     }
     events.push(...found);
     provenUpTo = step.commit;
   }
-  return { events, provenUpTo, unclear: `${NO_PROGRESS}, and the branch has no report`, commentedLater };
+  return { events, provenUpTo, unclear: `${whyByReports}, and the branch has no report`, commentedLater };
 }
 
 function stepsIn(all: ReturnType<BranchReports['all']>): WrittenStep[] {

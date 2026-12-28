@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
-import { walkTheChain, type BranchReports, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
+import {
+  walkOfRebased,
+  walkTheChain,
+  type BranchReports,
+  type Walk,
+} from '../lib/team/core/decisions/walk-the-chain.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
@@ -540,6 +545,33 @@ test('code without any proven step is refused', () => {
   }
   const nothingWritten = { ...ON_REVIEWED.reports, ...CODE, all: () => [] };
   assert.deepEqual(walkTheChain(null, nothingWritten, ON_REVIEWED.elsewhere), refusal);
+});
+
+// As after a rebase: the reports are in the branch, and no commit that PROGRESS names is.
+function walkedRebased({ recorded, reports, elsewhere }: CardOnBranch): Walk {
+  const walk = walkOfRebased(recorded, { ...reports, filesSince: () => [] }, elsewhere);
+  assert.ok(!('refused' in walk), 'refused' in walk ? walk.refused : '');
+  return walk;
+}
+
+test('a finished card that was rebased goes on by the reports on its branch', () => {
+  const walk = walkedRebased(cardWith(FINISHED_CARD));
+  assert.match(walk.unclear ?? '', /^PROGRESS names commits that are not in the branch\./);
+  assert.deepEqual(kindsAndNames(walk).slice(-2), ['base-merged', 'round qa card r1']);
+  assert.deepEqual(playedOn(walk), ['clear-scratch', 'check card r1', 'land']);
+});
+
+test('each pull request comment that was taken before a rebase is kept, once', () => {
+  const later = commented({ id: 'line-2', author: 'ana', text: 'And move it', place: null });
+  const { events } = follow(twoTasks, {}, COMMENTED);
+  const walk = walkedRebased(cardWith([...events, later]));
+  assert.deepEqual(kindsAndNames(walk).slice(-3), ['round engineer 2 r1', 'commented', 'commented']);
+  const { note } = nextAfter(walk);
+  assert.ok(note?.reason === 'changes-requested');
+  assert.deepEqual(
+    note.comments.map(({ text }) => text),
+    ['Rename it', 'And move it'],
+  );
 });
 
 const NO_REPORT = 'PROGRESS was not there, and the branch has no report';
