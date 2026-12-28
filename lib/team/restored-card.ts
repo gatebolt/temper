@@ -146,6 +146,10 @@ function progressInStory(o: CycleOptions, { ticket }: Card): string[] | null {
   return progress.length === 0 ? null : progress;
 }
 
+export function placeInStory(o: CycleOptions, card: Card): RecordedPlace | null {
+  return placeIn(progressInStory(o, card), card);
+}
+
 function placeIn(lines: string[] | null, { ticket }: Card): RecordedPlace | null {
   if (lines === null) return null;
   const place = readProgress(lines);

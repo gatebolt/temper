@@ -85,6 +85,7 @@ test('a role at work that is not the next one makes the place unclear', () => {
 });
 
 const REVIEWED = before('reviewer 1 r1');
+const READY: CardEvent[] = [...before('merge-base'), { kind: 'ready-to-merge' }];
 for (const [what, events, tips, since, commit] of [
   ['the commit on the card, when it is in the branch', TO_ENGINEER, ['on-card', 'noted'], ['lib/a.ts'], 'on-card'],
   ["the clone's tip, when the commit on the card is not in the branch", TO_ENGINEER, ['lost', 'noted'], [], 'noted'],
@@ -97,6 +98,8 @@ for (const [what, events, tips, since, commit] of [
   ],
   ["the branch's tip, when nothing came since", REVIEWED, [null, null], [], 'tip'],
   ['the last proven commit, when the Reviewer cannot have made it', REVIEWED, [null, null], ['lib/a.ts'], 'proven'],
+  ["the branch's tip, when the card was ready to merge and nothing came since", READY, ['lost', null], [], 'tip'],
+  ['the last proven commit, when the card was ready to merge', READY, ['lost', null], ['lib/a.ts'], 'proven'],
   ['the last proven commit, when no role is next', before('merge-base'), [null, null], ['lib/a.ts'], 'proven'],
 ] satisfies [string, readonly CardEvent[], [string | null, string | null], string[], string][]) {
   test(`the tip at the stop is ${what}`, () => {

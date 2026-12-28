@@ -300,7 +300,7 @@ describe('after a restart', () => {
     comments(t, 2, WHY_NOT_JSON);
     await polls(poll, 3);
     assert.deepEqual([t.columnNow('s'), t.needsYou('s'), repliesOn(t), rolesThatRan(t)], ['In Review', [], [], []]);
-    assert.equal(count(t.events(), 'as the team has not finished this card'), 1, t.events());
+    assert.equal(count(t.events(), 'as no PROGRESS comment by temper on the card says that it is finished'), 1, t.events());
   });
 
   test('a pull request comment during a cut-off is answered once the card is finished', async () => {

@@ -8,10 +8,11 @@ import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { CODE, GATE, GOOD_WORK, HANG, cleanReview, teamScript } from './helpers/build-rig.mjs';
+import { commitFiles } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import { cleanCheckOf, fix, session } from './helpers/fix-sessions.mjs';
 import {
-  answersComments, comments, failsAt, idsOn, momentsOn, ONE_CHANGE, POSTING, readsOfFirstPullRequest, repliesOn,
+  answersComments, commentedCard, comments, failsAt, idsOn, momentsOn, ONE_CHANGE, POSTING, readsOfFirstPullRequest, repliesOn,
 } from './helpers/pr-conversation.mjs';
 import { kill, now, pullRequests, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -181,6 +182,18 @@ describe('after a restart on the same machine', () => {
     });
   });
 
+  test('replies that the user deleted come once more, and start no role', async () => {
+    const t = await finishedCard({ work: ANSWERS_ONCE });
+    comments(t, 1, BUTTON);
+    await pollUntil(t, hasReply(t, 'ready'), 'the round to be over');
+    const said = pullRequests(t)[0].comments.filter(({ body }) => body === BUTTON);
+    setPullRequest(t, { comments: said, updatedAt: 'replies deleted' });
+    await kill(t);
+    await pollUntil(t, hasReply(t, 'ready'), 'the last reply');
+    await polls(t, 3);
+    assert.deepEqual([momentsOn(t), techLeadsOf(t), t.needsYou('s')], [['read', 'ready'], 2, []]);
+  });
+
   describe('a comment that was taken during a pause for an update is not lost', () => {
     for (const [what, cutShort] of [
       ['once the card was sent to the team', () => {}],
@@ -234,6 +247,53 @@ describe('after a restart on the same machine', () => {
     assert.deepEqual([rolesOf(t), t.needsYou('s')], [[...TEAM, 'engineer card'], []]);
   });
 
+  // No team built it, so its first role is the Architect. temper itself wrote its PROGRESS.
+  async function readyCard() {
+    const { t, pollUntil: until } = await commentedCard({ phase: 'ci', work: { 'architect card': [HANG] } });
+    heldOf(t).progress = { plan: null, events: [] };
+    await until(() => recordOf(t).phase === 'review', 'the card to be ready to merge');
+    assert.equal(saysOnCard(t, '- temper: the pull request is ready to merge\n'), 1, progressOf(t));
+    return t;
+  }
+
+  test('what somebody else committed since the team was done is told from its work', async () => {
+    const t = await readyCard();
+    const [, done] = /\nnow: done at (\w+)/.exec(progressOf(t));
+    commitFiles(worktreeOf(t), { 'lib/theirs.ts': 'export {};\n' });
+    const theirs = git(['-C', worktreeOf(t), 'rev-parse', 'HEAD']).trim();
+    await kill(t);
+    comments(t, 1, BUTTON);
+    await pollUntil(t, () => rolesOf(t).length === 1, 'the Architect to start');
+    assert.equal(saysOnCard(t, `- others: committed ${done}..${theirs.slice(0, 12)}\n`), 1, progressOf(t));
+  });
+
+  for (const { what, cardOf, spoil, why, before, next } of [
+    {
+      what: 'cannot be read', cardOf: () => finishedCard({ work: TECH_LEAD_HANGS }),
+      spoil: (comment) => { comment.content = comment.content.replace('card: KAN-1', 'card: KAN-2'); },
+      why: "temper can't read its PROGRESS comment.", before: TEAM, next: 'tech-lead card',
+    },
+    {
+      what: 'is gone', cardOf: readyCard,
+      spoil: (comment) => fake.state.comments.splice(fake.state.comments.indexOf(comment), 1),
+      why: "temper can't find all of its PROGRESS comment.", before: [], next: 'architect card',
+    },
+  ]) {
+    test(`a card whose PROGRESS ${what} is Blocked once for a new comment, and Ready brings its team to work`, async () => {
+      const t = await cardOf();
+      await kill(t);
+      spoil(fake.state.comments.find(({ content }) => content.includes('**PROGRESS**')));
+      comments(t, 1, BUTTON);
+      await polls(t, 3);
+      assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, rolesOf(t)], ['Blocked', 1, before]);
+      assert.ok(t.needsYou('s')[0].includes(`temper could not give them to the team.\n${why}`), t.needsYou('s')[0]);
+      await t.move('s', 'Ready');
+      await pollUntil(t, () => rolesOf(t).length > before.length, 'the team to start');
+      assert.deepEqual([rolesOf(t), t.needsYou('s').length], [[...before, next], 1]);
+      assert.equal(saysOnCard(t, '- you: commented on the pull request, comment-1\n'), 1, progressOf(t));
+    });
+  }
+
   test("a card that can't be read back is Blocked with the reason, and the other one goes on", async () => {
     // The files that a role writes are in the folder of its card.
     const otherTeam = JSON.stringify(teamScript('KAN-2', { work: { 'tech-lead card': [PLANS, NO_CHANGE] } })).replaceAll('kan-1-', 'kan-2-');
@@ -244,7 +304,8 @@ describe('after a restart on the same machine', () => {
     comments(t, 1, BUTTON);
     await pollUntil(t, () => techLeadsOf(t, 'KAN-2') === 2, 'the Tech lead of the other card');
     assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, recordOf(t).phase], ['Blocked', 1, 'blocked']);
-    assert.match(t.needsYou('s')[0], /There are new comments on the pull request, and temper could not go on with the card/);
+    assert.match(t.needsYou('s')[0], /There are new comments on the pull request, and temper could not give them to the team\./);
+    assert.equal(count(t.needsYou('s')[0], 'could not go on with the card'), 1);
     assert.match(t.needsYou('s')[0], /worktrees\/kan-1-export-csv is not a worktree of temper's clone on feat\/KAN-1-export-csv/);
     assert.match(t.needsYou('s')[0], /move the card to Ready: temper follows the pull request again/);
     const reads = readsOfFirstPullRequest(t);

@@ -29,7 +29,7 @@ export type PrComments = {
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
 type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
 
-const NOT_TAKEN = 'There are new comments on the pull request, and temper could not go on with the card';
+const NOT_TAKEN = 'There are new comments on the pull request, and temper could not give them to the team';
 
 export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpeaker): PrComments {
   const following = { o, m, ctx, speaker };
@@ -54,7 +54,7 @@ async function takeNewComments(following: Following, card: Card, rec: PrRecord):
   if (work !== null) return (await speaker.sendToTeam(card, work)).isSent ? 'sent' : 'none';
   if (fresh.length > 0) {
     o.noteOnce(
-      `${card.ticket} watch: note — the comments on ${rec.url} are left alone, as the team has not finished this card`,
+      `${card.ticket} watch: note — the comments on ${rec.url} are left alone, as no PROGRESS comment by temper on the card says that it is finished`,
     );
   }
   if (rec.phase === 'review') sayReady(following, card, all);

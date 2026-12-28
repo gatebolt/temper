@@ -1,4 +1,4 @@
-import type { Card } from '../board.ts';
+import type { Card, Comment } from '../board.ts';
 import { prStore } from '../prs.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
@@ -11,7 +11,7 @@ import type { PrComment } from './core/types.ts';
 import { isWork, markReadyToMerge, type FinishedCard } from './finished-cards.ts';
 import { branchesOnGithub } from './mirror-git.ts';
 import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
-import { botId, elsewhere, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
+import { botId, elsewhere, placeInStory, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
 import { progressOnCard } from './ticket-writer.ts';
 
 // `said`: the comments on GitHub, when PROGRESS names any.
@@ -22,11 +22,12 @@ type Done = { place: RecordedPlace; tip: string; names: CardNames; isOnGithub: b
 // finished it, or when its pull request has ended.
 export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Promise<FinishedAgain | Cannot | null> {
   const comments = await ctx.board.comments(card);
-  if (progressOnCard(comments, botId(o)) === null) return null;
   const place = placeOf(o, card, comments);
   if (place === null) {
+    const whyLost = whyPlaceIsLost(o, card, comments);
+    if (whyLost === null) return null;
     const branch = prStore(o.paths.prs).get(card.id)?.branch ?? cardNames(card).branch;
-    return { cannot: stopped("temper can't read its PROGRESS comment.", branch) };
+    return { cannot: stopped(whyLost, branch) };
   }
   const { now } = place;
   if (now.kind !== 'done') return null;
@@ -41,6 +42,13 @@ export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Prom
     const isOnGithub = pullRequest !== null || branchesOnGithub(ctx).includes(names.branch);
     return { finished: finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven), said };
   });
+}
+
+// Null when there is no sign that the team has finished it.
+function whyPlaceIsLost(o: CycleOptions, card: Card, comments: readonly Comment[]): string | null {
+  if (progressOnCard(comments, botId(o)) !== null) return "temper can't read its PROGRESS comment.";
+  const isDoneInStory = placeInStory(o, card)?.now.kind === 'done';
+  return isDoneInStory ? "temper can't find all of its PROGRESS comment." : null;
 }
 
 function finishedFrom(
