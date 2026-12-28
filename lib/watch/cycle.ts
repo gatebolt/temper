@@ -75,7 +75,12 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
 type EachBoard = (fn: (ctx: Ctx) => Promise<void>) => Promise<void>;
 
 // Only while no card is being built.
-async function mayClaimNext(o: CycleOptions, m: Memo, eachBoard: EachBoard, notToClaim: Set<string>): Promise<boolean> {
+async function getReadyToClaim(
+  o: CycleOptions,
+  m: Memo,
+  eachBoard: EachBoard,
+  notToClaim: Set<string>,
+): Promise<boolean> {
   stopIfUpdated(o, m);
   await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
   if (o.signal?.aborted) return false;
@@ -116,7 +121,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   if (m.isListingOld) return 'ran';
   dropBuildIfOver(m);
   const notToClaim = new Set(m.notLookedAt);
-  if (m.build === null && !(await mayClaimNext(o, m, eachBoard, notToClaim))) return 'idle';
+  if (m.build === null && !(await getReadyToClaim(o, m, eachBoard, notToClaim))) return 'idle';
   const status = m.build === null ? await claimNext(o, m, ctxs, notToClaim) : await tickBuild(o, m, m.build, ctxs);
   dropRefused();
   if (!o.signal?.aborted)
