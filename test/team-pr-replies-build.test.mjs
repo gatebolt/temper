@@ -3,7 +3,6 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
-import { markIn } from '../lib/team/core/pull-request/reply-mark.ts';
 import { replyAfterBlock, replyAfterMove, replyAfterRole } from '../lib/team/pull-request-replies.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { bash, BRANCH, CODE, COST, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
@@ -98,19 +97,6 @@ describe('the pull request says', () => {
     assert.deepEqual([momentsOn(t), waitingOf(t)], [['read'], []]);
     await pollUntil(() => timesRun(t, 'engineer card') === 1, 'the Engineer to fix it');
     setPullRequest(t, { checks: ['pass'] });
-    await pollUntil(hasReply(t, 'ready'), 'the last reply');
-    assert.deepEqual(momentsOn(t), ['read', 'ready']);
-    assert.ok(repliesOn(t)[1].startsWith(TEAM_IS_DONE), repliesOn(t)[1]);
-  });
-
-  test('that the team is done, when the reply about the change was lost at a restart', async () => {
-    const { t, pollUntil } = await commented(ONE_CHANGE);
-    await pollUntil(hasReply(t, 'read'), 'the first reply');
-    failsAt(t, POSTING);
-    await pollUntil(() => t.labelsNow('s').includes('ready-to-land'), 'the card to wait for landing');
-    assert.deepEqual(waitingOf(t).map(({ mark }) => markIn(mark).moment), [CHANGED]);
-    t.opts = { ...t.opts };
-    failsAt(t);
     await pollUntil(hasReply(t, 'ready'), 'the last reply');
     assert.deepEqual(momentsOn(t), ['read', 'ready']);
     assert.ok(repliesOn(t)[1].startsWith(TEAM_IS_DONE), repliesOn(t)[1]);

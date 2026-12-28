@@ -1,0 +1,67 @@
+import type { Card } from '../board.ts';
+import { prStore } from '../prs.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
+import { COLUMN } from '../workflow.ts';
+import type { CardNames } from './card-types.ts';
+import { cardNames, namesOfBranch } from './card-worktree.ts';
+import { commitAtStop, eventsToGoOnFrom } from './core/decisions/restored-place.ts';
+import { stopped } from './core/decisions/stops.ts';
+import type { RecordedPlace } from './core/ticket/read-progress.ts';
+import type { PrComment } from './core/types.ts';
+import { isWork, markReadyToMerge, type FinishedCard } from './finished-cards.ts';
+import { branchesOnGithub } from './mirror-git.ts';
+import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
+import { botId, elsewhere, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
+import { progressOnCard } from './ticket-writer.ts';
+
+// `said`: the comments on GitHub, when PROGRESS names any.
+export type FinishedAgain = { finished: FinishedCard; said: readonly PrComment[] };
+type Done = { place: RecordedPlace; tip: string; names: CardNames; isOnGithub: boolean };
+
+// What temper held of a finished card before it ended, from the card and its branch. Null when the team has not
+// finished it, or when its pull request has ended.
+export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Promise<FinishedAgain | Cannot | null> {
+  const comments = await ctx.board.comments(card);
+  if (progressOnCard(comments, botId(o)) === null) return null;
+  const place = placeOf(o, card, comments);
+  if (place === null) {
+    const branch = prStore(o.paths.prs).get(card.id)?.branch ?? cardNames(card).branch;
+    return { cannot: stopped("temper can't read its PROGRESS comment.", branch) };
+  }
+  const { now } = place;
+  if (now.kind !== 'done') return null;
+  const names = namesOfBranch(card.ticket, place.branch);
+  return orCannot(o, names, () => {
+    const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
+    if (pullRequest?.isOpen === false) return null;
+    const said = saidOnPullRequest(ctx, place, pullRequest);
+    const known = { recorded: place, elsewhere: elsewhere(o, comments, said), takesFromGithub: false };
+    const proven = provenBranch({ ctx, card, names }, known);
+    if ('cannot' in proven) return proven;
+    const isOnGithub = pullRequest !== null || branchesOnGithub(ctx).includes(names.branch);
+    return { finished: finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven), said };
+  });
+}
+
+function finishedFrom(
+  card: Card,
+  { place, tip, names, isOnGithub }: Done,
+  { onTeam, worktree, walk, reports, installCommand }: ProvenBranch,
+): FinishedCard {
+  const events = eventsToGoOnFrom(walk, place.now);
+  const finished: FinishedCard = {
+    onTeam,
+    names,
+    worktree,
+    progress: { plan: walk.progress.plan, events },
+    isToFix: false,
+    isInstalled: false,
+    installCommand,
+    tipAtHandOver: { commit: commitAtStop({ recorded: tip, noted: null }, walk, reports) },
+    wasOnGithub: isOnGithub,
+  };
+  // A card in In Review was ready, whether its PROGRESS had time to say so or not.
+  const wasReady = walk.unclear === null && card.column === COLUMN.inReview && !isWork(events.at(-1));
+  if (wasReady) markReadyToMerge(finished);
+  return finished;
+}

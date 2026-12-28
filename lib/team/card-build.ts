@@ -53,7 +53,10 @@ export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts:
   return runBuild(ctx, newBuild(o, m, ctx, card, facts));
 }
 
-type LeftByLastBuild = Pick<StoppedCard, 'names' | 'onTeam' | 'worktree' | 'progress' | 'wasOnGithub'>;
+type LeftByLastBuild = Pick<
+  StoppedCard,
+  'names' | 'onTeam' | 'worktree' | 'progress' | 'wasOnGithub' | 'isInstalled' | 'installCommand'
+>;
 
 export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
   // Landing pushes a branch that could not be pushed before.
@@ -69,23 +72,22 @@ export function heldBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stoppe
 }
 
 export function buildOfStopped(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, stopped: StoppedCard): Build {
-  const { tipAtStop: tipAtLastStop, isInstalled, installCommand, newCard, files, checked } = stopped;
-  const build = buildAgain(o, m, ctx, card, stopped);
-  return { ...build, tipAtLastStop, isInstalled, installCommand, newCard, files, checked };
+  const { tipAtStop: tipAtLastStop, newCard, files, checked } = stopped;
+  return { ...buildAgain(o, m, ctx, card, stopped), tipAtLastStop, newCard, files, checked };
 }
 
-// Goes on from what the card's last build left, in the same worktree, so nothing that worked is installed again.
+// Goes on from what the card's last build left. What is installed in its worktree is not installed again.
 function buildAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, left: LeftByLastBuild): Build {
-  const { names, onTeam, worktree, progress, wasOnGithub } = left;
+  const { names, onTeam, worktree, progress, wasOnGithub, isInstalled, installCommand } = left;
   const { criteria, gates } = onTeam;
-  const build = newBuild(o, m, ctx, card, { names, criteria, settings: { install: null, gates } });
+  const build = newBuild(o, m, ctx, card, { names, criteria, settings: { install: installCommand, gates } });
   const story = savedStory(o, card.ticket) ?? build.ticket.story();
   return {
     ...build,
     ticket: cardTicket(o, ctx.board, card, story),
     onTeam,
     progress,
-    isInstalled: true,
+    isInstalled,
     worktree,
     backup: comparison(ctx, card, worktree, prStore(o.paths.prs), wasOnGithub),
     prUrl: story.prUrl,

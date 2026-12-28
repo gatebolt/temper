@@ -65,14 +65,6 @@ export function stoppedReply(
   ]);
 }
 
-export function restartedReply(comments: Comments): PrReply {
-  return marked({ moment: 'restarted', ids: idsOf(comments), unclear: [] }, [
-    cutTo(LONGEST_BODY, paragraphs(comments.map(quoted))),
-    `${TEMPER_SPEAKS} temper has restarted, so it can't act on this. ` +
-      'Make the change on the branch yourself, or make a new card for it.',
-  ]);
-}
-
 function marked(replyMark: ReplyMark, body: readonly string[]): PrReply {
   const mark = markText(replyMark);
   return { mark, text: paragraphs([...body, mark]) };

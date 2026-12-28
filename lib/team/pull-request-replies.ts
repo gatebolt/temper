@@ -24,11 +24,16 @@ const NEEDED: Record<WayOn, string> = {
 };
 
 export function replyAfterRole({ o, m, card }: OnCard, events: Events): void {
+  const reply = replyOfRound(o, events);
+  if (reply !== null) queueReply(m, card.id, reply);
+}
+
+// Of the round that is the last event. The same each time, so its mark is the same too.
+export function replyOfRound(o: CycleOptions, events: Events): PrReply | null {
   const last = events.at(-1);
   const comments = openComments(events);
-  if (last?.kind !== 'round' || comments === null) return;
-  const reply = replyTo(redactedComments(comments, o), last.handoff, o);
-  if (reply !== null) queueReply(m, card.id, reply);
+  if (last?.kind !== 'round' || comments === null) return null;
+  return replyTo(redactedComments(comments, o), last.handoff, o);
 }
 
 function replyTo(comments: readonly PrComment[], handoff: DoneHandoff, o: CycleOptions): PrReply | null {

@@ -12,7 +12,7 @@ import { git } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import { cleanCheckOf, session } from './helpers/fix-sessions.mjs';
 import {
-  answersComments, commentedCard, comments, commentsOnLine, failsAt, idsOn, momentsOn, NOTHING_TO_CHANGE, ONE_CHANGE, POSTING, READING, readsOfComments,
+  answersComments, commentedCard, comments, commentsOnLine, failsAt, idsOn, momentsOn, NOTHING_TO_CHANGE, ONE_CHANGE, READING, readsOfComments,
   readsOfUpdatedAt, repliesOn, userPushes,
 } from './helpers/pr-conversation.mjs';
 import { gate } from './helpers/role-rig.mjs';
@@ -282,8 +282,6 @@ describe('a card whose comments were taken, but not sent', () => {
 describe('after a restart', () => {
   const restart = (t) => { t.opts = { ...t.opts }; };
   const mark = (moment, ...ids) => `🔧 temper: words.\n\n${markText({ moment, ids, unclear: [] })}`;
-  const CANNOT_ACT = "🔧 temper: temper has restarted, so it can't act on this. "
-    + 'Make the change on the branch yourself, or make a new card for it.';
 
   // Two polls each, as the reply itself changes updated_at.
   async function staysAsItIs({ t, poll }, moments) {
@@ -294,18 +292,18 @@ describe('after a restart', () => {
     assert.deepEqual(momentsOn(t), moments, 'also after a second restart');
   }
 
-  test('a new comment on a pull request in review gets one reply', async () => {
-    const held = await commentedCard();
-    const { t, poll } = held;
+  test('a new comment on a card whose team left no PROGRESS is left alone, and that is noted once', async () => {
+    const { t, poll } = await commentedCard();
     restart(t);
     comments(t, 1, BUTTON);
-    await poll();
-    assert.deepEqual(repliesOn(t), [`> ${BUTTON}\n\n${CANNOT_ACT}\n\n${markText({ moment: 'restarted', ids: ['comment-1'], unclear: [] })}`]);
-    await staysAsItIs(held, ['restarted']);
-    assert.deepEqual([t.columnNow('s'), rolesThatRan(t)], ['In Review', []]);
+    await polls(poll, 3);
+    comments(t, 2, WHY_NOT_JSON);
+    await polls(poll, 3);
+    assert.deepEqual([t.columnNow('s'), t.needsYou('s'), repliesOn(t), rolesThatRan(t)], ['In Review', [], [], []]);
+    assert.equal(count(t.events(), 'as the team has not finished this card'), 1, t.events());
   });
 
-  test('a pull request comment during a cut-off gets no reply about a lost place, and is answered once the card is finished', async () => {
+  test('a pull request comment during a cut-off is answered once the card is finished', async () => {
     const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1', { work: {
       ...ONE_CHANGE,
       'tech-lead card': [session(...GOOD_WORK['tech-lead card']), ONE_CHANGE['tech-lead card'], answersComments('no change — it is so')],
@@ -326,7 +324,6 @@ describe('after a restart', () => {
     assert.deepEqual([t.columnNow('s'), idsOn(t).flat().includes('comment-2')], ['Blocked', false]);
     await t.move('s', 'Ready');
     await pollUntil(() => idsOn(t).flat().includes('comment-2'), 'the answer to the second comment');
-    assert.equal(momentsOn(t).includes('restarted'), false);
   });
 
   test('a card that waits to land is not lost: it lands, and is ready to merge', async () => {
@@ -355,32 +352,6 @@ describe('after a restart', () => {
       assert.deepEqual([momentsOn(t), readsOfUpdatedAt(t)], [['read'], 0]);
     });
   }
-
-  test('a comment that only a stop has named gets one reply', async () => {
-    const held = await commentedCard();
-    const { t, poll } = held;
-    comments(t, 1, BUTTON);
-    comments(t, 2, mark('stopped-1766750400000', 'comment-1'), { login: 'owner' });
-    restart(t);
-    await poll();
-    await staysAsItIs(held, ['stopped', 'restarted']);
-  });
-
-  test('each comment is quoted once when the first reply cannot be posted before a second comment comes', async () => {
-    const held = await commentedCard();
-    const { t, poll } = held;
-    restart(t);
-    comments(t, 1, BUTTON);
-    failsAt(t, POSTING);
-    await polls(poll, 2);
-    comments(t, 2, WHY_NOT_JSON);
-    await poll();
-    failsAt(t);
-    await poll();
-    assert.deepEqual(idsOn(t), [['comment-1'], ['comment-2']]);
-    assert.deepEqual([count(repliesOn(t).join(''), BUTTON), count(repliesOn(t).join(''), WHY_NOT_JSON)], [1, 1]);
-    await staysAsItIs(held, ['restarted', 'restarted']);
-  });
 
 });
 

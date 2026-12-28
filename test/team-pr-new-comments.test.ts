@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  isOwed,
   isPosted,
   newComments,
   openQuestions,
@@ -29,7 +30,7 @@ test('the hidden mark is an HTML comment that names the moment and the comments'
   );
 });
 
-for (const moment of ['read', 'changed-abc1234', 'ready', 'stopped-2', 'restarted'] as const) {
+for (const moment of ['read', 'changed-abc1234', 'ready', 'stopped-2'] as const) {
   test(`the mark of ${moment} is read back as it was written`, () => {
     const mark = { moment, ids: ['comment-1', 'review-22', 'line-3'], unclear: [] };
     assert.deepEqual(markIn(`words\n\n${markText(mark)}`), mark);
@@ -59,7 +60,7 @@ for (const [what, text] of [
   ['with words after it on its line', `> words\n\n${READ_MARK} still wrong`],
   ['with words below it', `> words\n\n${READ_MARK}\n\nstill wrong`],
   ['with no comment', '> words\n\n<!-- temper:pr-reply read -->'],
-  ['of an unknown moment', '> words\n\n<!-- temper:pr-reply closed comment-1 -->'],
+  ['of an unknown moment', '> words\n\n<!-- temper:pr-reply restarted comment-1 -->'],
 ] as const) {
   test(`a mark ${what} names nothing, and its comment is new`, () => {
     const written = comment('comment-2', text);
@@ -121,11 +122,11 @@ test('a stop answers nothing: its comments are new until another reply names the
   const stopped = [FIRST, reply('stopped-1766750400000', 'comment-1')];
   assert.deepEqual(newComments(stopped, []), [FIRST]);
   assert.deepEqual(newComments(stopped, ['comment-1']), []);
-  assert.deepEqual(newComments([...stopped, reply('restarted', 'comment-1')], []), []);
+  assert.deepEqual(newComments([...stopped, reply('read', 'comment-1')], []), []);
 });
 
 test('a reply that waits counts as posted already, after all the others', () => {
-  const mark = markText({ moment: 'restarted', ids: ['comment-1'], unclear: [] });
+  const mark = markText({ moment: 'ready', ids: ['comment-1'], unclear: [] });
   const waiting = { mark, text: `> please change it\n\n🔧 temper: words.\n\n${mark}` };
   const all = withWaiting([reply('read', 'comment-1'), FIRST, SECOND], [waiting]);
   assert.equal(all.length, 4);
@@ -135,14 +136,29 @@ test('a reply that waits counts as posted already, after all the others', () => 
   assert.equal(isPosted(all, waiting), true);
 });
 
-for (const moment of ['ready', 'restarted'] as const) {
-  test(`a ${moment} that names the promised comments closes the promise, and one for others does not`, () => {
-    const read = reply('read', 'comment-1', 'line-1');
-    assert.equal(promisedComments([read, reply(moment, 'comment-1', 'line-1')]), null);
-    assert.deepEqual(promisedComments([read, reply(moment, 'review-1')]), {
-      ids: ['comment-1', 'line-1'],
-      isChanged: false,
-    });
+test('a ready that names the promised comments closes the promise, and one for others does not', () => {
+  const read = reply('read', 'comment-1', 'line-1');
+  assert.equal(promisedComments([read, reply('ready', 'comment-1', 'line-1')]), null);
+  assert.deepEqual(promisedComments([read, reply('ready', 'review-1')]), {
+    ids: ['comment-1', 'line-1'],
+    isChanged: false,
+  });
+});
+
+for (const [what, posted, expected] of [
+  ['that is not posted is owed', [reply('read', 'comment-1', 'line-1')], true],
+  ['that is posted is not', [reply('changed-abc1234', 'comment-1', 'line-1')], false],
+  [
+    'whose comments a ready has closed is not, though it was never posted',
+    [reply('ready', 'line-1', 'comment-1')],
+    false,
+  ],
+  ['of whose comments a ready names only some is owed', [reply('ready', 'comment-1')], true],
+] satisfies [string, PrComment[], boolean][]) {
+  test(`a reply ${what}`, () => {
+    const mark = markText({ moment: 'changed-abc1234', ids: ['comment-1', 'line-1'], unclear: [] });
+    const changed = { mark, text: `🔧 temper: words.\n\n${mark}` };
+    assert.equal(isOwed([FIRST, THIRD, ...posted], changed), expected);
   });
 }
 

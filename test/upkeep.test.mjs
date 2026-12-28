@@ -97,9 +97,9 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToTeam: async () => false,
+    sendToTeam: async () => ({ isSent: false, whyNot: null }),
     finishSending: async () => false,
-    takeNewComments: async () => false,
+    takeNewComments: async () => 'none',
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, setPr, setGh, host,
@@ -350,7 +350,7 @@ test('a long log of a failed CI keeps its end', async () => {
 });
 
 // What the watcher gives upkeep for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, { failure }) => { sent.push([card.ticket, failure]); return { isSent: true, whyNot: null }; } });
 
 test('red CI sends a card that temper holds to its fix with the redacted end of the log, which no comment repeats', async () => {
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
@@ -629,7 +629,7 @@ test('new comments are looked for after what was half sent, and before main is m
   const asked = [];
   const speaker = (isHalfSent) => ({
     finishSending: async () => { asked.push('half sent'); return isHalfSent; },
-    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return true; },
+    takeNewComments: async (card, rec) => { asked.push(`comments of ${card.ticket} on #${rec.number}`); return 'sent'; },
   });
   const host = { ...t.host, checks: () => assert.fail('looked at CI') };
   assert.equal(await t.upkeep({ host, ...speaker(true) }), 'fixing');
@@ -638,6 +638,28 @@ test('new comments are looked for after what was half sent, and before main is m
   assert.deepEqual(asked, ['half sent', 'comments of KAN-1 on #1']);
   assert.deepEqual(t.pushes(), []);
 });
+
+test('a card that is Blocked for its new comments is left at that', async () => {
+  const t = await setup({ column: 'In Review', phase: 'review', checks: ['pass'] });
+  moveMain(t);
+  const host = { ...t.host, checks: () => assert.fail('looked at CI') };
+  assert.equal(await t.upkeep({ host, takeNewComments: async () => 'blocked' }), 'blocked');
+  assert.deepEqual(t.pushes(), []);
+});
+
+for (const [what, breaks, checks, said] of [
+  ['red CI', () => {}, ['fail'], /CI failed on the pull request/],
+  ['a conflict', (t) => moveMain(t, 'thing.txt', 'other\n'), ['pass'], /conflicts in these files/],
+]) {
+  test(`${what} on a card that could not be given to the team Blocks it, and says why it could not`, async () => {
+    const t = await setup({ column: 'In Review', phase: 'review', checks });
+    breaks(t);
+    assert.equal(await t.upkeep({ sendToTeam: async () => ({ isSent: false, whyNot: 'Its branch is gone.' }) }), 'blocked');
+    const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
+    assert.match(needsYou, said);
+    assert.match(needsYou, /temper could not give it to the team: Its branch is gone\./);
+  });
+}
 
 for (const [what, options] of [
   ['a draft that is being built', { phase: 'building' }],

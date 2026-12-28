@@ -1,10 +1,18 @@
-import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
+import type { Card } from '../board.ts';
+import type { Ctx, CycleOptions, Options } from '../watch/types.ts';
+import { continueStory } from './card-ticket.ts';
+import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import { commentsToRead } from './core/decisions/comment-round.ts';
 import type { CardEvent, Progress, WorkForTeam } from './core/decisions/history.ts';
+import { nextStep } from './core/decisions/next-step.ts';
+import { readyToMerge, turnInWords } from './core/ticket/story-changes.ts';
+import type { CardStory } from './core/ticket/story.ts';
 import type { PrComment } from './core/types.ts';
+import { placeOnCard } from './progress-on-card.ts';
 
-// A card that its build handed to landing. The watcher holds it in memory only, until its pull request is merged or
-// closed. `isToFix` is on from when something breaks it, or people comment on it, until the team starts.
+// A card that its build handed to landing. The watcher holds it in memory until its pull request is merged or closed,
+// and reads it back from the card and its branch when it has work after a restart. `isToFix` is on from when something
+// breaks it, or people comment on it, until the team starts.
 export type FinishedCard = {
   onTeam: CardOnTeam;
   names: CardNames;
@@ -12,9 +20,38 @@ export type FinishedCard = {
   progress: Progress;
   isToFix: boolean;
   // Tells the commits of others from those of the team.
-  tipAtHandOver: BranchTip;
+  tipAtHandOver: { commit: string };
   wasOnGithub: boolean;
+  isInstalled: boolean;
+  installCommand: string | null;
 };
+
+type AtHandOver = Pick<FinishedCard, 'names' | 'progress' | 'tipAtHandOver'>;
+
+export const isWork = (event: CardEvent | undefined): event is WorkForTeam =>
+  event?.kind === 'landing-failed' || event?.kind === 'commented';
+
+export function placeOfFinished(
+  o: Options,
+  { ticket }: Pick<Card, 'ticket'>,
+  { names, progress, tipAtHandOver }: AtHandOver,
+): Pick<CardStory, 'progress'> {
+  const { events } = progress;
+  const isReady = events.at(-1)?.kind === 'ready-to-merge';
+  const next = isReady ? readyToMerge().next : turnInWords(nextStep(progress));
+  const now = { kind: 'done', tip: tipAtHandOver.commit } as const;
+  return placeOnCard({ o, card: { ticket }, branch: names.branch }, { events, now, next });
+}
+
+// So that a restart loses nothing of it.
+export async function keepPlaceOfFinished(
+  o: CycleOptions,
+  ctx: Ctx,
+  card: Card,
+  finished: FinishedCard,
+): Promise<void> {
+  await continueStory(o, ctx.board, card, placeOfFinished(o, card, finished));
+}
 
 export function progressToGoOn({ isToFix, progress }: FinishedCard): Progress {
   if (isToFix) return progress;
@@ -43,8 +80,17 @@ function withNewComments(events: readonly CardEvent[], comments: readonly PrComm
 }
 
 export function workToGoOn({ isToFix, progress }: FinishedCard): WorkForTeam | null {
-  const last = progress.events.at(-1);
-  return isToFix && (last?.kind === 'landing-failed' || last?.kind === 'commented') ? last : null;
+  return isToFix ? workAtEnd(progress.events) : null;
+}
+
+// Null when the last thing that happened on the card is no work. The Architect's look at a lost place comes before the
+// work, but stands after it.
+export function workAtEnd(events: readonly CardEvent[]): WorkForTeam | null {
+  const isLooking = events.at(-1)?.kind === 'place-unclear';
+  const last = isLooking
+    ? events.findLast(({ kind }) => kind !== 'place-unclear' && kind !== 'stopped')
+    : events.at(-1);
+  return isWork(last) ? last : null;
 }
 
 export function takenComments(events: readonly CardEvent[]): string[] {

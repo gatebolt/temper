@@ -2,7 +2,7 @@ import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import type { UpkeepResult } from '../upkeep.ts';
-import { markReadyToMerge } from '../team/finished-cards.ts';
+import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts';
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { firstLine } from './text.ts';
@@ -65,7 +65,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     ...speaker,
     ...prComments(o, m, ctx, speaker),
   });
-  keepOrLetGo(m, prs, rec, did);
+  await keepOrLetGo(o, m, ctx, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
   if (['waiting', 'skipped', 'cardless'].includes(did)) return;
   ctx.dirty = true;
@@ -74,7 +74,14 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
-function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepResult) {
+async function keepOrLetGo(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  prs: PrStore,
+  { cardId }: PrRecord,
+  did: UpkeepResult,
+): Promise<void> {
   if (prs.get(cardId) === null) {
     m.conversationsRead.delete(cardId);
     m.finishedCards.delete(cardId);
@@ -85,7 +92,11 @@ function keepOrLetGo(m: Memo, prs: PrStore, { cardId }: PrRecord, did: UpkeepRes
   // So that the next poll reads the pull request, and says there that it is ready.
   m.conversationsRead.delete(cardId);
   const finished = m.finishedCards.get(cardId);
-  if (finished !== undefined) markReadyToMerge(finished);
+  if (finished === undefined) return;
+  markReadyToMerge(finished);
+  // Without it, a restart still takes a card in In Review for one that was ready.
+  const card = ctx.cards.find(({ id }) => id === cardId);
+  if (card !== undefined) await keepPlaceOfFinished(o, ctx, card, finished);
 }
 
 async function upkeepThrew(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, err: unknown) {

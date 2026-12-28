@@ -216,6 +216,11 @@ export function pullRequestNotFollowed(happened: string): NeedsYou {
   return { happened, wayOn: WAY_ON.pullRequest, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
 }
 
+// `whyNot`: why temper could not go on with a card that the team built. Null when there is nothing to add.
+export function notGivenToTeam(happened: string, whyNot: string | null): string {
+  return whyNot === null ? happened : `${happened}\ntemper could not give it to the team: ${whyNot}`;
+}
+
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
   return typeProblem(card) ?? columnProblem(card.column);
 }

@@ -11,7 +11,9 @@ import type { PrRecord, PrStore } from './prs.ts';
 import { distrustedConfig, runGit, safeGit } from './safe-git.ts';
 import { fillFromGithub, scratchGit } from './scratch-gates.ts';
 import { firstLine } from './watch/text.ts';
-import { pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails } from './team/core/decisions/stops.ts';
+import {
+  notGivenToTeam, pullRequestStopped, pullRequestStoppedUntilMainIsRight, withDetails,
+} from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
 import {
   pullRequestEnded, readyToMerge, temperStopped, waitsForChecks, waitsForMain,
@@ -183,12 +185,12 @@ async function followRedCi({
   const checks: [string, ...string[]] = [first, ...others];
   const log = endOf(firstLogOf(host, failed));
   const failure = { reason: 'ci-failed', commit: head, checks, log } as const;
-  if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
+  const { isSent, whyNot } = await sendToTeam(card, { kind: 'landing-failed', failure });
+  if (isSent) return 'fixing';
   await showFailure(namesAndLog(checks, log));
-  await blockFor(pullRequestStopped(
-    `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the end of a log, `
-    + 'if GitHub has one.',
-    rec.branch));
+  const happened = `CI failed on the pull request ${rec.url}.\nThe comment above names the checks that failed, and has the `
+    + 'end of a log, if GitHub has one.';
+  await blockFor(pullRequestStopped(notGivenToTeam(happened, whyNot), rec.branch));
   say('CI red — blocked');
   return 'blocked';
 }
@@ -250,7 +252,8 @@ export async function upkeepPr({
   }
 
   if (await finishSending(card)) return 'fixing';
-  if (await takeNewComments(card, rec)) return 'fixing';
+  const comments = await takeNewComments(card, rec);
+  if (comments !== 'none') return comments === 'sent' ? 'fixing' : 'blocked';
 
   const blockFor = async (needs: NeedsYou) => {
     await block(card, needs);
@@ -268,9 +271,10 @@ export async function upkeepPr({
   }
   if (Array.isArray(merge)) {
     const failure = { reason: 'conflict', files: merge } as const;
-    if (await sendToTeam(card, { kind: 'landing-failed', failure })) return 'fixing';
+    const { isSent, whyNot } = await sendToTeam(card, { kind: 'landing-failed', failure });
+    if (isSent) return 'fixing';
     const happened = withDetails(`Merging ${main} into ${rec.branch} conflicts in these files`, merge);
-    await blockFor(pullRequestStopped(happened, rec.branch));
+    await blockFor(pullRequestStopped(notGivenToTeam(happened, whyNot), rec.branch));
     say(`conflict with ${main} — blocked`);
     return 'blocked';
   }

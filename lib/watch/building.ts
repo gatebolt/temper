@@ -1,7 +1,10 @@
 import type { Card } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
-import { goesOnSoon, waitsForCard } from '../team/core/ticket/story-changes.ts';
+import { nextStep } from '../team/core/decisions/next-step.ts';
+import { goesBackToTeam, goesOnSoon, waitsForCard } from '../team/core/ticket/story-changes.ts';
+import type { CardStory } from '../team/core/ticket/story.ts';
+import { workToGoOn } from '../team/finished-cards.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
@@ -45,10 +48,17 @@ export async function tellWhoWaitsNoMore(o: CycleOptions, m: Memo, { board, card
   if (!mayStartRole(m)) return;
   for (const card of cards.filter(({ id }) => m.toldToWait.has(id))) {
     await onCard(o, card.ticket, async () => {
-      if (isToGoOn(m, card)) await continueStory(o, board, card, goesOnSoon(false, ticketBeingBuilt(m)));
+      if (isToGoOn(m, card)) await continueStory(o, board, card, whatComesFor(m, card));
       m.toldToWait.delete(card.id);
     });
   }
+}
+
+function whatComesFor(m: Memo, { id }: Card): Pick<CardStory, 'now' | 'next'> {
+  const finished = m.finishedCards.get(id);
+  const work = finished === undefined ? null : workToGoOn(finished);
+  if (finished === undefined || work === null) return goesOnSoon(false, ticketBeingBuilt(m));
+  return goesBackToTeam(work, nextStep(finished.progress));
 }
 
 export function ticketBeingBuilt({ build }: Memo): string | null {

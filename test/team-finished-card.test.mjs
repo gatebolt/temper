@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { tellWhoWaits, tellWhoWaitsNoMore } from '../lib/watch/building.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { cardFile, loadCardState } from '../lib/watch/card-state.ts';
 import { writeJson } from '../lib/watch/json-file.ts';
@@ -13,7 +14,7 @@ import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { stopped, stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
-import { markReadyToMerge, markToGoOn, takenComments, workToGoOn } from '../lib/team/finished-cards.ts';
+import { markReadyToMerge, markToGoOn, placeOfFinished, takenComments, workToGoOn } from '../lib/team/finished-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -69,7 +70,7 @@ async function finishedWithNoSessions({ work, files, gate = GATE, isPushed = tru
   await cardTicket(o, ctx.board, card, newStory(o.now())).write({ prUrl });
   const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST] };
   m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
-    tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: isPushed });
+    tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: isPushed, isInstalled: true, installCommand: null });
   if (isPushed) noLongerDraft(t);
   return t;
 }
@@ -84,7 +85,8 @@ const assertHeldOnce = (t, wayOn = 'ready') =>
   assert.deepEqual([held(t), t.m.stoppedCards.get(t.task.id)?.wayOn], [undefined, wayOn], 'as a stopped card only');
 async function breaks(t, failure = CI_FAILED) {
   const card = await t.ctx.board.getCard(t.task.id);
-  assert.equal(await cardSpeaker(t.o, t.m, t.ctx).sendToTeam(card, { kind: 'landing-failed', failure }), true);
+  assert.deepEqual(await cardSpeaker(t.o, t.m, t.ctx).sendToTeam(card, { kind: 'landing-failed', failure }),
+    { isSent: true, whyNot: null });
 }
 async function brokenCard(options) {
   const t = await finished(options);
@@ -149,6 +151,36 @@ describe('what sends a finished card back to the team', () => {
     assert.equal(workToGoOn(finished), null);
   });
 
+  test('is still what the card goes on with when the Architect first looks where the card is', () => {
+    const LOOK = [{ kind: 'stopped', soFar: null }, { kind: 'place-unclear', what: 'its report is gone' }];
+    const finished = finishedWith(commented(FIRST), ...LOOK);
+    assert.deepEqual(goesOnWith(finished, commented(FIRST)), [commented(FIRST), ...LOOK]);
+    assert.deepEqual(workToGoOn(finished), commented(FIRST));
+  });
+
+  describe('is kept in PROGRESS', () => {
+    const linesOf = (finished) => placeOfFinished({ secrets: () => [] }, { ticket: 'KAN-1' },
+      { ...finished, names: { branch: BRANCH }, tipAtHandOver: { commit: 'c'.repeat(40) } }).progress;
+    const after = (key, lines) => lines.find((line) => line.startsWith(`${key}: `));
+
+    test('with the next step, and the user merges a card that is ready', () => {
+      for (const [events, next] of [
+        [[...EVENTS, { kind: 'base-merged' }], 'next: temper takes .scratch/ out of the branch'],
+        [[...EVENTS, { kind: 'ready-to-merge' }], 'next: you merge the pull request'],
+        [[...EVENTS, { kind: 'ready-to-merge' }, commented(FIRST)], 'next: the Tech lead'],
+      ]) {
+        const lines = linesOf(finishedWith(...events));
+        assert.deepEqual([after('now', lines), after('next', lines)], ['now: done at cccccccccccc, handed to landing', next]);
+      }
+    });
+
+    test('once, for a failure that nobody worked on', () => {
+      const finished = finishedWith(...EVENTS);
+      for (const detail of ['one', 'two']) markToGoOn(finished, failed(detail));
+      assert.deepEqual(linesOf(finished).filter((line) => line.includes('landing failed')), ['- temper: landing failed: "two"']);
+    });
+  });
+
   test('keeps the card from being ready to merge while its comments are unread', () => {
     const finished = finishedWith(...EVENTS);
     markToGoOn(finished, commented(FIRST));
@@ -157,15 +189,31 @@ describe('what sends a finished card back to the team', () => {
   });
 });
 
+test('a card that is on its way to its fix says so again, with its next step, once Claude can be used again', async () => {
+  const t = await brokenCardWithNoSessions();
+  const status = () => /\*\*Now:\*\* .*/.exec(t.comment('STATUS'))[0];
+  const before = status();
+  assert.match(before, /CI failed on the pull request, and temper will fix it\. \*\*Next:\*\* the Engineer/);
+  t.ctx.cards = await t.ctx.board.listCards();
+  t.m.claudeHold = { cardId: 'another', projectId: t.ctx.projectId, ticket: 'KAN-9', why: 'login' };
+  await tellWhoWaits(t.o, t.m, t.ctx);
+  assert.match(status(), /once Claude can be used again: see KAN-9/);
+  t.m.claudeHold = null;
+  await tellWhoWaitsNoMore(t.o, t.m, t.ctx);
+  assert.equal(status(), before);
+});
+
 test('landing knows whether temper still holds the card', async () => {
   const t = await brokenCardWithNoSessions();
-  const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(t.task);
-  assert.equal(isHeld(), true);
   const card = await t.ctx.board.getCard(t.task.id);
+  const isHeld = () => cardSpeaker(t.o, t.m, t.ctx).isHeld(card);
+  assert.equal(isHeld(), true);
   await cardSpeaker(t.o, t.m, t.ctx).block(card, stopped('The gates failed.', BRANCH));
   assert.equal(isHeld(), true, 'also when it stopped at landing');
   t.m.finishedCards.clear();
-  assert.equal(isHeld(), false, 'as after a restart');
+  assert.equal(isHeld(), true, 'after a restart Ready brings it on too');
+  rmSync(t.storyFile);
+  assert.equal(isHeld(), false, 'a card that the team never built');
 });
 
 describe('a card whose landing stopped as main was red', { concurrency: 3 }, () => {

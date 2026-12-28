@@ -101,9 +101,9 @@ process.exit(r.status ?? 1);
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
     block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
-    sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return false; },
+    sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return { isSent: false, whyNot: null }; },
     finishSending: async () => false,
-    takeNewComments: async () => false,
+    takeNewComments: async () => 'none',
     isHeld: () => true,
   };
   const land = (over = {}) => getCard().then((c) => landCard({
@@ -349,7 +349,7 @@ test('a red gate Blocks the ticket, and its draft stays as it was', async () => 
 });
 
 // What the watcher gives the land for a card that temper holds.
-const holdingTheCard = (sent) => ({ sendToTeam: async (card, work) => { sent.push([card.ticket, work]); return true; } });
+const holdingTheCard = (sent) => ({ sendToTeam: async (card, work) => { sent.push([card.ticket, work]); return { isSent: true, whyNot: null }; } });
 
 for (const [what, gates, over, detail] of [
   ['fails', CARD_ONLY, {}, `gate failed: ${CARD_ONLY}`],
@@ -367,6 +367,13 @@ for (const [what, gates, over, detail] of [
     assert.equal(t.scratchLeft(), false);
   });
 }
+
+test('a card that could not be given to the team is told why, after what stopped the land', async () => {
+  const t = await setup({ gates: CARD_ONLY });
+  await t.land({ sendToTeam: async () => ({ isSent: false, whyNot: 'Its branch is gone.' }) });
+  const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
+  assert.match(needsYou, /temper could not land the card:[^]*gate failed: [^]*temper could not give it to the team: Its branch is gone\./);
+});
 
 test('what a failed gate said reaches the fix without the secrets in it, those in its command too', async () => {
   const [inTheError, inTheCommand] = ['ghp-secret-token', 'key-in-the-gates-line'];

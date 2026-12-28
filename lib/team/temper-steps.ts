@@ -15,7 +15,7 @@ type HandOver = {
   card: Card;
   ticket: CardTicket;
   prUrl: string | null;
-  finished: FinishedCard & { tipAtHandOver: { commit: string } };
+  finished: FinishedCard;
 };
 
 // `lastAtWork` is whoever could have changed the worktree since the last look, as in "the install".

@@ -552,19 +552,22 @@ describe('STATUS after the team is done', () => {
     await inColumn(t, 'In Review');
   });
 
-  test('red CI after a restart Blocks the card; moved out of Blocked, its pull request is followed again', async () => {
+  test('red CI after a restart Blocks a card that temper cannot open; put right and moved out of Blocked, it is followed again', async () => {
     const t = await setup({ cards: [story()], gates: GATE, script: teamScript('KAN-1') });
     const checks = (outcome) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, checks: [outcome] })) });
     const watcher = watch(t);
     await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
     await watcher.stop();
+    const worktree = join(t.clone(), WORKTREE);
+    git(['-C', worktree, 'checkout', '-q', '-b', 'another']);
     checks('fail');
     watch(t);
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
-    assert.match(t.needsYou('s')[0], /CI failed on the pull request https:\/\/github\.com\/o\/app\/pull\/1/);
+    assert.match(t.needsYou('s')[0], /CI failed on the pull request https:\/\/github\.com\/o\/app\/pull\/1[^]*temper could not give it to the team: /);
     assert.equal(now(t), 'temper has stopped, and the card waits for you');
     assert.deepEqual(rolesThatRan(t), TEAM);
+    git(['-C', worktree, 'checkout', '-q', '-']);
     checks('pending');
     await t.move('s', 'In Progress');
     await waitFor(() => now(t) === 'the pull request is ready, and temper waits for its checks', 'STATUS to follow');

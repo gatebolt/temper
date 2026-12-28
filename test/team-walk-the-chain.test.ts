@@ -1,25 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CardEvent, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { walkTheChain, type BranchReports, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
+import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
+import { placeOfFinished } from '../lib/team/finished-cards.ts';
+import type { Options } from '../lib/watch/types.ts';
 import {
   accepted,
   ANSWER,
+  answersComments,
   blockingFinding,
   CI_FAILED,
   commented,
+  CONFLICT,
   eventAfter,
   follow,
   found,
+  GATE_FAILED,
   nameOf,
   planned,
   STILL_R1,
   twoTasks,
   type Script,
 } from './helpers/follow-card.ts';
-import { cardOnBranch, commitOf, planText, sessionOf, type CardOnBranch } from './helpers/going-on.ts';
+import {
+  assertGoesOnFrom,
+  cardOnBranch,
+  commitOf,
+  planText,
+  sessionOf,
+  type CardOnBranch,
+} from './helpers/going-on.ts';
 
 const BY_A_ROLE = 'words of a role';
 const ASKS = `from: x\nto: user\nabout: x\nsummary: ${BY_A_ROLE}\nquestion: ${BY_A_ROLE}?\ndone`;
@@ -683,3 +696,42 @@ test('a look that was answered stays in the list when a later step is not proven
   assert.deepEqual(kindsAndNames(walk).slice(-2), ['place-unclear', 'answered architect card r2']);
   assert.equal(nextAfter(walk).answers[0].answer, 'Nothing is built.');
 });
+
+const ASKED_ABOUT: Script = { rounds: { 'tech-lead card r2': answersComments('unclear') } };
+const LANDED = follow(twoTasks).events.slice(0, -1);
+const READY_TO_MERGE: CardEvent = { kind: 'ready-to-merge' };
+const failed = (failure: LandingFailure): CardEvent => ({ kind: 'landing-failed', failure });
+const FIRST = commented({ id: 'comment-1', author: 'ana', text: 'Move the button', place: null });
+const SECOND = commented({ id: 'line-2', author: 'ana', text: 'The top one', place: { file: 'lib/a.ts', line: 3 } });
+
+for (const [what, events] of [
+  ['was handed over', LANDED],
+  ['had a red gate at landing', [...LANDED, failed(GATE_FAILED)]],
+  ['has red CI', [...LANDED, failed(CI_FAILED)]],
+  ['conflicts with main', [...LANDED, failed(CONFLICT)]],
+  ['was ready and then broke', [...LANDED, READY_TO_MERGE, failed(CONFLICT)]],
+  ['has a comment', [...LANDED, READY_TO_MERGE, FIRST]],
+  [
+    'has a comment that was asked about, and then a second one',
+    [...follow(twoTasks, ASKED_ABOUT, [...LANDED, FIRST]).events, SECOND],
+  ],
+  [
+    'had two rounds of comments',
+    follow(twoTasks, {}, [...follow(twoTasks, {}, [...LANDED, FIRST]).events, SECOND]).events.slice(0, -1),
+  ],
+] satisfies [string, readonly CardEvent[]][]) {
+  test(`a finished card that ${what} goes on the same from the PROGRESS that temper keeps of it`, () => {
+    const card = cardWith(events);
+    const { ticket, branch } = card.recorded;
+    const finished = {
+      names: { ticket, slug: 'export', branch },
+      progress: card.progress,
+      tipAtHandOver: { commit: card.reports.tip },
+    };
+    const { progress } = placeOfFinished({ secrets: () => [] } as unknown as Options, { ticket }, finished);
+    const recorded = readProgress(progress);
+    assert.ok(!('refused' in recorded), 'refused' in recorded ? recorded.refused : '');
+    assert.deepEqual(recorded.now, { kind: 'done', tip: card.reports.tip.slice(0, 12) });
+    assertGoesOnFrom({ ...card, recorded });
+  });
+}

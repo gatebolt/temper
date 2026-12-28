@@ -173,7 +173,7 @@ function branchOfTeam(branches: readonly BranchOfCard[], place: RecordedPlace | 
 }
 
 // temper's record of an open one is enough: upkeep looks after it.
-function pullRequestOf({ o, ctx, card }: OnCard, branch: string): PullRequest | null {
+export function pullRequestOf({ o, ctx, card }: OnCard, branch: string): PullRequest | null {
   const record = prStore(o.paths.prs).get(card.id);
   if (record?.branch === branch) return { number: record.number, isOpen: true };
   const found = ctx.host.findPr(branch);

@@ -278,8 +278,8 @@ describe('a finished card that temper holds', () => {
     const opts = { ...t.opts, fetch };
     const { finishedCards } = memoOf(opts);
     const { id } = t.tasks.s;
-    if (isHeld) finishedCards.set(id, { onTeam: {}, names: {}, worktree: {}, progress: { plan: PLAN, events }, isToFix: false,
-      tipAtHandOver: { commit: null }, wasOnGithub: true });
+    if (isHeld) finishedCards.set(id, { onTeam: {}, names: { branch: PR_BRANCH }, worktree: {}, progress: { plan: PLAN, events }, isToFix: false,
+      tipAtHandOver: { commit: 'c'.repeat(40) }, wasOnGithub: true, isInstalled: true, installCommand: null });
     return {
       ...t, setPr, opts,
       setKaneo: (picks) => { refuses = picks; },
@@ -367,7 +367,7 @@ describe('a finished card that temper holds', () => {
   async function landWhileTheUserMovesItTo(column) {
     const land = async ({ card, sendToTeam, block }) => {
       await t.move('s', column);
-      if (!(await sendToTeam(card, broke(GATE_FAILED)))) await block(card, stopped(GATE_FAILED.detail, PR_BRANCH));
+      if (!(await sendToTeam(card, broke(GATE_FAILED))).isSent) await block(card, stopped(GATE_FAILED.detail, PR_BRANCH));
       return { ok: false, reason: GATE_FAILED.detail };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
@@ -406,7 +406,7 @@ describe('a finished card that temper holds', () => {
   async function landsWithARedGate() {
     const land = async ({ card, sendToTeam }) => {
       await t.move('s', 'In Review');
-      assert.equal(await sendToTeam(card, broke(GATE_FAILED)), true);
+      assert.deepEqual(await sendToTeam(card, broke(GATE_FAILED)), { isSent: true, whyNot: null });
       return { ok: false, reason: GATE_FAILED.detail };
     };
     const t = await finished({ card: landingCard, phase: 'building', land });
@@ -545,7 +545,7 @@ describe('a finished card that temper holds', () => {
     ['red CI', (t) => t.setPr({ checks: ['fail'] }), /CI failed on the pull request/],
     ['a conflict', (t) => commitTo(t, 'main', 'thing.txt', 'theirs\n'), /conflicts in these files/],
   ]) {
-    test(`is not there after a restart, so ${what} Blocks the card as before`, async () => {
+    test(`is not there and has no PROGRESS to read it back from, so ${what} Blocks the card`, async () => {
       const t = await finished({ isHeld: false });
       breakIt(t);
       await t.poll();

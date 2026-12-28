@@ -2,6 +2,7 @@ import type { Card } from '../board.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { commentsToRead } from '../team/core/decisions/comment-round.ts';
 import type { WorkForTeam } from '../team/core/decisions/history.ts';
+import { pullRequestNotFollowed } from '../team/core/decisions/stops.ts';
 import {
   isPosted,
   newComments,
@@ -9,22 +10,26 @@ import {
   promisedComments,
   withWaiting,
 } from '../team/core/pull-request/new-comments.ts';
-import { readyReply, restartedReply } from '../team/core/pull-request/replies.ts';
+import { readyReply } from '../team/core/pull-request/replies.ts';
 import { markIn, type PrReply } from '../team/core/pull-request/reply-mark.ts';
 import type { PrComment } from '../team/core/types.ts';
 import { takenComments, type FinishedCard } from '../team/finished-cards.ts';
 import { queueReply, redactedComments } from '../team/pull-request-replies.ts';
 import { COLUMN } from '../workflow.ts';
 import { isFollowed, type CardSpeaker } from './card-speaker.ts';
+import { holdAgain } from './held-again.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
+// 'sent': the card is on its way to the team. 'blocked': temper cannot go on with it.
+export type CommentsTaken = 'sent' | 'blocked' | 'none';
 export type PrComments = {
-  // True: the card is on its way to the team.
-  takeNewComments(card: Card, rec: PrRecord): Promise<boolean>;
+  takeNewComments(card: Card, rec: PrRecord): Promise<CommentsTaken>;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
 type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
+
+const NOT_TAKEN = 'There are new comments on the pull request, and temper could not go on with the card';
 
 export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpeaker): PrComments {
   const following = { o, m, ctx, speaker };
@@ -33,30 +38,59 @@ export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpea
   };
 }
 
-async function takeNewComments(following: Following, card: Card, rec: PrRecord): Promise<boolean> {
+async function takeNewComments(following: Following, card: Card, rec: PrRecord): Promise<CommentsTaken> {
   const { o, m, speaker } = following;
-  if (rec.kind !== 'ticket' || isWithTeamOrUser(following, card)) return false;
-  const finished = m.finishedCards.get(card.id);
-  const { unread, taken } = commentsSoFar(finished);
+  if (rec.kind !== 'ticket' || isWithTeamOrUser(m, card)) return 'none';
   const conversation = conversationOf(following, rec);
-  if (unread.length === 0 && conversation.isReadAlready) return false;
-  const all = conversation.comments();
+  const hasUnread = commentsSoFar(m.finishedCards.get(card.id)).unread.length > 0;
+  if (!hasUnread && conversation.isReadAlready) return 'none';
+  const read = conversation.comments();
+  const finished = await finishedCardFor(following, card, rec, read);
+  if (finished === 'blocked') return 'blocked';
+  const { unread, taken } = commentsSoFar(finished);
+  const all = withWaiting(read, m.prReplies.get(card.id) ?? []);
   const fresh = redactedComments(newComments(all, taken), o);
-  const work = finished === undefined ? null : workFrom([...unread, ...fresh]);
-  if (work !== null) return speaker.sendToTeam(card, work);
-  if (fresh.length > 0) queueReply(m, card.id, restartedReply(fresh));
+  const work = finished === null ? null : workFrom([...unread, ...fresh]);
+  if (work !== null) return (await speaker.sendToTeam(card, work)).isSent ? 'sent' : 'none';
+  if (fresh.length > 0) {
+    o.noteOnce(
+      `${card.ticket} watch: note — the comments on ${rec.url} are left alone, as the team has not finished this card`,
+    );
+  }
   if (rec.phase === 'review') sayReady(following, card, all);
   conversation.noteAsRead();
-  return false;
+  return 'none';
 }
 
 // Its comments wait until the card is finished and back in In Progress or In Review.
-function isWithTeamOrUser(following: Following, card: Card): boolean {
-  return isKnown(following, card) && !(following.m.finishedCards.has(card.id) && isFollowed(card));
+function isWithTeamOrUser({ build, stoppedCards }: Memo, card: Card): boolean {
+  return !isFollowed(card) || build?.card.id === card.id || stoppedCards.has(card.id);
 }
 
-// None after a restart.
-function commentsSoFar(finished: FinishedCard | undefined): { unread: readonly PrComment[]; taken: string[] } {
+// Read back after a restart only when there is something to do on it, as that opens its worktree.
+async function finishedCardFor(
+  { o, m, ctx, speaker }: Following,
+  card: Card,
+  { url }: PrRecord,
+  read: readonly PrComment[],
+): Promise<FinishedCard | 'blocked' | null> {
+  const held = m.finishedCards.get(card.id);
+  if (held !== undefined) return held;
+  const hasNew = newComments(read, []).length > 0;
+  if (!hasNew && promisedComments(read) === null) return null;
+  const again = await holdAgain(o, m, ctx, card);
+  if (again === null || !('cannot' in again)) return again;
+  const { happened } = again.cannot;
+  if (!hasNew) {
+    o.noteOnce(`${card.ticket} watch: note — a reply on ${url} may be missing: ${firstLine(happened)}`);
+    return null;
+  }
+  await speaker.block(card, pullRequestNotFollowed(`${NOT_TAKEN}.\n${happened}`));
+  prStore(o.paths.prs).update(card.id, { phase: 'blocked', noneSeen: 0 });
+  return 'blocked';
+}
+
+function commentsSoFar(finished: FinishedCard | null | undefined): { unread: readonly PrComment[]; taken: string[] } {
   const events = finished?.progress.events ?? [];
   return { unread: commentsToRead(events) ?? [], taken: takenComments(events) };
 }
@@ -70,10 +104,6 @@ function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): v
   if (promised !== null) queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o)));
 }
 
-function isKnown({ m, speaker }: Following, card: Card): boolean {
-  return speaker.isHeld(card) || m.build?.card.id === card.id;
-}
-
 function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): PolledConversation {
   const { conversation } = ctx.host;
   // Before the comments, so that one that comes in between is found at the next poll.
@@ -82,7 +112,7 @@ function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): Po
   const isSame = before?.updatedAt === updatedAt;
   return {
     isReadAlready: isSame && before.isReadAgain,
-    comments: () => withWaiting(conversation.comments(number), m.prReplies.get(cardId) ?? []),
+    comments: () => conversation.comments(number),
     noteAsRead: () => m.conversationsRead.set(cardId, { updatedAt, isReadAgain: isSame }),
   };
 }

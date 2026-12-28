@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isPosted, type Promised } from '../lib/team/core/pull-request/new-comments.ts';
-import {
-  changedReply,
-  readReply,
-  readyReply,
-  restartedReply,
-  stoppedReply,
-} from '../lib/team/core/pull-request/replies.ts';
+import { changedReply, readReply, readyReply, stoppedReply } from '../lib/team/core/pull-request/replies.ts';
 import { isByTemper, markIn, type Moment, type PrReply } from '../lib/team/core/pull-request/reply-mark.ts';
 import type { CommentAnswer, PrComment } from '../lib/team/core/types.ts';
 
@@ -51,12 +45,8 @@ const withoutMark = ({ text, mark }: PrReply) => {
   return text.slice(0, -`\n\n${mark}`.length);
 };
 
-const RESTARTED =
-  "🔧 temper: temper has restarted, so it can't act on this. " +
-  'Make the change on the branch yourself, or make a new card for it.';
-
 type Case = { name: string; reply: PrReply; moment: Moment; text: string; unclear?: string[] };
-const casesFor = (comments: readonly PrComment[], read: string, quotes: string): Case[] => [
+const casesFor = (comments: readonly PrComment[], read: string): Case[] => [
   {
     name: 'read',
     reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)),
@@ -90,12 +80,6 @@ const casesFor = (comments: readonly PrComment[], read: string, quotes: string):
       '🔧 temper: the team has stopped: QA failed three times. ' +
       "What is needed, on the card TEMPER-9: say what to do. Don't merge yet.",
   },
-  {
-    name: 'restarted',
-    reply: restartedReply(comments),
-    moment: 'restarted',
-    text: `${quotes}\n\n${RESTARTED}`,
-  },
 ];
 
 const ONE_READ = `> The button should say "Download"
@@ -103,12 +87,10 @@ const ONE_READ = `> The button should say "Download"
 🔧 temper: Tech lead: the button's text becomes "Download". The Engineer makes this change.
 
 Don't merge yet.`;
-const ONE_QUOTE = '> The button should say "Download"';
-const THREE_QUOTES = `${ONE_QUOTE}\n\n> lib/export/csv.ts:12: Why not JSON?\n\n> Move the button`;
 
 for (const [comments, cases] of [
-  [[BUTTON], casesFor([BUTTON], ONE_READ, ONE_QUOTE)],
-  [THREE, casesFor(THREE, THREE_READ, THREE_QUOTES)],
+  [[BUTTON], casesFor([BUTTON], ONE_READ)],
+  [THREE, casesFor(THREE, THREE_READ)],
 ] as const) {
   for (const { name, reply, moment, text, unclear = [] } of cases) {
     test(`${name}, to ${comments.length} comment(s): the exact text, and a mark that is read back`, () => {
@@ -193,7 +175,7 @@ test('a quote is cut at 300 characters and words at 1,000, before their markup i
     `> ${escaped(300)}\n\n🔧 temper: Tech lead: no change needed: ${escaped(1_000)}.`,
   );
   const asIs = '*'.repeat(300);
-  assert.ok(restartedReply([{ ...BUTTON, text: asIs }]).text.startsWith(`> ${'\\*'.repeat(300)}\n\n`));
+  assert.ok(readOne(asIs, { kind: 'no change', words: 'no' }).text.startsWith(`> ${'\\*'.repeat(300)}\n\n`));
   assert.ok(changedReply([BUTTON], { ...CHANGE, summary: long }).text.includes(`${escaped(1_000)} (abc1234).`));
   const stopped = stoppedReply([BUTTON], { ...STOP, happened: long, needed: long }).text;
   assert.equal(stopped.split(`: ${escaped(1_000)}.`).length, 3);
@@ -209,11 +191,9 @@ test('very many comments are cut to fit, but the mark and "Don\'t merge yet." st
   );
   assert.ok(withoutMark(read).endsWith("\n… cut to fit\n\nDon't merge yet."));
   assert.equal(withoutMark(read).length, 60_000 + "\n… cut to fit\n\nDon't merge yet.".length);
-  const restarted = restartedReply(many);
-  assert.ok(withoutMark(restarted).endsWith(`\n… cut to fit\n\n${RESTARTED}`));
   const ready = readyReply(promised(many, true), many);
   assert.match(withoutMark(ready), /\n… cut to fit\n\n🔧 temper: .* or merge without an answer\.$/);
-  for (const reply of [read, restarted, ready]) {
+  for (const reply of [read, ready]) {
     assert.ok(reply.text.length < 65_536);
     assert.equal(markIn(reply.text)?.ids.length, 120);
   }
@@ -241,7 +221,6 @@ for (const [what, text, shown] of [
     const others = [
       changedReply([BUTTON], { ...CHANGE, summary: text }),
       stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
-      restartedReply([{ ...BUTTON, text }]),
       readyReply(promised([BUTTON], false), [{ ...BUTTON, text }]),
     ];
     for (const reply of others) assert.ok(reply.text.includes(shown));
@@ -256,8 +235,8 @@ test('a reply that is among the comments again is posted, one for another commit
   const asComment = ({ text }: PrReply): PrComment => ({ id: 'comment-50', author: 'ana', text, place: null });
   const changed = changedReply(THREE, CHANGE);
   const stopped = stoppedReply(THREE, STOP);
-  const all = [...THREE, asComment(changed), asComment(stopped), asComment(restartedReply(THREE))];
-  for (const reply of [changed, stopped, restartedReply(THREE)]) assert.equal(isPosted(all, reply), true);
+  const all = [...THREE, asComment(changed), asComment(stopped)];
+  for (const reply of [changed, stopped]) assert.equal(isPosted(all, reply), true);
   assert.equal(isPosted(all, changedReply(THREE, { ...CHANGE, commit: 'f'.repeat(40) })), false);
   assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, at: STOP.at + 1 })), false);
   assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS)), false);

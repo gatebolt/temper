@@ -708,10 +708,10 @@ every round, also while a card is being built.
   card that goes on after your answer or a move to Ready. All of them wait for the card
   being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
-  when you drag a new card there, goes to Blocked first, unless it is a stopped card that
-  you dragged there from Blocked: that one goes on. Move a card that went to Blocked to
-  Ready, and temper [goes on where it stopped](#after-a-restart-or-a-crash), or builds a
-  new card.
+  when you drag a new card there, goes to Blocked first. Two go on: a stopped card that you
+  dragged there from Blocked, and a card that the team had finished. Move a card that went to
+  Blocked to Ready, and temper [goes on where it stopped](#after-a-restart-or-a-crash), or
+  builds a new card.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -764,7 +764,7 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-126: fixing a finished pull request after a restart
+- TEMPER-126: following finished pull requests on a new computer
 - TEMPER-129: building Bugs, Chores, Improvements and Spikes
 
 A Story is built only when all of these are there:
@@ -848,9 +848,11 @@ first time:
   In a repo without drafts, the pull request stays as it is and STATUS says not to merge
   yet. If GitHub refuses the draft for a reason temper doesn't know, the card goes
   straight to Blocked with GitHub's exact message.
-- **After a restart.** temper keeps finished cards in memory only. After a restart, such as
-  an update, a finished pull request that breaks, or a landing that fails, goes to Blocked
-  until TEMPER-126. A half-built card
+- **After a restart.** On the same machine, the team fixes a finished pull request that
+  breaks, or a landing that fails, as it did before. temper first reads back from the card
+  and its branch what the team did, and installs the packages again. When it can't, the card
+  goes to Blocked, and NEEDS YOU says why. On a new computer, temper doesn't know the
+  finished pull requests until TEMPER-126. A half-built card
   [goes on where it stopped](#after-a-restart-or-a-crash).
 
 #### What the card tells you
@@ -900,7 +902,6 @@ temper replies on the pull request, from your GitHub account. Each reply names w
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
 | `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
 | `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
-| `🔧 temper: temper has restarted …` | temper can't act on the comment. |
 
 The Tech lead's reply ends with "Don't merge yet." when a change will be made. So does a reply
 that the team has stopped. When GitHub can't be reached, the work goes on and
@@ -909,14 +910,12 @@ the replies come later, in order.
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. It comes back to the Tech lead with your next comment, whatever that one is about.
 
-**After a restart**, such as an update, temper can't act on comments on a finished pull
-request until TEMPER-126. Each new comment gets one reply that says so. Make the change on
-the branch yourself, or make a new card for it. A card in Testing or Blocked can get this
-reply too. A change that was half done goes on once you move its card to Ready, and new
-comments are read when the card is finished. The first
-time you start a version of temper that reads comments, it knows none of the old ones. So
-it answers the old comments on each open pull request that it follows once, in one reply
-that quotes them and says "temper has restarted".
+**After a restart**, such as an update, comments go on as before on the same machine. temper
+reads what you wrote while it was off, a question stays open, and an answer that it still
+owed you comes once it runs again. If you deleted one of its replies, that one can come once
+more. When there is a new comment and temper can't go on with the card, the card goes to
+Blocked, and its NEEDS YOU says why. Put that right and move the card to Ready: temper then
+reads the comment.
 
 #### When a card stops
 
@@ -939,8 +938,8 @@ do. Every commit stays on its branch. These stop a card:
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
-- **After a restart:** the card was being built when temper ended, a finished pull request
-  breaks, or a landing fails.
+- **After a restart:** the card was being built when temper ended, or its finished pull
+  request needs the team and temper can't go on with it.
 - **The finished pull request:** a GitHub check fails on main too, or temper keeps failing
   to follow it.
 - **The start of a fix:** the branch was deleted on GitHub, the card's worktree has files
@@ -998,11 +997,10 @@ What you can do depends on where it stopped:
 - **A GitHub check on its finished pull request fails on main too.** Put it right on main
   first, then move the card to Ready. temper merges main into the branch and follows
   the pull request again. Or close the pull request, and the card moves to Backlog.
-- **Its finished pull request broke after a restart**, on red CI or a conflict. Fix it on the
-  branch, push, and move the card to Ready: temper follows the pull request again. Or
-  close the pull request, and the card moves to Backlog.
-- **Its landing failed after a restart.** Finish the card yourself, or start again, both as
-  above.
+- **temper couldn't give its finished pull request to the team after a restart**, on red CI, a
+  conflict, new comments or a red gate at landing. NEEDS YOU says why. Put that right and move
+  the card to Ready. Or, when it broke, fix it on the branch, push, and move the card to Ready.
+  Or close the pull request, and the card moves to Backlog.
 
 A usage limit or an outage of Claude doesn't stop the card, and uses up no try. The card stays
 in In Progress, and no other card starts. temper goes on by itself: one minute after the limit
@@ -1063,9 +1061,11 @@ What it costs you:
   temper there doesn't follow the pull requests that were already finished.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
-`Answer:` that you write while temper is off counts. A card that only waited in In Progress
-is Blocked once more after a restart, and so is a card on hold in Backlog that you then drag
-to In Progress: move it to Ready. A stopped card that you drag from Blocked to In Progress
+`Answer:` that you write while temper is off counts. A stopped card that only waited in
+In Progress is Blocked once more after a restart, and so is a card on hold in Backlog that
+you then drag to In Progress: move it to Ready. A finished card that waited there for its
+fix goes on by itself, as no role was at work on it. A stopped card that you drag from
+Blocked to In Progress
 yourself goes on. A card that was cut off and has an open blocker or a `Paused` label goes to
 Blocked once that is gone. For a stopped card, temper reads a changed `Install:` line only
 after it has started again. A card whose branch is gone everywhere can't go on, unless no
@@ -1506,7 +1506,7 @@ flowchart TD
     end
 
     ci{"CI on the PR"}:::temper
-    broken{"Fails on main too, or<br/>temper has restarted since?"}:::temper
+    broken{"Fails on main too?"}:::temper
     review["In Review, with the PR link"]:::temper
     blocked["Blocked, with a NEEDS YOU comment"]:::temper
     you(["You do what the comment says"]):::you

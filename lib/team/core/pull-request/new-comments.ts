@@ -38,10 +38,16 @@ export function isPosted(all: readonly PrComment[], { mark }: PrReply): boolean 
   return marksOfReplies(all).some((posted) => markText(posted) === mark);
 }
 
+// Not once "Ready to merge" names all of its comments: the user may have deleted it.
+export function isOwed(all: readonly PrComment[], reply: PrReply): boolean {
+  const ids = markIn(reply.mark)?.ids ?? [];
+  return !isPosted(all, reply) && !marksOfReplies(all).some((mark) => closesPromise(mark, ids));
+}
+
 function marksOfReplies(all: readonly PrComment[]): ReplyMark[] {
   return all.flatMap(({ text }) => (isByTemper(text) ? (markIn(text) ?? []) : []));
 }
 
 function closesPromise({ moment, ids }: ReplyMark, promised: readonly string[]): boolean {
-  return (moment === 'ready' || moment === 'restarted') && promised.every((id) => ids.includes(id));
+  return moment === 'ready' && promised.every((id) => ids.includes(id));
 }
