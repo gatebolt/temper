@@ -4,6 +4,7 @@ import type { PrStore } from '../prs.ts';
 import { dropFix } from '../team/finished-cards.ts';
 import { landingEntry } from '../time-cost.ts';
 import { LABEL } from '../workflow.ts';
+import { besideLanding } from './beside-landing.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
 import type { Ctx, Memo } from './types.ts';
@@ -50,29 +51,28 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
     const target = baseOf(o, ctx, card);
     const landStart = o.now();
     setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
-    const result = await o
-      .land({
-        card,
-        board: ctx.board,
-        clone: ctx.clone,
-        host: ctx.host,
-        target,
-        projectId: ctx.projectId,
-        prs,
-        sessions: loadCardState(o, card).sessions,
-        version: m.version,
-        home: o.home,
-        events: o.post,
-        secrets: o.secrets,
-        signal: o.signal,
-        env: o.env,
-        killGraceMs: o.limits.killGraceMs,
-        ...speaker,
-      })
-      .catch(async (err) => {
-        await log(landStart, `failed: ${firstLine(err)}`);
-        throw err;
-      });
+    const landing = {
+      card,
+      board: ctx.board,
+      clone: ctx.clone,
+      host: ctx.host,
+      target,
+      projectId: ctx.projectId,
+      prs,
+      sessions: loadCardState(o, card).sessions,
+      version: m.version,
+      home: o.home,
+      events: o.post,
+      secrets: o.secrets,
+      signal: o.signal,
+      env: o.env,
+      killGraceMs: o.limits.killGraceMs,
+      ...speaker,
+    };
+    const result = await besideLanding(o, m, () => o.land(landing)).catch(async (err) => {
+      await log(landStart, `failed: ${firstLine(err)}`);
+      throw err;
+    });
     ctx.dirty = true;
     if (result.ok) dropFix(m.finishedCards, card.id);
     const how = landingOutcome(result);

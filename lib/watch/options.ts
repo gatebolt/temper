@@ -183,6 +183,7 @@ export function memoOf(opts: WatchOptions): Memo {
       blockedCursor: new Map(),
       settings: null,
       ctxs: null,
+      isListingOld: false,
       isEachBoardLookedAt: false,
       timeEntries: new Map(),
       version: opts.version === undefined ? readVersion(opts.pluginDir ?? ROOT) : opts.version,

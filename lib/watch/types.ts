@@ -138,6 +138,8 @@ export type Memo = {
   blockedCursor: Map<string, number>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
+  // The card being built was looked at beside a landing, so it can be elsewhere than the cards in `ctxs` say.
+  isListingOld: boolean;
   // Since this watcher started, the cards that were cut off before it included.
   isEachBoardLookedAt: boolean;
   timeEntries: Parameters<typeof timeAndCostTable>[2];

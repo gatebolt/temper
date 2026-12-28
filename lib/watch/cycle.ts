@@ -94,6 +94,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
     if (!m.noted.has(line)) o.post(line);
     m.noted.add(line);
   };
+  m.isListingOld = false;
   const ctxs = await openBoards(o, m);
   m.ctxs = ctxs;
   const dropRefused = () => {
@@ -110,6 +111,7 @@ async function cycle(o: PullRequestOptions, m: Memo): Promise<CycleStatus> {
   await eachBoard((ctx) => settleBoard(o, m, ctx));
   writeStatus(o, m);
   if (o.signal?.aborted) return 'idle';
+  if (m.isListingOld) return 'ran';
   dropBuildIfOver(m);
   const notToClaim = new Set(m.notLookedAt);
   if (m.build === null && !(await mayClaimNext(o, m, eachBoard, notToClaim))) return 'idle';
