@@ -76,15 +76,15 @@ const inBuild = (card: CurrentCard) => `${atWork(card)}${card.doing ? `: ${card.
 function stepPrinter(vm: Vm, named: CurrentCard | null) {
   const printed = new Set<string>();
   let ticket = named?.ticket ?? '';
-  const isNew = (line: string) => !printed.has(line) && printed.add(line);
-  if (named !== null && named.phase !== 'land') isNew(`${ticket}:`);
+  const addIfNew = (line: string) => !printed.has(line) && printed.add(line);
+  if (named !== null && named.phase !== 'land') printed.add(`${ticket}:`);
   return (records: readonly StopRecord[]) => {
     for (const record of records) {
       if (record.kind === 'card') {
         ticket = record.ticket;
-        if (isNew(`${ticket}:`)) vm.out(`${ticket} is being built: ${record.doing}.`);
+        if (addIfNew(`${ticket}:`)) vm.out(`${ticket} is being built: ${record.doing}.`);
       }
-      if (record.kind === 'step' && isNew(`${ticket}: ${record.text}`)) vm.out(record.text);
+      if (record.kind === 'step' && addIfNew(`${ticket}: ${record.text}`)) vm.out(record.text);
     }
   };
 }

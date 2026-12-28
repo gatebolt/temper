@@ -41,7 +41,7 @@ export function ticketWriter(board: Board, cardId: string, secrets: () => string
     // An edit whose answer is lost may still have been made.
     writtenTexts.delete(heading);
     for (const id of idsByHeading.get(heading) ?? []) {
-      if (await wasEdited(board, id, text)) {
+      if (await tryToEdit(board, id, text)) {
         idsByHeading.set(heading, [id]);
         writtenTexts.set(heading, text);
         return true;
@@ -144,7 +144,7 @@ function idsByFirstLine(comments: readonly Comment[]): Map<string, string[]> {
 }
 
 // Kaneo lets only its author edit a comment, which tells temper's from one a person started with the same line.
-async function wasEdited(board: Board, id: string, text: string): Promise<boolean> {
+async function tryToEdit(board: Board, id: string, text: string): Promise<boolean> {
   try {
     await board.editComment(id, text);
     return true;
@@ -166,7 +166,7 @@ async function correctOlderBuilds(board: Board, asRead: CommentAsRead[], story: 
 
 async function editUnlessRefused(board: Board, id: string, text: string): Promise<void> {
   try {
-    await wasEdited(board, id, text);
+    await tryToEdit(board, id, text);
   } catch (err) {
     if (!refusedForGood(err)) throw err;
   }
