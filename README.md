@@ -963,9 +963,10 @@ do. Every commit stays on its branch. These stop a card:
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
 - **A role:** it reports that it can't go on, has a question that only you can settle, fails
-  two tries, or leaves changed files that aren't committed. A try fails when the role can't
-  be started, by a crash, by a report temper can't accept, or when temper stops the role
-  because a [look](#budgets) finds it stuck.
+  two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
+  report temper can't accept, or when temper stops the role because a [look](#budgets)
+  finds it stuck. A role that can't be started stops the card at once, except when the
+  machine has no file handles left: that counts as a failed try.
 - **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
   other card starts until you have put it right and moved this card to Ready. If you move
   the card elsewhere or delete it, temper tries the next one.
