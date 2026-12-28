@@ -22,6 +22,7 @@ const BUTTON = 'The button should say "Download"';
 const CHANGE = 'change — the button says "Download"';
 const CHANGED_REPORT = 6;
 const NO_CHANGE = 'no change — the design asks for it';
+const LINK_TOO_EARLY = /\*\*Pull request:\*\* https:\/\/github\.com\/o\/app\/pull\/1 — don't merge yet/;
 const TEAM_IS_DONE = '🔧 temper: the team is done. Ready to merge.';
 const [CHANGED, FIXED] = ['changed-9c4d7b3', 'changed-7a3c9e2'];
 
@@ -151,10 +152,12 @@ describe('the pull request says', () => {
     const { t, pollUntil } = await commentedCard({ work: { ...ONE_CHANGE, 'engineer card': [HANG] } });
     t.setGh({ draftsUnavailable: true });
     comments(t, 1, BUTTON);
+    await pollUntil(() => now(t) === 'the Tech lead is at work', 'the Tech lead to be announced');
+    assert.match(t.comment('s', 'STATUS'), LINK_TOO_EARLY);
     await pollUntil(() => /^the Engineer .*is at work$/.test(now(t)) && momentsOn(t).length === 1, 'the Engineer to work');
     assert.equal(pullRequests(t)[0].draft, false);
     assert.match(repliesOn(t)[0], /\n\nDon't merge yet\.\n/);
-    assert.match(t.comment('s', 'STATUS'), /\*\*Pull request:\*\* https:\/\/github\.com\/o\/app\/pull\/1 — don't merge yet/);
+    assert.match(t.comment('s', 'STATUS'), LINK_TOO_EARLY);
   });
 });
 

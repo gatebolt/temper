@@ -44,7 +44,7 @@ export async function heldCard({
   const prs = prStore(join(t.state, 'prs.json'));
   prs.track({ ...pullRequest, cardId: id, projectId, repo: 'o/app', branch: BRANCH, kind: 'ticket', phase });
   mkdirSync(join(t.state, 'cards'), { recursive: true });
-  writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(newStory(0)));
+  writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify({ ...newStory(0), prUrl: pullRequest.url }));
   const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST] };
   memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
     tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: true });
