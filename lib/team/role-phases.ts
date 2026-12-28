@@ -87,8 +87,8 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   }
   // Before anything is asked of Kaneo: a role that is stuck is stopped although Kaneo is down.
   const { look, ended } = await lookBeside(build, ctx, phase);
-  // temper is about to stop, and that stop then says why the card stopped.
-  const stuckBecause = o.signal?.aborted === true ? null : (ended?.stopBecause ?? null);
+  const isTemperStopping = o.signal?.aborted === true;
+  const stuckBecause = isTemperStopping ? null : (ended?.stopBecause ?? null);
   if (stuckBecause !== null) return endStuckRole(build, ctx, phase, { look, stuckBecause });
   if (look !== build.look) return { phase, changes: { look } };
   // No look lasts long enough for its key to be due.

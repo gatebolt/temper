@@ -12,7 +12,7 @@ export type Investigation = {
   quietMinutes: number;
   running: string | null;
   verdict: Verdict;
-  stopBecause: string | null; // null too when the role spoke or ended meanwhile
+  stopBecause: string | null; // why the role must be stopped, though it can end first; null when it may go on
   temperDid: TemperDid;
 };
 

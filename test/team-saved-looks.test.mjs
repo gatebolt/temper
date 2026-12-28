@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { NO_LOOK } from '../lib/team/quiet-look.ts';
 import { saveOldestLook } from '../lib/team/saved-looks.ts';
-import { refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
+import { claimed, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
 import { closeBuildRigs, COST, GOOD_WORK, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
@@ -95,6 +96,7 @@ test('a look that Kaneo refuses for good does not come back when the card is sto
   refuseEdits(t, TOO_LARGE, isAboutALook);
   pass(t, 15);
   await t.pollUntil(() => LOOK_LEFT_OUT.test(logOf(t)), 'the refusal');
+  assert.doesNotMatch(readFileSync(t.storyFile, 'utf8'), /Investigator/, 'before anything else is written');
   const { unlabel } = t.ctx.board;
   let failed = 0;
   t.ctx.board.unlabel = async (...args) => {
@@ -108,6 +110,21 @@ test('a look that Kaneo refuses for good does not come back when the card is sto
   assert.match(t.comment('PROGRESS'), /^now: stopped at /m);
   assert.doesNotMatch(readFileSync(t.storyFile, 'utf8'), /Investigator/);
   assert.equal(await t.column(), 'Blocked');
+});
+
+test('what Kaneo refuses for good takes no newer PROGRESS with it', async () => {
+  const t = await claimed();
+  const [card] = t.ctx.cards;
+  const ticket = cardTicket(t.o, t.ctx.board, card, newStory(0));
+  await ticket.write({ progress: ['now: the Architect'] });
+  const kaneoIsBack = refuseEdits(t, DOWN);
+  await assert.rejects(ticket.write({ progress: ['now: the Tech lead'] }), DOWN);
+  kaneoIsBack();
+  refuseEdits(t, TOO_LARGE);
+  await assert.rejects(ticket.write({ now: 'the refused text' }), TOO_LARGE);
+  ticket.dropUnwritten();
+  const { progress, now } = savedStory(t.o, 'KAN-1');
+  assert.deepEqual([progress, now], [['now: the Tech lead'], newStory(0).now]);
 });
 
 test('a saved look has its time entry, and its files are deleted', async () => {

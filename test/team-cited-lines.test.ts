@@ -15,6 +15,9 @@ function folders() {
   writeFileSync(join(role, 'empty.ts'), '');
   writeFileSync(join(look, 'committed.ts'), 'one\n');
   symlinkSync(join(base, 'outside.log'), join(role, 'link.log'));
+  mkdirSync(join(role, 'store'));
+  writeFileSync(join(role, 'store', 'client.js'), 'one\n');
+  symlinkSync('store', join(role, 'package'));
   return { base, check: (...evidence: string[]) => lineNotThere(evidence, [role, look]) };
 }
 
@@ -22,6 +25,12 @@ test('a named line that is there passes, in either folder and at an absolute pat
   const { base, check } = folders();
   const there = ['draft.ts:1', 'draft.ts:2', './draft.ts:2', 'no-end.ts:2', 'committed.ts:1', `${base}/outside.log:2`];
   for (const location of there) assert.equal(check(`${location} — it is so`), null, location);
+});
+
+test('a line behind a link that stays in the folder is there', () => {
+  const { check } = folders();
+  assert.equal(check('package/client.js:1 — it waits'), null);
+  assert.equal(check('package/client.js:2 — it waits'), 'package/client.js:2');
 });
 
 test('a named line that is not there is given', () => {

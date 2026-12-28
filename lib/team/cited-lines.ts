@@ -20,8 +20,9 @@ function hasLine(folder: string, location: string): boolean {
 }
 
 function read(folder: string, file: string): string {
-  if (!path.isAbsolute(file)) return readInside(folder, file).toString();
-  const { dir, base } = path.parse(realpathSync(file));
+  const target = realpathSync(path.resolve(folder, file));
+  if (!path.isAbsolute(file) && !target.startsWith(`${folder}${path.sep}`)) throw new Error(`${file} leads elsewhere`);
+  const { dir, base } = path.parse(target);
   return readInside(dir, base).toString();
 }
 

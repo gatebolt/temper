@@ -538,6 +538,10 @@ test("a look at a quiet session is shown the note's first line, its work and the
     /^- progress, required when look is working and left out otherwise: "progress: <value>", one of yes\|no$/m,
   );
   assert.match(block, /^look: working$/m);
+  const opensLines = /After your session, temper opens each file that you name with a line\./;
+  assert.match(block, opensLines);
+  assert.match(block, /never one in `\$TMPDIR`/);
+  assert.doesNotMatch(rulesBlock(invocation('investigator')), opensLines, 'temper opens no line of another job');
 });
 
 test('the stuck ending shows its own starting lines', () => {

@@ -152,6 +152,9 @@ function testOrderRules(invocation: Invocation): string {
   return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
 }
 
+const NAMED_LINES_RULE =
+  "After your session, temper opens each file that you name with a line. When one isn't there, your look doesn't count. So name a file that will still be there, by its path in the worktree or its full path, and never one in `$TMPDIR`, which is deleted when you end.";
+
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: ({ slug }) =>
     paragraphs(
@@ -186,6 +189,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),
+  investigator: ({ note }) => (note?.reason === 'quiet-session' ? NAMED_LINES_RULE : ''),
   'tech-writer': (invocation) =>
     paragraphs(movedWorkRule(invocation), `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`),
   qa: ({ note, slug }) => {

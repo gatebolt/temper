@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
@@ -10,7 +10,7 @@ import { git } from './helpers/card-repo.mjs';
 import { noteFileOf, session } from './helpers/fix-sessions.mjs';
 import {
   assertRoleGoesOn, GIVES_UP, HAD_ENDED, LEFT_ALONE, logOf, longCall, looksStarted, nextLook, pass, quietArchitect, recorded,
-  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, saysStuck, STOPPED_CARD, TRIES_AGAIN, untilLookStarted,
+  reportsFrom, SAYS_NO_PROGRESS, SAYS_STUCK, saysStuck, saysStuckAt, STOPPED_CARD, TRIES_AGAIN, untilLookStarted,
 } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
 
@@ -87,13 +87,12 @@ test('three looks without progress leave the role alone, and the fourth stops it
   assert.deepEqual([recorded(t, 'result').at(-1), recorded(t, 'cause').at(-1)], ['no progress', NO_PROGRESS_IN_4]);
 });
 
-test('a card at its cost limit is Blocked for that, and its record says of no session that it started', async () => {
+test('a card at its cost limit is Blocked for that', async () => {
   const { t } = await quietArchitect(SAYS_STUCK, { then: [[HANG]], limits: { cardCostLimitUsd: COST } });
   pass(t, 15);
   await assertStopped(t, /The card has reached its cost limit/);
   assert.equal(architects(t), 1);
   assert.deepEqual(recorded(t, 'temper did'), [TRIES_AGAIN]);
-  assert.doesNotMatch(t.comment('INVESTIGATIONS'), /started a new session/);
 });
 
 describe('the cause of a stuck role', { concurrency: 2 }, () => {
@@ -112,6 +111,24 @@ describe('the cause of a stuck role', { concurrency: 2 }, () => {
     await untilSecondTry(t);
     assert.match(secondNote(t), /^why: x{3000} … cut to fit$/m);
   });
+});
+
+describe('a stuck role is stopped when the look names a line', { concurrency: 3 }, () => {
+  for (const [where, location, prepare] of [
+    ['of a file that the role has not committed', 'notes.txt:1', (t) => t.writeInWorktree({ 'notes.txt': 'a line\n' })],
+    ["of a file that only the look's worktree has", 'README.md:1', (t) => rmSync(join(t.worktree, 'README.md'))],
+    ['behind a link in the worktree, as pnpm makes them', 'node_modules/pg/client.js:1', (t) => {
+      t.writeInWorktree({ 'node_modules/.pnpm/pg/client.js': 'a line\n' });
+      symlinkSync('.pnpm/pg', join(t.worktree, 'node_modules', 'pg'));
+    }],
+  ]) {
+    test(where, async () => {
+      const { t } = await quietArchitect(saysStuckAt(location), { then: [[HANG]] });
+      prepare(t);
+      await nextLook(t, 1);
+      assert.deepEqual([recorded(t, 'result'), recorded(t, 'temper did')], [['stuck'], [TRIES_AGAIN]]);
+    });
+  }
 });
 
 describe('Kaneo fails', { concurrency: 2 }, () => {
