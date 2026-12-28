@@ -58,3 +58,6 @@
 | 54 | 5b | `lib/watch/pull-requests-again.ts:126`, `block` | Kaneo takes the move to Blocked and then fails on its comment: the reason is never said (probed) | |
 | 55 | 5b | the same function | it doesn't look whether the user moved the card meanwhile (probed); `blockWhereItIs` does | |
 | 56 | 5b | `pull-requests-again.ts:88` | a new computer during a second build of a merged card gives Done; needs `mergedAt` from `findPr` | |
+| 57 | 6b | `core/rules-beyond-keys.ts`, QA | a broken change that touches none of the card's criteria can only be told in QA's summary, not fail the card; the Check can block (ruling: stays) | |
+| 58 | 6b | `core/pull-request/public-words.ts` | a route such as `/home/settings`, and `~3/4`, become a folder, so such a question is unclear on the pull request | |
+| 59 | 5b | `lib/watch/pull-requests-again.ts` | only the state folder is lost and the clone keeps the branch: a card merged meanwhile doesn't move to Done by itself (follows from the fix of the second build, not tested) | |
