@@ -11,6 +11,7 @@ import type { CardNames, CardWorktree, NotTaken } from './card-types.ts';
 import { hasConflictMarkers } from './core/conflict-markers.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
+import { halfWrittenFiles } from './half-written.ts';
 import {
   branchesOnGithub,
   branchIsGone,
@@ -55,10 +56,6 @@ type Committing = {
 };
 
 const SCRATCH = '.scratch';
-// As Claude Code 2.1 names the file that it writes before it puts it in place of another: its process, 12 digits.
-const HALF_WRITTEN = /\.tmp\.\d+\.[0-9a-f]{12}$/;
-// How git grep ends when no file has the text.
-const NOT_FOUND = 1;
 const TOO_LARGE = new Set(['ERR_FS_FILE_TOO_LARGE', 'ERR_STRING_TOO_LONG']);
 
 export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): CardNames {
@@ -289,7 +286,7 @@ function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, me
     },
     deleteHalfWritten() {
       refuseUnsafeCommit();
-      for (const file of halfWrittenFiles(folder, git)) deleteInside(folder, file);
+      for (const file of halfWrittenFiles(folder, SCRATCH)) deleteInside(folder, file);
     },
     undoConflict() {
       refuseUnsafeCommit();
@@ -307,25 +304,6 @@ function unfinishedWork(folder: string, { git, gitAsUser, refuseUnsafeCommit, me
       return git('rev-parse', 'HEAD').trim();
     },
   };
-}
-
-function halfWrittenFiles(folder: string, git: WorktreeGit): string[] {
-  const flags = ['--others', '--exclude-standard', '-z'];
-  const untracked = nulSeparated(git('ls-files', ...flags, '--', '.', `:(exclude)${SCRATCH}`));
-  return untracked.filter(
-    (file) => HALF_WRITTEN.test(file) && committedFile(folder, 'HEAD', file) === null && !isNamedInAFile(git, file),
-  );
-}
-
-// Also in one that git ignores. A search that fails counts as yes.
-function isNamedInAFile(git: WorktreeGit, file: string): boolean {
-  const flags = ['-qF', '--untracked', '--no-exclude-standard', '--no-recurse-submodules'];
-  try {
-    git('grep', ...flags, '-e', path.basename(file));
-    return true;
-  } catch (err) {
-    return (err as { status?: unknown }).status !== NOT_FOUND;
-  }
 }
 
 // A role can stage a file with its conflict markers still in it, and then git takes the conflict for solved.

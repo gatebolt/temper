@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -876,6 +877,7 @@ test('more file names than fit in one command are saved', () => {
   const files = Object.fromEntries(Array.from({ length: 4_000 }, (_, n) => [`${folder}/${n}.txt`, '']));
   assert.ok(Object.keys(files).join(' ').length > 2 * 1024 * 1024);
   write(worktree.path, files);
+  worktree.deleteHalfWritten();
   assert.notEqual(worktree.saveUnfinished('the Engineer (task 1)', null), null);
   assert.deepEqual(worktree.changedFiles(), []);
 });
@@ -998,6 +1000,28 @@ for (const [what, plant, file = HALF_WRITTEN] of [
   ['is named in a draft of the plan that git ignores', (folder, name) => {
     commitFiles(folder, { '.gitignore': '.scratch/\n' });
     write(folder, { [name]: 'mine', [`.scratch/${SLUG}/plan.md`]: `- Files: ${name}\n` });
+  }],
+  ['is named in a file that cannot be read', (folder, name) => {
+    write(folder, { [name]: 'mine', 'secret.txt': `${name}\n` });
+    chmodSync(join(folder, 'secret.txt'), 0o000);
+  }],
+  ['is named only in text that is staged', (folder, name) => {
+    write(folder, { [name]: 'mine', 'list.txt': `${name}\n` });
+    git(folder, 'add', 'list.txt');
+    write(folder, { 'list.txt': 'changed since\n' });
+  }],
+  ['is named in a new nested repo', (folder, name) => {
+    write(folder, { [name]: 'mine' });
+    makeRepo(join(folder, 'nested'), { files: { 'list.txt': `${name}\n` } });
+  }],
+  ['is named in a submodule', (folder, name) => {
+    write(folder, { [name]: 'mine' });
+    const nested = makeRepo(join(folder, 'nested'), { files: { 'list.txt': `${name}\n` } });
+    git(folder, 'update-index', '--add', '--cacheinfo', `160000,${git(nested, 'rev-parse', 'HEAD')},nested`);
+  }],
+  ['is what a link leads to', (folder, name) => {
+    write(folder, { [name]: 'mine' });
+    symlinkSync(name, join(folder, 'latest'));
   }],
   ['has 11 digits at its end', (folder, name) => write(folder, { [name]: 'mine' }), 'new.ts.tmp.39930.3c31d88ea22'],
   ['has 13 digits at its end', (folder, name) => write(folder, { [name]: 'mine' }), 'new.ts.tmp.39930.3c31d88ea2280'],
