@@ -861,6 +861,15 @@ test('both are kept for a later try when GitHub cannot say what the pull request
   assert.deepEqual(t.left.all(), [{ cardId, projectId, branch: t.branch, number: 1, url: URL, tip }]);
 });
 
+test('the branch is noted for a later try before the pull request is forgotten, as temper can be killed in between', async () => {
+  const t = await setup({ phase: 'review' });
+  git(['--git-dir', t.remote, 'update-ref', '-d', 'refs/pull/1/head']);
+  t.setPr({ state: 'MERGED' });
+  const followedAtNote = [];
+  await t.upkeep({ left: { add: () => followedAtNote.push(t.prs.all().length) } });
+  assert.deepEqual([followedAtNote, t.prs.all()], [[1], []]);
+});
+
 test('both are kept when git cannot say whether the branch is there', async () => {
   const t = await setup({ phase: 'review' });
   const ref = join(t.clone, '.git', 'refs', 'heads', t.branch);

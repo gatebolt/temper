@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { MirrorRefusal } from '../lib/githost/github.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { HANG } from './helpers/build-rig.mjs';
@@ -153,4 +154,14 @@ describe('a card whose moves Kaneo refuses for good', () => {
     await runCycle(t.opts);
     assert.equal(t.columnNow('i2'), 'In Progress');
   });
+});
+
+test('a mirror that can not be used is not taken for the failure of one card', async () => {
+  const t = await setup();
+  await runCycle(t.opts);
+  git(['-C', t.clone(), 'branch', '-q', BRANCH, 'origin/main']);
+  fake.state.addTask({ ...story(), projectId: t.kan.project.id, column: 'Ready', labels: ['type:story'] });
+  t.hosts['o/app'].findPr = () => { throw new MirrorRefusal('/mirrors/app.git', 'has hooks'); };
+  await assert.rejects(runCycle(t.opts), { name: 'MirrorRefusal' });
+  assert.doesNotMatch(t.events(), /fails on this card/);
 });
