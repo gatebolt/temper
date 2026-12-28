@@ -3,8 +3,8 @@ import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, minutesInWords, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
-import { retryNoteText } from './retry-note.ts';
-import type { Finding, Note, Questions, RequestedChange, RetryNote } from './types.ts';
+import { fullMemoryLines, isOnSplitTask, retryNoteText } from './retry-note.ts';
+import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext } from './types.ts';
 
 type UnlistedNote = Exclude<
   Note,
@@ -27,6 +27,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   question: 'Question:',
   'decision-needed': 'Decision needed:',
   'changes-requested': 'Changes requested:',
+  'memory-full': 'Memory full:',
 };
 
 const FIX_ROUND_REASONS: readonly Note['reason'][] = [
@@ -42,6 +43,11 @@ const FIX_ROUND_REASONS: readonly Note['reason'][] = [
 
 export function isFixRound(note: Note | null): boolean {
   return note !== null && FIX_ROUND_REASONS.includes(note.reason);
+}
+
+// The Engineer's test or code can be on the branch from before the round.
+export function mayHaveOldTests({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return isFixRound(note) || isOnSplitTask(retryNotes);
 }
 
 export function noteText(note: Note): string {
@@ -93,6 +99,8 @@ function namedValueLines(note: UnlistedNote): string[] {
       return quietSessionLines(note);
     case 'question':
       return questionLines(note.questions);
+    case 'memory-full':
+      return fullMemoryLines(note);
     case 'qa-level':
     case 'root-cause':
       return [];

@@ -7,7 +7,7 @@ import { KaneoError } from '../lib/kaneo.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { talkIn } from '../lib/team/core/decisions/questions.ts';
-import { goOnWith, progressAtStop } from '../lib/team/stopped-cards.ts';
+import { goOnWith, letGo, progressAtStop } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -607,6 +607,19 @@ test('the answers of a held card are kept as one, with the comments that they st
   assert.deepEqual(progress.events, [
     { kind: 'user-answered', answer: 'Name and date.\n\nAnd the price.', comments: ['m1', 'm4'] },
   ]);
+});
+
+test('the files of a session whose memory was full are deleted when the card is let go', () => {
+  const worker = { role: 'engineer', task: 1, round: 1 };
+  const soFar = { startCommit: 'c0', sessions: ['s1', 's2'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const full = { kind: 'memory-full', worker, soFar, tip: 'c1', tokens: null, next: 'split' };
+  const deleted = [];
+  const files = { deleteLocalCopies: (sessionId) => deleted.push(sessionId) };
+  const events = [full, { kind: 'stopped', soFar: null }];
+  const stoppedCards = new Map([['a-card', { files, progress: { plan: null, events } }]]);
+  letGo({ stoppedCards }, 'a-card');
+  assert.deepEqual(deleted, ['s1', 's2']);
+  assert.equal(stoppedCards.size, 0);
 });
 
 describe('a card whose place is unclear', () => {

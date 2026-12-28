@@ -2,10 +2,19 @@ import { designFilesIn } from '../design.ts';
 import { readAcceptedReport } from '../handoff.ts';
 import { roleAtWork } from '../parties.ts';
 import { readAcceptedPlan } from '../plan.ts';
+import { endsAsAnswer } from '../roles/answer.ts';
 import { strayCommitProblem } from '../roles/field-checks.ts';
 import type { Recorded, RecordedPlace } from '../ticket/read-progress.ts';
 import type { DoneHandoff, HandoffName, PrComment, QuestionHandoff, Refusal, Role } from '../types.ts';
-import { changedNothing, type CardEvent, type LandingFailure, type Progress } from './history.ts';
+import {
+  changedNothing,
+  type CardEvent,
+  type CommitRange,
+  type LandingFailure,
+  type MemoryFull,
+  type Progress,
+  type Worker,
+} from './history.ts';
 import { nextStep, type RoleStep, type Step } from './next-step.ts';
 import { rolesThatWait, withoutOpenLook, wordOfUser } from './questions.ts';
 
@@ -124,10 +133,10 @@ function provenEvent(
       );
     case 'commented':
       return commentedWith(recorded.comments, elsewhere);
-    case 'others-committed': {
-      const from = reports.fullCommit(recorded.from) ?? newestCommit(before, reports);
-      return { kind: 'others-committed', from, to: reports.fullCommit(recorded.to) ?? from };
-    }
+    case 'memory-full':
+      return provenMemoryFull(recorded, reports);
+    case 'others-committed':
+      return commitsByOthers(recorded, before, reports);
     case 'landing-failed':
       return { kind: 'landing-failed', failure: failureOf(recorded.failure, reports) };
     default:
@@ -172,6 +181,19 @@ function provenStop({ kind, soFar }: RecordedStop, before: Events, reports: Bran
   return { refused: `${who}: ${goneCommit(soFar.startCommit)}` };
 }
 
+function provenMemoryFull(recorded: MemoryFull, { fullCommit }: BranchReports): CardEvent | Refusal {
+  const { worker, soFar } = recorded;
+  const [startCommit, tip] = [fullCommit(soFar.startCommit), fullCommit(recorded.tip)];
+  if (startCommit === null) return aboutStep(worker, { refused: goneCommit(soFar.startCommit) });
+  if (tip === null) return aboutStep(worker, { refused: goneCommit(recorded.tip) });
+  return { ...recorded, soFar: { ...soFar, startCommit }, tip };
+}
+
+function commitsByOthers(recorded: CommitRange, before: Events, reports: BranchReports): CardEvent {
+  const from = reports.fullCommit(recorded.from) ?? newestCommit(before, reports);
+  return { kind: 'others-committed', from, to: reports.fullCommit(recorded.to) ?? from };
+}
+
 function failureOf(failure: RecordedFailure, reports: BranchReports): LandingFailure {
   if (failure.reason !== 'ci-failed') return failure;
   return { ...failure, commit: reports.fullCommit(failure.commit) ?? failure.commit, log: NO_CI_LOG };
@@ -189,8 +211,8 @@ function goneCommit(short: string): string {
   return `its commit ${short} is not in the branch`;
 }
 
-function aboutStep(name: HandoffName, { refused }: Refusal): Refusal {
-  return { refused: `${roleAtWork(name)}: ${refused}` };
+function aboutStep(step: Worker, { refused }: Refusal): Refusal {
+  return { refused: `${roleAtWork(step)}: ${refused}` };
 }
 
 function reportAt(name: HandoffName, at: string, reports: BranchReports): DoneHandoff | QuestionHandoff | Refusal {
@@ -257,6 +279,8 @@ function commitsOf(event: CardEvent): string[] {
       return [event.soFar.startCommit, event.endCommit];
     case 'stopped':
       return event.soFar === null ? [] : [event.soFar.startCommit];
+    case 'memory-full':
+      return [event.soFar.startCommit, event.tip];
     case 'others-committed':
       return [event.from, event.to];
     case 'landing-failed':
@@ -297,7 +321,7 @@ function stepsIn(all: ReturnType<BranchReports['all']>): WrittenStep[] {
   return steps;
 }
 
-function isSameRound(one: Pick<HandoffName, 'role' | 'task' | 'round'>, other: HandoffName): boolean {
+function isSameRound(one: Worker, other: HandoffName): boolean {
   return one.role === other.role && one.task === other.task && one.round === other.round;
 }
 
@@ -327,7 +351,7 @@ function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundRe
     const sessions = [...(soFar?.sessions ?? []), handoff.sessionId];
     return { kind: 'asked', handoff, soFar: { startCommit, sessions, failedTries: [], model, reason }, endCommit };
   }
-  const kind = note?.reason === 'question' ? 'answered' : 'round';
+  const kind = endsAsAnswer(note) ? 'answered' : 'round';
   return { kind, handoff, startCommit, endCommit };
 }
 

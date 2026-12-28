@@ -2,10 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, isFixRound, noteFileText, noteText } from '../lib/team/core/note.ts';
+import { findingIdsOf, isFixRound, mayHaveOldTests, noteFileText, noteText } from '../lib/team/core/note.ts';
 import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Answered, Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
+import type {
+  Answered,
+  Finding,
+  HandoffFacts,
+  MemoryFullNote,
+  Note,
+  NoteHeader,
+  RetryNote,
+} from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const about = { role: null, task: 2, round: 1 } as const;
@@ -173,6 +181,16 @@ const texts: readonly [string, Note, string][] = [
     { ...header, reason: 'wip-saved', commit: '4f1c2ab' },
     `WIP saved:\n${headerText}\ncommit: 4f1c2ab`,
   ],
+  [
+    'a memory-full note',
+    { ...header, reason: 'memory-full', task: 2, tokens: 210_000, commits: '4f1c2ab..9e8d7c6' },
+    `Memory full:\n${headerText}\nsize: 210000 tokens\ncommits: 4f1c2ab..9e8d7c6`,
+  ],
+  [
+    'a memory-full note with an unknown size and no commits',
+    { ...header, reason: 'memory-full', task: 2, tokens: null, commits: null },
+    `Memory full:\n${headerText}\nsize: unknown\ncommits: none`,
+  ],
   ['a root-cause note', { ...header, reason: 'root-cause' }, `Root cause:\n${headerText}`],
   [
     'an investigate note',
@@ -292,6 +310,44 @@ test('a try that could not be started is told, and that it left no work', () => 
     'why: no room',
     'what to do: your job as it was. The last session never ran, so it left no work.',
   ]);
+});
+
+for (const [what, facts, size, commits] of [
+  [
+    'its size and commits',
+    { tokens: 210_000, commits: '4f1c2ab..9e8d7c6' },
+    'size: 210000 tokens',
+    'commits: 4f1c2ab..9e8d7c6',
+  ],
+  ['an unknown size and no commits', { tokens: null, commits: null }, 'size: unknown', 'commits: none'],
+] satisfies [string, Pick<MemoryFullNote, 'tokens' | 'commits'>, string, string][]) {
+  test(`a role that goes on after a full memory is told so, with ${what}`, () => {
+    const { to, about } = refused;
+    assert.deepEqual(retryNoteText({ reason: 'memory-full', to, about, ...facts }).split('\n'), [
+      'Memory full:',
+      ...refusedLines.slice(1, 4),
+      size,
+      commits,
+      'why: the memory of the last session in this round was full',
+      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Run again each command that your report gives as proof.',
+    ]);
+  });
+}
+
+const taskSplit: RetryNote = { reason: 'task-split', to: refused.to, about: refused.about };
+
+test('a role on a split task is told that its test or code can be there from before', () => {
+  assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
+    'Split task:',
+    ...refusedLines.slice(1, 4),
+    "what to know: this task was split because a session's memory was full. Its test or its code can be on the branch from before, so a reason under no-failing-test for the whole round is enough.",
+  ]);
+});
+
+test('old tests can be there in a fix round and on a split task, and in no other round', () => {
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [taskSplit, refused] }), true);
+  assert.equal(mayHaveOldTests({ note: reviewNote, retryNotes: [] }), true);
 });
 
 test('the newest reason stands on top of the older ones', () => {

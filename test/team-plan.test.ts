@@ -9,6 +9,7 @@ import {
   readAcceptedPlan,
   readPlan,
   renumberedStartedTask,
+  splitTaskProblem,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
 
@@ -277,6 +278,45 @@ test('renumberedStartedTask: a started task may get another name, but not anothe
     'task 2 has been started, so it must keep its number: the plan now has it as task 3',
   );
 });
+
+const SPLIT_IN_TWO = [
+  planned(1),
+  planned(2, { name: 'Part 2, the reading' }),
+  planned(3, { name: 'Part 2, the writing' }),
+  planned(4, { name: 'Part 3' }),
+];
+for (const [what, after, into, problem] of [
+  ['two, with the later task one higher', SPLIT_IN_TWO, 2, null],
+  [
+    'two, under its old name',
+    [planned(1), planned(2), planned(3, { name: 'New' }), planned(4, { name: 'Part 3' })],
+    2,
+    null,
+  ],
+  ['three, with too few tasks', SPLIT_IN_TWO, 3, 'split-into is 3, so the plan must have 5 tasks, but it has 4'],
+  [
+    'two, with too many tasks',
+    [...SPLIT_IN_TWO, planned(5)],
+    2,
+    'split-into is 2, so the plan must have 4 tasks, but it has 5',
+  ],
+  [
+    'two, with the later task under another name',
+    SPLIT_IN_TWO.with(3, planned(4, { name: 'Another' })),
+    2,
+    'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Part 3',
+  ],
+  [
+    'two, with the later task at its old number',
+    [planned(1), planned(2), planned(3), planned(4, { name: 'Part 2, the writing' })],
+    2,
+    'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Part 3',
+  ],
+] satisfies [string, PlanTask[], number, string | null][]) {
+  test(`splitTaskProblem: task 2 of 3 split into ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    assert.equal(splitTaskProblem([planned(1), planned(2), planned(3)], after, { task: 2, into }), problem);
+  });
+}
 
 test('addedTask: names the first task that the plan did not have', () => {
   const before = [planned(1), planned(2)];

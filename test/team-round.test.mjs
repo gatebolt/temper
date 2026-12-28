@@ -557,6 +557,78 @@ describe('a decision with a changed plan', { concurrency: 4 }, () => {
   });
 });
 
+describe('a report that splits a full task', { concurrency: 3 }, () => {
+  const SPLIT_TASK = 6;
+  const worker = { role: 'engineer', task: 2, round: 1 };
+  const third = { ...SECOND_TASK, n: 3, name: 'Write the footer' };
+  const plan = [TASK, SECOND_TASK, third];
+  const soFar = { startCommit: 'c1', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' };
+  const events = [...BUILT, review(1), { kind: 'memory-full', worker, soFar, tip: 'c2', tokens: 210_000, next: 'split' }];
+  const splitInto = (...tasks) => {
+    const t = cardAtWork();
+    const file = planPath(t.card.slug);
+    const actionsFor = (order) => [
+      writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, exampleFor(order, SPLIT_TASK)),
+    ];
+    const card = { ...t.card, designFiles: [CODE, TEST, ROWS, ROWS_TEST] };
+    return play(t, nextStep({ plan, events }), { card, plan, events, actionsFor });
+  };
+  const second = { ...SECOND_TASK, name: 'Finish the rows' };
+  const header = { ...SECOND_TASK, n: 3, name: 'Write the header' };
+
+  test('gives the new plan, with the later task one higher', async () => {
+    const tasks = [TASK, second, header, { ...third, n: 4 }];
+    const { result, plan: read } = await splitInto(...tasks);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(read, tasks);
+  });
+
+  for (const [what, tasks, problem] of [
+    ['adds no task', [TASK, second, third], 'split-into is 2, so the plan must have 4 tasks, but it has 3'],
+    ['adds the new task at the end', [TASK, second, third, { ...header, n: 4 }],
+      'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Write the footer'],
+    ['changes a finished task', [{ ...TASK, model: 'Opus' }, second, header, { ...third, n: 4 }],
+      'task 1 is finished, so the plan must keep it as it is'],
+    ['gives the number of the split task to another', [TASK, header, SECOND_TASK, { ...third, n: 4 }].map((task, index) => ({ ...task, n: index + 1 })),
+      'task 2 has been started, so it must keep its number: the plan now has it as task 3'],
+  ]) {
+    test(`is refused when its plan ${what}`, async () => {
+      const { result, plan: read } = await splitInto(...tasks);
+      assert.deepEqual(result, { kind: 'refused', refused: `${planPath('kan-12-export-csv')}: ${problem}` });
+      assert.equal(read, undefined);
+    });
+  }
+});
+
+describe('a round on a split task', { concurrency: 2 }, () => {
+  const step = { ...ENGINEER, isFromSplit: true };
+  const TASK_SPLIT = { reason: 'task-split', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } };
+
+  test('says so in its note, also on a second try, after a decision and before all that happened in it', () => {
+    const t = cardAtWork();
+    const answer = {
+      reason: 'answered', from: 'tech-lead', to: 'engineer', about: TASK_SPLIT.about, questions: null, answer: 'Finish it.', notes: null,
+    };
+    const reasonsOf = ({ order }) => order.invocation.retryNotes.map(({ reason }) => reason);
+    const round = orderRound(t.card, { ...step, decision: DECISION, answers: [answer] }, t.worktree);
+    assert.deepEqual(reasonsOf(round), ['decision', 'task-split', 'answered']);
+    assert.deepEqual(round.order.invocation.retryNotes[1], TASK_SPLIT);
+    const again = secondTry(round, asRefused('files is missing'), t.worktree);
+    assert.deepEqual(reasonsOf(again), ['decision', 'task-split', 'answered', 'handoff-refused']);
+  });
+
+  test('may prove its work with a test that was there and failed before its code', async () => {
+    const t = cardAtWork();
+    const [writeTest, runTest, ...codeAndCommit] = testFirst(CODE, TEST);
+    commitFiles(t.worktree.path, { [TEST]: writeTest.sh.split('\n').slice(1, -1).join('\n') });
+    const actionsFor = (order) => [
+      ...loadSkills('engineer'), runTest, ...codeAndCommit, ...handOver(order, exampleFor(order)),
+    ];
+    const { result } = await play(t, step, { plan: [TASK], actionsFor });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+});
+
 describe('a decision with a changed design', { concurrency: 4 }, () => {
   const step = { ...ARCHITECT, round: 2, note: neededFrom('architect') };
   const FROM_MAIN = 'lib/from-main.ts';

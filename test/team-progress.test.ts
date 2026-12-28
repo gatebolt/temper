@@ -54,6 +54,10 @@ const REFUSED_ONCE: RoundSoFar = {
     },
   ],
 };
+const FAILED_WITH_AN_ENDING: RoundSoFar = {
+  ...SO_FAR,
+  failedTries: [{ sessionId: EARLIER_SESSION, how: 'stuck', why: 'it waited, then fresh', answersBefore: 0 }],
+};
 const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', failure }) as const;
 const CI_FAILED = landingFailed({ reason: 'ci-failed', commit: END, checks: ['test, "lint"', 'build'], log: CI_LOG });
 
@@ -86,6 +90,24 @@ const EVENTS = {
     { kind: 'stopped', soFar: null },
     { kind: 'stopped', soFar: SO_FAR },
     { kind: 'stopped', soFar: REFUSED_ONCE },
+  ],
+  'memory-full': [
+    {
+      kind: 'memory-full',
+      worker: { role: 'engineer', task: 2, round: 3 },
+      soFar: SO_FAR,
+      tip: END,
+      tokens: 210_000,
+      next: 'split',
+    },
+    {
+      kind: 'memory-full',
+      worker: { role: 'qa', task: 'card', round: 1 },
+      soFar: FAILED_WITH_AN_ENDING,
+      tip: END,
+      tokens: null,
+      next: 'fresh',
+    },
   ],
   'base-merged': [{ kind: 'base-merged' }],
   'scratch-cleared': [{ kind: 'scratch-cleared' }],
@@ -124,6 +146,8 @@ function recordedOf(event: CardEvent): Recorded {
       return { kind: 'commented', comments: event.comments.map(({ id }) => id) };
     case 'stopped':
       return { kind: 'stopped', soFar: event.soFar === null ? null : recordedSoFar(event.soFar) };
+    case 'memory-full':
+      return { ...event, soFar: recordedSoFar(event.soFar), tip: short(event.tip) };
     case 'others-committed':
       return { kind: 'others-committed', from: short(event.from), to: short(event.to) };
     case 'landing-failed': {
@@ -176,6 +200,7 @@ test('the lines are those of the agreed format', () => {
   const [from, to] = [short(START), short(END)];
   const sessions = `on Sonnet, sessions ${EARLIER_SESSION} ${SESSION}`;
   const failed = `, failed [["${EARLIER_SESSION}","refused","files is missing, session \\"x\\"\\nand so is proof",1]]`;
+  const waited = `, failed [["${EARLIER_SESSION}","stuck","it waited, then fresh",0]]`;
   assert.deepEqual(progressLines(place({ events, now })), [
     'card: TEMPER-200',
     'branch: feat/TEMPER-200-csv-export',
@@ -195,6 +220,8 @@ test('the lines are those of the agreed format', () => {
     '- temper: stopped',
     `- temper: stopped a round, since ${from}, ${sessions}`,
     `- temper: stopped a round, since ${from}, ${sessions}${failed}`,
+    `- temper: memory full, engineer, task 2, round 3, at 210000 tokens, ${from}..${to}, ${sessions}, then split`,
+    `- temper: memory full, qa, the whole card, round 1, at unknown tokens, ${from}..${to}, ${sessions}${waited}, then fresh`,
     '- temper: merged the base branch',
     '- temper: took .scratch/ out of the branch',
     '- temper: the pull request is ready to merge',
@@ -342,7 +369,11 @@ test('the CI log is not in it', () => {
 
 const ROUND_LINE = `- architect, the whole card, round 1: passed, ${short(START)}..${short(END)}, session ${SESSION}`;
 const FAILED_ROUND = `- temper: stopped a round, since ${short(START)}, on Opus, sessions ${SESSION}, failed`;
+const FULL_MEMORY = `- temper: memory full, engineer, task 2, round 3, at 210000 tokens, ${short(START)}..${short(END)}, on Opus, sessions ${SESSION}`;
 for (const [what, line] of [
+  ['a full memory that says nothing of what came then', FULL_MEMORY],
+  ['a full memory with another ending', `${FULL_MEMORY}, then home`],
+  ['a full memory without a number of tokens', `${FULL_MEMORY}, then split`.replace('210000', 'many')],
   ['an unknown line', 'There is nothing more in this part.'],
   ['an unknown event', '- temper: went home'],
   ['an unknown role', ROUND_LINE.replace('architect', 'plumber')],

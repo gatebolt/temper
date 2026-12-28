@@ -186,7 +186,7 @@ test("the second-try case gives the reason that code gives for the first try's r
     testFiles: ['test/greet.test.js'],
     testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
-    isFixRound: true,
+    mayHaveOldTests: true,
     worktree: '/w',
     whyRunsWereLost: null,
     whySkillsWereLost: null,

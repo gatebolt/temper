@@ -276,6 +276,26 @@ test('an Engineer on a fix round may give a reason in place of a failing test', 
   assert.match(block, /give a no-failing-test line for the whole round, unless you give nothing-to-fix\./);
 });
 
+function onSplitTask(role: Role): Invocation {
+  const taskSplit: RetryNote = { reason: 'task-split', to: role, about: { role, task: 2, round: 1 } };
+  return invocation(role, { note: null, notePath: 'n.md', retryNotes: [taskSplit] });
+}
+
+test('the Engineer and the Reviewer of a split task read so first', () => {
+  for (const role of ['engineer', 'reviewer'] as const) {
+    assert.match(rulesBlock(onSplitTask(role)), /Read the note at `n\.md` [^]*Its first line is `Split task:`\./, role);
+  }
+});
+
+test('an Engineer on a split task may give a reason in place of a failing test, and sends no file up', () => {
+  const block = rulesBlock(onSplitTask('engineer'));
+  assert.match(block, /^- commit, required: /m);
+  assert.match(block, /^- test-failed-before-code .*, optional: /m);
+  assert.match(block, /or the test already failed before your first edit to code/);
+  assert.match(block, /With no such command, give a no-failing-test line for the whole round\./);
+  assert.doesNotMatch(block, /outside-design/);
+});
+
 test('a role that writes findings gets their formats and its id prefix', () => {
   const block = rulesBlock(invocation('check'));
   assert.match(block, /"blocking: <id> <file:line> <what>" or "minor: <id> <what>"/);
@@ -716,6 +736,30 @@ test('a Tech lead asked about the whole card is told to add no task to the plan'
   assert.match(block(asks(2)), /add a new task at the end/);
   assert.ok(!block(asks(2)).includes(NO_NEW_TASK));
   assert.ok(!block({ ...decisionNeeded, to: 'tech-lead', about: asks('card').about }).includes(NO_NEW_TASK));
+});
+
+const SPLIT_TASK_RULE =
+  'The task in your note was too big for one session. Split it into two or more, each small enough for one session. It keeps its number, and the new tasks come straight after it. Later tasks keep their names and move up, and finished tasks stay as they are. Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. When it cannot be split, ask the user.';
+
+test('a Tech lead with a full memory in its note is told to split that task, and nothing of keeping the plan', () => {
+  const note: Note = {
+    from: 'watcher',
+    to: 'tech-lead',
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'memory-full',
+    task: 2,
+    tokens: 210_000,
+    commits: '4f1c2ab..9e8d7c6',
+  };
+  const block = rulesBlock(invocation('tech-lead', { task: 'card', round: 2, note, notePath: 'n.md' }));
+  assert.ok(block.split('\n').includes(SPLIT_TASK_RULE), block);
+  assert.match(block, /Its first line is `Memory full:`\./);
+  assert.match(block, /^- split-into \(.*\), required: "split-into: <a whole number above 1>"$/m);
+  assert.match(block, /^split-into: 2$/m);
+  assert.doesNotMatch(block, /[Gg]ive answer alone|at the end|^- (points|split)[ ,]/m);
+  const [finished] = shownStarts(block);
+  assert.deepEqual(finished.slice(0, 3), ['from: tech-lead', 'to: watcher', 'about: engineer, task 2, round 1']);
+  assert.ok(!rulesBlock(invocation('tech-lead')).includes(SPLIT_TASK_RULE));
 });
 
 const conflictNote: Note = { ...noteTo('engineer'), reason: 'conflict', files: ['lib/export/csv.ts'] };

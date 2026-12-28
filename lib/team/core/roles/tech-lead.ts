@@ -1,7 +1,7 @@
 import { planPath } from '../card-files.ts';
 import { SPLIT_PIECE } from '../split.ts';
-import type { HandoffFacts, KeyCondition, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
-import { withAnswer } from './answer.ts';
+import type { Fields, HandoffFacts, KeyCondition, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
+import { ANSWER, withAnswer } from './answer.ts';
 import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
@@ -18,8 +18,29 @@ const KEYS: readonly KeyRule[] = [
   { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE },
 ];
 
+export const SPLIT_INTO: KeyRule = {
+  key: 'split-into',
+  meaning: 'how many tasks the full task became, itself included',
+  shape: 'value',
+  required: true,
+  valueFormat: { shape: '<a whole number above 1>', pattern: /^(?:[2-9]|[1-9]\d+)$/ },
+};
+
+const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [
+  ANSWER,
+  { key: 'plan', shape: 'value', required: true },
+  { key: 'tasks', shape: 'value', required: true, valueFormat: COUNT },
+  SPLIT_INTO,
+];
+
 function keys({ note }: RoleContext): readonly KeyRule[] {
-  return note?.reason === 'changes-requested' ? [COMMENTS] : withAnswer(KEYS, note);
+  if (note?.reason === 'changes-requested') return [COMMENTS];
+  return note?.reason === 'memory-full' ? KEYS_ON_FULL_MEMORY : withAnswer(KEYS, note);
+}
+
+// Null when the report splits no task.
+export function splitOf(note: Note | null, fields: Fields): { task: number; into: number } | null {
+  return note?.reason === 'memory-full' ? { task: note.task, into: Number(fields[SPLIT_INTO.key]) } : null;
 }
 
 const planFacts: HandoffFacts = { ...STORY_FACTS, changedFiles: [], committedFiles: [] };
@@ -131,6 +152,29 @@ const commentsHandoff = [
   '',
 ].join('\n');
 
+const fullMemory: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'memory-full',
+  task: 2,
+  tokens: 210_000,
+  commits: '4f1c2ab..9e8d7c6',
+};
+
+const splitTaskHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: engineer, task 2, round 1',
+  'summary: Split task 2 in two: the quoting, which is nearly done, and the line breaks.',
+  'answer: Finish the quoting in lib/export/csv.ts, and leave line breaks inside a field to the new task 3.',
+  `plan: ${planPath('export-csv')}`,
+  'tasks: 4',
+  'split-into: 2',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
@@ -144,5 +188,6 @@ export const techLead: RoleSpec = {
     { text: decisionHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: changedPlanHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: commentsHandoff, facts: { ...planFacts, note: commentsNote }, task: 'card', round: 2 },
+    { text: splitTaskHandoff, facts: { ...planFacts, note: fullMemory }, task: 'card', round: 2 },
   ],
 };

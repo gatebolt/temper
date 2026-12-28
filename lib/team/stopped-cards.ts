@@ -3,7 +3,7 @@ import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
-import type { CardEvent, Progress } from './core/decisions/history.ts';
+import { pausedRound, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { stepForUser } from './core/decisions/next-step.ts';
 import { wordOfUser } from './core/decisions/questions.ts';
 import { dropFix } from './finished-cards.ts';
@@ -95,7 +95,6 @@ export function deleteLocalFiles(build: Build): void {
 // Those of a round that ended are gone already.
 function deleteFilesOfRounds({ files, progress }: Pick<StoppedCard, 'files' | 'progress'>): void {
   for (const event of progress.events) {
-    if (event.kind !== 'asked' && event.kind !== 'stopped') continue;
-    for (const sessionId of event.soFar?.sessions ?? []) files.deleteLocalCopies(sessionId);
+    for (const sessionId of pausedRound(event)?.sessions ?? []) files.deleteLocalCopies(sessionId);
   }
 }

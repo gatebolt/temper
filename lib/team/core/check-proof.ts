@@ -28,7 +28,7 @@ export type Evidence = {
   testFiles: readonly string[];
   testFilesAtStart: readonly string[];
   cardType: CardType;
-  isFixRound: boolean;
+  mayHaveOldTests: boolean;
   worktree: string;
   whyRunsWereLost: string | null;
   whySkillsWereLost: string | null;
@@ -292,10 +292,10 @@ function mayBeTheFirstFailure(run: RecordedRun, evidence: Evidence): boolean {
 
 // A run of a test file that was not there yet fails too, and shows nothing.
 function wasAlreadyRed(run: RecordedRun, evidence: Evidence): boolean {
-  const { isFixRound, testFiles, testFilesAtStart, worktree } = evidence;
+  const { mayHaveOldTests, testFiles, testFilesAtStart, worktree } = evidence;
   const named = testFilesIn(run.proof.command, testFiles, worktree);
   return (
-    isFixRound &&
+    mayHaveOldTests &&
     named.every((file) => testFilesAtStart.includes(file)) &&
     codeChangedBefore(run, evidence).length === 0
   );

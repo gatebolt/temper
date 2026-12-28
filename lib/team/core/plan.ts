@@ -97,6 +97,22 @@ export function addedTask(before: readonly PlanTask[], after: readonly PlanTask[
     : `task ${added.n} is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer`;
 }
 
+export function splitTaskProblem(
+  before: readonly PlanTask[],
+  after: readonly PlanTask[],
+  { task, into }: { task: number; into: number },
+): string | null {
+  const added = into - 1;
+  const expected = before.length + added;
+  if (after.length !== expected) {
+    return `split-into is ${into}, so the plan must have ${expected} tasks, but it has ${after.length}`;
+  }
+  const lost = before.find(({ n, name }) => n > task && taskNumbered(n + added, after)?.name !== name);
+  return lost === undefined
+    ? null
+    : `task ${lost.n} comes after the split task, so the plan must have it as task ${lost.n + added}, under the same name: ${lost.name}`;
+}
+
 export function finishedTaskOutsideDesign(
   finished: readonly PlanTask[],
   designFiles: readonly string[],

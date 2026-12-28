@@ -13,6 +13,7 @@ import {
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
+import { endsAsAnswer } from './core/roles/answer.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
@@ -195,7 +196,7 @@ function eventOf({ round, result, accepted, asked }: EndedRole): CardEvent | nul
   if (asked !== null) return { kind: 'asked', ...asked, soFar: soFarOf(round) };
   if (accepted === null) return null;
   if (failedGatesOf(result).length > 0) return { kind: 'gate-in-doubt', ...accepted };
-  return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
+  return { kind: endsAsAnswer(round.step.note) ? 'answered' : 'round', ...accepted };
 }
 
 export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {

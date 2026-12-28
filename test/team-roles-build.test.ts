@@ -183,8 +183,42 @@ const DECIDED: RetryNote = {
   newCard: null,
 };
 const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
+const ON_SPLIT_TASK: Partial<HandoffFacts> = {
+  retryNotes: [{ reason: 'task-split', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } }],
+};
 const COMMENT_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
+
+for (const [what, lines, changes] of [
+  ['a reason for the whole round', [COMMIT, NO_TEST, '- the whole round — it was there', ...TEST_PASSED], {}],
+  ['a failing test', [COMMIT, ...TEST_FAILED, ...TEST_PASSED], {}],
+  ['a chore', [COMMIT, ...TEST_PASSED], { cardType: 'chore' }],
+] satisfies [string, string[], Partial<HandoffFacts>][]) {
+  test(`Engineer on a split task: ${what} is accepted`, () => {
+    const read = engineer(lines, { ...ON_SPLIT_TASK, ...changes });
+    assert.ok('kind' in read, JSON.stringify(read));
+  });
+}
+
+for (const [what, lines, changes, reason] of [
+  [
+    'neither a failing test nor a reason',
+    [COMMIT, ...TEST_PASSED],
+    {},
+    'no-failing-test: the whole round has no test and no reason',
+  ],
+  ['a file sent up', SENT_UP, {}, `unknown key outside-design; the keys are ${COMMENT_KEYS}`],
+  [
+    'a file outside the design',
+    [COMMIT, ...TEST_FAILED, ...TEST_PASSED],
+    { changedFiles: ['README.md'], changedByCardAndMain: ['README.md'] },
+    'README.md is outside the design: ask the Architect',
+  ],
+] satisfies [string, string[], Partial<HandoffFacts>, string][]) {
+  test(`Engineer on a split task: ${what} is refused`, () => {
+    assertEngineerRefused(engineer(lines, { ...ON_SPLIT_TASK, ...changes }), reason);
+  });
+}
 
 for (const [what, lines, changes] of [
   [

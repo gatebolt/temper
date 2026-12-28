@@ -2,7 +2,7 @@ import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
-import { findingIdsOf, isFixRound } from './note.ts';
+import { findingIdsOf, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
@@ -19,7 +19,7 @@ import {
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
-import type { Invocation, KeyRule, Role } from './types.ts';
+import type { Invocation, KeyRule, Note, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
@@ -77,6 +77,17 @@ function lookRule({ slug }: Pick<Invocation, 'slug'>): string {
 
 function gotAnswerRule({ retryNotes }: Invocation): string {
   return retryNotes.some((note) => note.reason === 'answered' && !isCutOff(note)) ? ANSWERED_RULE : '';
+}
+
+const SPLIT_TASK_RULE = [
+  'The task in your note was too big for one session. Split it into two or more, each small enough for one session.',
+  'It keeps its number, and the new tasks come straight after it. Later tasks keep their names and move up, and finished tasks stay as they are.',
+  'Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work.',
+  'When it cannot be split, ask the user.',
+].join(' ');
+
+function isAboutFullTask(note: Note | null): boolean {
+  return note?.reason === 'memory-full';
 }
 
 function planKept({ note }: Invocation): string {
@@ -161,7 +172,8 @@ function testOrderRules(invocation: Invocation): string {
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
   const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
-  if (!isFixRound(note)) return `${named}, and that file has changed before the command runs. ${listedAgain}`;
+  if (!mayHaveOldTests(invocation))
+    return `${named}, and that file has changed before the command runs. ${listedAgain}`;
   const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
   const unless = hasKey(invocation, NOTHING_TO_FIX) ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
   return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
@@ -193,7 +205,9 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   'tech-lead': (invocation) =>
     paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
-      answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
+      isAboutFullTask(invocation.note)
+        ? SPLIT_TASK_RULE
+        : answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
       changesForAnswerRule(invocation),
     ),

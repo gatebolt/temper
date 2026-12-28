@@ -1,10 +1,10 @@
 import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
-import { isAnswered } from '../roles/answer.ts';
+import { endsAsAnswer, isAnswered } from '../roles/answer.ts';
 import { newCardIn } from '../roles/architect.ts';
 import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { Answered, Decision, Fields, Model, Note, Role, TaskRef } from '../types.ts';
+import type { Answered, Decision, Fields, MemoryFullNote, Model, Note, Role, TaskRef } from '../types.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
@@ -31,7 +31,7 @@ import {
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
-import { answersFor, questionNote, talkIn, type Expert, type OpenQuestion, type PlaceQuestion } from './questions.ts';
+import { answersFor, questionNote, talkIn, type Expert, type Open, type OpenQuestion } from './questions.ts';
 import {
   changesNote,
   commentsNote,
@@ -45,6 +45,7 @@ import {
   whatWasTriedIn,
   type Tried,
 } from './step-notes.ts';
+import { isFromSplit } from './when-full.ts';
 
 export type RoleStep = {
   kind: 'run';
@@ -56,7 +57,8 @@ export type RoleStep = {
   note: Note | null;
   decision: Decision | null;
   reviewed: AcceptedRound | null;
-  answers: readonly Answered[]; // oldest first
+  answers: readonly (Answered | MemoryFullNote)[]; // oldest first
+  isFromSplit: boolean; // of a task that was split as a memory was full
   soFar: RoundSoFar | null; // null: the round starts with this step
 };
 export type Step =
@@ -86,7 +88,7 @@ const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect
 const WHY_ANSWER = 'the answers say what the Engineer changes';
 
 const NO_NOTE: NoteForRound = () => null;
-const FIRST_SESSION = { decision: null, reviewed: null, answers: [], soFar: null };
+const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, soFar: null };
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -98,10 +100,11 @@ export function nextStep({ plan, events }: Progress): Step {
   const step = open === null ? stepWithoutQuestion({ plan, events }) : expertStep(events, open, open.askedOf);
   if (step.kind !== 'run') return step;
   const { model, reason } = soFar ?? step;
-  return { ...step, model, reason, answers: answersFor(step, talk), soFar };
+  const answers = answersFor(step, talk);
+  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), soFar };
 }
 
-function expertStep(events: Events, question: OpenQuestion | PlaceQuestion, expert: Expert): RoleStep {
+function expertStep(events: Events, question: Open, expert: Expert): RoleStep {
   return cardStep(events, expert, (round) => questionNote(question, expert, round));
 }
 
@@ -157,7 +160,7 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent 
       const { role, task, round, note } = step;
       const report = { sessionId: '', summary: '', fields: passedFields(step), proof: [], findings: [], previous: [] };
       const handoff = { ...report, kind: 'done', role, task, round } as const;
-      const kind = note?.reason === 'question' ? 'answered' : 'round';
+      const kind = endsAsAnswer(note) ? 'answered' : 'round';
       return { kind, handoff, startCommit: '', endCommit: '' };
     }
   }

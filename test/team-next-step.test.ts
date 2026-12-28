@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { LandingFailure, Progress } from '../lib/team/core/decisions/history.ts';
+import type { CardEvent, LandingFailure, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, turnAfter, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -10,6 +10,7 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { Model, Role, TaskRef } from '../lib/team/core/types.ts';
 import {
+  accepted,
   ANSWER,
   asksFor,
   blockingFinding,
@@ -227,6 +228,60 @@ test('the review of a card fix starts at that fix, not at an older one that was 
     round: 2,
     findings: [blockingFinding('R1'), minorFinding('R2')],
   });
+});
+
+test('the review of a split task starts where its Engineer began, before the split', () => {
+  const before = follow(oneTask);
+  const events: CardEvent[] = before.events.slice(0, before.order.indexOf('engineer 1 r1'));
+  const run = (): RoleStep => {
+    const step = nextStep({ plan: twoTasks, events });
+    assert.ok(step.kind === 'run', step.kind);
+    return step;
+  };
+  const engineer = run();
+  const soFar: RoundSoFar = {
+    startCommit: 'the first start',
+    sessions: ['s1'],
+    failedTries: [],
+    model: engineer.model,
+    reason: engineer.reason,
+  };
+  const worker = { role: 'engineer', task: 1, round: 1 } as const;
+  events.push({ kind: 'memory-full', worker, soFar, tip: 'saved', tokens: null, next: 'split' });
+  events.push({ kind: 'answered', ...accepted(run(), { fields: { answer: ANSWER, 'split-into': '2' } }) });
+  const goesOn = run();
+  assert.deepEqual([nameOf(goesOn), goesOn.isFromSplit], ['engineer 1 r1', true]);
+  assert.ok(goesOn.soFar !== null);
+  events.push({ kind: 'round', ...accepted(goesOn), startCommit: goesOn.soFar.startCommit });
+  const reviewer = run();
+  assert.deepEqual([nameOf(reviewer), reviewer.isFromSplit], ['reviewer 1 r1', true]);
+  assert.deepEqual(rangeOf(reviewer), ['the first start', 'after engineer 1 r1']);
+});
+
+test('the tasks of a split are known as such, and the one after them is not', () => {
+  const planOfFour = [1, 2, 3, 4].map((n) => planned(n, 'Haiku'));
+  const { events } = follow(twoTasks);
+  const [design, plan] = events;
+  const worker = { role: 'engineer', task: 2, round: 1 } as const;
+  const soFar: RoundSoFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'x' };
+  const beforeSplit = [design, plan, ...events.slice(2, 4)];
+  const full: CardEvent = { kind: 'memory-full', worker, soFar, tip: 'b', tokens: null, next: 'split' };
+  const techLead = nextStep({ plan: twoTasks, events: [...beforeSplit, full] });
+  assert.ok(techLead.kind === 'run');
+  const split: CardEvent = {
+    kind: 'answered',
+    ...accepted(techLead, { fields: { answer: ANSWER, plan: 'plan.md', 'split-into': '2' } }),
+  };
+  const { roleSteps } = follow(planOfFour, {}, [...beforeSplit, full, split]);
+  assert.deepEqual(roleSteps.map((step) => [nameOf(step), step.isFromSplit]).slice(0, 7), [
+    ['engineer 2 r1', true],
+    ['reviewer 2 r1', true],
+    ['engineer 3 r1', true],
+    ['reviewer 3 r1', true],
+    ['engineer 4 r1', false],
+    ['reviewer 4 r1', false],
+    ['tech-writer card r1', false],
+  ]);
 });
 
 test('a round with nothing to fix is not part of the fix that is reviewed later', () => {

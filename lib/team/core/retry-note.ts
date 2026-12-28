@@ -2,17 +2,25 @@ import { oneLine } from '../../watch/text.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { valueOrListLines } from './line-format.ts';
 import { headerLines } from './parties.ts';
-import type { Answered, FailedTryNote, RetryNote } from './types.ts';
+import type { Answered, FailedTryNote, MemoryFullNote, RetryNote, TaskSplitNote } from './types.ts';
 
 export const NEW_CARD = 'new-card';
 
 const GO_ON_FROM_ITS_WORK =
   'what to do: go on from its work in the worktree and on the branch. Run again each command that your report gives as proof.';
+const GO_ON_AND_READ_LITTLE =
+  'what to do: go on from its work in the worktree and on the branch, and read only what you need. Run again each command that your report gives as proof.';
+const MAY_BE_THERE_FROM_BEFORE =
+  "what to know: this task was split because a session's memory was full. Its test or its code can be on the branch from before, so a reason under no-failing-test for the whole round is enough.";
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some((note) => note.reason === 'decision' && note.newCard !== null);
+}
+
+export function isOnSplitTask(retryNotes: readonly RetryNote[]): boolean {
+  return retryNotes.some(({ reason }) => reason === 'task-split');
 }
 
 // The user moved the card to Ready, and there was no question to answer.
@@ -40,7 +48,29 @@ export function retryNoteText(note: RetryNote): string {
       ].join('\n');
     case 'answered':
       return isCutOff(note) ? cutOffText(note) : answeredText(note);
+    case 'memory-full':
+      return memoryFullText(note);
+    case 'task-split':
+      return taskSplitText(note);
   }
+}
+
+export function fullMemoryLines({ tokens, commits }: Pick<MemoryFullNote, 'tokens' | 'commits'>): string[] {
+  return [`size: ${tokens === null ? 'unknown' : `${tokens} tokens`}`, `commits: ${commits ?? 'none'}`];
+}
+
+function memoryFullText(note: MemoryFullNote): string {
+  return [
+    'Memory full:',
+    ...headerLines({ ...note, from: 'watcher' }),
+    ...fullMemoryLines(note),
+    whyLine('the memory of the last session in this round was full'),
+    GO_ON_AND_READ_LITTLE,
+  ].join('\n');
+}
+
+function taskSplitText(note: TaskSplitNote): string {
+  return ['Split task:', ...headerLines({ ...note, from: 'watcher' }), MAY_BE_THERE_FROM_BEFORE].join('\n');
 }
 
 function failedTryLines(title: string, note: FailedTryNote): string[] {

@@ -16,6 +16,7 @@ import {
   accepted,
   ANSWER,
   answersComments,
+  answersTo,
   blockingFinding,
   CI_FAILED,
   commented,
@@ -137,10 +138,22 @@ const asks = (asker: RoleStep, to: Party): CardEvent => ({
   endCommit: 'the question',
 });
 const ASKED = cardWith([...REVIEWED, asks(ENGINEER_2, 'user')]);
+const FULL = cardWith([
+  ...REVIEWED,
+  {
+    kind: 'memory-full',
+    worker: { role: 'engineer', task: 2, round: 1 },
+    soFar: soFarOf(ENGINEER_2, 'the start'),
+    tip: 'the saved work',
+    tokens: 210_000,
+    next: 'split',
+  },
+]);
 const ASKS_ARCHITECT = asks(ENGINEER_2, 'architect');
 const EXPERT = nextStep({ plan: twoTasks, events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
 const ANSWERED: CardEvent = { kind: 'answered', ...accepted(EXPERT, { fields: { answer: ANSWER } }) };
 const start = commitOf('the start').slice(0, 12);
+const savedWork = commitOf('the saved work').slice(0, 12);
 const engineerEnd = commitOf('after engineer 1 r1').slice(0, 12);
 const engineerStart = commitOf('before engineer 1 r1').slice(0, 12);
 
@@ -215,6 +228,20 @@ for (const [what, card, changed, kept, unclear] of [
     4,
     `The Engineer (task 2, round 1): its commit ${start} is not in the branch`,
   ],
+  [
+    'a full memory whose start is gone',
+    FULL,
+    withoutCommit(FULL, 'the start'),
+    4,
+    `The Engineer (task 2, round 1): its commit ${start} is not in the branch`,
+  ],
+  [
+    'a full memory whose saved work is gone',
+    FULL,
+    withoutCommit(FULL, 'the saved work'),
+    4,
+    `The Engineer (task 2, round 1): its commit ${savedWork} is not in the branch`,
+  ],
 ] satisfies [string, CardOnBranch, Partial<BranchReports>, number, string][]) {
   test(`the walk stops at the first step that is not proven: ${what}`, () => {
     const walk = walked(card, changed);
@@ -223,6 +250,11 @@ for (const [what, card, changed, kept, unclear] of [
     assert.equal(walk.checked.length, kept);
   });
 }
+
+test('a full memory is proven up to the work that was saved then', () => {
+  const { unclear, provenUpTo } = walked(FULL);
+  assert.deepEqual([unclear, provenUpTo], [null, commitOf('the saved work')]);
+});
 
 test('each step that is proven has a line of its own, and no text of a role', () => {
   const { checked, unclear, provenUpTo } = walked(ON_REVIEWED);
@@ -740,7 +772,7 @@ test('a look that was answered stays in the list when a later step is not proven
   const card = cardWith([...LOOKING, looked, { kind: 'round', ...accepted(ENGINEER_2) }]);
   const walk = walked(card, withReport(card, 'engineer', 2, null));
   assert.deepEqual(kindsAndNames(walk).slice(-2), ['place-unclear', 'answered architect card r2']);
-  assert.equal(nextAfter(walk).answers[0].answer, 'Nothing is built.');
+  assert.equal(answersTo(nextAfter(walk))[0].answer, 'Nothing is built.');
 });
 
 const ASKED_ABOUT: Script = { rounds: { 'tech-lead card r2': answersComments('unclear') } };

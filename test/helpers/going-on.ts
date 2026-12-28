@@ -128,6 +128,8 @@ function realEvent(event: CardEvent, index: number, written: Written[]): CardEve
     }
     case 'stopped':
       return { kind: 'stopped', soFar: event.soFar === null ? null : realSoFar(event.soFar) };
+    case 'memory-full':
+      return { ...event, soFar: realSoFar(event.soFar), tip: commitOf(event.tip) };
     case 'user-answered':
       return { ...event, comments: event.comments.map((id) => `${id}-${index}`) };
     case 'others-committed':
@@ -149,6 +151,8 @@ function commitsIn(event: CardEvent): string[] {
       return [event.soFar.startCommit, event.endCommit];
     case 'stopped':
       return event.soFar === null ? [] : [event.soFar.startCommit];
+    case 'memory-full':
+      return [event.soFar.startCommit, event.tip];
     case 'others-committed':
       return [event.from, event.to];
     case 'landing-failed':

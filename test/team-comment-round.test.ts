@@ -7,6 +7,7 @@ import type { HandoffName, Party, PrComment } from '../lib/team/core/types.ts';
 import {
   accepted,
   answersComments,
+  answersTo,
   asksFor,
   blockingFinding,
   CI_FAILED,
@@ -138,7 +139,7 @@ test('the Tech lead asks the Architect, and goes on in the same round with the a
   assert.equal(architect.role, 'architect');
   const goesOn = roleAfter([...asked, answers(architect)]);
   assert.deepEqual(
-    goesOn.answers.map(({ from, answer }) => [from, answer]),
+    answersTo(goesOn).map(({ from, answer }) => [from, answer]),
     [['architect', 'Yes.']],
   );
   assert.deepEqual(goesOn, { ...before, answers: goesOn.answers, soFar: soFarOf(before) });

@@ -21,15 +21,18 @@ import {
   finishedTaskOutsideDesign,
   readPlan,
   renumberedStartedTask,
+  splitTaskProblem,
   type PlanTask,
 } from './core/plan.ts';
 import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
+import { splitOf } from './core/roles/tech-lead.ts';
 import {
   ROLE_NAMES,
   type CardType,
   type DoneHandoff,
   type FailedHow,
   type FailedTryNote,
+  type Fields,
   type Invocation,
   type NoteFile,
   type Refusal,
@@ -192,14 +195,15 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
 
 // In the order they happened, as the note file shows the newest on top.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
-  const { role, task, round, decision, answers } = step;
+  const { role, task, round, decision, answers, isFromSplit } = step;
   const about = { role, task, round };
+  const taskSplit: RetryNote[] = isFromSplit ? [{ reason: 'task-split', to: role, about }] : [];
   const untilLastFailure = failedTries.flatMap(({ how, why, answersBefore }, index): RetryNote[] => [
     ...answers.slice(failedTries[index - 1]?.answersBefore ?? 0, answersBefore),
     { reason: AFTER_FAILURE[how].note, to: role, about, why },
   ]);
   const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
-  return [...(decision === null ? [] : [decision]), ...untilLastFailure, ...sinceLastFailure];
+  return [...(decision === null ? [] : [decision]), ...taskSplit, ...untilLastFailure, ...sinceLastFailure];
 }
 
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {
@@ -315,7 +319,7 @@ function readPlanning(
   }
   // A Tech lead who finds the card too big proposes a split and writes no plan.
   if (role === 'tech-lead' && fields.plan !== undefined) {
-    const plan = readCardPlan(card, step, progress, worktree);
+    const plan = readCardPlan(card, step, fields, progress, worktree);
     return 'refused' in plan ? plan : { plan };
   }
   return {};
@@ -338,6 +342,7 @@ function readCardDesign(
 function readCardPlan(
   { slug, criteria, designFiles }: CardOnTeam,
   { note }: RoleStep,
+  fields: Fields,
   progress: Progress,
   worktree: CardWorktree,
 ): PlanTask[] | Refusal {
@@ -345,11 +350,14 @@ function readCardPlan(
     const plan = readPlan(text, { cardType: CARD_TYPE, designFiles, criteria });
     if ('refused' in plan) return plan;
     const started = startedTasks(progress);
+    const before = progress.plan ?? [];
+    const split = splitOf(note, fields);
     const problem =
       changedFinishedTask(finishedTasks(progress), plan) ??
       droppedStartedTask(started, plan) ??
       renumberedStartedTask(started, plan) ??
-      (isQuestionAboutCard(note) ? addedTask(progress.plan ?? [], plan) : null);
+      (isQuestionAboutCard(note) ? addedTask(before, plan) : null) ??
+      (split === null ? null : splitTaskProblem(before, plan, split));
     return unlessProblem(plan, problem);
   });
 }

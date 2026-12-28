@@ -18,6 +18,7 @@ export const isTaskRef: Test = (value) => value === 'card' || isWholeAboveZero(v
 
 const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
 const isTextOrNull: Test = (value) => value === null || isText(value);
+const isSizeOrNull: Test = (value) => value === null || isWholeAboveZero(value);
 const isQaLevel = isOneOf([1, 2, 3]);
 
 const isFinding: Test = (value) =>
@@ -82,6 +83,7 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   question: { questions: isFilledTextList },
   'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
   'changes-requested': { comments: isFilledChangeList },
+  'memory-full': { task: isWholeAboveZero, tokens: isSizeOrNull, commits: isTextOrNull },
 };
 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
@@ -97,6 +99,8 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
     answer: isTextOrNull,
     notes: isTextOrNull,
   },
+  'memory-full': { tokens: isSizeOrNull, commits: isTextOrNull },
+  'task-split': {},
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {

@@ -4,6 +4,7 @@ import {
   type AcceptedRound,
   type CardEvent,
   type LandingFailure,
+  type MemoryFull,
   type PlacedTry,
   type RoundSoFar,
 } from '../decisions/history.ts';
@@ -30,6 +31,8 @@ export type EventWithoutFacts = Extract<
   CardEvent,
   { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
 >;
+// What temper itself did or met, with its facts.
+type OwnEvent = Extract<CardEvent, { kind: 'stopped' | 'memory-full' | 'place-unclear' | 'landing-failed' }>;
 
 export const COMMIT_LENGTH = 12;
 export const BETWEEN_STEPS = 'temper, between two steps';
@@ -104,12 +107,21 @@ function eventLine(event: CardEvent): string {
       return `you: commented on the pull request, ${event.comments.map(({ id }) => id).join(' ')}`;
     case 'others-committed':
       return `others: committed ${range(event.from, event.to)}`;
+    default:
+      return `temper: ${ownEventInWords(event)}`;
+  }
+}
+
+function ownEventInWords(event: OwnEvent): string {
+  switch (event.kind) {
     case 'stopped':
-      return `temper: ${stopInWords(event.soFar)}`;
+      return stopInWords(event.soFar);
+    case 'memory-full':
+      return fullMemory(event);
     case 'place-unclear':
-      return `temper: could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
+      return `could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
     case 'landing-failed':
-      return `temper: ${landingFailure(event.failure)}`;
+      return landingFailure(event.failure);
   }
 }
 
@@ -133,6 +145,12 @@ function askedParty(party: Party): string {
 
 function stopInWords(soFar: RoundSoFar | null): string {
   return soFar === null ? 'stopped' : `stopped a round, ${roundSoFar(soFar)}`;
+}
+
+function fullMemory({ worker, soFar, tip, tokens, next }: MemoryFull): string {
+  const size = `at ${tokens ?? 'unknown'} tokens`;
+  const commits = range(soFar.startCommit, tip);
+  return `memory full, ${aboutText(worker)}, ${size}, ${commits}, ${sessionsSoFar(soFar)}, then ${next}`;
 }
 
 function landingFailure(failure: LandingFailure): string {

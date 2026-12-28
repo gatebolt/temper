@@ -13,6 +13,7 @@ import type {
   TaskRef,
 } from '../types.ts';
 
+export type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>; // a role in one of its rounds
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
@@ -33,6 +34,14 @@ export type RoundSoFar = {
   model: Model;
   reason: string;
 };
+export type MemoryFull = {
+  kind: 'memory-full';
+  worker: Worker;
+  soFar: RoundSoFar;
+  tip: string; // once its unfinished files were saved
+  tokens: number | null; // null: not known
+  next: 'split' | 'fresh'; // the Tech lead splits the task, or a fresh session of the role goes on
+};
 export type CardEvent =
   | RoundEvent
   | GateInDoubt
@@ -46,6 +55,7 @@ export type CardEvent =
   // An expert's answer, never a decision.
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
+  | MemoryFull
   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
   | { kind: 'claude-back' } // after a limit or an outage that temper waited out
@@ -131,7 +141,7 @@ export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: n
 // The commit of the newest answer that changed the design or the plan since that role asked in that round.
 export function lastExpertChange(
   events: readonly CardEvent[],
-  { role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>,
+  { role, task, round }: Worker,
   changed: 'design' | 'plan',
 ): string | null {
   const askedAt = events.findIndex(
@@ -154,18 +164,28 @@ export function commitsOfOthers(events: readonly CardEvent[], startCommit: strin
   return events.slice(pausedAt).filter((event) => event.kind === 'others-committed');
 }
 
-function pausedRound(event: CardEvent): RoundSoFar | null {
-  return event.kind === 'asked' || event.kind === 'stopped' ? event.soFar : null;
+export function pausedRound(event: CardEvent): RoundSoFar | null {
+  switch (event.kind) {
+    case 'asked':
+    case 'stopped':
+    case 'memory-full':
+      return event.soFar;
+    default:
+      return null;
+  }
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerAsked(events, n));
+  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerPaused(events, n));
 }
 
-function hasEngineerAsked(events: readonly CardEvent[], task: TaskRef): boolean {
-  return events.some(
-    (event) => event.kind === 'asked' && event.handoff.role === 'engineer' && event.handoff.task === task,
-  );
+function hasEngineerPaused(events: readonly CardEvent[], task: TaskRef): boolean {
+  return events.map(workerThatPaused).some((worker) => worker?.role === 'engineer' && worker.task === task);
+}
+
+function workerThatPaused(event: CardEvent): Worker | null {
+  if (event.kind === 'memory-full') return event.worker;
+  return event.kind === 'asked' ? event.handoff : null;
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {

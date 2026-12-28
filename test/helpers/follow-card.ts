@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
-import type { CommentAnswer, DoneHandoff, Fields, Finding, Model, PrComment, Role } from '../../lib/team/core/types.ts';
+import type {
+  Answered,
+  CommentAnswer,
+  DoneHandoff,
+  Fields,
+  Finding,
+  Model,
+  PrComment,
+  Role,
+} from '../../lib/team/core/types.ts';
 import { assertGoesOnTheSame } from './going-on.ts';
 
 export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
@@ -69,6 +78,11 @@ const wordsAbout = (n: number) => `what comes of comment ${n}`;
 export const answersComments = (...kinds: CommentAnswer['kind'][]): Outcome => ({
   fields: { comments: kinds.map((kind, index) => `P${index + 1} — ${kind} — ${wordsAbout(index + 1)}`) },
 });
+
+// Without what temper itself told the role.
+export function answersTo({ answers }: RoleStep): Answered[] {
+  return answers.filter((told) => told.reason === 'answered');
+}
 
 export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 

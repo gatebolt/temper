@@ -1,4 +1,4 @@
-import type { CardEvent, LandingFailure, PlacedTry, RoundSoFar } from '../decisions/history.ts';
+import type { CardEvent, LandingFailure, MemoryFull, PlacedTry, RoundSoFar } from '../decisions/history.ts';
 import { SESSION_ID } from '../line-format.ts';
 import { MODELS } from '../plan.ts';
 import { ROLES, type FailedHow, type HandoffName, type Model, type Refusal, type Role } from '../types.ts';
@@ -14,7 +14,10 @@ export type Recorded =
   | { kind: 'user-answered'; comments: readonly string[] } // ids on the card
   | { kind: 'commented'; comments: readonly string[] } // ids on the pull request
   | { kind: 'landing-failed'; failure: RecordedFailure }
-  | Extract<CardEvent, { kind: EventWithoutFacts['kind'] | 'stopped' | 'others-committed' | 'place-unclear' }>;
+  | Extract<
+      CardEvent,
+      { kind: EventWithoutFacts['kind'] | 'stopped' | 'memory-full' | 'others-committed' | 'place-unclear' }
+    >;
 export type RecordedPlace = { ticket: string; branch: string; events: Recorded[]; now: Now };
 
 type Found = { card?: string; branch?: string; done?: Recorded[]; now?: Now };
@@ -51,6 +54,12 @@ const EVENTS: readonly Reader<Recorded>[] = [
   ],
   [whole(`others: committed ${RANGE}`), ({ from, to }) => ({ kind: 'others-committed', from, to })],
   [whole(`temper: stopped(?: a round, ${ROUND_SO_FAR})?`), stopped],
+  [
+    whole(
+      `temper: memory full, ${WORKER}, at (?<tokens>\\d+|unknown) tokens, ${RANGE}, ${SESSIONS}, then (?<next>split|fresh)`,
+    ),
+    memoryFull,
+  ],
   [whole('temper: could not tell where the card was: (?<json>.+)'), ({ json }) => placeUnclear(textIn(json))],
   [whole('temper: landing failed: (?<json>.+)'), ({ json }) => landingFailed(textIn(json))],
   [
@@ -151,6 +160,20 @@ function stopped(groups: Groups): Recorded | null {
   if (groups.from === undefined) return { kind: 'stopped', soFar: null };
   const soFar = soFarIn(groups);
   return soFar === null ? null : { kind: 'stopped', soFar };
+}
+
+function memoryFull(groups: Groups): Recorded | null {
+  const { to, tokens, next } = groups;
+  const soFar = soFarIn(groups);
+  if (soFar === null) return null;
+  return {
+    kind: 'memory-full',
+    worker: workerIn(groups),
+    soFar,
+    tip: to,
+    tokens: tokens === 'unknown' ? null : Number(tokens),
+    next: next as MemoryFull['next'],
+  };
 }
 
 function placeUnclear(what: string | null): Recorded | null {
