@@ -21,3 +21,7 @@
 | 17 | 2 | `lib/watch/building.ts:36` | no new test needs the ticket in the record (by reading) | |
 | 18 | 2 | `test/team-pr-replies-build.test.mjs`, `test/watch-claude-trouble.test.mjs` | both are over 400 lines | |
 | 19 | 2 | `lib/team/role-phases.ts`, `announce` | in a first build STATUS can name the next role without the pull request link, usually for up to a minute (found with the flaky test) | |
+| 21 | 3a | `lib/team/core/session-output.ts`, `openCalls` | a call that never gets its result stays open for the whole session, so a later note can name an old command; clear them in `readResult` | |
+| 22 | 3a | `lib/team/core/decisions/quiet-role.ts` | all times are of the wall clock: set back during a look, a role that spoke counts as silent | |
+| 20 | 3a | `lib/team/briefs/investigator.md` | a look could run a test in the role's folder and change files there, as the guard can't see programs | fixed in task 3a, round 2 |
+| 23 | 3a | `lib/guard/git.ts` | a look can still change the role's index with `GIT_INDEX_FILE=…`, and write a file in the role's folder with `git diff --output=…` from its own; only on purpose (both probed) | |
