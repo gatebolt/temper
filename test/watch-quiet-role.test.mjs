@@ -6,7 +6,7 @@ import { main } from '../lib/vm/main.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf, resolveOptions } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
-import { COST, GATE, GOOD_WORK, HANG, teamScript } from './helpers/build-rig.mjs';
+import { COST, DONE, GATE, GOOD_WORK, HANG, teamScript } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { fakeVm } from './helpers/fake-vm.ts';
 import { session } from './helpers/fix-sessions.mjs';
@@ -147,6 +147,20 @@ test('after a restart of temper, the next look goes into the same record', async
     'investigation: 1', `running: ${LONG_TEST}, for 15 minutes`, 'temper did: left it alone',
     'investigation: 2', 'running: make it, for 15 minutes', 'temper did: left it alone',
   ]);
+});
+
+test('a look without a login: `temper status` names the card, and STATUS says how to put it right', async () => {
+  const loggedOut = { apiError: 'authentication_failed', resultEvent: { ...DONE.resultEvent, is_error: true, result: 'no login' } };
+  const { t, call } = await quietArchitect([loggedOut]);
+  await pollUntil(t, call.hasStarted, 'the Architect to be quiet');
+  await poll(t);
+  assert.equal(t.status().waitsFor, null);
+  pass(t, 15);
+  await untilLookOnCard(t, 1);
+  await poll(t);
+  assert.deepEqual(t.status().waitsFor, { what: 'login', until: null, ticket: 'KAN-1' });
+  assert.match(now(t), /^the Architect is quiet, and the Investigator could not look at it: .*run claude and then \/login/);
+  assert.equal(t.columnNow('s'), 'In Progress');
 });
 
 describe('a look at work when temper ends', { concurrency: 1 }, () => {

@@ -18,17 +18,27 @@ import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
 import {
   atWork,
+  couldNotLookAt,
   looksAtMain,
   roleNotStarted,
   savingHistory,
   turnAfterInWords,
   turnInWords,
 } from './core/ticket/story-changes.ts';
+import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { questionToMain } from './main-question.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
-import { lookBeside, lookOfEndedRole, NO_LOOK, stopLook, withWhatTemperDid, type Look } from './quiet-look.ts';
+import {
+  lookBeside,
+  lookOfEndedRole,
+  NO_LOOK,
+  stopLook,
+  whatHindersLooks,
+  withWhatTemperDid,
+  type Look,
+} from './quiet-look.ts';
 import { RoleNotStarted, startRole } from './role-session.ts';
 import { announceRole, saveRole, settleEndedRole, type EndedRole, type StepOnCard } from './role-steps.ts';
 import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
@@ -102,9 +112,14 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   await o.keys.maybeSwapSessionKey(session.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
   await ticket.showRole(round.step.role);
-  await ticket.tryToWrite({ ...atWork(workerOf(round)), prUrl });
+  await ticket.tryToWrite({ ...roleInWords(build, workerOf(round)), prUrl });
   if (look.unsaved.length === 0) return { phase };
   return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
+}
+
+function roleInWords(build: Build, worker: string): Pick<CardStory, 'now'> {
+  const hindrance = whatHindersLooks(build);
+  return hindrance === null ? atWork(worker) : couldNotLookAt(worker, hindrance.why, hindrance.errorText);
 }
 
 async function endStuckRole(

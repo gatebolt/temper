@@ -6,7 +6,7 @@ import { stopped, withDetails } from './stops.ts';
 // `waitedFor` is a limit only when Claude said when it resets: a throttle comes without a time, and is not the user's
 // usage limit.
 export type Wait = { kind: 'wait'; until: number; waitedFor: 'limit' | 'outage' };
-export type Trouble = Wait | { kind: 'ask-user'; needs: NeedsYou };
+export type Trouble = Wait | { kind: 'ask-user'; why: ForTheUser; needs: NeedsYou };
 type At = { now: number; triesSoFar: number; errorText: string; branch: string };
 
 const MINUTE = 60_000;
@@ -14,17 +14,18 @@ const WAITING_MINUTES = [1, 2, 4, 8, 15];
 const AFTER_RESET = MINUTE;
 // The longest limit of Claude is that of a week.
 const LONGEST_UNTIL_RESET = 8 * 24 * 60 * MINUTE;
-const FOR_THE_USER = {
+export const FOR_THE_USER = {
   login: {
     happened: 'Claude did not accept the sign-in on this machine',
-    beforeReady:
+    toPutRight:
       "on the watcher's machine, as the watcher's user, run claude and then /login, or do what the error says",
   },
   billing: {
     happened: "Claude can't be used because of a billing problem",
-    beforeReady: 'check the billing of the Claude account',
+    toPutRight: 'check the billing of the Claude account',
   },
 };
+export type ForTheUser = keyof typeof FOR_THE_USER;
 
 // The error is quoted, so it must be redacted already.
 export function troubleWith(why: Unavailable, at: At): Trouble {
@@ -35,7 +36,7 @@ export function troubleWith(why: Unavailable, at: At): Trouble {
       return waitUntil(null, at);
     case 'login':
     case 'billing':
-      return { kind: 'ask-user', needs: askToPutRight(why.kind, at) };
+      return { kind: 'ask-user', why: why.kind, needs: askToPutRight(why.kind, at) };
   }
 }
 
@@ -47,9 +48,11 @@ function waitUntil(resetsAt: number | null, { now, triesSoFar }: At): Wait {
   return { kind: 'wait', until: Math.max(resetsAt + AFTER_RESET, usual), waitedFor: 'limit' };
 }
 
-function askToPutRight(kind: 'login' | 'billing', { errorText, branch }: At): NeedsYou {
-  const { happened, beforeReady } = FOR_THE_USER[kind];
-  return stopped(errorText === '' ? `${happened}.` : withDetails(happened, [errorText]), branch, { beforeReady });
+function askToPutRight(kind: ForTheUser, { errorText, branch }: At): NeedsYou {
+  const { happened, toPutRight } = FOR_THE_USER[kind];
+  return stopped(errorText === '' ? `${happened}.` : withDetails(happened, [errorText]), branch, {
+    beforeReady: toPutRight,
+  });
 }
 
 // A long outage would else add a pair to PROGRESS, and a note for the role, at every try.

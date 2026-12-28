@@ -3,13 +3,20 @@ import { setImmediate } from 'node:timers/promises';
 import { findTranscript } from '../transcripts.ts';
 import { readGithubTokens } from '../watch/github-tokens.ts';
 import { oneLine } from '../watch/text.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { Ctx, StatusFile } from '../watch/types.ts';
 import { worktreeOf, type Build, type PhaseOf } from './build.ts';
 import type { RoleOrder } from './card-types.ts';
 import { lineNotThere } from './cited-lines.ts';
 import { handoffPathFor, notePathFor } from './core/card-files.ts';
-import { troubleWith } from './core/decisions/claude-trouble.ts';
-import { afterLook, isTimeToLook, looksSince, type Looks, type Verdict } from './core/decisions/quiet-role.ts';
+import { troubleWith, type ForTheUser } from './core/decisions/claude-trouble.ts';
+import {
+  afterLook,
+  isTimeToLook,
+  looksSince,
+  spokeAfterLastLook,
+  type Looks,
+  type Verdict,
+} from './core/decisions/quiet-role.ts';
 import { noteFileText } from './core/note.ts';
 import type { Investigation, TemperDid } from './core/ticket/investigations.ts';
 import type { DoneHandoff, Handoff, Invocation, Note, SessionResult } from './core/types.ts';
@@ -35,10 +42,22 @@ export type SettledLook = Investigation & {
   worker: string; // whom it looked at
   session: LookSession | null; // null: not started
 };
-export type Look = { soFar: Looks; running: RunningLook | null; unsaved: readonly SettledLook[] };
+// What the user has to put right before a look can work.
+type Hindrance = { why: ForTheUser; errorText: string };
+export type Look = {
+  soFar: Looks;
+  hindrance: Hindrance | null; // of the last look, if the role was silent all through it
+  running: RunningLook | null;
+  unsaved: readonly SettledLook[];
+};
 
 type Watched = { phase: PhaseOf<'running'>; lastActivityAt: number; runningNow: string | null };
-type Outcome = { verdict: Verdict; notBefore: number | null; session: LookSession | null };
+type Outcome = {
+  verdict: Verdict;
+  notBefore: number | null;
+  hindrance: Hindrance | null;
+  session: LookSession | null;
+};
 
 const MINUTE = 60_000;
 const LONGEST_LOOK_MS = 15 * MINUTE;
@@ -47,6 +66,7 @@ const NOT_IN_TIME = 'it had not finished after 15 minutes, and temper stopped it
 
 export const NO_LOOK: Look = {
   soFar: { withoutProgress: 0, lastLookAt: null, lastLook: null, notBefore: null },
+  hindrance: null,
   running: null,
   unsaved: [],
 };
@@ -67,6 +87,19 @@ export async function lookBeside(
   return startLook(build, ctx, watched);
 }
 
+// Null once the role speaks or ends.
+export function whatHindersLooks({ phase, look }: Pick<Build, 'phase' | 'look'>): Hindrance | null {
+  if (phase.kind !== 'running') return null;
+  const role = phase.session.poll();
+  if (role.state === 'ended' || spokeAfterLastLook(look.soFar, role.lastActivityAt)) return null;
+  return look.hindrance;
+}
+
+export function whatLooksWaitFor(build: Pick<Build, 'phase' | 'look' | 'card'>): StatusFile['waitsFor'] {
+  const hindrance = whatHindersLooks(build);
+  return hindrance === null ? null : { what: hindrance.why, until: null, ticket: build.card.ticket };
+}
+
 export async function stopLook({ running }: Look): Promise<void> {
   await running?.session.stop();
 }
@@ -84,7 +117,7 @@ export function lookOfEndedRole(build: Build, ctx: Ctx, { session }: PhaseOf<'ru
     : 'the role ended first, and temper stopped it';
   const outcome = settle(build, ctx, look.running, lookEnd, whyStopped);
   const temperDid = wasStoppedToo ? 'stopped-card' : 'role-had-ended';
-  return withSettled(look, look.soFar, settledLook(look.running, outcome, null, temperDid));
+  return withSettled(look, settledLook(look.running, outcome, null, temperDid));
 }
 
 // Of the newest look that is not on the card yet.
@@ -120,8 +153,8 @@ async function startLook(build: Build, ctx: Ctx, watched: Watched) {
     const reason = reasonOf(err, o);
     attempt(build, 'its worktree is still there', () => worktree?.remove());
     say(build, `note — the Investigator could not look at ${worker}: ${reason}`);
-    const outcome = { verdict: failed(build, `it could not be started: ${reason}`), notBefore: null, session: null };
-    return endLook(build, watched, start, outcome);
+    const verdict = failed(build, `it could not be started: ${reason}`);
+    return endLook(build, watched, start, { verdict, notBefore: null, hindrance: null, session: null });
   }
 }
 
@@ -195,19 +228,21 @@ async function eventLoopRound(): Promise<void> {
 
 function endLook(build: Build, { phase }: Watched, start: AtStart, outcome: Outcome) {
   const { o, look } = build;
-  const { verdict, notBefore } = outcome;
+  const { verdict, notBefore, hindrance } = outcome;
   const role = phase.session.poll();
   if (role.state === 'ended') {
     const settled = settledLook(start, outcome, null, 'role-had-ended');
-    return { look: withSettled(look, look.soFar, settled), ended: settled };
+    return { look: withSettled(look, settled), ended: settled };
   }
   const { lastActivityAt } = role;
   const after = afterLook(look.soFar, verdict, { startedAt: start.at, now: o.now(), lastActivityAt, notBefore });
   const { stopBecause } = after;
   if (stopBecause !== null) say(build, `note — the Investigator finds ${start.worker} stuck: ${stopBecause}`);
+  const hasSpoken = lastActivityAt > start.at;
   const ifSilent = stopBecause === null ? 'left-alone' : 'stopped-card';
-  const settled = settledLook(start, outcome, stopBecause, lastActivityAt > start.at ? 'role-went-on' : ifSilent);
-  return { look: withSettled(look, after.looks, settled), ended: settled };
+  const settled = settledLook(start, outcome, stopBecause, hasSpoken ? 'role-went-on' : ifSilent);
+  const sinceLook = { soFar: after.looks, hindrance: hasSpoken ? null : hindrance };
+  return { look: { ...withSettled(look, settled), ...sinceLook }, ended: settled };
 }
 
 function settledLook(
@@ -219,8 +254,8 @@ function settledLook(
   return { at, about, quietMinutes, running, worker, verdict, session, stopBecause, temperDid };
 }
 
-function withSettled({ unsaved }: Look, soFar: Looks, settled: SettledLook): Look {
-  return { soFar, running: null, unsaved: [...unsaved, settled] };
+function withSettled(look: Look, settled: SettledLook): Look {
+  return { ...look, running: null, unsaved: [...look.unsaved, settled] };
 }
 
 // What is done here is done once, however often the card has to be written again.
@@ -245,7 +280,8 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   const trouble =
     result.kind === 'unavailable' ? troubleWith(result.why, { now: o.now(), triesSoFar: 0, errorText, branch }) : null;
   const notBefore = trouble?.kind === 'wait' ? trouble.until : null;
-  return { verdict, notBefore, session: { order, startMessage, ended, report, log } };
+  const hindrance = trouble?.kind === 'ask-user' ? { why: trouble.why, errorText } : null;
+  return { verdict, notBefore, hindrance, session: { order, startMessage, ended, report, log } };
 }
 
 function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, ended: SessionEnded): SessionResult {

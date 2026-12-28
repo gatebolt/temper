@@ -1,6 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
-import type { Wait } from '../decisions/claude-trouble.ts';
+import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import {
   isFailing,
   type CardEvent,
@@ -137,6 +137,17 @@ function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'acce
 
 export function atWork(worker: string): Pick<CardStory, 'now'> {
   return { now: `${worker} is at work` };
+}
+
+// `error` must be redacted already: a secret that is cut, or has its markup escaped, is no longer recognised.
+export function couldNotLookAt(worker: string, why: ForTheUser, error: string): Pick<CardStory, 'now'> {
+  const { happened, toPutRight } = FOR_THE_USER[why];
+  const quoted = error === '' ? '' : ` (${asPlainText(cutTo(LONGEST_ERROR, error))})`;
+  return {
+    now:
+      `${worker} is quiet, and the Investigator could not look at it: ${happened}${quoted}. ` +
+      `To put that right: ${toPutRight}. temper looks again by itself, so leave the card where it is`,
+  };
 }
 
 // `error` is cut to size here, so it must be redacted already.

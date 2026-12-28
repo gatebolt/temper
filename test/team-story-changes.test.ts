@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { withInvestigation } from '../lib/team/core/ticket/investigations.ts';
-import { becauseOf, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
+import { becauseOf, couldNotLookAt, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
@@ -140,4 +140,12 @@ test('a look that could not start is one step without a cost, and a very long ca
   const { steps, notes, reports } = lookEnded(newStory(0), { ...LOOK, verdict });
   assert.deepEqual(steps, [{ at: 1_000, text: `${LOOKED}: failed, ${'x'.repeat(500)} … cut to fit`, cost: 'none' }]);
   assert.deepEqual([notes, reports], [[], []]);
+});
+
+test('why a quiet role could not be looked at: without an error nothing is quoted, and markup in one is escaped', () => {
+  const said = (error: string) => couldNotLookAt('the Engineer (task 2)', 'billing', error).now;
+  const start =
+    "the Engineer (task 2) is quiet, and the Investigator could not look at it: Claude can't be used because of a billing problem";
+  assert.ok(said('').startsWith(`${start}. To put that right: check the billing of the Claude account. temper looks`));
+  assert.ok(said('see `a`\nand more').startsWith(`${start} (see \\\`a\\\` and more). To put that right: `));
 });

@@ -27,7 +27,7 @@ import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
 import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
-import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
+import { lookOfEndedRole, NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
 import { workerOf } from './round.ts';
@@ -120,7 +120,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     hasToldProgress: () => build.isProgressTold,
     hasTriedToBlock: () => build.isMoveTried,
     lastSeenOutsideInProgress: () => (build.lastKnownColumn === COLUMN.inProgress ? null : build.lastKnownColumn),
-    waitsFor: () => whatItWaitsFor(build),
+    waitsFor: () => whatItWaitsFor(build) ?? whatLooksWaitFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
     stop: (newest, why, steps) =>

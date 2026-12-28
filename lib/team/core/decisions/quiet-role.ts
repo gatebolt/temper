@@ -33,10 +33,13 @@ export function isTimeToLook(
   return now >= nextLookAt;
 }
 
+export function spokeAfterLastLook({ lastLookAt }: Looks, lastActivityAt: number): boolean {
+  return lastLookAt !== null && lastActivityAt > lastLookAt;
+}
+
 // What a role did before it last spoke says nothing about its silence now.
 export function looksSince(looks: Looks, lastActivityAt: number): Looks {
-  const spokeAfterLastLook = looks.lastLookAt !== null && lastActivityAt > looks.lastLookAt;
-  return spokeAfterLastLook ? { ...looks, withoutProgress: 0, lastLook: null } : looks;
+  return spokeAfterLastLook(looks, lastActivityAt) ? { ...looks, withoutProgress: 0, lastLook: null } : looks;
 }
 
 export function afterLook(
