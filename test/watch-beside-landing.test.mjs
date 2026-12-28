@@ -34,9 +34,10 @@ function longLanding() {
       signal?.addEventListener('abort', ended.resolve, { once: true });
       await ended.promise;
       if (signal?.aborted) return { ok: false, reason: 'stopped', aborted: true };
+      // Before the move, as a test can see that at once.
+      landed.push(card.ticket);
       await board.unlabel(card.id, 'ready-to-land');
       await board.moveCard(card.id, 'In Review', 'PR open');
-      landed.push(card.ticket);
       return { ok: true };
     },
   };
@@ -139,11 +140,11 @@ async function builtBesideLanding(tick, { land, pollMs = 50, signal, isReadyToLa
   Object.assign(t.opts, { pollMs: () => pollMs, ...(signal ? { signal } : {}) });
   await runCycle(t.opts);
   const m = memoOf(t.opts);
-  const seen = { ticks: 0, isOver: false };
+  const seen = { ticks: 0, backUps: 0, isOver: false };
   m.build = {
     card: await t.card('s'),
     claimedOn: m.ctxs[0],
-    backUp: async () => {},
+    backUp: async () => { seen.backUps += 1; },
     tick: async () => {
       seen.ticks += 1;
       await tick?.(seen.ticks, seen);
@@ -238,6 +239,21 @@ describe('the polls beside a landing', () => {
     landing.end();
     assert.equal(await cycle, 'ran');
     assert.deepEqual(landing.landed, ['KAN-2']);
+  });
+
+  test('each brings the newest commits to GitHub and writes the status', async () => {
+    const backUpsAtTick = [];
+    const { t, landing, seen } = await builtBesideLanding((tick, all) => { backUpsAtTick.push(all.backUps); });
+    const cycle = runCycle(t.opts);
+    await landing.started;
+    const before = t.status().updatedAt;
+    await ticksReach(seen, 3);
+    const after = t.status().updatedAt;
+    landing.end();
+    await cycle;
+    assert.ok(after > before, 'the status is written while the other card lands');
+    // The cycle itself makes the first.
+    assert.deepEqual(backUpsAtTick.slice(0, 2), [2, 3]);
   });
 
   test('the wait for the next one ends with the landing', async () => {
