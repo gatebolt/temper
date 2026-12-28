@@ -240,6 +240,198 @@ To be taken into the attack on task 3's design and its brief. Each wins over `pl
   - `SPLIT_TASK_RULE` says that in a fix round everything the Reviewer found stays with the split task, and that no new task gets its old name.
   - Settle what the Tech lead can report when the user answers "go on as it is".
 
+### Corrections after the attack on its design
+
+Built in two parts: 3a is steps 1 and 2 of 4.9, 3b is steps 3 and 4. Section numbers are those of the attack on task 3.
+
+#### The questions, each with its course of events
+
+**The role ends in the same moment**
+
+| What happened | What temper does |
+|---|---|
+| It ended, and the exit was handled | `stop()` changes nothing. Settled as any end: report, crash with its try, limit with its wait |
+| It ended with code 0, exit not handled yet | Counted as stopped. The report is read; accepted: it counts |
+| It had committed its report and was still printing | The same |
+| It committed the report during the stop | The same, as the report is read after the process has ended |
+| Its report is refused or can't be checked | A full memory: `split` or `fresh`. No try is used |
+| It asks a question or is stuck in an accepted report | The existing paths: `asked` with the files saved, or the stop `stuck` |
+| It crashed, exit not handled yet | A full memory. No try is used, its work is saved |
+
+**temper is killed or stopped**
+
+| When | On the card | After Ready |
+|---|---|---|
+| After the stop, before the save | PROGRESS says that the role is at work. The restore saves the files and Blocks: "stopped while ... was at work" | The same role in the same round, with the note "Cut off" |
+| After the save, before the event | The same. The files are already in temper's commit | The same. That commit doesn't count as the role's |
+| After the event, before it is on the card | The same, as the event was only in memory | The same |
+| After it is on the card | "stopped between two steps", next: the Tech lead, or the fresh role | `split`: the Tech lead, once. `fresh`: the same role with the memory note |
+| `temper stop` in between | The build goes on through `ended`, `saving` and `closing`, so the event is on the card | As the row above |
+
+A full memory that never reached the card is forgotten, and that does no harm: the next session has an empty memory. If the task is too big, it fills again and is split then. It is never there twice, as the event and PROGRESS are written in one write. It is never a failure: no try is added, and `failedTries` stays as it was.
+With `fresh` and a stray file, a restart asks the user to commit or move it first (`takeFromGithub`), as after any other stop today.
+
+**The memory of a session that carries on** is `build.seenMemory`: how many compactions were handled, and the commit and files of the last time. It is set back in `start`, beside `look: NO_LOOK`. It is not on the card: when temper restarts, the session has ended too.
+
+**In the same poll**
+- *Limit, outage, crash:* the session has ended, so that path wins and the compaction is only in the session's report.
+- *Cost limit:* checked in `orderRole`, after the event. The card is Blocked for the cost, and after Ready the Tech lead or the fresh role starts.
+- *Quiet-role look:* the memory goes first. For `split`, `fresh` and `ask-user` the look is stopped with the role and written down, also when it had just said "stuck": no try is used. For `carry-on` the look goes on at the next poll.
+- *The user's move:* `tick` reads the column first and stops the role as moved, so the memory is not looked at. A move during the stop is seen at the next tick, with the event already in the progress.
+- *Kaneo is down:* the stop, the save and the event need no Kaneo. `saving` is repeated until Kaneo answers.
+
+**Who may leave files that are not theirs:** everyone but the Engineer, and of the Tech writer only files that are no docs. `saveUnfinishedWork` then saves nothing and leaves them. `mayHaveFiles` brings `fresh` past them, and the sentence of S9 gets them put back. If they are still there after the fresh role's report, the card stops and names them, as today. The Engineer's files are always saved, so `split` goes through `between` as any step.
+
+#### 4. The corrected design
+
+#### 4.1 Wording and `split-into` (settles review 2, minors 1 to 4)
+
+`core/retry-note.ts`
+- `MAY_BE_THERE_FROM_BEFORE`: `what to know: a session's memory was full on this task before, so its test or its code can be on the branch already. Code from an earlier session of this round counts as changed before your first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.`
+- `GO_ON_AND_READ_LITTLE`: `what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each changed file that your role may not change. Run again each command that your report gives as proof.`
+- New: `export function hasWordOfUser(retryNotes: readonly RetryNote[]): boolean`, true for an `answered` note from `user` that is not `isCutOff`.
+
+`core/rules-beyond-keys.ts`, `SPLIT_TASK_RULE`:
+1. `The task in your note was too big for one session. Split it into two or more, each small enough for one session.`
+2. `It keeps its number, and the new tasks come straight after it. No new task gets its old name. Later tasks keep their names and move up, and finished tasks stay as they are.`
+3. `Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. In a fix round, all that the Reviewer found stays with it too.`
+4. `When it cannot be split, ask the user. If they say that it goes on as it is, leave the plan as it is and give split-into: 1.`
+
+`core/roles/tech-lead.ts`
+- `SPLIT_INTO`: `meaning: 'how many tasks the full task became, itself included; 1 only when the user lets it go on as it is'`, `valueFormat: COUNT`.
+- `validate: (handoff, facts) => commentAnswersProblem(handoff, facts.note) ?? leftWholeProblem(handoff, facts)`.
+- `leftWholeProblem`: null unless `split-into` is `1` and `hasWordOfUser(facts.retryNotes)` is false. Then: `split-into: 1 leaves the task as it is, which only the user can decide: split it, or ask them`.
+
+`Ruling:` a move to Ready without an answer to that question also counts as the user's word, as the Tech lead is then told to decide itself.
+`Ruling:` the first line `Split task:` stays, also after `split-into: 1`.
+
+#### 4.2 `core/decisions/when-full.ts`
+
+```ts
+export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull {
+  const { worker, hasNewCommit, hasNewFiles, timesInSession } = filled;
+  const isOnTask = worker.role === 'engineer' && worker.task !== 'card';
+  if (isOnTask && (hasNewCommit || !isFromSplit(events, worker.task))) return 'split';
+  if (isOnTask && !hasUserSpokenLast(events)) return 'ask-user';
+  if (!isOnTask && lastFull(events, worker) === null) return 'fresh';
+  return timesInSession === 1 || hasNewCommit || hasNewFiles ? 'carry-on' : 'ask-user';
+}
+```
+`hasUserSpokenLast`: the last `user-answered` or `retried` is later than the last event that has a `handoff` or is a `memory-full`.
+Complexity is 12, the most allowed. If lint counts 13, move the last line to a function `mayCarryOn(filled)`.
+
+`Ruling:` an Engineer on a split task may pass the limit after the user's word. Without this there is no way on for a task that can't be split.
+`Ruling:` any word of the user counts, also a plain move to Ready after another stop. The cost is one compaction that is not judged.
+
+#### 4.3 `core/decisions/ways-on.ts`, `stops.ts`
+
+- `WAY_ON.memoryFull: 'answer'`.
+```ts
+export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: string): NeedsYou;
+```
+- Happened, for an Engineer on a split task: `The Engineer (task 2, round 1) filled its memory again, at 210000 tokens. A session's memory was full on this task before, and the Engineer has made no new commit since.`
+- For any other role: `The Reviewer (task 1, round 1) filled its memory again, at 210000 tokens. Since the time before it has made no new commit and changed no file.`
+- Unknown size: `at an unknown size`. Both end with a new line: `Your answer can say how to do it with less, or that it goes on as it is.`
+- Options through `goesOn('memoryFull', happened, partyInWords(step.role), branch)`: `Answer:`, Ready without an answer (`tries again`), Backlog, finish it yourself.
+- After an answer or Ready: the same role, task and round from the same start commit, in a new session, with fresh tries (`afterUser`) and the answer in its note. Then 4.2 applies.
+
+#### 4.4 New `lib/team/work-so-far.ts` (reads git and files only)
+
+```ts
+export type WorkSoFar = { commit: string; files: string };
+export function workSoFar(worktree: CardWorktree, slug: string): WorkSoFar;
+export function hasCodeOfRoleSince(worktree: CardWorktree, from: string): boolean;
+```
+- `workSoFar`: `worktree.head()` first, as it refuses an unsafe worktree. `files` is a sha256 over the lines of two `git --no-optional-locks status --porcelain -z --no-renames --untracked-files=all --ignore-submodules=dirty` calls and the content of each file: one for `. :(exclude).scratch`, one with `--ignored` for `scratchDir(slug)`. Content through `readInside`; what can't be read counts as empty.
+- `hasCodeOfRoleSince`: the `git log` of the first probe, true when it prints anything but blank lines. Through `runGit`, after `worktree.refuseUnsafe()`.
+
+#### 4.5 New `lib/team/full-memory.ts`
+
+```ts
+export type SeenMemory = { compactions: number; work: WorkSoFar | null }; // of the session that runs now
+export type FullSession = { at: number; tokens: number | null; did: WhenFull | 'role-had-ended' };
+export type MemoryStep = { full: FullSession; seen: SeenMemory };
+export const NOTHING_SEEN: SeenMemory = { compactions: 0, work: null };
+
+export function lookAtMemory(build: Build, phase: PhaseOf<'running'>): MemoryStep | null; // never throws
+export function asItEnded(o: CycleOptions, team: OnTeam, round: Round, ended: SessionEnded): SessionEnded;
+export function nextAfter(full: FullSession | null): 'split' | 'fresh' | null;
+```
+- `lookAtMemory`: null when temper is stopping, the role has ended, or `context.compactions.length <= seenMemory.compactions`. Else it reads `workSoFar`, asks `whenFull(progress.events, …)` with `timesInSession: seenMemory.compactions + 1`, and posts one line through `say`: `note — the memory of the Engineer (task 2) was full, at 210000 tokens: split`. `tokens` is that of the newest compaction.
+  - First time in the session: `hasNewCommit = hasCodeOfRoleSince(worktree, lastFull(events, round.step)?.tip ?? round.startCommit)`, `hasNewFiles = false`.
+  - Later: `commit` or `files` differs from `seenMemory.work`. Null on either side counts as new work.
+  - An error: both true, `work: null`, and a line in the event log.
+- `asItEnded`: gives `ended` back when `stoppedByWatcher` is false. Else `removeIndexLock()`, `deleteHalfWritten()`, then `resultOfRound` with `{ ...ended, stoppedByWatcher: false, cause: null }`. Gives that end when the result is `accepted`, else `ended`. An error gives `ended`: the settling meets it again and has its own stop.
+
+`Ruling:` an accepted report counts also when files are left uncommitted. `between` then stops the card for them, as after a role that ended by itself.
+`Ruling:` a refused report of a stopped role is a full memory and uses no try, as the plan says.
+
+#### 4.6 `role-steps.ts`
+
+- `OnTeam` is exported and gets `full: FullSession | null`. `EndedRole` gets `full: FullSession | null` and `filled: MemoryFull | null`, the event to add.
+- `settleEndedRole`:
+  - `full`: null when `team.full` is null; `team.full` when `ended.stoppedByWatcher`; else `{ ...team.full, did: 'role-had-ended' }`.
+  - The verdict moves to `verdictAfter(...)`. With a `full` that was stopped: `problem` is `memoryFullAgain(round.step, full.tokens, branch)` for `ask-user`, else null; `tryAgain` and `trouble` are null. In every other case as now.
+  - In the existing `try`: `const next = nextAfter(full)`; `saveUnfinishedWork` runs for a question or when `next` is not null; after reading the report, with `next`: `{ ...role, report, accepted: null, asked: null, filled: { kind: 'memory-full', worker: { role, task, round }, soFar: soFarOf(round), tip: team.worktree.head(), tokens: full.tokens, next } }`. Every other return has `filled: null`, also in the `catch`: a save that fails stops the card with the round still open.
+- `saveRole`: the end text is `was stopped by temper, as its memory was full` for a stopped `full`, beside `as it was stuck`, through a small `whyItWasStopped(role)`.
+
+#### 4.7 `role-phases.ts`, `build.ts`, `build-phases.ts`, `card-build.ts`, `investigations.ts`
+
+- `build.ts`: `Changing.seenMemory: SeenMemory`; `{ kind: 'between'; lastAtWork: string; mayHaveFiles?: true }` with the comment that a fresh session of the same role goes on with them.
+- `card-build.ts`: `seenMemory: NOTHING_SEEN` in `newBuild`. `start` sets it back beside `look: NO_LOOK`.
+- `lookAtRole`, right after the two checks for an ended role:
+```ts
+const memory = lookAtMemory(build, phase);
+if (memory !== null) return actOnFullMemory(build, ctx, phase, memory);
+```
+- `actOnFullMemory`: for `carry-on` `{ phase, changes: { seenMemory: memory.seen } }`. Else `await Promise.all([phase.session.stop(), stopLook(build.look)])` and `endRole(build, ctx, phase, { stuckBecause: null, full: memory.full })`.
+- `endRole`'s last parameter becomes `why: WhyStopped = { stuckBecause: null, full: null }`. With `full`, `ended` is `asItEnded(...)` before `settleEndedRole`.
+- `eventOf`: `if (filled !== null) return filled;` first.
+- The look: `withWhatTemperDid(lookAtEnd, whatTemperDid(role))` when it was stuck, or when there was a `full` and `build.look.running !== null`. `whatTemperDid` gives the new `TemperDid` `'memory-was-full'` for `split` and `fresh`: `stopped it, as its memory was full`. `ask-user` keeps `stopped-card`.
+- `phaseAfter`: `if (filled?.next === 'fresh') return { kind: 'between', lastAtWork, mayHaveFiles: true };` first. `split` goes the usual way.
+- `takeNextStep`: `mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork)`.
+
+#### 4.8 What task 4 gets
+
+- `EndedRole.full` (`at`, `tokens`, `did`, with `role-had-ended`) and `EndedRole.filled?.tip` for `saved`, both there in `saveRole`, which writes to the card in one write.
+- For `carry-on`: `memory.full` in `actOnFullMemory`, once each time, as `seenMemory` changes with the same advance.
+- The rest of `FullMemory` is there already: role and task in `round.step`, the limit in `o.limits.contextTokens`.
+- For `ask-user`, the closing makes the save, so the commit is `build.atStop.tip`.
+
+#### 4.9 Order of steps
+
+1. Wording, `split-into: 1`, `whenFull`, the stop (4.1 to 4.3), with their tests.
+2. `work-so-far.ts` with its test.
+3. `build.ts`, `card-build.ts`, `full-memory.ts`, `role-steps.ts`, `role-phases.ts`, `build-phases.ts`, `investigations.ts`.
+4. The watcher tests.
+
+#### 4.10 Tests, each seen failing
+
+`team-when-full`: an Engineer on a split task after `user-answered` and after `retried`: first time `carry-on`, later without new work `ask-user`, with files `carry-on`, with a commit `split`; a report after the user's word ends that; `split-into: 1` puts the task itself in the set and moves no other.
+`team-stops`: both texts, an unknown size, the options with `Answer:`. `team-note`, `team-start-message`: the new texts.
+`team-roles-planning`: `split-into: 1` refused without the user's word, accepted with an answer and with a move to Ready; the shape in the refusals changes to `a whole number above 0`. `team-round`: with 1, the same plan is accepted, one more task is refused.
+New `team-work-so-far.test.mjs`, real git: a note, temper's saved work, a Tech lead's plan and a person's commit don't count, a role's commit does; other content of a changed file, a new draft in `.scratch/`; the same content gives the same value; it works while `index.lock` is there, and takes no lock.
+
+New `watch-full-memory.test.mjs`, whole watcher:
+1. The Engineer of task 2 fills up with uncommitted code. The Tech lead gets `Memory full:` with that commit, splits, and the card ends in a pull request with each task reviewed. PROGRESS has the Tech lead's report as `answered` (task 2's open concern).
+2. A Reviewer fills up. A fresh one starts in the same round with the memory note and finishes. No try is counted.
+3. The fresh one fills up twice with a change in between, and finishes in that session. Use the Tech writer or the Architect, as a Reviewer writes nothing.
+4. The fresh Reviewer fills up twice with nothing new: Blocked, with the text of `memoryFull`.
+5. A split task fills up without a commit: Blocked. `Answer:` starts the Engineer in the same round with the answer, its first full memory lets it go on, and the card goes on.
+6. The Tech lead asks the user, the answer is "go on as it is", and `split-into: 1` brings the Engineer back.
+7. Script `report, compact, HANG`: the report counts, the Tech lead isn't asked, STATUS has the summary. Again with `index.lock` left behind.
+8. The role ends with code 0 on SIGTERM after its report: the same.
+9. The role crashes after its compaction and before the poll: its one more try, and no `memory-full` in PROGRESS.
+10. A full Reviewer that changed a test file: the fresh one starts. When it puts the file back, the card goes on. When it doesn't, the card stops and names the file.
+11. Killed before the event is on the card, and after it: the next role of the table above, with one `memory full` line at most.
+12. Kaneo refuses each write once, from the stop on: one event, one note commit for the next role.
+13. The user moves the card to Backlog during the stop, then to Ready: the Tech lead is next.
+14. A look runs at the role that fills up: both are stopped, and INVESTIGATIONS says why.
+
+`fake-claude.mjs`: `onTerm` gets an optional `code`, 143 without it, for test 8. `build-rig.mjs`: export `planOf`. Test 9 polls only once the session has ended, so no poll sees the compaction first.
+Files to run in full before the commit: the ones above, and `team-build-phases`, `team-quiet-look`, `team-investigations`, `watch-quiet-role`.
+
+
 ## Task 5: what task 2 leaves for it
 
 - A report on a full task has no `points` and no `split`, so it can't split the card.
