@@ -96,6 +96,8 @@ export type CardBuild = {
   // Of the closing, in this stop or in a poll before it.
   hasToldProgress(): boolean;
   hasTriedToBlock(): boolean;
+  // The column that temper last knew the card in, unless that is In Progress.
+  lastSeenOutsideInProgress(): string | null;
   current(): Required<CurrentCard>;
   waitsFor(): StatusFile['waitsFor'];
 };

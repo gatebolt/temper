@@ -14,7 +14,8 @@ export type CardAtStop =
   | { kind: 'deleted' }
   // Not claimed yet, so nothing was done to it.
   | { kind: 'not-started' }
-  | { kind: 'not-told'; isBegun: boolean; isMoveTried: boolean };
+  // `lastSeenIn`: the column that temper last knew it in, when that is not In Progress.
+  | { kind: 'not-told'; isBegun: boolean; isMoveTried: boolean; lastSeenIn: string | null };
 export type StopRecord =
   | { kind: 'watcher'; pid: number }
   | { kind: 'card'; ticket: string; doing: string }
@@ -36,7 +37,7 @@ export type StopOfCard = StopSteps & {
 };
 
 // Of the build, as a poll before the stop can have written and tried it.
-type ToldSoFar = { isBegun: boolean; isProgressTold: boolean; isMoveTried: boolean };
+type ToldSoFar = { isBegun: boolean; isProgressTold: boolean; isMoveTried: boolean; lastSeenIn: string | null };
 type Writing = Pick<Options, 'paths' | 'secrets'>;
 
 const PROGRESS = 'Writing PROGRESS on the card...';
@@ -73,9 +74,9 @@ export function stepsOfStop(
     },
     cardIs,
     returned: () => cardIs({ kind: 'not-started' }),
-    notTold(why, { isBegun, isProgressTold, isMoveTried }) {
+    notTold(why, { isBegun, isProgressTold, isMoveTried, lastSeenIn }) {
       if (isBegun && !isProgressTold) say(`${PROGRESS} not written, ${why}.`);
-      cardIs({ kind: 'not-told', isBegun, isMoveTried });
+      cardIs({ kind: 'not-told', isBegun, isMoveTried, lastSeenIn });
     },
   };
 }

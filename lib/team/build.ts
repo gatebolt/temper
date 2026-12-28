@@ -84,6 +84,8 @@ type Changing = {
   unsaved: string | null;
   // Where temper last put the card: in any other column, the user moved it.
   column: string;
+  // Where Kaneo last said that the card is, or that temper's move put it.
+  lastKnownColumn: string;
   worktree: CardWorktree | null;
   backup: Backup | null;
   prUrl: string | null;

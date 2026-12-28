@@ -1,24 +1,17 @@
 import type { CurrentCard, StatusFile } from '../watch/types.ts';
 import type { Vm } from './context.ts';
-import { afterCutOff, atWork } from './control.ts';
+import { afterCutOff } from './control.ts';
+import { finishing } from './finishing.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
 import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import { atWork } from './show-stop.ts';
 import { Cancelled } from './terminal.ts';
 
 const POLL_MS = 2000;
-// A stop alone can take the 90 s systemd gives a service to end.
-const FINISH_MS = 120_000;
 const UP_SECONDS = 10;
 const JOURNAL_LINES = 10;
-
-// The same VM for what must be finished once the watcher is off: Ctrl-C ends none of it, so everything has a limit.
-export const finishing = (vm: Vm): Vm => ({
-  ...vm,
-  run: (cmd, args, options) => vm.run(cmd, args, { timeoutMs: FINISH_MS, ...options, evenCancelled: true }),
-  sleep: (ms) => vm.sleep(ms, { evenCancelled: true }),
-});
 
 const isOurs = (pause: Pause | null, by: Pause['by']) => pause?.by === by && pause.pid === process.pid;
 

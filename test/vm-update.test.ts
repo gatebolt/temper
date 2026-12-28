@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -141,12 +142,60 @@ Updated to temper 0.18.0.`,
     assert.match(t.output(), /\ntemper 0\.18\.0 is the newest, and the watcher runs it: nothing to update\.$/);
   });
 
-  test('--now does not wait for the card', async () => {
+  const NOW_STEPS = `LINK-20 is being built: the Engineer is on task 2.
+Stopping the Engineer... stopped.
+The watcher is off.
+LINK-20 is in Blocked. To go on: move the card to Ready.`;
+
+  // The watcher is at work on a card, and writes its steps while systemd stops it.
+  function atWork(t: Running, version = '0.17.0') {
+    t.report({ version, current: { ...CARD, doing: 'the Engineer is on task 2' }, watcherPaused: null });
+    const { pid, stopSteps } = statePaths(t.home);
+    const line = (record: object) => `${JSON.stringify(record)}\n`;
+    writeFileSync(pid, '4242\n');
+    writeFileSync(stopSteps, line({ kind: 'watcher', pid: 4242 }));
+    const { run } = t.vm;
+    t.vm.run = async (cmd, args, options) => {
+      const steps = [
+        { kind: 'card', ticket: 'LINK-20', doing: 'the Engineer is on task 2' },
+        { kind: 'step', text: 'Stopping the Engineer... stopped.' },
+        { kind: 'card-left', ticket: 'LINK-20', how: { kind: 'blocked', wayOn: 'ready' } },
+        { kind: 'over' },
+      ];
+      if (cmd === 'systemctl' && args[1] === 'stop') appendFileSync(stopSteps, steps.map(line).join(''));
+      return run(cmd, args, options);
+    };
+  }
+
+  test('--now does not wait for the card, and shows each step of its stop', async () => {
     const t = await running();
-    t.report({ version: '0.17.0', current: CARD, watcherPaused: null });
+    atWork(t);
     assert.equal(await update(t, '--now'), 0);
-    assert.doesNotMatch(t.output(), /Waiting/);
+    assert.doesNotMatch(t.output(), /Waiting|type temper start/i);
+    assert.ok(t.output().includes(`\n${NOW_STEPS}\nInstalling temper 0.18.0…`), t.output());
     assert.equal(t.version(), '0.18.0');
+  });
+
+  test('--now with only an older watcher to restart shows the steps too, and restarts one without a card', async () => {
+    const t = await running({ latest: 'echo 0.17.0' });
+    atWork(t, '0.16.9');
+    assert.equal(await update(t, '--now'), 0);
+    assert.ok(t.output().endsWith(`\n${NOW_STEPS}\nRestarted: the watcher runs 0.17.0.`), t.output());
+    assert.deepEqual(t.did(), [SWITCH('stop'), SWITCH('start')]);
+    const idle = await running({ latest: 'echo 0.17.0' });
+    idle.report({ version: '0.16.9', current: null, watcherPaused: null });
+    assert.equal(await update(idle, '--now'), 0);
+    assert.deepEqual(idle.did(), [SWITCH('restart')]);
+  });
+
+  test('Ctrl-C while --now stops the watcher: what became of the card is told all the same', async () => {
+    const t = await running();
+    atWork(t);
+    after(t, SWITCH('stop'), () => t.cancel());
+    assert.equal(await update(t, '--now'), 130);
+    assert.match(t.output(), /\nLINK-20 is in Blocked\. To go on: move the card to Ready\.\n/);
+    assert.equal(t.version(), '0.17.0');
+    assert.equal(t.state.active, 'active');
   });
 
   test('a paused watcher stays paused, and a stopped one stopped', async () => {

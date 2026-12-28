@@ -94,7 +94,7 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
   // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
   await assignBot(o, ctx, card);
-  return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress } };
+  return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress, lastKnownColumn: COLUMN.inProgress } };
 }
 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {

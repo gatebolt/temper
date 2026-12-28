@@ -169,6 +169,9 @@ export function stateOf(active: string | null): ServiceState {
   return ['active', 'activating', 'reloading', 'refreshing'].includes(active) ? 'running' : 'stopped';
 }
 
+// Not between two automatic restarts, when no watcher is there.
+export const isWatcherUp = (active: string | null) => stateOf(active) === 'running' && active !== 'activating';
+
 export const serviceState = async (vm: Vm): Promise<ServiceState> => stateOf(await activity(vm));
 
 const scriptOf = (vm: Vm) => path.join(vm.pluginDir, 'bin', 'temper');

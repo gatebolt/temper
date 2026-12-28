@@ -15,13 +15,13 @@ import { asksUser } from './helpers/fix-sessions.mjs';
 import { LONG_TEST, longCall, MINUTE } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { pullRequests, roleStarted, stopWatchers, watch } from './helpers/team-watcher.mjs';
+import { architectAtWork, DOWN, moveUnseen, roleAtWork, watchUntilStopped } from './helpers/stopped-watcher.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { fake, git, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { fake, git, setup, story } from './helpers/watch-setup.mjs';
 
 const SLUG = 'kan-1-export-csv';
 const DRAFT = designPath(SLUG);
-const DOWN = () => { throw new TypeError('ECONNREFUSED'); };
 const BEGUN = { kind: 'watcher', pid: process.pid };
 const OVER = { kind: 'over' };
 const ARCHITECT_STOPPED = 'Stopping the Architect... stopped.';
@@ -47,36 +47,6 @@ function isReaped(pid) {
 const blocked = (wayOn) => [{ kind: 'blocked', wayOn }];
 const takeGithubDown = (t) => renameSync(t.repos['o/app'].remote, `${t.repos['o/app'].remote}.down`);
 
-// `stop` waits for the end of a poll, makes the change that the watcher has not seen, and tells it to stop.
-function watchUntilStopped(t, { limits } = {}) {
-  const net = { answer: null };
-  let atEndOfPoll = null;
-  const watcher = watch(t, {
-    limits,
-    fetch: async (url, init) => (await net.answer?.(url, init)) ?? globalThis.fetch(url, init),
-    sleep: (ms) => (atEndOfPoll === null ? sleep(ms) : atEndOfPoll()),
-  });
-  const stop = (change = () => {}) => new Promise((resolve) => {
-    atEndOfPoll = async () => {
-      atEndOfPoll = null;
-      await change();
-      resolve(watcher.stop());
-    };
-  });
-  return { net, stop };
-}
-
-async function roleAtWork(worker, actions, options) {
-  const t = await setup({ cards: [story()], gates: GATE });
-  const reached = join(t.base, 'role-at-work');
-  const work = { [worker]: [...actions, { sh: `touch '${reached}'` }, HANG] };
-  writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
-  const watched = watchUntilStopped(t, options);
-  await waitFor(() => existsSync(reached), `${worker} to be at work`);
-  return { t, ...watched };
-}
-const architectAtWork = (actions = [], options) => roleAtWork('architect card', actions, options);
-
 // What `look` sees at the moment that each record is written.
 async function atEachRecord(look, run) {
   const seen = [];
@@ -93,11 +63,6 @@ async function atEachRecord(look, run) {
     syncBuiltinESMExports();
   }
   return seen;
-}
-
-function moveUnseen(t, column) {
-  const card = fake.state.tasks.find(({ id }) => id === t.tasks.s.id);
-  card.status = fake.state.columns.find(({ projectId, name }) => projectId === card.projectId && name === column).slug;
 }
 
 test('each step of a stop is written once it is done, and never before', async () => {
@@ -196,7 +161,7 @@ describe('Kaneo does not take what temper has to tell', () => {
     const { t, net, stop } = await architectAtWork();
     await stop(() => { net.answer = DOWN; });
     assert.deepEqual(steps(t), [ARCHITECT_STOPPED, NOTHING_TO_SAVE, KANEO_IS_DOWN]);
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false, lastSeenIn: null }]);
     assert.deepEqual(readStopSteps(t.home).at(-1), OVER);
   });
 
@@ -207,7 +172,7 @@ describe('Kaneo does not take what temper has to tell', () => {
     });
     assert.equal(t.columnNow('s'), 'Blocked');
     assert.deepEqual(steps(t), [ARCHITECT_STOPPED, NOTHING_TO_SAVE, PROGRESS_WRITTEN]);
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: true }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: true, lastSeenIn: null }]);
   });
 
   test('it tells temper to wait for longer than a stop may take: it cannot be reached, and refused nothing', async () => {
@@ -217,7 +182,7 @@ describe('Kaneo does not take what temper has to tell', () => {
       net.answer = (_url, { body } = {}) => (String(body).includes('and the card waits for you') ? wait() : undefined);
     });
     assert.deepEqual(steps(t).slice(2), [KANEO_IS_DOWN]);
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false, lastSeenIn: null }]);
   });
 
   test('it goes down while a poll tells the card: what that poll had written and tried still counts', async () => {
@@ -229,7 +194,7 @@ describe('Kaneo does not take what temper has to tell', () => {
     await stop();
     assert.equal(t.columnNow('s'), 'Blocked');
     assert.deepEqual(steps(t), []);
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: true }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: true, lastSeenIn: null }]);
   });
 
   test('it goes down in the first of two tries to stop the card: the second knows what the first had tried', async () => {
@@ -239,7 +204,7 @@ describe('Kaneo does not take what temper has to tell', () => {
     await stopBuildOf(t);
     await stopBuildOf(t);
     assert.deepEqual(steps(t), [ARCHITECT_STOPPED, NOTHING_TO_SAVE, PROGRESS_WRITTEN, NOTHING_TO_SAVE]);
-    const notTold = { kind: 'not-told', isBegun: true, isMoveTried: true };
+    const notTold = { kind: 'not-told', isBegun: true, isMoveTried: true, lastSeenIn: null };
     assert.deepEqual(howLeft(t), [notTold, notTold]);
   });
 
@@ -250,7 +215,7 @@ describe('Kaneo does not take what temper has to tell', () => {
       net.answer = (url) => (String(url).endsWith(`/api/task/${t.tasks.s.id}`) ? refused() : undefined);
     });
     assert.equal(steps(t).at(-1), 'Writing PROGRESS on the card... not written, because no such id.');
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: true, isMoveTried: false, lastSeenIn: null }]);
   });
 
   test('it refuses a part of PROGRESS for good: not all of it is written, and the card is Blocked', async () => {
@@ -337,7 +302,7 @@ describe('how the card was left', () => {
     await waitFor(() => t.columnNow('s') === 'In Progress', 'the claim to be made');
     await stop(() => { net.answer = DOWN; });
     assert.deepEqual(steps(t), []);
-    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: false, isMoveTried: false }]);
+    assert.deepEqual(howLeft(t), [{ kind: 'not-told', isBegun: false, isMoveTried: false, lastSeenIn: null }]);
   });
 
   test('its pull request had ended, and temper could not say so before the stop', async () => {
@@ -476,7 +441,7 @@ describe('the file', () => {
     said.cardIs({ kind: 'left', column: 'Backlog' });
     said.cardIs({ kind: 'deleted' });
     said.returned();
-    said.notTold('because of x', { isBegun: true, isProgressTold: true, isMoveTried: false });
+    said.notTold('because of x', { isBegun: true, isProgressTold: true, isMoveTried: false, lastSeenIn: null });
     assert.deepEqual(howLeft(o), [{ kind: 'left', column: 'Backlog' }]);
   });
 

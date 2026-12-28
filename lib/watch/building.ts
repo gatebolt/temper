@@ -158,6 +158,7 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
       isBegun: build.hasWork(),
       isProgressTold: build.hasToldProgress(),
       isMoveTried: build.hasTriedToBlock(),
+      lastSeenIn: build.lastSeenOutsideInProgress(),
     });
     const reason = reasonOf(err, o);
     o.post(

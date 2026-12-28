@@ -3,6 +3,7 @@ import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import { NO_STEPS } from '../watch/stop-steps.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
+import { COLUMN } from '../workflow.ts';
 import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
@@ -15,6 +16,7 @@ import {
   movedTo,
   needsWhenCutOff,
   pushCommits,
+  readColumn,
   whatIsNotOnGithub,
 } from './closing.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
@@ -117,6 +119,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     hasWork: () => build.worktree !== null,
     hasToldProgress: () => build.isProgressTold,
     hasTriedToBlock: () => build.isMoveTried,
+    lastSeenOutsideInProgress: () => (build.lastKnownColumn === COLUMN.inProgress ? null : build.lastKnownColumn),
     waitsFor: () => whatItWaitsFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
@@ -157,6 +160,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     answersBefore: null,
     unsaved: null,
     column: card.column,
+    lastKnownColumn: card.column,
     worktree: null,
     backup: null,
     prUrl: null,
@@ -207,7 +211,7 @@ async function stopNow(build: Build, ctx: Ctx, ending: Ending, steps = NO_STEPS)
 
 // Gone is deleted, or handed over to landing. A card that the user moved gets its ending. Gives whether the build is
 // finished.
-async function finishIfCardIsGone(build: Build, ctx: Ctx, readColumn = columnOnBoard): Promise<boolean> {
+async function finishIfCardIsGone(build: Build, ctx: Ctx, columnNow = columnOnBoard): Promise<boolean> {
   const { card, phase, ticket } = build;
   const listed = ctx.cards.find(({ id }) => id === card.id);
   if (phase.kind === 'handing-over' && listed !== undefined && isHandedOver(listed)) {
@@ -216,16 +220,17 @@ async function finishIfCardIsGone(build: Build, ctx: Ctx, readColumn = columnOnB
     return true;
   }
   // A listing comes in pages, and a card can fall between two of them.
-  const column = listed?.column ?? (await readColumn(build, ctx));
+  const column = listed?.column ?? (await columnNow(build, ctx));
   if (column === null) {
     await finishDeletedCard(build, ctx);
     return true;
   }
+  if (listed !== undefined) build.lastKnownColumn = listed.column;
   if (!isWhereTemperPutIt(build, column)) build.ending = movedTo(column);
   return false;
 }
 
-const columnOnBoard = ({ card }: Build, ctx: Ctx): Promise<string | null> => ctx.board.columnOf(card.id);
+const columnOnBoard = (build: Build, ctx: Ctx): Promise<string | null> => readColumn(build, ctx.board);
 
 // For a stop, which saves the role's history whether Kaneo answers or not. The closing reads the column again.
 async function columnOrLastKnown(build: Build, ctx: Ctx): Promise<string | null> {

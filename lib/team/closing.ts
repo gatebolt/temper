@@ -42,11 +42,19 @@ export function pushCommits({ o, backup, prUrl }: Build): BackupResult {
   }
 }
 
+// Null when the card was deleted.
+export async function readColumn(build: Build, board: Board): Promise<string | null> {
+  const column = await board.columnOf(build.card.id);
+  build.lastKnownColumn = column ?? build.lastKnownColumn;
+  return column;
+}
+
 // Without an answer from Kaneo it is where it was last seen, so that an outage does not keep commits from GitHub.
-export async function isInDone({ card, ending }: Build, board: Board): Promise<boolean> {
+export async function isInDone(build: Build, board: Board): Promise<boolean> {
   try {
-    return (await board.columnOf(card.id)) === COLUMN.done;
+    return (await readColumn(build, board)) === COLUMN.done;
   } catch {
+    const { ending } = build;
     return ending?.kind === 'leave' && ending.column === COLUMN.done;
   }
 }
@@ -107,7 +115,7 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   if (build.ending?.kind !== 'pull-request-ended') build.atStop ??= leaveWorktree(build);
   const lastPush = await pushUnlessDone(build, ctx);
   saySaved(build, lastPush);
-  const column = await ctx.board.columnOf(card.id);
+  const column = await readColumn(build, ctx.board);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);
     deleteLocalFiles(build);

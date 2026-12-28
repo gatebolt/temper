@@ -641,12 +641,25 @@ Run it again at any time to repair the setup.
 
 | | `temper pause` | `temper stop` |
 |---|---|---|
-| The card being built | is finished | is cut off, after asking you, and goes to Blocked |
+| The card being built | is finished | is cut off, and goes to Blocked |
 | A pull request being opened | is opened | is opened after `temper start` |
 | New cards | wait | wait |
 | Open PRs | are still followed | are not followed |
 | After a reboot | still paused | still stopped |
 | To undo it | `temper resume` | `temper start` |
+
+`temper stop` shows each step once it is done:
+
+```
+TEMPER-200 is being built: the Engineer is on task 2.
+Stopping the Engineer... stopped.
+Saving its unfinished work... saved on the branch and on GitHub.
+Writing PROGRESS on the card... written.
+```
+
+Then it says that temper is off, where the card is and how to go on with it:
+`TEMPER-200 is in Blocked. To go on: type temper start, then move the card to Ready.`
+A step that failed says so, and why. Ctrl-C doesn't keep temper on: it stops all the same.
 
 A card that is cut off is not built again by itself: move it to Ready, and temper goes on
 where it stopped. If Kaneo can't be reached at that moment, the card stays In Progress and
@@ -667,10 +680,10 @@ after [any restart](#after-a-restart-or-a-crash). It also adds a plugin that is 
 switches on one that is switched off. It never moves the Tech writer's two plugins:
 when one is at another commit than temper pins, it warns and gives the commands to
 run. When temper is the newest already, it leaves the plugins as they are.
-`--now` cuts the card off instead, and it goes to Blocked with a NEEDS YOU comment. A
-pull request being opened is opened after the next start. Plain `npm install -g`
-leaves all four plugins as they are, and a card being built then may use files from
-both versions.
+`--now` cuts the card off instead, and it goes to Blocked with a NEEDS YOU comment. It
+shows each step, as [`temper stop`](#pause-it-or-stop-it) does. A pull request being
+opened is opened after the next start. Plain `npm install -g` leaves all four plugins as
+they are, and a card being built then may use files from both versions.
 
 Each VM also runs `temper update` by itself each night after 03:00, waiting for the
 card being built. A version with a new first number (1.0.0) is left for you to
@@ -1632,6 +1645,7 @@ It never merges.
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |
 | Watcher session log | `~/.local/state/temper-watch/sessions.jsonl` | the same as the event log; one JSON line per role's session; `temper logs --sessions` shows it |
+| Steps of the last stop | `~/.local/state/temper-watch/stop-steps.jsonl` | until the watcher starts again; `temper stop` shows them |
 | Watcher mirrors | `~/.local/share/temper-watch/mirrors/<owner>/<repo>.git` | until `temper prune` (an unlinked repo) or `temper uninstall`; bare, the watcher's only, where all its GitHub git runs; card sessions can't write it |
 | Watcher clones | `~/.local/share/temper-watch/repos/<owner>/<repo>` | the same; fetched from the mirror; a card's worktree and branch go once its PR is merged or closed, if GitHub has every commit |
 
