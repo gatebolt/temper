@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import type { KeyRecord } from '../keys.ts';
 import type { Answers } from '../watch/answers.ts';
+import type { StopSteps } from '../watch/stop-steps.ts';
 import type { Backup } from './backup.ts';
 import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Wait } from './core/decisions/claude-trouble.ts';
@@ -49,6 +50,8 @@ export type WorktreeAtStop = {
   tip: BranchTip;
   notCommitted: readonly string[] | { unread: string };
   whyNotSaved: string | null;
+  // The save made a commit.
+  isTipMoved: boolean;
 };
 
 type Changing = {
@@ -68,6 +71,8 @@ type Changing = {
   // that, their commits still count from here.
   tipAtLastStop: BranchTip | null;
   atStop: WorktreeAtStop | null;
+  // Where it says each step of a stop.
+  steps: StopSteps;
   ending: Ending | null;
   // On the card just before temper first asked the user, so none of these answers it. Null: temper did not ask.
   answersBefore: Answers | null;

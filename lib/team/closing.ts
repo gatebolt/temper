@@ -28,6 +28,7 @@ import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { saveUnfinishedWork, workerOf, type AtWork } from './round.ts';
 import { reasonOf, redactedAll } from './session-result.ts';
+import { savedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
 
 const FINISHED: Advance = { phase: { kind: 'finished' } };
@@ -105,22 +106,33 @@ export async function close(build: Build, ctx: Ctx): Promise<Advance> {
   // Once: at a later try, the user may have changed the worktree already.
   if (build.ending?.kind !== 'pull-request-ended') build.atStop ??= leaveWorktree(build);
   const lastPush = await pushUnlessDone(build, ctx);
+  saySaved(build, lastPush);
   const column = await ctx.board.columnOf(card.id);
   if (column === null) {
     o.post(`${card.ticket} watch: note — deleted from the board before temper could say why it stopped`);
     deleteLocalFiles(build);
+    build.steps.cardIs({ kind: 'deleted' });
     return FINISHED;
   }
   await ticket.hideRole();
   const ending = isWhereTemperPutIt(build, column) ? build.ending : movedTo(column);
   if (ending === null) throw new Error('the build is closing, but nothing says why');
-  await endAs(ending, build, ctx, lastPush);
+  await endAs(ending, build, ctx, { lastPush, column });
   return FINISHED;
 }
 
 export function leaveWorktree(build: Build): WorktreeAtStop {
+  const before = tipOfBranch(build);
   const whyNotSaved = saveOpenRound(build);
-  return { tip: build.tipAtLastStop ?? tipOfBranch(build), notCommitted: filesLeft(build), whyNotSaved };
+  const after = tipOfBranch(build);
+  const isTipMoved = after.commit !== before.commit;
+  return { tip: build.tipAtLastStop ?? after, notCommitted: filesLeft(build), whyNotSaved, isTipMoved };
+}
+
+function saySaved({ steps, worktree, atStop, openRound }: Build, lastPush: BackupResult): void {
+  if (worktree === null || atStop === null) return;
+  const saved = savedInWords(atStop, lastPush, { hadRole: openRound !== null, folder: worktree.path });
+  if (saved !== null) steps.say(saved);
 }
 
 function saveOpenRound({ o, names, worktree, openRound }: Build): string | null {
@@ -154,25 +166,29 @@ function filesLeft({ o, worktree }: Build): WorktreeAtStop['notCommitted'] {
   }
 }
 
-async function endAs(ending: Ending, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+type AtEnd = { lastPush: BackupResult; column: string };
+
+async function endAs(ending: Ending, build: Build, ctx: Ctx, { lastPush, column }: AtEnd): Promise<void> {
   const { prUrl } = lastPush;
   switch (ending.kind) {
     case 'block':
       return blockAndHold(ending.needs, build, ctx, lastPush);
     case 'leave': {
+      build.steps.cardIs({ kind: 'left', column });
       const why = `the card was moved to ${ending.column}`;
       await leaveCard(build, ctx, { why, prUrl, left: whatIsLeft(build, lastPush, 'ready') });
       replyAfterMove(build, build.progress.events, ending.column);
       return hold(build.m, ctx, build, 'user-moved');
     }
     case 'pull-request-ended':
+      build.steps.cardIs({ kind: 'pull-request-ended', column });
       await leaveCard(build, ctx, { why: ending.why, prUrl, left: textsIn([whatIsNotOnGithub(lastPush)]) });
       return deleteLocalFiles(build);
   }
 }
 
 async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
-  const { o, m, card, ticket, unsaved } = build;
+  const { o, m, card, ticket, unsaved, steps } = build;
   const { prUrl } = lastPush;
   const needs = lastPush.othersPushed ? withCommitsKept(build, stop) : stop;
   // Once: at a later try the question can be on the card already, and its answer too.
@@ -185,8 +201,11 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
     prUrl,
     ...placeAtStop(build, AS_NEEDS_YOU_SAYS, answersBefore),
   });
+  sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
+  steps.movesToBlocked();
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
+  steps.cardIs({ kind: 'blocked', wayOn: needs.wayOn });
   replyAfterBlock(build, build.progress.events, needs);
   hold(m, ctx, build, needs.wayOn);
 }
@@ -195,14 +214,19 @@ type Leaving = { why: string; prUrl: string | null; left: readonly string[] };
 
 async function leaveCard(build: Build, ctx: Ctx, { why, prUrl, left }: Leaving): Promise<void> {
   const { o, card, ticket } = build;
-  await ticket.tryToWrite({
+  const isAllWritten = await ticket.tryToWrite({
     ...temperStopped(`as ${why}`),
     prUrl,
     ...alsoTold(ticket.story(), o.now(), left),
     // The user was asked nothing, whatever an earlier try to block the card had read.
     ...placeAtStop(build, why, null),
   });
+  sayProgress(build, isAllWritten);
   await leaveWithUser(o, ctx, card);
+}
+
+function sayProgress({ steps, worktree }: Build, isAllWritten: boolean): void {
+  if (worktree !== null) steps.progressWritten(isAllWritten);
 }
 
 // Before the card has a worktree there is nothing to go on from.

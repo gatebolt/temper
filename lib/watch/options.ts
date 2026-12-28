@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendEvent } from '../events.ts';
 import { githubHost, type GitHost } from '../githost/github.ts';
+import { KaneoError } from '../kaneo.ts';
 import { TREE_LIMIT_BYTES } from '../agent-tree.ts';
 import { landCard } from '../land.ts';
 import { mirrorDir, statePaths } from '../paths.ts';
@@ -66,11 +67,13 @@ function abortableSleep(signal?: AbortSignal) {
     });
 }
 
-// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop.
+// All that is asked of Kaneo, the waits between requests included, fails once `ms` have passed since the stop. It fails
+// as Kaneo out of reach does: Kaneo has refused nothing.
 function untilStopped(signal: AbortSignal | undefined, ms: number, fetch?: typeof globalThis.fetch): KaneoUntil {
   const late = new AbortController();
+  const outOfTime = new KaneoError({ status: 0, code: 'NETWORK', message: 'the watcher is stopping' });
   const begin = () => {
-    setTimeout(() => late.abort(new Error('the watcher is stopping')), ms).unref();
+    setTimeout(() => late.abort(outOfTime), ms).unref();
   };
   if (signal?.aborted) begin();
   else signal?.addEventListener('abort', begin, { once: true });

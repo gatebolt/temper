@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
+import { NO_STEPS } from '../watch/stop-steps.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
@@ -23,7 +24,7 @@ import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
-import { detailsOf, phaseInWords, whatFailed } from './phase-in-words.ts';
+import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
@@ -32,6 +33,7 @@ import { deleteFilesOfLooks } from './saved-looks.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
+import { stoppedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles } from './stopped-cards.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 import { whatItWaitsFor } from './waiting-for-claude.ts';
@@ -110,12 +112,14 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
       ticket: card.ticket,
       phase: phaseInWords(build.phase),
       startedAt,
+      doing: doingInWords(build.phase),
     }),
+    hasWork: () => build.worktree !== null,
     waitsFor: () => whatItWaitsFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
-    stop: (newest, why) =>
-      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }),
+    stop: (newest, why, steps) =>
+      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }, steps),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
   };
 }
@@ -144,6 +148,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     checked: [],
     tipAtLastStop: null,
     atStop: null,
+    steps: NO_STEPS,
     ending: null,
     answersBefore: null,
     unsaved: null,
@@ -178,10 +183,12 @@ async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'f
   return goOn(build, ctx);
 }
 
-async function stopNow(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
+async function stopNow(build: Build, ctx: Ctx, ending: Ending, steps = NO_STEPS): Promise<void> {
   if (build.phase.kind === 'finished') return;
+  build.steps = steps;
   // Before Kaneo is asked anything, as it may not answer.
   await stopWhoeverIsAtWork(build);
+  stoppedInWords(build.phase, build.look).forEach(steps.say);
   if (await finishIfCardIsGone(build, ctx, columnOrLastKnown)) return;
   await startEnding(build, ctx, ending.kind === 'pull-request-ended' ? ending : (build.ending ?? ending));
   while (!RELEASES_THE_CARD.includes(build.phase.kind)) {
@@ -335,6 +342,7 @@ async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
   const said = [`deleted from the board; what its last role did is in ${o.paths.state}.`, whatIsNotOnGithub(lastPush)];
   o.post(`${card.ticket} watch: note — ${said.filter((text) => text !== null).join(' ')}`);
   deleteLocalFiles(build);
+  build.steps.cardIs({ kind: 'deleted' });
 }
 
 function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {

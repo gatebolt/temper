@@ -6,10 +6,12 @@ import { goesBackToTeam, goesOnSoon, waitsForCard } from '../team/core/ticket/st
 import type { CardStory } from '../team/core/ticket/story.ts';
 import { workToGoOn } from '../team/finished-cards.ts';
 import { reasonOf } from '../team/session-result.ts';
+import { isKaneoFailure, refusedForGood } from '../team/ticket-writer.ts';
 import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { COLUMN, pickAcross } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
 import { asPicked, writeStatus } from './status.ts';
+import { NO_STEPS, stepsOfStop } from './stop-steps.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
@@ -146,10 +148,13 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   const { build } = m;
   if (build === null) return;
   const { card, claimedOn } = build;
+  const steps = build.isFinished() ? null : stepsOfStop(o, build.current());
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, why);
+    await build.stop({ ...claimedOn, cards: [] }, why, steps ?? NO_STEPS);
+    steps?.returned();
   } catch (err) {
+    steps?.notTold(whyNotTold(err, o), build.hasWork());
     const reason = reasonOf(err, o);
     o.post(
       `${card.ticket} watch: note — the card does not say that it stopped, and the next start Blocks it: ${reason}`,
@@ -157,4 +162,9 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   }
   if (!build.isRunning()) m.build = null;
   writeStatus(o, m);
+}
+
+function whyNotTold(err: unknown, o: Options): string {
+  const isOutOfReach = isKaneoFailure(err) && !refusedForGood(err);
+  return `because ${isOutOfReach ? "Kaneo can't be reached" : reasonOf(err, o)}`;
 }

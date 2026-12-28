@@ -13,6 +13,7 @@ import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
 import type { WatchSettings } from './settings.ts';
+import type { StopSteps } from './stop-steps.ts';
 
 export type Limits = {
   quietMs: number;
@@ -25,7 +26,13 @@ export type Limits = {
   stopMs: number;
   treeLimitBytes: number;
 };
-export type CurrentCard = { ticket: string; phase: string; startedAt: string };
+export type CurrentCard = {
+  ticket: string;
+  phase: string;
+  startedAt: string;
+  // In a sentence, as in "the Engineer is on task 2". Not there while a pull request is opened.
+  doing?: string;
+};
 
 export type Options = {
   watch: WatchList;
@@ -76,7 +83,7 @@ export type CardBuild = {
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
   // `why`: the error that ends the watcher, if one does.
-  stop(ctx: Ctx, why: string | null): Promise<void>;
+  stop(ctx: Ctx, why: string | null, steps: StopSteps): Promise<void>;
   // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
   letGo(ctx: Ctx, why: string): Promise<void>;
   // Whether a role or an install, or anything one of them started, is still there.
@@ -84,7 +91,9 @@ export type CardBuild = {
   isFinished(): boolean;
   // Whether the card is finished and nothing that it started is left.
   isOver(): boolean;
-  current(): CurrentCard;
+  // Whether the card has a worktree.
+  hasWork(): boolean;
+  current(): Required<CurrentCard>;
   waitsFor(): StatusFile['waitsFor'];
 };
 

@@ -36,7 +36,9 @@ test('status.json names the card being built, its phase and when it started, whi
   const { startedAt } = t.status().current;
   assert.ok(Date.parse(startedAt) >= before && Date.parse(startedAt) <= Date.now(), startedAt);
   await waitFor(async () => (await runCycle(t.opts), t.calls().length > 0), 'the first role');
-  assert.deepEqual(t.status().current, { ticket: 'KAN-1', phase: 'the Architect', startedAt });
+  assert.deepEqual(t.status().current, {
+    ticket: 'KAN-1', phase: 'the Architect', startedAt, doing: 'the Architect is at work',
+  });
   writeFileSync(goOn, '');
   await finishCard(t.opts);
   assert.equal(t.status().current, null);

@@ -16,6 +16,7 @@ import type { Memo, Options } from './watch/types.ts';
 import { dropBuildIfOver, stopBuild } from './watch/building.ts';
 import { writeStatus } from './watch/status.ts';
 import { startKeys, stopKeys } from './watch/bot-keys.ts';
+import { beginStopSteps, stopIsOver } from './watch/stop-steps.ts';
 import { memoOf, resolveOptions, type WatchOptions } from './watch/options.ts';
 import { isForbidden } from './watch/forbidden.ts';
 import { stopIfUpdated } from './watch/version-check.ts';
@@ -86,10 +87,12 @@ export async function runWatcher(given: WatchOptions) {
   const holder = takeLock(o.paths.pid);
   if (holder) throw new Error(`a watcher is already running (pid ${holder})`);
   try {
+    beginStopSteps(o);
     await startUp(o, m);
     await cycleUntilStopped(opts, o, m);
   } finally {
     await stopBuild(o, m, null);
+    stopIsOver(o);
     await stopKeys(o, m);
     releaseLock(o.paths.pid);
   }

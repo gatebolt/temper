@@ -1,4 +1,5 @@
 import type { Phase } from './build.ts';
+import { partyInWords, taskText } from './core/parties.ts';
 import { workerOf, type Round } from './round.ts';
 
 export function phaseInWords(phase: Phase): string {
@@ -22,6 +23,46 @@ export function phaseInWords(phase: Phase): string {
       return 'stopping';
     default:
       return 'getting ready';
+  }
+}
+
+// For the line that says what temper stops: "KAN-1 is being built: the Engineer is on task 2."
+export function doingInWords(phase: Phase): string {
+  const round = roundOf(phase);
+  if (round !== null) return doingInRound(phase.kind, round.step);
+  switch (phase.kind) {
+    case 'installing':
+      return 'temper is installing the packages';
+    case 'asking-main':
+      return 'temper is running the gates on main';
+    case 'making-card':
+      return 'temper is making a new card';
+    case 'between':
+      return 'temper is between two steps';
+    case 'handing-over':
+      return 'temper is handing it over to landing';
+    case 'closing':
+    case 'finished':
+      return 'temper is stopping work on it';
+    default:
+      return 'temper is getting it ready';
+  }
+}
+
+function doingInRound(kind: Phase['kind'], { role, task }: Round['step']): string {
+  const who = partyInWords(role);
+  switch (kind) {
+    case 'running':
+      return task === 'card' ? `${who} is at work` : `${who} is on ${taskText(task)}`;
+    case 'waiting-for-claude':
+      return `${who} waits for Claude`;
+    case 'trying-again':
+      return `${who} gets a second try`;
+    case 'ended':
+    case 'saving':
+      return `temper is saving what ${who} did`;
+    default:
+      return `temper is starting ${who}`;
   }
 }
 
