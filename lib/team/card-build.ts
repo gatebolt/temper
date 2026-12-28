@@ -23,10 +23,11 @@ import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
+import { detailsOf, phaseInWords, whatFailed } from './phase-in-words.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
-import { workerOf, type Round } from './round.ts';
+import { workerOf } from './round.ts';
 import { deleteFilesOfLooks } from './saved-looks.ts';
 import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
@@ -297,26 +298,6 @@ function goOnWithout(build: Build, err: unknown): void {
   build.phase = { kind: 'closing' };
 }
 
-function whatFailed(phase: Phase): string {
-  if (phase.kind === 'not-started') {
-    return `temper could not write on the card that ${workerOf(phase.round)} was not started`;
-  }
-  if (phase.kind === 'ended') {
-    return `temper could not write on the card that ${workerOf(phase.role.round)} has ended`;
-  }
-  if (phase.kind === 'trying-again') return `temper could not give ${workerOf(phase.round)} a second try`;
-  if (phase.kind === 'making-card') return 'temper could not make and link the new card';
-  if (phase.kind !== 'saving') return 'temper could not go on with the card';
-  return `temper could not put all of the history of ${workerOf(phase.role.round)} on the card`;
-}
-
-function detailsOf(phase: Phase): string[] {
-  if (phase.kind === 'making-card') return [`its title is "${phase.wanted.title}"`];
-  if (phase.kind !== 'saving') return [];
-  const { log } = phase.role;
-  return [log === null ? 'there is no copy of its log' : `its log is kept at ${log}`];
-}
-
 async function startEnding(build: Build, ctx: Ctx, ending: Ending): Promise<void> {
   const { phase } = build;
   build.ending = ending;
@@ -363,33 +344,4 @@ function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session
   const { sessionId } = round.order.invocation;
   const outcome = `${workerOf(round)}: its card was deleted`;
   accountFor(o, card, { sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended });
-}
-
-function roundOf(phase: Phase): Round | null {
-  if ('round' in phase) return phase.round;
-  return 'role' in phase ? phase.role.round : null;
-}
-
-function phaseInWords(phase: Phase): string {
-  if (phase.kind === 'trying-again') return `between two tries of ${workerOf(phase.round)}`;
-  if (phase.kind === 'waiting-for-claude') return `${workerOf(phase.round)}, waiting for Claude`;
-  const round = roundOf(phase);
-  if (round !== null) return workerOf(round);
-  switch (phase.kind) {
-    case 'installing':
-      return 'the install';
-    case 'asking-main':
-      return 'the gates on main';
-    case 'making-card':
-      return 'making a new card';
-    case 'between':
-      return 'between two steps';
-    case 'handing-over':
-      return 'handing over to landing';
-    case 'closing':
-    case 'finished':
-      return 'stopping';
-    default:
-      return 'getting ready';
-  }
 }
