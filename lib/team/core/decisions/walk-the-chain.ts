@@ -44,7 +44,7 @@ type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 type WrittenStep = { name: HandoffName; firstCommit: string; commit: string };
 
 const NO_PROGRESS = 'PROGRESS was not there';
-const COMMITS_ARE_GONE = 'PROGRESS names commits that are not in the branch';
+const STEPS_NOT_PROVEN = 'the branch does not prove the steps that PROGRESS names';
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourself';
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
@@ -64,7 +64,7 @@ export function walkTheChain(
 // the branch. The comments of people are only in PROGRESS, so all of them are read once more.
 export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
   const commentedLater = commentedIn(events, elsewhere);
-  return walkFrom({ ...walkReports(reports, COMMITS_ARE_GONE), commentedLater }, reports);
+  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN), commentedLater }, reports);
 }
 
 function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {

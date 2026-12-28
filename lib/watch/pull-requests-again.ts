@@ -1,4 +1,5 @@
 import type { Card, Comment } from '../board.ts';
+import type { FoundPr } from '../githost/github.ts';
 import { hasPrLine, numberInPrLine } from '../land.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { isTicketBranch, ticketBranches } from '../safe-git.ts';
@@ -19,6 +20,7 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type OnCard = { o: CycleOptions; m: Memo; ctx: Ctx; card: Card };
 type Found = Pick<PrRecord, 'number' | 'url' | 'branch'>;
+type Finished = { branch: string; events: readonly Recorded[]; tip: string; progress: string[] };
 
 const LOOKED_IN: readonly string[] = [COLUMN.ready, COLUMN.inProgress, COLUMN.inReview, COLUMN.blocked, COLUMN.backlog];
 const LEFT_CLOSED_IN: readonly string[] = [COLUMN.ready, COLUMN.backlog];
@@ -83,21 +85,38 @@ async function followFrom(
   comments: readonly Comment[],
 ): Promise<boolean> {
   const { o, ctx, card } = on;
-  const found = ctx.host.findPr(branch);
+  const newest = ctx.host.findPr(branch);
+  const isMerged = newest?.state === 'MERGED';
+  const found = isMerged && hasBranchInClone(on) ? null : newest;
   const progress = progressOnCard(comments, botId(o)) ?? [];
-  if (found?.state === 'MERGED') {
+  if (found !== null && isMerged) {
     followMerged(on, { ...found, branch }, progress);
     return false;
   }
   if (now.kind !== 'done') return false;
   // The user put the card there after they closed it.
   if (found?.state === 'CLOSED' && LEFT_CLOSED_IN.includes(card.column)) return true;
+  await followFinished(on, { branch, events, tip: now.tip, progress }, found);
+  return false;
+}
+
+// With a branch in the clone, a merged pull request is that of an older build: temper deletes the branch once it is
+// merged, and a card that is built again gets one of the same name.
+function hasBranchInClone({ ctx, card }: OnCard): boolean {
+  return ticketBranches(ctx.clone, card.ticket).length > 0;
+}
+
+async function followFinished(
+  on: OnCard,
+  { branch, events, tip, progress }: Finished,
+  found: FoundPr | null,
+): Promise<void> {
+  const { o, card } = on;
   beginStoryAgain(o, card, { prUrl: found?.url ?? null, progress });
   const phase = phaseOf(card, events, found?.isDraft ?? false);
-  if (card.labels.includes(LABEL.readyToLand)) await takeBranchToLand(on, { branch, tip: now.tip });
+  if (card.labels.includes(LABEL.readyToLand)) await takeBranchToLand(on, { branch, tip });
   // Landing opens it.
   if (found !== null) record(on, { ...found, branch }, phase);
-  return false;
 }
 
 // However far the team was, so that the card is not built once more.
@@ -114,7 +133,7 @@ async function followWithoutPlace(on: OnCard, whyLost: string): Promise<void> {
   const branch = branchesOnGithub(ctx).find((one) => isTicketBranch(one, card.ticket)) ?? cardNames(card).branch;
   const number = numberInPrLine(card, host.repo);
   const url = number === null ? null : `https://github.com/${host.repo}/pull/${number}`;
-  if (number !== null && url !== null && host.prState(number) === 'merged') {
+  if (number !== null && url !== null && !hasBranchInClone(on) && host.prState(number) === 'merged') {
     followMerged(on, { number, url, branch }, []);
     return;
   }
@@ -132,7 +151,7 @@ async function block({ o, m, ctx, card }: OnCard, needs: NeedsYou): Promise<void
 // Landing takes the branch from the clone. A branch that lacks some of the team's work must not land.
 async function takeBranchToLand(on: OnCard, { branch, tip }: { branch: string; tip: string }): Promise<void> {
   const { ctx, card } = on;
-  if (ticketBranches(ctx.clone, card.ticket).length > 0) return;
+  if (hasBranchInClone(on)) return;
   if (hasCommitOnGithub(ctx, tip, branch)) {
     makeBranchFromGithub(ctx, branch);
     return;

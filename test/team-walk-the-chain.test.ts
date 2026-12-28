@@ -556,7 +556,7 @@ function walkedRebased({ recorded, reports, elsewhere }: CardOnBranch): Walk {
 
 test('a finished card that was rebased goes on by the reports on its branch', () => {
   const walk = walkedRebased(cardWith(FINISHED_CARD));
-  assert.match(walk.unclear ?? '', /^PROGRESS names commits that are not in the branch\./);
+  assert.match(walk.unclear ?? '', /^the branch does not prove the steps that PROGRESS names\. /);
   assert.deepEqual(kindsAndNames(walk).slice(-2), ['base-merged', 'round qa card r1']);
   assert.deepEqual(playedOn(walk), ['clear-scratch', 'check card r1', 'land']);
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { HostError } from '../lib/githost/github.ts';
@@ -36,6 +36,7 @@ const worktrees = (t) => {
   const folder = join(t.clone(), '.claude', 'worktrees');
   return existsSync(folder) ? readdirSync(folder) : [];
 };
+const worktreeOf = (t) => join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
 const remote = (t) => t.repos['o/app'].remote;
 const readsOfComments = (t, key = 's') =>
   fake.requests.filter(({ method, path }) => method === 'GET' && path === `/api/comment/${t.tasks[key].id}`).length;
@@ -226,14 +227,30 @@ describe('on a new computer', () => {
       assert.deepEqual([t.columnNow('s'), rolesThatRan(t), t.needsYou('s')], ['Done', [], []]);
     });
 
-    test('until the user brings it back from Done', async () => {
-      const t = await readyCard();
-      setPullRequest(t, { state: 'MERGED' });
-      deleteBranch(t);
-      await pollUntil(t, () => t.columnNow('s') === 'Done', 'the card to be done');
-      await t.move('s', 'Ready');
-      await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
-    });
+    for (const { what, draftsUnavailable } of [
+      { what: 'before it has a draft', draftsUnavailable: false },
+      { what: 'in a repo without drafts, with its code on GitHub', draftsUnavailable: true },
+    ]) {
+      test(`until the user brings it back from Done, and a restart ${what} Blocks it and keeps its work`, async () => {
+        const t = await readyCard();
+        showPrLine(t);
+        setPullRequest(t, { state: 'MERGED' });
+        deleteBranch(t);
+        t.setGh({ draftsUnavailable });
+        await pollUntil(t, () => t.columnNow('s') === 'Done', 'the card to be done');
+        await t.move('s', 'Ready');
+        await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
+        if (draftsUnavailable) {
+          commitFiles(worktreeOf(t), { [CODE]: 'export const again = 1;\n' });
+          t.hosts['o/app'].pushBranch(t.clone(), BRANCH);
+        }
+        writeFileSync(join(worktreeOf(t), 'unfinished.txt'), 'the second build\n');
+        await kill(t);
+        await polls(t, 3);
+        assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, records(t)], ['Blocked', 1, []]);
+        assert.equal(readFileSync(join(worktreeOf(t), 'unfinished.txt'), 'utf8'), 'the second build\n');
+      });
+    }
   });
 
   describe('a finished card whose PROGRESS cannot be read', () => {
@@ -300,7 +317,7 @@ describe('on a new computer', () => {
   test('an open pull request of a card in Ready is followed again, also when GitHub fails once', async () => {
     const t = await readyCard();
     // Without a file of the team, its branch counts as the user's own.
-    const worktree = join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
+    const worktree = worktreeOf(t);
     commitFiles(worktree, { '.scratch/kan-1-export-csv/handoffs/card.architect.md': 'a report\n' });
     t.hosts['o/app'].pushBranch(t.clone(), BRANCH);
     await t.move('s', 'Ready');
@@ -348,7 +365,7 @@ describe('on a new computer', () => {
 
   test('a card that waited for landing with work that never got to GitHub does not land, and says so', async () => {
     const t = await readyCard();
-    const worktree = join(t.clone(), '.claude', 'worktrees', 'kan-1-export-csv');
+    const worktree = worktreeOf(t);
     commitFiles(worktree, { 'lib/last.ts': 'export {};\n' });
     const tip = git(['-C', worktree, 'rev-parse', 'HEAD']).slice(0, 12);
     const progress = progressComment(t);
@@ -447,7 +464,7 @@ describe('on a new computer', () => {
       await pollUntil(t, isOver, 'the Architect to start');
       assert.deepEqual([rolesThatRan(t), t.needsYou('s')], [[...TEAM, 'architect card'], []]);
       const progress = newest(t, 'PROGRESS');
-      assert.equal(count(progress, '- temper: could not tell where the card was: "PROGRESS names commits that are not in the branch'), 1, progress);
+      assert.equal(count(progress, '- temper: could not tell where the card was: "the branch does not prove the steps that PROGRESS names'), 1, progress);
       assert.equal(count(progress, '- you: commented on the pull request, comment-1\n'), 1, progress);
     });
 
