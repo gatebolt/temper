@@ -12,7 +12,7 @@ Written on 2026-12-28, and compared on the same day with the code at `41197222`,
 
 These are the user's. No step is worth breaking one.
 
-1. **Claude's login on the box is never touched.** No `/login`, no `/logout`, no `claude auth`, and nothing that holds the login is read, moved, changed or copied. In steps 4 and 5 temper itself tells the user to run `claude` and `/login`, or to check the billing. **Don't do it:** the problem is imitated, and the switch file ends it.
+1. **Claude's login on the box is never touched.** No `/login`, no `/logout`, no `claude auth`, and nothing that holds the login is read, moved, changed or copied. In steps 4 and 5 temper itself tells the user to run `claude` and `/login`, or to check the billing. **Don't do it:** the problem is imitated, and the switch file ends it. The box is logged in to the user's Max subscription and it works (user, 2026-12-28): don't check, change or set up the login or the subscription. `temper status` looks at the sign-in by itself, as it does for every user: that is temper's own line, not a check of yours. Judge nothing by it, and if it ever says something else, only write that down.
 2. No sudo. The host `incus1` is only the way in: change nothing there.
 3. Never merge or close a pull request.
 4. Never pass `--yes`, and never answer a prompt of temper. If one appears, leave it, stop that step and report its words. `temper stop` asks nothing any more.
@@ -109,7 +109,7 @@ BOX
 
 Go on only when all of this is true. Else report it:
 
-- [ ] `temper status` has no broken check, says `(signed in)`, and builds only from `temper-rig/rigts`.
+- [ ] `temper status` has no broken check, and builds only from `temper-rig/rigts`.
 - [ ] Nothing is being built, and there is no pause. Auto-update is off. The cost limit is `off`. The stall time is `off` or 15.
 - [ ] The service file names `"/home/dev/.local/bin/claude"` once.
 - [ ] `pr2/lost` and `bin/claude` don't exist yet.
@@ -299,7 +299,7 @@ temper status
 
 `temper start` writes the service file again. It keeps the stand-in, and changes `PATH=` too: the stand-in's folder comes in, and `~/.local/bin` can go. That is expected. The way back is in section 6.
 
-Expected: `temper status` still says `(signed in)`. `temper start` says `Started: the watcher is on, and comes back after a reboot.` It then waits up to 30 seconds for the boards, and ends with one of these:
+Expected: `temper start` says `Started: the watcher is on, and comes back after a reboot.` It then waits up to 30 seconds for the boards, and ends with one of these:
 
 | Last line | When |
 |---|---|
@@ -945,7 +945,7 @@ grep -c temper-126-live $U                             # 0
 P=$(systemctl --user show temper-watch -p MainPID --value); tr '\0' ' ' < /proc/$P/cmdline   # the real claude
 systemctl --user is-enabled temper-watch | diff - $B/enabled.txt
 temper limits | diff - $B/limits.txt
-temper status | diff - $B/status.txt                   # only times and events differ; "(signed in)" is still there
+temper status | diff - $B/status.txt                   # only times and events differ
 ps -eo pid,args | grep -E 'temper-126-live|temper-gates|test-results|greet-for-long' | grep -v grep   # nothing
 ```
 
