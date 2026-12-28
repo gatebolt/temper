@@ -694,11 +694,12 @@ opened is opened after the next start. Plain `npm install -g` leaves all four pl
 they are, and a card being built then may use files from both versions.
 
 Each VM also runs `temper update` by itself each night after 03:00, waiting for the
-card being built. When that card waits for your usage limit to reset, the nightly run gives
-up, and the next night tries again. A version with a new first number (1.0.0) is left for you to
-install with `temper update`. `temper status` shows the last run and the next, and
-`temper logs` the history (`auto-update:` lines). `temper auto-update off` stops it,
-and `temper auto-update on` starts it again.
+card being built. When that card waits for your usage limit to reset, or its role is quiet and
+can't be looked at before then, the nightly run gives up, and the next night tries again.
+A version with a new first number (1.0.0) is left for you to install with `temper update`.
+`temper status` shows the last run and the next, and `temper logs` the history
+(`auto-update:` lines). `temper auto-update off` stops it, and `temper auto-update on`
+starts it again.
 
 If you install temper again under another Node (as with nvm or fnm) or in another
 global npm folder, run `temper install` after it. The service runs the old copy until
@@ -921,6 +922,7 @@ the same pull request.
 - **While the team works on the card**, a new comment waits. It starts the next round once the
   team has finished this one. A comment also waits while its card is in Testing, Blocked, Backlog
   or Done.
+- **While another finished card lands**, temper reads new comments only after that landing.
 
 temper replies on the pull request, from your GitHub account. Each reply names who speaks:
 
@@ -1202,7 +1204,9 @@ There is no total time limit, and no cost limit unless you set one:
   tries once more, in a new session that goes on from its work. The second time, the card
   goes to Blocked. When Claude doesn't accept the sign-in or has a billing problem, the
   Investigator can't look: temper leaves the role alone, the card's STATUS says what is wrong
-  and how to put it right, and `temper status` names the problem and the card.
+  and how to put it right, and `temper status` names the problem and the card. When a look
+  meets your usage limit or an outage of Claude, the role is left alone too, and STATUS and
+  `temper status` say why it can't be looked at, and when the next look comes at the earliest.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
