@@ -543,7 +543,15 @@ test('files that cannot be read are told, with what to do about them before the 
   }
 });
 
-const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead'] as const;
+test('what broke is told alone, or with why temper could not give it to the team', () => {
+  assert.equal(stops.notGivenToTeam('CI failed.', null), 'CI failed.');
+  assert.equal(
+    stops.notGivenToTeam('CI failed.', 'Its branch is gone.'),
+    'CI failed.\ntemper could not give it to the team: Its branch is gone.',
+  );
+});
+
+const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
 const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
