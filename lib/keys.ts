@@ -247,7 +247,10 @@ export function keyManager({ login, now = Date.now, post, secrets, keysDir, boar
       if (!isDue && !held.hasOldKeys) return null;
       try {
         await session(async (s) => {
-          if (isDue) await swapSessionKey(s, held);
+          // Before another one is made, as a swap that fails at each call would leave a key each time.
+          if (held.hasOldKeys) await deleteOldKeys(s, held, post);
+          if (!isDue) return;
+          await swapSessionKey(s, held);
           await deleteOldKeys(s, held, post);
         });
         held.swapProblem = null;

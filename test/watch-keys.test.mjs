@@ -262,6 +262,16 @@ describe("a role's key that is due to be swapped", () => {
     assert.deepEqual([inKaneo(), said.length], [[inFile()], 1]);
   });
 
+  test('has one key too many at most, however often its file can not be written', async () => {
+    const { file, inKaneo, first, swap } = await dueKey();
+    mkdirSync(`${file}.tmp`);
+    for (let i = 0; i < 4; i += 1) {
+      assert.equal(await swap(), null);
+      assert.equal(inKaneo().length, 2, `after ${i + 1} polls`);
+      assert.ok(inKaneo().includes(first), 'the key in the file works');
+    }
+  });
+
   for (const [what, path, answer] of [
     ['the old one could not be deleted', 'api-key/delete', refuse],
     ['the answer with the new one was lost', 'api-key/create', andLoseTheAnswer],
