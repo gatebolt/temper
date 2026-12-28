@@ -14,3 +14,10 @@
 13. (Task 3b) `full-memory.ts`, `deleteHalfWritten()` in `asItEnded` has no test: leave a `.tmp.<pid>.<id>` file beside the lock in the lock test.
 14. (Task 3b) No test for two rulings: a refused report of a stopped role is a full memory without a try, and a save that fails Blocks the card with the round open.
 15. (Task 3b, re-review) No test in the repo for an unfinished full role that is ended through `startEnding` after an error; a probe showed the right result (one event, its code saved, the Tech lead next).
+16. (Task 4) `core/ticket/full-memory.ts`: the block says `nothing, as the role had ended` also when temper itself stopped the role (`temper stop`, a user's move, a stuck role). Untrue for a window of one poll. Fix: `nothing, as the role was being stopped already`. Look at this one first.
+17. (Task 4) `restored-card.ts`: a report that the walk finds after a restart closes no block, so its result stays `not known yet`. Fix: `withResults` for the reports that the walk adds.
+18. (Task 4) `memory-on-card.ts`: a `carry-on` block that Kaneo refuses for good is lost, with a note in the event log.
+19. (Task 4) `memory-on-card.ts`: `saved: nothing` for a role that had ended with a question, although temper may have committed its files.
+20. (Task 4) A card that the user moves to Done while the role is being stopped keeps `started a fresh ...` or `asked the Tech lead ...`.
+21. (Task 4) `card-ticket.ts`, `savedStory`: the default covers every part, so a damaged file that still parses is hidden. Tighter: only `investigations` and `fullMemory`.
+22. (Task 4) Sizes that can't be read are tested on the function only, not in a whole watcher. Landing with an old saved story has no test of its own.

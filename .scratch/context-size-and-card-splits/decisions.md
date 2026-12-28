@@ -116,3 +116,14 @@ QA and the Check, once, on everything together
 **Handover after session 1 (2026-12-28): tasks 1 and 2 are done.**
 - Draft pull request #75, CI green on 2cc1ce9c. `plan.md`, "Where it stands", says what is next.
 - Rulings of Claude, for the user to correct: the limit goes in the settings file that temper writes for each session; a report on a full task has no `points`; the notes name a range of commits; an Engineer and a Reviewer on a split task get a third small note, but not an Engineer in a fix round; CI has 45 test jobs in place of 43.
+
+**Handover after session 2 (2026-12-28): tasks 3 and 4 are done.**
+- temper stops a role whose memory is full, saves its work and goes on, and shows it on the card. `plan.md`, "Where it stands", says what is next.
+- Rulings of Claude, for the user to correct:
+  - after the user has answered, an Engineer on a split task may go past the limit, and later only with progress;
+  - `split-into: 1` leaves a task whole, only with the user's word;
+  - a stop is no result: FULL MEMORY says "not known yet" until the role has finished;
+  - the explanation of FULL MEMORY is the user's text, without "Times are UTC.", as each time line says UTC;
+  - the list of task sizes has every unfinished task, and binary files count by their size;
+  - a saved story that lacks a part counts as empty there, the one leniency with old data;
+  - CI has 52 test jobs in place of 45.

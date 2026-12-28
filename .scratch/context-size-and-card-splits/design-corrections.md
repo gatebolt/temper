@@ -670,3 +670,10 @@ Nothing stands in the way of tasks 5 to 9. For task 9: numbers and `see full: <n
 
 - A report on a full task has no `points` and no `split`, so it can't split the card.
 - The Tech lead's brief needs a short section on the note about a full memory.
+- `split-into: 1` leaves the task whole and is only accepted with a word of the user. The brief's section on a full memory must say so, and that the user is asked first.
+
+## Task 9: what task 4 leaves for it
+
+- All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
+- `memoryAtEnd` closes the block of a split from the Tech lead's own step, which is on the whole card. The block is on the ticket of the task that was split: call `withResults` with that ticket's story.
+- `tellGoesOn` and `nearlyFull` write to `build.ticket`, and `estimatesFor` lists every unfinished task of the newest plan.

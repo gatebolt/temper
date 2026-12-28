@@ -46,7 +46,7 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 **The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-28, after session 1):** tasks 1 and 2 are built, reviewed and green in CI (2cc1ce9c). Draft pull request #75 is open. Main is merged up to 72219c74 (#74). Next is session 2: tasks 3 and 4. `design-corrections.md` wins over this plan, and has what tasks 3 and 5 must take over. Task 3 starts with the attack on its design.
+**Where it stands (2026-12-28, after session 2):** tasks 1 to 4 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 3: tasks 5 and 6. `design-corrections.md` wins over this plan, and has what tasks 5 and 9 must take over. Task 5 starts with the attack on its design. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -246,8 +246,8 @@ export type FullMemory = {
 - A role that had ended by itself is settled by its report. A role that had crashed is settled as a crash. After a stop for a full memory, temper reads the committed report first: when it is accepted, it counts, and nothing is split. FULL MEMORY then says `nothing, as the role had ended`.
 - The look of an Investigator at that role is stopped with it.
 
-- [ ] **Tests, whole watcher with the fakes, each seen failing:** the Engineer of task 2 fills up, the Tech lead splits it, the card ends in a pull request with every task reviewed; a Reviewer fills up and a fresh one finishes; the fresh one fills up twice with new work and finishes; the fresh one fills up twice with nothing new and the card is Blocked; a split task fills up again without a commit and the card is Blocked, and `Answer:` brings it on; the role reports and ends just before the stop, and the role has committed its report and is stopped while it prints its last lines (Review Focus 1); a full Reviewer that changed a test file; temper is killed after the stop and before the event is on the card, and after it; Kaneo is down while the role is stopped; the user moves the card at that moment.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): stop a role whose memory is full and go on`.
+- [x] **Tests, whole watcher with the fakes, each seen failing:** the Engineer of task 2 fills up, the Tech lead splits it, the card ends in a pull request with every task reviewed; a Reviewer fills up and a fresh one finishes; the fresh one fills up twice with new work and finishes; the fresh one fills up twice with nothing new and the card is Blocked; a split task fills up again without a commit and the card is Blocked, and `Answer:` brings it on; the role reports and ends just before the stop, and the role has committed its report and is stopped while it prints its last lines (Review Focus 1); a full Reviewer that changed a test file; temper is killed after the stop and before the event is on the card, and after it; Kaneo is down while the role is stopped; the user moves the card at that moment.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): stop a role whose memory is full and go on`.
 
 ### Task 4: FULL MEMORY, the warning and the estimate on the card
 
@@ -261,8 +261,8 @@ export type FullMemory = {
 - STATUS gets one line when a role reaches the warning, once for each session, and one when its memory is full.
 - After each accepted plan, STATUS lists the estimate of every task that has not started. 45,000 is what the smallest Engineer sessions on the practice cards used (44,067 to 46,893). A file that does not exist yet counts as nothing. It stops no work.
 
-- [ ] **Tests, each seen failing:** the exact text of the two blocks in grill decision 3; an unknown size; a result filled in later, also after temper was killed; a long part goes on in part 2; one warning for a session that passes 60% many times; estimates for a changed, a new and a missing file; a saved story without `fullMemory` belongs to an open pull request and is still written (Review Focus 5).
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): show full memory and task sizes on the card`.
+- [x] **Tests, each seen failing:** the exact text of the two blocks in grill decision 3; an unknown size; a result filled in later, also after temper was killed; a long part goes on in part 2; one warning for a session that passes 60% many times; estimates for a changed, a new and a missing file; a saved story without `fullMemory` belongs to an open pull request and is still written (Review Focus 5).
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): show full memory and task sizes on the card`.
 
 ### Task 5: The Tech lead splits a card and plans piece by piece
 
