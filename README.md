@@ -730,10 +730,10 @@ every round, also while a card is being built.
   card that goes on after your answer or a move to Ready. All of them wait for the card
   being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
-  when you drag a new card there, goes to Blocked first. Two go on: a stopped card that you
-  dragged there from Blocked, and a card that the team had finished. Move a card that went to
-  Blocked to Ready, and temper [goes on where it stopped](#after-a-restart-or-a-crash), or
-  builds a new card.
+  when you drag a new card there, goes to Blocked first. Two go on by themselves: a stopped
+  card that was moved there, by you or by temper, and had not started again, and a card that
+  the team had finished. Move a card that went to Blocked to Ready, and temper
+  [goes on where it stopped](#after-a-restart-or-a-crash), or builds a new card.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
   exactly the agreed rights.
@@ -1101,15 +1101,13 @@ What it costs you:
   card.
 
 Cards that already wait in Blocked, or in Backlog, stay there and keep their place. An
-`Answer:` that you write while temper is off counts. A stopped card that only waited in
-In Progress is Blocked once more after a restart, and so is a card on hold in Backlog that
-you then drag to In Progress: move it to Ready. A finished card that waited there for its
-fix goes on by itself, as no role was at work on it. A stopped card that you drag from
-Blocked to In Progress
-yourself goes on. A card that was cut off and has an open blocker or a `Paused` label goes to
-Blocked once that is gone. For a stopped card, temper reads a changed `Install:` line only
-after it has started again. A card whose branch is gone everywhere can't go on, unless no
-step was done yet: then it is built from the start.
+`Answer:` that you write while temper is off counts. A stopped card that was moved to
+In Progress, by you or by temper, and had not started again, goes on by itself after a
+restart, also when it was on hold in Backlog. So does a finished card that waited there for
+its fix. No role was at work on either. A card that was cut off and has an open blocker or a
+`Paused` label goes to Blocked once that is gone. For a stopped card, temper reads a changed
+`Install:` line only after it has started again. A card whose branch is gone everywhere can't
+go on, unless no step was done yet: then it is built from the start.
 
 ### The GitHub flow
 
