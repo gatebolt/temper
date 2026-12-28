@@ -45,3 +45,10 @@
 | 41 | 5b | `phaseOf` | a draft that the user dragged to In Review before it landed is followed as ready (probed) | |
 | 42 | 5b | `phaseOf` | a repo without drafts: a card killed between PROGRESS and the label after a later round reaches In Review without landing's gates (phase probed) | |
 | 43 | 5b | `pull-requests-again.ts`, `makeBranchFromGithub` | a git error that is no `HostError` ends the whole poll, so the other cards wait too (probed with a made-up error) | |
+| 44 | 6a | `lib/watch/seen-comments.ts:38` | the draft is made again at each poll while GitHub refuses the reply, also when the user made the pull request ready by hand (seen) | |
+| 45 | 6a | `lib/watch/user-moves.ts:58` | Kaneo refused the move, then the user moves the card to Backlog: no stop reply, and the promise stays (seen) | |
+| 46 | 6a | README, "While the card waits for its turn" | a card that had stopped and is back in Ready gets no reply to a new comment until its round is over | |
+| 47 | 6a | `lib/watch/seen-comments.ts:24-59`, `pr-comments.ts:82` | five guards without a test; review 6a, minor 1 | |
+| 48 | 5b | `lib/watch/pull-requests-again.ts` | a new build can still start on a new computer: merged before it ever landed (no `PR: ` line), branch deleted, card in Ready. Reading each Ready card once at a start closes it | |
+| 49 | 5b | the same | after a merge and a restart, a card that the user brings from Done to Ready goes to Done once more; the second time it is built | |
+| 50 | 5b | `finished-again.ts` | after a rebase of the whole branch, a question of the build and its `Answer:` are not kept, so the role may ask again (by reading) | |
