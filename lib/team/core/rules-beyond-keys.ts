@@ -58,7 +58,7 @@ const NOT_A_CRITERION_RULE =
   "A comment, such as P2, is never one of the card's criteria, so give it no line there. Try what it changed under the criterion that it touches. When it touches none, say in the summary what you tried and saw.";
 
 function changesForAnswerRule({ note, slug }: Invocation): string {
-  return isAnswered(note) && !isAboutPlace(note) ? changesAskedForRule({ slug }) : '';
+  return isAnswered(note) ? changesAskedForRule({ slug }) : '';
 }
 
 function isAboutComments({ note }: Invocation): boolean {

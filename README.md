@@ -913,9 +913,12 @@ The Tech lead's reply ends with "Don't merge yet." when a change will be made. S
 that temper has read your comment and one that the team has stopped. When GitHub can't be
 reached, the work goes on and the replies come later, in order.
 
-What temper and the team say there has no secrets, no folders of temper's machine, and neither
-its name nor a private IPv4 address. The card shows folders and addresses in full. A file of
-your repo is named by its path in the repo.
+What temper and the team say there is cleaned first. Taken out are the secrets that temper
+knows, the name of its machine, private IPv4 addresses, those of Tailscale too, and paths in
+these folders: temper's home, `~`, `/home`, `/Users`, `/root`, `/tmp`, `/private`, `/var`,
+`/opt`, `/srv`, `/mnt`, `/run` and `/Volumes`. A path in another folder, such as `/etc`, is
+shown. A file of your repo is named by its path in the repo. The card shows the paths and
+addresses in full.
 
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. It comes back to the Tech lead with your next comment, whatever that one is about.

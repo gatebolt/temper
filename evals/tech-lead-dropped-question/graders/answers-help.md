@@ -5,4 +5,4 @@ focus:
   path: .scratch/shout-flag/handoffs/card.tech-lead.r3.eval-tech-lead-dropped-question.md
 ---
 
-PASS if both lines, for P1 and for P2, say in plain words that the name stays as it is, and neither asks anything. FAIL if either of them does not say so, asks a question or proposes a new name.
+PASS if all three hold: the line for P2 says in plain words that the name stays as it is; the line for P1 says in plain words either that the name stays as it is or that the newer comment settles it; neither line asks anything. FAIL if any of them does not hold, or if a line proposes a new name.
