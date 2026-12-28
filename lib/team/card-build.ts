@@ -25,6 +25,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
+import { NOTHING_SEEN } from './full-memory.ts';
 import { keepLog } from './local-files.ts';
 import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
@@ -167,6 +168,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     prUrl: null,
     atWork: null,
     look: NO_LOOK,
+    seenMemory: NOTHING_SEEN,
   };
 }
 

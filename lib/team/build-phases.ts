@@ -21,7 +21,7 @@ import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
 import { takeUp } from './take-up.ts';
-import { handToLanding, worktreeProblem } from './temper-steps.ts';
+import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 import { waitForClaude } from './waiting-for-claude.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -156,10 +156,11 @@ async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promis
   return { phase: betweenSteps(build, 'the install'), changes: { isInstalled: true } };
 }
 
-async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
+async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): Promise<Advance> {
+  const { lastAtWork, mayHaveFiles } = phase;
   const { branch, progress } = build;
   const worktree = worktreeOf(build);
-  const problem = worktreeProblem(worktree, lastAtWork);
+  const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
   const step = nextStep(progress);
   switch (step.kind) {

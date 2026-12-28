@@ -5,7 +5,8 @@ import { taskText } from '../parties.ts';
 import type { HandoffName } from '../types.ts';
 import { dateAndTime } from './comments.ts';
 
-export type TemperDid = 'left-alone' | 'role-went-on' | 'role-had-ended' | 'stopped-card' | 'tries-again' | 'gives-up';
+export type TemperDid =
+  'left-alone' | 'role-went-on' | 'role-had-ended' | 'stopped-card' | 'memory-was-full' | 'tries-again' | 'gives-up';
 export type Investigation = {
   at: number; // when it started
   about: Pick<HandoffName, 'role' | 'task'>;
@@ -21,6 +22,7 @@ const WHAT_TEMPER_DID: Record<TemperDid, string> = {
   'role-went-on': 'nothing, as the role went on by itself',
   'role-had-ended': 'nothing, as the role had ended',
   'stopped-card': 'stopped it, as temper stopped work on this card',
+  'memory-was-full': 'stopped it, as its memory was full',
   'tries-again': 'stopped it, to try once more in a new session that goes on from its work',
   'gives-up': 'stopped it, to move the card to Blocked, as this was its second try',
 };

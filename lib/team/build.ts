@@ -9,6 +9,7 @@ import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { TryAgain } from './core/types.ts';
+import type { SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import type { Look } from './quiet-look.ts';
@@ -26,7 +27,8 @@ export type Phase =
   // `isMainNewer`: the install failed before, and what the user put right can be on main.
   | { kind: 'checked-out'; isMainNewer: boolean }
   | { kind: 'installing'; install: Install }
-  | { kind: 'between'; lastAtWork: string }
+  // `mayHaveFiles`: a fresh session of the same role goes on with what the last one left uncommitted.
+  | { kind: 'between'; lastAtWork: string; mayHaveFiles?: true }
   | { kind: 'ordered'; round: Round }
   | { kind: 'announced'; round: Round }
   // `tryAgain`: the role gets its one more try.
@@ -103,6 +105,7 @@ type Changing = {
   atWork: { running(): boolean } | null;
   // Of the Investigator, at the role that runs now.
   look: Look;
+  seenMemory: SeenMemory;
 };
 export type Build = RoleWork & {
   names: CardNames;

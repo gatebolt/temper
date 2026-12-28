@@ -10,6 +10,7 @@ import {
   bash, BRANCH, CODE, commit, FAILS, GATE, GOOD_WORK, HANG, report, teamScript, TEST, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
+import { atEachWrite, isWriteOnCard } from './helpers/each-write.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { asksUser, codeOf, decides, fix, RUN_TEST, session, testOf } from './helpers/fix-sessions.mjs';
 import { filesAt, kill, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
@@ -53,29 +54,6 @@ async function architectCutOff(options) {
   await untilRole(t, 'architect card');
   await kill(t);
   return t;
-}
-
-// What is written on the card, and not the keys that temper makes for itself.
-const isWriteOnCard = (url, init) =>
-  (init?.method ?? 'GET') !== 'GET' && /\/api\/(comment|task|label)|\/s3\//.test(String(url));
-
-// The same write made again has the same name.
-function nameOfWrite(url, { method, body }) {
-  const path = new URL(url).pathname;
-  if (path.startsWith('/s3/')) return `storage ${/[^/-]*$/.exec(path)[0]}`;
-  const { content = '', filename = '' } = JSON.parse(body ?? '{}');
-  return `${method} ${path} ${content.split('\n')[0]} ${filename}`;
-}
-
-// `instead` answers each different write the first time it is made. Gives the names of those writes.
-function atEachWrite(t, instead) {
-  const seen = new Set();
-  t.fetch = async (url, init) => {
-    if (!isWriteOnCard(url, init) || seen.has(nameOfWrite(url, init))) return globalThis.fetch(url, init);
-    seen.add(nameOfWrite(url, init));
-    return instead(url, init);
-  };
-  return seen;
 }
 
 function assertToldOnce(t, needsYou = 1) {

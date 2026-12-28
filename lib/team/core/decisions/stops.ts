@@ -1,4 +1,5 @@
 import { COLUMN } from '../../../workflow.ts';
+import { sizeInWords } from '../context-size.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
@@ -85,7 +86,7 @@ export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch:
 }
 
 export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: string): NeedsYou {
-  const size = tokens === null ? 'an unknown size' : `${tokens} tokens`;
+  const size = sizeInWords(tokens);
   const filled =
     step.role === 'engineer' && step.isFromSplit
       ? `filled its memory, at ${size}. ${FULL_BEFORE_SPLIT}`

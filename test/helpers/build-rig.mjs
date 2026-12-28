@@ -56,7 +56,7 @@ export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git c
 export const report = (example = 0, ...edits) => ({ report: example, edits });
 const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 
-const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}
+export const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}
 - Model: Sonnet — an ordinary change
 - Files: ${code}, ${test}
 - Tests: ${test}
@@ -65,9 +65,9 @@ const designOf = (...tasks) => ['## Files', '', ...tasks.flatMap(({ code, test }
   `- ${code} — new — turns rows into CSV`, `- ${test} — new — tests it`,
 ])].join('\n');
 
-const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
+export const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
 const techLeadOf = (...tasks) => [writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)), report()];
-const engineerOf = ({ code, test }) => [
+export const engineerOf = ({ code, test }) => [
   writeFile(test, `import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toCsv } from '../${code}';

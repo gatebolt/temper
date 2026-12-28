@@ -8,8 +8,8 @@ import type { CardTicket } from './card-ticket.ts';
 import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
 import { handoffPathFor } from './core/card-files.ts';
 import { troubleWith, type Trouble } from './core/decisions/claude-trouble.ts';
-import type { AcceptedRound, Progress } from './core/decisions/history.ts';
-import { stopped, withDetails } from './core/decisions/stops.ts';
+import type { AcceptedRound, MemoryFull, Progress } from './core/decisions/history.ts';
+import { memoryFullAgain, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { atLineStart } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
@@ -28,10 +28,11 @@ import {
 import type { CardStory } from './core/ticket/story.ts';
 import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
 import { verdictOn, type Verdict } from './failed-tries.ts';
+import { nextAfter, wasStoppedAsFull, type FullSession } from './full-memory.ts';
 import { keepLog } from './local-files.ts';
 import { roleStartMessage } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
-import { resultOfRound, workerOf, type Round } from './round.ts';
+import { resultOfRound, soFarOf, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { isUnaccepted, reasonOf, redacted, redactedAll, whyTryAgain } from './session-result.ts';
 import { saveUnfinishedWork } from './unfinished-work.ts';
@@ -55,20 +56,25 @@ export type EndedRole = {
   problem: NeedsYou | null;
   tryAgain: TryAgain | null;
   wasStuck: boolean;
+  full: FullSession | null; // its memory was full when temper went to stop it
+  filled: MemoryFull | null; // for the card's events
+  savedAt: string | null; // the commit with the unfinished work of a role stopped for its full memory
   trouble: Trouble | null; // with Claude, and not with what the role did
   designFiles?: string[];
   plan?: PlanTask[];
 };
 // `place` is empty when PROGRESS stays as it is.
 export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
-type OnTeam = {
+export type OnTeam = {
   card: CardOnTeam;
   progress: Progress;
   worktree: CardWorktree;
   repo: string;
   waitsInARow: number;
   stuckBecause: string | null; // redacted
+  full: FullSession | null;
 };
+type EndOfRole = Pick<EndedRole, 'result' | 'full'> & { errorText: string; stuckBecause: string | null };
 
 export async function announceRole(
   work: RoleWork,
@@ -110,27 +116,61 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
   const errorText = redacted(ended.errorText, o);
   // A role that ended by itself first has done what it reports.
   const stuckBecause = ended.stoppedByWatcher ? team.stuckBecause : null;
-  const verdict =
-    result.kind === 'unavailable'
-      ? withoutClaude(troubleWith(result.why, { now: o.now(), triesSoFar: team.waitsInARow, errorText, branch }))
-      : { ...verdictOn(round, result, { errorText, stuckBecause }, branch), trouble: null };
-  const role = { round, ended, result, log, wasStuck: stuckBecause !== null, ...planning, ...verdict };
+  const full = fullAtEnd(team.full, ended);
+  const verdict = verdictAfter(work, team, round, { result, full, errorText, stuckBecause });
+  const wasStuck = stuckBecause !== null;
+  const notReported = { report: null, accepted: null, asked: null, filled: null, savedAt: null };
+  const role = { round, ended, result, log, wasStuck, full, ...notReported, ...planning, ...verdict };
   try {
     const question = questionIn(result);
-    if (question !== null) saveUnfinishedWork(round, team.card.slug, team.worktree);
+    const wasFull = wasStoppedAsFull(full);
+    if (question !== null || wasFull) saveUnfinishedWork(round, team.card.slug, team.worktree);
     const report = team.worktree.read(handoffPathFor(order.invocation));
+    if (wasFull) {
+      const savedAt = team.worktree.head();
+      return { ...role, report, savedAt, filled: fullMemoryOf(round, full, savedAt) };
+    }
     if (question !== null) {
-      return { ...role, report, accepted: null, asked: { handoff: question, endCommit: team.worktree.head() } };
+      return { ...role, report, asked: { handoff: question, endCommit: team.worktree.head() } };
     }
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
-      return { ...role, report, accepted: null, asked: null };
+      return { ...role, report };
     }
     const accepted = { handoff: result.handoff, startCommit, endCommit: team.worktree.head() };
-    return { ...role, report, accepted, asked: null };
+    return { ...role, report, accepted };
   } catch (err) {
     const unread = stopped(withDetails('temper could not use the worktree', [reasonOf(err, o)]), branch);
-    return { ...role, report: null, accepted: null, asked: null, problem: role.problem ?? unread, tryAgain: null };
+    return { ...role, problem: role.problem ?? unread, tryAgain: null };
   }
+}
+
+function fullAtEnd(full: FullSession | null, { stoppedByWatcher }: SessionEnded): FullSession | null {
+  return full === null || stoppedByWatcher ? full : { ...full, did: 'role-had-ended' };
+}
+
+function verdictAfter(
+  { o, branch }: RoleWork,
+  { waitsInARow }: OnTeam,
+  round: Round,
+  { result, full, errorText, stuckBecause }: EndOfRole,
+): Pick<EndedRole, 'problem' | 'tryAgain' | 'trouble'> {
+  if (wasStoppedAsFull(full)) {
+    const problem = full.did === 'ask-user' ? memoryFullAgain(round.step, full.tokens, branch) : null;
+    return { problem, tryAgain: null, trouble: null };
+  }
+  if (result.kind === 'unavailable') {
+    return withoutClaude(troubleWith(result.why, { now: o.now(), triesSoFar: waitsInARow, errorText, branch }));
+  }
+  return { ...verdictOn(round, result, { errorText, stuckBecause }, branch), trouble: null };
+}
+
+// Null when the user is asked: the round then stays open.
+function fullMemoryOf(round: Round, full: FullSession, tip: string): MemoryFull | null {
+  const next = nextAfter(full);
+  if (next === null) return null;
+  const { role, task, round: number } = round.step;
+  const worker = { role, task, round: number };
+  return { kind: 'memory-full', worker, soFar: soFarOf(round), tip, tokens: full.tokens, next };
 }
 
 function withoutClaude(trouble: Trouble): Verdict & { trouble: Trouble } {
@@ -148,7 +188,7 @@ export async function saveRole(
   { next, place, isLastChance }: StepOnCard & { isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
-  const { round, ended, result, report, wasStuck } = role;
+  const { round, ended, result, report } = role;
   const worker = workerOf(round);
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
   await ticket.write({
@@ -157,7 +197,7 @@ export async function saveRole(
       worker,
       sessionId: round.order.invocation.sessionId,
       end: ended.stoppedByWatcher
-        ? `${atLineStart(worker)}: was stopped by temper${wasStuck ? ', as it was stuck' : ''}`
+        ? `${atLineStart(worker)}: was stopped by temper${whyItWasStopped(role)}`
         : roundEndInWords(worker, round.step.note, redactedAll(result, o)),
       cost: ended.usage?.cost_usd ?? 'unknown',
       report,
@@ -175,6 +215,11 @@ export async function saveRole(
   // Until the round is over, a later session of it may prove its work with what this one ran.
   if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);
   return refusedFiles(missing, branch);
+}
+
+function whyItWasStopped({ full, wasStuck }: EndedRole): string {
+  if (wasStoppedAsFull(full)) return ', as its memory was full';
+  return wasStuck ? ', as it was stuck' : '';
 }
 
 async function attachHistory(
