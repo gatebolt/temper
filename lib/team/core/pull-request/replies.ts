@@ -6,17 +6,20 @@ import type { Promised } from './new-comments.ts';
 import { TEMPER_SPEAKS, markText, type PrReply, type ReplyMark } from './reply-mark.ts';
 
 type Comments = readonly PrComment[];
+type Stop = { at: number; ticket: string; happened: string; questions: readonly string[]; needed: string };
 // When the team starts on the comments. `ticket`: the card that temper finishes first.
 export type Start = { kind: 'now' } | { kind: 'later' } | { kind: 'after'; ticket: string };
 
 const LONGEST_QUOTE = 300;
 const LONGEST_WORDS = 1_000;
+const LONGEST_QUESTION = 6_000;
 const LONGEST_BODY = 60_000;
 const MOST_ON_GITHUB = 65_536;
-// For the last sentence.
+// For the sentences around what is cut to fit.
 const REST = 1_000;
 const SHORT_COMMIT = 7;
 const DONT_MERGE = "Don't merge yet.";
+const BACKTICKS = /`/g;
 const RETURN = /\r\n?/g;
 // A character reference can stand for @ or #, and tildes can open a code block.
 const STILL_MARKUP = /&(?=#?\w+;)|~/g;
@@ -71,14 +74,13 @@ function stillOpen({ length }: Comments): string {
     : "The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.";
 }
 
-export function stoppedReply(
-  comments: Comments,
-  { at, ticket, happened, needed }: { at: number; ticket: string; happened: string; needed: string },
-): PrReply {
-  return marked({ moment: `stopped-${at}`, ids: idsOf(comments), unclear: [] }, [
-    `${TEMPER_SPEAKS} the team has stopped: ${sentence(happened)} ` +
-      `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`,
-  ]);
+export function stoppedReply(comments: Comments, { at, ticket, happened, questions, needed }: Stop): PrReply {
+  const replyMark: ReplyMark = { moment: `stopped-${at}`, ids: idsOf(comments), unclear: [] };
+  const stop = `${TEMPER_SPEAKS} the team has stopped:`;
+  const next = `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`;
+  if (questions.length === 0) return marked(replyMark, [`${stop} ${sentence(happened)} ${next}`]);
+  const list = questions.map((question) => `- ${inert(LONGEST_QUESTION, question)}`).join('\n');
+  return marked(replyMark, [`${stop} ${inertWords(happened)}`, cutTo(roomFor(markText(replyMark)), list), next]);
 }
 
 // Only what is above gives way when the reply gets too long for GitHub.
@@ -130,7 +132,7 @@ function inertWords(words: string): string {
 
 // GitHub ends a line at a lone carriage return too.
 function inert(longest: number, text: string): string {
-  const plain = asPlainText(cutTo(longest, text.replace(RETURN, '\n')));
+  const plain = asPlainText(cutTo(longest, text.replace(BACKTICKS, '').replace(RETURN, '\n')));
   return inertOnGithub(plain.replace(STILL_MARKUP, '\\$&'));
 }
 

@@ -102,6 +102,12 @@ export function workToGoOn({ isToFix, progress }: FinishedCard): WorkForTeam | n
   return isToFix ? workAtEnd(progress.events) : null;
 }
 
+// What the team starts on when it takes the card again, as the card and the pull request name it.
+export function whatStarts(finished: FinishedCard): 'fix' | 'change' | 'card' {
+  if (!finished.isToFix) return 'card';
+  return workToGoOn(finished)?.kind === 'commented' ? 'change' : 'fix';
+}
+
 // Null when the last thing that happened on the card is no work. The Architect's look at a lost place comes before the
 // work, but stands after it.
 export function workAtEnd<Event extends Kind>(events: readonly Event[]): WorkIn<Event> | null {

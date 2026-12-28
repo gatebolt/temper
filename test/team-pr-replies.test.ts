@@ -35,7 +35,14 @@ Don't merge yet.`;
 
 const COMMIT = 'abc1234def5678abc1234def5678abc1234def56';
 const CHANGE = { summary: 'the button now says "Download"', commit: COMMIT };
-const STOP = { at: 1_766_750_400_000, ticket: 'TEMPER-9', happened: 'QA failed three times', needed: 'say what to do' };
+const STOP = {
+  at: 1_766_750_400_000,
+  ticket: 'TEMPER-9',
+  happened: 'QA failed three times',
+  questions: [],
+  needed: 'say what to do',
+};
+const ASKED = { ...STOP, happened: 'The Engineer (the whole card, round 2) asks you:' };
 const promised = (comments: readonly PrComment[], isChanged: boolean): Promised => ({
   ids: comments.map(({ id }) => id),
   isChanged,
@@ -181,6 +188,40 @@ test('a quote is cut at 300 characters and words at 1,000, before their markup i
   assert.equal(stopped.split(`: ${escaped(1_000)}.`).length, 3);
 });
 
+for (const [what, questions, list] of [
+  [
+    'one question',
+    ['Which file? A: csv.ts (recommended), B: rows.ts'],
+    '- Which file? A: csv.ts (recommended), B: rows.ts',
+  ],
+  ['three questions', ['Which file?', 'Is a header\nneeded?', 'Why?'], '- Which file?\n- Is a header needed?\n- Why?'],
+] as const) {
+  test(`a stop with ${what} shows each as an item of a list, and then how to answer`, () => {
+    const reply = stoppedReply([BUTTON], { ...ASKED, questions });
+    assert.equal(
+      withoutMark(reply),
+      `🔧 temper: the team has stopped: The Engineer (the whole card, round 2) asks you:
+
+${list}
+
+What is needed, on the card TEMPER-9: say what to do. Don't merge yet.`,
+    );
+    assert.deepEqual(markIn(reply.text), { moment: 'stopped-1766750400000', ids: ['comment-1'], unclear: [] });
+  });
+}
+
+test('a question of 5,000 characters is shown whole, and one of more than 6,000 is cut', () => {
+  const whole = 'a'.repeat(5_000);
+  assert.ok(stoppedReply([BUTTON], { ...ASKED, questions: [whole] }).text.includes(`\n- ${whole}\n\nWhat is needed`));
+  const cut = stoppedReply([BUTTON], { ...ASKED, questions: ['a'.repeat(7_000), 'Why?'] }).text;
+  assert.ok(cut.includes(`\n- ${'a'.repeat(6_000)} … cut to fit\n- Why?\n`));
+});
+
+test('backticks are taken out before a text is cut, so they take no room', () => {
+  const words = `${'`'.repeat(900)}${'a'.repeat(1_000)}`;
+  assert.ok(changedReply([BUTTON], { ...CHANGE, summary: words }).text.includes(`: ${'a'.repeat(1_000)} (abc1234).`));
+});
+
 // GitHub refuses a comment of more than 65,536 characters.
 test('very many comments are cut to fit, but the mark and "Don\'t merge yet." stay', () => {
   const markup = '*'.repeat(1_000);
@@ -235,6 +276,7 @@ test('the longer the mark, the less of the comments is quoted, so that GitHub ta
     readReply(many, answers),
     seenReply(many, { kind: 'later' }),
     readyReply(promised(many, true), many),
+    stoppedReply(many, { ...ASKED, questions: Array(12).fill('*'.repeat(6_000)) }),
   ]) {
     assert.ok(reply.text.length < 65_536, String(reply.text.length));
     assert.equal(markIn(reply.text)?.ids.length, 400);
@@ -244,7 +286,8 @@ test('the longer the mark, the less of the comments is quoted, so that GitHub ta
 
 for (const [what, text, shown] of [
   ['the end of an HTML comment', 'a --> b <!-- c', 'a --> b \\<!-- c'],
-  ['a backtick fence', '```\ncode\n```', '\\`\\`\\` code \\`\\`\\`'],
+  ['a backtick fence', '```\ncode\n```', 'code'],
+  ['code in backticks', 'use `a_b`, not ``c``', 'use a_b, not c'],
   ['a tilde fence', '~~~\ncode', '\\~\\~\\~ code'],
   ['a new line', 'a\n\nb\r\nc', 'a b c'],
   ['a lone carriage return', 'a\r\r@bob', 'a @\u200Bbob'],
@@ -264,6 +307,7 @@ for (const [what, text, shown] of [
     const others = [
       changedReply([BUTTON], { ...CHANGE, summary: text }),
       stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
+      stoppedReply([BUTTON], { ...ASKED, questions: [text] }),
       readyReply(promised([BUTTON], false), [{ ...BUTTON, text }]),
     ];
     for (const reply of others) assert.ok(reply.text.includes(shown));

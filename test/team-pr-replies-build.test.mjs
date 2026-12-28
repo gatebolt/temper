@@ -8,7 +8,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { bash, BRANCH, CODE, COST, FAILS, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
-import { answers, asks, decides, edit, fix, session } from './helpers/fix-sessions.mjs';
+import { answers, asks, asksUser, decides, edit, fix, session } from './helpers/fix-sessions.mjs';
 import {
   answersComments, commentedCard, comments, failsAt, idsOn, makesChange, momentsOn, NOTHING_TO_CHANGE, ONE_CHANGE, POSTING, READING,
   repliesOn, TECH_LEAD_HANGS,
@@ -358,6 +358,40 @@ describe('a team that stops', () => {
     assert.doesNotMatch(stop, /git -C|\/home/);
   });
 
+  test('with a question shows it whole, with its options and how to answer, and without a folder or a secret', async () => {
+    const options = 'A: a comma (recommended), B: what `/tmp/kan-1/separator.txt` says';
+    const { t, poll, pollUntil } = await commented({ ...ONE_CHANGE,
+      'engineer card': session(asksUser('engineer', `Which separator does ${CODE} write for ${BOT_PASSWORD}? ${options}`)) });
+    await pollUntil(isBlocked(t), 'the team to stop');
+    await poll();
+    assert.match(t.needsYou('s')[0], /what `\/tmp\/kan-1\/separator\.txt` says/);
+    assert.deepEqual(momentsOn(t), ['read', 'stopped']);
+    const stop = repliesOn(t)[1];
+    assert.ok(stop.startsWith(`🔧 temper: the team has stopped: The Engineer asks you:
+
+- Which separator does ${CODE} write for \\*\\*\\*? A: a comma (recommended), B: what \\<a folder on temper's machine> says
+
+What is needed, on the card KAN-1: a comment there that starts with "Answer:", as its NEEDS YOU says. Don't merge yet.
+`), stop);
+  });
+
+  for (const [what, breakIt, says] of [
+    ['files are left in the worktree', (t) => writeFileSync(join(heldOf(t).worktree.path, 'left.txt'), 'left over'),
+      'temper did not start the change. These files '],
+    ['GitHub refuses the draft', (t) => t.setGh({ fail: { 'pr ready': 'GraphQL: Pull request cannot be converted' } }),
+      'temper could not start the change: see the card. '],
+  ]) {
+    test(`before it starts on a comment says that the change did not start: ${what}`, async () => {
+      const { t, poll, pollUntil } = await commentedCard();
+      breakIt(t);
+      comments(t, 1, BUTTON);
+      await pollUntil(isBlocked(t), 'the team to stop');
+      await poll();
+      const [stop] = repliesOn(t);
+      assert.ok(stop.startsWith(`🔧 temper: the team has stopped: ${says}`), stop);
+    });
+  }
+
   test('a role whose history the card refuses gives no path of its log', async () => {
     const { t, poll, pollUntil } = await commented(NOTHING_TO_CHANGE);
     const send = t.fetch;
@@ -417,7 +451,7 @@ describe('which reply is owed', () => {
   const READ = round('tech-lead', { comments: ['P1 — change — it becomes blue'] });
   function onCard(secrets = [SECRET]) {
     const m = { prReplies: new Map() };
-    const on = { o: { secrets: () => secrets, now: () => 1_766_750_400_000 }, m, card: { id: 'c1', ticket: 'KAN-1' } };
+    const on = { o: { home: '/home/temper', secrets: () => secrets, now: () => 1_766_750_400_000 }, m, card: { id: 'c1', ticket: 'KAN-1' } };
     return { on, waiting: () => m.prReplies.get('c1') ?? [] };
   }
   const needs = (wayOn, happened = 'QA failed.') => ({ wayOn, happened, options: ['run git -C /home/temper/worktree push'] });
@@ -440,6 +474,34 @@ describe('which reply is owed', () => {
     const { on, waiting } = onCard();
     replyAfterBlock(on, [COMMENTED], needs('ready', `QA used ${SECRET}. It failed:\n\`\`\`text\nwith this\nmore\n\`\`\``));
     assert.match(waiting()[0].text, /stopped: QA used \\\*\\\*\\\*\. It failed: see the card\. What is needed/);
+  });
+
+  test('a stop gives no folder in what happened', () => {
+    const { on, waiting } = onCard();
+    const folder = '/home/temper/.local/share/temper-watch/repos/o/app/.claude/worktrees/kan-1-x';
+    replyAfterBlock(on, [COMMENTED], needs('none', `temper did not make the worktree, as \`${folder}\` is already there.`));
+    assert.ok(waiting()[0].text.startsWith("🔧 temper: the team has stopped: temper did not make the worktree, as \\<a folder on "
+      + "temper's machine> is already there. What is needed"), waiting()[0].text);
+  });
+
+  test('a secret or a path that the cut would halve is taken out whole', () => {
+    const { on, waiting } = onCard();
+    const longWords = (end) => `${'a'.repeat(990)} ${end}`;
+    replyAfterRole(on, [COMMENTED, READ, round('engineer', { commit: '9c4d7b3' }, longWords(SECRET))]);
+    replyAfterRole(on, [COMMENTED, READ, round('engineer', { commit: '1111111' }, longWords('/opt/private/notes'))]);
+    assert.doesNotMatch(waiting().map(({ text }) => text).join(''), /hunter|\/opt/);
+  });
+
+  test('an answer and a summary name a file by its path in the repo, and no other folder', () => {
+    const { on, waiting } = onCard();
+    const worktree = '/home/temper/.local/share/temper-watch/repos/o/app/.claude/worktrees/kan-1-x';
+    const words = `is ${worktree}/${CODE}:3 meant, or /tmp/notes/csv.ts?`;
+    const asked = round('tech-lead', { comments: [`P1 — unclear — ${words}`] });
+    replyAfterRole(on, [COMMENTED, asked]);
+    replyAfterRole(on, [COMMENTED, READ, round('engineer', { commit: '9c4d7b3' }, words)]);
+    const shown = `is ${CODE}:3 meant, or \\<a folder on temper's machine>?`;
+    assert.ok(waiting()[0].text.includes(`Tech lead: ${shown} Please answer`), waiting()[0].text);
+    assert.ok(waiting()[1].text.includes(`Engineer: ${shown} (9c4d7b3).`), waiting()[1].text);
   });
 
   for (const [what, happened, told] of [

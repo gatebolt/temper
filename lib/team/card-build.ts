@@ -21,7 +21,7 @@ import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
-import { progressToGoOn, type FinishedCard } from './finished-cards.ts';
+import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { keepLog } from './local-files.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
@@ -62,7 +62,7 @@ export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finishe
   // Landing pushes a branch that could not be pushed before.
   const wasOnGithub = finished.wasOnGithub || prStore(o.paths.prs).get(card.id) !== null;
   const build = buildAgain(o, m, ctx, card, { ...finished, progress: progressToGoOn(finished), wasOnGithub });
-  const phase = { kind: 'taking-up', what: finished.isToFix ? 'fix' : 'card' } as const;
+  const phase = { kind: 'taking-up', what: whatStarts(finished) } as const;
   return runBuild(ctx, { ...build, phase, tipAtLastStop: finished.tipAtHandOver });
 }
 

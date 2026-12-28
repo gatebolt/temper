@@ -889,6 +889,8 @@ the same pull request.
   GitHub bots don't count.
 - **An approval with a text**, such as "LGTM", is a comment too. The Tech lead then says that
   nothing changes.
+- **"Never mind"**, in any words, drops an earlier comment or question. When its change is on
+  the branch already, the team takes it out again.
 - **An edit doesn't count.** temper reads each comment once. To change what you asked for,
   write a new comment.
 - **While the card waits for its turn**, a new comment joins the same round, and gets a reply
@@ -905,11 +907,15 @@ temper replies on the pull request, from your GitHub account. Each reply names w
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
 | `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
-| `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
+| `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When a role has a question for you, the reply shows it whole. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 
 The Tech lead's reply ends with "Don't merge yet." when a change will be made. So do a reply
-that temper has read your comment and one that the team has stopped. When GitHub can't be reached, the work goes on and
-the replies come later, in order.
+that temper has read your comment and one that the team has stopped. When GitHub can't be
+reached, the work goes on and the replies come later, in order.
+
+What temper and the team say there has no secrets, no folders of temper's machine, and neither
+its name nor a private IPv4 address. The card shows folders and addresses in full. A file of
+your repo is named by its path in the repo.
 
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. It comes back to the Tech lead with your next comment, whatever that one is about.
@@ -1759,7 +1765,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 37 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 41 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```

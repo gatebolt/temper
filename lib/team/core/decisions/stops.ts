@@ -92,6 +92,7 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
   });
   return {
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
+    questions,
     wayOn: WAY_ON.question,
     options: [first, ...others],
   };

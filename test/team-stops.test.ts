@@ -358,8 +358,21 @@ test('a question for the user is shown in full, with the ways to answer it', () 
   assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?'])), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
     wayOn: 'answer',
+    questions: ['Which separator?', 'Is a header needed?'],
     options: WAYS_TO_ANSWER,
   });
+});
+
+test('only a question of a role has questions, also when others have pushed', () => {
+  const asked = questionForUser(openQuestion());
+  assert.deepEqual(stops.keepBothFirst(asked, BRANCH, '/clone/wt').questions, asked.questions);
+  const withQuestions = Object.entries(EVERY_STOP).filter(([, [, everyNeed]]) =>
+    everyNeed.some((needs) => needs?.questions !== undefined),
+  );
+  assert.deepEqual(
+    withQuestions.map(([name]) => name),
+    ['questionForUser', 'keepBothFirst'],
+  );
 });
 
 test('a question that was for a colleague says why it came to the user, however long it is', () => {

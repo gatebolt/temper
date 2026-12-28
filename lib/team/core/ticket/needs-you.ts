@@ -2,6 +2,8 @@ import type { WayOn } from '../decisions/ways-on.ts';
 
 export type NeedsYou = {
   happened: string;
+  // What a role asks the user, in its own words. The pull request shows these, and never the rest of `happened`.
+  questions?: readonly string[];
   wayOn: WayOn;
   also?: readonly string[];
   options: readonly [string, ...string[]];

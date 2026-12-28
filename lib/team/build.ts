@@ -20,7 +20,7 @@ export type Ending =
 export type Phase =
   | { kind: 'claiming' }
   // A finished card that broke, or a stopped card, before anything is done to it.
-  | { kind: 'taking-up'; what: 'fix' | 'card' }
+  | { kind: 'taking-up'; what: 'fix' | 'change' | 'card' }
   | { kind: 'claimed' }
   // `isMainNewer`: the install failed before, and what the user put right can be on main.
   | { kind: 'checked-out'; isMainNewer: boolean }
