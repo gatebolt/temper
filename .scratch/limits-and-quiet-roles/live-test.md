@@ -2,7 +2,7 @@
 
 For a helper who knows nothing of how this was built. You play the user on a real board with real cards. Read all of it before you start.
 
-Written on 2026-12-28, and compared on the same day with the code at `41197222`, in which tasks 1 to 8 are built. The words quoted here are those of the code. No line rests any more on code that did not exist. What only the test can show is said where it stands.
+Written on 2026-12-28, and compared on the same day with the code at `2018258f`, in which tasks 1 to 8 and the final fixes are built. The words quoted here are those of the code. No line rests any more on code that did not exist. What only the test can show is said where it stands.
 
 - Box: `snrdev-temper-01`, user `dev`. Repo: `junayed711/temper-rig-ts` (private). Board: RIGTS, `satjighm1eyiw3dtzn6w9sgy`.
 - Worktree of the branch: `/Users/agent-zayaan/Developer/temper/.claude/worktrees/limits-and-quiet-roles`, called `$WT` here.
@@ -46,7 +46,7 @@ This is the whole list. Ask for all of it at once, before the start. Do nothing 
 
 ### 1.1 Is this script still right?
 
-Only when the build to test is newer than `41197222`: `git -C $WT diff --stat 41197222 HEAD -- lib`. If one of these has changed, compare the words again: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/user-moves.ts`, `lib/watch/landing.ts`, `lib/session.ts`, `lib/team/core/ticket/`.
+Only when the build to test is newer than `2018258f`: `git -C $WT diff --stat 2018258f HEAD -- lib`. If one of these has changed, compare the words again: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/user-moves.ts`, `lib/watch/landing.ts`, `lib/session.ts`, `lib/team/core/ticket/`.
 
 ### 1.2 The folder on the Mac
 
@@ -482,6 +482,7 @@ RIGTS-70 is in Blocked. To go on: type temper start, then move the card to Ready
 |---|---|
 | `Stopping the Engineer... it had ended already.` | the role ended by itself just before |
 | `Saving its unfinished work... there was none.` | nothing was changed since the last commit |
+| `Saving its unfinished work... it was saved already, on the branch and on GitHub.` | temper saved it before the stop: at a wait for Claude, or before a second try |
 | `… saved on this machine only, because GitHub can't be reached.` | then the commit is not on GitHub yet |
 | `… not all of it is in a commit. The rest is in <folder>.` | the files are still there |
 | `Writing PROGRESS on the card... not all of it: Kaneo refused a part.` or `not written, because …` | the card says less than usual |
@@ -760,9 +761,21 @@ Then: a second session of the Reviewer, with `Stuck:` and `attempt: 2 of 2` in i
 ### Step 6: slow, but at work (card D) — real
 
 1. Wait for `role started — QA`. Within a few minutes it runs `scripts/greet-for-long.sh`. Note the role's pid and the command's start: `ps -eo pid,etimes,args | grep greet-for-long`.
-2. Leave it alone. Do the first half of step 10 meanwhile.
+2. Set the switch to `login once investigator <D>`, before QA has been quiet for 15 minutes. Only the first look is imitated, and the switch goes back to `real` by itself.
+3. Leave QA alone. Do the first half of step 10 meanwhile.
 
-**Look for,** in the same INVESTIGATIONS comment: two more blocks, the numbers going on from step 7, each with `role: qa, the whole card`, `running: …greet-for-long.sh, for 15 minutes` (about 32 in the second), `result: working` and `temper did: left it alone`. The pid stays the same, and QA's report is accepted afterwards. `temper status` still names QA.
+**The first look, imitated:** it ends at once. Then, until the next look starts or QA prints something:
+
+| Where | Words |
+|---|---|
+| STATUS of D | `QA is quiet, and the Investigator could not look at it: Claude did not accept the sign-in on this machine (Failed to authenticate: …). To put that right: … temper looks again by itself, so leave the card where it is` |
+| `temper status` | `Claude can't sign in: see RIGTS-73.` |
+| INVESTIGATIONS | a block with `result: failed` and `temper did: left it alone` |
+| D and QA | In Progress, no NEEDS YOU, the same pid. A gets its replies as in step 10 |
+
+**Don't put anything right:** the login of the box works. The next look is real, and both lines go away with it.
+
+**The second look, real. Look for,** in the same INVESTIGATIONS comment, the numbers going on from step 7: one more block with `role: qa, the whole card`, `running: …greet-for-long.sh, for 15 minutes` (about 32 here), `result: working` and `temper did: left it alone`. The pid stays the same, and QA's report is accepted afterwards. `temper status` still names QA.
 **Wait:** 45 to 50 minutes for the command.
 **Failure:** the role is stopped; `stuck`; a block changed after it was written (compare two saved copies); a look changed the role's worktree.
 
@@ -790,6 +803,8 @@ If a role asks the user in place of the Tech lead, the reply is `🔧 temper: th
 **Failure:** a draft or reply only after D; one reply for each poll; a comment lost; "see the card" in place of the question; A starts beside D.
 
 ### Step 11d, optional: an archived card
+
+**Skip this one, as `not done`:** it needs the user's own hand in Kaneo, and they take no part in the test (2026-12-28).
 
 Only if the user archives **C** in Kaneo, when all else is done. Its pull request stays open.
 **Look for** in `temper logs --no-follow`: `watch: note — the card of <link> is not on the board any more, so temper only follows the pull request`, once, and not again in 3 more polls. The other cards go on: step 10's last comment on A (its point 6) can be written now, to show both at once. Then the user takes C out of the archive.
@@ -833,7 +848,7 @@ One row for each step, in `report.md`:
 | 5b | | | | | | imitated | | | |
 | 12 | | | | | | landing by hand, gate held | | | |
 | 7 | | | | | | hang imitated | | | |
-| 6 | | | | | | real | | | |
+| 6 | | | | | | first look imitated, the rest real | | | |
 | 10 | | | | | | real | | | |
 | 11d | | | | | | real | | | |
 
