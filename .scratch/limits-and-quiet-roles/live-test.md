@@ -2,7 +2,7 @@
 
 For a helper who knows nothing of how this was built. You play the user on a real board with real cards. Read all of it before you start.
 
-Written on 2026-12-28, and compared on the same day with the code at `2018258f`, in which tasks 1 to 8 and the final fixes are built. The words quoted here are those of the code. No line rests any more on code that did not exist. What only the test can show is said where it stands.
+Written on 2026-12-28, and compared on the same day with the code at `de2733f9`, in which tasks 1 to 8 and the final fixes are built. The words quoted here are those of the code. No line rests any more on code that did not exist. What only the test can show is said where it stands.
 
 - Box: `snrdev-temper-01`, user `dev`. Repo: `junayed711/temper-rig-ts` (private). Board: RIGTS, `satjighm1eyiw3dtzn6w9sgy`.
 - Worktree of the branch: `/Users/agent-zayaan/Developer/temper/.claude/worktrees/limits-and-quiet-roles`, called `$WT` here.
@@ -46,7 +46,7 @@ This is the whole list. Ask for all of it at once, before the start. Do nothing 
 
 ### 1.1 Is this script still right?
 
-Only when the build to test is newer than `2018258f`: `git -C $WT diff --stat 2018258f HEAD -- lib`. If one of these has changed, compare the words again: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/user-moves.ts`, `lib/watch/landing.ts`, `lib/session.ts`, `lib/team/core/ticket/`.
+Only when the build to test is newer than `de2733f9`: `git -C $WT diff --stat 2018258f HEAD -- lib`. If one of these has changed, compare the words again: `lib/vm/show-stop.ts`, `lib/vm/control.ts`, `lib/vm/waiting-cards.ts`, `lib/team/stop-in-words.ts`, `lib/team/walk-in-log.ts`, `lib/watch/user-moves.ts`, `lib/watch/landing.ts`, `lib/session.ts`, `lib/team/core/ticket/`.
 
 ### 1.2 The folder on the Mac
 
