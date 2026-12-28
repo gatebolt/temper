@@ -14,3 +14,8 @@
 | 10 | 2 | `lib/team/round.ts`, `whyTriedAgain` | without a transcript of the session that met the limit, PROGRESS says "its last session crashed" (by reading only) | |
 | 11 | 2 | `test/watch-claude-trouble.test.mjs` | no test has `columnOf` fail while the card is not listed | |
 | 12 | 2 | NEEDS YOU after a stop during a wait | says "while the Engineer was at work" | |
+| 13 | 2 | `lib/watch/cycle.ts`, `mayClaimNext` | the old STATUS stays while temper is paused or Safety Net isn't ready | |
+| 14 | 2 | `lib/watch/building.ts:47` | records of deleted or unwatched cards stay until temper restarts; harmless | |
+| 15 | 2 | `lib/watch/cycle.ts:76`, `mayClaimNext` | the name reads as a question, but it writes | |
+| 16 | 2 | `lib/watch/building.ts:49` | a finished card's `Next:` becomes "goes on where it stopped" | |
+| 17 | 2 | `lib/watch/building.ts:36` | no new test needs the ticket in the record (by reading) | |
