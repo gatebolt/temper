@@ -45,7 +45,8 @@ function threeWithoutProgress(): Looks {
 describe('how long a role is quiet before temper looks', () => {
   for (const [stall, minutes] of [
     [null, 15],
-    [5, 15],
+    [1, 1],
+    [5, 5],
     [60, 60],
   ] as const)
     test(`a stall limit of ${stall ?? 'none'} means ${minutes} minutes`, () => {
@@ -68,12 +69,17 @@ describe('when temper looks at a quiet role', () => {
     );
   });
 
-  test('again 15 minutes after the last look ended, also with a longer stall limit', () => {
+  test('the next look comes one stall time after the last one ended', () => {
     const { looks } = look(NEVER, 'working', { started: 60, ended: 70 });
-    for (const stall of [null, 60])
+    for (const [stall, next] of [
+      [1, 71],
+      [null, 85],
+      [60, 130],
+    ] as const)
       assert.deepEqual(
-        [84, 85].map((minutes) => isTimeAfter(minutes, { stall, looks })),
+        [next - 1, next].map((minutes) => isTimeAfter(minutes, { stall, looks })),
         [false, true],
+        `stall ${stall}`,
       );
   });
 
@@ -83,12 +89,20 @@ describe('when temper looks at a quiet role', () => {
       [59, 60].map((minutes) => isTimeAfter(minutes, { stall: 60, looks })),
       [false, true],
     );
+    assert.deepEqual(
+      [0, 1].map((minutes) => isTimeAfter(minutes, { stall: 1, looks })),
+      [false, true],
+    );
   });
 
   test('not before Claude takes requests again', () => {
     const { looks } = look(NEVER, 'failed', { started: 15, notBefore: SPOKE + 4 * HOUR });
     assert.deepEqual(
       [32, 239, 240].map((minutes) => isTimeAfter(minutes, { looks })),
+      [false, false, true],
+    );
+    assert.deepEqual(
+      [32, 239, 240].map((minutes) => isTimeAfter(minutes, { stall: 1, looks })),
       [false, false, true],
     );
   });

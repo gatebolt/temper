@@ -628,11 +628,11 @@ Run it again at any time to repair the setup.
 - **`temper auto-update on`** or **`off`** sets whether the VM updates itself each
   night, as [Update it](#update-it) says. `temper auto-update` says which is set.
 - **`temper limits`** shows the stall time and the cost limit per card.
-  `temper limits stall 30` sets how long a role is quiet before temper looks at it: at
-  least 15 minutes, which is also what `off` means;
-  `temper limits cost 40` stops building a card once its sessions have cost $40 (type it
-  without a `$`), and `off` removes that limit. A running watcher uses new limits from its
-  next card. See [Budgets](#budgets).
+  `temper limits stall 30` sets how long a role is quiet before temper looks at it, and
+  how long it waits before each next look: any whole number of minutes from 1. `off`
+  means the default, 15. `temper limits cost 40` stops building a card once its sessions
+  have cost $40 (type it without a `$`), and `off` removes that limit. A running watcher
+  uses new limits from its next card. See [Budgets](#budgets).
 - **`temper prune`** lists what is left on the VM of unlinked repos, and of cards that
   are Done or deleted in Kaneo, and asks before it deletes it. It keeps, and names,
   anything with work that GitHub doesn't have.
@@ -1194,19 +1194,23 @@ There is no total time limit, and no cost limit unless you set one:
 - **Cost.** `temper limits cost 40` caps a card at $40, summed over all its sessions.
   It is checked before each role starts, so one session can run past it. The card then
   goes to Blocked. A running watcher picks the change up from its next card.
-- **Stall.** A role that prints nothing for 15 minutes gets a look, and
-  `temper limits stall 30` makes that 30. The Investigator, in a session of its own beside
-  the role, reads the role's log and worktree, and looks at what runs on the machine. It
-  changes nothing there, and the role goes on meanwhile. A look takes at most 15 minutes,
-  and the next one comes 15 minutes after it ended, for as long as the role stays quiet.
-  What each look found is on the card, and its cost counts as the card's. When a look finds
-  the role stuck, or the fourth look in a row finds no progress, temper stops the role and
-  tries once more, in a new session that goes on from its work. The second time, the card
-  goes to Blocked. When Claude doesn't accept the sign-in or has a billing problem, the
-  Investigator can't look: temper leaves the role alone, the card's STATUS says what is wrong
-  and how to put it right, and `temper status` names the problem and the card. When a look
-  meets your usage limit or an outage of Claude, the role is left alone too, and STATUS and
-  `temper status` say why it can't be looked at, and when the next look comes at the earliest.
+- **Stall.** A role that prints nothing for the stall time gets a look. 15 minutes is the
+  default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
+  Investigator, in a session of its own beside the role, reads the role's log and
+  worktree, and looks at what runs on the machine. It changes nothing there, and the role
+  goes on meanwhile. A look takes at most 15 minutes. The next look comes that same time
+  after the last one ended, for as long as the role stays quiet. Use very short times,
+  such as 1, only for testing: four looks can then pass within minutes, so temper may stop
+  a slow but healthy role. A look that can't work, as when Claude isn't signed in, is
+  repeated just as often. What each look found is on the card, and its cost counts as the
+  card's. When a look finds the role stuck, or the fourth look in a row finds no progress,
+  temper stops the role and tries once more, in a new session that goes on from its work.
+  The second time, the card goes to Blocked. When Claude doesn't accept the sign-in or has
+  a billing problem, the Investigator can't look: temper leaves the role alone, the card's
+  STATUS says what is wrong and how to put it right, and `temper status` names the problem
+  and the card. When a look meets your usage limit or an outage of Claude, the role is left
+  alone too, and STATUS and `temper status` say why it can't be looked at, and when the
+  next look comes at the earliest.
 
 The team can't go on fixing the same step for ever: see
 [When something goes wrong](#when-something-goes-wrong). The cost limit counts fixes too.
@@ -1655,7 +1659,7 @@ It never merges.
 | Repo config | `.claude/temper.md` | permanent |
 | Kaneo key file | `~/.config/temper/kaneo`, on your own machine | permanent; mode 600 or 400 |
 | AI Snr Dev's sign-in | `~/.config/temper/kaneo-bot`, on the VM | until `temper uninstall` deletes temper's files; mode 600 |
-| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it; absent means 15) and `cardCostLimitUsd` (absent means no limit), both set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
+| Watcher settings | `~/.config/temper/watch.json`, on the VM | until `temper uninstall` deletes temper's files; optional: `stallMinutes` (how long a role is quiet before temper looks at it, and the wait before each next look: a whole number from 1; absent means 15) and `cardCostLimitUsd` (absent means no limit), both set by `temper limits`, `uploadLimitBytes`, `watch` (see [Limit a watcher to some boards](#limit-a-watcher-to-some-boards)) and `autoUpdate` (set by `temper auto-update`). Any other key is refused, naming it and the file |
 | Watcher service | `~/.config/systemd/user/temper-watch.service` | until `temper uninstall` |
 | Watcher state | `~/.local/state/temper-watch/` | until `temper uninstall` deletes temper's files: card budgets, open PRs, transcripts, `status.json`, Safety Net |
 | Watcher event log | `~/.local/state/temper-watch/events.log` | the same; `temper logs` shows it |

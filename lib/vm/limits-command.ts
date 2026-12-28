@@ -24,23 +24,16 @@ const ZERO = {
 const MINUTE = 60_000;
 const MAX_DOLLARS = 1e9;
 const USAGE = 'say which: temper limits stall <minutes>|off or temper limits cost <dollars>|off';
-const SHORTEST_STALL = ': temper looks at a quiet role after 15 minutes at the earliest.';
 const LATER = 'A running watcher uses it from its next card.';
 
 export function said(which: Which, value: number | null): string {
-  if (which === 'stall') return `${stallInUse(value)} min`;
+  if (which === 'stall') return `${quietMsFrom(value) / MINUTE} min`;
   return value === null ? 'off' : `$${value.toFixed(2)}`;
 }
 
-function stallInUse(minutes: number | null): number {
-  return quietMsFrom(minutes) / MINUTE;
-}
-
-const isTooShort = (minutes: number): boolean => minutes < stallInUse(minutes);
-
-function stallAnswer(asked: number | null): string {
-  if (asked === null) return `Stall set to ${said('stall', null)}, the shortest time.`;
-  return `Stall set to ${said('stall', asked)}${isTooShort(asked) ? SHORTEST_STALL : `. ${LATER}`}`;
+function stallAnswer(value: number | null): string {
+  const note = value === null ? ', the default' : '';
+  return `Stall set to ${said('stall', value)}${note}. ${LATER}`;
 }
 
 function costAnswer(value: number | null): string {
@@ -65,12 +58,12 @@ function parseValue(which: Which, text: string): number | null | undefined {
 }
 
 async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
-  const asked = parseValue(which, text);
-  if (asked === undefined) {
+  const value = parseValue(which, text);
+  if (value === undefined) {
     vm.err(BAD[which]);
     return 1;
   }
-  if (asked === 0) {
+  if (value === 0) {
     vm.err(ZERO[which]);
     return 1;
   }
@@ -85,10 +78,8 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
     return 1;
   }
   const key = KEYS[which];
-  const value = which === 'stall' && asked !== null ? stallInUse(asked) : asked;
   if (current[key] === value) {
-    const why = which === 'stall' && asked !== null && isTooShort(asked) ? SHORTEST_STALL : '.';
-    vm.out(`The ${which} limit is already ${said(which, value)}${why}`);
+    vm.out(`The ${which} limit is already ${said(which, value)}.`);
     return 0;
   }
   await locked(vm, 'limits', async (own) => {
@@ -98,7 +89,7 @@ async function setLimit(vm: Vm, which: Which, text: string): Promise<number> {
       now: () => new Date(own.now()),
     });
   });
-  vm.out(which === 'stall' ? stallAnswer(asked) : costAnswer(value));
+  vm.out(which === 'stall' ? stallAnswer(value) : costAnswer(value));
   return 0;
 }
 
@@ -109,7 +100,8 @@ export const limits: Command = {
 
 Show the stall time and the cost limit per card, or set one.
 
-  stall <minutes>  How long a role is quiet before temper looks at it: at least 15. Off means 15.
+  stall <minutes>  How long a role is quiet before temper looks at it, and then between
+                   looks: a whole number from 1. Off means 15.
   cost <dollars>   Stops building a card once its sessions have cost that much.
   off              Removes the cost limit, or sets the stall time back to 15.
 

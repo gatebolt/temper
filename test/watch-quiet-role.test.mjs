@@ -101,8 +101,8 @@ test('a quiet role gets a look, and is left alone while it works', async () => {
   assert.deepEqual(worktreesOf(t), [WORKTREE]);
 });
 
-test('the stall time in watch.json is how long a role is quiet before a look, and never less than 15 minutes', async () => {
-  for (const [watch, minutes] of [['{}', 15], ['{"stallMinutes": 5}', 15], ['{"stallMinutes": 60}', 60]]) {
+test('the stall time in watch.json is how long a role is quiet before a look', async () => {
+  for (const [watch, minutes] of [['{}', 15], ['{"stallMinutes": 1}', 1], ['{"stallMinutes": 60}', 60]]) {
     const { opts } = await setup({ watch });
     assert.equal(resolveOptions(opts, memoOf(opts)).limits.quietMs, minutes * MINUTE, watch);
     await fake.close();
