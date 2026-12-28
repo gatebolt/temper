@@ -61,3 +61,6 @@
 | 57 | 6b | `core/rules-beyond-keys.ts`, QA | a broken change that touches none of the card's criteria can only be told in QA's summary, not fail the card; the Check can block (ruling: stays) | |
 | 58 | 6b | `core/pull-request/public-words.ts` | a route such as `/home/settings`, and `~3/4`, become a folder, so such a question is unclear on the pull request | |
 | 59 | 5b | `lib/watch/pull-requests-again.ts` | only the state folder is lost and the clone keeps the branch: a card merged meanwhile doesn't move to Done by itself (follows from the fix of the second build, not tested) | |
+| 60 | 5b | `lib/watch/pull-requests-again.ts` | a landing without drafts that was cut between `openPr` and `prs.track`, and merged while temper was off, isn't moved to Done (by reading) | |
+| 61 | 5b | `pull-requests-again.ts:139` | the check of the clone's branch on the way by the `PR: ` line has no test | |
+| 62 | 6b | `core/pull-request/public-words.ts` | still shown: paths with escaped slashes, the rest of a path after a space, private IPv6, and a home of one folder right after a colour code | |
