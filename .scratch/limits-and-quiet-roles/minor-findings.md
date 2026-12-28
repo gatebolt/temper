@@ -33,3 +33,6 @@
 | 29 | 3b | `lib/team/saved-looks.ts` | at the last chance, when the start message can't be uploaded, the look's stderr and snapshots are deleted without being uploaded (by reading) | |
 | 30 | 3b | `lib/team/saved-looks.ts` | a look kept for the next write after an outage never gets a time entry (by reading) | |
 | 31 | 3b | `lib/watch/time-entries.ts`, `logTime` | its own note can throw on a full disk (by reading) | |
+| 32 | 4 | `lib/team/cited-lines.ts:10` | `localhost:5432 — …` and `14:05 — …` have the form of a line in a file, so such a look is `failed` (probed); the rules allow neither form | |
+| 33 | 4 | `lib/team/card-ticket.ts:61` | finding 28 is left in one order: an outage at a last chance, then a refusal for good, drops the wrong look (by reading). Finding 28 itself is fixed in task 4 | |
+| 34 | 4 | `lib/team/round.ts:103` | a refused report whose leftover git was killed keeps `index.lock`, and the next note then Blocks the card | |
