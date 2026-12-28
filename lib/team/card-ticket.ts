@@ -15,6 +15,8 @@ export type CardTicket = {
   write(changes: Partial<CardStory>): Promise<void>;
   // For a write that is not made again: the next one also makes its changes.
   keepUnwritten(): void;
+  // For a write that Kaneo refused for good: no later one makes its changes.
+  dropUnwritten(): void;
   // For what only keeps the ticket up to date: Kaneo refusing it for good is a note. Gives whether it was written.
   tryToWrite(changes: Partial<CardStory>): Promise<boolean>;
   // Leaves the story as it is: a failed write may still have to put its changes on the ticket.
@@ -55,6 +57,10 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     write,
     keepUnwritten() {
       story = lastTried;
+    },
+    dropUnwritten() {
+      lastTried = storyToChange();
+      saveStory(options, card.ticket, lastTried);
     },
     async tryToWrite(changes) {
       return (await whyRefused(options, card, () => write(changes))) === null;

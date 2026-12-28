@@ -44,7 +44,10 @@ async function putOnCard(build: Build, look: SettledLook, isLastChance: boolean)
     const keptAt = log === null ? '' : `; its log is kept at ${log}`;
     say(build, `${what}${isOutOfReach ? ' yet' : ''}: ${reasonOf(err, o)}${keptAt}`);
     // Every later write would send what Kaneo refuses for good again, those of the role too.
-    if (!isOutOfReach) return 'left out';
+    if (!isOutOfReach) {
+      attempt(build, 'its text is still in the story file', () => ticket.dropUnwritten());
+      return 'left out';
+    }
     ticket.keepUnwritten();
     return 'in the next write';
   }

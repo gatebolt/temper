@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
@@ -73,6 +73,7 @@ test('a look that is refused takes no other look with it', async () => {
       if (changes.steps.some(({ text }) => text.includes('the Architect'))) throw TOO_LARGE;
       story = { ...story, ...changes };
     },
+    dropUnwritten() {},
   };
   const lookAt = (worker) => ({ at: 0, worker, quietMinutes: 15, verdict: { result: 'failed', cause: 'no disk' }, session: null });
   const posts = [];
@@ -83,6 +84,26 @@ test('a look that is refused takes no other look with it', async () => {
   while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
   assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);
   assert.deepEqual(posts, ['KAN-1 watch: note — the look at the Architect is not on the card: too large']);
+});
+
+test('a look that Kaneo refuses for good does not come back when the card is stopped right after it', async () => {
+  const { t } = await quietArchitect(SAYS_WORKING);
+  refuseEdits(t, TOO_LARGE, isAboutALook);
+  pass(t, 15);
+  await t.pollUntil(() => LOOK_LEFT_OUT.test(logOf(t)), 'the refusal');
+  const { unlabel } = t.ctx.board;
+  let failed = 0;
+  t.ctx.board.unlabel = async (...args) => {
+    failed += 1;
+    if (failed === 1) throw DOWN;
+    return unlabel(...args);
+  };
+  await t.build.stop(t.ctx, WHY);
+  assert.ok(failed > 0);
+  assert.equal(reportsFrom(t, 'the Architect'), 1);
+  assert.match(t.comment('PROGRESS'), /^now: stopped at /m);
+  assert.doesNotMatch(readFileSync(t.storyFile, 'utf8'), /Investigator/);
+  assert.equal(await t.column(), 'Blocked');
 });
 
 test('a saved look has its time entry, and its files are deleted', async () => {
