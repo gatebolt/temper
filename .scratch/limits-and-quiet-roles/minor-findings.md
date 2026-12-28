@@ -37,3 +37,7 @@
 | 33 | 4 | `lib/team/card-ticket.ts:61` | finding 28 is left in one order: an outage at a last chance, then a refusal for good, drops the wrong look (by reading). Finding 28 itself is fixed in task 4 | |
 | 34 | 4 | `lib/team/round.ts:103` | a refused report whose leftover git was killed keeps `index.lock`, and the next note then Blocks the card | |
 | 35 | 4 | `test/team-stopped-cards.test.mjs:477` | the save now fails in `removeIndexLock`, so `git merge --abort`, which the name of the test is about, never runs | |
+| 36 | 5a | `lib/watch/card-speaker.ts`, `send` | temper is killed inside the sending, and CI is green again (or the comment deleted) at the restart: STATUS stays false, and the card can stay in In Progress for good (probed). Look at it first | |
+| 37 | 5a | `withNewestCodeReviewed` | after an unclear walk, comments that were answered count as unread; a card held only for an owed reply goes to the Tech lead with nothing new (by reading) | |
+| 38 | 5a | `lib/team/finished-again.ts`, `held-again.ts`, `cut-off-cards.ts` | eight small breaks that the two main test files don't notice; listed in review 5a, minor 6 | |
+| 39 | 5a | `lib/team/restored-card.ts`, `restore` | GitHub's comments are read before the criteria and the worktree, so for a half-built card a GitHub that is down is met first | |
