@@ -67,7 +67,7 @@ const LONGEST_COMMAND = 300;
 const NOT_IN_TIME = 'it had not finished after 15 minutes, and temper stopped it';
 
 export const NO_LOOK: Look = {
-  soFar: { withoutProgress: 0, lastLookAt: null, lastLook: null, notBefore: null },
+  soFar: { withoutProgress: 0, lastLookAt: null, lastLook: null, notBefore: null, waitsInARow: 0 },
   hindrance: null,
   running: null,
   unsaved: [],
@@ -157,7 +157,8 @@ async function startLook(build: Build, ctx: Ctx, watched: Watched) {
     const team = { options: o, safetyNetDir: build.m.safetyNet as string, clone: ctx.clone, projectId: ctx.projectId };
     const session = await startRole(team, order);
     say(build, `role started — the Investigator, about ${worker}, on ${order.model}`);
-    return { look: { ...look, running: { ...start, session, worktree, tip } }, ended: null };
+    const soFar = looksSince(look.soFar, watched.lastActivityAt);
+    return { look: { ...look, soFar, running: { ...start, session, worktree, tip } }, ended: null };
   } catch (err) {
     const reason = reasonOf(err, o);
     attempt(build, 'its worktree is still there', () => worktree?.remove());
@@ -271,7 +272,7 @@ function withSettled(look: Look, settled: SettledLook): Look {
 
 // What is done here is done once, however often the card has to be written again.
 function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnded, whyStopped: string): Outcome {
-  const { o, m, card, branch } = build;
+  const { o, m, card, branch, look } = build;
   const { session, worktree, worker } = running;
   const { order, startMessage } = session;
   // A token rotated while the session ran must be known before its log is redacted.
@@ -288,8 +289,8 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   );
   // What cannot be deleted now goes at the next start of temper.
   attempt(build, 'its worktree is still there', () => worktree.remove());
-  const trouble =
-    result.kind === 'unavailable' ? troubleWith(result.why, { now: o.now(), triesSoFar: 0, errorText, branch }) : null;
+  const at = { now: o.now(), triesSoFar: look.soFar.waitsInARow, errorText, branch };
+  const trouble = result.kind === 'unavailable' ? troubleWith(result.why, at) : null;
   const hindrance = trouble === null ? null : { trouble, errorText };
   return { verdict, hindrance, session: { order, startMessage, ended, report, log } };
 }

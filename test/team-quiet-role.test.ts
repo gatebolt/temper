@@ -12,7 +12,7 @@ import {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const SPOKE = Date.UTC(2026, 11, 28, 12, 0);
-const NEVER: Looks = { withoutProgress: 0, lastLookAt: null, lastLook: null, notBefore: null };
+const NEVER: Looks = { withoutProgress: 0, lastLookAt: null, lastLook: null, notBefore: null, waitsInARow: 0 };
 const CAUSE = 'the import test printed nothing';
 
 const verdict = (result: Verdict['result']): Verdict => ({ result, cause: CAUSE, evidence: ['ps -ax — nothing'] });
@@ -133,6 +133,7 @@ describe('what a look means', () => {
       lastLookAt: SPOKE + 68 * MINUTE,
       lastLook: `working, ${CAUSE}`,
       notBefore: null,
+      waitsInARow: 0,
     });
   });
 
@@ -170,16 +171,42 @@ describe('what a look means', () => {
       assert.deepEqual([looks.withoutProgress, looks.lastLook, stopBecause], [0, null, null]);
     });
 
-  test('a failed look changes only when it ended and when the next one may start', () => {
+  test('a failed look changes only when it ended, when the next one may start and how many waits there were', () => {
     const before = threeWithoutProgress();
     const notBefore = SPOKE + 4 * HOUR;
     const { looks, stopBecause } = look(before, 'failed', { started: 66, ended: 67, notBefore });
     assert.equal(stopBecause, null);
-    assert.deepEqual(looks, { ...before, lastLookAt: SPOKE + 67 * MINUTE, notBefore });
+    assert.deepEqual(looks, { ...before, lastLookAt: SPOKE + 67 * MINUTE, notBefore, waitsInARow: 1 });
   });
 
   test('a failed look after the role spoke does not bring the old count back', () => {
     const failed = look(threeWithoutProgress(), 'failed', { started: 75, ended: 76, spoke: 60 }).looks;
     assert.deepEqual([failed.withoutProgress, failed.lastLook], [0, null]);
+  });
+});
+
+describe('how many looks in a row Claude took no requests for', () => {
+  const failedLook = (looks: Looks, started: number, spoke = 0) =>
+    look(looks, 'failed', { started, spoke, notBefore: SPOKE + 4 * HOUR }).looks;
+  const twoWaits = () => failedLook(failedLook(NEVER, 15), 32);
+
+  test('each such look adds 1', () => {
+    assert.equal(failedLook(NEVER, 15).waitsInARow, 1);
+    assert.equal(twoWaits().waitsInARow, 2);
+  });
+
+  for (const result of ['working', 'failed'] as const)
+    test(`a look that is "${result}" and has nothing to wait for starts the count again`, () => {
+      assert.equal(look(twoWaits(), result, { started: 49 }).looks.waitsInARow, 0);
+    });
+
+  test('a role that speaks during such a look starts the count again', () => {
+    assert.equal(failedLook(twoWaits(), 49, 50).waitsInARow, 0);
+  });
+
+  test('a role that spoke since the last look starts the count again', () => {
+    assert.equal(looksSince(twoWaits(), SPOKE).waitsInARow, 2);
+    assert.equal(looksSince(twoWaits(), SPOKE + 40 * MINUTE).waitsInARow, 0);
+    assert.equal(failedLook(twoWaits(), 49, 40).waitsInARow, 1);
   });
 });
