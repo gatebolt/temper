@@ -186,7 +186,7 @@ export type StatusFile = {
   watcherPaused: { since: string; idle: true } | null;
   kaneoRequestsLastMinute: number;
   actingAs: { name: string; email: string } | null;
-  // Why temper starts no role now. `until` is null when it waits for the user.
+  // What keeps temper from using Claude now. `until` is null when it waits for the user.
   waitsFor: {
     what: 'limit' | 'outage' | 'login' | 'billing' | 'claude-missing';
     until: string | null;
