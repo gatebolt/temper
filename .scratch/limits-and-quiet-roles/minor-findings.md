@@ -52,3 +52,9 @@
 | 48 | 5b | `lib/watch/pull-requests-again.ts` | a new build can still start on a new computer: merged before it ever landed (no `PR: ` line), branch deleted, card in Ready. Reading each Ready card once at a start closes it | |
 | 49 | 5b | the same | after a merge and a restart, a card that the user brings from Done to Ready goes to Done once more; the second time it is built | |
 | 50 | 5b | `finished-again.ts` | after a rebase of the whole branch, a question of the build and its `Answer:` are not kept, so the role may ask again (by reading) | |
+| 51 | 6a | `lib/watch/seen-comments.ts:59` | a waiting card that the user drags to In Review and by hand back to In Progress is told "as soon as it can", though an idle temper starts at once | |
+| 52 | 6a | the same line | the comment "Not there yet when Kaneo refused the move" doesn't say what "there" is | |
+| 53 | 6a | `README.md:894` | "while the card waits for its turn" doesn't say that this needs the card in In Progress | |
+| 54 | 5b | `lib/watch/pull-requests-again.ts:126`, `block` | Kaneo takes the move to Blocked and then fails on its comment: the reason is never said (probed) | |
+| 55 | 5b | the same function | it doesn't look whether the user moved the card meanwhile (probed); `blockWhereItIs` does | |
+| 56 | 5b | `pull-requests-again.ts:88` | a new computer during a second build of a merged card gives Done; needs `mergedAt` from `findPr` | |
