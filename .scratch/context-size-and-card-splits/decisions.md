@@ -82,3 +82,17 @@ QA and the Check, once, on everything together
 - When the fresh role's memory fills up too, it **carries on past the limit until it is done**, and the card's FULL MEMORY part says so.
 - It comes to the user **only if it makes no progress**, the same as for split tasks.
 - How temper tells (Claude's reading, for the user to correct): each time the memory of that role fills up again, temper looks for a new commit of the role or a new change to its files since the time before. With none, temper stops it and the card goes to the user. A role such as the Reviewer writes its report only at the end, so the first time it fills up is not judged.
+
+🔧 temper: **Grill decision 8 (user, 2026-12-28): when the user moves a sub-ticket, the user's move wins.** It replaces the spec's line that temper leaves a moved sub-ticket "until its next own move".
+
+- **To Done or Backlog:** temper stops work on that sub-ticket and never moves it back. The parent is built without it.
+- **Any other move** is treated like the user's move of a normal card today.
+
+**What follows from it (Claude's reading, for the user to correct):**
+- *Built without it:* its criteria no longer count for the parent's QA and Check, and the parent's STATUS and the pull request say what was left out.
+- *Already built parts:* tasks of it that are finished and reviewed stay on the branch. A task that is only half done is taken out again with a new commit, so no unreviewed code reaches the pull request.
+- *Any other move, while it is being built:* the role is stopped, its work is saved and the parent waits, as a moved card does today. Ready brings it on.
+- *Any other move, while it waits for its turn:* the other sub-tickets go on. If it is the only one left, the parent goes to Blocked and says so.
+- *Back to Ready after Done or Backlog:* it counts again, as long as the parent's docs have not started.
+- *Nothing left to build:* when every sub-ticket was taken out and nothing was built, the parent goes to Blocked and asks.
+- temper's own moves are remembered, so only the user's moves count as the user's.

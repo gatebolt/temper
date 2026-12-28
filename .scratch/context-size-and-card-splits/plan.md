@@ -65,6 +65,7 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 - The limit is 200,000 tokens by default, 100,000 at the lowest, and the warning is at 60% of the limit.
 - A full memory is never a failure and never uses up a try.
 - Temper splits a card once. A sub-ticket over 5 points goes to the user.
+- The user's move of a sub-ticket wins: Done or Backlog takes it out for good, any other move works as for a normal card. temper never moves it back.
 - Everything the user must answer or read as a question is on the parent.
 - Everything written to a card is redacted before it is cut to size. Every git command goes through `safeGit` or `runGit`.
 - Each new test is seen failing first. Fakes also misbehave. Each join has a contract test.
@@ -75,7 +76,7 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 
 1. **The role ends by itself in the moment that temper wants to stop it:** its report counts, and nobody is asked to split a finished task. (Task 3)
 2. **temper ends between making the first and the second sub-ticket, or Kaneo makes one and loses the reply:** exactly one sub-ticket for each piece in the end. (Task 6)
-3. **The user moves, renames or deletes a sub-ticket while the parent is built:** the build goes on, and no sub-ticket is claimed, Blocked or built by itself. (Tasks 7 and 8)
+3. **The user moves a sub-ticket in the same moment that temper moves it:** the user's move wins, and no sub-ticket is claimed, Blocked or built by itself. (Tasks 7 and 8)
 4. **The user edits the parent's criteria after the split:** the split's own criteria go on counting, and the parent is not asked again. (Task 5)
 5. **An open pull request from before the update has a saved story without the new part:** upkeep and landing still write its card. (Task 4)
 
@@ -128,12 +129,13 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 | new `lib/team/sub-tickets.ts` | make the sub-tickets, one write a step | 6 | 90 | 180 |
 | `build.ts`, `build-phases.ts`, `restored-place.ts`, `restored-card.ts`, `progress.ts`, `read-progress.ts` | the phase, the event `split-made`, going on half-way | 6 | 60 | 120 |
 | new `lib/watch/sub-tickets.ts` | take them out of `ctx.cards`; follow the parent to Backlog or Done | 7 | 45 | 90 |
-| new `lib/team/sub-ticket-columns.ts` | move each one as its part goes on | 7 | 45 | 90 |
+| new `lib/team/sub-ticket-columns.ts` | move each one as its part goes on, and tell the user's moves from temper's | 7 | 60 | 120 |
+| new `lib/team/left-out-piece.ts`; `pieces.ts`, `next-step.ts`, `progress.ts`, `read-progress.ts`, `walk-the-chain.ts`, `card-worktree.ts` | build without a piece: stop, undo the half-done task, drop its criteria | 7 | 90 | 180 |
 | `watch/boards.ts`, `building.ts`, `time-entries.ts`, `workflow.ts`, `claim.ts` | use both | 7 | 30 | 60 |
 | new `lib/team/card-tickets.ts` | which ticket a role's note, report, files and full memory go to | 8 | 85 | 170 |
 | `role-steps.ts`, `card-build.ts`, `core/ticket/story-changes.ts` | write through it; the overview on the parent | 8 | 60 | 120 |
 | evals, README | no code | 9 | — | — |
-| **Total** | | | **1,230** | **about 2,460** |
+| **Total** | | | **1,335** | **about 2,670** |
 
 Paths without a folder are in `lib/team/`. Tests are not counted.
 
@@ -149,6 +151,7 @@ export function warnsAt(limit: number): number; // 60%
 // core/decisions/history.ts: two new events
 | { kind: 'memory-full'; worker: Worker; soFar: RoundSoFar; tip: string; tokens: number | null; next: 'split' | 'fresh' }
 | { kind: 'split-made'; tickets: readonly string[] } // in the order of the pieces
+| { kind: 'piece-moved'; ticket: string; to: 'left-out' | 'held' | 'back'; undone: CommitRange | null } // by the user
 
 // core/decisions/when-full.ts
 export type WhenFull = 'split' | 'fresh' | 'carry-on' | 'ask-user';
@@ -157,7 +160,7 @@ export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull
 export function tasksFromSplits(events: readonly CardEvent[]): ReadonlySet<number>;
 
 // core/decisions/pieces.ts: null when the card is not split
-export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' };
+export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' | 'held' | 'left-out' };
 export function piecesOf(progress: Progress): readonly Piece[] | null;
 export function pieceOfTask(progress: Progress, task: TaskRef): Piece | null; // null: the parent's
 export function pieceToPlan(progress: Progress): Piece | null;
@@ -287,13 +290,18 @@ export type FullMemory = {
 
 **Rules**
 - Every read of the board goes through one function that puts the cards with the label `sub-ticket` and a parent in `subTickets`.
-- A piece is Ready while it waits, In Progress from its first task, Done when all its tasks are finished. temper moves a sub-ticket only when its piece's state changes, so where the user puts it stands until then. A move that Kaneo refuses for good is a note, not a stop.
+- A piece is Ready while it waits, In Progress from its first task, Done when all its tasks are finished. temper reads a sub-ticket's column just before it moves it, and moves it only from where temper itself last put it. That column is kept in the parent's saved story. A move that Kaneo refuses for good is a note, not a stop.
+- **Moved by the user to Done or Backlog, and not finished:** the piece is `left-out`. A role at work on it is stopped, a half-done task's commits are undone with a new commit, its finished tasks stay, and its criteria leave those of the card. The next Tech lead, the docs, QA and the Check are told. temper never moves it again. A finished piece that is moved changes nothing.
+- **Moved by the user anywhere else:** the piece is `held`, as a moved card is today. While it is being built, the role is stopped, its work saved, and the parent waits. While it waits, the other pieces go on. When only held pieces are left, the parent is Blocked and names them. Ready brings it on.
+- **Moved back to Ready after Done or Backlog:** the piece counts again until the docs have started. After that the parent's STATUS says that it is too late.
+- **Every piece left out and nothing built:** the parent is Blocked and asks.
+- PROGRESS lines, read back exactly: `you: took KAN-42 out`, `you: put KAN-42 on hold`, `you: brought KAN-42 back`, with the range of an undo.
 - A fix after the last piece moves no sub-ticket.
-- When the parent is in Backlog or Done by the user's hand, sub-tickets that are not Done follow it. When the parent goes on, they go back to their piece's column.
+- When the parent is in Backlog or Done by the user's hand, sub-tickets that are not Done follow it. When the parent goes on, those that temper moved go back to their piece's column, and those that the user moved stay.
 - A deleted sub-ticket is noted once on the parent, and the build goes on.
 - A Story that a person put under a parent is still refused as today.
 
-- [ ] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked, and after a restart; the columns through a whole build; the user moves one, and deletes one (Review Focus 3); the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until the parent is merged.
+- [ ] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked, and after a restart; the columns through a whole build; the user moves one to Done, to Backlog and to Grilling, each while it waits and while it is built; the same in the moment that temper moves it (Review Focus 3); a half-done task of a left-out piece is not in the pull request; QA and the Check pass without its criteria; one brought back; all left out; temper killed around the undo; the user deletes one; the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until the parent is merged.
 - [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): move sub-tickets along with their parent`.
 
 ### Task 8: The details on the sub-ticket, the questions on the parent

@@ -69,6 +69,9 @@ A card over 5 points becomes a parent with sub-tickets. temper builds them one a
 36. As the user, I want work that was built before the split to stay on the branch.
 37. As the user, I want a sub-ticket that turns out to be over 5 points to come to me, as a card is split only once.
 38. As the user, I want to be asked when the card can't be split by the rules.
+38a. As the user, I want to take a sub-ticket out by moving it to Done or Backlog, so that the parent is built without it and temper never moves it back.
+38b. As the user, I want any other move of a sub-ticket to work like a move of a normal card, so that there is one rule to know.
+38c. As the user, I want the parent and the pull request to say what was left out, and no half-done code of it in the pull request.
 39. As the user, I want a card that waits for the parent to wait until the whole parent is merged.
 
 ### After temper ends
@@ -103,7 +106,8 @@ A card over 5 points becomes a parent with sub-tickets. temper builds them one a
 - There is one plan. The Tech lead plans one sub-ticket at a time and adds its tasks after the finished ones, so task numbers are never used twice and the existing rule for finished tasks holds. The plan must cover the criteria of every sub-ticket planned so far.
 - After the last sub-ticket, the card goes on as any card: Tech writer, QA, Check, landing. A fix after that belongs to the parent, and the sub-tickets stay in Done.
 - Making the sub-tickets is one step per write, and a repeat finds what is already there.
-- temper goes by the parent's column. When the user moves a sub-ticket, temper leaves it until its next own move. When the user ends the parent (Backlog or Done), the unfinished sub-tickets go to the same column.
+- **The user's move of a sub-ticket wins.** To Done or Backlog: temper stops work on it, never moves it back, and builds the parent without it. Any other move is treated like the user's move of a normal card today. Decision 8 says what follows from this.
+- temper remembers its own moves, so that it never takes one for the user's. When the user ends the parent (Backlog or Done), the unfinished sub-tickets follow, and those that temper moved this way come back with the parent.
 - A sub-ticket that the user deletes does not stop the build: its details go on the parent.
 - Epics and Initiatives are still refused, as are Stories that a person put under a parent.
 
