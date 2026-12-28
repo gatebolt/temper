@@ -5,7 +5,17 @@ import { finishing } from './finishing.ts';
 import { clearPause, readPause, takePause } from './pause.ts';
 import type { Pause } from './pause.ts';
 import { limited } from './programs.ts';
-import { UNIT, activity, isEnabled, readStatus, serviceState, stateOf, switchService, unfit } from './service.ts';
+import {
+  UNIT,
+  activity,
+  isEnabled,
+  isWatcherUp,
+  readStatus,
+  serviceState,
+  stateOf,
+  switchService,
+  unfit,
+} from './service.ts';
 import { atWork } from './show-stop.ts';
 import { Cancelled } from './terminal.ts';
 
@@ -27,7 +37,7 @@ function hold(vm: Vm, by: Pause['by']): Pause {
 async function busyWith(vm: Vm, { since }: Pause): Promise<{ text: string; card: CurrentCard | null } | null> {
   const active = await activity(limited(vm));
   // Between two restarts nothing runs, and a watcher that starts again finds the pause.
-  if (stateOf(active) !== 'running' || active === 'activating') return null;
+  if (!isWatcherUp(active)) return null;
   const report: (Partial<Omit<StatusFile, 'current'>> & { current?: CurrentCard | null }) | null = readStatus(vm);
   const card = report?.current;
   if (card) {

@@ -667,8 +667,9 @@ goes to Blocked after the next start.
 
 `temper start` ends with the cards that wait for you and what each one needs, such as
 `Waiting for you: TEMPER-200 (move it to Ready), TEMPER-198 (answer its question).` It
-waits up to 30 seconds until the watcher has read the boards. `temper status` shows the
-same in its `Blocked:` line. "See the card" means that temper doesn't know what the card
+waits up to 30 seconds until the watcher has read the boards. A board that it couldn't
+read has a line of its own, `Not read:`, with the reason, and its cards aren't listed.
+`temper status` shows the cards in its `Blocked:` line. "See the card" means that temper doesn't know what the card
 needs, or that Ready and an answer are not enough. While temper is off, `temper resume`
 ends a pause and tells you to type `temper start`.
 

@@ -122,10 +122,10 @@ Switch the watcher off now. A card being built is cut off and goes to
 Blocked, and is not built again until you act on its NEEDS YOU comment. A pull
 request being opened is opened after temper start.
 
-It shows each step once it is done, such as saving the
-unfinished work, and then where the card is and how to go on with it.
-The watcher stays off until temper start, also after a reboot, and open PRs
-aren't followed meanwhile. To let the card finish, use temper pause.`,
+It shows each step once it is done, such as saving the unfinished work, and then
+where the card is and how to go on with it. The watcher stays off until temper
+start, also after a reboot, and open PRs aren't followed meanwhile. To let the
+card finish, use temper pause.`,
   async run(args, vm) {
     takesNothing(args);
     const active = await activity(vm);
@@ -178,8 +178,9 @@ It comes back after a reboot too. A paused watcher stays paused: temper resume
 ends that. It also puts this version's service file in place, unless the
 service runs another copy of temper.
 
-It ends with the cards that wait for you and what each one needs. It waits up
-to 30 seconds until the watcher has read the boards.`,
+It ends with the cards that wait for you and what each one needs, and names each
+board that it couldn't read. It waits up to 30 seconds until the watcher has read
+the boards.`,
   async run(args, vm) {
     takesNothing(args);
     if (isBusy(vm)) return 1;
@@ -202,7 +203,6 @@ to 30 seconds until the watcher has read the boards.`,
       if (err instanceof Cancelled) throw err;
       vm.err(`${NOT_RENEWED}: ${(err as Error).message}`);
     }
-    const startedAt = isWatcherUp(active) ? null : vm.now();
     await enable(vm);
     if (active === 'activating') {
       vm.out('The watcher ended by itself and systemd is starting it again: temper logs shows why it ended.');
@@ -213,7 +213,7 @@ to 30 seconds until the watcher has read the boards.`,
     if (other) vm.out(`The service runs another copy of temper: ${other}. temper install moves it to this one.`);
     const paused = pausedNote(vm);
     if (paused) vm.out(paused);
-    vm.out(await waitingCards(vm, startedAt));
+    (await waitingCards(vm)).forEach(vm.out);
     return 0;
   },
 };

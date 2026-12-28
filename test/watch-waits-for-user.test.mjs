@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
+import { statePaths } from '../lib/paths.ts';
+import { waitingCards } from '../lib/vm/waiting-cards.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { FAILS, GATE, HANG, SKILLS, DONE, teamScript } from './helpers/build-rig.mjs';
+import { fakeVm } from './helpers/fake-vm.ts';
 import { asksUser } from './helpers/fix-sessions.mjs';
 import { inColumn, kill, stopWatchers, watch } from './helpers/team-watcher.mjs';
+import { temperProcess } from './helpers/temper-process.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 import { finishCard, project, setup, start, story } from './helpers/watch-setup.mjs';
 
@@ -75,4 +79,40 @@ test('an Initiative that is Blocked because of its cards does not wait for the u
   await runCycle(t.opts);
   assert.ok(t.status().blocked.includes('KAN-1'));
   assert.deepEqual(waiting(t).map(({ ticket }) => ticket), ['KAN-3', 'KAN-4']);
+});
+
+// As temper start prints it, of the report that a new watcher has written.
+async function printed(ctx, t) {
+  const { pid } = await temperProcess(ctx, 'run');
+  writeFileSync(statePaths(t.home).pid, `${pid}\n`);
+  await runCycle(t.opts);
+  return waitingCards({ ...fakeVm().vm, home: t.home });
+}
+const blockedOnBoth = () => setup({ cards: [story({ column: 'Blocked' })], other: [story({ key: 'x', column: 'Blocked' })] });
+
+test('with GitHub down no board is read: each is named, and nothing is said of its cards', async (ctx) => {
+  const t = await setup({ cards: [story({ column: 'Blocked' })] });
+  for (const { remote } of Object.values(t.repos)) renameSync(remote, `${remote}.down`);
+  const [first, ...boards] = await printed(ctx, t);
+  assert.equal(first, 'No card waits for you on the boards that temper could read.');
+  assert.deepEqual(boards.map((line) => line.split(': ').slice(0, 2)), [['Not read', 'KAN (o/app)'], ['Not read', 'APP (o/other)']]);
+});
+
+test('the cards of a board that was read are listed, and the other board is named', async (ctx) => {
+  const t = await blockedOnBoth();
+  const { remote } = t.repos['o/other'];
+  renameSync(remote, `${remote}.down`);
+  const [first, ...boards] = await printed(ctx, t);
+  assert.equal(first, 'Waiting for you: KAN-1 (see the card).');
+  assert.match(boards.join('\n'), /^Not read: APP \(o\/other\): could not fetch[^\n]*$/);
+});
+
+test('a board that Kaneo refuses halfway is named too', async (ctx) => {
+  const t = await setup({ cards: [story({ column: 'Blocked' })], other: [story({ key: 'x', type: 'none' })] });
+  const refused = JSON.stringify({ message: 'no', code: 'MISSING_PERMISSION' });
+  t.opts.fetch = async (url, init) => (String(url).includes(t.tasks.x.id) && (init?.method ?? 'GET') !== 'GET'
+    ? new Response(refused, { status: 403 }) : globalThis.fetch(url, init));
+  const [first, ...boards] = await printed(ctx, t);
+  assert.equal(first, 'Waiting for you: KAN-1 (see the card).');
+  assert.match(boards.join('\n'), /^Not read: APP \(o\/other\): Kaneo refused a request \(403\)[^\n]*$/);
 });

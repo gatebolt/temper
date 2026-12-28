@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { loopAlive } from '../lib/loop-lock.ts';
 import { statePaths } from '../lib/paths.ts';
 import { main } from '../lib/vm/main.ts';
@@ -220,25 +221,50 @@ const WAITING = [
 const ALL_WAITING =
   'Waiting for you: LINK-18 (move it to Ready), LINK-17 (answer its question), LINK-16 (see the card), LINK-15 (see the card).';
 
-// What the watcher has reported after so many seconds.
-async function startMeets(reports: Record<number, object>, active = 'inactive') {
+type Watched = { active?: string; begunAt?: number; whileItStarts?: (t: Awaited<ReturnType<typeof running>>) => void };
+
+// What the watcher has reported after so many seconds. `begunAt`: when it took its lock.
+async function startMeets(
+  ctx: TestContext,
+  reports: Record<number, object>,
+  { active = 'inactive', begunAt = 0, whileItStarts = () => {} }: Watched = {},
+) {
   const t = await running();
   t.state.active = active;
-  if (reports[0]) t.report(reports[0]);
-  const { sleep } = t.vm;
+  const watcher = await temperProcess(ctx, 'run');
+  const { sleep, run } = t.vm;
+  const arrive = () => {
+    const second = (t.vm.now() - NOON) / 1000;
+    if (second === Math.max(begunAt, 0)) takeLock(t.home, watcher.pid, begunAt);
+    if (reports[second]) t.report(reports[second]);
+  };
+  t.vm.run = async (cmd, args, options) => {
+    const r = await run(cmd, args, options);
+    if (args.includes('enable')) {
+      whileItStarts(t);
+      arrive();
+    }
+    return r;
+  };
   t.vm.sleep = async (ms, options) => {
     await sleep(ms, options);
-    const report = reports[(t.vm.now() - NOON) / 1000];
-    if (report) t.report(report);
+    arrive();
   };
   assert.equal(await main(['start'], t.vm), 0);
   return { t, last: t.output().split('\n').at(-1), waited: (t.vm.now() - NOON) / 1000 };
 }
 
-test('start ends with the cards that wait for the user, once this watcher has read the boards', async () => {
-  const old = { updatedAt: seconds(-60), waitsForUser: [{ ticket: 'LINK-1', needs: 'ready' }] };
-  const { last, waited } = await startMeets({
-    0: old,
+function takeLock(home: string, pid: number, second: number) {
+  const file = statePaths(home).pid;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${pid}\n`);
+  const at = new Date(seconds(second));
+  utimesSync(file, at, at);
+}
+
+test('start ends with the cards that wait for the user, once this watcher has read the boards', async (ctx) => {
+  const { last, waited } = await startMeets(ctx, {
+    0: { updatedAt: seconds(-60), waitsForUser: [{ ticket: 'LINK-1', needs: 'ready' }] },
     2: { updatedAt: seconds(2), waitsForUser: null },
     3: { updatedAt: seconds(3), waitsForUser: WAITING },
   });
@@ -246,21 +272,75 @@ test('start ends with the cards that wait for the user, once this watcher has re
   assert.equal(waited, 3);
 });
 
-test('start says when no card waits', async () => {
-  const { last } = await startMeets({ 1: { updatedAt: seconds(1), waitsForUser: [] } });
+test('start says when no card waits', async (ctx) => {
+  const { last } = await startMeets(ctx, { 1: { updatedAt: seconds(1), waitsForUser: [], skipped: [] } });
   assert.equal(last, 'No card waits for you.');
 });
 
-test('start waits 30 seconds for the boards at most, also with the report of an older temper', async () => {
-  const { last, waited } = await startMeets({ 0: { updatedAt: seconds(1), blocked: ['LINK-18'] } });
+test('start waits 30 seconds for the boards at most, also with the report of an older temper', async (ctx) => {
+  const { last, waited } = await startMeets(ctx, { 0: { updatedAt: seconds(1), blocked: ['LINK-18'] } });
   assert.equal(last, SHOWN_LATER);
   assert.equal(waited, 30);
 });
 
-test('start on a watcher that runs already shows its list at once', async () => {
-  const { last, waited } = await startMeets({ 0: { updatedAt: seconds(-20), waitsForUser: WAITING } }, 'active');
+test('start on a watcher that runs already shows its list at once', async (ctx) => {
+  const report = { updatedAt: seconds(-20), waitsForUser: WAITING };
+  const { last, waited } = await startMeets(ctx, { 0: report }, { active: 'active', begunAt: -60 });
   assert.equal(last, ALL_WAITING);
   assert.equal(waited, 0);
+});
+
+test('start on a watcher that has just begun does not show the list of the one before it', async (ctx) => {
+  const { last, waited } = await startMeets(
+    ctx,
+    {
+      0: { updatedAt: seconds(-86_400), waitsForUser: [{ ticket: 'LINK-1', needs: 'ready' }] },
+      2: { updatedAt: seconds(2), waitsForUser: WAITING },
+    },
+    { active: 'active', begunAt: -1 },
+  );
+  assert.equal(last, ALL_WAITING);
+  assert.equal(waited, 2);
+});
+
+for (const [what, leavesLock] of [
+  ['ends', false],
+  ['is killed, and leaves its lock', true],
+] as const) {
+  test(`start while a stop is under way waits for the new watcher, when the old one ${what}`, async (ctx) => {
+    const old = await temperProcess(ctx, 'run');
+    await old.end();
+    const { last, waited } = await startMeets(
+      ctx,
+      { 3: { updatedAt: seconds(3), waitsForUser: WAITING } },
+      {
+        active: 'deactivating',
+        begunAt: 2,
+        whileItStarts: (t) => {
+          t.report({ updatedAt: seconds(0), waitsForUser: [] });
+          if (leavesLock) takeLock(t.home, old.pid, -600);
+        },
+      },
+    );
+    assert.equal(last, ALL_WAITING);
+    assert.equal(waited, 3);
+  });
+}
+
+test('start names each board that temper could not read', async (ctx) => {
+  const skipped = [
+    { name: 'KAN (o/app)', reason: 'could not fetch:\nno route', passes: true, fix: null },
+    { name: 'APP (o/other)', reason: 'Kaneo refused a request (403)' },
+  ];
+  const notRead =
+    'Not read: KAN (o/app): could not fetch: no route\nNot read: APP (o/other): Kaneo refused a request (403)';
+  for (const [waitsForUser, line] of [
+    [WAITING, ALL_WAITING],
+    [[], 'No card waits for you on the boards that temper could read.'],
+  ] as const) {
+    const { t } = await startMeets(ctx, { 1: { updatedAt: seconds(1), waitsForUser, skipped } });
+    assert.ok(t.output().endsWith(`\n${line}\n${notRead}`), t.output());
+  }
 });
 
 test('start on a paused watcher says it is still paused, and how to resume', async () => {

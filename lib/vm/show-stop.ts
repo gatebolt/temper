@@ -1,10 +1,9 @@
-import { readFileSync, statSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { statePaths } from '../paths.ts';
 import type { WayOn } from '../team/core/decisions/ways-on.ts';
 import { readStopSteps, type CardAtStop, type StopRecord } from '../watch/stop-steps.ts';
 import type { CurrentCard } from '../watch/types.ts';
 import type { Vm } from './context.ts';
+import { isOlder, lockedWatcher } from './running-watcher.ts';
 import { readStatus } from './service.ts';
 
 // Real time, as systemd takes real time to stop a service.
@@ -12,7 +11,6 @@ const LOOK_MS = 250;
 
 // `startsAgain`: temper itself starts the watcher again, so the user need not.
 type Next = { startsAgain: boolean };
-type Watcher = { pid: number; since: number };
 type SeenCard = { ticket: string; how: CardAtStop | null };
 
 // What the watcher is doing with the card, as a sentence without its full stop.
@@ -30,9 +28,9 @@ export async function showStop(
     await stop();
     return [];
   }
-  const watcher = runningWatcher(vm.home);
+  const watcher = lockedWatcher(vm.home);
   const reported = reportedCard(vm);
-  const card = reported !== null && watcher !== null && !isOlder(vm, watcher) ? reported : null;
+  const card = reported !== null && watcher !== null && !isOlder(readStatus(vm), watcher) ? reported : null;
   const printNew = stepPrinter(vm, card);
   if (card !== null) orNothing(() => vm.out(inBuild(card)));
   let records: StopRecord[] = [];
@@ -71,14 +69,6 @@ export function reportedCard(vm: Vm): CurrentCard | null {
   const current: Partial<CurrentCard> | null = readStatus(vm)?.current ?? null;
   return current?.ticket ? (current as CurrentCard) : null;
 }
-
-function runningWatcher(home: string): Watcher | null {
-  const { pid: file } = statePaths(home);
-  return orNothing(() => ({ pid: Number(readFileSync(file, 'utf8')), since: statSync(file).mtimeMs }));
-}
-
-// A watcher that has just started has not written a report of its own yet.
-const isOlder = (vm: Vm, { since }: Watcher) => Date.parse(readStatus(vm)?.updatedAt ?? '') < since;
 
 const inBuild = (card: CurrentCard) => `${atWork(card)}${card.doing ? `: ${card.doing}` : ''}.`;
 
