@@ -61,6 +61,10 @@ export function cardNames({ ticket, title }: Pick<Card, 'ticket' | 'title'>): Ca
   return { ticket, slug: `${ticket.toLowerCase()}-${name}`, branch: `feat/${ticket}-${name}` };
 }
 
+export function namesOfBranch(ticket: string, branch: string): CardNames {
+  return { ticket, slug: branch.slice(branch.indexOf('/') + 1).toLowerCase(), branch };
+}
+
 export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
   const inClone = ticketBranches(ctx.clone, ticket);
   const onGithub = branchesOnGithub(ctx).filter((branch) => isTicketBranch(branch, ticket));
@@ -71,9 +75,8 @@ export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
       ...(isInClone ? [ctx.host.take(ctx.clone, branch)] : []),
       ...(isOnGithub ? [`refs/remotes/origin/${branch}`] : []),
     ];
-    const slug = branch.slice(branch.indexOf('/') + 1).toLowerCase();
     return {
-      names: { ticket, slug, branch },
+      names: namesOfBranch(ticket, branch),
       isInClone,
       isOnGithub,
       isUnused: !isOnGithub && !tips.some((tip) => isAheadOfMain(ctx, tip)),
