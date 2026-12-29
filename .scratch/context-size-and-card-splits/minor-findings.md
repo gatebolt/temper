@@ -27,3 +27,6 @@
 26. (Task 5a) `split-checks.ts`, `criteriaProblem`: "C3, C4 is not finished and in no piece" is wrong for more than one.
 27. (Task 5a) No test splits the card in a decision. It works in a probe.
 28. (Task 5a, re-review) No test that a question of a role on the whole card, or a gate in doubt, ends the last piece.
+29. (Task 5b) `rules-beyond-keys.ts`, `POINTS_OF_PIECE_RULE`, `PIECES_RULE` and `stops.ts`: once every piece is built, a Tech lead who answers or decides still reads "the piece that is built now", and so does the user when the card stops at 8 points. Word them for work after the pieces too.
+30. (Task 5b) The user's "it goes on as it is" for a piece is only in the notes of that round. A later answer that changes the plan sizes it at 8 again, and the user is asked the same twice.
+31. (Task 5b) `team-round.test.mjs:692`: the case "its pieces leave out a criterion" proves that C1 is there twice. Name it so.
