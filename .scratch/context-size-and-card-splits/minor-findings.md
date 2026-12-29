@@ -21,3 +21,8 @@
 20. (Task 4) A card that the user moves to Done while the role is being stopped keeps `started a fresh ...` or `asked the Tech lead ...`.
 21. (Task 4) `card-ticket.ts`, `savedStory`: the default covers every part, so a damaged file that still parses is hidden. Tighter: only `investigations` and `fullMemory`.
 22. (Task 4) Sizes that can't be read are tested on the function only, not in a whole watcher. Landing with an old saved story has no test of its own.
+23. (Task 5a) `walk-the-chain.ts`, `withNewestCodeReviewed`: a kept plan names older commits than the build before it, so at a second restart `provenUpTo` is the end of the Tech lead's report and not `tip` (probe). When no tip was noted, the team's own code could be taken for the work of others. Rare. Fix: keep the plan with `tip` as both its commits.
+24. (Task 5a) `split-checks.ts`, `pieceTasksProblem`: two rules, three sets of numbers and a closure in one function. Split it into a check for mixed tasks and one for coverage, joined with `??` as in `splitProblem`.
+25. (Task 5a) `pieces.ts`, `pieceOfTask`: `at` is the place of a piece there, and of an event everywhere else. Call it `index`.
+26. (Task 5a) `split-checks.ts`, `criteriaProblem`: "C3, C4 is not finished and in no piece" is wrong for more than one.
+27. (Task 5a) No test splits the card in a decision. It works in a probe.
