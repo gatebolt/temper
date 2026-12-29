@@ -43,3 +43,10 @@
 42. (Task 8a) `unfinished-tasks.ts`, `commitsToKeep`: with commits of others inside a paused round of another task, a file of that round can be taken for a shared one, and the user is asked about it for nothing.
 43. (Task 8a) `closing.ts`, `blockAndHold`: when the STATUS write after the Block fails, the closing is done again and the question is on the card twice.
 44. (Task 8a) `undo-commit.ts`, `wouldRemove`: a file with a line break in its name cuts the list on the card there. The next try names the rest.
+45. (Task 8b) `heed-moves.ts:34`: a piece that the user holds in the moment its role finishes the last task Blocks the parent for one poll, with a needless NEEDS YOU.
+46. (Task 8b) `piece-moves.ts:26`: a held sub-ticket that was deleted while another piece is being planned costs one more listing at every poll, and a 500 there ends the whole poll, as it is not inside `onCard`.
+47. (Task 8b) `sub-ticket-columns.ts:48`: a waiting sub-ticket that the user drags to In Progress costs 3 requests a poll while the parent is built.
+48. (Task 8b) `watch/late-sub-tickets.ts:28`: when Kaneo gives no answer while "too late" is written, the card shows it only with the next write of STATUS.
+49. (Task 8b) `sub-ticket-columns.ts:47`, `watch/sub-tickets.ts:48`: a finished sub-ticket that the user drags to Ready in the same moment that temper moves it to Done ends in Done one poll later. The piece is finished, so nothing is built wrongly. The builder found no small rule for this and 50 (about 30 lines).
+50. (Task 8b) `watch/sub-tickets.ts:49`: the user's move in the same moment as temper's is lost when Kaneo also refuses the put-back with a 500, and the piece is built. Kaneo's history still has the move.
+51. (Task 8b) With two sub-tickets on hold and one of them taken out, the parent goes on waiting for the other, and STATUS names the move only once the parent goes on.
