@@ -967,7 +967,7 @@ temper keeps five comments on the card and edits them in place:
 
 - **PROGRESS** says where the card is: each step that is done with its commits, what
   happens now, why, and what comes next. temper goes on from it after a restart, so leave
-  it as it is.
+  it as it is. On a card that temper split, PROGRESS is on the parent only.
 - **STATUS** says what is happening now and what comes next. It links the pull request,
   and lists each step with its result and cost. A role's second try is named there and in
   NOTES, as in `The Architect (try 2 of 2)`.
