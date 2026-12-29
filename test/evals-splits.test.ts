@@ -376,9 +376,9 @@ test('eval-handoffs refuses a plan that is not committed', () => {
   assert.equal(verdict, `${planOf(OVERSIZE)}: it is not committed`);
 });
 
-// Inside a test run, node --test prints no counts unless this variable is gone.
+// Inside a test run, node --test prints no counts, or coloured ones, unless these variables are gone.
 const nodeTest = (workspace: string) => {
-  const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
+  const env = { ...process.env, NODE_TEST_CONTEXT: undefined, FORCE_COLOR: undefined };
   const { stdout } = spawnSync(process.execPath, ['--test'], { cwd: workspace, env, encoding: 'utf8' });
   return [/^ℹ pass (\d+)$/m, /^ℹ fail (\d+)$/m].map((count) => Number(count.exec(stdout)?.[1]));
 };
