@@ -6,7 +6,7 @@ import { isLetGo, poll, pollUntil, untilRole } from './helpers/full-memory.mjs';
 import { polls, splitCardAt } from './helpers/moved-sub-tickets.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import {
-  costOn, ENGINEER, ENGINEER_ENDED, hasRoleLabel, reportedOn, timesInStatus, toldOn,
+  costOn, ENGINEER, ENGINEER_ENDED, hasRoleLabel, reportedOn, subTicketsOn, timesInStatus, toldOn,
 } from './helpers/split-card-story.mjs';
 import { pullRequests, stopWatchers } from './helpers/team-watcher.mjs';
 import { fake } from './helpers/watch-setup.mjs';
@@ -39,6 +39,7 @@ test('from the claim to the pull request, each note and report is on the ticket 
     assert.match(t.comment(key, 'REPORTS'), /^Attached: \[/m, key);
   }
   assert.deepEqual(['first', 'second', 's'].map((key) => costOn(t, key)), ['$0.50', '$0.75', '$2.50']);
+  assert.deepEqual(subTicketsOn(t), ['- KAN-2 (Export to CSV): built, $0.50 so far', '- KAN-3 (Import from CSV): built, $0.75 so far']);
   assert.equal(timesInStatus(t, 's', ENGINEER_ENDED), 1);
   assert.deepEqual([t.comment('first', 'PROGRESS'), t.needsYou('s'), pullRequests(t).length], ['', [], 1]);
 });

@@ -1,3 +1,4 @@
+import type { Piece } from '../decisions/pieces.ts';
 import type { FullMemory } from './full-memory.ts';
 
 export type Link = { name: string; url: string };
@@ -28,9 +29,11 @@ export type CardStory = {
   // Oldest first. Empty until a memory was full.
   fullMemory: FullMemory[];
   // Of a split card only.
+  pieces?: PieceOnCard[];
   subTickets?: StoryOfSubTickets;
 };
 export type Details = Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations' | 'fullMemory'>;
+export type PieceOnCard = Pick<Piece, 'name' | 'state'> & { ticket: string };
 // By ticket. `roleOn`: the one that the last role to start works on, or null for the card itself.
 export type StoryOfSubTickets = { roleOn: string | null; details: Record<string, DetailsOfSubTicket> };
 // `isBehind`: the sub-ticket may not have all of it. `isOnParent`: the sub-ticket is gone, or refuses it for good.

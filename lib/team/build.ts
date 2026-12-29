@@ -8,6 +8,7 @@ import type { Wait } from './core/decisions/claude-trouble.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
+import type { PieceOnCard } from './core/ticket/story.ts';
 import type { TryAgain } from './core/types.ts';
 import type { FullSession, SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
@@ -18,7 +19,8 @@ import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
 export type Ending =
-  | { kind: 'block'; needs: NeedsYou }
+  // `pieces`: as the user just moved them, which the card's progress gets only when it goes on.
+  | { kind: 'block'; needs: NeedsYou; pieces?: PieceOnCard[] }
   | { kind: 'leave'; column: string }
   // The card stays in In Progress, and goes on at the next poll.
   | { kind: 'go-on-afresh'; why: string }

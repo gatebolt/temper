@@ -40,7 +40,7 @@ export function whatItWaitsFor({ phase, card }: Pick<Build, 'phase' | 'card'>): 
 async function tellTheCard(build: Build, { round, wait, errorText }: Waiting): Promise<void> {
   const next = workerOf(round);
   const place = placeOnCard(build, {
-    events: build.progress.events,
+    progress: build.progress,
     now: { kind: 'role', worker: round.step, soFar: soFarOf(round) },
     because: whyWaitsForClaude(wait),
     next,

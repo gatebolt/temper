@@ -1,3 +1,5 @@
+import type { PieceState } from '../decisions/pieces.ts';
+import { asPlainText } from '../markdown.ts';
 import { withLooksOf } from './investigations.ts';
 import { newStory, type CardStory, type Details, type DetailsOfSubTicket, type StoryOfSubTickets } from './story.ts';
 
@@ -10,6 +12,13 @@ const NO_DETAILS: DetailsOfSubTicket = {
   fullMemory: [],
   isBehind: false,
   isOnParent: false,
+};
+const STATE_IN_WORDS: Record<PieceState, string> = {
+  waiting: 'waits for its turn',
+  'being-built': 'being built',
+  done: 'built',
+  held: 'on hold, as you moved it',
+  'left-out': 'taken out by you',
 };
 
 // From here on, what the role at work does goes to this sub-ticket. Null: to the card itself.
@@ -96,6 +105,15 @@ export function storyOnParent(parent: string, story: CardStory): CardStory {
     investigations: moved.reduce((looks, one) => withLooksOf(parent, looks, one.investigations), story.investigations),
     fullMemory: inOrder([story.fullMemory, ...moved.map(({ fullMemory }) => fullMemory)]),
   };
+}
+
+// How far each sub-ticket is, and the steps that its cost comes from.
+export function pieceLines({ pieces = [], subTickets }: CardStory): { text: string; steps: CardStory['steps'] }[] {
+  return pieces.map(({ ticket, name, state }) => {
+    const { steps, isOnParent } = subTickets?.details[ticket] ?? NO_DETAILS;
+    const where = isOnParent ? ', with its details on this card' : '';
+    return { text: `- ${ticket} (${asPlainText(name)}): ${STATE_IN_WORDS[state]}${where}`, steps };
+  });
 }
 
 function detailsOfRole(subTickets: StoryOfSubTickets | undefined): DetailsOfSubTicket | null {

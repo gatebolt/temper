@@ -476,7 +476,7 @@ const WAYS_TO_ANSWER = [
 ];
 
 test('a question for the user is shown in full, with the ways to answer it', () => {
-  assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?'])), {
+  assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?']), null), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
     wayOn: 'answer',
     questions: ['Which separator?', 'Is a header needed?'],
@@ -484,8 +484,15 @@ test('a question for the user is shown in full, with the ways to answer it', () 
   });
 });
 
+test('a question about a sub-ticket names it, with its markup shown as written', () => {
+  assert.equal(
+    questionForUser(openQuestion(), 'KAN-3 (Import [*.csv])').happened,
+    `The Engineer (task 2), at work on KAN-3 (Import \\[\\*.csv\\]), asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}`,
+  );
+});
+
 test('only a question of a role has questions, also when others have pushed', () => {
-  const asked = questionForUser(openQuestion());
+  const asked = questionForUser(openQuestion(), null);
   assert.deepEqual(stops.keepBothFirst(asked, BRANCH, '/clone/wt').questions, asked.questions);
   const withQuestions = Object.entries(EVERY_STOP).filter(([, [, everyNeed]]) =>
     everyNeed.some((needs) => needs?.questions !== undefined),
@@ -502,11 +509,11 @@ test('a question that was for a colleague says why it came to the user, however 
   const redirected = openQuestion({ handoff: { ...handoff, to: 'architect' }, whyUser });
   const because = `This was for the Architect, but ${whyUser}.`;
   assert.equal(
-    questionForUser(redirected).happened,
+    questionForUser(redirected, null).happened,
     `The Engineer (task 2) asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}\n${because}`,
   );
   const long: QuestionHandoff = { ...handoff, to: 'architect', questions: ['a long question '.repeat(1_000)] };
-  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser })));
+  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser }), null));
   assert.ok(
     text.includes(`\n… cut to fit\n\`\`\`\n${because}\n**What you can do:**\n- A (recommended): comment`),
     text,
@@ -609,7 +616,7 @@ test('with no worktree, commits of others are kept in one that the user makes', 
 
 test('a stop that the user can answer keeps its options when others have pushed, after the commands', () => {
   for (const needs of [
-    questionForUser(openQuestion()),
+    questionForUser(openQuestion(), null),
     failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
     whatWasTried(ASKED, BRANCH),
   ]) {
@@ -691,7 +698,7 @@ const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTe
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
 const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
-  questionForUser: ['answer', [questionForUser(openQuestion())]],
+  questionForUser: ['answer', [questionForUser(openQuestion(), null)]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
@@ -709,7 +716,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
     'none',
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
   ],
-  keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion()), BRANCH, '/clone/wt')]],
+  keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],
@@ -756,7 +763,7 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
 }
 
 test('what has happened asks for no answer, though it quotes a question', () => {
-  const quoted = needsYouText(questionForUser(openQuestion()));
+  const quoted = needsYouText(questionForUser(openQuestion(), null));
   const needs = stops.leftToUser(`It said:\n${quoted}`, BRANCH);
   assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), false);
 });

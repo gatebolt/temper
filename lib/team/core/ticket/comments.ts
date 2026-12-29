@@ -6,6 +6,7 @@ import type { ContextSize } from '../context-size.ts';
 import { asPlainText } from '../markdown.ts';
 import { fullMemoryText } from './full-memory.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
+import { pieceLines } from './split-story.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 export type TicketComment = { heading: string; text: string };
@@ -145,11 +146,18 @@ function statusSection(story: CardStory): Section {
     title: STATUS_TITLE,
     explanation: `What is happening now, and what each step came to. ${TIMES}`,
     entries: [
+      ...pieceEntries(story),
       plainEntry(BLANK_LINE, 'Now', nowText(story)),
       ...stepEntries,
       plainEntry(BLANK_LINE, 'Cost', `**Cost so far:** ${totalCost(steps)}`),
     ],
   };
+}
+
+function pieceEntries(story: CardStory): Entry[] {
+  return pieceLines(story).map(({ text, steps }) =>
+    plainEntry('\n', 'The sub-tickets', `${text}, ${totalCost(steps)} so far`),
+  );
 }
 
 function nowText({ now, next, prUrl, isTooEarlyToMerge }: CardStory): string {

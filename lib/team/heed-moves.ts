@@ -13,7 +13,7 @@ import type { Now } from './core/ticket/progress.ts';
 import { alsoTold, turnInWords } from './core/ticket/story-changes.ts';
 import { columnByUser } from './moved-on.ts';
 import { newMoves, subTicketOf } from './piece-moves.ts';
-import { placeOnCard } from './progress-on-card.ts';
+import { piecesOnCard, placeOnCard } from './progress-on-card.ts';
 import { soFarOf, type Round } from './round.ts';
 import { redacted } from './session-result.ts';
 
@@ -32,7 +32,7 @@ export async function heedMoves(build: Build, ctx: Ctx): Promise<void> {
   if (moves.length > 0) {
     const moved = { ...progress, events: [...progress.events, ...moves] };
     const step = nextStep(moved);
-    const stop = round === null ? null : endingFor(step, build);
+    const stop = round === null ? null : endingFor(step, build, moved);
     // The events come once the role has stopped, as they are about what it did.
     if (stop !== null) build.ending = stop;
     else await tellMoves(build, moved, { moves, round, step });
@@ -40,8 +40,10 @@ export async function heedMoves(build: Build, ctx: Ctx): Promise<void> {
   if (round !== null) await startAfreshFromReady(build, ctx);
 }
 
-function endingFor(step: Step, build: Build): Ending | null {
-  if (step.kind === 'wait-for-sub-ticket') return { kind: 'block', needs: askUser(step, build) };
+function endingFor(step: Step, build: Build, moved: Progress): Ending | null {
+  if (step.kind === 'wait-for-sub-ticket') {
+    return { kind: 'block', needs: askUser(step, build), ...piecesOnCard(build.o, moved) };
+  }
   return step.kind === 'drop-piece' ? afresh(step.piece.ticket ?? step.piece.name) : null;
 }
 
@@ -60,7 +62,7 @@ async function tellMoves(build: Build, moved: Progress, { moves, round, step }: 
   const next = round === null ? turnInWords(step) : ticket.story().next;
   const isWritten = await ticket.tryToWrite({
     ...alsoTold(ticket.story(), o.now(), texts),
-    ...placeOnCard(build, { events: moved.events, now, next }),
+    ...placeOnCard(build, { progress: moved, now, next }),
   });
   if (!isWritten) ticket.keepUnwritten();
   build.progress = moved;

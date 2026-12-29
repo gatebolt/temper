@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { subTicketOfWork } from '../lib/team/core/decisions/piece-steps.ts';
+import { pieceAskedAbout } from '../lib/team/core/decisions/piece-asked-about.ts';
 import {
   cardSplitIn,
   criteriaThatCount,
@@ -478,4 +479,33 @@ test('a fix of the whole card, and a task that is added after the pieces, are on
   const fix = walk.order.find((name) => /^(engineer|tech-writer) card/.test(name) && name !== 'tech-writer card r1');
   assert.ok(fix !== undefined, walk.order.join(', '));
   assert.equal(ticketBefore(fix, BOTH_PIECES, walk), null);
+});
+
+function askedAt(name: string, plan: PlanTask[], walk: Walk = WALK, askedFirst?: 'architect' | 'tech-lead'): Progress {
+  const progress = withTickets(before(name, plan, walk));
+  const askedOf = ({ events }: Progress, to: 'architect' | 'tech-lead' | 'user'): Progress => ({
+    plan,
+    events: [...events, asks(roleAfter({ plan, events }), to)],
+  });
+  return askedOf(askedFirst === undefined ? progress : askedOf(progress, askedFirst), 'user');
+}
+
+for (const [who, asked, ticket] of [
+  ['the Engineer on a task', askedAt('engineer 3 r1', BOTH_PIECES), 'KAN-42'],
+  ['the Tech lead who plans a piece', askedAt('tech-lead card r2', FIRST_PIECE), 'KAN-42'],
+  ['the Architect whom the Engineer asked', askedAt('engineer 1 r1', FIRST_PIECE, WALK, 'architect'), 'KAN-41'],
+  ['the Tech lead whom the Engineer asked', askedAt('engineer 1 r1', FIRST_PIECE, WALK, 'tech-lead'), 'KAN-41'],
+  ['QA', askedAt('qa card r1', BOTH_PIECES), null],
+] as const) {
+  test(`a question of ${who} is about ${ticket ?? 'the whole card'}`, () => {
+    assert.equal(pieceAskedAbout(asked)?.ticket ?? null, ticket);
+  });
+}
+
+test('a question names its piece after a stop too, and none on a card that is not split', () => {
+  const { plan, events } = askedAt('engineer 3 r1', BOTH_PIECES);
+  assert.equal(pieceAskedAbout({ plan, events: [...events, { kind: 'stopped', soFar: null }] })?.name, 'Import');
+  const engineer = eventsBefore('engineer 1 r1', follow(oneTask));
+  const asked = [...engineer, asks(roleAfter({ plan: oneTask, events: engineer }), 'user')];
+  assert.equal(pieceAskedAbout({ plan: oneTask, events: asked }), null);
 });

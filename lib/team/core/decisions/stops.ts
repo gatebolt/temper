@@ -1,6 +1,6 @@
 import { COLUMN } from '../../../workflow.ts';
 import { sizeInWords } from '../context-size.ts';
-import { fencedText } from '../markdown.ts';
+import { asPlainText, fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { MOST_POINTS } from '../split.ts';
@@ -96,11 +96,12 @@ export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: s
   return goesOn('memoryFull', happened, partyInWords(step.role), branch);
 }
 
-// The question is cut to size here, so it must be redacted already.
-export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
+// Both are changed to fit the card here, so they must be redacted already. `piece` is null for the whole card.
+export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: string | null): NeedsYou {
   const { role, task, to, questions } = handoff;
   const asker = partyInWords(role);
-  const asked = withDetails(`${atLineStart(workerInWords({ role, task }))} asks you`, [
+  const about = piece === null ? '' : `, at work on ${asPlainText(piece)},`;
+  const asked = withDetails(`${atLineStart(workerInWords({ role, task }))}${about} asks you`, [
     cutTo(LONGEST_QUESTION, questions.join('\n')),
   ]);
   const [first, ...others] = wayOnOptions(WAY_ON.question, asker, {

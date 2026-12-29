@@ -38,12 +38,11 @@ export function placeOfFinished(
   o: Options,
   { ticket }: Pick<Card, 'ticket'>,
   { names, progress, tipAtHandOver }: AtHandOver,
-): Pick<CardStory, 'progress'> {
-  const { events } = progress;
-  const isReady = events.at(-1)?.kind === 'ready-to-merge';
+): Pick<CardStory, 'progress' | 'pieces'> {
+  const isReady = progress.events.at(-1)?.kind === 'ready-to-merge';
   const next = isReady ? readyToMerge().next : turnInWords(nextStep(progress));
   const now = { kind: 'done', tip: tipAtHandOver.commit } as const;
-  return placeOnCard({ o, card: { ticket }, branch: names.branch }, { events, now, next });
+  return placeOnCard({ o, card: { ticket }, branch: names.branch }, { progress, now, next });
 }
 
 // So that a restart loses nothing of it.

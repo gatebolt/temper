@@ -10,3 +10,5 @@ export const hasRoleLabel = (t, key) => t.labelsNow(key).some((label) => label.s
 export const timesInStatus = (t, key, text) => count(t.comment(key, 'STATUS'), text);
 export const ENGINEER = 'the Engineer (task 1)';
 export const ENGINEER_ENDED = 'KAN-2: The Engineer (task 1): ';
+// What the parent's STATUS starts with.
+export const subTicketsOn = (t) => t.comment('s', 'STATUS').split('\n**Now:**')[0].split('\n').filter((line) => line.startsWith('- KAN-'));

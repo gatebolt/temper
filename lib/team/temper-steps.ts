@@ -39,7 +39,7 @@ export async function handToLanding(o: Options, m: Memo, ctx: Ctx, { card, ticke
   const stage = runsTheGates();
   const place = placeOnCard(
     { o, card, branch: names.branch },
-    { events: progress.events, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
+    { progress, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
   );
   await ticket.write({ ...stage, prUrl, ...place });
   const record = inertOnGithub(redacted(reviewRecord(progress), o));

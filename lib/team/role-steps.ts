@@ -69,7 +69,7 @@ export type EndedRole = {
   plan?: PlanTask[];
 };
 // `place` is empty when PROGRESS stays as it is.
-export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress'>> };
+export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress' | 'pieces'>> };
 export type OnTeam = {
   card: CardOnTeam;
   progress: Progress;

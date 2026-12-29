@@ -9,7 +9,8 @@ import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
-import { subTicketNeeded } from './core/decisions/piece-steps.ts';
+import { pieceAskedAbout } from './core/decisions/piece-asked-about.ts';
+import { pieceName, subTicketNeeded } from './core/decisions/piece-steps.ts';
 import {
   filesNotCommitted,
   filesNotRead,
@@ -28,7 +29,7 @@ import type { CardStory } from './core/ticket/story.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { workerOf, type AtWork } from './round.ts';
-import { reasonOf, redactedAll } from './session-result.ts';
+import { reasonOf, redacted, redactedAll } from './session-result.ts';
 import { savedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles, hold, progressAtStop } from './stopped-cards.ts';
 import { saveUnfinishedWork } from './unfinished-work.ts';
@@ -96,11 +97,12 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
-export function askUser(step: StepForUser, { o, branch }: Pick<Build, 'o' | 'branch'>): NeedsYou {
+export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'branch' | 'progress'>): NeedsYou {
+  const { o, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
-  return step.kind === 'ask-user'
-    ? whatWasTried(redactedAll(step, o), branch)
-    : questionForUser(redactedAll(step.question, o));
+  if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
+  const piece = pieceAskedAbout(progress);
+  return questionForUser(redactedAll(step.question, o), piece === null ? null : redacted(pieceName(piece), o));
 }
 
 // What the user still has to be asked goes first: a move to Ready would else count as the answer.
@@ -188,7 +190,7 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, { lastPush, column 
   const { prUrl } = lastPush;
   switch (ending.kind) {
     case 'block':
-      return blockAndHold(ending.needs, build, ctx, lastPush);
+      return blockAndHold(ending, build, ctx, lastPush);
     case 'leave': {
       build.steps.cardIs({ kind: 'left', column });
       const why = `the card was moved to ${ending.column}`;
@@ -207,7 +209,10 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, { lastPush, column 
   }
 }
 
-async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+type Blocking = Extract<Ending, { kind: 'block' }>;
+
+async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: BackupResult): Promise<void> {
+  const { needs: stop, pieces } = ending;
   const { o, m, card, ticket, unsaved, steps } = build;
   const { prUrl } = lastPush;
   const needs = lastPush.othersPushed ? withCommitsKept(build, stop) : stop;
@@ -220,6 +225,7 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
   const isAllWritten = await ticket.tryToWrite({
     ...waitsForUser,
     ...placeAtStop(build, AS_NEEDS_YOU_SAYS, answersBefore),
+    ...(pieces === undefined ? {} : { pieces }),
   });
   sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
@@ -257,10 +263,10 @@ function sayProgress(build: Build, isAllWritten: boolean): void {
 // Before the card has a worktree there is nothing to go on from.
 function placeAtStop(build: Build, because: string, answersBefore: Answers | null): Partial<CardStory> {
   if (build.worktree === null) return {};
-  const { events } = progressAtStop(build);
+  const progress = progressAtStop(build);
   const tip = build.atStop?.tip.commit ?? null;
   const ids = answersBefore === null ? null : [...answersBefore.keys()];
-  return placeOnCard(build, { events, now: { kind: 'stopped', tip, answersBefore: ids }, because, next: null });
+  return placeOnCard(build, { progress, now: { kind: 'stopped', tip, answersBefore: ids }, because, next: null });
 }
 
 function whatIsLeft(build: Build, lastPush: BackupResult, wayOn: WayOn): string[] {

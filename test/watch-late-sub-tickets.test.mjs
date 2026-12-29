@@ -23,7 +23,7 @@ afterEach(stopWatchers);
 // The parent's own story file, as its build left it. Export (KAN-2) is built, and Import (KAN-3) was taken out.
 function leaveStory(t, events = WITHOUT_IMPORT, now = { kind: 'done', tip: 'abc1234abc12' }) {
   const o = { ...t.opts, secrets: () => [] };
-  const place = placeOnCard({ o, card: { ticket: 'KAN-1' }, branch: BRANCH }, { events, now, next: null });
+  const place = placeOnCard({ o, card: { ticket: 'KAN-1' }, branch: BRANCH }, { progress: { plan: null, events }, now, next: null });
   mkdirSync(join(t.state, 'cards'), { recursive: true });
   writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify({ ...newStory(0), ...place }));
 }

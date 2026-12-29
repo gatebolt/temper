@@ -143,7 +143,7 @@ async function install(build: Build): Promise<Advance> {
   const { o, card, ticket, installCommand, progress } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
   const next = turnInWords(nextStep(progress));
-  const place = placeOnCard(build, { events: progress.events, now: { kind: 'temper' }, next });
+  const place = placeOnCard(build, { progress, now: { kind: 'temper' }, next });
   await ticket.write({ now, next, ...place });
   if (installCommand === null) {
     return { phase: betweenSteps(build, 'the checkout'), changes: { isInstalled: true } };

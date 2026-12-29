@@ -57,7 +57,7 @@ type AfterRole = { onCard: StepOnCard; advance: Advance };
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const next = turnAfterInWords(build.progress, round.step);
   const place = placeOnCard(build, {
-    events: build.progress.events,
+    progress: build.progress,
     now: { kind: 'role', worker: round.step, soFar: soFarOf(round) },
     because: whyTriedAgain(round),
     next,
@@ -292,7 +292,7 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
   const phase = phaseAfter(build, ctx, role);
   const isAskingMain = phase.kind === 'asking-main';
   const next = isAskingMain ? looksAtMain(build.onTeam.base).next : turnInWords(nextStep(build.progress));
-  const place = placeOnCard(build, { events: build.progress.events, now: { kind: 'temper' }, next });
+  const place = placeOnCard(build, { progress: build.progress, now: { kind: 'temper' }, next });
   return { onCard: { next, place }, advance: { phase } };
 }
 

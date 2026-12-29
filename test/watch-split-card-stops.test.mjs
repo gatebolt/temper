@@ -56,7 +56,7 @@ test('the memory of the Engineer is full: its sub-ticket says so, with the split
 test('a question about the second piece is asked and answered on the parent', async () => {
   const t = await splitCardAt('engineer 2', { 'engineer 2': [session(asksUser('engineer')), session(...engineerOf(SECOND_TASK))], 'reviewer 2': [HANG] });
   await untilBlocked(t);
-  assert.match(t.needsYou('s')[0], /The Engineer \(task 2\) asks you:/);
+  assert.match(t.needsYou('s')[0], /The Engineer \(task 2\), at work on KAN-3 \(Import from CSV\), asks you:/);
   assert.deepEqual(['first', 'second'].map((key) => t.needsYou(key)), [[], []]);
   await t.say('s', 'Answer: Name and price.');
   await untilRole(t, 'reviewer 2');
