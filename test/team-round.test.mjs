@@ -10,9 +10,8 @@ import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { aboutText, expectedAbout } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
-import {
-  orderRound, resultOfRound, secondTry, soFarOf, whyTriedAgain, workerOf,
-} from '../lib/team/round.ts';
+import { resultOfRound } from '../lib/team/round-result.ts';
+import { orderRound, secondTry, soFarOf, whyTriedAgain, workerOf } from '../lib/team/round.ts';
 import { isUnaccepted, whyTryAgain } from '../lib/team/session-result.ts';
 import { saveUnfinishedWork } from '../lib/team/unfinished-work.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';

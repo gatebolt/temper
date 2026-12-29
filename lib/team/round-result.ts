@@ -1,0 +1,78 @@
+import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import { commitsOfOthers, type AcceptedRound, type Progress } from './core/decisions/history.ts';
+import { criteriaThatCount } from './core/decisions/pieces.ts';
+import type { PlanTask } from './core/plan.ts';
+import type { SessionResult, TaskRef } from './core/types.ts';
+import { planningFilesProblem, readPlanning, type PlanningRead } from './planning-files.ts';
+import type { SessionEnded } from './role-session.ts';
+import type { Round } from './round.ts';
+import {
+  brokenTool,
+  readSessionResult,
+  redacted,
+  resultOfBadEnd,
+  type ResultOptions,
+  type RoundFacts,
+} from './session-result.ts';
+
+export type RoundResult = { result: SessionResult } & PlanningRead;
+
+export function resultOfRound(
+  options: ResultOptions,
+  card: CardOnTeam,
+  round: Round,
+  ended: SessionEnded,
+  progress: Progress,
+  worktree: CardWorktree,
+): RoundResult {
+  const badEnd = resultOfBadEnd(ended);
+  if (badEnd !== null) return { result: badEnd };
+  try {
+    worktree.refuseUnsafe();
+    const facts = factsOf(card, round, progress, worktree);
+    const result = readSessionResult(options, round.order, ended, facts);
+    if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
+    const planning =
+      planningFilesProblem(card, round, result.handoff, progress, worktree) ??
+      readPlanning(card, round, result.handoff, progress, worktree);
+    if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
+    return { result, ...planning };
+  } catch (err) {
+    return { result: brokenTool(err, options) };
+  }
+}
+
+function factsOf(
+  card: CardOnTeam,
+  { step, startCommit, mainAtStart, earlierSessions }: Round,
+  progress: Progress,
+  worktree: CardWorktree,
+): RoundFacts {
+  const { plan, events } = progress;
+  return {
+    startCommit,
+    main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    byOthers: commitsOfOthers(events, startCommit),
+    reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
+    earlierSessionIds: earlierSessions,
+    criteria: criteriaThatCount(progress, card.criteria),
+    designFiles: card.designFiles,
+    testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
+  };
+}
+
+function reviewedWork({ startCommit: from, endCommit: to }: AcceptedRound, worktree: CardWorktree) {
+  return { from, to, main: { atStart: worktree.mainInBranch(from), now: worktree.mainInBranch(to) } };
+}
+
+function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {
+  if (task === 'card') return testFilesOfEveryTask(plan);
+  const planned = plan?.find(({ n }) => n === task);
+  if (planned === undefined) throw new Error(`the Engineer built task ${task}, which is not in the plan`);
+  return planned.tests;
+}
+
+function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
+  if (plan === null) throw new Error('the Engineer worked on the whole card, which has no plan');
+  return [...new Set(plan.flatMap(({ tests }) => tests))];
+}

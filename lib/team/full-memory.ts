@@ -5,7 +5,8 @@ import { lastFull, whenFull, type Filled, type WhenFull } from './core/decisions
 import { say } from './quiet-look.ts';
 import type { SessionEnded } from './role-session.ts';
 import type { OnTeam } from './role-steps.ts';
-import { resultOfRound, workerOf, type Round } from './round.ts';
+import { resultOfRound } from './round-result.ts';
+import { workerOf, type Round } from './round.ts';
 import { reasonOf } from './session-result.ts';
 import { hasCodeOfRoleSince, workSoFar, type WorkSoFar } from './work-so-far.ts';
 

@@ -11,7 +11,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { COMMIT_LENGTH } from './core/ticket/progress.ts';
 import { isTold } from './core/ticket/story-changes.ts';
 import { changesToUndo } from './own-changes.ts';
-import { planningFilesOf } from './round.ts';
+import { planningFilesOf } from './planning-files.ts';
 import { redacted, redactedAll } from './session-result.ts';
 
 type Dropped = { event: PieceDropped; did: string };

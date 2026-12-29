@@ -1,7 +1,8 @@
 import type { CardWorktree } from './card-types.ts';
 import { strayCommitProblem } from './core/roles/field-checks.ts';
 import type { Role } from './core/types.ts';
-import { planningFilesOf, workerOf, type AtWork } from './round.ts';
+import { planningFilesOf } from './planning-files.ts';
+import { workerOf, type AtWork } from './round.ts';
 
 // Files that the role may not commit stay as they are, and stop the card. A merge in conflict is not saved: the role
 // merges again.
