@@ -690,7 +690,7 @@ describe('a report that splits the card', { concurrency: 4 }, () => {
   });
 
   for (const [what, tasks, pieces, refused] of [
-    ['its pieces leave out a criterion', [FIRST_OF_TWO], ['3 points — Export — C1', '1 point — Rows — C1'],
+    ['its pieces have a criterion twice', [FIRST_OF_TWO], ['3 points — Export — C1', '1 point — Rows — C1'],
       'split: C1 is there twice, and each criterion is in one piece'],
     ['its plan has a task of the second piece', [FIRST_OF_TWO, SECOND_TASK], PIECES,
       inPlanFile('task 2: its criteria C2 must all be of one piece that is planned by now')],
