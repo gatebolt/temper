@@ -1,13 +1,7 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
-import {
-  isFailing,
-  type CardEvent,
-  type LandingFailure,
-  type Progress,
-  type WorkForTeam,
-} from '../decisions/history.ts';
+import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
 import type { RoleStep, Step } from '../decisions/next-step.ts';
 import { pieceName } from '../decisions/piece-steps.ts';
 import { answerIn } from '../decisions/questions.ts';
@@ -17,6 +11,7 @@ import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
+import { backInWords, whyBackToTeam } from './back-to-team.ts';
 import { keysLine } from './comments.ts';
 import { dateAndTime } from './date-and-time.ts';
 import { withInvestigation, type Investigation } from './investigations.ts';
@@ -66,11 +61,6 @@ const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
-const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
-  'land-failed': 'the gates failed',
-  'ci-failed': 'CI failed on the pull request',
-  conflict: 'the pull request conflicts with the base branch',
-};
 const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
@@ -232,12 +222,8 @@ export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
 }
 
-export function whyBackToTeam(work: WorkForTeam): string {
-  return work.kind === 'commented' ? 'there are new comments on the pull request' : WHAT_BROKE[work.failure.reason];
-}
-
 export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, 'now' | 'next'> {
-  return { now: `${whyBackToTeam(work)}${promiseOf(work, next)}`, next: turnInWords(next) };
+  return { now: backInWords(work, next), next: turnInWords(next) };
 }
 
 // Why the card is where it is, from its last event. Never what a role or a person wrote.
@@ -263,11 +249,6 @@ function outcomeInWords(handoff: DoneHandoff): string {
   if (!isFailing(handoff)) return 'has finished';
   const ids = blockingIn(handoff.findings).map(({ id }) => id);
   return `found ${ids.join(', ') || 'something that fails'}`;
-}
-
-function promiseOf({ kind }: WorkForTeam, next: Step): string {
-  if (kind === 'commented') return ', and the team will read them';
-  return next.kind === 'ask-user' ? '' : ', and temper will fix it';
 }
 
 export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {

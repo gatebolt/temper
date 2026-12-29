@@ -21,14 +21,24 @@ export const IMPORT_PLANNED: NewPlans = {
   'tech-lead card r2': [...FIRST_PLAN, taskFor(2, 'C2'), taskFor(3, 'C3')],
 };
 
+export const moveOf = (ticket: string, to: PieceMoved['to'], wasBeingPlanned = false): PieceMoved => ({
+  kind: 'piece-moved',
+  ticket,
+  to,
+  wasBeingPlanned,
+});
+
 export function moved(
   { plan, events }: Progress,
   ticket: string,
   to: PieceMoved['to'],
   { wasBeingPlanned = false } = {},
 ): Progress {
-  return { plan, events: [...events, { kind: 'piece-moved', ticket, to, wasBeingPlanned }] };
+  return { plan, events: [...events, moveOf(ticket, to, wasBeingPlanned)] };
 }
+
+export const leaveOut = (progress: Progress, ...tickets: string[]): Progress =>
+  tickets.reduce((left, ticket) => moved(left, ticket, 'left-out'), progress);
 
 // The role that is next has begun its round, and was then stopped.
 export function stoppedAtWork(progress: Progress): Progress {
@@ -53,3 +63,7 @@ export function upTo(name: string, progress: Progress, newPlans: NewPlans = {}):
   const plan = order.slice(0, at).reduce((newest, step) => newPlans[step] ?? newest, progress.plan);
   return { plan, events: events.slice(0, progress.events.length + at) };
 }
+
+// Built with Export only: Import and Print were taken out before their turn.
+export const ONLY_EXPORT = leaveOut(IN_THREE, 'KAN-3', 'KAN-4');
+export const AT_LANDING = upTo('land', ONLY_EXPORT);

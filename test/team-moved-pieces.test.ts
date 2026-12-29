@@ -24,7 +24,17 @@ import {
   type Walk,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
-import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo, walkOn } from './helpers/moved-pieces.ts';
+import {
+  AT_LANDING,
+  IMPORT_PLANNED,
+  IN_THREE,
+  leaveOut,
+  moved,
+  ONLY_EXPORT,
+  stoppedAtWork,
+  upTo,
+  walkOn,
+} from './helpers/moved-pieces.ts';
 import { asks, roleAfter, taskFor } from './helpers/split-card.ts';
 
 const [EXPORT, IMPORT, PRINT] = ['KAN-2', 'KAN-3', 'KAN-4'];
@@ -158,9 +168,6 @@ test('a held piece that is half built and is then left out is dropped', () => {
   assert.deepEqual(dropIn(out), { name: 'Import', tasks: [3] });
 });
 
-const leaveOut = (progress: Progress, ...tickets: string[]) =>
-  tickets.reduce((left, ticket) => moved(left, ticket, 'left-out'), progress);
-
 test('with every piece left out the card waits for a sub-ticket, and never comes to QA', () => {
   const { order } = walkOn(leaveOut(stoppedAtWork(IN_THREE), EXPORT, IMPORT, PRINT));
   assert.deepEqual(order, ['drop-piece', 'wait-for-sub-ticket']);
@@ -175,8 +182,6 @@ test('with one piece built and the others left out, the card is finished by the 
   assert.deepEqual(criteriaOfPlan(left, []), ['C1', 'C2', 'C3', 'C4']);
 });
 
-const ONLY_EXPORT = leaveOut(IN_THREE, IMPORT, PRINT);
-const AT_LANDING = upTo('land', ONLY_EXPORT);
 const LANDED: Progress = { ...AT_LANDING, events: [...AT_LANDING.events, { kind: 'ready-to-merge' }] };
 const ROLES_ON_CARD = ['tech-writer', 'qa', 'check'];
 

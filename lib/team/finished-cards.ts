@@ -3,7 +3,7 @@ import type { Ctx, CycleOptions, Options } from '../watch/types.ts';
 import { continueStory } from './card-ticket.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import { commentsToRead } from './core/decisions/comment-round.ts';
-import type { CardEvent, Progress, WorkForTeam } from './core/decisions/history.ts';
+import type { CardEvent, PieceBack, Progress, WorkForTeam } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { readyToMerge, turnInWords } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
@@ -29,10 +29,20 @@ export type FinishedCard = {
 type AtHandOver = Pick<FinishedCard, 'names' | 'progress' | 'tipAtHandOver'>;
 
 type Kind = { kind: string };
-type WorkIn<Event extends Kind> = Extract<Event, Pick<WorkForTeam, 'kind'>>;
+type BackIn<Event extends Kind> = Extract<Event, Pick<PieceBack, 'kind'>> & Pick<PieceBack, 'to'>;
+type WorkIn<Event extends Kind> = Extract<Event, { kind: 'landing-failed' | 'commented' }> | BackIn<Event>;
+
+const isPieceBack = <Event extends Kind>(event: Event | undefined): event is BackIn<Event> =>
+  event?.kind === 'piece-moved' && 'to' in event && event.to === 'back';
 
 export const isWork = <Event extends Kind>(event: Event | undefined): event is WorkIn<Event> =>
-  event?.kind === 'landing-failed' || event?.kind === 'commented';
+  event?.kind === 'landing-failed' || event?.kind === 'commented' || isPieceBack(event);
+
+const STARTS_ON: Record<WorkForTeam['kind'], 'fix' | 'change' | 'card'> = {
+  'landing-failed': 'fix',
+  commented: 'change',
+  'piece-moved': 'card',
+};
 
 export function placeOfFinished(
   o: Options,
@@ -82,9 +92,15 @@ export function markToGoOn(finished: FinishedCard, work: WorkForTeam): void {
 
 function withWork(events: readonly CardEvent[], work: WorkForTeam): readonly CardEvent[] {
   if (work.kind === 'commented') return withNewComments(events, work.comments);
+  if (work.kind === 'piece-moved') return isWaitingBack(events, work.ticket) ? events : [...events, work];
   // A last event that is a failure was never worked on, so a newer failure takes its place and does not count twice.
   const workedOn = events.at(-1)?.kind === 'landing-failed' ? events.slice(0, -1) : events;
   return [...workedOn, work];
+}
+
+function isWaitingBack(events: readonly CardEvent[], ticket: string): boolean {
+  const last = events.at(-1);
+  return isPieceBack(last) && last.ticket === ticket;
 }
 
 export function notTaken(events: readonly CardEvent[], comments: readonly PrComment[]): PrComment[] {
@@ -104,7 +120,8 @@ export function workToGoOn({ isToFix, progress }: FinishedCard): WorkForTeam | n
 // What the team starts on when it takes the card again, as the card and the pull request name it.
 export function whatStarts(finished: FinishedCard): 'fix' | 'change' | 'card' {
   if (!finished.isToFix) return 'card';
-  return workToGoOn(finished)?.kind === 'commented' ? 'change' : 'fix';
+  const work = workToGoOn(finished);
+  return work === null ? 'fix' : STARTS_ON[work.kind];
 }
 
 // Null when the last thing that happened on the card is no work. The Architect's look at a lost place comes before the

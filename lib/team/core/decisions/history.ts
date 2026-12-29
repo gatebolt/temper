@@ -81,8 +81,9 @@ export type CardEvent =
   | { kind: 'place-unclear'; what: string } // temper asks the Architect to look
   // Code that others committed while the card was stopped.
   | ({ kind: 'others-committed' } & CommitRange);
+export type PieceBack = PieceMoved & { to: 'back' };
 // What sends a finished card back to the team.
-export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }>;
+export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }> | PieceBack;
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
