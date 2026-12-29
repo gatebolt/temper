@@ -4,7 +4,7 @@ import { ANSWER } from '../roles/answer.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { readSplit, type SplitPiece } from '../split.ts';
 import type { CardSplitNote, DoneHandoff, Role, TaskRef } from '../types.ts';
-import { finishedTasks, startedTasks, type CardEvent, type Progress } from './history.ts';
+import { finishedTasks, startedTasks, type CardEvent, type Progress, type Worker } from './history.ts';
 
 // `at` is the place of the report that split the card in its events.
 export type CardSplit = { at: number; pieces: readonly SplitPiece[] };
@@ -12,6 +12,9 @@ export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'be
 export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria'>;
 
 type Events = readonly CardEvent[];
+
+// The Architect and the Tech lead are on the whole card while pieces are built too.
+const ROLES_AFTER_PIECES: readonly Role[] = ['engineer', 'reviewer', 'tech-writer', 'qa', 'check'];
 
 export function splitIn(events: Events): CardSplit | null {
   for (const [at, event] of events.entries()) {
@@ -75,8 +78,8 @@ export function cardSplitIn(progress: Progress): ToldOfSplit | null {
   };
 }
 
-export function hasDocsStarted(events: Events, { at }: CardSplit): boolean {
-  return docsAt(events, at) !== null;
+export function hasWholeCardWorkStarted(events: Events, { at }: CardSplit): boolean {
+  return wholeCardWorkAt(events, at) !== null;
 }
 
 export function isWithin(criteria: readonly string[], piece: SplitPiece): boolean {
@@ -101,9 +104,10 @@ function tasksOf({ plan, events }: Progress, split: CardSplit, index: number): P
   return tasks.filter(({ n, criteria }) => !before.has(n) && isWithin(criteria, split.pieces[index]));
 }
 
-// Where the next piece was planned, or the docs began, as temper does both only once every task is finished.
+// Where the next piece was planned, or work on the whole card began. temper starts both only once every task is
+// finished.
 function endOf(events: Events, { at }: CardSplit, index: number): number | null {
-  return laterPlans(events, at)[index] ?? docsAt(events, at);
+  return laterPlans(events, at)[index] ?? wholeCardWorkAt(events, at);
 }
 
 function laterPlans(events: Events, splitAt: number): number[] {
@@ -117,13 +121,18 @@ function isPlanOfItsOwn({ role, fields }: DoneHandoff): boolean {
   return role === 'tech-lead' && fields.plan !== undefined && fields[ANSWER.key] === undefined;
 }
 
-// The docs from before the split end no piece.
-function docsAt(events: Events, splitAt: number): number | null {
-  const at = events.findIndex((event, place) => place > splitAt && roleOf(event) === 'tech-writer');
+// Work on the whole card from before the split ends no piece.
+function wholeCardWorkAt(events: Events, splitAt: number): number | null {
+  const at = events.findIndex((event, place) => place > splitAt && isWholeCardWork(event));
   return at === -1 ? null : at;
 }
 
-function roleOf(event: CardEvent): Role | null {
-  if ('handoff' in event) return event.handoff.role;
-  return event.kind === 'memory-full' ? event.worker.role : null;
+function isWholeCardWork(event: CardEvent): boolean {
+  const worker = workerIn(event);
+  return worker?.task === 'card' && ROLES_AFTER_PIECES.includes(worker.role);
+}
+
+function workerIn(event: CardEvent): Worker | null {
+  if ('handoff' in event) return event.handoff;
+  return event.kind === 'memory-full' ? event.worker : null;
 }

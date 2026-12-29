@@ -10,8 +10,8 @@ import {
   follow,
   found,
   oneTask,
+  GATE_FAILED,
   STILL_R1,
-  testedAs,
   type Walk,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
@@ -120,19 +120,28 @@ test('on a card that is split after its docs were written, the first piece is be
   assert.deepEqual(pieceNames(SPLIT_AFTER_DOCS, [1, 2]), [null, 'Export']);
 });
 
-test('the pieces of a card that is split after its docs were written are built, and end at the docs after that', () => {
+test('the last piece of a card ends at the first work on the whole card, when the docs are not written again', () => {
   const { plan, events: split } = SPLIT_AFTER_DOCS;
   const both = [...plan, taskFor(3, 'C2')];
+  const fixedLater = [...both, taskFor(4, 'C2')];
   const walk = follow(
     plan,
-    { rounds: { 'qa card r3': testedAs('pass', 'fail') }, newPlans: { 'tech-lead card r4': both } },
+    {
+      rounds: { 'tech-lead card r5': { fields: { answer: ANSWER, plan: 'plan.md' } } },
+      landings: [GATE_FAILED, GATE_FAILED],
+      newPlans: { 'tech-lead card r4': both, 'tech-lead card r5': fixedLater },
+    },
     split,
   );
-  const plannedAgainAt = walk.order.indexOf('tech-lead card r4');
-  const states = walk.order.map((name, at) => {
-    const events = walk.events.slice(0, split.length + at);
-    return [name, statesIn({ plan: at > plannedAgainAt ? both : plan, events })];
-  });
+  const progressAt = (at: number): Progress => {
+    const isAfter = (name: string) => at > walk.order.indexOf(name);
+    const newest = isAfter('tech-lead card r5') ? fixedLater : both;
+    return {
+      plan: isAfter('tech-lead card r4') ? newest : plan,
+      events: walk.events.slice(0, split.length + at),
+    };
+  };
+  const states = walk.order.map((name, at) => [name, statesIn(progressAt(at))]);
   const ALL_DONE = ['done', 'done'];
   assert.deepEqual(states, [
     ['engineer 2 r1', ['being-built', 'waiting']],
@@ -144,17 +153,62 @@ test('the pieces of a card that is split after its docs were written are built, 
     ['reviewer card r2', ALL_DONE],
     ['merge-base', ALL_DONE],
     ['qa card r3', ALL_DONE],
-    ['tech-writer card r2', ALL_DONE],
-    ['merge-base', ALL_DONE],
-    ['qa card r4', ALL_DONE],
     ['clear-scratch', ALL_DONE],
     ['check card r3', ALL_DONE],
     ['land', ALL_DONE],
+    ['engineer card r3', ALL_DONE],
+    ['reviewer card r3', ALL_DONE],
+    ['merge-base', ALL_DONE],
+    ['qa card r4', ALL_DONE],
+    ['clear-scratch', ALL_DONE],
+    ['check card r4', ALL_DONE],
+    ['land', ALL_DONE],
+    ['tech-lead card r5', ALL_DONE],
+    ['engineer 4 r1', ALL_DONE],
+    ['reviewer 4 r1', ALL_DONE],
+    ['engineer card r4', ALL_DONE],
+    ['reviewer card r4', ALL_DONE],
+    ['merge-base', ALL_DONE],
+    ['qa card r5', ALL_DONE],
+    ['clear-scratch', ALL_DONE],
+    ['check card r5', ALL_DONE],
+    ['land', ALL_DONE],
   ]);
-  const fixedLater = { plan: [...both, taskFor(4, 'C2')], events: walk.events };
-  assert.deepEqual(statesIn(fixedLater), ALL_DONE);
-  assert.deepEqual(pieceNames(fixedLater, [2, 3, 4]), ['Export', 'Import', null]);
+  const whileFixed = progressAt(walk.order.indexOf('engineer 4 r1'));
+  assert.deepEqual(pieceNames(whileFixed, [1, 2, 3, 4]), [null, 'Export', 'Import', null]);
 });
+
+const FULL_ROUND = {
+  startCommit: 'c1',
+  sessions: ['s1'],
+  failedTries: [],
+  model: 'Sonnet',
+  reason: 'it fits',
+} as const;
+
+for (const [role, task, name] of [
+  ['tech-writer', 'card', null],
+  ['engineer', 'card', null],
+  ['reviewer', 'card', null],
+  ['qa', 'card', null],
+  ['check', 'card', null],
+  ['reviewer', 3, 'Import'],
+  ['architect', 'card', 'Import'],
+  ['tech-lead', 'card', 'Import'],
+] as const) {
+  test(`a full memory of the ${role} on ${task} ${name === null ? 'ends' : 'does not end'} the last piece`, () => {
+    const { plan, events } = before('tech-writer card r1', [...BOTH_PIECES, taskFor(4, 'C3')]);
+    const full: CardEvent = {
+      kind: 'memory-full',
+      worker: { role, task, round: 9 },
+      soFar: FULL_ROUND,
+      tip: 'c2',
+      tokens: null,
+      next: 'fresh',
+    };
+    assert.deepEqual(pieceNames({ plan, events: [...events, full] }, [3, 4]), ['Import', name]);
+  });
+}
 
 const reviewFailsTwice = (task: number) => ({
   [`reviewer ${task} r1`]: found(blockingFinding('R1')),

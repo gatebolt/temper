@@ -142,6 +142,19 @@ const ANSWER_REPORT = reportWith({ answer: ANSWER, plan: 'plan.md' });
 const FIRST_BUILT: Progress = { plan: FIRST_PIECE, events: eventsBefore('tech-lead card r2', SPLIT_WALK) };
 const SECOND_PLANNED: Progress = { plan: BOTH_PIECES, events: eventsBefore('engineer 3 r1', SPLIT_WALK) };
 const DOCS_BEGUN: Progress = { plan: BOTH_PIECES, events: eventsBefore('merge-base', SPLIT_WALK) };
+const ALL_AFTER_DOCS = [...SPLIT_AFTER_DOCS.plan, taskFor(3, 'C2')];
+const WALK_AFTER_DOCS = follow(
+  SPLIT_AFTER_DOCS.plan,
+  { newPlans: { 'tech-lead card r4': ALL_AFTER_DOCS } },
+  SPLIT_AFTER_DOCS.events,
+);
+const FIX_BEGUN = {
+  plan: ALL_AFTER_DOCS,
+  events: WALK_AFTER_DOCS.events.slice(
+    0,
+    SPLIT_AFTER_DOCS.events.length + WALK_AFTER_DOCS.order.indexOf('reviewer card r2'),
+  ),
+};
 const SPLIT_AT_FIRST_PLAN = { at: 1, pieces: [EXPORT, IMPORT] };
 
 for (const [what, handoff, note, progress, expected] of [
@@ -237,7 +250,15 @@ for (const [what, after, handoff, note, progress, problem] of [
     null,
   ],
   [
-    'a task over two pieces, when only the docs from before the split are there',
+    'a task over two pieces once a fix of the whole card has begun, with no docs since the split',
+    [...FIX_BEGUN.plan, taskFor(4, 'C1', 'C2')],
+    ANSWER_REPORT,
+    QUESTION,
+    FIX_BEGUN,
+    null,
+  ],
+  [
+    'a task over two pieces, when only the work on the whole card from before the split is there',
     [...SPLIT_AFTER_DOCS.plan, taskFor(3, 'C1', 'C2')],
     ANSWER_REPORT,
     QUESTION,

@@ -2,7 +2,7 @@ import type { PlanTask } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
 import type { DoneHandoff, Note } from '../types.ts';
 import { finishedTasks, startedTasks, type Progress } from './history.ts';
-import { hasDocsStarted, isWithin, piecesIn, plannedPieces, splitIn, type CardSplit } from './pieces.ts';
+import { hasWholeCardWorkStarted, isWithin, piecesIn, plannedPieces, splitIn, type CardSplit } from './pieces.ts';
 
 type Before = { criteria: readonly string[]; progress: Progress };
 type PlannedPieces = { split: CardSplit; planned: number; progress: Progress };
@@ -64,7 +64,7 @@ export function pieceTasksProblem(
   const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
   const isInOnePiece = ({ criteria }: PlanTask) =>
     soFar.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
-  const mixed = hasDocsStarted(events, split)
+  const mixed = hasWholeCardWorkStarted(events, split)
     ? undefined
     : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
   if (mixed !== undefined) {
