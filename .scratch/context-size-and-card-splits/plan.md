@@ -46,7 +46,7 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 **The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-28, after session 2):** tasks 1 to 4 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 3: tasks 5 and 6. `design-corrections.md` wins over this plan, and has what tasks 5 and 9 must take over. Task 5 starts with the attack on its design. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push.
+**Where it stands (2026-12-29, after session 3):** tasks 1 to 6 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 4: tasks 7 and 8. `design-corrections.md` wins over this plan: read its part 4C of task 5, 4.9 of task 6, "Task 7: what task 6 leaves for it" and "Tasks 6 and 8: what the real Kaneo does", so task 8's check on the practice board is done. Task 7 starts with the attack on its design. **Nothing may be released before task 7,** as the watcher can still claim a sub-ticket as a card of its own. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -281,8 +281,8 @@ export type FullMemory = {
 - `plan` is allowed above 5 points only beside `split`.
 - The criteria that count are worked out from the events, never from the card's text after the split. The start messages of the Tech lead, the Tech writer, QA and the Check list them.
 
-- [ ] **Tests, each seen failing:** one for each refusal and rule; the walk of a card with two pieces from the first plan to landing gives the exact order of steps; a split in an answer lets the Engineer who waited go on; the card's criteria edited after the split, and temper started again after that (Review Focus 4); a half-way split where a finished and an unstarted task share a criterion; a fix task after the Check moves no piece.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the tech lead split a card and plan it by piece`.
+- [x] **Tests, each seen failing:** one for each refusal and rule; the walk of a card with two pieces from the first plan to landing gives the exact order of steps; a split in an answer lets the Engineer who waited go on; the card's criteria edited after the split, and temper started again after that (Review Focus 4); a half-way split where a finished and an unstarted task share a criterion; a fix task after the Check moves no piece.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the tech lead split a card and plan it by piece`.
 
 ### Task 6: Making the sub-tickets
 
@@ -299,8 +299,8 @@ export type FullMemory = {
 - PROGRESS line: `temper: split into KAN-41 KAN-42`. `split-made` changes nothing in who waits for an answer.
 - The phase is one of those that a stop still finishes, and it starts whenever a split has no `split-made`, so a stopped or restored card goes on with it.
 
-- [ ] **Tests, whole watcher, each seen failing:** two sub-tickets with the right text, order, labels and parent; Kaneo makes one and loses the reply, at each of the writes in turn; temper killed after each write (Review Focus 2); Kaneo refuses one for good, and the card is Blocked with the reason; the user moves the parent in between.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): make the sub-tickets of a split card`.
+- [x] **Tests, whole watcher, each seen failing:** two sub-tickets with the right text, order, labels and parent; Kaneo makes one and loses the reply, at each of the writes in turn; temper killed after each write (Review Focus 2); Kaneo refuses one for good, and the card is Blocked with the reason; the user moves the parent in between.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): make the sub-tickets of a split card`.
 
 ### Task 7: The watcher leaves sub-tickets to their parent
 

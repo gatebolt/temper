@@ -127,3 +127,16 @@ QA and the Check, once, on everything together
   - the list of task sizes has every unfinished task, and binary files count by their size;
   - a saved story that lacks a part counts as empty there, the one leniency with old data;
   - CI has 52 test jobs in place of 45.
+
+**Handover after session 3 (2026-12-29): tasks 5 and 6 are done.**
+- The Tech lead splits a card over 5 points and plans it piece by piece, and temper makes a sub-ticket for each piece. `plan.md`, "Where it stands", says what is next.
+- Rulings of Claude, for the user to correct:
+  - over 5 points, the user may let a card or a piece go on as it is, and the Tech lead then gives it 5;
+  - a piece is being built from the moment its plan is accepted, and the last one ends at the first work on the whole card;
+  - a task that is added later for finished work, or after the pieces, belongs to the parent;
+  - the Tech lead, the Tech writer, QA and the Check get a note with the pieces and the criteria that count;
+  - a plan that is changed by a question about the whole card has 5 points at most and no split;
+  - when the user moves or stops the parent, temper lets go at once and makes the rest of the sub-tickets when the card goes on;
+  - temper never moves a sub-ticket to Ready that has been moved before, and old ones of a split that was done again go to Backlog only from Ready or In Progress;
+  - a sub-ticket says that questions are asked on the parent;
+  - CI has 49 test jobs in place of 52.

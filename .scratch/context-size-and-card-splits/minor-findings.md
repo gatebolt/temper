@@ -30,3 +30,9 @@
 29. (Task 5b) `rules-beyond-keys.ts`, `POINTS_OF_PIECE_RULE`, `PIECES_RULE` and `stops.ts`: once every piece is built, a Tech lead who answers or decides still reads "the piece that is built now", and so does the user when the card stops at 8 points. Word them for work after the pieces too.
 30. (Task 5b) The user's "it goes on as it is" for a piece is only in the notes of that round. A later answer that changes the plan sizes it at 8 again, and the user is asked the same twice. The same holds for a whole card that the user lets go on (re-review of 5b).
 31. (Task 5b) `team-round.test.mjs:692`: the case "its pieces leave out a criterion" proves that C1 is there twice. Name it so.
+32. (Task 6) `lib/board.ts`, `createTask`: it reads the new card back for its number only, and Kaneo's answer has the number (checked on the real one, 2026-12-29).
+33. (Task 6) `core/criteria.ts`, `criteriaTexts`: text after the list goes to the last criterion, and a second "Acceptance criteria" section is read too (probe). Only the text on the sub-ticket is wrong.
+34. (Task 6) `sub-tickets.ts`: when two listings in a row miss the first card, its copy without labels stays in Backlog with no word on why. It is never built.
+35. (Task 6) The criteria that are copied from the parent to a sub-ticket are not redacted, though the constraint says that everything written to a card is. The same text is on that board already.
+36. (Task 6) `sub-tickets.ts`, `putOlderOnesAway` and `isOlder`: they also take a newer double, so the names mislead.
+37. (Task 6) `board.link` takes every 409 as done, and the real Kaneo also gives 409 for the link the other way round (checked for `subtask` and `related`). `card-link` then says that a link was made that wasn't. A second parent and another type of link are accepted.
