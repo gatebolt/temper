@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runGit } from '../lib/safe-git.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../lib/team/core/handoff-name.ts';
 import type { Refusal } from '../lib/team/core/types.ts';
@@ -51,7 +51,7 @@ function filesOf(repo: string, reviewRange: string | null): CaseFiles | Refusal 
 
 function changedFiles(repo: string, range: string): { files: string[] } | Refusal {
   try {
-    const names = execFileSync('git', ['-C', repo, 'diff', '--name-only', range], { encoding: 'utf8', stdio: 'pipe' });
+    const names = runGit(['-C', repo, 'diff', '--name-only', range]);
     return { files: names.split('\n').filter((file) => file !== '' && !file.startsWith(SCRATCH)) };
   } catch (error) {
     return { refused: `git diff ${range} failed in ${repo}: ${String(error)}` };

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { runGit } from '../lib/safe-git.ts';
 import { planPath } from '../lib/team/core/card-files.ts';
 import type { Progress } from '../lib/team/core/decisions/history.ts';
 import { piecesIn } from '../lib/team/core/decisions/pieces.ts';
@@ -50,7 +50,7 @@ function unlikeReport(
 
 function committedText(repo: string, commit: string, file: string): string | null {
   try {
-    return execFileSync('git', ['-C', repo, 'show', `${commit}:${file}`], { encoding: 'utf8', stdio: 'pipe' });
+    return runGit(['-C', repo, 'show', `${commit}:${file}`]);
   } catch {
     return null;
   }

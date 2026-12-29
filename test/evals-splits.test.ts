@@ -305,7 +305,11 @@ for (const { dir, right, wrong } of CASES) {
 }
 
 // What eval-handoffs says of a run that ended with that work.
-function keptVerdict(dir: string, change: (right: Work) => Work, { isPlanCommitted = true } = {}): string {
+function keptVerdict(
+  dir: string,
+  change: (right: Work) => Work,
+  { isPlanCommitted = true, check = checkKeptHandoffs } = {},
+): string {
   const { started, answer } = startWithAnswer(CASES.find((each) => each.dir === dir)!);
   const { workspace } = started;
   const { report, plan } = change(answer);
@@ -316,7 +320,7 @@ function keptVerdict(dir: string, change: (right: Work) => Work, { isPlanCommitt
   writeFileSync(join(workspace, handoff), reportOf(evalCase, report));
   outputOf(workspace, 'git', ['add', '-f', handoff, ...(isPlanCommitted ? [planFile] : [])]);
   outputOf(workspace, 'git', ['commit', '-qm', 'chore: tech lead handoff']);
-  const { lines, refused } = checkKeptHandoffs(workspace, readCases(EVALS_DIR));
+  const { lines, refused } = check(workspace, readCases(EVALS_DIR));
   const path = join(workspace, handoff);
   const line = lines.find((each) => each.includes(path))!;
   assert.equal(refused, line !== `ok ${path}`);
@@ -329,6 +333,19 @@ for (const { dir } of CASES)
   test(`eval-handoffs takes a right answer to ${basename(dir)}`, () => {
     assert.equal(keptVerdict(dir, asItIs), 'ok it');
   });
+
+const checkWhereGitDirIsSet: typeof checkKeptHandoffs = (...kept) => {
+  process.env.GIT_DIR = '/no-such-repo/.git';
+  try {
+    return checkKeptHandoffs(...kept);
+  } finally {
+    delete process.env.GIT_DIR;
+  }
+};
+
+test('eval-handoffs reads the kept repo, whichever repo GIT_DIR names', () => {
+  assert.equal(keptVerdict(OVERSIZE, asItIs, { check: checkWhereGitDirIsSet }), 'ok it');
+});
 
 const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refused: string }[] = [
   {
