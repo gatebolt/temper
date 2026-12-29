@@ -21,7 +21,7 @@ export function roleLabels(
 ): RoleLabels {
   const onCard = new Set<string>();
   const onSubTickets = new Map<string, { subTicket: string; id: string; label: string }>();
-  let shownRole: Role | null = null;
+  let shown: { role: Role; subTicket: string | null } | null = null;
 
   async function showOnSubTicket(subTicket: string, label: string): Promise<void> {
     const id = await idOf(subTicket);
@@ -42,25 +42,31 @@ export function roleLabels(
     }
   }
 
+  async function takeOffSubTickets(): Promise<void> {
+    for (const [key, { subTicket, id, label }] of onSubTickets) {
+      if (await noteIfItFails(subTicket, label, () => board.unlabel(id, label))) onSubTickets.delete(key);
+    }
+  }
+
   return {
     async showRole(role, subTicket) {
-      if (shownRole === role) return;
+      if (shown?.role === role && shown.subTicket === subTicket) return;
       const label = `${ROLE_LABEL}${role}`;
       if (subTicket !== null) {
-        if (await noteIfItFails(subTicket, label, () => showOnSubTicket(subTicket, label))) shownRole = role;
+        if (await noteIfItFails(subTicket, label, () => showOnSubTicket(subTicket, label))) shown = { role, subTicket };
         return;
       }
+      // The details of a role can go from its sub-ticket to the card while it works.
+      await takeOffSubTickets();
       // Before the label is made, as Kaneo may make it without an answer.
       onCard.add(label);
       await board.label(card.id, label);
-      shownRole = role;
+      shown = { role, subTicket };
     },
     async hideRole() {
-      shownRole = null;
+      shown = null;
       for (const label of onCard) if (await tryToUnlabel(options, board, card, label)) onCard.delete(label);
-      for (const [key, { subTicket, id, label }] of onSubTickets) {
-        if (await noteIfItFails(subTicket, label, () => board.unlabel(id, label))) onSubTickets.delete(key);
-      }
+      await takeOffSubTickets();
     },
   };
 }

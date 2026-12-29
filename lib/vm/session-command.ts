@@ -288,7 +288,8 @@ the watcher makes for each session live only in its memory and are deleted when
 the session ends, so they can't be redacted here. When a card's session files are
 gone from the VM, it prints the readable record the watcher attached to the card
 instead: the latest session's that has one, after listing every session with a
-log on the card and saying which have none.
+log on the card and saying which have none. On a split card, the sessions of a
+part are then on its sub-ticket: temper session KAN-2.
 
 A session over the watcher's size limit (200 MB of logs) is not read.
 

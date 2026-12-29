@@ -16,7 +16,7 @@ const CUT_OFF = 'was cut off';
 
 afterEach(stopWatchers);
 
-test('temper is killed once the report is on the sub-ticket: after the start both tickets have it once', async () => {
+test('temper ends while Kaneo fails, with the report on the sub-ticket only: after the start the parent has its step, and nobody was cut off', async () => {
   const t = await splitCardAt('engineer 1', { 'reviewer 1': [HANG] });
   await killedWhen(t, () => reportedOn(t, 'first').length === 1, 'the report on the sub-ticket');
   assert.equal(timesInStatus(t, 's', ENGINEER_ENDED), 0, 'the parent does not have it yet');

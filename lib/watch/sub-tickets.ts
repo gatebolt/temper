@@ -38,10 +38,10 @@ export async function followParents(o: CycleOptions, m: Memo, ctx: Ctx): Promise
 }
 
 // Those that a role left when temper was killed, or that Kaneo did not take off then.
-export async function takeOldRolesOff(o: CycleOptions, m: Memo, { board, cards, subTickets }: Ctx): Promise<void> {
+export async function takeOldRolesOff(o: CycleOptions, m: Memo, { board, subTickets }: Ctx): Promise<void> {
   for (const subTicket of subTickets) {
     const labels = subTicket.labels.filter((label) => label.startsWith(ROLE_LABEL));
-    const isBeingBuilt = m.build !== null && parentOf(subTicket, cards)?.id === m.build.card.id;
+    const isBeingBuilt = m.build !== null && parentOf(subTicket, [m.build.card]) !== undefined;
     if (labels.length === 0 || isBeingBuilt) continue;
     await onSubTicket(o, subTicket, async () => {
       for (const label of labels) await tryToUnlabel(o, board, subTicket, label);

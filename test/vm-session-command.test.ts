@@ -593,6 +593,7 @@ test('temper --help lists session, and its help says what it shows', async () =>
     'redact',
     'the watcher attached',
     'which have none',
+    'temper session KAN-2',
     'size limit',
   ]) {
     assert.ok(h.stdout().includes(part), part);

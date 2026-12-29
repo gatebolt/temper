@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { storyFile, writeStopped } from '../lib/team/card-ticket.ts';
 import { attachLogOfCutOffRole } from '../lib/team/cut-off-card.ts';
-import { roleWorksOn, whereRoleWorks } from '../lib/team/core/ticket/split-story.ts';
+import { roleWorksOn, subTicketOfRole, whereRoleWorks } from '../lib/team/core/ticket/split-story.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { takeOldRolesOff } from '../lib/watch/sub-tickets.ts';
 import { splitCardOnBoard } from './helpers/split-card-on-board.mjs';
@@ -36,14 +36,29 @@ const writeStep = (t, text) => t.build.ticket.write(stepOnFirst(t, text));
 const writeAgain = (t) => t.build.ticket.write({});
 
 const answer = (status) => Response.json({ message: 'No.' }, { status });
+function isAboutComments(t, card, request) {
+  const [, id] = /\/api\/comment\/(\S+)$/.exec(request) ?? [];
+  return id === card.id || t.fake.state.comments.some((comment) => comment.id === id && comment.taskId === card.id);
+}
 // Kaneo answers so to each request about the comments of this card, until the function given back is called.
 function failComments(t, card, status) {
-  const isOfCard = (request) => {
-    const [, id] = /\/api\/comment\/(\S+)$/.exec(request) ?? [];
-    return id === card.id || t.fake.state.comments.some((comment) => comment.id === id && comment.taskId === card.id);
-  };
-  t.fetch = async (url, init, request) => (isOfCard(request) ? answer(status) : globalThis.fetch(url, init));
+  t.fetch = async (url, init, request) => (isAboutComments(t, card, request) ? answer(status) : globalThis.fetch(url, init));
   return () => { t.fetch = globalThis.fetch; };
+}
+// As a kill at the first request about the comments of this card: nothing of temper goes on after it.
+async function killedAtComments(t, card, work) {
+  await new Promise((reached) => {
+    let isKilled = false;
+    t.fetch = async (url, init, request) => {
+      isKilled ||= isAboutComments(t, card, request);
+      if (!isKilled) return globalThis.fetch(url, init);
+      reached();
+      return new Promise(() => {});
+    };
+    work();
+  });
+  t.fetch = globalThis.fetch;
+  await t.start();
 }
 function failLabels(t, method) {
   t.fetch = async (url, init, request) =>
@@ -99,6 +114,22 @@ describe('the story of a split card on its tickets', () => {
     await writeAgain(t);
     assert.deepEqual([timesOn(t, t.first, ' built $'), timesOn(t, parentOf(t), 'KAN-2: built')], [1, 1]);
   });
+
+  for (const [where, cardOf] of [['the sub-ticket', ({ first }) => first], ['its parent', parentOf]]) {
+    test(`temper that is killed before it writes on ${where} loses nothing: each ticket has the step and the report once`, async () => {
+      const t = await rig();
+      await writeStep(t, 'starts');
+      const { ticket } = t.build;
+      const ended = whereRoleWorks(ticket.story(), ({ steps }) => ({
+        steps: [...steps, { at: 2, text: 'built', cost: COST }],
+        reports: [{ at: 2, from: 'the Engineer', text: 'It is built.', ending: [], links: [] }],
+      }));
+      await killedAtComments(t, cardOf(t), () => ticket.write(ended));
+      await writeAgain(t);
+      assert.deepEqual([timesOn(t, t.first, ' built $'), timesOn(t, t.first, 'It is built.')], [1, 1]);
+      assert.deepEqual([timesOn(t, parentOf(t), 'KAN-2: built $'), timesOn(t, parentOf(t), 'It is built.')], [1, 0]);
+    });
+  }
 
   test('a comment on the sub-ticket of which the answer is lost is there once', async () => {
     const t = await rig();
@@ -259,13 +290,30 @@ describe('the label of a role on a sub-ticket', () => {
     await t.build.ticket.hideRole();
   });
 
+  test('goes to the parent when the details do in the middle of the role, and goes with the role there too', async () => {
+    const t = await rig();
+    const { ticket } = t.build;
+    const showWhereItWorks = () => ticket.showRole('engineer', subTicketOfRole(ticket.story()));
+    await writeStep(t, 'starts');
+    await showWhereItWorks();
+    assert.equal(isShown(t), true);
+    failComments(t, t.first, 400);
+    await writeStep(t, 'has filled its memory');
+    await showWhereItWorks();
+    assert.deepEqual([isShown(t), labelsOn(t, parentOf(t))], [false, ['type:story', 'role:engineer']]);
+    await ticket.hideRole();
+    assert.deepEqual(labelsOn(t, parentOf(t)), ['type:story']);
+  });
+
   test('that an ended temper left is taken off, but not while its parent is being built', async () => {
     const t = await rig();
     for (const { id } of t.pieces) t.fake.state.addRelation(parentOf(t).id, id, 'subtask');
     await t.build.ticket.showRole('engineer', 'KAN-2');
     await t.readBoard();
-    await takeOldRolesOff(t.o, { build: { card: parentOf(t) } }, t.ctx);
-    assert.equal(isShown(t), true);
+    const { build } = t;
+    await takeOldRolesOff(t.o, { build }, t.ctx);
+    await takeOldRolesOff(t.o, { build }, { ...t.ctx, cards: [] });
+    assert.equal(isShown(t), true, 'also when one listing leaves the parent out');
     await takeOldRolesOff(t.o, { build: null }, t.ctx);
     assert.deepEqual(labelsOn(t, t.first), ['sub-ticket', 'type:story']);
   });
