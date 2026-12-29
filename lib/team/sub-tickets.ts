@@ -79,13 +79,13 @@ async function putStrayOnesAway(o: CycleOptions, board: Board, card: Card, made:
   const isStray = ({ ticket, column, description }: Card) =>
     isPieceOf(card, description) && !made.includes(ticket) && TO_BE_BUILT.has(column);
   const why = `Not built: ${card.ticket} is now split into ${made.join(', ')}`;
-  for (const older of (await board.listCards()).filter(isOlder)) {
+  for (const stray of (await board.listCards()).filter(isStray)) {
     try {
-      await board.moveCard(older.id, COLUMN.backlog, why);
+      await board.moveCard(stray.id, COLUMN.backlog, why);
     } catch (err) {
       if (failureForTheWatcher(err) !== null) throw err;
       const what = 'it is not built any more, and temper could not move it to Backlog';
-      o.noteOnce(`${older.ticket} watch: note — ${what}: ${reasonOf(err, o)}`);
+      o.noteOnce(`${stray.ticket} watch: note — ${what}: ${reasonOf(err, o)}`);
     }
   }
 }
