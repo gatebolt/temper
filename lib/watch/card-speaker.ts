@@ -56,6 +56,13 @@ function takeIn({ seenComments }: Memo, cardId: string, finished: FinishedCard, 
   markToGoOn(finished, work);
 }
 
+function whatIsBuilt(o: CycleOptions, { finishedCards }: Memo, { id }: Card): string {
+  const pullRequest = prStore(o.paths.prs).get(id);
+  if (pullRequest !== null && isNoLongerTeamsDraft(pullRequest)) return PULL_REQUEST_OPEN;
+  const finished = finishedCards.get(id);
+  return finished === undefined ? CANNOT_TELL : builtSoFar(finished.progress);
+}
+
 export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   const heldCard = (card: Card) => (isFollowed(card) ? m.finishedCards.get(card.id) : undefined);
   const tell: CardSpeaker['tell'] = async (card, changes) => {
@@ -64,13 +71,6 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
 
   // The user may have moved it while STATUS was written, and then it stays where they put it.
   const isStillThere = async ({ id, column }: Card) => (await ctx.board.columnOf(id)) === column;
-
-  function whatIsBuilt({ id }: Card): string {
-    const pullRequest = prStore(o.paths.prs).get(id);
-    if (pullRequest !== null && isNoLongerTeamsDraft(pullRequest)) return PULL_REQUEST_OPEN;
-    const finished = m.finishedCards.get(id);
-    return finished === undefined ? CANNOT_TELL : builtSoFar(finished.progress);
-  }
 
   async function finishSending(card: Card): Promise<boolean> {
     const finished = heldCard(card);
@@ -105,7 +105,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
       if (column !== null && KEPT_BY_USER.has(column)) {
         await tell(card, temperStopped(`as the card was moved to ${column}`));
       } else {
-        await block(o, ctx, card, { ...needs, built: whatIsBuilt(card) });
+        await block(o, ctx, card, { ...needs, built: whatIsBuilt(o, m, card) });
         replyAfterBlock({ o, m, card }, m.finishedCards.get(card.id)?.progress.events ?? [], needs);
       }
       dropFix(m.finishedCards, card.id);
