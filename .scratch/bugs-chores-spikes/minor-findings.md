@@ -1,0 +1,9 @@
+# Minor findings, for the whole-branch review
+
+| # | Task | Where | What | Decision |
+|---|---|---|---|---|
+| 1 | 1 | `restored-card.ts`, `workIsGone` | "Built so far" says to look at the card's branch, right after "What happened" says that the branch is gone | |
+| 2 | 1 | `needs-you.ts`, `needsYouText` | The room for `happened` can go below zero when held sub-tickets have very long names (6 of 700 characters), and the board then cuts the choices | |
+| 3 | 1 | `needs-you.ts`, `needsYouText` | The closing fence isn't counted in the room. It only matters for a fence of about 70 backticks with a cut `also` | |
+| 4 | 1 | `built-so-far.ts`, `tasksToBuild` | The filter on `droppedTasks` does nothing on a card that isn't split | |
+| 5 | 1 | `stops.ts` | The empty line before `type WentWrong` is gone | |
