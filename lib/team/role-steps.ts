@@ -110,7 +110,7 @@ export async function announceRole(
 // What is done here is done once, however often the ticket has to be written again.
 export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
-  const { order, startCommit, sessionStart } = round;
+  const { order, startCommit } = round;
   // A token rotated while the role ran must be known before its log is redacted.
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
@@ -138,10 +138,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     const saved = question !== null || wasFull ? saveUnfinishedWork(round, team.card.slug, team.worktree) : null;
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (wasFull) {
-      const tip = team.worktree.head();
-      const savedAt = tip === sessionStart ? null : tip;
-      const filled = fullMemoryOf(round, full, tip);
-      return { ...role, report, savedAt, isWorkSaved: saved !== null, filled };
+      return { ...role, report, isWorkSaved: saved !== null, ...leftByFull(round, full, team.worktree.head()) };
     }
     if (question !== null) {
       return { ...role, report, savedAt: saved, asked: { handoff: question, endCommit: team.worktree.head() } };
@@ -179,6 +176,10 @@ function verdictAfter(
     return withoutClaude(troubleWith(result.why, { now: o.now(), triesSoFar: waitsInARow, errorText, branch }));
   }
   return { ...verdictOn(round, result, { errorText, stuckBecause }, branch), trouble: null };
+}
+
+function leftByFull(round: Round, full: FullSession, tip: string): Pick<EndedRole, 'savedAt' | 'filled'> {
+  return { savedAt: tip === round.sessionStart ? null : tip, filled: fullMemoryOf(round, full, tip) };
 }
 
 // Null when the user is asked: the round then stays open.
