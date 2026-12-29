@@ -814,10 +814,11 @@ function onSplitCard(role: Role, note: Note | null, ticket: string | null = null
     to: role,
     about: { role, task: 'card', round: 2 },
     pieces: [
-      { name: 'Export to CSV', criteria: ['C1', 'C2'], ticket },
-      { name: 'Import from CSV', criteria: ['C3'], ticket },
+      { name: 'Export to CSV', criteria: ['C1', 'C2'], ticket, isLeftOut: false },
+      { name: 'Import from CSV', criteria: ['C3'], ticket, isLeftOut: false },
     ],
     criteria: ['C1', 'C2', 'C3'],
+    droppedTasks: [],
   };
   return rulesBlock(invocation(role, { task: 'card', round: 2, note, notePath: 'n.md', retryNotes: [cardSplit] }));
 }

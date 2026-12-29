@@ -5,6 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { designPath, handoffPathFor, planPath, screenshotsDir } from '../lib/team/core/card-files.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { withSplitMade } from '../lib/team/core/decisions/pieces.ts';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { aboutText, expectedAbout } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
@@ -797,6 +798,40 @@ describe('a card that is split', { concurrency: 4 }, () => {
     });
   });
 
+  describe('without a piece that the user took out half built', () => {
+    const HALF_BUILT_TASK = { ...SECOND_TASK, name: 'Quote the commas' };
+    const LAST_TASK = { ...SECOND_TASK, n: 3, name: 'Write the last rows', criteria: ['C3'] };
+    const split = planReport(1, { points: '8', split: ['3 points — Export — C1, C2', '3 points — Rows — C3'], tasks: '2' });
+    const taken = {
+      plan: [FIRST_OF_TWO, HALF_BUILT_TASK],
+      events: [
+        ...withSplitMade([...DESIGNED, split], ['KAN-2', 'KAN-3']), roundBy('engineer', 1), review(1), roundBy('engineer', 2),
+        { kind: 'piece-moved', ticket: 'KAN-2', to: 'left-out', wasBeingPlanned: false },
+        { kind: 'piece-dropped', ticket: 'KAN-2', tasks: [2], undone: null },
+      ],
+    };
+    const planAfter = (tasks) => {
+      const t = cardAtWork();
+      const file = planPath(t.card.slug);
+      const actionsFor = (order) => [writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, reportOf(order))];
+      const card = { ...t.card, criteria: ['C1', 'C2', 'C3'], designFiles: DESIGN_FOR_BOTH };
+      return play(t, nextStep(taken), { card, ...taken, actionsFor });
+    };
+
+    test('takes a plan that keeps its tasks, with their criteria', async () => {
+      const { result, plan } = await planAfter([...taken.plan, LAST_TASK]);
+      assert.equal(result.kind, 'accepted', JSON.stringify(result));
+      assert.deepEqual(plan, [...taken.plan, LAST_TASK]);
+    });
+
+    test('refuses a plan that changes a task nobody builds', async () => {
+      const { result } = await planAfter([FIRST_OF_TWO, { ...HALF_BUILT_TASK, name: 'Another' }, LAST_TASK]);
+      assert.deepEqual(result, {
+        kind: 'refused', refused: inPlanFile('task 2 was taken out and is not built, but the plan must keep it as it is'),
+      });
+    });
+  });
+
   test('reads no plan when the piece is too big', async () => {
     const actionsFor = (order) => handOver(order, reportOf(order).replace(/^points: 3\nplan: .*\ntasks: 2$/m, 'points: 8'));
     const { result, plan } = await play(cardAtWork(), NEXT_PIECE, { ...ONE_PIECE, actionsFor });
@@ -828,8 +863,11 @@ describe('a card that is split', { concurrency: 4 }, () => {
     }
     assert.deepEqual(first.order.invocation.retryNotes[0], {
       reason: 'card-split', to: 'tech-lead', about: { role: 'tech-lead', task: 'card', round: 2 },
-      pieces: [{ name: 'Export', criteria: ['C1'], ticket: null }, { name: 'Rows', criteria: ['C2'], ticket: null }],
-      criteria: ['C1', 'C2'],
+      pieces: [
+        { name: 'Export', criteria: ['C1'], ticket: null, isLeftOut: false },
+        { name: 'Rows', criteria: ['C2'], ticket: null, isLeftOut: false },
+      ],
+      criteria: ['C1', 'C2'], droppedTasks: [],
     });
   });
 

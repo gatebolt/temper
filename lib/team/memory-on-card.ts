@@ -1,7 +1,7 @@
 import type { CycleOptions } from '../watch/types.ts';
 import type { Build } from './build.ts';
 import type { ContextSize } from './core/context-size.ts';
-import { finishedTasks } from './core/decisions/history.ts';
+import { droppedTasks, finishedTasks } from './core/decisions/history.ts';
 import { percentOf, warnsAt } from './core/memory-limit.ts';
 import { atLineStart } from './core/parties.ts';
 import type { PlanTask } from './core/plan.ts';
@@ -94,8 +94,10 @@ export function estimatesFor(
 ): string | null {
   if (plan === undefined) return null;
   try {
-    const finished = new Set(finishedTasks({ plan, events: progress.events }).map(({ n }) => n));
-    const toBuild = plan.filter(({ n }) => !finished.has(n));
+    const { events } = progress;
+    const finished = finishedTasks({ plan, events });
+    const dropped = droppedTasks(events);
+    const toBuild = plan.filter((task) => !finished.includes(task) && !dropped.has(task.n));
     return estimatesInWords(toBuild, worktree.fileSizesAt('HEAD'), o.limits.contextTokens);
   } catch (err) {
     o.post(`${card.ticket} watch: note — the size of its tasks is not on the card: ${reasonOf(err, o)}`);

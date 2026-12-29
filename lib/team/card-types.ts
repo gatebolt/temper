@@ -36,6 +36,8 @@ export type CardWorktree = {
   clearScratch(): void;
   // Makes this its text on disk, and in the branch when that last had another text.
   putBack(file: string, text: string): void;
+  // In a commit of its own: each of these files is again as it was at that commit.
+  undoFiles(files: readonly string[], commit: string, what: string): void;
   // Left by a git command that was killed. Only once the role has ended.
   removeIndexLock(): void;
   // Left by Claude Code when it ended in the middle of a write. Only files that nobody can miss: neither in git nor

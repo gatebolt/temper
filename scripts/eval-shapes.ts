@@ -87,6 +87,12 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'plan-piece': { name: isText, criteria: isFilledTextList, ticket: isTextOrNull },
 };
 
+const PIECE_FIELDS: Record<string, Test> = {
+  name: isText,
+  criteria: isFilledTextList,
+  ticket: isTextOrNull,
+  isLeftOut: isOneOf([true, false]),
+};
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'handoff-refused': { why: isText },
@@ -103,10 +109,9 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'memory-full': { tokens: isSizeOrNull, commits: isTextOrNull },
   'task-split': {},
   'card-split': {
-    pieces: (value) =>
-      Array.isArray(value) &&
-      value.every((piece) => hasFields(piece, { name: isText, criteria: isFilledTextList, ticket: isTextOrNull })),
+    pieces: (value) => Array.isArray(value) && value.every((piece) => hasFields(piece, PIECE_FIELDS)),
     criteria: isFilledTextList,
+    droppedTasks: (value) => Array.isArray(value) && value.every(isWholeAboveZero),
   },
 };
 

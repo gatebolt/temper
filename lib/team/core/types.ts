@@ -163,13 +163,15 @@ export type MemoryFullNote = {
 };
 export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
 export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
+export type PieceInNote = PieceOfCard & { isLeftOut: boolean };
 // `criteria` are all that count, whatever the card says since it was split.
 export type CardSplitNote = {
   reason: 'card-split';
   to: Role;
   about: About;
-  pieces: readonly PieceOfCard[];
+  pieces: readonly PieceInNote[];
   criteria: readonly string[];
+  droppedTasks: readonly number[];
 };
 export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
 export type Answered = {

@@ -214,10 +214,15 @@ export function filesNotRead(why: string, worktree: string, wayOn: WayOn): strin
   return `${cleanUpFirst('any changed files', worktree, wayOn)} temper could not read which files are changed: ${why}.`;
 }
 
-function cleanUpFirst(files: string, worktree: string, wayOn: 'answer' | 'ready'): string {
-  const before = wayOn === 'answer' ? 'answer or move the card' : 'move the card';
+const BRINGS_IT_ON: Record<Exclude<WayOn, 'none'>, string> = {
+  answer: `answer or move the card to ${COLUMN.ready}`,
+  ready: `move the card to ${COLUMN.ready}`,
+  'sub-ticket': 'move a sub-ticket',
+};
+
+function cleanUpFirst(files: string, worktree: string, wayOn: Exclude<WayOn, 'none'>): string {
   return (
-    `Before you ${before} to ${COLUMN.ready}, commit ${files} in \`${worktree}\` or move them out of there, ` +
+    `Before you ${BRINGS_IT_ON[wayOn]}, commit ${files} in \`${worktree}\` or move them out of there, ` +
     `as temper goes on only from a clean worktree. Commit with \`${GIT_WITHOUT_HOOKS} commit\`, ` +
     `${ROLES_CAN_WRITE_HOOKS}.`
   );

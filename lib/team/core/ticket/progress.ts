@@ -5,6 +5,8 @@ import {
   type CardEvent,
   type LandingFailure,
   type MemoryFull,
+  type PieceDropped,
+  type PieceMoved,
   type PlacedTry,
   type RoundSoFar,
 } from '../decisions/history.ts';
@@ -34,7 +36,7 @@ export type EventWithoutFacts = Extract<
 // What temper itself did or met, with its facts.
 type OwnEvent = Extract<
   CardEvent,
-  { kind: 'stopped' | 'memory-full' | 'split-made' | 'place-unclear' | 'landing-failed' }
+  { kind: 'stopped' | 'memory-full' | 'split-made' | 'piece-dropped' | 'place-unclear' | 'landing-failed' }
 >;
 
 export const COMMIT_LENGTH = 12;
@@ -46,6 +48,13 @@ export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
   retried: 'you: moved the card to Ready',
   'claude-back': 'temper: Claude answers again',
 };
+// What stands before and after the sub-ticket.
+export const MOVE_IN_WORDS: Record<PieceMoved['to'], readonly [did: string, where: string]> = {
+  'left-out': ['took', 'out'],
+  held: ['put', 'on hold'],
+  back: ['brought', 'back'],
+};
+export const WHILE_PLANNED = ', while it was being planned';
 // Why it stopped. After both of these a NEEDS YOU has to follow.
 export const AS_NEEDS_YOU_SAYS = 'temper stopped, as its NEEDS YOU comment says';
 const ENDED_BEFORE = 'temper ended before this was done';
@@ -108,6 +117,8 @@ function eventLine(event: CardEvent): string {
       return `you: answered in comment ${event.comments.join(' ')}`;
     case 'commented':
       return `you: commented on the pull request, ${event.comments.map(({ id }) => id).join(' ')}`;
+    case 'piece-moved':
+      return movedPiece(event);
     case 'others-committed':
       return `others: committed ${range(event.from, event.to)}`;
     default:
@@ -123,6 +134,8 @@ function ownEventInWords(event: OwnEvent): string {
       return fullMemory(event);
     case 'split-made':
       return `split into ${event.tickets.join(' ')}`;
+    case 'piece-dropped':
+      return droppedPiece(event);
     case 'place-unclear':
       return `could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
     case 'landing-failed':
@@ -156,6 +169,16 @@ function fullMemory({ worker, soFar, tip, tokens, next }: MemoryFull): string {
   const size = `at ${tokens ?? 'unknown'} tokens`;
   const commits = range(soFar.startCommit, tip);
   return `memory full, ${aboutText(worker)}, ${size}, ${commits}, ${sessionsSoFar(soFar)}, then ${next}`;
+}
+
+function movedPiece({ ticket, to, wasBeingPlanned }: PieceMoved): string {
+  const [did, where] = MOVE_IN_WORDS[to];
+  return `you: ${did} ${ticket} ${where}${wasBeingPlanned ? WHILE_PLANNED : ''}`;
+}
+
+function droppedPiece({ ticket, tasks, undone }: PieceDropped): string {
+  const which = tasks.length === 0 ? 'no task' : `task ${tasks.join(' ')}`;
+  return `dropped ${which} of ${ticket}${undone === null ? '' : `, ${range(undone.from, undone.to)}`}`;
 }
 
 function landingFailure(failure: LandingFailure): string {

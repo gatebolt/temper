@@ -53,6 +53,10 @@ export function talkIn(events: readonly CardEvent[]): Talk {
   return { ...goingOn, open: waiting.at(-1)?.question ?? null };
 }
 
+export function isLookOpen({ open }: Talk): boolean {
+  return open !== null && 'handoff' in open && open.handoff === null;
+}
+
 export function rolesThatWait(events: readonly CardEvent[]): Role[] {
   return waitingRoles(stateIn(events));
 }
@@ -139,12 +143,9 @@ function afterWork(state: State, event: WorkEvent): State {
   switch (event.kind) {
     case 'stopped':
       return { ...state, goingOn: afterStop(state.goingOn, event.soFar) };
-    // temper's own steps end no role's round: the Check gets its answer after the clear-out.
-    case 'base-merged':
-    case 'scratch-cleared':
-    case 'others-committed':
-    case 'split-made':
-      return state;
+    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with.
+    case 'piece-dropped':
+      return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
     case 'round':
     case 'gate-in-doubt':
       return afterRound(state, event.handoff);
@@ -154,6 +155,9 @@ function afterWork(state: State, event: WorkEvent): State {
     case 'landing-failed':
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };
+    // temper's own steps and the user's moves end no role's round: the Check gets its answer after the clear-out.
+    default:
+      return state;
   }
 }
 

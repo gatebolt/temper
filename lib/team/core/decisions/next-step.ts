@@ -8,6 +8,7 @@ import type { Answered, Decision, Fields, MemoryFullNote, Model, Note, Role, Tas
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
+  droppedTasks,
   hasDoneCardStep,
   isBaseMergedAfter,
   isFailing,
@@ -31,8 +32,17 @@ import {
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
+import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, pieceToPlan, type ToldOfSplit } from './pieces.ts';
-import { answersFor, questionNote, talkIn, type Expert, type Open, type OpenQuestion } from './questions.ts';
+import {
+  answersFor,
+  isLookOpen,
+  questionNote,
+  talkIn,
+  type Expert,
+  type Open,
+  type OpenQuestion,
+} from './questions.ts';
 import {
   changesNote,
   commentsNote,
@@ -66,6 +76,7 @@ export type RoleStep = {
 };
 export type Step =
   | RoleStep
+  | PieceStep
   | { kind: 'merge-base' }
   | { kind: 'clear-scratch' }
   | { kind: 'land' }
@@ -74,7 +85,7 @@ export type Step =
 
 type Events = readonly CardEvent[];
 type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
-export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
+export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'wait-for-sub-ticket' }>;
 type NoteForRound = (round: number) => Note | null;
 
 const MODEL_REASONS: Record<CardRole, string> = {
@@ -99,6 +110,9 @@ export function nextStep({ plan, events }: Progress): Step {
   }
   const talk = talkIn(events);
   const { open, soFar } = talk;
+  // An open look goes first, as only its answer says what is done.
+  const first = isLookOpen(talk) ? null : pieceStepFirst({ plan, events });
+  if (first !== null) return first;
   if (open?.askedOf === 'user') return { kind: 'ask-question', question: open };
   const step = open === null ? stepWithoutQuestion({ plan, events }) : expertStep(events, open, open.askedOf);
   if (step.kind !== 'run') return step;
@@ -156,7 +170,7 @@ export function stepForUser(progress: Progress): StepForUser | null {
 }
 
 function isForUser(step: Step): step is StepForUser {
-  return step.kind === 'ask-user' || step.kind === 'ask-question';
+  return step.kind === 'ask-user' || step.kind === 'ask-question' || step.kind === 'wait-for-sub-ticket';
 }
 
 function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent {
@@ -165,6 +179,8 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent 
       return { kind: 'base-merged' };
     case 'clear-scratch':
       return { kind: 'scratch-cleared' };
+    case 'drop-piece':
+      return { kind: 'piece-dropped', ticket: step.piece.ticket ?? '', tasks: step.tasks, undone: null };
     case 'run': {
       const { role, task, round, note } = step;
       const report = { sessionId: '', summary: '', fields: passedFields(step), proof: [], findings: [], previous: [] };
@@ -189,7 +205,8 @@ function commentsStep(events: Events): Step | null {
 }
 
 function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
-  for (const planned of plan) {
+  const dropped = droppedTasks(events);
+  for (const planned of plan.filter(({ n }) => !dropped.has(n))) {
     const step =
       lastRound(events, 'engineer', planned.n) === null
         ? engineerStep(events, planned.n, taskEngineer(planned), NO_NOTE)

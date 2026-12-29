@@ -1109,6 +1109,7 @@ const OPERATIONS = {
   mergeBase: (worktree) => worktree.mergeBase(),
   takeFromGithub: (worktree) => worktree.takeFromGithub(),
   clearScratch: (worktree) => worktree.clearScratch(),
+  undoFiles: (worktree) => worktree.undoFiles([], 'HEAD', 'undo nothing'),
   isCodeChanged: (worktree) => worktree.isCodeChanged('HEAD', 'HEAD'),
   removeIndexLock: (worktree) => worktree.removeIndexLock(),
   deleteHalfWritten: (worktree) => worktree.deleteHalfWritten(),
@@ -1190,7 +1191,7 @@ test("temper commits on the card's own branch only", () => {
   const main = git(clone, 'rev-parse', 'main');
   const operations = [
     'commitNote', 'mergeBase', 'takeFromGithub', 'clearScratch', 'removeIndexLock', 'deleteHalfWritten', 'undoConflict',
-    'saveUnfinished',
+    'saveUnfinished', 'undoFiles',
   ];
   for (const name of operations)
     assert.throws(() => OPERATIONS[name](worktree), /not on feat\/KAN-12/, name);
@@ -1233,6 +1234,19 @@ test('taking back a merge runs no program that a nested repo names', () => {
   worktree.undoConflict();
   assert.equal(ran(), false);
   assert.equal(worktree.readOnDisk('README.md'), 'mine\n');
+});
+
+test('undoing files runs no program that a nested repo names, also when that repo is undone itself', () => {
+  const { base, clone, worktree } = cardAtWork({ files: { 'b.txt': 'old\n' } });
+  const { program, ran } = plantedProgram(base);
+  const before = worktree.head();
+  plantNestedRepo(worktree.path, 'nested', program);
+  commitFiles(worktree.path, { 'b.txt': 'mine\n', '.gitmodules': '[submodule "nested"]\n path=nested\n url=x\n' });
+  recurseIntoNestedRepos(clone, 'nested');
+  worktree.undoFiles(['b.txt'], before, 'undo b.txt');
+  assert.deepEqual([worktree.readOnDisk('b.txt'), ran()], ['old\n', false]);
+  worktree.undoFiles(['.gitmodules', 'nested'], before, 'undo the nested repo');
+  assert.deepEqual([worktree.isCodeChanged(before, 'HEAD'), ran()], [false, false]);
 });
 
 test('merging two versions of a nested repo runs no program that it names for fetching what it lacks', () => {

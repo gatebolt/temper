@@ -4,14 +4,27 @@ import { ANSWER } from '../roles/answer.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { readSplit, type SplitPiece } from '../split.ts';
 import type { CardSplitNote, DoneHandoff, Role, TaskRef } from '../types.ts';
-import { finishedTasks, startedTasks, type CardEvent, type Progress, type Worker } from './history.ts';
+import {
+  droppedTasks,
+  finishedTasks,
+  startedTasks,
+  workerIn,
+  type CardEvent,
+  type PieceMoved,
+  type Progress,
+} from './history.ts';
 
 // `at` is the place of the report that split the card in its events.
 export type CardSplit = { at: number; pieces: readonly SplitPiece[] };
-export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' };
+export type Piece = SplitPiece & { ticket: string | null; state: PieceState };
+export type PieceState = 'waiting' | 'being-built' | 'done' | 'held' | 'left-out';
 // `session` is that of the report with the split, and `points` are the card's.
 export type SplitToMake = { session: string; points: string; pieces: readonly SplitPiece[] };
-export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria'>;
+export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria' | 'droppedTasks'>;
+export type PieceToDrop = { piece: Piece; tasks: readonly number[] };
+// How far a piece is. `plannedAt`: the place of its newest plan in the events. A piece that was dropped is planned again
+// when the user brings it back.
+type Track = { plannedAt: number | null; isToPlan: boolean; out: 'held' | 'left-out' | null; isToDrop: boolean };
 
 type Events = readonly CardEvent[];
 
@@ -42,10 +55,10 @@ export function piecesOf(progress: Progress): readonly Piece[] | null {
   const split = splitIn(progress.events);
   if (split === null) return null;
   const tickets = ticketsIn(progress.events);
-  return split.pieces.map((piece, index) => ({
-    ...piece,
+  return tracksIn(progress.events, split).map((track, index) => ({
+    ...split.pieces[index],
     ticket: tickets?.[index] ?? null,
-    state: stateOf(progress, split, index),
+    state: stateOf(progress, split, index, track),
   }));
 }
 
@@ -73,7 +86,8 @@ function ticketsIn(events: Events): readonly string[] | null {
 export function pieceOfTask(progress: Progress, task: TaskRef): Piece | null {
   const split = splitIn(progress.events);
   if (split === null) return null;
-  const index = split.pieces.findIndex((_, at) => tasksOf(progress, split, at).some(({ n }) => n === task));
+  const tracks = tracksIn(progress.events, split);
+  const index = tracks.findIndex((track, at) => tasksOf(progress, split, at, track).some(({ n }) => n === task));
   return piecesOf(progress)?.[index] ?? null;
 }
 
@@ -83,13 +97,47 @@ export function pieceToPlan(progress: Progress): Piece | null {
   return pieces.find(({ state }) => state === 'waiting') ?? null;
 }
 
-// The split's own report plans the first.
-export function plannedPieces(events: Events, { at }: CardSplit): number {
-  return 1 + laterPlans(events, at).length;
+// Null when nothing is to be dropped.
+export function pieceToDrop(progress: Progress): PieceToDrop | null {
+  const split = splitIn(progress.events);
+  if (split === null) return null;
+  const tracks = tracksIn(progress.events, split);
+  const index = tracks.findIndex(({ isToDrop }) => isToDrop);
+  const piece = piecesOf(progress)?.[index];
+  if (piece === undefined) return null;
+  const { isToPlan } = tracks[index];
+  const settled = settledTasks(progress);
+  const tasks = isToPlan ? [] : tasksOf(progress, split, index, tracks[index]).map(({ n }) => n);
+  return { piece, tasks: tasks.filter((n) => !settled.has(n)) };
 }
 
-// Those of the split and of the work before it, or those on the card when it is not split.
-export function criteriaThatCount({ plan, events }: Progress, onCard: readonly string[]): string[] {
+// The held pieces that keep the card from going on: the one that is half built, or all when nothing else is to be built.
+export function piecesInTheWay(progress: Progress): readonly Piece[] {
+  const split = splitIn(progress.events);
+  const pieces = piecesOf(progress);
+  if (split === null || pieces === null) return [];
+  const tracks = tracksIn(progress.events, split);
+  const held = pieces.filter(({ state }) => state === 'held');
+  const halfBuilt = held.filter((piece) => !tracks[pieces.indexOf(piece)].isToPlan);
+  if (halfBuilt.length > 0) return halfBuilt;
+  return pieces.some(({ state }) => state === 'waiting' || state === 'being-built') ? [] : held;
+}
+
+// Those of which the plan has tasks, once it has the next one too when `withNext`.
+export function plannedPieces(events: Events, split: CardSplit, { withNext }: { withNext: boolean }): SplitPiece[] {
+  const tracks = tracksIn(events, split);
+  const next = withNext ? nextToPlan(tracks) : -1;
+  return split.pieces.filter((_, index) => !tracks[index].isToPlan || index === next);
+}
+
+// Without those of the pieces that the user took out. QA and the Check go by these.
+export function criteriaThatCount(progress: Progress, onCard: readonly string[]): string[] {
+  const leftOut = (piecesOf(progress) ?? []).filter(({ state }) => state === 'left-out');
+  return criteriaOfPlan(progress, onCard).filter((id) => !leftOut.some(({ criteria }) => criteria.includes(id)));
+}
+
+// Those that a task may name: of the split and of the work before it, or those on the card when it is not split.
+export function criteriaOfPlan({ plan, events }: Progress, onCard: readonly string[]): string[] {
   const split = splitIn(events);
   if (split === null) return [...onCard];
   const before = startedTasks({ plan, events: events.slice(0, split.at) });
@@ -101,13 +149,20 @@ export function cardSplitIn(progress: Progress): ToldOfSplit | null {
   const pieces = piecesOf(progress);
   if (pieces === null) return null;
   return {
-    pieces: pieces.map(({ name, criteria, ticket }) => ({ name, criteria, ticket })),
+    pieces: pieces.map(({ name, criteria, ticket, state }) => ({
+      name,
+      criteria,
+      ticket,
+      isLeftOut: state === 'left-out',
+    })),
     criteria: criteriaThatCount(progress, []),
+    droppedTasks: [...droppedTasks(progress.events)],
   };
 }
 
+// Work from before the split ends no piece.
 export function hasWholeCardWorkStarted(events: Events, { at }: CardSplit): boolean {
-  return wholeCardWorkAt(events, at) !== null;
+  return events.slice(at + 1).some(isWholeCardWork);
 }
 
 export function isWithin(criteria: readonly string[], piece: SplitPiece): boolean {
@@ -116,32 +171,66 @@ export function isWithin(criteria: readonly string[], piece: SplitPiece): boolea
 
 const numberOf = (criterion: string): number => Number(criterion.slice(1));
 
-function stateOf(progress: Progress, split: CardSplit, index: number): Piece['state'] {
-  const { events } = progress;
-  if (index >= plannedPieces(events, split)) return 'waiting';
-  const finished = new Set(finishedTasks(progress).map(({ n }) => n));
-  return tasksOf(progress, split, index).every(({ n }) => finished.has(n)) ? 'done' : 'being-built';
+function tracksIn(events: Events, { at, pieces }: CardSplit): Track[] {
+  const tickets = ticketsIn(events) ?? [];
+  // The split's own report plans the first.
+  const atSplit = pieces.map((_, index): Track => {
+    const isFirst = index === 0;
+    return { plannedAt: isFirst ? at : null, isToPlan: !isFirst, out: null, isToDrop: false };
+  });
+  return events.reduce(
+    (tracks, event, place) => (place > at ? tracksAfter(tracks, event, place, tickets) : tracks),
+    atSplit,
+  );
+}
+
+function tracksAfter(tracks: Track[], event: CardEvent, place: number, tickets: readonly string[]): Track[] {
+  const changed = (index: number, change: (track: Track) => Partial<Track>) =>
+    tracks.map((track, one) => (one === index ? { ...track, ...change(track) } : track));
+  if (isPlanOfPiece(event)) return changed(nextToPlan(tracks), () => ({ plannedAt: place, isToPlan: false }));
+  if (event.kind === 'piece-moved') return changed(tickets.indexOf(event.ticket), (track) => afterMove(track, event));
+  if (event.kind !== 'piece-dropped') return tracks;
+  return changed(tickets.indexOf(event.ticket), () => ({ isToPlan: true, isToDrop: false }));
+}
+
+function afterMove({ isToPlan, isToDrop }: Track, { to, wasBeingPlanned }: PieceMoved): Partial<Track> {
+  if (to === 'back') return { out: null, isToDrop: false };
+  return { out: to, isToDrop: isToPlan ? isToDrop || wasBeingPlanned : to === 'left-out' };
+}
+
+function nextToPlan(tracks: readonly Track[]): number {
+  return tracks.findIndex(({ isToPlan, out }) => isToPlan && out === null);
+}
+
+function stateOf(progress: Progress, split: CardSplit, index: number, track: Track): PieceState {
+  if (track.out !== null) return track.out;
+  if (track.isToPlan) return 'waiting';
+  const settled = settledTasks(progress);
+  return tasksOf(progress, split, index, track).every(({ n }) => settled.has(n)) ? 'done' : 'being-built';
+}
+
+function settledTasks(progress: Progress): ReadonlySet<number> {
+  return new Set([...finishedTasks(progress).map(({ n }) => n), ...droppedTasks(progress.events)]);
 }
 
 // A task that starts after the piece was done is the card's own, whatever its criteria are.
-function tasksOf({ plan, events }: Progress, split: CardSplit, index: number): PlanTask[] {
-  if (index >= plannedPieces(events, split)) return [];
-  const end = endOf(events, split, index);
+function tasksOf({ plan, events }: Progress, split: CardSplit, index: number, { plannedAt }: Track): PlanTask[] {
+  if (plannedAt === null) return [];
+  const end = endOf(events, plannedAt);
   const tasks = end === null ? (plan ?? []) : startedTasks({ plan, events: events.slice(0, end) });
   const before = new Set(finishedTasks({ plan, events: events.slice(0, split.at) }).map(({ n }) => n));
   return tasks.filter(({ n, criteria }) => !before.has(n) && isWithin(criteria, split.pieces[index]));
 }
 
 // Where the next piece was planned, or work on the whole card began. temper starts both only once every task is
-// finished.
-function endOf(events: Events, { at }: CardSplit, index: number): number | null {
-  return laterPlans(events, at)[index] ?? wholeCardWorkAt(events, at);
+// finished or dropped.
+function endOf(events: Events, plannedAt: number): number | null {
+  const end = events.findIndex((event, at) => at > plannedAt && (isPlanOfPiece(event) || isWholeCardWork(event)));
+  return end === -1 ? null : end;
 }
 
-function laterPlans(events: Events, splitAt: number): number[] {
-  return events.flatMap((event, at) =>
-    at > splitAt && event.kind === 'round' && isPlanOfItsOwn(event.handoff) ? [at] : [],
-  );
+function isPlanOfPiece(event: CardEvent): boolean {
+  return event.kind === 'round' && isPlanOfItsOwn(event.handoff);
 }
 
 // Never a decision or an answer that changes the plan.
@@ -149,18 +238,7 @@ function isPlanOfItsOwn({ role, fields }: DoneHandoff): boolean {
   return role === 'tech-lead' && fields.plan !== undefined && fields[ANSWER.key] === undefined;
 }
 
-// Work on the whole card from before the split ends no piece.
-function wholeCardWorkAt(events: Events, splitAt: number): number | null {
-  const at = events.findIndex((event, place) => place > splitAt && isWholeCardWork(event));
-  return at === -1 ? null : at;
-}
-
 function isWholeCardWork(event: CardEvent): boolean {
   const worker = workerIn(event);
   return worker?.task === 'card' && ROLES_AFTER_PIECES.includes(worker.role);
-}
-
-function workerIn(event: CardEvent): Worker | null {
-  if ('handoff' in event) return event.handoff;
-  return event.kind === 'memory-full' ? event.worker : null;
 }

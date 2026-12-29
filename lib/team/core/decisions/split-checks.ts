@@ -1,11 +1,11 @@
 import type { PlanTask } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
 import type { DoneHandoff, Note } from '../types.ts';
-import { finishedTasks, startedTasks, type Progress } from './history.ts';
+import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
 import { hasWholeCardWorkStarted, isWithin, piecesIn, plannedPieces, splitIn, type CardSplit } from './pieces.ts';
 
 type Before = { criteria: readonly string[]; progress: Progress };
-type PlannedPieces = { split: CardSplit; planned: number; progress: Progress };
+type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
 
 // `criteria` are those on the card, and `progress` is from before the split.
 export function splitProblem(pieces: readonly SplitPiece[], before: Before): string | null {
@@ -54,23 +54,24 @@ function startedTaskProblem([first]: readonly SplitPiece[], { criteria, progress
 }
 
 export function pieceTasksProblem(
-  after: readonly PlanTask[],
+  tasks: readonly PlanTask[],
   { split, planned, progress }: PlannedPieces,
 ): string | null {
   const { plan, events } = progress;
-  const soFar = split.pieces.slice(0, planned);
-  const numbersOf = (tasks: readonly PlanTask[]) => new Set(tasks.map(({ n }) => n));
+  const dropped = droppedTasks(events);
+  const after = tasks.filter(({ n }) => !dropped.has(n));
+  const numbersOf = (some: readonly PlanTask[]) => new Set(some.map(({ n }) => n));
   const finished = numbersOf(finishedTasks(progress));
   const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
   const isInOnePiece = ({ criteria }: PlanTask) =>
-    soFar.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
+    planned.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
   const mixed = hasWholeCardWorkStarted(events, split)
     ? undefined
     : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
   if (mixed !== undefined) {
     return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
   }
-  for (const piece of soFar) {
+  for (const piece of planned) {
     const covered = after
       .filter((task) => !before.has(task.n) && isWithin(task.criteria, piece))
       .flatMap(criteriaOfTask);
@@ -83,10 +84,11 @@ export function pieceTasksProblem(
 // Null when the card is not split. A report with a split plans the first piece.
 export function piecesPlannedBy(handoff: DoneHandoff, note: Note | null, progress: Progress): PlannedPieces | null {
   const made = piecesIn(handoff);
-  if (made !== null) return { split: { at: progress.events.length, pieces: made }, planned: 1, progress };
+  if (made !== null)
+    return { split: { at: progress.events.length, pieces: made }, planned: made.slice(0, 1), progress };
   const split = splitIn(progress.events);
   if (split === null) return null;
-  const planned = plannedPieces(progress.events, split) + (note?.reason === 'plan-piece' ? 1 : 0);
+  const planned = plannedPieces(progress.events, split, { withNext: note?.reason === 'plan-piece' });
   return { split, planned, progress };
 }
 

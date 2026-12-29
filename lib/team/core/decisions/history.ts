@@ -42,6 +42,21 @@ export type MemoryFull = {
   tokens: number | null; // null: not known
   next: 'split' | 'fresh'; // the Tech lead splits the task, or a fresh session of the role goes on
 };
+// The user moved the sub-ticket of a piece. `wasBeingPlanned`: the Tech lead was planning that piece.
+export type PieceMoved = {
+  kind: 'piece-moved';
+  ticket: string;
+  to: 'left-out' | 'held' | 'back';
+  wasBeingPlanned: boolean;
+};
+// temper let go of the unfinished tasks of a piece. `undone` goes from the start of that work to the commit that took it
+// out, and is null when there was none.
+export type PieceDropped = {
+  kind: 'piece-dropped';
+  ticket: string;
+  tasks: readonly number[];
+  undone: CommitRange | null;
+};
 export type CardEvent =
   | RoundEvent
   | GateInDoubt
@@ -58,6 +73,8 @@ export type CardEvent =
   | MemoryFull
   // The sub-tickets of a split card, in the order of its pieces.
   | { kind: 'split-made'; tickets: readonly string[] }
+  | PieceMoved
+  | PieceDropped
   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
   | { kind: 'claude-back' } // after a limit or an outage that temper waited out
@@ -177,6 +194,12 @@ export function pausedRound(event: CardEvent): RoundSoFar | null {
   }
 }
 
+// The role that the event names. A stop names none.
+export function workerIn(event: CardEvent): Worker | null {
+  if ('handoff' in event) return event.handoff;
+  return event.kind === 'memory-full' ? event.worker : null;
+}
+
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
   return (plan ?? []).filter(({ n }) => isStarted(events, n));
 }
@@ -199,6 +222,11 @@ export function finishedTasks({ plan, events }: Progress): PlanTask[] {
     const reviewed = lastRound(events, 'reviewer', n);
     return reviewed !== null && !isFailing(reviewed.round.handoff);
   });
+}
+
+// Nobody builds these any more, and the plan keeps them, so that no number is used twice.
+export function droppedTasks(events: readonly CardEvent[]): ReadonlySet<number> {
+  return new Set(events.flatMap((event) => (event.kind === 'piece-dropped' ? event.tasks : [])));
 }
 
 export function changedNothing({ handoff }: AcceptedRound): boolean {

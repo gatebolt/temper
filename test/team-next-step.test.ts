@@ -121,8 +121,9 @@ test('the Tech lead that plans the next piece is told which one it is', () => {
 
 test('each role after the split knows the pieces and the criteria that count', () => {
   const cardSplit = {
-    pieces: [EXPORT, IMPORT].map(({ name, criteria }) => ({ name, criteria, ticket: null })),
+    pieces: [EXPORT, IMPORT].map(({ name, criteria }) => ({ name, criteria, ticket: null, isLeftOut: false })),
     criteria: ['C1', 'C2', 'C3'],
+    droppedTasks: [],
   };
   const [architect, techLead, ...afterSplit] = followSplit().roleSteps;
   assert.deepEqual([architect.cardSplit, techLead.cardSplit], [null, null]);
@@ -496,7 +497,7 @@ for (const [what, answer, findings, shown] of [
     const report = readHandoff(name, lines.join('\n'), { ...STORY_FACTS, changedFiles: [], committedFiles: [], note });
     assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
     const rounds = { ...DOCS_FAILED_AFTER_MINOR_FINDING, 'tech-writer card r2': report };
-    const record = reviewRecord(follow(twoTasks, { rounds }).events).split('\n');
+    const record = reviewRecord({ plan: twoTasks, events: follow(twoTasks, { rounds }).events }).split('\n');
     assert.deepEqual(
       record.filter((line) => line.includes('W1')),
       shown,

@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { createBoard } from '../lib/board.ts';
+import { createClient } from '../lib/kaneo.ts';
+import { statePaths } from '../lib/paths.ts';
+import { advance } from '../lib/team/build-phases.ts';
+import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
+import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
+import { planPath } from '../lib/team/core/card-files.ts';
+import { newStory } from '../lib/team/core/ticket/story.ts';
+import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
+import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { accepted } from './helpers/follow-card.ts';
+import { sealProcessEnv } from './helpers/hermetic.mjs';
+import { IMPORT_PLANNED, IN_THREE, moved, upTo } from './helpers/moved-pieces.ts';
+import { answers, roleAfter } from './helpers/split-card.ts';
+import { tempDir } from './helpers/temp-dir.ts';
+
+const TOKEN = 'tok-owner';
+const CARD = { ticket: 'KAN-1', title: 'Export and import' };
+const NAMES = cardNames(CARD);
+const PLAN = planPath(NAMES.slug);
+const FILES = { 'lib/a.ts': 'one\n', 'lib/b.ts': 'one\n', 'lib/old.ts': 'old\n', 'lib/gone.ts': 'gone\n' };
+const AT_TASK_2 = upTo('engineer 2 r1', IN_THREE, IMPORT_PLANNED);
+const AT_PLAN_OF_IMPORT = upTo('tech-lead card r2', IN_THREE);
+const TAKEN_OUT = 'chore(KAN-1): take the unfinished work of KAN-3 out';
+
+const open = [];
+
+beforeEach(sealProcessEnv);
+afterEach(() => Promise.all(open.splice(0).map((fake) => fake.close())));
+
+// A card on a real branch, up to where a piece is planned or built, with its plan in the branch.
+async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
+  const fake = await startFakeKaneo({ token: TOKEN, keyRequestsPerMinute: Infinity });
+  open.push(fake);
+  const project = fake.state.addProject({ slug: 'kan' });
+  const client = createClient({ url: fake.url, token: TOKEN, perMinute: Infinity });
+  const board = createBoard({ client, projectId: project.id, workspaceId: 'ws1' });
+  await board.ensureColumns();
+  fake.state.addTask({ projectId: project.id, title: CARD.title, column: 'In Progress', labels: ['type:story'] });
+  const [card] = await board.listCards();
+
+  const { ctx, host, clone, pushFiles } = cardRepo({ files });
+  const worktree = makeWorktree(ctx, NAMES);
+  const planned = commitFiles(worktree.path, { [PLAN]: 'the accepted plan\n' });
+  const atPlan = (event) => ('endCommit' in event ? { ...event, startCommit: planned, endCommit: planned } : event);
+  const note = (line) => assert.fail(line);
+  const o = { now: Date.now, secrets: () => [], paths: statePaths(tempDir('temper-drop-piece-')), post: note, noteOnce: note };
+  const build = {
+    o, card, worktree, branch: NAMES.branch, onTeam: { base: 'main', slug: NAMES.slug },
+    progress: { plan: progress.plan, events: progress.events.map(atPlan) }, phase: { kind: 'between', lastAtWork: 'the Engineer (task 2)' },
+  };
+  const add = (...events) => {
+    build.progress = { ...build.progress, events: [...build.progress.events, ...events] };
+  };
+  const soFarSince = (startCommit) => {
+    const { model, reason } = roleAfter(build.progress);
+    return { startCommit, sessions: ['s1'], failedTries: [], model, reason };
+  };
+  const t = {
+    worktree, build, add, soFarSince,
+    head: () => worktree.head(),
+    commit: (changed) => commitFiles(worktree.path, changed),
+    text: (file) => (existsSync(join(worktree.path, file)) ? readFileSync(join(worktree.path, file), 'utf8') : null),
+    subjects: () => git(worktree.path, 'log', '--format=%s').split('\n'),
+    round(role, task, changed) {
+      const startCommit = t.head();
+      const endCommit = t.commit(changed);
+      add({ kind: 'round', ...accepted({ role, task, round: 1 }), startCommit, endCommit });
+    },
+    stopped(changed) {
+      const startCommit = t.head();
+      t.commit(changed);
+      add({ kind: 'stopped', soFar: soFarSince(startCommit) });
+    },
+    othersCommit(changed) {
+      const from = t.head();
+      add({ kind: 'others-committed', from, to: t.commit(changed) });
+    },
+    mergeMain(changed) {
+      pushFiles(changed);
+      host.fetch();
+      host.fetchInto(clone);
+      assert.deepEqual(worktree.mergeBase().conflicts, []);
+      add({ kind: 'base-merged' });
+    },
+    leaveOut(how) {
+      build.progress = moved(build.progress, 'KAN-3', 'left-out', how);
+    },
+    // As a new start of temper: STATUS is what the file beside the card has.
+    startAgain() {
+      build.ticket = cardTicket(o, board, card, savedStory(o, card.ticket) ?? newStory(0));
+    },
+    async drop() {
+      const { phase, changes } = await advance(build, {});
+      if (phase.kind === 'closing') return { needs: changes.ending.needs };
+      build.progress = changes.progress;
+      return { event: changes.progress.events.at(-1) };
+    },
+    steps: () => build.ticket.story().steps.map(({ text }) => text),
+  };
+  t.startAgain();
+  return t;
+}
+
+const isClean = ({ worktree }) => git(worktree.path, 'status', '--porcelain') === '';
+
+test('a failing test that is all there is of the piece is taken out of the branch again', async () => {
+  const t = await rig();
+  const from = t.head();
+  t.stopped({ 'test/import.test.ts': 'fails\n' });
+  t.leaveOut();
+  const { event } = await t.drop();
+  assert.equal(t.text('test/import.test.ts'), null);
+  assert.deepEqual(event, { kind: 'piece-dropped', ticket: 'KAN-3', tasks: [2, 3], undone: { from, to: t.head() } });
+  assert.deepEqual([t.subjects()[0], isClean(t)], [TAKEN_OUT, true]);
+  assert.equal(t.steps().at(-1), 'temper stopped work on KAN-3 (Import). Not built any more: task 2, 3');
+});
+
+test('a piece of which nothing was begun needs no commit', async () => {
+  const t = await rig();
+  const before = t.head();
+  t.leaveOut();
+  const { event } = await t.drop();
+  assert.deepEqual([event.tasks, event.undone, t.head()], [[2, 3], null, before]);
+});
+
+test('a renamed file, a deleted one and one with brackets and spaces in its name are as they were', async () => {
+  const [bracketed, alike] = ['lib/[id] page.ts', 'lib/i page.ts'];
+  const t = await rig({ files: { ...FILES, [bracketed]: 'page\n', [alike]: 'alike\n' } });
+  const from = t.head();
+  git(t.worktree.path, 'mv', 'lib/old.ts', 'lib/new.ts');
+  git(t.worktree.path, 'rm', '-q', 'lib/gone.ts');
+  t.commit({ [bracketed]: 'changed\n' });
+  t.add({ kind: 'stopped', soFar: t.soFarSince(from) });
+  t.othersCommit({ [alike]: 'theirs\n' });
+  t.leaveOut();
+  await t.drop();
+  assert.deepEqual(
+    ['lib/old.ts', 'lib/new.ts', 'lib/gone.ts', bracketed, alike].map(t.text),
+    ['old\n', null, 'gone\n', 'page\n', 'theirs\n'],
+  );
+  assert.equal(isClean(t), true);
+});
+
+test('a file that a finished task of the piece changed before keeps the work of that task', async () => {
+  const t = await rig();
+  t.round('engineer', 2, { 'lib/a.ts': 'two\n' });
+  t.round('reviewer', 2, { '.scratch/review.md': 'clean\n' });
+  t.stopped({ 'lib/a.ts': 'three\n' });
+  t.leaveOut();
+  const { event } = await t.drop();
+  assert.deepEqual([event.tasks, t.text('lib/a.ts')], [[3], 'two\n']);
+});
+
+test('of a task that was split after a full memory, everything since its first session comes out', async () => {
+  const t = await rig();
+  const soFar = t.soFarSince(t.head());
+  const tip = t.commit({ 'lib/first.ts': 'first session\n' });
+  t.add({ kind: 'memory-full', worker: { role: 'engineer', task: 2, round: 1 }, soFar, tip, tokens: null, next: 'split' });
+  const answered = answers(roleAfter(t.build.progress), { plan: 'plan.md' });
+  t.add({ ...answered, startCommit: tip, endCommit: tip });
+  t.round('engineer', 2, { 'lib/second.ts': 'second session\n' });
+  t.leaveOut();
+  const { event } = await t.drop();
+  assert.deepEqual([event.undone.from, t.text('lib/first.ts'), t.text('lib/second.ts')], [soFar.startCommit, null, null]);
+});
+
+test('accepted work on another task since then stays', async () => {
+  const t = await rig();
+  t.round('engineer', 2, { 'lib/a.ts': 'half done\n' });
+  t.round('engineer', 1, { 'lib/b.ts': 'fixed\n' });
+  t.leaveOut();
+  await t.drop();
+  assert.deepEqual([t.text('lib/a.ts'), t.text('lib/b.ts')], ['one\n', 'fixed\n']);
+});
+
+test('what came in from main since then stays', async () => {
+  const t = await rig();
+  t.round('engineer', 2, { 'lib/a.ts': 'half done\n' });
+  t.mergeMain({ 'lib/b.ts': 'from main\n' });
+  t.leaveOut();
+  await t.drop();
+  assert.deepEqual([t.text('lib/a.ts'), t.text('lib/b.ts')], ['one\n', 'from main\n']);
+});
+
+test('killed before the event was written, it is done again with no second commit', async () => {
+  const t = await rig();
+  t.stopped({ 'lib/a.ts': 'half done\n' });
+  t.leaveOut();
+  const before = t.build.progress;
+  const { event } = await t.drop();
+  t.build.progress = before;
+  assert.deepEqual((await t.drop()).event, event);
+  assert.equal(t.subjects().filter((subject) => subject === TAKEN_OUT).length, 1);
+});
+
+test('a draft of the next plan is put back to the text that temper accepted last', async () => {
+  const t = await rig({ progress: AT_PLAN_OF_IMPORT });
+  t.stopped({ [PLAN]: 'a draft\n' });
+  t.leaveOut({ wasBeingPlanned: true });
+  const { event } = await t.drop();
+  assert.deepEqual([event.tasks, event.undone, t.text(PLAN)], [[], null, 'the accepted plan\n']);
+  assert.equal(t.steps().at(-1), 'temper stopped work on KAN-3 (Import). It had no unfinished task');
+});
+
+describe('a file that has other work in it too', () => {
+  const RETRIED = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
+  const saidAbout = (file, t) => t.steps().filter((text) => text.startsWith('temper leaves') && text.includes(file));
+
+  async function withSharedFiles(...files) {
+    const t = await rig();
+    t.stopped({ 'test/import.test.ts': 'fails\n', ...Object.fromEntries(files.map((file) => [file, 'half done\n'])) });
+    t.othersCommit(Object.fromEntries(files.map((file) => [file, 'half done, and theirs\n'])));
+    return t;
+  }
+
+  test('Blocks the card once, with that file named, and then stays as the user left it', async () => {
+    const t = await withSharedFiles('lib/a.ts');
+    t.leaveOut();
+    const before = t.head();
+    const { needs } = await t.drop();
+    assert.equal(needs.wayOn, 'ready');
+    assert.match(needs.happened, /You took KAN-3 out while a task of it was half done\.[^]*lib\/a\.ts/);
+    assert.doesNotMatch(needs.happened, /import\.test/);
+    assert.match(needs.options[0], /take out of these files what belongs to KAN-3, commit that on the branch and push it/);
+    assert.deepEqual([t.head(), saidAbout('lib/a.ts', t).length], [before, 1]);
+
+    t.add(...RETRIED);
+    t.othersCommit({ 'lib/a.ts': 'theirs\n' });
+    t.startAgain();
+    const { event } = await t.drop();
+    assert.equal(event.kind, 'piece-dropped');
+    assert.deepEqual([t.text('lib/a.ts'), t.text('test/import.test.ts')], ['theirs\n', null]);
+    assert.equal(saidAbout('lib/a.ts', t).length, 1);
+  });
+
+  test('is asked about too when the other work came from main', async () => {
+    const lines = (first, last) => `${first}\n${'same\n'.repeat(8)}${last}\n`;
+    const t = await rig({ files: { ...FILES, 'lib/a.ts': lines('one', 'two') } });
+    t.round('engineer', 2, { 'lib/a.ts': lines('half done', 'two') });
+    t.mergeMain({ 'lib/a.ts': lines('one', 'from main') });
+    t.leaveOut();
+    assert.match((await t.drop()).needs.happened, /lib\/a\.ts/);
+    assert.equal(t.text('lib/a.ts'), lines('half done', 'from main'));
+  });
+
+  test('is still asked about when the card was moved to Ready for another reason', async () => {
+    const t = await withSharedFiles('lib/a.ts');
+    t.leaveOut();
+    t.add(...RETRIED);
+    assert.match((await t.drop()).needs.happened, /lib\/a\.ts/);
+  });
+
+  test('is not asked about again when the user has put another one of them right as a whole', async () => {
+    const t = await withSharedFiles('lib/a.ts', 'lib/b.ts');
+    t.leaveOut();
+    assert.match((await t.drop()).needs.happened, /lib\/a\.ts\nlib\/b\.ts/);
+    t.add(...RETRIED);
+    t.othersCommit({ 'lib/b.ts': FILES['lib/b.ts'] });
+    assert.equal((await t.drop()).event?.kind, 'piece-dropped');
+    assert.deepEqual([t.text('lib/a.ts'), t.text('lib/b.ts')], ['half done, and theirs\n', 'one\n']);
+  });
+});

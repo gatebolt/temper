@@ -6,6 +6,7 @@ import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
 import { accepted, ANSWER, follow } from './helpers/follow-card.ts';
+import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 import {
   BOTH_PIECES,
   eventsBefore,
@@ -163,28 +164,28 @@ for (const [what, handoff, note, progress, expected] of [
     reportWith(SPLIT_IN_TWO),
     null,
     { plan: null, events: SPLIT_WALK.events.slice(0, 1) },
-    { split: SPLIT_AT_FIRST_PLAN, planned: 1 },
+    { split: SPLIT_AT_FIRST_PLAN, planned: [EXPORT] },
   ],
   [
     'the note about the next piece adds that one',
     PLAN_REPORT,
     PLAN_PIECE,
     FIRST_BUILT,
-    { split: SPLIT_AT_FIRST_PLAN, planned: 2 },
+    { split: SPLIT_AT_FIRST_PLAN, planned: [EXPORT, IMPORT] },
   ],
   [
     'an answer that changes the plan adds none',
     ANSWER_REPORT,
     QUESTION,
     FIRST_BUILT,
-    { split: SPLIT_AT_FIRST_PLAN, planned: 1 },
+    { split: SPLIT_AT_FIRST_PLAN, planned: [EXPORT] },
   ],
   [
     'an answer in the second piece counts both',
     ANSWER_REPORT,
     QUESTION,
     SECOND_PLANNED,
-    { split: SPLIT_AT_FIRST_PLAN, planned: 2 },
+    { split: SPLIT_AT_FIRST_PLAN, planned: [EXPORT, IMPORT] },
   ],
 ] satisfies [string, DoneHandoff, Note | null, Progress, object][]) {
   test(`the pieces that are planned by now: ${what}`, () => {
@@ -302,3 +303,23 @@ for (const covered of [['C1', 'C2'], ['C2']]) {
     assert.equal(problemOf([...plan, taskFor(3, 'C2')], PLAN_REPORT, PLAN_PIECE, progress), null);
   });
 }
+
+const IMPORT_HALF_BUILT = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+const IMPORT_OUT = upTo('tech-lead card r3', moved(IMPORT_HALF_BUILT, 'KAN-3', 'left-out'));
+const WITH_IMPORT = IMPORT_PLANNED['tech-lead card r2'];
+const planNext = (after: PlanTask[], progress: Progress) => problemOf(after, PLAN_REPORT, PLAN_PIECE, progress);
+
+test('the plan of the piece after one that was taken out keeps the tasks of that one', () => {
+  assert.equal(planNext([...WITH_IMPORT, taskFor(4, 'C4')], IMPORT_OUT), null);
+  assert.equal(planNext(WITH_IMPORT, IMPORT_OUT), 'no task of the piece Print covers C4');
+  assert.equal(
+    planNext([...WITH_IMPORT, taskFor(4, 'C3'), taskFor(5, 'C4')], IMPORT_OUT),
+    `task 4: its criteria C3 ${NOT_IN_ONE_PIECE}`,
+  );
+});
+
+test('a piece that is back needs a new task for what a dropped task covered', () => {
+  const back = moved(IMPORT_OUT, 'KAN-3', 'back');
+  assert.equal(planNext(WITH_IMPORT, back), 'no task of the piece Import covers C3');
+  assert.equal(planNext([...WITH_IMPORT, taskFor(4, 'C3')], back), null);
+});

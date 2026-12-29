@@ -314,10 +314,11 @@ const CARD_SPLIT: RetryNote = {
   to: 'tech-lead',
   about: { role: 'tech-lead', task: 'card', round: 1 },
   pieces: [
-    { name: 'Export to CSV', criteria: ['C1'], ticket: null },
-    { name: 'Import from CSV', criteria: ['C2'], ticket: null },
+    { name: 'Export to CSV', criteria: ['C1'], ticket: null, isLeftOut: false },
+    { name: 'Import from CSV', criteria: ['C2'], ticket: null, isLeftOut: false },
   ],
   criteria: ['C1', 'C2'],
+  droppedTasks: [],
 };
 
 for (const [when, split, start, answer, keys] of [

@@ -387,8 +387,8 @@ test('once they are made, the pieces and the notes name the sub-tickets', () => 
   ];
   assert.deepEqual(piecesOf(landed), pieces);
   assert.deepEqual(cardSplitIn(landed)?.pieces, [
-    { name: 'Export', criteria: ['C1', 'C2'], ticket: 'KAN-41' },
-    { name: 'Import', criteria: ['C3'], ticket: 'KAN-42' },
+    { name: 'Export', criteria: ['C1', 'C2'], ticket: 'KAN-41', isLeftOut: false },
+    { name: 'Import', criteria: ['C3'], ticket: 'KAN-42', isLeftOut: false },
   ]);
   const secondToPlan = withTickets(before('tech-lead card r2', FIRST_PIECE));
   assert.equal(pieceToPlan(secondToPlan)?.ticket, 'KAN-42');

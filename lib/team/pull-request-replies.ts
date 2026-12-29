@@ -24,6 +24,7 @@ type Stop = { happened: string; questions: readonly string[]; needed: string };
 const NEEDED: Record<WayOn, string> = {
   answer: 'a comment there that starts with "Answer:", as its NEEDS YOU says',
   ready: 'put right what its NEEDS YOU names, then move it to Ready',
+  'sub-ticket': 'a move of a sub-ticket, as its NEEDS YOU says',
   none: 'its NEEDS YOU says what you can do',
 };
 

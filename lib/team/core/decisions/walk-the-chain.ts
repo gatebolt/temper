@@ -12,6 +12,7 @@ import {
   type CommitRange,
   type LandingFailure,
   type MemoryFull,
+  type PieceDropped,
   type Progress,
   type Worker,
 } from './history.ts';
@@ -136,6 +137,8 @@ function provenEvent(
       return commentedWith(recorded.comments, elsewhere);
     case 'memory-full':
       return provenMemoryFull(recorded, reports);
+    case 'piece-dropped':
+      return provenDrop(recorded, reports);
     case 'others-committed':
       return commitsByOthers(recorded, before, reports);
     case 'landing-failed':
@@ -190,6 +193,14 @@ function provenMemoryFull(recorded: MemoryFull, { fullCommit }: BranchReports): 
   return { ...recorded, soFar: { ...soFar, startCommit }, tip };
 }
 
+function provenDrop(recorded: PieceDropped, { fullCommit }: BranchReports): CardEvent | Refusal {
+  const { ticket, undone } = recorded;
+  if (undone === null) return recorded;
+  const [from, to] = [fullCommit(undone.from), fullCommit(undone.to)];
+  if (from !== null && to !== null) return { ...recorded, undone: { from, to } };
+  return { refused: `What was taken out of ${ticket}: ${goneCommit(from === null ? undone.from : undone.to)}` };
+}
+
 function commitsByOthers(recorded: CommitRange, before: Events, reports: BranchReports): CardEvent {
   const from = reports.fullCommit(recorded.from) ?? newestCommit(before, reports);
   return { kind: 'others-committed', from, to: reports.fullCommit(recorded.to) ?? from };
@@ -239,11 +250,11 @@ function readFrom<T extends object>(
 const planAt = (at: string, reports: BranchReports) => readFrom(reports.plan(at), 'plan', readAcceptedPlan);
 const designAt = (at: string, reports: BranchReports) => readFrom(reports.design(at), 'design', designFilesIn);
 
-function givesPlan({ role, fields }: DoneHandoff): boolean {
+export function givesPlan({ role, fields }: DoneHandoff): boolean {
   return role === 'tech-lead' && fields.plan !== undefined;
 }
 
-function givesDesign({ role, fields }: DoneHandoff): boolean {
+export function givesDesign({ role, fields }: DoneHandoff): boolean {
   return role === 'architect' && fields.design !== undefined;
 }
 
@@ -251,7 +262,7 @@ function progressOf(events: Events, reports: BranchReports): Progress {
   return { plan: readGiven(newestGiver(events, givesPlan), (at) => planAt(at, reports)), events };
 }
 
-function newestGiver(events: Events, isGiver: (handoff: DoneHandoff) => boolean): string | null {
+export function newestGiver(events: Events, isGiver: (handoff: DoneHandoff) => boolean): string | null {
   const givers = events.flatMap((event) =>
     (event.kind === 'round' || event.kind === 'answered') && isGiver(event.handoff) ? [event.endCommit] : [],
   );
@@ -270,6 +281,10 @@ function newestCommit(events: Events, { base, fullCommit }: BranchReports): stri
   return [...new Set([base, ...inBranch])].at(-1) ?? base;
 }
 
+function endsOf(range: CommitRange | null): string[] {
+  return range === null ? [] : [range.from, range.to];
+}
+
 function commitsOf(event: CardEvent): string[] {
   switch (event.kind) {
     case 'round':
@@ -282,6 +297,8 @@ function commitsOf(event: CardEvent): string[] {
       return event.soFar === null ? [] : [event.soFar.startCommit];
     case 'memory-full':
       return [event.soFar.startCommit, event.tip];
+    case 'piece-dropped':
+      return endsOf(event.undone);
     case 'others-committed':
       return [event.from, event.to];
     case 'landing-failed':

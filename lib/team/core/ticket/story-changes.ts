@@ -9,6 +9,7 @@ import {
   type WorkForTeam,
 } from '../decisions/history.ts';
 import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
+import { pieceName } from '../decisions/piece-steps.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
@@ -80,6 +81,8 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   stopped: 'temper stopped',
   'memory-full': 'the memory of a role was full',
   'split-made': 'temper made the sub-tickets',
+  'piece-moved': 'you moved a sub-ticket',
+  'piece-dropped': 'you took a sub-ticket out',
   'place-unclear': 'temper could not tell where the card was',
 };
 
@@ -91,6 +94,10 @@ export function turnInWords(step: Step): string {
       return 'temper merges the base branch into the branch';
     case 'clear-scratch':
       return 'temper takes .scratch/ out of the branch';
+    case 'drop-piece':
+      return `temper drops what is not finished of ${asPlainText(pieceName(step.piece))}`;
+    case 'wait-for-sub-ticket':
+      return 'temper waits for a move of a sub-ticket';
     case 'land':
       return 'temper runs the gates';
     case 'ask-user':
@@ -365,6 +372,11 @@ export function temperDid({ steps }: CardStory, at: number, text: string, next: 
 
 export function alsoTold({ steps }: CardStory, at: number, texts: readonly string[]): Pick<CardStory, 'steps'> {
   return { steps: [...steps, ...texts.map((text) => plainStep(at, text))] };
+}
+
+// STATUS remembers by itself what is told once, also after a new start.
+export function isTold({ steps }: CardStory, text: string): boolean {
+  return steps.some((step) => step.text === text);
 }
 
 // `missing` must be redacted already: escaping its markup can hide a secret.

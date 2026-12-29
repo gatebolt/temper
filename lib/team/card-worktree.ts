@@ -37,7 +37,10 @@ import { changesBetween } from './worktree-snapshots.ts';
 type WorktreeGit = (...args: string[]) => string;
 type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
 type UnfinishedWork = Pick<CardWorktree, 'removeIndexLock' | 'deleteHalfWritten' | 'undoConflict' | 'saveUnfinished'>;
-type BranchChanges = Pick<CardWorktree, 'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'putBack'> &
+type BranchChanges = Pick<
+  CardWorktree,
+  'commitNote' | 'mergeBase' | 'takeFromGithub' | 'clearScratch' | 'putBack' | 'undoFiles'
+> &
   UnfinishedWork;
 export type BranchOfCard = {
   names: CardNames;
@@ -269,8 +272,21 @@ function branchChanges(
       gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
     },
     putBack: (file, text) => putBack(folder, file, text, { git, gitAsUser, refuseUnsafeCommit, message }),
+    undoFiles(files, commit, what) {
+      refuseUnsafeCommit();
+      if (files.length === 0) return;
+      putFilesBackTo(folder, commit, files);
+      gitAsUser('commit', '-q', '-m', message(what));
+    },
     ...unfinishedWork(folder, { git, gitAsUser, refuseUnsafeCommit, message }),
   };
+}
+
+// Through stdin, as a card can have more files than one command line holds.
+function putFilesBackTo(folder: string, commit: string, files: readonly string[]): void {
+  const restore = ['--literal-pathspecs', 'restore', `--source=${commit}`, '--staged', '--worktree'];
+  const names = files.map((file) => `${file}\0`).join('');
+  runGit(['-C', folder, ...restore, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: names });
 }
 
 function putBack(

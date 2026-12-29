@@ -90,7 +90,10 @@ function playedOn({ progress: { plan, events } }: Walk): string[] {
     const step = nextStep({ plan, events: played });
     order.push(nameOf(step));
     if (step.kind === 'land') return order;
-    assert.ok(step.kind !== 'ask-user' && step.kind !== 'ask-question', order.join(', '));
+    assert.ok(
+      step.kind !== 'ask-user' && step.kind !== 'ask-question' && step.kind !== 'wait-for-sub-ticket',
+      order.join(', '),
+    );
     played.push(isAsked(step) ? answerOf(step) : eventAfter(step, {}, undefined));
   }
 }
@@ -162,6 +165,16 @@ const FULL = cardWith([
 const ASKS_ARCHITECT = asks(ENGINEER_2, 'architect');
 const EXPERT = nextStep({ plan: twoTasks, events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
 const ANSWERED: CardEvent = { kind: 'answered', ...accepted(EXPERT, { fields: { answer: ANSWER } }) };
+const DROPPED = cardWith([
+  ...REVIEWED,
+  {
+    kind: 'piece-dropped',
+    ticket: 'KAN-42',
+    tasks: [2],
+    undone: { from: 'after reviewer 1 r1', to: 'the work taken out' },
+  },
+]);
+const takenOut = commitOf('the work taken out').slice(0, 12);
 const start = commitOf('the start').slice(0, 12);
 const savedWork = commitOf('the saved work').slice(0, 12);
 const engineerEnd = commitOf('after engineer 1 r1').slice(0, 12);
@@ -252,6 +265,13 @@ for (const [what, card, changed, kept, unclear] of [
     4,
     `The Engineer (task 2, round 1): its commit ${savedWork} is not in the branch`,
   ],
+  [
+    'a dropped piece whose undo is gone',
+    DROPPED,
+    withoutCommit(DROPPED, 'the work taken out'),
+    4,
+    `What was taken out of KAN-42: its commit ${takenOut} is not in the branch`,
+  ],
 ] satisfies [string, CardOnBranch, Partial<BranchReports>, number, string][]) {
   test(`the walk stops at the first step that is not proven: ${what}`, () => {
     const walk = walked(card, changed);
@@ -264,6 +284,12 @@ for (const [what, card, changed, kept, unclear] of [
 test('a full memory is proven up to the work that was saved then', () => {
   const { unclear, provenUpTo } = walked(FULL);
   assert.deepEqual([unclear, provenUpTo], [null, commitOf('the saved work')]);
+});
+
+test('a dropped piece is proven up to the commit that took its work out', () => {
+  const { unclear, provenUpTo, progress } = walked(DROPPED);
+  assert.deepEqual([unclear, provenUpTo], [null, commitOf('the work taken out')]);
+  assert.deepEqual(progress.events, DROPPED.progress.events);
 });
 
 test('each step that is proven has a line of its own, and no text of a role', () => {

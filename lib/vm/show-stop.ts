@@ -125,6 +125,7 @@ const temperThen = (does: string, startsAgain: boolean) =>
 const WAYS_ON: Record<WayOn, string> = {
   ready: 'move the card to Ready',
   answer: 'answer its question on the card',
+  'sub-ticket': 'move its sub-ticket, as its NEEDS YOU says',
   none: 'do what its NEEDS YOU says',
 };
 

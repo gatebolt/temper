@@ -9,6 +9,7 @@ import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
+import { subTicketNeeded } from './core/decisions/piece-steps.ts';
 import {
   filesNotCommitted,
   filesNotRead,
@@ -81,6 +82,7 @@ function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
     case 'answer':
       return keepBothFirst(needs, build.branch, folderToKeepThemIn(build));
     case 'ready':
+    case 'sub-ticket':
       return keepEverybodysCommits(build, needs.happened, needs.toPutRight);
     case 'none':
       return othersPushedAndLeftToUser(needs.happened, build.branch, folderToKeepThemIn(build));
@@ -95,6 +97,7 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
 }
 
 export function askUser(step: StepForUser, { o, branch }: Pick<Build, 'o' | 'branch'>): NeedsYou {
+  if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   return step.kind === 'ask-user'
     ? whatWasTried(redactedAll(step, o), branch)
     : questionForUser(redactedAll(step.question, o));

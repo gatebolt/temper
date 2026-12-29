@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addedTask,
+  changedDroppedTask,
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
@@ -265,6 +266,19 @@ for (const [what, after, problem] of [
 ] satisfies [string, PlanTask[], string | null][]) {
   test(`changedFinishedTask: with task 1 finished, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
     assert.equal(changedFinishedTask([planned(1)], after), problem);
+  });
+}
+
+const TASK_2_KEPT = 'task 2 was taken out and is not built, but the plan must keep it as it is';
+for (const [what, after, problem] of [
+  ['the same tasks', [planned(1), planned(2)], null],
+  ['another first task and a third', [planned(1, { name: 'Another' }), planned(2), planned(3)], null],
+  ['another name for it', [planned(1), planned(2, { name: 'Another' })], TASK_2_KEPT],
+  ['other files for it', [planned(1), planned(2, { files: ['lib/more.ts'] })], TASK_2_KEPT],
+  ['no second task', [planned(1)], TASK_2_KEPT],
+] satisfies [string, PlanTask[], string | null][]) {
+  test(`changedDroppedTask: with task 2 taken out, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    assert.equal(changedDroppedTask(new Set([2]), [planned(1), planned(2)], after), problem);
   });
 }
 

@@ -113,6 +113,18 @@ const EVENTS = {
     { kind: 'split-made', tickets: ['KAN-41', 'KAN-42'] },
     { kind: 'split-made', tickets: ['LINK-SHORTENER-7', 'LINK-SHORTENER-8', 'LINK-SHORTENER-9'] },
   ],
+  'piece-moved': [
+    { kind: 'piece-moved', ticket: 'KAN-42', to: 'left-out', wasBeingPlanned: false },
+    { kind: 'piece-moved', ticket: 'KAN-42', to: 'left-out', wasBeingPlanned: true },
+    { kind: 'piece-moved', ticket: 'LINK-SHORTENER-7', to: 'held', wasBeingPlanned: false },
+    { kind: 'piece-moved', ticket: 'KAN-42', to: 'held', wasBeingPlanned: true },
+    { kind: 'piece-moved', ticket: 'KAN-42', to: 'back', wasBeingPlanned: false },
+  ],
+  'piece-dropped': [
+    { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [], undone: null },
+    { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [4], undone: null },
+    { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [2, 13], undone: { from: START, to: END } },
+  ],
   'base-merged': [{ kind: 'base-merged' }],
   'scratch-cleared': [{ kind: 'scratch-cleared' }],
   'ready-to-merge': [{ kind: 'ready-to-merge' }],
@@ -154,6 +166,8 @@ function recordedOf(event: CardEvent): Recorded {
       return { ...event, soFar: recordedSoFar(event.soFar), tip: short(event.tip) };
     case 'others-committed':
       return { kind: 'others-committed', from: short(event.from), to: short(event.to) };
+    case 'piece-dropped':
+      return { ...event, undone: event.undone === null ? null : { from: short(START), to: short(END) } };
     case 'landing-failed': {
       const { failure } = event;
       if (failure.reason !== 'ci-failed') return { kind: 'landing-failed', failure };
@@ -228,6 +242,14 @@ test('the lines are those of the agreed format', () => {
     `- temper: memory full, qa, the whole card, round 1, at unknown tokens, ${from}..${to}, ${sessions}${waited}, then fresh`,
     '- temper: split into KAN-41 KAN-42',
     '- temper: split into LINK-SHORTENER-7 LINK-SHORTENER-8 LINK-SHORTENER-9',
+    '- you: took KAN-42 out',
+    '- you: took KAN-42 out, while it was being planned',
+    '- you: put LINK-SHORTENER-7 on hold',
+    '- you: put KAN-42 on hold, while it was being planned',
+    '- you: brought KAN-42 back',
+    '- temper: dropped no task of KAN-42',
+    '- temper: dropped task 4 of KAN-42',
+    `- temper: dropped task 2 13 of KAN-42, ${from}..${to}`,
     '- temper: merged the base branch',
     '- temper: took .scratch/ out of the branch',
     '- temper: the pull request is ready to merge',

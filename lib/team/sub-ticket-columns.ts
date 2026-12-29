@@ -5,12 +5,12 @@ import type { Ctx } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { Build } from './build.ts';
 import { piecesOf, type Piece } from './core/decisions/pieces.ts';
-import { alsoTold } from './core/ticket/story-changes.ts';
+import { alsoTold, isTold } from './core/ticket/story-changes.ts';
 import { wasLastMovedByTemper } from './moved-on.ts';
 
 type PieceWithTicket = Piece & { ticket: string };
 
-const COLUMN_OF: Record<Piece['state'], string> = {
+const COLUMN_OF: Record<Exclude<Piece['state'], 'held' | 'left-out'>, string> = {
   waiting: COLUMN.ready,
   'being-built': COLUMN.inProgress,
   done: COLUMN.done,
@@ -26,6 +26,7 @@ export async function moveSubTickets(build: Build, ctx: Ctx): Promise<void> {
   const pieces = (piecesOf(progress) ?? []).filter((piece): piece is PieceWithTicket => piece.ticket !== null);
   await sayWhichAreGone(build, ctx, pieces);
   for (const { ticket, state } of pieces) {
+    if (state === 'held' || state === 'left-out') continue;
     const to = COLUMN_OF[state];
     const subTicket = ctx.subTickets.find((one) => one.ticket === ticket);
     if (subTicket === undefined || subTicket.column === to) continue;
@@ -45,9 +46,11 @@ async function mayMove({ o }: Build, { board }: Ctx, { id, column }: Card, to: s
 async function sayWhichAreGone(build: Build, ctx: Ctx, pieces: readonly PieceWithTicket[]): Promise<void> {
   const { o, card, ticket } = build;
   const inWords = (one: string) => `${one} is no longer on the board. temper still builds its part`;
-  const isSaid = (one: string) => ticket.story().steps.some(({ text }) => text === inWords(one));
+  const isSaid = (one: string) => isTold(ticket.story(), inWords(one));
   const isListed = (one: string) => [...ctx.subTickets, ...ctx.cards].some((listed) => listed.ticket === one);
-  const unfinished = pieces.filter(({ state }) => state !== 'done').map((piece) => piece.ticket);
+  const unfinished = pieces
+    .filter(({ state }) => state === 'waiting' || state === 'being-built')
+    .map((piece) => piece.ticket);
   const goneAndNotSaid = () => unfinished.filter((one) => !isListed(one) && !isSaid(one));
   if (goneAndNotSaid().length === 0) return;
   await onCard(o, card.ticket, async () => {

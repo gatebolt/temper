@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NO_CONTEXT, withCompaction, withPrompt, type ContextSize } from '../lib/team/core/context-size.ts';
+import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import { estimatesFor, nearlyFull } from '../lib/team/memory-on-card.ts';
@@ -42,12 +43,16 @@ const PLAN: PlanTask[] = [
   { n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: ['C1'] },
 ];
 
-function estimatesWith(fileSizesAt: () => Map<string, number>, plan: readonly PlanTask[] | undefined) {
+function estimatesWith(
+  fileSizesAt: () => Map<string, number>,
+  plan: readonly PlanTask[] | undefined,
+  events: readonly CardEvent[] = [],
+) {
   const posts: string[] = [];
   const o = { post: (line: string) => posts.push(line), limits: { contextTokens: LIMIT }, secrets: () => [] };
   const work = { o, card: { ticket: 'KAN-1' } } as unknown as RoleWork;
   const notFull = { full: null, compactionsSeen: 0 };
-  const team = { progress: { plan: null, events: [] }, worktree: { fileSizesAt }, ...notFull } as unknown as OnTeam;
+  const team = { progress: { plan: null, events }, worktree: { fileSizesAt }, ...notFull } as unknown as OnTeam;
   return { estimates: estimatesFor(work, team, plan), posts };
 }
 
@@ -55,6 +60,14 @@ test('a new plan gets an estimate by the sizes of its files, and any other repor
   const sizes = () => new Map([['lib/a.ts', 12_000]]);
   assert.match(estimatesWith(sizes, PLAN).estimates ?? '', /\n {2}- Task 1: ~48k, 24%$/);
   assert.equal(estimatesWith(sizes, undefined).estimates, null);
+});
+
+test('a task that was dropped gets no estimate', () => {
+  const second = { ...PLAN[0], n: 2, name: 'Import' };
+  const dropped: CardEvent = { kind: 'piece-dropped', ticket: 'KAN-2', tasks: [1], undone: null };
+  const { estimates } = estimatesWith(() => new Map([['lib/a.ts', 12_000]]), [...PLAN, second], [dropped]);
+  assert.match(estimates ?? '', /- Task 2: /);
+  assert.doesNotMatch(estimates ?? '', /- Task 1: /);
 });
 
 test('sizes that can not be read give no estimate and a note, and stop nothing', () => {

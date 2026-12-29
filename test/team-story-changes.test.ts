@@ -92,6 +92,12 @@ const BECAUSE = {
     ],
   ],
   'split-made': [[{ kind: 'split-made', tickets: ['KAN-41', 'KAN-42'] }, 'temper made the sub-tickets']],
+  'piece-moved': [
+    [{ kind: 'piece-moved', ticket: 'KAN-42', to: 'held', wasBeingPlanned: false }, 'you moved a sub-ticket'],
+  ],
+  'piece-dropped': [
+    [{ kind: 'piece-dropped', ticket: 'KAN-42', tasks: [2], undone: null }, 'you took a sub-ticket out'],
+  ],
   stopped: [[{ kind: 'stopped', soFar: SO_FAR }, 'temper stopped']],
 } satisfies Record<CardEvent['kind'], [CardEvent, string][]>;
 

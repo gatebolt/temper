@@ -113,6 +113,12 @@ describe('how the card was left', () => {
       `${blocked} answer its question on the card.`,
     ],
     [
+      'Blocked, and waiting for a sub-ticket',
+      { kind: 'blocked', wayOn: 'sub-ticket' },
+      `${blocked} type temper start, then move its sub-ticket, as its NEEDS YOU says.`,
+      `${blocked} move its sub-ticket, as its NEEDS YOU says.`,
+    ],
+    [
       'Blocked with something else to do',
       { kind: 'blocked', wayOn: 'none' },
       `${blocked} type temper start, then do what its NEEDS YOU says.`,

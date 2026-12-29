@@ -3,6 +3,7 @@ import type { CardOnTeam, CardWorktree, RoleOrder } from './card-types.ts';
 import { designPath, handoffPathFor, notePathFor, planPath } from './core/card-files.ts';
 import {
   commitsOfOthers,
+  droppedTasks,
   finishedTasks,
   lastExpertChange,
   startedTasks,
@@ -12,13 +13,14 @@ import {
   type RoundSoFar,
 } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
-import { criteriaThatCount, piecesIn } from './core/decisions/pieces.ts';
+import { criteriaOfPlan, criteriaThatCount, piecesIn } from './core/decisions/pieces.ts';
 import { piecesPlannedBy, pieceTasksProblem, splitProblem } from './core/decisions/split-checks.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import {
   addedTask,
+  changedDroppedTask,
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
@@ -377,7 +379,7 @@ function readCardPlan(
   const cannotSplit = made === null ? null : splitProblem(made, { criteria: card.criteria, progress });
   if (cannotSplit !== null) return { refused: cannotSplit };
   const pieces = piecesPlannedBy(handoff, note, progress);
-  const criteria = criteriaThatCount(progress, card.criteria);
+  const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
   return readCommitted(worktree, planPath(card.slug), (text) => {
     const plan = readPlan(text, { cardType: CARD_TYPE, designFiles: card.designFiles, criteria, mustCover });
@@ -399,6 +401,7 @@ function changedPlanProblem(
   const split = splitOf(note, fields);
   return (
     changedFinishedTask(finishedTasks(progress), plan) ??
+    changedDroppedTask(droppedTasks(progress.events), before, plan) ??
     droppedStartedTask(started, plan) ??
     renumberedStartedTask(started, plan) ??
     (isQuestionAboutCard(note) ? addedTask(before, plan) : null) ??

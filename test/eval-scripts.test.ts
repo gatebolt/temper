@@ -152,8 +152,9 @@ for (const ticket of ['EVAL-2', null]) {
   test(`a case file takes a split card, ${ticket === null ? 'without' : 'with'} the ticket of its piece`, () => {
     const { from, to, about } = header;
     const note: Note = { from, to, about, reason: 'plan-piece', name: 'Import', criteria: ['C2'], ticket };
-    const pieces = [{ name: 'Import', criteria: ['C2'], ticket }];
-    const retryNotes: RetryNote[] = [{ reason: 'card-split', to, about, pieces, criteria: ['C1', 'C2'] }];
+    const pieces = [{ name: 'Import', criteria: ['C2'], ticket, isLeftOut: ticket !== null }];
+    const droppedTasks = ticket === null ? [] : [2, 3];
+    const retryNotes: RetryNote[] = [{ reason: 'card-split', to, about, pieces, criteria: ['C1', 'C2'], droppedTasks }];
     const evalCase = { ...architectCase, invocation: { ...invocation, note, retryNotes, notePath: 'n.md' } };
     assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
   });

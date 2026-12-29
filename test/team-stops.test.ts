@@ -203,10 +203,11 @@ const CARD_SPLIT: RetryNote = {
   to: 'tech-lead',
   about: { role: 'tech-lead', task: 'card', round: 3 },
   pieces: [
-    { name: 'Export', criteria: ['C1'], ticket: null },
-    { name: 'Import', criteria: ['C2'], ticket: null },
+    { name: 'Export', criteria: ['C1'], ticket: null, isLeftOut: false },
+    { name: 'Import', criteria: ['C2'], ticket: null, isLeftOut: false },
   ],
   criteria: ['C1', 'C2'],
+  droppedTasks: [],
 };
 
 for (const [what, note, start, answer, who] of [
@@ -656,6 +657,7 @@ test('files that are not committed are named, with what to do about them before 
   for (const [wayOn, text] of [
     ['ready', `Before you move the card to Ready, ${cleanUp}`],
     ['answer', `Before you answer or move the card to Ready, ${cleanUp}`],
+    ['sub-ticket', `Before you move a sub-ticket, ${cleanUp}`],
     ['none', 'These files in `/clone/wt` are not committed: a.ts, b.ts.'],
   ] satisfies [WayOn, string][]) {
     assert.equal(stops.filesNotCommitted(['a.ts', 'b.ts'], '/clone/wt', wayOn), text);
@@ -670,6 +672,7 @@ test('files that cannot be read are told, with what to do about them before the 
   for (const [wayOn, text] of [
     ['ready', `Before you move the card to Ready, ${cleanUp}${why}`],
     ['answer', `Before you answer or move the card to Ready, ${cleanUp}${why}`],
+    ['sub-ticket', `Before you move a sub-ticket, ${cleanUp}${why}`],
     ['none', 'temper could not read which files in `/clone/wt` are changed: it is gone.'],
   ] satisfies [WayOn, string][]) {
     assert.equal(stops.filesNotRead('it is gone', '/clone/wt', wayOn), text);

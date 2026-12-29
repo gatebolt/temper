@@ -11,6 +11,7 @@ import { moveSubTickets } from '../lib/team/sub-ticket-columns.ts';
 import { cardsOn } from '../lib/watch/sub-tickets.ts';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
+import { moved } from './helpers/moved-pieces.ts';
 import { BOTH_PIECES, eventsBefore, FIRST_PIECE, followSplit } from './helpers/split-card.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -145,6 +146,26 @@ test('asks Kaneo nothing for a build that has ended or has no sub-tickets', asyn
     assert.deepEqual([t.requests, await t.columns()], [[], [READY, READY]], what);
   }
 });
+
+for (const to of ['held', 'left-out']) {
+  test(`one that is ${to} is moved nowhere, and nothing is asked about it`, async () => {
+    const progress = moved(FIRST_IS_BUILT, 'KAN-3', to);
+    const t = await rig({ progress, columns: [IN_PROGRESS, BACKLOG] });
+    await t.usersBoard.moveCard(t.second.id, DONE);
+    await t.board.moveCard(t.second.id, BACKLOG);
+    await t.readBoard();
+    await t.move();
+    assert.deepEqual([t.requests, await t.columns()], [[], [IN_PROGRESS, BACKLOG]]);
+  });
+
+  test(`one that is ${to} and gone from the board is not worth a word`, async () => {
+    const t = await rig({ progress: moved(FIRST_IS_BUILT, 'KAN-3', to), columns: [IN_PROGRESS, BACKLOG] });
+    t.fake.state.tasks = t.fake.state.tasks.filter((task) => task !== t.second);
+    await t.readBoard();
+    await t.move();
+    assert.deepEqual([t.requests, t.timesSaid()], [[], 0]);
+  });
+}
 
 test('one that the user moved since the board was read stays where they put it', async () => {
   const t = await rig();

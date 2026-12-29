@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   isDecision,
   type CardEvent,
+  type CommitRange,
   type LandingFailure,
   type Progress,
   type RoundSoFar,
@@ -109,6 +110,10 @@ function realRound({ kind, handoff, startCommit, endCommit }: EndedRound, writte
   return { kind, handoff: asWritten(named, end, written), startCommit: commitOf(startCommit), endCommit: end };
 }
 
+function realRange({ from, to }: CommitRange): CommitRange {
+  return { from: commitOf(from), to: commitOf(to) };
+}
+
 function realFailure(failure: LandingFailure): LandingFailure {
   return failure.reason === 'ci-failed' ? { ...failure, commit: commitOf(failure.commit) } : failure;
 }
@@ -134,7 +139,9 @@ function realEvent(event: CardEvent, index: number, written: Written[]): CardEve
     case 'user-answered':
       return { ...event, comments: event.comments.map((id) => `${id}-${index}`) };
     case 'others-committed':
-      return { kind: 'others-committed', from: commitOf(event.from), to: commitOf(event.to) };
+      return { kind: 'others-committed', ...realRange(event) };
+    case 'piece-dropped':
+      return { ...event, undone: event.undone === null ? null : realRange(event.undone) };
     case 'landing-failed':
       return { kind: 'landing-failed', failure: realFailure(event.failure) };
     default:
@@ -156,6 +163,8 @@ function commitsIn(event: CardEvent): string[] {
       return [event.soFar.startCommit, event.tip];
     case 'others-committed':
       return [event.from, event.to];
+    case 'piece-dropped':
+      return event.undone === null ? [] : [event.undone.from, event.undone.to];
     case 'landing-failed':
       return event.failure.reason === 'ci-failed' ? [event.failure.commit] : [];
     default:

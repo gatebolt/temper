@@ -24,6 +24,22 @@ export function ownChanges(
   return notFromMain.filter(({ file }) => byRole.has(file));
 }
 
+type ToUndo = { own: string[]; shared: string[] };
+
+// The files that changed in that range outside `toKeep`. `shared` are those that changed in `toKeep` or on main too, so
+// that putting them back would lose more than the unfinished work.
+export function changesToUndo(
+  worktree: string,
+  range: CommitRange,
+  main: MainInBranch,
+  toKeep: readonly CommitRange[],
+): ToUndo {
+  const files = ownChanges(worktree, range, main, toKeep).map(({ file }) => file);
+  const kept = [...toKeep, { from: main.atStart, to: main.now }];
+  const inKept = new Set(kept.flatMap(({ from, to }) => [...filesChanged(worktree, from, to)]));
+  return { own: files.filter((file) => !inKept.has(file)), shared: files.filter((file) => inKept.has(file)) };
+}
+
 // A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what main changed.
 export function mainChangesNotTaken(worktree: string, upTo: string, main: MainInBranch): string[] {
   const unlikeMainNow = filesChanged(worktree, main.now, upTo);

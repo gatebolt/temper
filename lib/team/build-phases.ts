@@ -7,11 +7,12 @@ import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
-import { splitToMake } from './core/decisions/pieces.ts';
+import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
+import { dropPiece } from './drop-piece.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
@@ -180,12 +181,20 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
     case 'clear-scratch':
       worktree.clearScratch();
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
+    case 'drop-piece':
+      return dropFromBranch(build, step);
     case 'land':
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
     case 'ask-question':
+    case 'wait-for-sub-ticket':
       return blocked(askUser(step, build));
   }
+}
+
+async function dropFromBranch(build: Build, step: PieceToDrop): Promise<Advance> {
+  const dropped = await dropPiece(build, step);
+  return 'happened' in dropped ? blocked(dropped) : finishOwnStep(build, dropped.event, dropped.did);
 }
 
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {

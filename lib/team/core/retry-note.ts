@@ -7,6 +7,7 @@ import type {
   CardSplitNote,
   FailedTryNote,
   MemoryFullNote,
+  PieceInNote,
   PieceOfCard,
   RetryNote,
   TaskSplitNote,
@@ -22,6 +23,9 @@ const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const WHICH_CRITERIA_COUNT = 'what to know: these criteria count, whatever the card lists since then.';
+const LEFT_OUT = '. The user took it out, so its criteria do not count';
+const NOBODY_BUILDS_THESE =
+  'nobody builds these, and the plan keeps them as they are. Criteria of theirs that still count need new tasks.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -92,14 +96,20 @@ export function pieceInWords({ name, criteria, ticket }: PieceOfCard): string {
   return `${oneLine(name)}${ticket === null ? '' : ` (${ticket})`} — ${criteria.join(', ')}`;
 }
 
+function pieceOfSplitInWords(piece: PieceInNote): string {
+  return `${pieceInWords(piece)}${piece.isLeftOut ? LEFT_OUT : ''}`;
+}
+
 function cardSplitText(note: CardSplitNote): string {
+  const dropped = note.droppedTasks.join(', ');
   return [
     'Split card:',
     ...headerLines({ ...note, from: 'watcher' }),
     whyLine('the card was too big, so its pieces are built one after another on this branch'),
-    ...listLines('pieces', note.pieces.map(pieceInWords)),
+    ...listLines('pieces', note.pieces.map(pieceOfSplitInWords)),
     `criteria: ${note.criteria.join(', ')}`,
     WHICH_CRITERIA_COUNT,
+    ...(dropped === '' ? [] : [`dropped tasks: ${dropped} — ${NOBODY_BUILDS_THESE}`]),
   ].join('\n');
 }
 

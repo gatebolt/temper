@@ -1,14 +1,20 @@
-import type { CardEvent } from '../decisions/history.ts';
+import { droppedTasks, type Progress } from '../decisions/history.ts';
+import { pieceName } from '../decisions/piece-steps.ts';
+import { piecesOf } from '../decisions/pieces.ts';
 import { findingLine } from '../findings.ts';
 import { roleAtWork } from '../parties.ts';
 import type { DoneHandoff, Finding } from '../types.ts';
 
 // GitHub notifies whoever is named, and closes or links the issue that is named by number or by address.
 const NOTIFIES_OR_LINKS = /@(?=\w)|#(?=\d)|\bGH-(?=\d)|\/(?:issues|pull)\/(?=\d)/gi;
+const LEFT_OUT = 'Taken out before it was finished, so its criteria were not checked:';
 const INVISIBLE_SPACE = '\u200B';
 
-export function reviewRecord(events: readonly CardEvent[]): string {
-  const handoffs = events.flatMap((event) => (event.kind === 'round' ? [event.handoff] : []));
+export function reviewRecord(progress: Progress): string {
+  const { events } = progress;
+  const dropped = droppedTasks(events);
+  const isBuilt = ({ task }: DoneHandoff) => task === 'card' || !dropped.has(task);
+  const handoffs = events.flatMap((event) => (event.kind === 'round' && isBuilt(event.handoff) ? [event.handoff] : []));
   const tasksDone = handoffs
     .filter(({ role }) => role === 'engineer')
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);
@@ -17,7 +23,11 @@ export function reviewRecord(events: readonly CardEvent[]): string {
       .filter((finding) => finding.severity === 'minor' && !isSettledLater(finding, handoff, handoffs.slice(at + 1)))
       .map((finding) => `- ${roleAtWork(handoff)}: ${findingLine(finding)}`),
   );
+  const leftOut = (piecesOf(progress) ?? [])
+    .filter(({ state }) => state === 'left-out')
+    .map((piece) => `- ${pieceName(piece)}: ${piece.criteria.join(', ')}`);
   return [
+    ...(leftOut.length === 0 ? [] : [LEFT_OUT, ...leftOut, '']),
     'What each task did:',
     ...tasksDone,
     '',

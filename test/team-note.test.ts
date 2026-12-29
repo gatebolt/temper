@@ -365,10 +365,11 @@ for (const [what, tickets, pieces] of [
       to: refused.to,
       about: refused.about,
       pieces: [
-        { name: 'Export', criteria: ['C1', 'C2'], ticket: tickets[0] },
-        { name: 'Import', criteria: ['C3'], ticket: tickets[1] },
+        { name: 'Export', criteria: ['C1', 'C2'], ticket: tickets[0], isLeftOut: false },
+        { name: 'Import', criteria: ['C3'], ticket: tickets[1], isLeftOut: false },
       ],
       criteria: ['C1', 'C2', 'C3', 'C4'],
+      droppedTasks: [],
     };
     assert.deepEqual(retryNoteText(cardSplit).split('\n'), [
       'Split card:',
@@ -381,6 +382,28 @@ for (const [what, tickets, pieces] of [
     ]);
   });
 }
+
+test('a role on a split card is told which piece the user took out, and which tasks nobody builds', () => {
+  const cardSplit: CardSplitNote = {
+    reason: 'card-split',
+    to: refused.to,
+    about: refused.about,
+    pieces: [
+      { name: 'Export', criteria: ['C1', 'C2'], ticket: 'KAN-13', isLeftOut: false },
+      { name: 'Import', criteria: ['C3'], ticket: 'KAN-14', isLeftOut: true },
+    ],
+    criteria: ['C1', 'C2'],
+    droppedTasks: [2, 3],
+  };
+  assert.deepEqual(retryNoteText(cardSplit).split('\n').slice(5), [
+    'pieces:',
+    '- Export (KAN-13) — C1, C2',
+    '- Import (KAN-14) — C3. The user took it out, so its criteria do not count',
+    'criteria: C1, C2',
+    'what to know: these criteria count, whatever the card lists since then.',
+    'dropped tasks: 2, 3 — nobody builds these, and the plan keeps them as they are. Criteria of theirs that still count need new tasks.',
+  ]);
+});
 
 test('old tests can be there in a fix round and on a split task, and in no other round', () => {
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);

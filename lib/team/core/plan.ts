@@ -76,6 +76,18 @@ export function changedFinishedTask(finished: readonly PlanTask[], after: readon
   return changed === undefined ? null : `task ${changed.n} is finished, so the plan must keep it as it is`;
 }
 
+export function changedDroppedTask(
+  dropped: ReadonlySet<number>,
+  before: readonly PlanTask[],
+  after: readonly PlanTask[],
+): string | null {
+  const kept = before.filter(({ n }) => dropped.has(n));
+  const changed = kept.find((task) => JSON.stringify(task) !== JSON.stringify(taskNumbered(task.n, after)));
+  return changed === undefined
+    ? null
+    : `task ${changed.n} was taken out and is not built, but the plan must keep it as it is`;
+}
+
 // Its rounds are counted by its number, so without it the findings that are still open would be lost.
 export function droppedStartedTask(started: readonly PlanTask[], after: readonly PlanTask[]): string | null {
   const dropped = started.find(({ n }) => taskNumbered(n, after) === undefined);
