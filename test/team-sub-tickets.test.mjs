@@ -288,6 +288,15 @@ test('leaves the cards of other parents and of people as they are', async () => 
   assert.deepEqual((await t.subTickets()).map(({ parentId }) => parentId), [null, null, t.card.id, t.card.id]);
 });
 
+test('puts no secret of the parent in the criteria of a sub-ticket', async () => {
+  const t = await rig();
+  await t.usersBoard.updateCard(t.card.id, { description: DESCRIPTION.replace('commas', `commas, as in ${SECRET}`) });
+  await t.makeAll();
+  const [first] = await t.subTickets();
+  assert.match(first.description, /^- \[ \] C2: commas, as in \*\*\*$/m);
+  assert.ok(!first.description.includes(SECRET));
+});
+
 test('puts no secret in the name of a piece on the board', async () => {
   const t = await rig(justSplit(`2 points — Export ${SECRET} — C1, C2`, IMPORT));
   await t.makeAll();

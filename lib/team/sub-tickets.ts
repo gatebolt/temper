@@ -6,7 +6,7 @@ import { splitToMake, withSplitMade, type SplitToMake } from './core/decisions/p
 import { firstLineIn, firstLineOf, isPieceOf, splitInWords, subTicketText } from './core/ticket/sub-ticket.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { ownStepDone } from './progress-on-card.ts';
-import { reasonOf, redactedAll } from './session-result.ts';
+import { reasonOf, redacted, redactedAll } from './session-result.ts';
 
 type SubTicket = Pick<Card, 'id' | 'ticket' | 'parentId'>;
 
@@ -25,18 +25,24 @@ export async function makeSubTickets(
   if (toMake === null) throw new Error('the card has no sub-tickets to make');
   const split = redactedAll(toMake, o);
   if (made.length < split.pieces.length) {
-    const newest = await makeSubTicket(board, card, split, made.length + 1);
+    const newest = await makeSubTicket(o, board, card, split, made.length + 1);
     return { phase: { ...phase, made: [...made, newest] } };
   }
-  await putOlderOnesAway(o, board, card, made);
+  await putStrayOnesAway(o, board, card, made);
   const withTickets = { ...progress, events: withSplitMade(progress.events, made) };
   const pieces = split.pieces.map((piece, index) => ({ ...piece, ticket: made[index] }));
   await ticket.write(ownStepDone(build, withTickets, splitInWords(split.points, pieces)));
   return { phase: then, changes: { progress: withTickets } };
 }
 
-async function makeSubTicket(board: Board, card: Card, split: SplitToMake, n: number): Promise<string> {
-  const { id, ticket, parentId } = await foundOrMade(board, card, split, n);
+async function makeSubTicket(
+  o: CycleOptions,
+  board: Board,
+  card: Card,
+  split: SplitToMake,
+  n: number,
+): Promise<string> {
+  const { id, ticket, parentId } = await foundOrMade(o, board, card, split, n);
   // First, so that it never looks like a card of its own.
   await board.label(id, LABEL.subTicket);
   await board.label(id, `type:${TYPE}`);
@@ -47,7 +53,13 @@ async function makeSubTicket(board: Board, card: Card, split: SplitToMake, n: nu
   return ticket;
 }
 
-async function foundOrMade(board: Board, card: Card, split: SplitToMake, n: number): Promise<SubTicket> {
+async function foundOrMade(
+  o: CycleOptions,
+  board: Board,
+  card: Card,
+  split: SplitToMake,
+  n: number,
+): Promise<SubTicket> {
   const firstLine = firstLineOf(card, split.session, n);
   const isIt = ({ description }: Card) => firstLineIn(description) === firstLine;
   let cards = await board.listCards();
@@ -57,14 +69,14 @@ async function foundOrMade(board: Board, card: Card, split: SplitToMake, n: numb
   if (found !== undefined) return found;
   // The user can have changed its criteria since the claim.
   const parent = cards.find(({ id }) => id === card.id) ?? card;
-  const description = subTicketText(parent, split, n);
+  const description = subTicketText({ ...parent, description: redacted(parent.description, o) }, split, n);
   const made = await board.createTask({ title: split.pieces[n - 1].name, description, column: COLUMN.backlog });
   return { ...made, parentId: null };
 }
 
 // Those of a split that was done again, or one that was made twice.
-async function putOlderOnesAway(o: CycleOptions, board: Board, card: Card, made: readonly string[]): Promise<void> {
-  const isOlder = ({ ticket, column, description }: Card) =>
+async function putStrayOnesAway(o: CycleOptions, board: Board, card: Card, made: readonly string[]): Promise<void> {
+  const isStray = ({ ticket, column, description }: Card) =>
     isPieceOf(card, description) && !made.includes(ticket) && TO_BE_BUILT.has(column);
   const why = `Not built: ${card.ticket} is now split into ${made.join(', ')}`;
   for (const older of (await board.listCards()).filter(isOlder)) {
