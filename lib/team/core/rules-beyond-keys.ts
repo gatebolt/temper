@@ -196,21 +196,24 @@ function decisionRule(invocation: Invocation): string {
     ? ` When it is separate work, give ${NEW_CARD} instead: temper makes the card and links it. Then say in your answer what is left to do here.`
     : '';
   const aboutFile = hasNoDesign(invocation)
-    ? 'Say in your answer whether this card may change it.'
-    : 'When this card needs it, add it to the design, also when it is a readme or another doc.';
-  return `A line of the note that starts with \`${SENT_UP_LINE_START}\` names a file that the Engineer needs for the fix. ${aboutFile} Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
+    ? 'Say in your answer whether this card may change it, and what may change in it.'
+    : 'When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it.';
+  return `A line of the note that starts with \`${SENT_UP_LINE_START}\` names a file that the Engineer needs for the fix. ${aboutFile}${newCard} When you cannot decide, ask the user.`;
 }
 
 function hasKey(invocation: Invocation, { key }: KeyRule): boolean {
   return ROLE_SPECS[invocation.role].keys(invocation).some((rule) => rule.key === key);
 }
 
-const WHAT_IS_OUTSIDE = 'This card has no design, so a file that no task of the plan names counts as outside it.';
+const WHAT_IS_OUTSIDE =
+  'This card has no design, so a file counts as outside it when no task of the plan names it and no decision or answer in your note allows it.';
 
 function outsideDesignRule(invocation: Invocation): string {
   if (!hasKey(invocation, OUTSIDE_DESIGN)) return '';
-  const withoutDesign = hasNoDesign(invocation) ? `${WHAT_IS_OUTSIDE} ` : '';
-  return `${withoutDesign}When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
+  const whenNeeded = hasNoDesign(invocation)
+    ? `${WHAT_IS_OUTSIDE} When the fix needs such a file`
+    : 'When the fix needs a file that the design does not name';
+  return `${whenNeeded}, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
 }
 
 function testOrderRules(invocation: Invocation): string {

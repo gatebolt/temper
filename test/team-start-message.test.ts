@@ -974,10 +974,10 @@ const rootCauseFor = (to: Role, structure: 'yes' | 'no'): RetryNote => ({
   evidence: ['lib/a.ts:3 — it joins'],
   structure,
 });
-const onBug = (role: Role, note: Note, structure: 'yes' | 'no') =>
-  rulesBlock(
-    invocation(role, { cardType: 'bug', note, retryNotes: [rootCauseFor(role, structure)], notePath: 'n.md' }),
-  );
+function onBug(role: Role, note: Note, structure: 'yes' | 'no', ...told: RetryNote[]): string {
+  const retryNotes = [rootCauseFor(role, structure), ...told];
+  return rulesBlock(invocation(role, { cardType: 'bug', note, retryNotes, notePath: 'n.md' }));
+}
 
 test('an Architect who answers or decides on a bug without a design does so in words', () => {
   for (const note of [decisionNeeded, questionNote('architect')]) {
@@ -987,16 +987,33 @@ test('an Architect who answers or decides on a bug without a design does so in w
   }
   const decides = onBug('architect', decisionNeeded, 'no').split('\n');
   const rule =
-    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. Say in your answer whether this card may change it. Say in your answer what may change in it. When you cannot decide, ask the user.';
+    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. Say in your answer whether this card may change it, and what may change in it. When you cannot decide, ask the user.';
   assert.ok(decides.includes(rule), decides.join('\n'));
 });
 
+const OUTSIDE_WITHOUT_DESIGN =
+  'This card has no design, so a file counts as outside it when no task of the plan names it and no decision or answer in your note allows it. When the fix needs such a file, do not ask a question,';
+
 test('an Engineer on a bug without a design is told what counts as outside it', () => {
   const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
-  const rule =
-    'This card has no design, so a file that no task of the plan names counts as outside it. When the fix needs';
-  assert.ok(onBug('engineer', landFailed, 'no').includes(rule));
+  assert.ok(onBug('engineer', landFailed, 'no').includes(OUTSIDE_WITHOUT_DESIGN));
   assert.doesNotMatch(onBug('engineer', landFailed, 'yes'), /This card has no design/);
+});
+
+test('an Engineer with a decision on a bug without a design is told that it allows the file', () => {
+  const decision: RetryNote = {
+    reason: 'decision',
+    from: 'architect',
+    to: 'engineer',
+    about: { role: 'engineer', task: 2, round: 2 },
+    why: 'the Engineer (task 2) needs a file outside the design',
+    answer: 'This card may change README.md.',
+    newCard: null,
+  };
+  const block = onBug('engineer', { ...reviewNote, to: 'engineer' }, 'no', decision);
+  assert.match(block, /Its first line is `Decided:`\./);
+  assert.ok(block.includes(OUTSIDE_WITHOUT_DESIGN), block);
+  assert.doesNotMatch(block, /a file that (no task of the plan names counts|the design does not name, do not ask)/);
 });
 
 test('with a design, the Architect of a bug reads what the Architect of a Story reads', () => {
