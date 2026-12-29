@@ -886,7 +886,9 @@ once the card goes on.
   with unfinished code has other work in it too, the parent stops once and asks you to clean it up.
 - **Late is fine.** You can bring a part back until you merge. When the pull request is open
   already, the parent goes back to the team and the part is built on the same pull request. While
-  the parent is in Blocked or Testing, the part waits with it.
+  the parent is in Blocked or Testing, the part waits with it. When a half built part was taken
+  out and comes back, its unfinished work comes out of the branch, its reviewed tasks stay, and
+  the rest is planned again.
 - **Nothing left.** When you take out every unfinished sub-ticket and no criterion is left to
   test, the parent waits in Blocked until you bring one back.
 - **A question on the parent** isn't answered by moving a sub-ticket to Ready. Taking out the

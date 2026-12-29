@@ -115,13 +115,11 @@ test('a piece that is back after its tasks were dropped is planned again, and th
   assert.deepEqual(cardSplitIn(back)?.droppedTasks, [3]);
 });
 
-test('a piece that is back before its tasks were dropped goes on in its old round', () => {
-  for (const to of ['left-out', 'held'] as const) {
-    const back = moved(moved(IMPORT_HALF_BUILT, IMPORT, to), IMPORT, 'back');
-    assertGoesOnTheSame(back);
-    const engineer = roleAfter(back);
-    assert.deepEqual([nameOf(engineer), engineer.soFar?.startCommit], ['engineer 3 r1', 'before engineer 3 r1'], to);
-  }
+test('a half built piece that is back from hold goes on in its old round', () => {
+  const back = moved(moved(IMPORT_HALF_BUILT, IMPORT, 'held'), IMPORT, 'back');
+  assertGoesOnTheSame(back);
+  const engineer = roleAfter(back);
+  assert.deepEqual([nameOf(engineer), engineer.soFar?.startCommit], ['engineer 3 r1', 'before engineer 3 r1']);
 });
 
 const IMPORT_IS_PLANNED_NOW = stoppedAtWork(upTo('tech-lead card r2', IN_THREE, IMPORT_PLANNED));
