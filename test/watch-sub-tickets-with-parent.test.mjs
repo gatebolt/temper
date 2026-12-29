@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
+import { newStory } from '../lib/team/core/ticket/story.ts';
 import { HANG } from './helpers/build-rig.mjs';
 import { building, isLetGo, poll, pollUntil, untilRole } from './helpers/full-memory.mjs';
+import { BUILDS_FIRST, moveAndPoll, polls, splitCardAt } from './helpers/moved-sub-tickets.mjs';
 import { TWO_PIECES } from './helpers/split-card-work.mjs';
 import { addSubTicket, columnsNow } from './helpers/sub-tickets-on-board.mjs';
 import { kill, stopWatchers } from './helpers/team-watcher.mjs';
@@ -76,26 +80,54 @@ test('a sub-ticket that the user links under another card goes on with the paren
   assert.equal(t.columnNow('piece'), 'Ready');
 });
 
-const historiesRead = () => fake.requests.filter(({ path, url }) => String(url ?? path).includes('/activity/')).length;
-
-test('one that the user takes out of Backlog beside its parent stays where they put it, and Kaneo is asked once', async () => {
+test('one that the user puts in Ready goes to Backlog with its parent', async () => {
   const t = await setup({ cards: [story({ column: 'Backlog' })] });
   addSubTicket(t, 'piece', 'In Progress');
   await poll(t);
-  assert.equal(t.columnNow('piece'), 'Backlog');
   await t.move('piece', 'Ready');
-  const before = historiesRead();
-  for (let polls = 0; polls < 3; polls += 1) await poll(t);
-  assert.deepEqual([t.columnNow('piece'), historiesRead() - before], ['Ready', 1]);
+  await poll(t);
+  assert.equal(t.columnNow('piece'), 'Backlog');
 });
 
-test('one that the user brought back too late stays in Ready when its parent goes to Done', async () => {
-  const t = await setup({ cards: [story({ column: 'In Review' })] });
-  addSubTicket(t, 'piece', 'Backlog');
+test('one that was not built goes to Done with its parent from where the user put it, and its comment says so', async () => {
+  const t = await firstPieceAtWork();
+  await moveParentAway(t, 'Done');
+  await t.move('second', 'Ready');
+  await poll(t);
+  assert.equal(t.columnNow('second'), 'Done');
+  const NOT_BUILT = 'KAN-1 is in Done, and this sub-ticket goes with it. It was not built, or only in part. If KAN-1 is merged, it needs a card of its own';
+  assert.ok(t.comments('second').at(-1).endsWith(`Moved to Done\n\n${NOT_BUILT}`), t.comments('second').at(-1));
+});
+
+for (const [what, takesOut] of [['waits for its turn', false], ['was taken out', true]]) {
+  for (const [when, restart] of [['', async () => {}], [', also after a new start', kill]]) {
+    test(`one that ${what} and is put in Ready beside a parent in Backlog is built once that is back${when}`, async () => {
+      const t = await splitCardAt('engineer 1', { 'engineer 1': [[HANG], BUILDS_FIRST], 'engineer 2': [HANG] });
+      if (takesOut) await moveAndPoll(t, 'second', 'Backlog');
+      await moveParentAway(t, 'Backlog');
+      await t.move('second', 'Ready');
+      await poll(t);
+      assert.equal(t.columnNow('second'), 'Backlog');
+      await restart(t);
+      await t.move('s', 'Ready');
+      await untilRole(t, 'engineer 2');
+      assert.deepEqual(columnsNow(t, BOTH), { first: 'Done', second: 'In Progress' });
+    });
+  }
+}
+
+const historiesRead = () => fake.requests.filter(({ path, url }) => String(url ?? path).includes('/activity/')).length;
+
+test('a finished one that the user puts in Ready below a parent in Done stays there, and Kaneo is asked once', async () => {
+  const t = await setup({ cards: [story({ column: 'Done' })] });
+  addSubTicket(t, 'piece', 'Done');
+  mkdirSync(join(t.state, 'cards'), { recursive: true });
+  const pieces = [{ ticket: 'KAN-2', name: 'Export', state: 'done' }];
+  writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify({ ...newStory(0), pieces }));
   await t.move('piece', 'Ready');
-  await t.move('s', 'Done');
-  for (let polls = 0; polls < 2; polls += 1) await poll(t);
-  assert.equal(t.columnNow('piece'), 'Ready');
+  const [before, comments] = [historiesRead(), t.comments('piece')];
+  await polls(t);
+  assert.deepEqual([t.columnNow('piece'), t.comments('piece'), historiesRead() - before], ['Ready', comments, 1]);
 });
 
 test('one whose first line the user changed goes with the parent that it is linked to', async () => {

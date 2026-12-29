@@ -141,7 +141,7 @@ export type Memo = {
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;
-  // Sub-tickets that do not follow their parent to Backlog or Done, so that Kaneo is asked once.
+  // Sub-tickets of finished pieces that do not follow their parent to Backlog or Done, so that Kaneo is asked once.
   putThereByUser: Set<string>;
   // By card id: sub-tickets that the user took out, so that Kaneo is asked once. `followParents` forgets one that it
   // moves.

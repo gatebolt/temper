@@ -1,8 +1,10 @@
 import type { Board, Card } from '../board.ts';
+import { savedStory } from '../team/card-ticket.ts';
+import type { PieceState } from '../team/core/decisions/pieces.ts';
 import { isPieceOf, isTextOfSubTicket } from '../team/core/ticket/sub-ticket.ts';
 import { columnByUser, columnInBetween } from '../team/moved-on.ts';
 import { tryToUnlabel } from '../team/role-labels.ts';
-import { KEPT_BY_USER, ROLE_LABEL, separateSubTickets, TO_BE_BUILT } from '../workflow.ts';
+import { COLUMN, KEPT_BY_USER, ROLE_LABEL, separateSubTickets, TO_BE_BUILT } from '../workflow.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
@@ -22,19 +24,44 @@ export function parentOf({ description, parentId }: Card, cards: readonly Card[]
     : cards.find(({ id }) => id === parentId);
 }
 
-// Those that temper left unfinished go where the user put their parent. A build brings them back with it.
+// Those that are not finished go where the user put their parent. A build brings them back with it.
 export async function followParents(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   for (const subTicket of ctx.subTickets.filter(({ column }) => TO_BE_BUILT.has(column))) {
     const parent = parentOf(subTicket, ctx.cards);
     if (parent === undefined || !KEPT_BY_USER.has(parent.column)) continue;
-    const asItIs = `${subTicket.id} in ${subTicket.column}, below ${parent.column}`;
-    if (m.putThereByUser.has(asItIs)) continue;
-    const why = `${parent.ticket} is in ${parent.column}, and this sub-ticket goes with it`;
+    const pieces = savedStory(o, parent.ticket)?.pieces ?? [];
+    const state = pieces.find(({ ticket }) => ticket === subTicket.ticket)?.state ?? null;
     await onSubTicket(o, subTicket, async () => {
-      if ((await columnByUser(o, ctx.board, subTicket.id)) === subTicket.column) m.putThereByUser.add(asItIs);
-      else await moveSubTicket(ctx, subTicket, parent.column, why);
+      if (state === 'done') return followWhenFinished(o, m, ctx, { subTicket, parent });
+      m.takenOutByUser.delete(subTicket.id);
+      await moveSubTicket(ctx, subTicket, parent.column, whyUnfinishedFollows(parent, state));
     });
   }
+}
+
+type WithParent = { subTicket: Card; parent: Card };
+
+// Unless the user put it there.
+async function followWhenFinished(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  { subTicket, parent }: WithParent,
+): Promise<void> {
+  const asItIs = `${subTicket.id} in ${subTicket.column}, below ${parent.column}`;
+  if (m.putThereByUser.has(asItIs)) return;
+  if ((await columnByUser(o, ctx.board, subTicket.id)) === subTicket.column) m.putThereByUser.add(asItIs);
+  else await moveSubTicket(ctx, subTicket, parent.column, whyItFollows(parent));
+}
+
+const whyItFollows = ({ ticket, column }: Card): string =>
+  `${ticket} is in ${column}, and this sub-ticket goes with it`;
+
+// `state`: null when temper has no story of the parent.
+function whyUnfinishedFollows(parent: Card, state: PieceState | null): string {
+  if (state === null || parent.column !== COLUMN.done) return whyItFollows(parent);
+  const ifMerged = `If ${parent.ticket} is merged, it needs a card of its own`;
+  return `${whyItFollows(parent)}. It was not built, or only in part. ${ifMerged}`;
 }
 
 // Those that a role left when temper was killed, or that Kaneo did not take off then.
