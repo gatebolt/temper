@@ -46,6 +46,10 @@ The rules files for helpers (`attack-rules.md`, `builder-rules.md`, `reviewer-ru
 
 ## Sessions
 
+**The user said go on 2026-12-29.** They saw the code design and the tasks. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
+
+**Where it stands (2026-12-29):** no code yet, nothing pushed. Next is session 1: copy the helper files as described above, then the attack on task 1's design.
+
 | Session | Work | Ends with |
 |---|---|---|
 | 1 | task 1; the draft pull request | CI green, a handover on TEMPER-129 |
