@@ -338,7 +338,7 @@ export type FullMemory = {
 - **Done or Backlog, piece not finished:** `left-out`. temper never moves it again. A finished piece that is moved changes nothing, also when it is moved to Ready.
 - **In Progress** changes nothing, as for a normal card. **Ready while it is being built:** the role stops and goes on at the next poll, as today.
 - **Any other column:** `held`. When it waits for its turn, the other pieces go on. When it is being built, the role is stopped, its work is saved, and the parent goes to Blocked with a text that names the sub-ticket, so that other cards can be built. The same when only held pieces are left.
-- **Ready brings on** a held piece, and a left-out one until the Tech writer is started. After that the parent's STATUS says that it is too late.
+- **Ready brings on** a held piece, and a left-out one at any moment until the parent is merged (user's ruling of 2026-12-29).
 - While a parent is Blocked for a sub-ticket, or for a question from one, temper looks at its sub-tickets at each poll and moves the parent to In Progress when the reason is gone. The user moving the parent to Ready goes on with the other pieces, unless the held one is half built: then it is Blocked again.
 - **Every piece left out and nothing built:** the parent is Blocked. The ways on: bring a sub-ticket back to Ready, or move the parent to Backlog or Done.
 - PROGRESS lines, read back exactly: `you: took KAN-42 out`, `you: put KAN-42 on hold`, `you: brought KAN-42 back`, with the range of an undo.

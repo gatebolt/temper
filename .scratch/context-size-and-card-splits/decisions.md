@@ -93,7 +93,7 @@ QA and the Check, once, on everything together
 - *Already built parts:* tasks of it that are finished and reviewed stay on the branch. A task that is only half done is taken out again with a new commit, so no unreviewed code reaches the pull request.
 - *Any other move, while it is being built:* the role is stopped, its work is saved and the parent waits, as a moved card does today. Ready brings it on.
 - *Any other move, while it waits for its turn:* the other sub-tickets go on. If it is the only one left, the parent goes to Blocked and says so.
-- *Back to Ready after Done or Backlog:* it counts again, as long as the parent's docs have not started.
+- *Back to Ready after Done or Backlog:* it counts again, at any moment until the parent is merged (user, 2026-12-29).
 - *Nothing left to build:* when every sub-ticket was taken out and nothing was built, the parent goes to Blocked and asks.
 - temper's own moves are remembered, so only the user's moves count as the user's.
 
@@ -145,8 +145,8 @@ QA and the Check, once, on everything together
 - Sub-tickets move along with their parent, and the user's move of a sub-ticket wins. `plan.md`, "Where it stands", says what is next.
 - Rulings of Claude, for the user to correct:
   - temper moves a sub-ticket forward freely, any other way only when it had put it where it is, and to Done only once;
-  - an unfinished sub-ticket follows the parent to Backlog or Done only when temper put it where it is; one that the user put in Ready stays there, and nobody builds it once the parent is merged;
-  - a sub-ticket that comes back after the docs have begun stays where the user put it, and STATUS on the parent says once that it is too late;
+  - an unfinished sub-ticket follows the parent to Backlog or Done (the exception for one that the user put in Ready is gone, see 2026-12-29 below);
+  - (gone, see 2026-12-29 below: a sub-ticket that comes back after the docs have begun was too late);
   - a sub-ticket that comes back after its half-done code was taken out is planned again;
   - reviewed tasks of a piece that is taken out stay in the branch, and the pull request says which piece was not finished;
   - files that hold work of others too are not undone: temper asks once, and leaves them as they are after Ready;
@@ -170,3 +170,14 @@ QA and the Check, once, on everything together
   - a full memory's lines say "see the next block of the same role and task" in place of a number;
   - when the user moves a sub-ticket while the parent waits in Blocked for an answer, the list on the parent changes once the card goes on;
   - CI has 87 test jobs in place of 81.
+
+**The user's rulings for the final session, 2026-12-29.** They win over all that stands above.
+1. An unfinished sub-ticket that the user puts in Ready must not be left there unbuilt. It goes back under its parent and is built as part of the parent, like any other sub-ticket.
+2. `walk-the-chain.ts`, `round.ts` and `next-step.ts` are split by responsibility, and every file in `lib/team`, `lib/watch` and `lib/githost` has under 400 lines.
+3. The live test runs without the user.
+
+What follows from the first (Claude's reading, for the user to correct):
+- Docs, QA or the Check have begun: the role at work finishes first, then the part is planned and built, and docs, QA and the Check run again.
+- The pull request is open: the parent goes back to the team, and the part is built on the same branch and pull request.
+- The parent is in Backlog or Done: the sub-ticket goes there too, and is built once the parent is back. Once the parent is merged it can't be built, and its comment says that it needs a card of its own.
+- A finished parent in Testing or Blocked: the part waits with it.

@@ -17,11 +17,7 @@ The user's. No step is worth breaking one.
 6. A fault of temper: write down what happened, with proof, and go on with what doesn't depend on it. Repair no code. Go straight to section 6 when work is lost, something loops, a secret is in a comment, or temper merges or closes something.
 7. Start no other agents. After each action add a line to `log.md`: time, what, result, link.
 
-**The one thing for the controller to ask the user, before the start:** the sign-in for the box's Tailscale SSH. Run this. If it prints a link or is silent for 30 seconds, pass on the link and don't start:
-```bash
-perl -e 'alarm 30; exec @ARGV' bash box.sh <<< 'date -u; hostname'      # box.sh: see 1.1
-```
-Nothing else needs them: the talks for T1 go on a branch of their own, not on main. If the sign-in is asked for again during the test, the cards go on without you. Try again every 5 minutes, skip steps 2d and 6 if it never comes back, and say in the report's first line that the box is not put back.
+**The way in** is open (checked by the controller on 2026-12-29). Nobody is asked for anything. When the box can't be reached for 15 minutes before section 1.3, stop and report that. When it goes away later, the cards go on without you: try again every 5 minutes, skip steps 2d and 6 if it never comes back, and say in the report's first line that the box is not put back.
 
 ## 1. Get ready (15 minutes, most of it while CI still runs)
 ### 1.1 The folder on the Mac
@@ -220,7 +216,7 @@ Our customers greet guests from several countries, and want to look back at whom
 ````
 
 ## 4. The steps
-**How long:** parts 1 to 3 20 minutes, T1 55 to 75, T2 60 to 80, parts 5 and 6 15. **In all 2 h 30 to 3 h 10,** and about 45 minutes more for each second try. After 4 h 30 start nothing new. This rests on the last run: a card with one task took about 25 minutes, and a role takes 1 to 3 minutes with about 45 seconds around it.
+**How long:** parts 1 to 3 20 minutes, T1 55 to 75, T2 60 to 80, step 2h 20 to 35, parts 5 and 6 15. **In all 2 h 50 to 3 h 45,** and about 45 minutes more for each second try. After 5 h start nothing new. This rests on the last run: a card with one task took about 25 minutes, and a role takes 1 to 3 minutes with about 45 seconds around it.
 **Side by side:** CI and the evals on the Mac all through. While T1 is built, search what is there and get the second tries ready.
 "Soon" is within 3 minutes. Save the card after each step: `./u.sh board.mjs <ticket> > <step>.txt`.
 
@@ -290,8 +286,9 @@ Costs no extra time. While the Engineer or the Reviewer works on S1, take the **
 
 1. `./u.sh user.mjs move <L> Backlog`. Soon T2's STATUS says `You took <L> (<name>) out, so this card is built without it`, and PROGRESS `- you: took <L> out`. The role on S1 goes on undisturbed. L stays in Backlog for 3 more minutes.
 2. `./u.sh user.mjs move <L> Ready`. Soon: `You brought <L> (<name>) back, so temper builds it with this card`, and `- you: brought <L> back`. L stays in Ready.
+3. **With 3 sub-tickets or more:** `./u.sh user.mjs move <L> Backlog` once more, and leave it there until 2h. T2 is then built without L. With only 2, leave L in Ready; 2h is `skipped`, "too few sub-tickets".
 
-**Failure:** temper moves L by itself, the role on S1 is stopped, T2 goes to Blocked, or L is never built. **Too late** when the last piece is being planned or built: skip it.
+**Failure:** temper moves L by itself, the role on S1 is stopped, T2 goes to Blocked, or L is never built. When the last piece is being planned or built already, skip 1 and 2, and do 3 only while L still waits.
 
 ### 2c. One after another
 - When all tasks of S1 are reviewed, S1 goes to Done. Only then a Tech lead starts, with a note `Plan the next piece:` and `piece: <name of S2> (S2) — C…`.
@@ -329,14 +326,26 @@ Then on T2: `./u.sh user.mjs say <T2> "Answer: Print Nobody called Ada was greet
 
 ### 2f. T2 ends in one pull request
 **Wait** until T2 is in In Review. **Check:**
-- [ ] Every sub-ticket is in Done, and got there once its own tasks were reviewed, before the Tech writer started.
+- [ ] Every sub-ticket but L is in Done, and got there once its own tasks were reviewed, before the Tech writer started.
 - [ ] The Tech writer, QA and the Check worked on the whole card, after the last piece. A second round only for a finding, a refused report or a red gate.
-- [ ] One pull request for T2, open, no draft, CI green. None for a sub-ticket. Its text does **not** say `Taken out before it was finished`, as L was brought back.
+- [ ] One pull request for T2, open, no draft, CI green. None for a sub-ticket. Its text says `Taken out before it was finished, so its criteria were not checked:` with L. When 2b.3 was not done, L is in Done and the text doesn't say it.
+
+### 2h. The user brings a sub-ticket back after the end
+Before 2g. The newest rule, and the one to watch best: a sub-ticket that the user puts in Ready is never left there unbuilt. **Do,** once T2 is in In Review: write down T2's pull request and its newest commit, then `./u.sh user.mjs move <L> Ready`, and touch nothing.
+
+| When | What must be there |
+|---|---|
+| soon | T2 in In Progress, without the label `ready-to-land`. STATUS: `you brought <L> back, and temper builds it with this card`. PROGRESS: `- you: brought <L> back`, **once** |
+| then | a Tech lead plans L (`Plan the next piece:`), L goes to In Progress, its tasks are built and reviewed, and L goes to Done |
+| after that | the Tech writer, QA and the Check run once more, on the whole card |
+| at the end, 20 to 35 minutes later | T2 in In Review again, with the **same** pull request on the same branch, the old commits still on it, CI green, and its text no longer says `Taken out before it was finished` |
+
+**Failure:** L stays in Ready with nobody at work for 5 minutes, T2 is sent back twice, a second pull request, T2 lands without L, or the finished pieces are built again.
 
 ### 2g. Where the details are
 Save T2 and each sub-ticket with `board.mjs`.
 - [ ] Each sub-ticket has the notes and reports of its own roles with their logs, and STATUS with their steps and cost. The Tech lead who planned S2 or a later one is there too. The one who split the card also planned S1, and that report is on T2. STATUS says `T2 says what happens now. Answer and comment there, as temper reads nothing that you write here.`
-- [ ] T2's STATUS starts with one line for each sub-ticket: such as `- S1 (<name>): built, $0.50 so far` (or `being built`, `waits for its turn`, `on hold, as you moved it`, `taken out by you`). After `Now:` it has one line for each ended step of a sub-ticket, with its cost, and not that step's report.
+- [ ] T2's STATUS starts with one line for each sub-ticket: such as `- S1 (<name>): built, $0.50 so far` (or `being built`, `not built yet`, `on hold, as you moved it`, `taken out by you`). After `Now:` it has one line for each ended step of a sub-ticket, with its cost, and not that step's report.
 - [ ] T2's `Cost so far` is the sum of all, and nothing is counted twice: compare it with `temper logs --sessions --no-follow <T2>` on the box. The amounts in the list are part of it, not extra.
 - [ ] QA, the Check, the docs, the NEEDS YOU of a question and the pull request are on T2 only. The report with the question and the note with the answer are on the sub-ticket. A FULL MEMORY block of a role on a piece, if there is one, is on the sub-ticket.
 
@@ -350,7 +359,7 @@ bash box.sh <<< 'temper logs --sessions --no-follow' > sessions.txt
 ```
 A secret is a failure anywhere. A folder or address of the box is a failure on a pull request, and allowed on a card. The attached logs are not searched: say so.
 
-Fill in `report.md`, a table with the columns: step; card and pull request; started and came at; **result** (`passed`, `failed` or `skipped`, and why in one line); **proof** (words, commit, link, saved file). One row for each of: the limits set; 1a, 1b, 1c; 2a to 2g; the search of all comments; the limits and the box put back.
+Fill in `report.md`, a table with the columns: step; card and pull request; started and came at; **result** (`passed`, `failed` or `skipped`, and why in one line); **proof** (words, commit, link, saved file). One row for each of: the limits set; 1a, 1b, 1c; 2a to 2h; the search of all comments; the limits and the box put back.
 
 Also: the size at each full memory (to compare with 150,000 and 202,000), the peak of the other roles, the looks that stall 1 caused, cost and minutes of each card, every action as the user, each fault with its proof, and what is left behind.
 
