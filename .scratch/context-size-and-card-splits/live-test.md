@@ -1,7 +1,7 @@
 # Live test of TEMPER-127: full memory and card splits
 For a helper who knows nothing of how this was built. You play the user on a real board. Read it all before you start.
 
-Written on 2026-12-29, from the code of tasks 1 to 8. **`[T9]` marks each line that rests on task 9, which was not built yet:** compare those with the code first (1.1). Nothing here was run, also not the scripts in it.
+Written on 2026-12-29, from the code of tasks 1 to 9: every text is as the code writes it. When a fix after the final review changes a text of the card, compare it first. Nothing here was run, also not the scripts in it.
 
 - Box: `snrdev-temper-01`, user `dev`. Repo: `junayed711/temper-rig-ts` (private). Board: RIGTS, `satjighm1eyiw3dtzn6w9sgy`.
 - Your notes are in UTC. `temper status` and `temper logs` print the box's local time. **T1** and **T2** are the two practice tickets, **S1, S2, S3** the sub-tickets of T2. Fill in their real numbers.
@@ -24,7 +24,7 @@ perl -e 'alarm 30; exec @ARGV' bash box.sh <<< 'date -u; hostname'      # box.sh
 Nothing else needs them: the talks for T1 go on a branch of their own, not on main. If the sign-in is asked for again during the test, the cards go on without you. Try again every 5 minutes, skip steps 2d and 6 if it never comes back, and say in the report's first line that the box is not put back.
 
 ## 1. Get ready (15 minutes, most of it while CI still runs)
-### 1.1 The folder on the Mac, and the lines with [T9]
+### 1.1 The folder on the Mac
 ```bash
 WT=/Users/agent-zayaan/Developer/temper/.claude/worktrees/context-size-and-card-splits
 cd $WT/.superpowers/sdd/plan/live && chmod +x *.sh      # last slice's scripts are there already
@@ -35,7 +35,7 @@ for name, body in re.findall(r'<!-- file: (\S+) -->\n+````\w*\n(.*?)````', open(
     open(name, 'w').write(body); print(name)
 PY
 ```
-It must print `subs.mjs`, `talks.py`, `card-1.md`, `card-2.md` and `card-2b.md`. Then look up the words of each `[T9]` line in the code (`grep -rn`, first in `lib/team/card-tickets.ts` and `lib/team/core/ticket/story-changes.ts`). Correct this file where they differ, and tell the controller.
+It must print `subs.mjs`, `talks.py`, `card-1.md`, `card-2.md` and `card-2b.md`.
 
 | Helper | What it does |
 |---|---|
@@ -310,7 +310,7 @@ Writing PROGRESS on the card... written.
 temper is off. It stays off until you type: temper start
 <T2> is in Blocked. To go on: type temper start, then move the card to Ready.
 ```
-2. Save `subs.mjs`: S1 in Done, S2 in In Progress, any later one in Ready, and no `role:` label on a sub-ticket [T9].
+2. Save `subs.mjs`: S1 in Done, S2 in In Progress, any later one in Ready, and no `role:` label on a sub-ticket.
 3. `bash box.sh <<< 'temper start < /dev/null'`. It ends with `Waiting for you: <T2> (move it to Ready).`
 4. Wait 3 minutes and touch nothing: T2 stays in Blocked with one new NEEDS YOU (`temper stopped while the Engineer (task <n>) was at work.`), and no sub-ticket is started by itself.
 5. `./u.sh user.mjs move <T2> Ready`.
@@ -321,9 +321,8 @@ temper is off. It stays off until you type: temper start
 
 ### 2e. A question, only on the parent
 The Engineer who builds C7 asks what to print. It is also right if the Tech lead asks when that piece is planned. **Look for:**
-- [ ] T2 in Blocked, with a NEEDS YOU that starts with `The Engineer (task <n>) asks you:` and offers ``comment `Answer: ...` on this card``.
-- [ ] It names the sub-ticket that it comes from. [T9]
-- [ ] The sub-ticket has no NEEDS YOU, is not in Blocked, and has the role's report. [T9]
+- [ ] T2 in Blocked, with a NEEDS YOU that says `The Engineer (task <n>), at work on S2 (<name>), asks you:`, with the ticket and name of its sub-ticket, and offers ``comment `Answer: ...` on this card``.
+- [ ] The sub-ticket has no NEEDS YOU, is not in Blocked, and has the role's report.
 
 Then on T2: `./u.sh user.mjs say <T2> "Answer: Print Nobody called Ada was greeted, with the name that was typed, and exit 1."` Soon it goes on with `Answered:` in the role's note.
 **When nobody asks** before QA starts: `skipped`, "no role asked". Do not make a question up.
@@ -336,10 +335,10 @@ Then on T2: `./u.sh user.mjs say <T2> "Answer: Print Nobody called Ada was greet
 
 ### 2g. Where the details are
 Save T2 and each sub-ticket with `board.mjs`.
-- [ ] Each sub-ticket has the notes and reports of its own roles with their logs, also of the Tech lead who planned it, and STATUS with their steps and cost. [T9]
-- [ ] T2's STATUS starts with one line for each sub-ticket: name, state, cost. After that it has one line for each ended step of a sub-ticket, with its cost, and not that step's report. [T9]
-- [ ] T2's `Cost so far` is the sum of all, and nothing is counted twice: compare it with `temper logs --sessions --no-follow <T2>` on the box. [T9]
-- [ ] QA, the Check, the docs, the questions and the pull request are on T2 only. A FULL MEMORY block of a role on a piece, if there is one, is on the sub-ticket. [T9]
+- [ ] Each sub-ticket has the notes and reports of its own roles with their logs, and STATUS with their steps and cost. The Tech lead who planned S2 or a later one is there too. The one who split the card also planned S1, and that report is on T2. STATUS says `T2 says what happens now. Answer and comment there, as temper reads nothing that you write here.`
+- [ ] T2's STATUS starts with one line for each sub-ticket: such as `- S1 (<name>): built, $0.50 so far` (or `being built`, `waits for its turn`, `on hold, as you moved it`, `taken out by you`). After `Now:` it has one line for each ended step of a sub-ticket, with its cost, and not that step's report.
+- [ ] T2's `Cost so far` is the sum of all, and nothing is counted twice: compare it with `temper logs --sessions --no-follow <T2>` on the box. The amounts in the list are part of it, not extra.
+- [ ] QA, the Check, the docs, the NEEDS YOU of a question and the pull request are on T2 only. The report with the question and the note with the answer are on the sub-ticket. A FULL MEMORY block of a role on a piece, if there is one, is on the sub-ticket.
 
 ## 5. The search and the results
 ```bash
