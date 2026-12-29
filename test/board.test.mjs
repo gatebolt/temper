@@ -1269,6 +1269,26 @@ test('the same link made again is no failure and makes no second one, and a link
   await assert.rejects(board.link(parent.id, child.id, 'subtask'), /no card matches/);
 });
 
+for (const [what, there, wanted] of [
+  ['the other way round', ['b', 'a', 'blocks'], ['a', 'b', 'blocks']],
+  ['from another card', ['c', 'b', 'subtask'], ['a', 'b', 'subtask']],
+  ['of another type', ['a', 'b', 'related'], ['a', 'b', 'blocks']],
+]) {
+  test(`a link that Kaneo refuses fails when the one that is there is ${what}`, async () => {
+    const { board, events } = await boardOfProject();
+    const ids = Object.fromEntries(['a', 'b', 'c'].map((key) =>
+      [key, fake.state.addTask({ projectId: project.id, column: 'In Progress' }).id]));
+    const linkBy = (to, [source, target, type]) => to.link(ids[source], ids[target], type);
+    await linkBy(board, there);
+    const refuses = async (url, init) => (init?.method === 'POST'
+      ? Response.json({ message: 'This relation already exists' }, { status: 409 }) : fetch(url, init));
+    const refusing = createBoard({ client: createClient({ url: fake.url, token, fetch: refuses }), projectId: project.id,
+      workspaceId: 'ws1', events: (line) => events.push(line) });
+    await assert.rejects(linkBy(refusing, wanted), { status: 409 });
+    assert.equal(events.length, 1);
+  });
+}
+
 test('createTask makes a card without a label in the column, and gives its ticket', async () => {
   const { board, events } = await boardOfProject();
   const made = await board.createTask({ title: 'Export', description: 'What it does.', column: 'In Progress' });

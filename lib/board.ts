@@ -453,13 +453,19 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     if (copies.some((l: LabelRow) => l.name === name)) await log(card.number, `unlabelled — ${name}`);
   }
 
+  async function isLinked({ sourceTaskId, targetTaskId, relationType }: Relation): Promise<boolean> {
+    const relations: Relation[] = await client.request('GET', `/task-relation/project/${projectId}`);
+    return relations.some((there) => there.sourceTaskId === sourceTaskId && there.targetTaskId === targetTaskId
+      && there.relationType === relationType);
+  }
+
   async function link(sourceRef: string, targetRef: string, relationType: string) {
     const [source, dest] = [await target(sourceRef), await target(targetRef)];
-    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType })
-      .catch((err) => {
-        // The link is there already, as when the answer to an earlier try was lost.
-        if (err.status !== 409) throw err;
-      });
+    const wanted = { sourceTaskId: source.id, targetTaskId: dest.id, relationType };
+    await client.request('POST', '/task-relation', wanted).catch(async (err) => {
+      // The link can be there already, as when the answer to an earlier try was lost.
+      if (err.status !== 409 || !(await isLinked(wanted))) throw err;
+    });
     await log(source.number, `link — ${relationType} ${await ticketOf(dest.number)}`);
   }
 
