@@ -5,6 +5,7 @@ import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import { openWorktree } from './card-worktree.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { criteriaOf } from './core/criteria.ts';
+import { criteriaThatCount, splitIn } from './core/decisions/pieces.ts';
 import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
 import type { BranchReports, Walk } from './core/decisions/walk-the-chain.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -46,10 +47,6 @@ export function provenBranch(
   { walkBy, takesFromGithub }: Known,
 ): ProvenBranch | Cannot {
   const { ticket, slug, branch } = names;
-  const criteria = criteriaOf(card.description);
-  if ('refused' in criteria) {
-    return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
-  }
   const worktree = opened(ctx, names);
   if ('cannot' in worktree) return worktree;
   // What it refuses is told when the card goes on: here the branch counts as it is in the clone.
@@ -57,6 +54,12 @@ export function provenBranch(
   const reports = branchReports(worktree, slug);
   const walk = walkBy(reports);
   if ('refused' in walk) return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch) };
+  // A split card keeps the criteria that it was split by, whatever the card says since then.
+  const isSplit = splitIn(walk.progress.events) !== null;
+  const criteria = isSplit ? criteriaThatCount(walk.progress, []) : criteriaOf(card.description);
+  if ('refused' in criteria) {
+    return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
+  }
   const settings = readRepoSettings(ctx.host, ctx.main);
   if ('refused' in settings) {
     return { cannot: stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch) };

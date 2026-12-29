@@ -17,6 +17,7 @@ import type {
   Note,
   Party,
   QuestionHandoff,
+  RetryNote,
   Role,
   SettledResult,
   TaskRef,
@@ -31,6 +32,7 @@ before(sealProcessEnv);
 
 const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
+const PLAN = 'plan: .scratch/export-csv/plan.md';
 const DIED: SettledResult = { kind: 'died', isCrash: false };
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -156,30 +158,84 @@ for (const role of ['architect', 'tech-lead'] as const) {
   });
 }
 
-test('a decision that finds the card too big stops it, as a first plan does', () => {
-  const tooBig = decisionBy('tech-lead', 'points: 8', 'split:', '- 5 points — Export to CSV — C1');
-  assert.match(stopFor('tech-lead', tooBig)?.happened ?? '', /sized the card at 8 points/);
-});
+for (const [what, result] of [
+  ['a first plan that splits the card', example('tech-lead', 1)],
+  [
+    'a first plan that splits a card of 13 points',
+    example('tech-lead', 1, (text) => text.replace('points: 8', 'points: 13')),
+  ],
+  [
+    'a decision that splits the card',
+    decisionBy(
+      'tech-lead',
+      'points: 8',
+      PLAN,
+      'tasks: 1',
+      'split:',
+      '- 5 points — Export — C1',
+      '- 3 points — Import — C2',
+    ),
+  ],
+] satisfies [string, SettledResult][]) {
+  test(`the card goes on after ${what}`, () => {
+    assert.equal(stopFor('tech-lead', result), null);
+  });
+}
 
-const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
+const PLAN_PIECE: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 3 },
+  reason: 'plan-piece',
+  name: 'Import',
+  criteria: ['C2'],
+  ticket: null,
+};
+const QUESTION: Note = {
+  from: 'engineer',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which columns?'],
+};
+const CARD_SPLIT: RetryNote = {
+  reason: 'card-split',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 3 },
+  pieces: [
+    { name: 'Export', criteria: ['C1'], ticket: null },
+    { name: 'Import', criteria: ['C2'], ticket: null },
+  ],
+  criteria: ['C1', 'C2'],
+};
+
+for (const [what, note, start, answer, who] of [
+  ['the plan of a piece', PLAN_PIECE, { about: 'the whole card, round 3' }, [], ''],
+  [
+    'an answer',
+    QUESTION,
+    { to: 'engineer', about: 'engineer, task 2, round 1' },
+    ['answer: All of them.'],
+    ', who was answering the Engineer (task 2),',
+  ],
+] satisfies [string, Note, { to?: Party; about: string }, string[], string][]) {
+  for (const points of ['8', '13']) {
+    test(`on a split card, a piece of ${points} points in ${what} stops the card for the user`, () => {
+      const summary = 'The import needs a parser of its own.';
+      const lines = [...startLines('tech-lead', { ...start, summary }), ...answer, `points: ${points}`, 'done'];
+      const name = handoffName({ task: 'card', role: 'tech-lead', round: 3, sessionId: 's1' });
+      const facts = { ...ROLE_SPECS['tech-lead'].examples[0].facts, note, retryNotes: [CARD_SPLIT] };
+      const result = accepted(readHandoff(name, lines.join('\n'), facts));
+      assert.deepEqual(stopAfter({ ...stepOf('tech-lead'), round: 3, note }, result, '', BRANCH), {
+        happened: `The Tech lead (the whole card, round 3)${who} sized the piece that is built now at ${points} points, and temper builds 5 at most. The card is split already, and temper splits a card once:\n${fenced(summary)}\nYour answer can say how to make it smaller, or that it goes on as it is.`,
+        wayOn: 'answer',
+        options: answerOptions('the Tech lead', 'The Tech lead'),
+      });
+    });
+  }
+}
 
 for (const [what, role, result, happened, wayOn, options] of [
-  [
-    'a card of 8 points',
-    'tech-lead',
-    example('tech-lead', 1),
-    `The Tech lead (the whole card, round 1) sized the card at 8 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
-    'answer',
-    answerOptions('the Tech lead', 'The Tech lead'),
-  ],
-  [
-    'a card of 13 points',
-    'tech-lead',
-    example('tech-lead', 1, thirteenPoints),
-    `The Tech lead (the whole card, round 1) sized the card at 13 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
-    'answer',
-    answerOptions('the Tech lead', 'The Tech lead'),
-  ],
   [
     'a broken tool',
     'check',

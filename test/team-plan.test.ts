@@ -17,6 +17,7 @@ const AGAINST = {
   cardType: 'story',
   designFiles: ['lib/csv.ts', './lib/old.ts', 'test/csv.test.ts'],
   criteria: ['C1', 'C2'],
+  mustCover: ['C1', 'C2'],
 } as const satisfies Parameters<typeof readPlan>[1];
 const MODEL = '- Model: Sonnet — a new module';
 const FILES = '- Files: lib/csv.ts, test/csv.test.ts';
@@ -211,6 +212,13 @@ for (const [what, markdown, reason] of [
     assert.deepEqual(readPlan(markdown, AGAINST), { refused: reason });
   });
 }
+
+test('readPlan: a criterion that a task may name need not be covered', () => {
+  const onlyFirst = task(1, MODEL, FILES, TESTS, '- Criteria: C1');
+  const read = readPlan(onlyFirst, { ...AGAINST, mustCover: ['C1'] });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual(read[0].criteria, ['C1']);
+});
 
 test('readPlan: an unclosed code block is refused, not silently skipped', () => {
   assert.deepEqual(readPlan(`${WHOLE}\n\`\`\`\n### Task 2: hidden`, AGAINST), {

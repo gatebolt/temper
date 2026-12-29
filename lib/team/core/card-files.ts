@@ -3,7 +3,7 @@ import type { HandoffName, Role } from './types.ts';
 
 type CardFile = 'design' | 'plan' | 'research';
 
-// A split card gets no plan, and an answer may leave the design as it is.
+// An answer may leave both as they are, and a piece that is too big gets no plan.
 const WHERE_TO_WRITE: Record<CardFile, (path: string) => string> = {
   design: (path) => `When you write a design, write it at \`${path}\`.`,
   plan: (path) => `When you write a plan, write it at \`${path}\`.`,

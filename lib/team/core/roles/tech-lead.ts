@@ -1,4 +1,5 @@
 import { planPath } from '../card-files.ts';
+import { isOnSplitCard } from '../note.ts';
 import { hasWordOfUser } from '../retry-note.ts';
 import { SPLIT_PIECE } from '../split.ts';
 import type {
@@ -16,19 +17,17 @@ import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
-const POINTS: KeyRule = { key: 'points', shape: 'value', required: true, choices: ['1', '2', '3', '5', '8', '13'] };
+const SIZES = ['1', '2', '3', '5', '8', '13'];
+export const POINTS: KeyRule = { key: 'points', shape: 'value', required: true, choices: SIZES };
 
+const AT_ANY_SIZE: KeyCondition = { key: POINTS.key, values: SIZES };
 const PLANNED: KeyCondition = { key: POINTS.key, values: ['1', '2', '3', '5'] };
 const TOO_BIG: KeyCondition = { key: POINTS.key, values: ['8', '13'] };
 
 export const SPLIT: KeyRule = { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE };
 
-const KEYS: readonly KeyRule[] = [
-  POINTS,
-  { key: 'plan', shape: 'value', required: PLANNED },
-  { key: 'tasks', shape: 'value', required: PLANNED, valueFormat: COUNT },
-  SPLIT,
-];
+const KEYS: readonly KeyRule[] = [POINTS, ...planKeys(AT_ANY_SIZE), SPLIT];
+const KEYS_ON_SPLIT_CARD: readonly KeyRule[] = [POINTS, ...planKeys(PLANNED)];
 
 export const SPLIT_INTO: KeyRule = {
   key: 'split-into',
@@ -38,16 +37,19 @@ export const SPLIT_INTO: KeyRule = {
   valueFormat: COUNT,
 };
 
-const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [
-  ANSWER,
-  { key: 'plan', shape: 'value', required: true },
-  { key: 'tasks', shape: 'value', required: true, valueFormat: COUNT },
-  SPLIT_INTO,
-];
+const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [ANSWER, ...planKeys(true), SPLIT_INTO];
 
-function keys({ note }: RoleContext): readonly KeyRule[] {
+function planKeys(required: KeyRule['required']): KeyRule[] {
+  return [
+    { key: 'plan', shape: 'value', required },
+    { key: 'tasks', shape: 'value', required, valueFormat: COUNT },
+  ];
+}
+
+function keys({ note, retryNotes }: RoleContext): readonly KeyRule[] {
   if (note?.reason === 'changes-requested') return [COMMENTS];
-  return note?.reason === 'memory-full' ? KEYS_ON_FULL_MEMORY : withAnswer(KEYS, note);
+  if (note?.reason === 'memory-full') return KEYS_ON_FULL_MEMORY;
+  return withAnswer(isOnSplitCard({ note, retryNotes }) ? KEYS_ON_SPLIT_CARD : KEYS, note);
 }
 
 // Null when the report splits no task.
@@ -80,6 +82,8 @@ const splitHandoff = [
   'about: the whole card, round 1',
   'summary: Sized the card at 8 points and split it in two, with the export to build first.',
   'points: 8',
+  `plan: ${planPath('export-csv')}`,
+  'tasks: 1',
   'split:',
   '- 5 points — Export to CSV — C1',
   '- 3 points — Import from CSV — C2',
@@ -192,6 +196,28 @@ const splitTaskHandoff = [
   '',
 ].join('\n');
 
+const nextPiece: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'plan-piece',
+  name: 'Import from CSV',
+  criteria: ['C2'],
+  ticket: null,
+};
+
+const pieceHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: Planned the import as one new task, after the finished export.',
+  'points: 3',
+  `plan: ${planPath('export-csv')}`,
+  'tasks: 2',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
@@ -206,5 +232,6 @@ export const techLead: RoleSpec = {
     { text: changedPlanHandoff, facts: { ...planFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: commentsHandoff, facts: { ...planFacts, note: commentsNote }, task: 'card', round: 2 },
     { text: splitTaskHandoff, facts: { ...planFacts, note: fullMemory }, task: 'card', round: 2 },
+    { text: pieceHandoff, facts: { ...planFacts, note: nextPiece }, task: 'card', round: 2 },
   ],
 };

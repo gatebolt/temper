@@ -398,9 +398,10 @@ test('the Tech lead is given the plan lines that code reads', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
 });
 
-test('the Tech lead is told a split takes the place of a plan, and is shown the plan example', () => {
+test('the Tech lead is told a split comes with a plan, and is shown the plan example', () => {
   const block = rulesBlock(invocation('tech-lead'));
-  assert.match(block, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m);
+  assert.match(block, /^- plan, required when points is 1, 2, 3, 5, 8 or 13 and left out otherwise: /m);
+  assert.match(block, /^- tasks, required when points is 1, 2, 3, 5, 8 or 13 and left out otherwise: /m);
   assert.match(
     block,
     /^- split, required when points is 8 or 13 and left out otherwise: "split:" then "- <points> points — <name> — C1, C2" lines$/m,
@@ -628,7 +629,7 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
     'plan',
     'points and the keys its value calls for',
     'Keep a finished task as it is. Keep the number of a task that has been started, and add a new task at the end.',
-    [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3 or 5 and left out otherwise: /m],
+    [/^- points, optional: /m, /^- plan, required when points is 1, 2, 3, 5, 8 or 13 and left out otherwise: /m],
   ],
 ] satisfies [Role, string, string, string, RegExp[]][]) {
   test(`the ${role} asked a question is told to answer, and to give its ${work} keys only when that changes`, () => {
@@ -763,6 +764,92 @@ test('a Tech lead with a full memory in its note is told to split that task, and
   const [finished] = shownStarts(block);
   assert.deepEqual(finished.slice(0, 3), ['from: tech-lead', 'to: watcher', 'about: engineer, task 2, round 1']);
   assert.ok(!rulesBlock(invocation('tech-lead')).includes(SPLIT_TASK_RULE));
+});
+
+const SPLIT_CARD_RULE =
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.';
+const ON_SPLIT_CARD =
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task.';
+const PLAN_PIECE_NOW =
+  'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
+const POINTS_OF_PIECE =
+  'Points are those of the piece that is built now. Over 5, give them without a plan: temper then asks the user. When they answer that it goes on as it is, plan it and give 5.';
+const CRITERIA_THAT_COUNT =
+  'The card was split, and these are all its criteria: C1, C2, C3. They count, whatever the card lists now.';
+const ON_THE_TICKET = 'When the text of one is gone from the card, read it on the ticket of its piece.';
+
+const headerTo = (to: Role, about: Note['about']) => ({ from: 'watcher', to, about }) as const;
+const WHOLE_CARD = { role: null, task: 'card', round: 2 } as const;
+const TASK_TWO = { role: 'engineer', task: 2, round: 1 } as const;
+const PLAN_PIECE: Note = {
+  ...headerTo('tech-lead', WHOLE_CARD),
+  reason: 'plan-piece',
+  name: 'Import from CSV',
+  criteria: ['C3'],
+  ticket: null,
+};
+const QUESTION_ON_TASK: Note = {
+  ...headerTo('tech-lead', TASK_TWO),
+  from: 'engineer',
+  reason: 'question',
+  questions: ['Which task writes the header row?'],
+};
+const FULL_TASK: Note = {
+  ...headerTo('tech-lead', TASK_TWO),
+  reason: 'memory-full',
+  task: 2,
+  tokens: 210_000,
+  commits: null,
+};
+
+function onSplitCard(role: Role, note: Note | null, ticket: string | null = null): string {
+  const cardSplit: RetryNote = {
+    reason: 'card-split',
+    to: role,
+    about: { role, task: 'card', round: 2 },
+    pieces: [
+      { name: 'Export to CSV', criteria: ['C1', 'C2'], ticket },
+      { name: 'Import from CSV', criteria: ['C3'], ticket },
+    ],
+    criteria: ['C1', 'C2', 'C3'],
+  };
+  return rulesBlock(invocation(role, { task: 'card', round: 2, note, notePath: 'n.md', retryNotes: [cardSplit] }));
+}
+
+test('a Tech lead that can split the card is told how, and nothing of a card that is split already', () => {
+  const answering = rulesBlock(invocation('tech-lead', { task: 'card', note: QUESTION_ON_TASK, notePath: 'n.md' }));
+  for (const block of [rulesBlock(invocation('tech-lead')), answering]) {
+    assert.ok(block.split('\n').includes(SPLIT_CARD_RULE), block);
+    assert.doesNotMatch(block, /The card is split already|Points are those of the piece|The card was split/);
+  }
+});
+
+for (const [when, note, rule] of [
+  ['that plans the next piece', PLAN_PIECE, `${ON_SPLIT_CARD} ${PLAN_PIECE_NOW} ${POINTS_OF_PIECE}`],
+  ['that answers a question', QUESTION_ON_TASK, `${ON_SPLIT_CARD} ${POINTS_OF_PIECE}`],
+  ['with a full memory in its note', FULL_TASK, ON_SPLIT_CARD],
+] satisfies [string, Note, string][]) {
+  test(`a Tech lead on a split card ${when} is told the rules of a piece, and not how to split the card`, () => {
+    const block = onSplitCard('tech-lead', note);
+    assert.ok(block.split('\n').includes(rule), block);
+    assert.doesNotMatch(block, /Over 5 points, split the card|^- split,/m);
+  });
+}
+
+test('a Tech lead with comments on a split card is told nothing of pieces to plan', () => {
+  const { note } = withComments('tech-lead');
+  assert.doesNotMatch(onSplitCard('tech-lead', note), /The card is split already/);
+});
+
+test('the Tech lead, the Tech writer, QA and the Check of a split card are told which criteria count', () => {
+  for (const role of ['tech-lead', 'tech-writer', 'qa', 'check'] as const) {
+    assert.ok(onSplitCard(role, null).split('\n').includes(CRITERIA_THAT_COUNT), role);
+    assert.ok(onSplitCard(role, null, 'KAN-14').split('\n').includes(`${CRITERIA_THAT_COUNT} ${ON_THE_TICKET}`), role);
+    assert.doesNotMatch(rulesBlock(invocation(role)), /The card was split/, role);
+  }
+  for (const role of ['architect', 'engineer', 'reviewer'] as const) {
+    assert.doesNotMatch(onSplitCard(role, null), /The card was split/, role);
+  }
 });
 
 const conflictNote: Note = { ...noteTo('engineer'), reason: 'conflict', files: ['lib/export/csv.ts'] };

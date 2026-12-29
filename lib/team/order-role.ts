@@ -12,10 +12,10 @@ import { redactedAll } from './session-result.ts';
 import { branchProblem } from './temper-steps.ts';
 import { saveUnfinishedWork } from './unfinished-work.ts';
 
-// Notes, decisions and answers quote reports, landing logs and file names.
+// Notes, decisions, answers and the names of pieces quote reports, landing logs and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
-  const { note, decision, answers } = step;
-  return { ...step, ...redactedAll({ note, decision, answers }, o) };
+  const { note, decision, answers, cardSplit } = step;
+  return { ...step, ...redactedAll({ note, decision, answers, cardSplit }, o) };
 }
 
 export function orderRole(build: Build, step: RoleStep): Advance {

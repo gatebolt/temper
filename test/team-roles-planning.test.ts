@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
@@ -119,23 +120,40 @@ test('Tech lead: tasks 0 is refused', () => {
 });
 
 for (const points of ['8', '13']) {
-  test(`Tech lead: at ${points} points a split is the whole handoff, with no plan`, () => {
-    const read = techLead(`points: ${points}`, ...SPLIT);
-    assert.ok('fields' in read, JSON.stringify(read));
+  test(`Tech lead: at ${points} points a split comes with the plan of its first piece`, () => {
+    const read = techLead(`points: ${points}`, PLAN, 'tasks: 1', ...SPLIT);
+    assert.ok('kind' in read && read.kind === 'done', JSON.stringify(read));
     assert.equal(read.fields.points, points);
+    assert.deepEqual(piecesIn(read), [
+      { points: 5, name: 'Export to CSV', criteria: ['C1'] },
+      { points: 3, name: 'Import from CSV', criteria: ['C2'] },
+    ]);
   });
 }
 
+const AT_ANY_SIZE = 'when points is 1, 2, 3, 5, 8 or 13';
 const SPLIT_ITEMS = '"split:" then "- <points> points — <name> — C1, C2" lines';
 
 for (const [what, lines, reason] of [
-  ['8 points and no split', ['points: 8'], `split is missing, expected ${SPLIT_ITEMS}, when points is 8 or 13`],
+  [
+    '8 points and no split',
+    ['points: 8', PLAN, 'tasks: 1'],
+    `split is missing, expected ${SPLIT_ITEMS}, when points is 8 or 13`,
+  ],
   ['a split at 5 points', ['points: 5', PLAN, 'tasks: 2', ...SPLIT], 'split is given only when points is 8 or 13'],
-  ['a plan at 8 points', ['points: 8', PLAN, ...SPLIT], 'plan is given only when points is 1, 2, 3 or 5'],
-  ['tasks at 8 points', ['points: 8', 'tasks: 2', ...SPLIT], 'tasks is given only when points is 1, 2, 3 or 5'],
+  [
+    'a split without tasks',
+    ['points: 8', PLAN, ...SPLIT],
+    `tasks is missing, expected "tasks: ${COUNT_SHAPE}", ${AT_ANY_SIZE}`,
+  ],
+  [
+    'a split without a plan',
+    ['points: 8', 'tasks: 2', ...SPLIT],
+    `plan is missing, expected "plan: <value>", ${AT_ANY_SIZE}`,
+  ],
   [
     'a piece in another shape',
-    ['points: 8', 'split:', '- Export to CSV'],
+    ['points: 8', PLAN, 'tasks: 1', 'split:', '- Export to CSV'],
     'split: expected "split:" then "- <points> points — <name> — C1, C2" lines: Export to CSV',
   ],
 ] satisfies [string, string[], string][]) {
@@ -262,9 +280,84 @@ for (const [given, missing] of [
 
 test('Tech lead: an answer with a plan and no points is refused', () => {
   assert.deepEqual(reply('tech-lead', ANSWER, PLAN), {
-    refused: 'tech-lead handoff: plan is given only when points is 1, 2, 3 or 5',
+    refused: `tech-lead handoff: plan is given only ${AT_ANY_SIZE}`,
   });
 });
+
+test('Tech lead: an answer can split the card, with the plan of the first piece', () => {
+  const read = reply('tech-lead', ANSWER, 'points: 8', PLAN, 'tasks: 2', ...SPLIT);
+  assert.ok('fields' in read, JSON.stringify(read));
+});
+
+for (const [missing, lines] of [
+  ['plan', ['tasks: 2', ...SPLIT]],
+  ['tasks', [PLAN, ...SPLIT]],
+  ['split', [PLAN, 'tasks: 2']],
+] satisfies [string, string[]][]) {
+  test(`Tech lead: an answer with 8 points and no ${missing} is refused`, () => {
+    const read = reply('tech-lead', ANSWER, 'points: 8', ...lines);
+    assert.match('refused' in read ? read.refused : '', new RegExp(`^tech-lead handoff: ${missing} is missing, `));
+  });
+}
+
+const PLAN_PIECE: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'plan-piece',
+  name: 'Import from CSV',
+  criteria: ['C2'],
+  ticket: null,
+};
+const CARD_SPLIT: RetryNote = {
+  reason: 'card-split',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 1 },
+  pieces: [
+    { name: 'Export to CSV', criteria: ['C1'], ticket: null },
+    { name: 'Import from CSV', criteria: ['C2'], ticket: null },
+  ],
+  criteria: ['C1', 'C2'],
+};
+
+for (const [when, split, start, answer, keys] of [
+  ['that plans the next piece', { note: PLAN_PIECE, retryNotes: [] }, {}, [], 'points, plan, tasks'],
+  [
+    'that answers on a split card',
+    { note: questionTo('tech-lead'), retryNotes: [CARD_SPLIT] },
+    { to: 'engineer', about: 'engineer, task 2, round 1' },
+    [ANSWER],
+    'answer, points, plan, tasks',
+  ],
+] satisfies [string, Pick<HandoffFacts, 'note' | 'retryNotes'>, Parameters<typeof startLines>[1], string[], string][]) {
+  const onSplitCard = (...lines: string[]) =>
+    readHandoff('card.tech-lead.r1.s1.md', handoff(...startLines('tech-lead', start), ...answer, ...lines), {
+      ...facts,
+      ...split,
+    });
+
+  test(`Tech lead ${when}: a piece of 5 points has a plan`, () => {
+    const read = onSplitCard('points: 5', PLAN, 'tasks: 2');
+    assert.ok('fields' in read, JSON.stringify(read));
+  });
+
+  test(`Tech lead ${when}: 8 points stand alone`, () => {
+    const read = onSplitCard('points: 8');
+    assert.ok('fields' in read, JSON.stringify(read));
+  });
+
+  test(`Tech lead ${when}: a plan at 8 points is refused`, () => {
+    assert.deepEqual(onSplitCard('points: 8', PLAN, 'tasks: 2'), {
+      refused: 'tech-lead handoff: plan is given only when points is 1, 2, 3 or 5',
+    });
+  });
+
+  test(`Tech lead ${when}: a second split is an unknown key`, () => {
+    assert.deepEqual(onSplitCard('points: 8', PLAN, 'tasks: 2', ...SPLIT), {
+      refused: `tech-lead handoff: unknown key split; the keys are ${keys}`,
+    });
+  });
+}
 
 const FULL_MEMORY: Note = {
   from: 'watcher',

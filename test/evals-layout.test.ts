@@ -405,6 +405,7 @@ function stepAfterScaffold(dir: string): RoleStep {
   const plan = readPlan(readFileSync(join(workspace, scratch, 'plan.md'), 'utf8'), {
     cardType: invocation.cardType,
     ...facts,
+    mustCover: facts.criteria,
   });
   assert.ok(!('refused' in plan), JSON.stringify(plan));
   const filesChangedBy: Partial<Record<Role, string[]>> = {

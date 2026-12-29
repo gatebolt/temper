@@ -13,7 +13,13 @@ export type PlanTask = {
   criteria: string[];
 };
 
-type PlanAgainst = { cardType: CardType; designFiles: string[] | null; criteria: string[] };
+// Tasks may name any of `criteria`, and together must cover those in `mustCover`.
+type PlanAgainst = {
+  cardType: CardType;
+  designFiles: string[] | null;
+  criteria: readonly string[];
+  mustCover: readonly string[];
+};
 type Section = { n: number; name: string; lines: string[] };
 type PathsKey = 'Files' | 'Tests';
 type FixedKey = 'Model' | PathsKey | 'Criteria';
@@ -46,7 +52,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
     noTestsProblem(tasks, against.cardType) ??
     designProblem(tasks, against.designFiles) ??
     unknownCriterionProblem(tasks, against.criteria) ??
-    coverageProblem(tasks, against.criteria);
+    coverageProblem(tasks, against.mustCover);
   return problem === null ? tasks : { refused: problem };
 }
 
@@ -243,8 +249,8 @@ function unknownCriterionProblem(tasks: readonly PlanTask[], onCard: readonly st
   return null;
 }
 
-function coverageProblem(tasks: readonly PlanTask[], onCard: readonly string[]): string | null {
+function coverageProblem(tasks: readonly PlanTask[], mustCover: readonly string[]): string | null {
   const covered = new Set(tasks.flatMap(({ criteria }) => criteria));
-  const uncovered = onCard.filter((id) => !covered.has(id));
+  const uncovered = mustCover.filter((id) => !covered.has(id));
   return uncovered.length === 0 ? null : `no task covers ${uncovered.join(', ')}`;
 }

@@ -51,6 +51,10 @@ export function mayHaveOldTests({ note, retryNotes }: Pick<RoleContext, 'note' |
   return isFixRound(note) || isOnSplitTask(retryNotes);
 }
 
+export function isOnSplitCard({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return note?.reason === 'plan-piece' || retryNotes.some(({ reason }) => reason === 'card-split');
+}
+
 export function noteText(note: Note): string {
   return [noteFirstLine(note), ...headerLines(note), ...bodyLines(note)].join('\n');
 }

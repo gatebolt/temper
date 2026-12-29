@@ -1,8 +1,8 @@
 import { COLUMN } from '../../../workflow.ts';
 import { sizeInWords } from '../context-size.ts';
-import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
+import { SPLIT } from '../roles/tech-lead.ts';
 import { MOST_POINTS } from '../split.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
@@ -37,6 +37,7 @@ const LATER_TYPES = new Map([
 const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
+const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
@@ -361,11 +362,12 @@ function problemReported(who: string, handoff: Handoff): WentWrong | null {
   }
 }
 
-function tooManyPoints(who: string, { role, fields }: DoneHandoff): WentWrong | null {
+function tooManyPoints(who: string, { role, fields, summary }: DoneHandoff): WentWrong | null {
   if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
-  const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
-  const happened = withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
-  return { stop: 'tooManyPoints', happened };
+  if (fields[SPLIT.key] !== undefined) return null;
+  const sized = `sized the piece that is built now at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
+  const why = withDetails(`${who} ${sized}. The card is split already, and temper splits a card once`, [summary]);
+  return { stop: 'tooManyPoints', happened: `${why}\n${MAKE_IT_SMALLER}` };
 }
 
 export function withDetails(what: string, details: readonly string[]): string {

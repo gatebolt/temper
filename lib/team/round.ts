@@ -12,6 +12,8 @@ import {
   type RoundSoFar,
 } from './core/decisions/history.ts';
 import type { RoleStep } from './core/decisions/next-step.ts';
+import { criteriaThatCount, piecesIn } from './core/decisions/pieces.ts';
+import { piecesPlannedBy, pieceTasksProblem, splitProblem } from './core/decisions/split-checks.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
@@ -29,12 +31,13 @@ import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answ
 import { splitOf } from './core/roles/tech-lead.ts';
 import {
   ROLE_NAMES,
+  type CardSplitNote,
   type CardType,
   type DoneHandoff,
   type FailedHow,
   type FailedTryNote,
-  type Fields,
   type Invocation,
+  type Note,
   type NoteFile,
   type Refusal,
   type RetryNote,
@@ -77,8 +80,10 @@ const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: str
 };
 const CARD_TYPE: CardType = 'story';
 const COMMIT_IT = 'commit it with git add -f';
+// Those that plan for the criteria, or judge by them.
+const TOLD_OF_CARD_SPLIT: readonly Role[] = ['tech-lead', 'tech-writer', 'qa', 'check'];
 
-// The step's note, decision and answers are committed as they are, so they must be redacted already.
+// The step's note, decision, answers and pieces are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
   const { soFar } = step;
   const failedTries = soFar?.failedTries ?? [];
@@ -195,7 +200,8 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
   return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
-// In the order they happened, as the note file shows the newest on top.
+// In the order they happened, as the note file shows the newest on top. The card's split stands on every round, so it
+// comes first.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
   const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
@@ -204,7 +210,18 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
     { reason: AFTER_FAILURE[how].note, to: role, about, why },
   ]);
   const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
-  return [...(decision === null ? [] : [decision]), ...taskSplitNotes(step), ...untilLastFailure, ...sinceLastFailure];
+  return [
+    ...cardSplitNotes(step),
+    ...(decision === null ? [] : [decision]),
+    ...taskSplitNotes(step),
+    ...untilLastFailure,
+    ...sinceLastFailure,
+  ];
+}
+
+function cardSplitNotes({ role, task, round, cardSplit }: RoleStep): CardSplitNote[] {
+  if (cardSplit === null || !TOLD_OF_CARD_SPLIT.includes(role)) return [];
+  return [{ reason: 'card-split', to: role, about: { role, task, round }, ...cardSplit }];
 }
 
 // An Engineer in a fix round gives a reason for each finding, and not one for the whole round as this note says.
@@ -227,16 +244,17 @@ function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput
 function factsOf(
   card: CardOnTeam,
   { step, startCommit, mainAtStart, earlierSessions }: Round,
-  { plan, events }: Progress,
+  progress: Progress,
   worktree: CardWorktree,
 ): RoundFacts {
+  const { plan, events } = progress;
   return {
     startCommit,
     main: { atStart: mainAtStart, now: worktree.mainInBranch() },
     byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: earlierSessions,
-    criteria: card.criteria,
+    criteria: criteriaThatCount(progress, card.criteria),
     designFiles: card.designFiles,
     testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
   };
@@ -258,7 +276,7 @@ function testFilesOfEveryTask(plan: readonly PlanTask[] | null): string[] {
   return [...new Set(plan.flatMap(({ tests }) => tests))];
 }
 
-// The next role reads the plan and the design on disk, so after a decision, an answer or a
+// The next role reads the plan and the design on disk, so after a decision, an answer, the plan of a piece or a
 // round about comments both must be what temper knows.
 function planningFilesProblem(
   { slug }: CardOnTeam,
@@ -268,8 +286,9 @@ function planningFilesProblem(
   worktree: CardWorktree,
 ): Refusal | null {
   const { step, startCommit } = round;
-  if (!isAnswered(step.note) && step.note?.reason !== 'changes-requested') return null;
-  const mayChange = isAnswered(step.note) && !isAboutPlace(step.note);
+  const mayPlan = isAnswered(step.note) || step.note?.reason === 'plan-piece';
+  if (!mayPlan && step.note?.reason !== 'changes-requested') return null;
+  const mayChange = mayPlan && !isAboutPlace(step.note);
   for (const planningFile of planningFilesOf(slug)) {
     const changedByExpert = lastExpertChange(events, step, planningFile.key);
     const known =
@@ -314,19 +333,20 @@ function planningFileProblem(
 function readPlanning(
   card: CardOnTeam,
   { step, mainAtStart }: Round,
-  { role, fields }: DoneHandoff,
+  handoff: DoneHandoff,
   progress: Progress,
   worktree: CardWorktree,
 ): PlanningRead | Refusal {
+  const { role, fields } = handoff;
   // An Architect whose answer leaves the design as it is writes no design.
   if (role === 'architect' && fields.design !== undefined) {
     // Main has none of the card's own files, so a file that a task has made is still new.
     const design = readCardDesign(card, worktree.filesAt(mainAtStart), progress, worktree);
     return 'refused' in design ? design : { designFiles: design.map(({ path }) => path) };
   }
-  // A Tech lead who finds the card too big proposes a split and writes no plan.
+  // A Tech lead whose answer leaves the plan as it is, or whose piece is too big, writes no plan.
   if (role === 'tech-lead' && fields.plan !== undefined) {
-    const plan = readCardPlan(card, step, fields, progress, worktree);
+    const plan = readCardPlan(card, step, handoff, progress, worktree);
     return 'refused' in plan ? plan : { plan };
   }
   return {};
@@ -347,26 +367,43 @@ function readCardDesign(
 }
 
 function readCardPlan(
-  { slug, criteria, designFiles }: CardOnTeam,
+  card: CardOnTeam,
   { note }: RoleStep,
-  fields: Fields,
+  handoff: DoneHandoff,
   progress: Progress,
   worktree: CardWorktree,
 ): PlanTask[] | Refusal {
-  return readCommitted(worktree, planPath(slug), (text) => {
-    const plan = readPlan(text, { cardType: CARD_TYPE, designFiles, criteria });
+  const made = piecesIn(handoff);
+  const cannotSplit = made === null ? null : splitProblem(made, { criteria: card.criteria, progress });
+  if (cannotSplit !== null) return { refused: cannotSplit };
+  const pieces = piecesPlannedBy(handoff, note, progress);
+  const criteria = criteriaThatCount(progress, card.criteria);
+  const mustCover = pieces === null ? criteria : [];
+  return readCommitted(worktree, planPath(card.slug), (text) => {
+    const plan = readPlan(text, { cardType: CARD_TYPE, designFiles: card.designFiles, criteria, mustCover });
     if ('refused' in plan) return plan;
-    const started = startedTasks(progress);
-    const before = progress.plan ?? [];
-    const split = splitOf(note, fields);
     const problem =
-      changedFinishedTask(finishedTasks(progress), plan) ??
-      droppedStartedTask(started, plan) ??
-      renumberedStartedTask(started, plan) ??
-      (isQuestionAboutCard(note) ? addedTask(before, plan) : null) ??
-      (split === null ? null : splitTaskProblem(before, plan, split));
+      changedPlanProblem(plan, note, handoff, progress) ?? (pieces === null ? null : pieceTasksProblem(plan, pieces));
     return unlessProblem(plan, problem);
   });
+}
+
+function changedPlanProblem(
+  plan: readonly PlanTask[],
+  note: Note | null,
+  { fields }: DoneHandoff,
+  progress: Progress,
+): string | null {
+  const started = startedTasks(progress);
+  const before = progress.plan ?? [];
+  const split = splitOf(note, fields);
+  return (
+    changedFinishedTask(finishedTasks(progress), plan) ??
+    droppedStartedTask(started, plan) ??
+    renumberedStartedTask(started, plan) ??
+    (isQuestionAboutCard(note) ? addedTask(before, plan) : null) ??
+    (split === null ? null : splitTaskProblem(before, plan, split))
+  );
 }
 
 function unlessProblem<T>(read: T[], problem: string | null): T[] | Refusal {

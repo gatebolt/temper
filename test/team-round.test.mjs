@@ -396,14 +396,6 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
     });
   }
 
-  test('is not looked for when the card is too big to plan', async () => {
-    const t = cardAtWork();
-    const actionsFor = (order) => handOver(order, exampleFor(order, 1));
-    const { result, plan } = await play(t, TECH_LEAD, { actionsFor });
-    assert.equal(result.kind, 'accepted', JSON.stringify(result));
-    assert.equal(result.handoff.fields.points, '8');
-    assert.equal(plan, undefined);
-  });
 });
 
 test("the Engineer's failed test must be one that the plan names", async () => {
@@ -666,6 +658,168 @@ describe('a round on a split task', { concurrency: 2 }, () => {
     ];
     const { result } = await play(t, step, { plan: [TASK], actionsFor });
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+});
+
+const FIRST_OF_TWO = { ...TASK, criteria: ['C1'] };
+const DESIGN_FOR_BOTH = [CODE, TEST, ROWS, ROWS_TEST];
+const splitLines = (pieces) => ['split:', ...pieces.map((piece) => `- ${piece}`)].join('\n');
+const PIECES = ['5 points — Export — C1', '3 points — Rows — C2'];
+const inPlanFile = (problem) => `${planPath('kan-12-export-csv')}: ${problem}`;
+
+describe('a report that splits the card', { concurrency: 4 }, () => {
+  const SPLIT_CARD = 1;
+  const aboutLinesOf = ({ invocation: { task, round, note } }) =>
+    `to: ${note?.from ?? 'watcher'}\nabout: ${aboutText(expectedAbout({ task, round }, note))}`;
+  const splitCard = (tasks, pieces, { step = TECH_LEAD, criteria = ['C1', 'C2'], ...before } = {}) => {
+    const t = cardAtWork();
+    const file = planPath(t.card.slug);
+    const answer = step.note === null ? '' : 'answer: See the new plan.\n';
+    const reportOf = (order) => exampleFor(order, SPLIT_CARD)
+      .replace(/^to: .*\nabout: .*$/m, aboutLinesOf(order)).replace(/^points: /m, `${answer}$&`)
+      .replace(/^split:\n(- .*\n)+/m, `${splitLines(pieces)}\n`);
+    const actionsFor = (order) => [writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, reportOf(order))];
+    return play(t, step, { card: { ...t.card, criteria, designFiles: DESIGN_FOR_BOTH }, ...before, actionsFor });
+  };
+
+  test('gives the plan of the first piece', async () => {
+    const { result, plan } = await splitCard([FIRST_OF_TWO], PIECES);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, [FIRST_OF_TWO]);
+  });
+
+  for (const [what, tasks, pieces, refused] of [
+    ['its pieces leave out a criterion', [FIRST_OF_TWO], ['3 points — Export — C1', '1 point — Rows — C1'],
+      'split: C1 is there twice, and each criterion is in one piece'],
+    ['its plan has a task of the second piece', [FIRST_OF_TWO, SECOND_TASK], PIECES,
+      inPlanFile('task 2: its criteria C2 must all be of one piece that is planned by now')],
+    ['its plan has a file outside the design', [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/other.ts'] }], PIECES,
+      inPlanFile('task 1: lib/other.ts is not in the design')],
+  ]) {
+    test(`is refused when ${what}`, async () => {
+      const { result, plan } = await splitCard(tasks, pieces);
+      assert.deepEqual(result, { kind: 'refused', refused });
+      assert.equal(plan, undefined);
+    });
+  }
+
+  test('may keep a finished task with a criterion of the second piece', async () => {
+    const finished = { ...TASK, name: 'Export most rows' };
+    const second = { ...SECOND_TASK, criteria: ['C3'] };
+    const third = { ...SECOND_TASK, n: 3, name: 'Write the last rows' };
+    const { result, plan } = await splitCard([finished, second], ['5 points — Export — C3', '3 points — Rows — C2'], {
+      step: { ...TECH_LEAD, round: 2, note: neededFrom('tech-lead') }, criteria: ['C1', 'C2', 'C3'],
+      plan: [finished, second, third], events: SECOND_TASK_FAILS.events,
+    });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, [finished, second]);
+  });
+
+  test('is refused when it answers a question about the whole card, as a split then adds a task', async () => {
+    const note = {
+      from: 'check', to: 'tech-lead', about: { role: 'check', task: 'card', round: 1 }, reason: 'question', questions: ['And C3?'],
+    };
+    const { result } = await splitCard([TASK, { ...SECOND_TASK, criteria: ['C3'] }], ['3 points — Rows — C3', '3 points — Head — C4'], {
+      step: { ...TECH_LEAD, round: 2, note }, criteria: ['C1', 'C2', 'C3', 'C4'], plan: [TASK], events: DOCUMENTED,
+    });
+    assert.deepEqual(result, {
+      kind: 'refused',
+      refused: inPlanFile("task 2 is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer"),
+    });
+  });
+});
+
+describe('a card that is split', { concurrency: 4 }, () => {
+  const PLANS_PIECE = 7;
+  const planReport = (round, fields) => {
+    const report = roundBy('tech-lead');
+    return { ...report, handoff: { ...report.handoff, round, fields: { plan: 'plan.md', ...fields } } };
+  };
+  const FIRST_BUILT = [
+    ...DESIGNED, planReport(1, { points: '8', split: PIECES, tasks: '1' }), roundBy('engineer', 1), review(1),
+  ];
+  const ONE_PIECE = { plan: [FIRST_OF_TWO], events: FIRST_BUILT };
+  const NEXT_PIECE = nextStep(ONE_PIECE);
+  const BOTH_BUILT = {
+    plan: [FIRST_OF_TWO, SECOND_TASK],
+    events: [
+      ...FIRST_BUILT, planReport(2, { points: '3', tasks: '2' }), roundBy('engineer', 2), review(2), roundBy('tech-writer'),
+      { kind: 'base-merged' },
+    ],
+  };
+  const reportOf = (order) => exampleFor(order, PLANS_PIECE);
+  const planPiece = (t, tasks, { criteria = ['C1', 'C2'], extra = [] } = {}) => {
+    const file = planPath(t.card.slug);
+    const actionsFor = (order) => [...extra, writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, reportOf(order))];
+    return play(t, NEXT_PIECE, { card: { ...t.card, criteria, designFiles: DESIGN_FOR_BOTH }, ...ONE_PIECE, actionsFor });
+  };
+
+  test('gives the plan of the next piece, also for a criterion that the card no longer has', async () => {
+    assert.equal(NEXT_PIECE.note.reason, 'plan-piece');
+    const { result, plan } = await planPiece(cardAtWork(), BOTH_BUILT.plan, { criteria: ['C1'] });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, BOTH_BUILT.plan);
+  });
+
+  test('has the plan of the next piece refused when it does not cover that piece', async () => {
+    const { result } = await planPiece(cardAtWork(), [FIRST_OF_TWO, { ...SECOND_TASK, criteria: ['C1'] }]);
+    assert.deepEqual(result, { kind: 'refused', refused: inPlanFile('no task of the piece Rows covers C2') });
+  });
+
+  test('has the plan of the next piece refused when the design changed with it', async () => {
+    const t = cardAtWork();
+    const file = designPath(t.card.slug);
+    commitFiles(t.worktree.path, { [file]: `${DESIGN}\n`, [planPath(t.card.slug)]: `${planOf(FIRST_OF_TWO)}\n` });
+    const extra = [writeFile(file, `${DESIGN}\nMore.`), commitOnly(file)];
+    const { result } = await planPiece(t, BOTH_BUILT.plan, { extra });
+    assert.deepEqual(result, {
+      kind: 'refused',
+      refused: `${file}: it changed, but only the Architect changes it: put back the text the branch last had before this round, and commit that`,
+    });
+  });
+
+  test('reads no plan when the piece is too big', async () => {
+    const actionsFor = (order) => handOver(order, reportOf(order).replace(/^points: 3\nplan: .*\ntasks: 2$/m, 'points: 8'));
+    const { result, plan } = await play(cardAtWork(), NEXT_PIECE, { ...ONE_PIECE, actionsFor });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.equal(plan, undefined);
+  });
+
+  test('has its QA held to the criteria of the split, and not to those on the card', async () => {
+    const t = cardAtWork();
+    const step = nextStep(BOTH_BUILT);
+    assert.equal(step.role, 'qa');
+    const card = { ...t.card, criteria: ['C1', 'C2', 'C3'] };
+    const { result } = await play(t, step, { card, ...BOTH_BUILT, actionsFor: passingSession });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  });
+
+  test('tells so at the end of the notes, below a decision, an answer and a refusal', () => {
+    const t = cardAtWork();
+    const answer = {
+      reason: 'answered', from: 'user', to: 'tech-lead', about: NEXT_PIECE.note.about, questions: null, answer: 'Go on.', notes: null,
+    };
+    const first = orderRound(t.card, { ...NEXT_PIECE, decision: DECISION, answers: [answer] }, t.worktree);
+    const again = secondTry(first, asRefused('tasks is missing'), t.worktree);
+    for (const [{ order }, reasons] of [
+      [first, ['card-split', 'decision', 'answered']],
+      [again, ['card-split', 'decision', 'answered', 'handoff-refused']],
+    ]) {
+      assert.deepEqual(order.invocation.retryNotes.map(({ reason }) => reason), reasons);
+    }
+    assert.deepEqual(first.order.invocation.retryNotes[0], {
+      reason: 'card-split', to: 'tech-lead', about: { role: 'tech-lead', task: 'card', round: 2 },
+      pieces: [{ name: 'Export', criteria: ['C1'], ticket: null }, { name: 'Rows', criteria: ['C2'], ticket: null }],
+      criteria: ['C1', 'C2'],
+    });
+  });
+
+  test('tells the Tech lead, the Tech writer, QA and the Check, and no other role', () => {
+    const t = cardAtWork();
+    const isTold = (role) => orderRound(t.card, { ...NEXT_PIECE, role, note: null }, t.worktree)
+      .order.invocation.retryNotes.some(({ reason }) => reason === 'card-split');
+    const told = ['architect', 'tech-lead', 'engineer', 'tech-writer', 'qa', 'check', 'investigator'].filter(isTold);
+    assert.deepEqual(told, ['tech-lead', 'tech-writer', 'qa', 'check']);
   });
 });
 
