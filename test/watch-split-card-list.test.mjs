@@ -39,7 +39,7 @@ test('the list on the parent follows what the user does with the sub-tickets', a
   const t = await splitCardAt('engineer 1', { 'engineer 1': [HANG], 'engineer 2': [HANG] });
   await polls(t);
   assert.deepEqual(subTicketsOn(t), [
-    '- KAN-2 (Export to CSV): being built, $0.00 so far', '- KAN-3 (Import from CSV): waits for its turn, $0.00 so far',
+    '- KAN-2 (Export to CSV): being built, $0.00 so far', '- KAN-3 (Import from CSV): not built yet, $0.00 so far',
   ]);
   await t.move('second', 'Backlog');
   await polls(t);

@@ -14,7 +14,7 @@ const NO_DETAILS: DetailsOfSubTicket = {
   isOnParent: false,
 };
 const STATE_IN_WORDS: Record<PieceState, string> = {
-  waiting: 'waits for its turn',
+  waiting: 'not built yet',
   'being-built': 'being built',
   done: 'built',
   held: 'on hold, as you moved it',

@@ -138,7 +138,7 @@ test('STATUS starts with a line for each sub-ticket, with its state and what it 
     '',
     '- KAN-2 (Export): built, $0.75 so far',
     '- KAN-3 (Import \\[draft\\]): being built, at least $0.40 so far',
-    '- KAN-4 (Print): waits for its turn, $0.00 so far',
+    '- KAN-4 (Print): not built yet, $0.00 so far',
     '- KAN-5 (Mail): on hold, as you moved it, $0.00 so far',
     '- KAN-6 (Fax): taken out by you, with its details on this card, $0.10 so far',
     '',
