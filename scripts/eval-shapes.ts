@@ -84,6 +84,7 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   'decision-needed': { why: isText, open: isFilledTextList, mayMakeCard: isOneOf([true, false]) },
   'changes-requested': { comments: isFilledChangeList },
   'memory-full': { task: isWholeAboveZero, tokens: isSizeOrNull, commits: isTextOrNull },
+  'plan-piece': { name: isText, criteria: isFilledTextList, ticket: isTextOrNull },
 };
 
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
@@ -101,6 +102,12 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   },
   'memory-full': { tokens: isSizeOrNull, commits: isTextOrNull },
   'task-split': {},
+  'card-split': {
+    pieces: (value) =>
+      Array.isArray(value) &&
+      value.every((piece) => hasFields(piece, { name: isText, criteria: isFilledTextList, ticket: isTextOrNull })),
+    criteria: isFilledTextList,
+  },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {

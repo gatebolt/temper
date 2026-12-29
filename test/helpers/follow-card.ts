@@ -88,6 +88,7 @@ export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${ste
 
 function fieldsOf({ role, note }: RoleStep): Fields {
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
+  if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
   if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
   return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
 }

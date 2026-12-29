@@ -21,11 +21,13 @@ const POINTS: KeyRule = { key: 'points', shape: 'value', required: true, choices
 const PLANNED: KeyCondition = { key: POINTS.key, values: ['1', '2', '3', '5'] };
 const TOO_BIG: KeyCondition = { key: POINTS.key, values: ['8', '13'] };
 
+export const SPLIT: KeyRule = { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE };
+
 const KEYS: readonly KeyRule[] = [
   POINTS,
   { key: 'plan', shape: 'value', required: PLANNED },
   { key: 'tasks', shape: 'value', required: PLANNED, valueFormat: COUNT },
-  { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE },
+  SPLIT,
 ];
 
 export const SPLIT_INTO: KeyRule = {

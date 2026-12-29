@@ -148,6 +148,17 @@ for (const [what, facts] of [
   });
 }
 
+for (const ticket of ['EVAL-2', null]) {
+  test(`a case file takes a split card, ${ticket === null ? 'without' : 'with'} the ticket of its piece`, () => {
+    const { from, to, about } = header;
+    const note: Note = { from, to, about, reason: 'plan-piece', name: 'Import', criteria: ['C2'], ticket };
+    const pieces = [{ name: 'Import', criteria: ['C2'], ticket }];
+    const retryNotes: RetryNote[] = [{ reason: 'card-split', to, about, pieces, criteria: ['C1', 'C2'] }];
+    const evalCase = { ...architectCase, invocation: { ...invocation, note, retryNotes, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
 const comment = { n: 1, author: 'ana', text: 'Rename it', place: { file: 'lib/a.ts', line: 3 }, decided: null };
 
 test('a case file takes a note with comments on a pull request', () => {
@@ -181,6 +192,7 @@ for (const [what, note] of [
   ['about a role that does not exist', { ...questionNote, about: { role: 'manager', task: 1, round: 1 } }],
   ['about round 0', { ...questionNote, about: { role: null, task: 1, round: 0 } }],
   ['about a full memory on no task', { ...header, reason: 'memory-full', task: 'card', tokens: null, commits: null }],
+  ['about a piece with no criteria', { ...header, reason: 'plan-piece', name: 'Import', criteria: [], ticket: null }],
   ['quiet for no time', { ...quietNote, quietMinutes: 0 }],
 ] as const) {
   test(`a note ${what} is refused`, () => {

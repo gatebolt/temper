@@ -1,8 +1,16 @@
 import { oneLine } from '../../watch/text.ts';
 import { QUESTION } from './handoff-lines.ts';
-import { valueOrListLines } from './line-format.ts';
+import { listLines, valueOrListLines } from './line-format.ts';
 import { headerLines } from './parties.ts';
-import type { Answered, FailedTryNote, MemoryFullNote, RetryNote, TaskSplitNote } from './types.ts';
+import type {
+  Answered,
+  CardSplitNote,
+  FailedTryNote,
+  MemoryFullNote,
+  PieceOfCard,
+  RetryNote,
+  TaskSplitNote,
+} from './types.ts';
 
 export const NEW_CARD = 'new-card';
 
@@ -13,6 +21,7 @@ const GO_ON_AND_READ_LITTLE =
 const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
+const WHICH_CRITERIA_COUNT = 'what to know: these criteria count, whatever the card lists since then.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -56,6 +65,8 @@ export function retryNoteText(note: RetryNote): string {
       return memoryFullText(note);
     case 'task-split':
       return taskSplitText(note);
+    case 'card-split':
+      return cardSplitText(note);
   }
 }
 
@@ -75,6 +86,21 @@ function memoryFullText(note: MemoryFullNote): string {
 
 function taskSplitText(note: TaskSplitNote): string {
   return ['Split task:', ...headerLines({ ...note, from: 'watcher' }), MAY_BE_THERE_FROM_BEFORE].join('\n');
+}
+
+export function pieceInWords({ name, criteria, ticket }: PieceOfCard): string {
+  return `${oneLine(name)}${ticket === null ? '' : ` (${ticket})`} — ${criteria.join(', ')}`;
+}
+
+function cardSplitText(note: CardSplitNote): string {
+  return [
+    'Split card:',
+    ...headerLines({ ...note, from: 'watcher' }),
+    whyLine('the card was too big, so its pieces are built one after another on this branch'),
+    ...listLines('pieces', note.pieces.map(pieceInWords)),
+    `criteria: ${note.criteria.join(', ')}`,
+    WHICH_CRITERIA_COUNT,
+  ].join('\n');
 }
 
 function failedTryLines(title: string, note: FailedTryNote): string[] {

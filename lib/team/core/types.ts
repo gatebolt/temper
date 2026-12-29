@@ -38,6 +38,7 @@ export type Party = (typeof PARTIES)[number];
 export type About = { role: Role | null; task: TaskRef; round: number };
 export type NoteHeader = { from: Party; to: Role; about: About };
 export type Questions = [string, ...string[]];
+export type Criteria = readonly [string, ...string[]];
 export type Note = NoteHeader &
   (
     | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
@@ -65,6 +66,8 @@ export type Note = NoteHeader &
     | { reason: 'changes-requested'; comments: [RequestedChange, ...RequestedChange[]] }
     // The Tech lead splits the task.
     | { reason: 'memory-full'; task: number; tokens: number | null; commits: ReviewRange | null }
+    // The Tech lead plans the next piece of a split card.
+    | { reason: 'plan-piece'; name: string; criteria: Criteria; ticket: string | null }
   );
 export type PrComment = {
   id: string; // 'comment-12', 'review-12' or 'line-12': GitHub numbers each of its three lists by itself
@@ -159,7 +162,16 @@ export type MemoryFullNote = {
   commits: ReviewRange | null; // null: it committed nothing
 };
 export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
-export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote;
+export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
+// `criteria` are all that count, whatever the card says since it was split.
+export type CardSplitNote = {
+  reason: 'card-split';
+  to: Role;
+  about: About;
+  pieces: readonly PieceOfCard[];
+  criteria: readonly string[];
+};
+export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
 export type Answered = {
   reason: 'answered';
   from: Party;

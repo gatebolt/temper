@@ -68,6 +68,7 @@ function stepOf(role: Role): RoleStep {
     reviewed: null,
     answers: [],
     isFromSplit: false,
+    cardSplit: null,
     soFar: null,
   };
 }

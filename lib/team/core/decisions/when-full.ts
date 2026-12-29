@@ -1,6 +1,7 @@
 import { SPLIT_INTO } from '../roles/tech-lead.ts';
 import type { TaskRef } from '../types.ts';
-import type { CardEvent, MemoryFull, Worker } from './history.ts';
+import { isStarted, type CardEvent, type MemoryFull, type Worker } from './history.ts';
+import { splitIn } from './pieces.ts';
 
 export type WhenFull = 'split' | 'fresh' | 'carry-on' | 'ask-user';
 export type Filled = {
@@ -38,7 +39,9 @@ export function lastFull(events: readonly CardEvent[], { role, task, round }: Wo
 export function tasksFromSplits(events: readonly CardEvent[]): ReadonlySet<number> {
   let fromSplits: readonly number[] = [];
   let toSplit: TaskRef | null = null;
-  for (const event of events) {
+  const splitAt = splitIn(events)?.at;
+  for (const [at, event] of events.entries()) {
+    if (at === splitAt) fromSplits = fromSplits.filter((task) => isStarted(events.slice(0, at), task));
     if (event.kind === 'memory-full' && event.next === 'split') toSplit = event.worker.task;
     const into = tasksMadeBy(event);
     if (into === null || typeof toSplit !== 'number') continue;

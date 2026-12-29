@@ -176,7 +176,11 @@ export function pausedRound(event: CardEvent): RoundSoFar | null {
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerPaused(events, n));
+  return (plan ?? []).filter(({ n }) => isStarted(events, n));
+}
+
+export function isStarted(events: readonly CardEvent[], task: number): boolean {
+  return lastRound(events, 'engineer', task) !== null || hasEngineerPaused(events, task);
 }
 
 function hasEngineerPaused(events: readonly CardEvent[], task: TaskRef): boolean {

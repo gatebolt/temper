@@ -35,7 +35,19 @@ import {
   twoTasks,
   type Walk,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { startLines } from './helpers/handoff-text.ts';
+import {
+  answers,
+  asks,
+  eventsBefore,
+  EXPORT,
+  FIRST_PIECE,
+  followSplit,
+  IMPORT,
+  roleAfter,
+  SPLIT_IN_ANSWER,
+} from './helpers/split-card.ts';
 
 const NOTHING_DONE: Progress = { plan: null, events: [] };
 
@@ -71,6 +83,77 @@ test('a card with one task has one Engineer and one Reviewer', () => {
     'reviewer 1 r1',
     'tech-writer card r1',
   ]);
+});
+
+test('a card that is split goes through its pieces, and then through the docs, QA and the Check once', () => {
+  assert.deepEqual(followSplit().order, [
+    'architect card r1',
+    'tech-lead card r1',
+    'engineer 1 r1',
+    'reviewer 1 r1',
+    'engineer 2 r1',
+    'reviewer 2 r1',
+    'tech-lead card r2',
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r1',
+    'merge-base',
+    'qa card r1',
+    'clear-scratch',
+    'check card r1',
+    'land',
+  ]);
+});
+
+test('the Tech lead that plans the next piece is told which one it is', () => {
+  const { note, model } = stepNamed('tech-lead card r2', followSplit());
+  assert.equal(model, 'Opus');
+  assert.deepEqual(note, {
+    from: 'watcher',
+    to: 'tech-lead',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'plan-piece',
+    name: 'Import',
+    criteria: ['C3'],
+    ticket: null,
+  });
+});
+
+test('each role after the split knows the pieces and the criteria that count', () => {
+  const cardSplit = {
+    pieces: [EXPORT, IMPORT].map(({ name, criteria }) => ({ name, criteria, ticket: null })),
+    criteria: ['C1', 'C2', 'C3'],
+  };
+  const [architect, techLead, ...afterSplit] = followSplit().roleSteps;
+  assert.deepEqual([architect.cardSplit, techLead.cardSplit], [null, null]);
+  for (const step of afterSplit) assert.deepEqual(step.cardSplit, cardSplit, nameOf(step));
+  for (const step of follow(twoTasks).roleSteps) assert.equal(step.cardSplit, null, nameOf(step));
+});
+
+test('after an answer that splits the card, the Engineer that asked goes on in its round', () => {
+  assertGoesOnTheSame(SPLIT_IN_ANSWER);
+  const engineer = roleAfter(SPLIT_IN_ANSWER);
+  assert.deepEqual([nameOf(engineer), engineer.soFar?.startCommit], ['engineer 2 r1', 'before engineer 2 r1']);
+  assert.equal(engineer.answers.length, 1);
+});
+
+test('what follows the last task of a piece is the Tech lead, and what follows that Tech lead is not known', () => {
+  const before = (name: string): Progress => ({ plan: FIRST_PIECE, events: eventsBefore(name, followSplit()) });
+  const during = before('reviewer 2 r1');
+  const after = turnAfter(during, nextStep(during));
+  assert.equal(after !== null && nameOf(after), 'tech-lead card r2');
+  const planning = before('tech-lead card r2');
+  assert.equal(turnAfter(planning, nextStep(planning)), null);
+});
+
+test('a Tech lead that asks while it plans the next piece goes on planning it', () => {
+  const events = eventsBefore('tech-lead card r2', followSplit());
+  const techLead = roleAfter({ plan: FIRST_PIECE, events });
+  const asked = [...events, asks(techLead, 'architect')];
+  const answered = [...asked, answers(roleAfter({ plan: FIRST_PIECE, events: asked }))];
+  assertGoesOnTheSame({ plan: FIRST_PIECE, events: answered });
+  const goesOn = roleAfter({ plan: FIRST_PIECE, events: answered });
+  assert.deepEqual([nameOf(goesOn), goesOn.note], ['tech-lead card r2', techLead.note]);
 });
 
 const FROM_THE_FIX_TO_LANDING = [

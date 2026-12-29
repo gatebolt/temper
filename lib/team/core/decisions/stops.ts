@@ -3,6 +3,7 @@ import { sizeInWords } from '../context-size.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
+import { MOST_POINTS } from '../split.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
@@ -10,7 +11,6 @@ import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
 import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './ways-on.ts';
 
-const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
 // The reason of a refused report says by itself what was wrong.

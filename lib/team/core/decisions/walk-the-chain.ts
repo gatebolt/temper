@@ -16,6 +16,7 @@ import {
   type Worker,
 } from './history.ts';
 import { nextStep, type RoleStep, type Step } from './next-step.ts';
+import { plansPiece } from './pieces.ts';
 import { rolesThatWait, withoutOpenLook, wordOfUser } from './questions.ts';
 
 export type BranchReports = {
@@ -397,6 +398,15 @@ function withNewestCodeReviewed(proven: Proven, { tip }: BranchReports): Proven 
     return { refused: 'the branch has code, but no step that built any of it can be proven' };
   }
   const commented = events.slice(builtAt + 1).filter((event) => event.kind === 'commented');
-  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...commented, ...commentedLater];
+  const plans = events.slice(builtAt + 1).flatMap(planForPieces);
+  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...plans, ...commented, ...commentedLater];
   return { ...proven, events: kept, provenUpTo: tip };
+}
+
+// The branch keeps the plan, so the card must stay split as that plan has it. A round, as the question before an answer
+// is gone.
+function planForPieces(event: CardEvent): CardEvent[] {
+  return (event.kind === 'round' || event.kind === 'answered') && plansPiece(event.handoff)
+    ? [{ ...event, kind: 'round' }]
+    : [];
 }

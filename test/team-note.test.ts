@@ -7,6 +7,7 @@ import { hasWordOfUser, retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type {
   Answered,
+  CardSplitNote,
   Finding,
   HandoffFacts,
   MemoryFullNote,
@@ -246,6 +247,16 @@ const texts: readonly [string, Note, string][] = [
     },
     `Quiet session:\n${headerText}\nquiet for: 1 minute\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
   ],
+  [
+    'a note about the next piece without a ticket',
+    { ...header, reason: 'plan-piece', name: 'Import\nfrom CSV', criteria: ['C3', 'C4'], ticket: null },
+    `Plan the next piece:\n${headerText}\npiece: Import from CSV — C3, C4`,
+  ],
+  [
+    'a note about the next piece with its ticket',
+    { ...header, reason: 'plan-piece', name: 'Import from CSV', criteria: ['C3'], ticket: 'KAN-14' },
+    `Plan the next piece:\n${headerText}\npiece: Import from CSV (KAN-14) — C3`,
+  ],
 ];
 
 for (const [what, note, text] of texts) {
@@ -343,6 +354,33 @@ test('a role on a split task is told that its test or code can be there from bef
     "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.",
   ]);
 });
+
+for (const [what, tickets, pieces] of [
+  ['without tickets', [null, null], ['- Export — C1, C2', '- Import — C3']],
+  ['with tickets', ['KAN-13', 'KAN-14'], ['- Export (KAN-13) — C1, C2', '- Import (KAN-14) — C3']],
+] as const) {
+  test(`a role on a split card is told its pieces and the criteria that count, ${what}`, () => {
+    const cardSplit: CardSplitNote = {
+      reason: 'card-split',
+      to: refused.to,
+      about: refused.about,
+      pieces: [
+        { name: 'Export', criteria: ['C1', 'C2'], ticket: tickets[0] },
+        { name: 'Import', criteria: ['C3'], ticket: tickets[1] },
+      ],
+      criteria: ['C1', 'C2', 'C3', 'C4'],
+    };
+    assert.deepEqual(retryNoteText(cardSplit).split('\n'), [
+      'Split card:',
+      ...refusedLines.slice(1, 4),
+      'why: the card was too big, so its pieces are built one after another on this branch',
+      'pieces:',
+      ...pieces,
+      'criteria: C1, C2, C3, C4',
+      'what to know: these criteria count, whatever the card lists since then.',
+    ]);
+  });
+}
 
 test('old tests can be there in a fix round and on a split task, and in no other round', () => {
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);

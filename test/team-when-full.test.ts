@@ -23,6 +23,8 @@ const engineerOn = (task: Worker['task'], round = 1): Worker => ({ role: 'engine
 const REVIEWER: Worker = { role: 'reviewer', task: 2, round: 1 };
 const WHOLE_CARD = engineerOn('card');
 
+const NOTHING_REPORTED = { fields: {}, proof: [], findings: [], previous: [] };
+
 function full(worker: Worker, next: 'split' | 'fresh', tip = 'c2'): CardEvent {
   return { kind: 'memory-full', worker, soFar, tip, tokens: 210_000, next };
 }
@@ -40,6 +42,17 @@ function answered(role: Role, fields: Fields): CardEvent {
 
 const splitInto = (into: number) => answered('tech-lead', { 'split-into': String(into) });
 const split = (task: number, into: number) => [full(engineerOn(task), 'split'), splitInto(into)];
+
+const cardSplit = answered('tech-lead', {
+  plan: 'plan.md',
+  split: ['3 points — Export — C2', '2 points — Import — C3'],
+});
+const builtTask3: CardEvent = {
+  kind: 'round',
+  handoff: { ...engineerOn(3), kind: 'done', sessionId: 's3', summary: 'Built.', ...NOTHING_REPORTED },
+  startCommit: 'c3',
+  endCommit: 'c4',
+};
 
 const FIRST_TIME = { hasNewCommit: false, hasNewFiles: false, timesInSession: 1 };
 const LATER = { ...FIRST_TIME, timesInSession: 2 };
@@ -131,6 +144,9 @@ for (const [what, events, tasks] of [
     [2, 3],
   ],
   ['a split that is not answered yet', [...split(1, 2), full(engineerOn(3), 'split')], [1, 2]],
+  ['a split of the card, when a later task has not started', [...split(2, 3), cardSplit], [2]],
+  ['a split of the card, when a later task has started', [...split(2, 3), builtTask3, cardSplit], [2, 3]],
+  ['a split of the card and then of a task', [cardSplit, ...split(2, 2)], [2, 3]],
   ['an answer of the Tech lead to a question', [answered('tech-lead', {})], []],
 ] satisfies [string, CardEvent[], number[]][]) {
   test(`the tasks from splits after ${what}`, () => {

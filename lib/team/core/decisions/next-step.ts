@@ -31,6 +31,7 @@ import {
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
+import { cardSplitIn, pieceToPlan, type ToldOfSplit } from './pieces.ts';
 import { answersFor, questionNote, talkIn, type Expert, type Open, type OpenQuestion } from './questions.ts';
 import {
   changesNote,
@@ -40,6 +41,7 @@ import {
   docsFailedNote,
   engineerNote,
   ownFindingsNote,
+  planPieceNote,
   qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
@@ -59,6 +61,7 @@ export type RoleStep = {
   reviewed: AcceptedRound | null;
   answers: readonly (Answered | MemoryFullNote)[]; // oldest first
   isFromSplit: boolean; // of a task that was split as a memory was full
+  cardSplit: ToldOfSplit | null; // null: the card is not split
   soFar: RoundSoFar | null; // null: the round starts with this step
 };
 export type Step =
@@ -88,7 +91,7 @@ const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect
 const WHY_ANSWER = 'the answers say what the Engineer changes';
 
 const NO_NOTE: NoteForRound = () => null;
-const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, soFar: null };
+const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, cardSplit: null, soFar: null };
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -101,7 +104,8 @@ export function nextStep({ plan, events }: Progress): Step {
   if (step.kind !== 'run') return step;
   const { model, reason } = soFar ?? step;
   const answers = answersFor(step, talk);
-  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), soFar };
+  const cardSplit = cardSplitIn({ plan, events });
+  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), cardSplit, soFar };
 }
 
 function expertStep(events: Events, question: Open, expert: Expert): RoleStep {
@@ -115,6 +119,7 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   return (
     commentsStep(events) ??
     taskStep(plan, events) ??
+    pieceStep({ plan, events }) ??
     changesStep(plan, events) ??
     cardFixStep(plan, events) ??
     docsStep(events) ??
@@ -128,8 +133,12 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
 // written the plan yet, as the plan names the next step.
 export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
   if (step.kind === 'land' || isForUser(step)) return null;
-  if (step.kind === 'run' && step.role === 'tech-lead' && plan === null) return null;
+  if (step.kind === 'run' && isPlanUnwritten(plan, step)) return null;
   return nextStep({ plan, events: [...events, passed(step)] });
+}
+
+function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): boolean {
+  return role === 'tech-lead' && (plan === null || note?.reason === 'plan-piece');
 }
 
 // Null when it cannot be worked out: that stops the card when it goes on, and must not break a stop.
@@ -188,6 +197,11 @@ function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
     if (step !== null) return step;
   }
   return null;
+}
+
+function pieceStep(progress: Progress): Step | null {
+  const piece = pieceToPlan(progress);
+  return piece === null ? null : cardStep(progress.events, 'tech-lead', (round) => planPieceNote(piece, round));
 }
 
 function changesStep(plan: readonly PlanTask[], events: Events): Step | null {

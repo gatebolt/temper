@@ -3,7 +3,7 @@ import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, minutesInWords, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
-import { fullMemoryLines, isOnSplitTask, retryNoteText } from './retry-note.ts';
+import { fullMemoryLines, isOnSplitTask, pieceInWords, retryNoteText } from './retry-note.ts';
 import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext } from './types.ts';
 
 type UnlistedNote = Exclude<
@@ -28,6 +28,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'decision-needed': 'Decision needed:',
   'changes-requested': 'Changes requested:',
   'memory-full': 'Memory full:',
+  'plan-piece': 'Plan the next piece:',
 };
 
 const FIX_ROUND_REASONS: readonly Note['reason'][] = [
@@ -101,6 +102,8 @@ function namedValueLines(note: UnlistedNote): string[] {
       return questionLines(note.questions);
     case 'memory-full':
       return fullMemoryLines(note);
+    case 'plan-piece':
+      return [`piece: ${pieceInWords(note)}`];
     case 'qa-level':
     case 'root-cause':
       return [];

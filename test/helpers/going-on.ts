@@ -8,6 +8,7 @@ import {
   type RoundSoFar,
 } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
+import { piecesOf } from '../../lib/team/core/decisions/pieces.ts';
 import { walkTheChain, type BranchReports, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
 import { FINDINGS_KEY, findingLine, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
@@ -237,4 +238,5 @@ export function assertGoesOnFrom({ progress, recorded, reports, elsewhere }: Car
   assert.equal(walk.unclear, null);
   const [before, after] = [progress, walk.progress].map(withoutCiLogs).map(nextStep).map(withoutReasons);
   assert.deepEqual(after, before);
+  assert.deepEqual(piecesOf(walk.progress), piecesOf(progress));
 }
