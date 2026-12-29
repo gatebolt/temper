@@ -31,7 +31,6 @@ import { projectBlocks, resumeInitiatives } from './initiatives.ts';
 import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
-import { sayTooLateForFinished } from './late-sub-tickets.ts';
 import { followParents, refresh, takeOldRolesOff } from './sub-tickets.ts';
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
@@ -61,7 +60,6 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await projectBlocks(o, ctx);
   await takeOldRolesOff(o, m, ctx);
   await followParents(o, m, ctx);
-  await sayTooLateForFinished(o, m, ctx);
 }
 
 // Each step sees the board as the one before it left it.

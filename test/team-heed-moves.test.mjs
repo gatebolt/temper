@@ -28,6 +28,7 @@ test('a move of a piece that waits is on the card at once, and stops nobody', as
   assert.deepEqual([movesOf(t), t.build.ending], [['KAN-3 left-out'], null]);
   assert.equal(t.timesSaid(TAKEN_OUT), 1);
   assert.equal(t.timesSaid('now: engineer, task 1, round 1, at work since abc1234'), 1);
+  await heed(t);
   await t.readBoard();
   await heed(t);
   assert.deepEqual([t.requests, movesOf(t)], [[], ['KAN-3 left-out']]);

@@ -25,10 +25,10 @@ const TOLD_OF_MOVE: Record<PieceMoved['to'], (piece: string) => string> = {
 
 // Before the build goes on, as what the user moved can end the work of the role, and change what comes next.
 export async function heedMoves(build: Build, ctx: Ctx): Promise<void> {
-  const { o, phase, progress, ending } = build;
+  const { o, m, phase, progress, ending } = build;
   const round = roundAtWork(phase);
   if (ending !== null || (round === null && phase.kind !== 'between')) return;
-  const moves = await newMoves(progress, { o, ctx, isRoleAtWork: round !== null });
+  const moves = await newMoves(progress, { o, m, ctx, isRoleAtWork: round !== null });
   if (moves.length > 0) {
     const moved = { ...progress, events: [...progress.events, ...moves] };
     const step = nextStep(moved);

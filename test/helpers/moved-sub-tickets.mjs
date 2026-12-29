@@ -1,6 +1,6 @@
 import { commit, DESCRIPTION, engineerOf, HANG, report, TEST, TWO_TASKS, writeFile } from './build-rig.mjs';
 import { session } from './fix-sessions.mjs';
-import { building, inRepo, poll, pollUntil, statusOf, untilRole } from './full-memory.mjs';
+import { building, inRepo, poll, pollUntil, untilRole } from './full-memory.mjs';
 import { TWO_PIECES } from './split-card-work.mjs';
 import { count, fake } from './watch-setup.mjs';
 
@@ -47,8 +47,6 @@ export async function moveAndPoll(t, key, column) {
   await polls(t);
 }
 
-export const requestsAbout = ({ tasks }, key) => fake.requests.filter(({ url, path }) => String(url ?? path).includes(tasks[key].id)).length;
-export const timesTooLate = (t) => count(statusOf(t), 'You brought KAN-3 back too late');
 
 export function addOtherCard(t) {
   const { id: projectId } = t.kan.project;

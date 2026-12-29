@@ -143,6 +143,9 @@ export type Memo = {
   blockedCursor: Map<string, number>;
   // Sub-tickets that do not follow their parent to Backlog or Done, so that Kaneo is asked once.
   putThereByUser: Set<string>;
+  // By card id: sub-tickets that the user took out, so that Kaneo is asked once. `followParents` forgets one that it
+  // moves.
+  takenOutByUser: Set<string>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   // The card being built was looked at beside a landing, so it can be elsewhere than the cards in `ctxs` say.

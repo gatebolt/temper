@@ -56,7 +56,7 @@ async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promi
   const stopped = m.stoppedCards.get(card.id);
   const answersBefore = stopped?.answersBefore ?? null;
   const isAnswered = (isReady || isBlocked) && (await isAnsweredSince(o, ctx, card, answersBefore));
-  if (isReady || isAnswered || (await isFreed(o, ctx, card, stopped))) {
+  if (isReady || isAnswered || (await isFreed(o, m, ctx, card, stopped))) {
     await moveToInProgress(o, m, ctx, card, isAnswered);
     return;
   }
@@ -70,8 +70,14 @@ async function isAnsweredSince(o: CycleOptions, ctx: Ctx, card: Card, before: An
   return before !== null && answersIn(await ctx.board.comments(card), botId(o), before).length > 0;
 }
 
-async function isFreed(o: CycleOptions, ctx: Ctx, card: Card, stopped: StoppedCard | undefined): Promise<boolean> {
-  return stopped !== undefined && card.column === COLUMN.blocked && isFreedByMove(o, ctx, stopped);
+async function isFreed(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  stopped: StoppedCard | undefined,
+): Promise<boolean> {
+  return stopped !== undefined && card.column === COLUMN.blocked && isFreedByMove(o, m, ctx, stopped);
 }
 
 // Landing and upkeep write their own STATUS.

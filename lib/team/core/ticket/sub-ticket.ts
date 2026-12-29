@@ -45,10 +45,6 @@ export function splitInWords(points: string, made: readonly MadePiece[]): string
   return `Split into ${each.slice(0, -1).join(', ')} and ${each.at(-1)}, because it was ${points} points`;
 }
 
-export function tooLateInWords(ticket: string): string {
-  return `You brought ${ticket} back too late, as the docs of this card have begun. temper goes on without it`;
-}
-
 function pointsInWords(points: number): string {
   return points === 1 ? '1 point' : `${points} points`;
 }

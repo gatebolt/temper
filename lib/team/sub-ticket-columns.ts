@@ -2,13 +2,11 @@ import type { Card } from '../board.ts';
 import { onCard } from '../watch/forbidden.ts';
 import { moveSubTicket, onSubTicket, refresh } from '../watch/sub-tickets.ts';
 import type { Ctx } from '../watch/types.ts';
-import { COLUMN, TO_BE_BUILT } from '../workflow.ts';
-import { roundAtWork, type Build } from './build.ts';
+import { COLUMN } from '../workflow.ts';
+import type { Build } from './build.ts';
 import { piecesOf, type Piece } from './core/decisions/pieces.ts';
-import { tooLateInWords } from './core/ticket/sub-ticket.ts';
 import { alsoTold, isTold } from './core/ticket/story-changes.ts';
 import { columnByTemper, columnByUser } from './moved-on.ts';
-import { isTooLate } from './piece-moves.ts';
 
 type PieceWithTicket = Piece & { ticket: string };
 
@@ -27,7 +25,6 @@ export async function moveSubTickets(build: Build, ctx: Ctx): Promise<void> {
   if (phase.kind === 'finished' || ending !== null) return;
   const pieces = (piecesOf(progress) ?? []).filter((piece): piece is PieceWithTicket => piece.ticket !== null);
   await sayWhichAreGone(build, ctx, pieces);
-  await sayWhichAreTooLate(build, ctx, pieces);
   for (const { ticket, state } of pieces) {
     if (state === 'held' || state === 'left-out') continue;
     const to = COLUMN_OF[state];
@@ -63,18 +60,6 @@ async function sayWhichAreGone(build: Build, ctx: Ctx, pieces: readonly PieceWit
     const gone = goneAndNotSaid();
     if (gone.length > 0) await sayOnce(build, gone.map(inWords));
   });
-}
-
-async function sayWhichAreTooLate(build: Build, ctx: Ctx, pieces: readonly PieceWithTicket[]): Promise<void> {
-  const { o, card, ticket, progress, phase } = build;
-  const isWanted = (one: string) =>
-    ctx.subTickets.some((listed) => listed.ticket === one && TO_BE_BUILT.has(listed.column));
-  const late = pieces
-    .filter((piece) => piece.state === 'left-out' && isWanted(piece.ticket))
-    .map((piece) => tooLateInWords(piece.ticket))
-    .filter((text) => !isTold(ticket.story(), text));
-  if (late.length === 0 || !isTooLate(progress, roundAtWork(phase) !== null)) return;
-  await onCard(o, card.ticket, () => sayOnce(build, late));
 }
 
 // When Kaneo refuses it for good, it goes with the next write, and is not tried by itself at every poll.

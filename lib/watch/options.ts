@@ -184,6 +184,7 @@ export function memoOf(opts: WatchOptions): Memo {
       claudeMissingSince: null,
       blockedCursor: new Map(),
       putThereByUser: new Set(),
+      takenOutByUser: new Set(),
       settings: null,
       ctxs: null,
       isListingOld: false,

@@ -53,6 +53,7 @@ export async function splitCardOnBoard({ progress, columns, build = {} }) {
     },
     // As a new start of temper: only what is on the disk and on the board is left.
     async start() {
+      t.m = { takenOutByUser: new Set() };
       t.board = boardWith(BOTS_KEY, (url, init = {}) => {
         const request = `${init.method ?? 'GET'} ${new URL(url).pathname}`;
         t.requests.push(request);
@@ -61,7 +62,7 @@ export async function splitCardOnBoard({ progress, columns, build = {} }) {
       await t.readBoard();
       const card = t.ctx.cards.find(({ ticket }) => ticket === 'KAN-1');
       const ticket = cardTicket(o, t.board, card, savedStory(o, 'KAN-1') ?? newStory(0));
-      t.build = { o, card, progress, phase: { kind: 'between' }, ending: null, ticket, ...build };
+      t.build = { o, m: t.m, card, progress, phase: { kind: 'between' }, ending: null, ticket, ...build };
     },
     listings: () => t.requests.filter(isListing).length,
     columns: async () => (await usersBoard.listCards()).filter(({ ticket }) => ticket !== 'KAN-1').map(({ column }) => column),

@@ -19,7 +19,7 @@ const BETWEEN = { isRoleAtWork: false };
 const rig = (progress, columns = {}) =>
   splitCardOnBoard({ progress, columns: [EXPORT, IMPORT, PRINT].map((ticket) => columns[ticket] ?? 'In Review') });
 const pieceOf = (t, ticket) => t.pieces[[EXPORT, IMPORT, PRINT].indexOf(ticket)];
-const movesIn = (t, { isRoleAtWork } = BETWEEN) => newMoves(t.build.progress, { o: t.o, ctx: t.ctx, isRoleAtWork });
+const movesIn = (t, { isRoleAtWork } = BETWEEN) => newMoves(t.build.progress, { o: t.o, m: t.m, ctx: t.ctx, isRoleAtWork });
 
 // Of this sub-ticket alone: the others stand where nothing about them is new.
 const REST = { [EXPORT]: IN_PROGRESS, [IMPORT]: READY, [PRINT]: READY };
@@ -61,7 +61,7 @@ for (const { state, ticket, progress, at, means, wasBeingPlanned = false } of ST
   describe(`the sub-ticket of a piece that is ${state}`, () => {
     for (const column of EVERY_COLUMN) {
       const to = means[column];
-      const mayBeTempers = [BACKLOG, DONE].includes(column) && !['left out', 'finished'].includes(state);
+      const mayBeTempers = [BACKLOG, DONE].includes(column) && state !== 'finished';
       const requests = mayBeTempers ? HISTORY : 0;
       test(`moved by the user to ${column} means ${to ?? 'nothing'}, for ${requests} requests`, async () => {
         const { t, moves } = await movedTo(column, { ticket, progress, at });
@@ -121,17 +121,52 @@ test('one that is half built comes back at once, though its round is paused and 
   const held = moved(stoppedAtWork(IN_THREE), EXPORT, 'held');
   const t = await rig(held, { ...REST, [EXPORT]: READY });
   assert.deepEqual((await movesIn(t)).map(({ ticket, to }) => [ticket, to]), [[EXPORT, 'back']]);
-  assert.equal(await isFreedByMove(t.o, t.ctx, { wayOn: 'sub-ticket', progress: held }), true);
+  assert.equal(await isFreedByMove(t.o, t.m, t.ctx, { wayOn: 'sub-ticket', progress: held }), true);
 });
 
-test('one that comes back once the docs have begun is no move', async () => {
-  const leftOut = moved(moved(AT_PLAN_OF_IMPORT, IMPORT, 'left-out'), PRINT, 'left-out');
+describe('a piece that was taken out', () => {
+  const ONLY_EXPORT = moved(moved(AT_PLAN_OF_IMPORT, IMPORT, 'left-out'), PRINT, 'left-out');
   const columns = { ...REST, [EXPORT]: DONE, [PRINT]: BACKLOG };
-  const beforeDocs = await rig(leftOut, columns);
-  assert.deepEqual((await movesIn(beforeDocs, BETWEEN)).map(({ to }) => to), ['back']);
-  assert.deepEqual(await movesIn(beforeDocs, AT_WORK), []);
-  const docsWritten = await rig(upTo('merge-base', leftOut), columns);
-  assert.deepEqual(await movesIn(docsWritten, BETWEEN), []);
+
+  for (const [role, progress] of [
+    ['the Tech writer', ONLY_EXPORT],
+    ['QA', upTo('qa card r1', ONLY_EXPORT)],
+    ['the Check', upTo('check card r1', ONLY_EXPORT)],
+  ]) {
+    test(`comes back between two roles, and not before ${role} has ended`, async () => {
+      const between = await rig(progress, columns);
+      assert.deepEqual((await movesIn(between)).map(({ ticket, to }) => [ticket, to]), [[IMPORT, 'back']]);
+      assert.deepEqual(await movesIn(between, AT_WORK), []);
+      const asked = { ...progress, events: [...progress.events, asks(roleAfter(progress), 'user')] };
+      for (const begun of [stoppedAtWork(progress), asked]) {
+        assert.deepEqual(await movesIn(await rig(begun, columns)), []);
+      }
+    });
+  }
+
+  for (const column of [BACKLOG, DONE]) {
+    test(`stays out in ${column} when the user put it there, and Kaneo is asked once`, async () => {
+      const { t, moves } = await movedTo(column, { ticket: IMPORT, progress: ONLY_EXPORT, columns });
+      const asked = t.requests.length;
+      assert.deepEqual([moves, await movesIn(t), t.requests.length - asked], [[], [], 0]);
+    });
+
+    test(`comes back from ${column} when the user put it in Ready and temper took it along`, async () => {
+      const t = await rig(ONLY_EXPORT, { ...columns, [IMPORT]: 'Grilling' });
+      const { id } = pieceOf(t, IMPORT);
+      await t.usersBoard.moveCard(id, READY);
+      await t.board.moveCard(id, column);
+      await t.readBoard();
+      assert.deepEqual((await movesIn(t)).map(({ ticket, to }) => [ticket, to]), [[IMPORT, 'back']]);
+    });
+  }
+
+  test('costs no request in Backlog while QA works', async () => {
+    const { t, moves } = await movedTo(BACKLOG, {
+      ticket: IMPORT, progress: upTo('qa card r1', ONLY_EXPORT), at: AT_WORK, columns,
+    });
+    assert.deepEqual([moves, t.requests], [[], []]);
+  });
 });
 
 for (const status of [400, 500]) {
@@ -171,7 +206,7 @@ for (const [state, progress] of [['waiting', IN_THREE], ['left out', moved(IN_TH
 describe('a parent in Blocked', () => {
   const HALF_BUILT = stoppedAtWork(IN_THREE);
   const ASKED = { ...IN_THREE, events: [...IN_THREE.events, asks(roleAfter(IN_THREE), 'user')] };
-  const isFreed = (t, wayOn) => isFreedByMove(t.o, t.ctx, { wayOn, progress: t.build.progress });
+  const isFreed = (t, wayOn) => isFreedByMove(t.o, t.m, t.ctx, { wayOn, progress: t.build.progress });
 
   for (const [what, { wayOn, progress, column, isFree, requests }] of Object.entries({
     'that waits for a held sub-ticket still waits': { wayOn: 'sub-ticket', progress: HALF_BUILT, column: 'Grilling', isFree: false, requests: 0 },

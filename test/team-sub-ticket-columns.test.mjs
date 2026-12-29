@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { withSplitMade } from '../lib/team/core/decisions/pieces.ts';
 import { moveSubTickets } from '../lib/team/sub-ticket-columns.ts';
-import { moved, stoppedAtWork } from './helpers/moved-pieces.ts';
+import { moved } from './helpers/moved-pieces.ts';
 import { BOTH_PIECES, eventsBefore, FIRST_PIECE, followSplit } from './helpers/split-card.ts';
 import { isMoveOf, splitCardOnBoard } from './helpers/split-card-on-board.mjs';
 
 const [READY, IN_PROGRESS, DONE, BACKLOG] = ['Ready', 'In Progress', 'Done', 'Backlog'];
-// `isTooLate` and the moves look at no more of a role than that there is one.
-const RUNNING = { kind: 'running', round: {} };
 const GONE = 'KAN-3 is no longer on the board. temper still builds its part';
 
 const progressBefore = (role, plan) => ({ plan, events: withSplitMade(eventsBefore(role, followSplit()), ['KAN-2', 'KAN-3']) });
@@ -157,54 +155,6 @@ test('one that the user moves to where temper puts it is not moved again', async
   assert.deepEqual(await t.columns(), [DONE, IN_PROGRESS]);
 });
 
-describe('one that was taken out and comes back', () => {
-  const LEFT_OUT = moved(FIRST_IS_DONE, 'KAN-3', 'left-out');
-  const DOCS_BEGUN = stoppedAtWork(LEFT_OUT);
-  const TOO_LATE = 'You brought KAN-3 back too late, as the docs of this card have begun. temper goes on without it';
-
-  for (const column of [READY, IN_PROGRESS]) {
-    test(`to ${column} once the docs have begun stays there, and STATUS says once that it is too late`, async () => {
-      const t = await rig({ progress: DOCS_BEGUN, columns: [DONE, column] });
-      await move(t);
-      assert.deepEqual([await t.columns(), t.timesSaid(TOO_LATE)], [[DONE, column], 1]);
-      for (const again of [t.readBoard, t.start]) {
-        await again();
-        await move(t);
-        assert.deepEqual([t.requests, t.timesSaid(TOO_LATE)], [[], 1]);
-      }
-    });
-  }
-
-  test('too late is not said again at every poll when Kaneo refuses the comment', async () => {
-    const t = await rig({ progress: DOCS_BEGUN, columns: [DONE, READY] });
-    t.fetch = async (url, init, request) =>
-      (request.startsWith('POST /api/comment/') ? Response.json({ message: 'No.' }, { status: 400 }) : globalThis.fetch(url, init));
-    await move(t);
-    assert.equal(t.notes.length, 1);
-    await t.readBoard();
-    await move(t);
-    assert.deepEqual([t.requests, t.timesSaid(TOO_LATE)], [[], 0]);
-  });
-
-  for (const [when, progress, build] of [
-    ['before the docs', LEFT_OUT, {}],
-    ['while the last piece before the docs is built', moved(FIRST_IS_BUILT, 'KAN-3', 'left-out'), { phase: RUNNING }],
-  ]) {
-    test(`${when} is not too late`, async () => {
-      const column = progress === LEFT_OUT ? DONE : IN_PROGRESS;
-      const t = await rig({ progress, columns: [column, READY], build });
-      await move(t);
-      assert.deepEqual([t.requests, t.timesSaid(TOO_LATE)], [[], 0]);
-    });
-  }
-
-  test('while the Tech writer is at work for the first time is too late', async () => {
-    const t = await rig({ progress: LEFT_OUT, columns: [DONE, READY], build: { phase: RUNNING } });
-    await move(t);
-    assert.equal(t.timesSaid(TOO_LATE), 1);
-  });
-});
-
 test('one that the user moved since the board was read stays where they put it', async () => {
   const t = await rig();
   await t.usersBoard.moveCard(t.first.id, BACKLOG);
@@ -277,6 +227,20 @@ describe('one that is missing', () => {
       await move(t);
       assert.deepEqual([timesSaidGone(t), t.listings()], [1, 0]);
     }
+  });
+
+  test('is not said again at every poll when Kaneo refuses the comment', async () => {
+    const t = await rig({ columns: [DONE, IN_PROGRESS] });
+    t.missInListings(t.second, Infinity);
+    const withoutSecond = t.fetch;
+    t.fetch = async (url, init, request) =>
+      (request.startsWith('POST /api/comment/') ? Response.json({ message: 'No.' }, { status: 400 }) : withoutSecond(url, init, request));
+    await t.readBoard();
+    await move(t);
+    assert.equal(t.notes.length, 1);
+    await t.readBoard();
+    await move(t);
+    assert.deepEqual([t.requests, timesSaidGone(t)], [[], 0]);
   });
 
   test('and was built already is not worth a word', async () => {
