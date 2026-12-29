@@ -51,11 +51,11 @@ type Told = { moves: readonly PieceMoved[]; round: Round | null; step: Step };
 
 async function tellMoves(build: Build, moved: Progress, { moves, round, step }: Told): Promise<void> {
   const { o, ticket } = build;
-  const pieces = piecesOf(moved) ?? [];
-  const texts = moves.map((move) => {
-    const piece = pieces.find((one) => one.ticket === move.ticket) ?? { ticket: move.ticket, name: '' };
-    return TOLD_OF_MOVE[move.to](asPlainText(redacted(pieceName(piece), o)));
-  });
+  const texts = (piecesOf(moved) ?? []).flatMap((piece) =>
+    moves
+      .filter((move) => move.ticket === piece.ticket)
+      .map(({ to }) => TOLD_OF_MOVE[to](asPlainText(redacted(pieceName(piece), o)))),
+  );
   const now: Now = round === null ? { kind: 'temper' } : { kind: 'role', worker: round.step, soFar: soFarOf(round) };
   const next = round === null ? turnInWords(step) : ticket.story().next;
   const isWritten = await ticket.tryToWrite({

@@ -23,9 +23,9 @@ const movesIn = (t, { isRoleAtWork } = BETWEEN) => newMoves(t.build.progress, { 
 
 // Of this sub-ticket alone: the others stand where nothing about them is new.
 const REST = { [EXPORT]: IN_PROGRESS, [IMPORT]: READY, [PRINT]: READY };
-async function movedTo(column, { ticket, progress, at, by = 'the user' }) {
+async function movedTo(column, { ticket, progress, at, by = 'the user', columns = REST }) {
   const startsIn = column === 'Grilling' ? 'Testing' : 'Grilling';
-  const t = await rig(progress, { ...REST, [ticket]: startsIn });
+  const t = await rig(progress, { ...columns, [ticket]: startsIn });
   await (by === 'the user' ? t.usersBoard : t.board).moveCard(pieceOf(t, ticket).id, column);
   await t.readBoard();
   const moves = await movesIn(t, at);
@@ -210,10 +210,26 @@ describe('a parent in Blocked', () => {
     assert.equal(await isFreed(t, 'sub-ticket'), true);
   });
 
+  const EXPORT_DROPPED = { kind: 'piece-dropped', ticket: EXPORT, tasks: [1], undone: null };
+  const exportOut = moved(IN_THREE, EXPORT, 'left-out');
+  const WITHOUT_EXPORT = { ...exportOut, events: [...exportOut.events, EXPORT_DROPPED] };
+  const importHeld = (print) => moved(moved(WITHOUT_EXPORT, IMPORT, 'held'), PRINT, print);
+
+  for (const [what, { print, by, isFree }] of Object.entries({
+    'whose last held sub-ticket is taken out goes on, to ask what to do now': { print: 'left-out', by: 'the user', isFree: true },
+    'whose last held sub-ticket was put in Backlog by temper still waits': { print: 'left-out', by: 'temper', isFree: false },
+    'that waits for two held sub-tickets still waits once one is taken out': { print: 'held', by: 'the user', isFree: false },
+  })) {
+    test(what, async () => {
+      const printIn = print === 'held' ? 'Grilling' : BACKLOG;
+      const { t } = await movedTo(BACKLOG, { ticket: IMPORT, progress: importHeld(print), by, columns: { [EXPORT]: BACKLOG, [PRINT]: printIn } });
+      assert.equal(await isFreed(t, 'sub-ticket'), isFree);
+    });
+  }
+
   test('with every piece taken out goes on once one is back', async () => {
-    const allOut = [EXPORT, IMPORT, PRINT].reduce((progress, ticket) => moved(progress, ticket, 'left-out'), IN_THREE);
-    const dropped = { ...allOut, events: [...allOut.events, { kind: 'piece-dropped', ticket: EXPORT, tasks: [1], undone: null }] };
-    const t = await rig(dropped, { [EXPORT]: BACKLOG, [IMPORT]: DONE, [PRINT]: BACKLOG });
+    const allOut = moved(importHeld('left-out'), IMPORT, 'left-out');
+    const t = await rig(allOut, { [EXPORT]: BACKLOG, [IMPORT]: DONE, [PRINT]: BACKLOG });
     assert.equal(await isFreed(t, 'sub-ticket'), false);
     await t.usersBoard.moveCard(pieceOf(t, IMPORT).id, READY);
     await t.readBoard();

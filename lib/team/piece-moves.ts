@@ -58,7 +58,11 @@ export async function isFreedByMove(o: CycleOptions, ctx: Ctx, { wayOn, progress
   if (wayOn === 'sub-ticket') await listAgainIfMissing(ctx, unfinished);
   const isFreedBy = (moves: readonly PieceMoved[]) => {
     const step = nextStepIfKnown({ plan, events: [...events, ...moves] });
-    return wayOn === 'answer' ? step?.kind === 'drop-piece' : step !== null && step.kind !== 'wait-for-sub-ticket';
+    if (step === null) return false;
+    if (wayOn === 'answer') return step.kind === 'drop-piece';
+    if (step.kind !== 'wait-for-sub-ticket') return true;
+    // The last held piece was taken out: the card goes on, to ask what to do with nothing left to build.
+    return step.held.length === 0 && moves.some(({ to }) => to === 'left-out');
   };
   const where = { o, ctx, isRoleAtWork: false };
   // At each poll, so Kaneo is asked only when the answer matters.
