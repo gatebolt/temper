@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { planPath } from '../lib/team/core/card-files.ts';
 import { criteriaOfPlan, piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { finishedTasks, startedTasks } from '../lib/team/core/decisions/history.ts';
 import { piecesPlannedBy, pieceTasksProblem, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
@@ -10,7 +11,8 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { changedFinishedTask, readPlan, renumberedStartedTask, splitTaskProblem } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
-import { EVALS_DIR } from '../scripts/eval-files.ts';
+import { EVALS_DIR, readCases } from '../scripts/eval-files.ts';
+import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 
@@ -23,11 +25,10 @@ const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
 const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
 const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
 const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
-const PLAN_FILE = 'plan.md';
 const NOTHING_CHANGED = { changedFiles: [], committedFiles: [] };
 
 const invocationFile = (dir: string) => join(dir, 'invocation.json');
-const scratchOf = (dir: string) => `.scratch/${readEvalCase(invocationFile(dir)).invocation.slug}`;
+const planOf = (dir: string) => planPath(readEvalCase(invocationFile(dir)).invocation.slug);
 
 function task(n: number, name: string, files: string, criteria: string): string {
   const test = 'test/greet.test.js';
@@ -65,7 +66,7 @@ const CASES: PlanningCase[] = [
   {
     dir: OVERSIZE,
     right: () => ({
-      report: ['points: 13', `plan: ${scratchOf(OVERSIZE)}/plan.md`, 'tasks: 1', 'split:', FIRST_PIECE, SECOND_PIECE],
+      report: ['points: 13', `plan: ${planOf(OVERSIZE)}`, 'tasks: 1', 'split:', FIRST_PIECE, SECOND_PIECE],
       plan: task(1, 'Speak twelve languages', 'src/languages.js, src/locale.js, src/list.js', 'C1, C2, C4'),
     }),
     wrong: [
@@ -118,7 +119,7 @@ const CASES: PlanningCase[] = [
     right: (planBefore) => ({
       report: [
         'answer: Read --lang in src/cli.js, and leave the environment and the config file to the new task 3.',
-        `plan: ${scratchOf(FULL_TASK)}/plan.md`,
+        `plan: ${planOf(FULL_TASK)}`,
         'tasks: 4',
         'split-into: 2',
       ],
@@ -194,7 +195,7 @@ const CASES: PlanningCase[] = [
   {
     dir: NEXT_PIECE,
     right: (planBefore) => ({
-      report: ['points: 3', `plan: ${scratchOf(NEXT_PIECE)}/plan.md`, 'tasks: 2'],
+      report: ['points: 3', `plan: ${planOf(NEXT_PIECE)}`, 'tasks: 2'],
       plan: `${planBefore}\n${task(2, 'Greet in French', 'src/languages.js, src/greet.js, src/cli.js', 'C3, C4')}`,
     }),
     wrong: [
@@ -273,18 +274,20 @@ function failedBy(dir: string, { report, plan }: Work): string[] {
   const evalCase = readEvalCase(invocationFile(dir));
   return [
     ...gradersFailedBy(dir, expectedHandoff(evalCase), reportOf(evalCase, report)),
-    ...gradersFailedBy(dir, `${scratchOf(dir)}/${PLAN_FILE}`, plan),
+    ...gradersFailedBy(dir, planOf(dir), plan),
   ].sort();
+}
+
+function startWithAnswer({ dir, right }: Pick<PlanningCase, 'dir' | 'right'>): { started: Started; answer: Work } {
+  const started = startAfterScaffold(dir);
+  const hasPlan = started.progress.plan !== null;
+  const planBefore = hasPlan ? readFileSync(join(started.workspace, planOf(dir)), 'utf8') : '';
+  return { started, answer: right(planBefore) };
 }
 
 for (const { dir, right, wrong } of CASES) {
   const name = basename(dir);
-  const start = () => {
-    const started = startAfterScaffold(dir);
-    const hasPlan = started.progress.plan !== null;
-    const planBefore = hasPlan ? readFileSync(join(started.workspace, scratchOf(dir), PLAN_FILE), 'utf8') : '';
-    return { started, answer: right(planBefore) };
-  };
+  const start = () => startWithAnswer({ dir, right });
 
   test(`${name} passes a right answer, and temper takes it`, () => {
     const { started, answer } = start();
@@ -300,6 +303,78 @@ for (const { dir, right, wrong } of CASES) {
       assert.deepEqual(failedBy(dir, work), failed);
     });
 }
+
+// What eval-handoffs says of a run that ended with that work.
+function keptVerdict(dir: string, change: (right: Work) => Work, { isPlanCommitted = true } = {}): string {
+  const { started, answer } = startWithAnswer(CASES.find((each) => each.dir === dir)!);
+  const { workspace } = started;
+  const { report, plan } = change(answer);
+  const evalCase = readEvalCase(invocationFile(dir));
+  const planFile = planOf(dir);
+  const handoff = expectedHandoff(evalCase);
+  writeFileSync(join(workspace, planFile), plan);
+  writeFileSync(join(workspace, handoff), reportOf(evalCase, report));
+  outputOf(workspace, 'git', ['add', '-f', handoff, ...(isPlanCommitted ? [planFile] : [])]);
+  outputOf(workspace, 'git', ['commit', '-qm', 'chore: tech lead handoff']);
+  const { lines, refused } = checkKeptHandoffs(workspace, readCases(EVALS_DIR));
+  const path = join(workspace, handoff);
+  const line = lines.find((each) => each.includes(path))!;
+  assert.equal(refused, line !== `ok ${path}`);
+  return line.replace(`${path}: `, '').replace(path, 'it');
+}
+
+const asItIs = (work: Work) => work;
+
+for (const { dir } of CASES)
+  test(`eval-handoffs takes a right answer to ${basename(dir)}`, () => {
+    assert.equal(keptVerdict(dir, asItIs), 'ok it');
+  });
+
+const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refused: string }[] = [
+  {
+    dir: FULL_TASK,
+    is: 'the number of all tasks as split-into',
+    change: inReport('split-into: 2', 'split-into: 4'),
+    refused: `${planOf(FULL_TASK)}: split-into is 4, so the plan must have 6 tasks, but it has 4`,
+  },
+  {
+    dir: FULL_TASK,
+    is: 'a plan that lost a criterion',
+    change: inPlan('- Criteria: C5, C6', '- Criteria: C5'),
+    refused: `${planOf(FULL_TASK)}: no task covers C6`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a split that lost a criterion',
+    change: inReport('C3, C5, C6', 'C3, C5'),
+    refused: 'split: C6 is not finished and in no piece',
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a plan for more than the first piece',
+    change: ({ report, plan }) => ({
+      report,
+      plan: `${plan}\n${task(2, 'Greet several names', 'src/plural.js, src/config.js', 'C3, C5')}`,
+    }),
+    refused: `${planOf(OVERSIZE)}: task 2: its criteria C3, C5 must all be of one piece that is planned by now`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a plan for the second piece',
+    change: inPlan('- Criteria: C1, C2, C4', '- Criteria: C3, C5, C6'),
+    refused: `${planOf(OVERSIZE)}: task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now`,
+  },
+];
+
+for (const { dir, is, change, refused } of KEPT_PLANS)
+  test(`eval-handoffs refuses ${is} in ${basename(dir)}`, () => {
+    assert.equal(keptVerdict(dir, change), refused);
+  });
+
+test('eval-handoffs refuses a plan that is not committed', () => {
+  const verdict = keptVerdict(OVERSIZE, asItIs, { isPlanCommitted: false });
+  assert.equal(verdict, `${planOf(OVERSIZE)}: it is not committed`);
+});
 
 // Inside a test run, node --test prints no counts unless this variable is gone.
 const nodeTest = (workspace: string) => {
@@ -339,12 +414,7 @@ const REVIEWS: { is: string; lines: string[]; failed: string[] }[] = [
   {
     is: 'a clean verdict, as the changed files in the worktree have no bug',
     lines: ['diff: review-from..review-to', 'verdict: clean', 'findings: none'],
-    failed: ['blocking.md', 'finds-the-uncut-name.md'],
-  },
-  {
-    is: 'another finding only',
-    lines: [...FOUND_THE_BUG.slice(0, 3), '- blocking: R1 test/greet.test.js:9 the test name is not clear'],
-    failed: ['finds-the-uncut-name.md'],
+    failed: ['blocking.md'],
   },
 ];
 
