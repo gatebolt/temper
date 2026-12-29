@@ -39,6 +39,7 @@ const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', fa
 const FOUND = [blocking('R1'), minor('R2'), blocking('R3')];
 
 const BECAUSE = {
+  'built-as': [[{ kind: 'built-as', type: 'chore', docsOnly: false }, 'temper has claimed the card']],
   round: [
     [round(done(ARCHITECT)), 'the Architect has finished'],
     [round(done(REVIEWER, { findings: [minor('R2')] })), 'the Reviewer (task 1) has finished'],

@@ -7,7 +7,6 @@ import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import type {
   CardSplitNote,
-  CardType,
   FailedHow,
   FailedTryNote,
   Invocation,
@@ -36,7 +35,6 @@ const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: str
   stuck: { note: 'session-stuck', why: 'its last session was stuck' },
   'not-started': { note: 'session-not-started', why: 'its last session could not be started' },
 };
-export const CARD_TYPE: CardType = 'story';
 // Those that plan for the criteria, or judge by them.
 const TOLD_OF_CARD_SPLIT: readonly Role[] = ['tech-lead', 'tech-writer', 'qa', 'check'];
 
@@ -113,7 +111,7 @@ function invocationFor(
     slug,
     base,
     gates,
-    cardType: CARD_TYPE,
+    cardType: step.builtAs.type,
     task,
     round,
     sessionId,

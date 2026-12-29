@@ -246,6 +246,24 @@ test('an order says what the card and the step say', () => {
   });
 });
 
+const A_CHORE = { kind: 'built-as', type: 'chore', docsOnly: false };
+const AN_IMPROVEMENT = { ...A_CHORE, type: 'improvement' };
+
+test('an order says that the card is a Chore, also in a second try', () => {
+  const t = cardAtWork();
+  const round = orderRound(t.card, nextStep({ ...PLANNED, events: [A_CHORE, ...READY_TO_BUILD] }), t.worktree);
+  assert.equal(round.order.invocation.cardType, 'chore');
+  assert.equal(secondTry(round, asRefused('no proof'), t.worktree).order.invocation.cardType, 'chore');
+});
+
+test('a Chore whose test did not pass before the first change is refused', async () => {
+  const events = [A_CHORE, ...READY_TO_BUILD];
+  const actionsFor = (order) => [...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, exampleFor(order, 1))];
+  const { result } = await play(cardAtWork(), nextStep({ ...PLANNED, events }), { plan: [TASK], events, actionsFor });
+  assert.equal(result.kind, 'refused', JSON.stringify(result));
+  assert.match(result.refused, /node --test test\/export-csv\.test\.ts did not pass before lib\/export\/csv\.ts changed: undo your changes/);
+});
+
 test("the order of a fix round has the step's round in its paths and its note", () => {
   const t = cardAtWork();
   const finding = { id: 'R1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' };
@@ -376,10 +394,11 @@ describe("the Architect's design", { concurrency: 4 }, () => {
 });
 
 describe("the Tech lead's plan", { concurrency: 4 }, () => {
-  const playPlan = (t, plan) => {
+  const playPlan = (t, plan, builtAs = []) => {
     const file = planPath(t.card.slug);
     const actionsFor = (order) => [writeFile(file, plan), commitOnly(file), ...handOver(order, exampleFor(order))];
-    return play(t, TECH_LEAD, { card: { ...t.card, designFiles: [CODE, TEST] }, actionsFor });
+    const events = [...builtAs, ...DESIGNED];
+    return play(t, nextStep({ plan: null, events }), { card: { ...t.card, designFiles: [CODE, TEST] }, events, actionsFor });
   };
 
   for (const [what, plan, problem] of [
@@ -397,6 +416,17 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
     });
   }
 
+  test('may have a task without tests on a Chore', async () => {
+    const { result, plan } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [A_CHORE]);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, [{ ...TASK, tests: [] }]);
+  });
+
+  test('may not have a task without tests on an Improvement', async () => {
+    const { result } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [AN_IMPROVEMENT]);
+    assert.equal(result.kind, 'refused', JSON.stringify(result));
+    assert.match(result.refused, /only a chore's task may have "- Tests: none"/);
+  });
 });
 
 test("the Engineer's failed test must be one that the plan names", async () => {

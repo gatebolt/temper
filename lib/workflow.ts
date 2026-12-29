@@ -11,6 +11,7 @@ type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
 export const COLUMNS = Object.values(COLUMN);
 export const LABEL = Object.freeze({
   readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket',
+  docsOnly: 'docs-only',
 });
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.

@@ -31,6 +31,8 @@ const temperMd = (text) => ({ '.claude/temper.md': text });
 describe('a card that temper cannot build goes to Blocked, with nothing made', { concurrency: 4 }, () => {
   for (const [what, options, reason] of [
     ['a Bug', { card: { labels: ['type:bug'] } }, /This card is a Bug, .* until TEMPER-129 is done/],
+    ['a Chore with docs-only', { card: { labels: ['type:chore', 'docs-only'] } },
+      /This card is a Chore with the label docs-only, .* until TEMPER-129 is done/],
     ['a Story under an Epic', { others: [{ title: 'epic', column: 'Ready', labels: ['type:epic'] }], under: 1 },
       /part of an Epic or an Initiative/],
     ['a Story with cards under it', { others: [{ title: 'child', column: 'Backlog', labels: ['type:story'], parent: 0 }] },

@@ -3,6 +3,7 @@ import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type {
+  CardType,
   DoneHandoff,
   FailedTry,
   HandoffName,
@@ -57,7 +58,12 @@ export type PieceDropped = {
   tasks: readonly number[];
   undone: CommitRange | null;
 };
+// What temper builds a card as, from its type and its `docs-only` label when the build began.
+export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
+// A Story has none.
+export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
 export type CardEvent =
+  | BuiltAsEvent
   | RoundEvent
   | GateInDoubt
   | LandingFailed

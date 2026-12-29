@@ -36,6 +36,7 @@ type WorkEvent = Exclude<
   CardEvent,
   {
     kind:
+      | 'built-as'
       | 'asked'
       | 'answered'
       | 'memory-full'
@@ -130,6 +131,8 @@ export function answersFor(next: Worker, { asker, replies }: Talk): (Answered | 
 
 function stateAfter(state: State, event: CardEvent): State {
   switch (event.kind) {
+    case 'built-as':
+      return state;
     case 'asked':
       return afterQuestion(state, event);
     case 'answered':

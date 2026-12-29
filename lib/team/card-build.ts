@@ -19,6 +19,7 @@ import {
   readColumn,
   whatIsNotOnGithub,
 } from './closing.ts';
+import { eventsAtStart } from './core/decisions/built-as.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -58,7 +59,8 @@ const ON_THE_WAY_OUT: readonly Phase['kind'][] = [
 ];
 
 export function cardBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, facts: CardFacts): CardBuild {
-  return runBuild(ctx, newBuild(o, m, ctx, card, facts));
+  const progress = { plan: null, events: eventsAtStart(card) };
+  return runBuild(ctx, { ...newBuild(o, m, ctx, card, facts), progress });
 }
 
 type LeftByLastBuild = Pick<

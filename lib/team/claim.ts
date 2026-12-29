@@ -87,9 +87,9 @@ async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise
 }
 
 function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | NeedsYou {
-  const { type, column, id, parentId } = card;
+  const { type, labels, column, id, parentId } = card;
   const isAlone = parentId === null && !ctx.cards.some((other) => other.parentId === id);
-  const notBuildable = whyNotBuildable({ type, isAlone, column });
+  const notBuildable = whyNotBuildable({ type, labels, isAlone, column });
   if (notBuildable !== null) return notBuildable;
   const criteria = criteriaOf(card.description);
   if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));

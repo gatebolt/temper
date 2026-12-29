@@ -3,6 +3,7 @@ import type { PlanTask } from '../plan.ts';
 import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Answered, Decision, MemoryFullNote, Model, Note, Role, TaskRef } from '../types.ts';
+import { AS_STORY, builtAsIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
@@ -22,6 +23,7 @@ import {
   openDoubt,
   roundsToReview,
   type AcceptedRound,
+  type BuiltAs,
   type CardEvent,
   type PlacedFailure,
   type PlacedRound,
@@ -78,6 +80,7 @@ export type RoleStep = {
   answers: readonly (Answered | MemoryFullNote)[]; // oldest first
   isFromSplit: boolean; // of a task that was split as a memory was full
   cardSplit: ToldOfSplit | null; // null: the card is not split
+  builtAs: BuiltAs;
   soFar: RoundSoFar | null; // null: the round starts with this step
 };
 export type Step =
@@ -107,7 +110,15 @@ const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect
 const WHY_ANSWER = 'the answers say what the Engineer changes';
 
 const NO_NOTE: NoteForRound = () => null;
-const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, cardSplit: null, soFar: null };
+const FIRST_SESSION = {
+  decision: null,
+  reviewed: null,
+  answers: [],
+  isFromSplit: false,
+  cardSplit: null,
+  builtAs: AS_STORY,
+  soFar: null,
+};
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -124,7 +135,8 @@ export function nextStep({ plan, events }: Progress): Step {
   const { model, reason } = soFar ?? step;
   const answers = answersFor(step, talk);
   const cardSplit = cardSplitIn({ plan, events });
-  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), cardSplit, soFar };
+  const builtAs = builtAsIn(events);
+  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), cardSplit, builtAs, soFar };
 }
 
 function expertStep(events: Events, question: Open, expert: Expert): RoleStep {

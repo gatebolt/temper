@@ -7,6 +7,7 @@ import { MOST_POINTS } from '../split.ts';
 import { CANNOT_TELL } from '../ticket/built-so-far.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
+import { builtAs } from './built-as.ts';
 import {
   afterSteps,
   answerChoices,
@@ -53,8 +54,6 @@ const TREE_TYPES = new Map([
 ]);
 const LATER_TYPES = new Map([
   ['bug', 'a Bug'],
-  ['chore', 'a Chore'],
-  ['improvement', 'an Improvement'],
   ['spike', 'a Spike'],
 ]);
 const FULL_BEFORE_SPLIT =
@@ -62,7 +61,7 @@ const FULL_BEFORE_SPLIT =
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
 type WentWrong = { stop: Stop; happened: string };
-type BoardCard = { type: string | null; isAlone: boolean; column: string };
+type BoardCard = { type: string | null; labels: readonly string[]; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
   const wrong = whatWentWrong(whoStopped(step), result, errorText);
@@ -247,16 +246,20 @@ export function notGivenToTeam(happened: string, whyNot: string | null): string 
 }
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  return typeProblem(card) ?? columnProblem(card.column);
+  const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
+  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative', 'TEMPER-110') : typeProblem(card);
+  return problem ?? columnProblem(card.column);
 }
 
-function typeProblem({ type, isAlone }: BoardCard): NeedsYou | null {
+export function typeProblem(card: Pick<BoardCard, 'type' | 'labels'>): NeedsYou | null {
+  const { type } = card;
   const treeType = TREE_TYPES.get(type ?? '');
   if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
-  if (!isAlone) return notYet('part of an Epic or an Initiative', 'TEMPER-110');
-  if (type === 'story') return null;
+  const built = builtAs(card);
+  if (built?.docsOnly) return notYet('a Chore with the label docs-only', 'TEMPER-129');
   const laterType = LATER_TYPES.get(type ?? '');
-  return laterType === undefined ? withoutKnownType(type) : notYet(laterType, 'TEMPER-129');
+  if (laterType !== undefined) return notYet(laterType, 'TEMPER-129');
+  return built === null ? withoutKnownType(type) : null;
 }
 
 export function withoutKnownType(type: string | null): NeedsYou {

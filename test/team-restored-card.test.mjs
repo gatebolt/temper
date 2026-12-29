@@ -413,6 +413,38 @@ test('a question that was asked on another computer still reads back once the ca
   assert.deepEqual(asked.soFar.sessions, [asker]);
 });
 
+describe('a card with a branch that is not used yet, and no PROGRESS,', { concurrency: 4 }, () => {
+  // As when temper ended right after it made the branch.
+  const withUnusedBranch = async (...labels) => {
+    const t = await buildRig({ card: { labels, column: 'In Progress' } });
+    git(t.clone, 'branch', BRANCH, 'origin/main');
+    return t;
+  };
+
+  test('goes on as the Chore that it is', async () => {
+    const { stopped } = await restored(await withUnusedBranch('type:chore'));
+    assert.deepEqual(kindsOf(stopped), ['built-as', 'stopped']);
+    assert.deepEqual(nextStep(stopped.progress).builtAs, { type: 'chore', docsOnly: false });
+  });
+
+  test('goes on as the Story that it is', async () => {
+    const { stopped } = await restored(await withUnusedBranch('type:story'));
+    assert.deepEqual(kindsOf(stopped), ['stopped']);
+  });
+
+  for (const [what, labels, reason] of [
+    ['a Bug', ['type:bug'], /^This card is a Bug, and temper cannot build that until TEMPER-129 is done/],
+    ['a card without a type', [], /^This card has no type label\.$/],
+  ]) {
+    test(`is not taken for a Story when it is ${what}, and nothing is written on it`, async () => {
+      const t = await withUnusedBranch(...labels);
+      const { cannot } = await restore(t);
+      assert.match(cannot?.happened ?? 'it was restored', reason);
+      assert.deepEqual(t.comments(), []);
+    });
+  }
+});
+
 test('a card with no branch of the team is not restored, and nothing is written on it', async () => {
   const t = await buildRig();
   assert.equal(await restore(t), null);

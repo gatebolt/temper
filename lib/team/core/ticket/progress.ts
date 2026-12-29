@@ -2,6 +2,7 @@ import { oneLine } from '../../../watch/text.ts';
 import {
   isFailing,
   type AcceptedRound,
+  type BuiltAsEvent,
   type CardEvent,
   type LandingFailure,
   type MemoryFull,
@@ -36,7 +37,9 @@ export type EventWithoutFacts = Extract<
 // What temper itself did or met, with its facts.
 type OwnEvent = Extract<
   CardEvent,
-  { kind: 'stopped' | 'memory-full' | 'split-made' | 'piece-dropped' | 'place-unclear' | 'landing-failed' }
+  {
+    kind: 'built-as' | 'stopped' | 'memory-full' | 'split-made' | 'piece-dropped' | 'place-unclear' | 'landing-failed';
+  }
 >;
 
 export const COMMIT_LENGTH = 12;
@@ -48,6 +51,12 @@ export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
   retried: 'you: moved the card to Ready',
   'claude-back': 'temper: Claude answers again',
 };
+export const BUILT_AS_IN_WORDS: Record<BuiltAsEvent['type'], string> = {
+  improvement: 'an improvement',
+  bug: 'a bug',
+  chore: 'a chore',
+};
+export const DOCS_ONLY_IN_WORDS = 'a docs-only chore';
 // What stands before and after the sub-ticket.
 export const MOVE_IN_WORDS: Record<PieceMoved['to'], readonly [did: string, where: string]> = {
   'left-out': ['took', 'out'],
@@ -128,6 +137,8 @@ function eventLine(event: CardEvent): string {
 
 function ownEventInWords(event: OwnEvent): string {
   switch (event.kind) {
+    case 'built-as':
+      return `builds it as ${event.docsOnly ? DOCS_ONLY_IN_WORDS : BUILT_AS_IN_WORDS[event.type]}`;
     case 'stopped':
       return stopInWords(event.soFar);
     case 'memory-full':

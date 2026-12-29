@@ -1,7 +1,7 @@
 import { endsAsAnswer } from '../roles/answer.ts';
 import type { HandoffName, Refusal } from '../types.ts';
 import { aboutStep, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
-import type { CardEvent, Worker } from './history.ts';
+import type { BuiltAsEvent, CardEvent, Worker } from './history.ts';
 import { nextStep, type RoleStep, type Step } from './next-step.ts';
 
 type Events = readonly CardEvent[];
@@ -17,9 +17,10 @@ type WrittenStep = { name: HandoffName; firstCommit: string; commit: string };
 
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 
-export function walkReports(reports: BranchReports, whyByReports: string): Proven {
+// `start` is what stood before the first report.
+export function walkReports(reports: BranchReports, whyByReports: string, start: readonly BuiltAsEvent[]): Proven {
   const written = stepsIn(reports.all());
-  const events: CardEvent[] = [];
+  const events: CardEvent[] = [...start];
   const commentedLater: Commented[] = []; // the branch doesn't show them
   let provenUpTo = reports.base;
   for (const [index, step] of written.entries()) {

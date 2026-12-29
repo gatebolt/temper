@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { COMMENT_MAX, MOVE_MARKER } from '../lib/board.ts';
+import { AS_STORY } from '../lib/team/core/decisions/built-as.ts';
 import { troubleWith } from '../lib/team/core/decisions/claude-trouble.ts';
 import { cutOff } from '../lib/team/core/decisions/cut-off.ts';
 import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
@@ -113,6 +114,7 @@ function stepOf(role: Role): RoleStep {
     answers: [],
     isFromSplit: false,
     cardSplit: null,
+    builtAs: AS_STORY,
     soFar: null,
   };
 }
@@ -751,7 +753,7 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], isAlone: true, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
@@ -788,6 +790,15 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],
+  typeProblem: [
+    'none',
+    [
+      { type: 'epic', labels: [] },
+      { type: 'chore', labels: ['docs-only'] },
+      { type: 'spike', labels: [] },
+      { type: null, labels: [] },
+    ].map(stops.typeProblem),
+  ],
   whyNotBuildable: [
     'none',
     [
@@ -882,9 +893,15 @@ test('a folder where the worktree would go is left, and the card is made again',
   });
 });
 
-test('a Story in Ready that stands alone can be built', () => {
-  assert.equal(whyNotBuildable({ type: 'story', isAlone: true, column: 'Ready' }), null);
-});
+for (const [what, type] of [
+  ['a Story', 'story'],
+  ['an Improvement', 'improvement'],
+  ['a Chore', 'chore'],
+]) {
+  test(`${what} in Ready that stands alone can be built`, () => {
+    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`] }), null);
+  });
+}
 
 const buildLater = (ticket: string): Choice[] => [
   BUILD_IT_YOURSELF,
@@ -902,8 +919,12 @@ const BUILD_WITH_TEMPER: Choice = {
 
 for (const [what, card, reason, ticket] of [
   ['a Bug', { type: 'bug', isAlone: true }, 'This card is a Bug', 'TEMPER-129'],
-  ['a Chore', { type: 'chore', isAlone: true }, 'This card is a Chore', 'TEMPER-129'],
-  ['an Improvement', { type: 'improvement', isAlone: true }, 'This card is an Improvement', 'TEMPER-129'],
+  [
+    'a Chore with docs-only',
+    { type: 'chore', labels: ['type:chore', 'docs-only'], isAlone: true },
+    'This card is a Chore with the label docs-only',
+    'TEMPER-129',
+  ],
   ['a Spike', { type: 'spike', isAlone: true }, 'This card is a Spike', 'TEMPER-129'],
   ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
   ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],
@@ -919,9 +940,15 @@ for (const [what, card, reason, ticket] of [
     'This card is part of an Epic or an Initiative',
     'TEMPER-110',
   ],
-] satisfies [string, { type: string; isAlone: boolean }, string, string][]) {
+  [
+    'a Chore with docs-only inside an Epic',
+    { type: 'chore', labels: ['docs-only'], isAlone: false },
+    'This card is part of an Epic or an Initiative',
+    'TEMPER-110',
+  ],
+] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string, string][]) {
   test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
-    assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
       happened: `${reason}, and temper cannot build that until ${ticket} is done (a card on temper's own board).`,
       wayOn: 'none',
       choices: buildLater(ticket),
@@ -934,7 +961,7 @@ for (const [type, happened] of [
   ['task', 'temper does not know the type label type:task.'],
 ] satisfies [string | null, string][]) {
   test(`a card with the type ${type} needs a type label`, () => {
-    assert.deepEqual(whyNotBuildable({ type, isAlone: true, column: 'Ready' }), {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type }), {
       happened,
       wayOn: 'none',
       choices: [
@@ -950,7 +977,7 @@ for (const [type, happened] of [
 }
 
 test('a Story in any other column is not built, naming the column', () => {
-  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'Backlog' }), {
+  assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, column: 'Backlog' }), {
     happened: 'This card is in Backlog, and temper builds only cards in Ready.',
     wayOn: 'none',
     choices: [BUILD_WITH_TEMPER, BUILD_IT_YOURSELF],
@@ -958,7 +985,7 @@ test('a Story in any other column is not built, naming the column', () => {
 });
 
 test('a Story In Progress of which temper knows nothing is to be moved to Ready', () => {
-  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
+  assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, column: 'In Progress' }), {
     happened: 'This card is in In Progress, and temper builds only cards in Ready.',
     wayOn: 'none',
     choices: [BUILD_WITH_TEMPER, BUILD_IT_YOURSELF],

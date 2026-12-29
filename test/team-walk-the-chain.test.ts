@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
-import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import { builtAsIn } from '../lib/team/core/decisions/built-as.ts';
+import type { BuiltAsEvent, CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
-import { walkOfRebased, walkTheChain, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
+import {
+  walkOfRebased,
+  walkTheChain,
+  walkWithoutProgress,
+  type Walk,
+} from '../lib/team/core/decisions/walk-the-chain.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
@@ -65,8 +71,12 @@ function walked({ recorded, reports, elsewhere }: CardOnBranch, changed: Partial
   return walk;
 }
 
-function walkedWithoutProgress({ reports }: CardOnBranch, changed: Partial<BranchReports> = {}): Walk {
-  const walk = walkTheChain(null, { ...reports, ...changed }, { answers: new Map(), prComments: new Map() });
+function walkedWithoutProgress(
+  { reports }: CardOnBranch,
+  changed: Partial<BranchReports> = {},
+  start: readonly BuiltAsEvent[] = [],
+): Walk {
+  const walk = walkWithoutProgress({ ...reports, ...changed }, start);
   assert.ok(!('refused' in walk), 'refused' in walk ? walk.refused : '');
   return walk;
 }
@@ -657,7 +667,7 @@ test('code without any proven step is refused', () => {
     assert.deepEqual(walkTheChain(recorded, allGone, elsewhere), refusal);
   }
   const nothingWritten = { ...ON_REVIEWED.reports, ...CODE, all: () => [] };
-  assert.deepEqual(walkTheChain(null, nothingWritten, ON_REVIEWED.elsewhere), refusal);
+  assert.deepEqual(walkWithoutProgress(nothingWritten, []), refusal);
 });
 
 // As after a rebase: the reports are in the branch, and no commit that PROGRESS names is.
@@ -842,6 +852,43 @@ test("without PROGRESS: the report of a look doesn't make the report before it c
     walk.unclear,
     'PROGRESS was not there. The Reviewer (task 1, round 1): nothing shows that its report was accepted',
   );
+});
+
+const A_CHORE: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
+const DOCS_ONLY: BuiltAsEvent = { ...A_CHORE, docsOnly: true };
+const AS_CHORE = { type: 'chore', docsOnly: false };
+
+test('a Chore stays a Chore, with both events when it was docs-only first', () => {
+  const [designed, ...later] = REVIEWED;
+  const walk = walked(cardWith([DOCS_ONLY, designed, A_CHORE, ...later]));
+  assert.equal(walk.unclear, null);
+  const { events } = walk.progress;
+  assert.deepEqual([events[0], events[2]], [DOCS_ONLY, A_CHORE]);
+  assert.equal(events.length, REVIEWED.length + 2);
+  assert.deepEqual(nextAfter(walk).builtAs, AS_CHORE);
+});
+
+test('without PROGRESS: a Chore starts with its event, and goes on as a Chore', () => {
+  const card = cardWith([A_CHORE, ...REVIEWED]);
+  const walk = walkedWithoutProgress(card, {}, [A_CHORE]);
+  assert.deepEqual(kindsAndNames(walk).slice(0, 2), ['built-as', 'round architect card r1']);
+  assert.deepEqual(nextAfter(walk).builtAs, AS_CHORE);
+  const nothingWritten = walkedWithoutProgress(card, { all: () => [] }, [A_CHORE]);
+  assert.deepEqual(nothingWritten.progress.events, [A_CHORE]);
+});
+
+test('a finished Chore that was rebased is still a Chore', () => {
+  const walk = walkedRebased(cardWith(follow(twoTasks, {}, [A_CHORE]).events));
+  assert.deepEqual(kindsAndNames(walk).slice(0, 2), ['built-as', 'round architect card r1']);
+  assert.deepEqual(builtAsIn(walk.progress.events), AS_CHORE);
+});
+
+test('a Chore with code that no step proves is reviewed as a Chore', () => {
+  const card = cardWith([A_CHORE, ...eventsBefore('reviewer 2 r1')]);
+  const walk = walked(card, { ...withReport(card, 'reviewer', 1, null), ...CODE });
+  assert.equal(kindsAndNames(walk)[0], 'built-as');
+  assert.equal(walk.provenUpTo, commitOf('tip'));
+  assert.deepEqual(nextAfter(walk).builtAs, AS_CHORE);
 });
 
 const UNCLEAR: CardEvent = { kind: 'place-unclear', what: 'The Engineer (task 2, round 1): its report is gone' };

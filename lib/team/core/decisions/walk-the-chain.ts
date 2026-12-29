@@ -17,6 +17,7 @@ import {
 } from './branch-texts.ts';
 import {
   changedNothing,
+  type BuiltAsEvent,
   type CardEvent,
   type CommitRange,
   type LandingFailure,
@@ -53,21 +54,20 @@ const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourse
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
 
 // Refused: the branch has code, and no step proves any of it.
-export function walkTheChain(
-  recorded: RecordedPlace | null,
-  reports: BranchReports,
-  elsewhere: Elsewhere,
-): Walk | Refusal {
-  const walked =
-    recorded === null ? walkReports(reports, NO_PROGRESS) : walkEvents(recorded.events, reports, elsewhere);
-  return walkFrom(walked, reports);
+export function walkTheChain({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
+  return walkFrom(walkEvents(events, reports, elsewhere), reports);
+}
+
+export function walkWithoutProgress(reports: BranchReports, start: readonly BuiltAsEvent[]): Walk | Refusal {
+  return walkFrom(walkReports(reports, NO_PROGRESS, start), reports);
 }
 
 // For a finished card when no code can be proven with PROGRESS, as people rebase a pull request: the reports are still in
 // the branch. The comments of people are only in PROGRESS, so all of them are read once more.
 export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
   const commentedLater = commentedIn(events, elsewhere);
-  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN), commentedLater }, reports);
+  const builtAs = events.filter((event) => event.kind === 'built-as');
+  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, builtAs), commentedLater }, reports);
 }
 
 function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {

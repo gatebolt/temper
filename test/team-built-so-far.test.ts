@@ -14,6 +14,8 @@ const before = (step: string, script: Script = {}): Progress => ({
 
 test('nothing is built before the first step ends', () => {
   assert.equal(builtSoFar({ plan: null, events: [] }), 'Nothing yet.');
+  const chore = { kind: 'built-as', type: 'chore', docsOnly: false } as const;
+  assert.equal(builtSoFar({ plan: null, events: [chore] }), 'Nothing yet.');
 });
 
 test('a design alone is named', () => {

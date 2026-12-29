@@ -52,6 +52,7 @@ test('a Story goes from Ready to In Review, with its pull request ready to merge
   await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
   assertBuiltOnce(t);
   assert.equal(t.cardState('KAN-1').costUsd, cardCostLimitUsd);
+  assert.doesNotMatch(t.comment('s', 'PROGRESS'), /builds it as/);
   const [pr, ...others] = pullRequests(t);
   assert.deepEqual(others, []);
   assert.equal(pr.draft, false);

@@ -1,10 +1,20 @@
-import type { CardEvent, LandingFailure, MemoryFull, PieceMoved, PlacedTry, RoundSoFar } from '../decisions/history.ts';
+import type {
+  BuiltAsEvent,
+  CardEvent,
+  LandingFailure,
+  MemoryFull,
+  PieceMoved,
+  PlacedTry,
+  RoundSoFar,
+} from '../decisions/history.ts';
 import { SESSION_ID } from '../line-format.ts';
 import { MODELS } from '../plan.ts';
 import { ROLES, type FailedHow, type HandoffName, type Model, type Refusal, type Role } from '../types.ts';
 import {
   BETWEEN_STEPS,
+  BUILT_AS_IN_WORDS,
   COMMIT_LENGTH,
+  DOCS_ONLY_IN_WORDS,
   LINES_WITHOUT_FACTS,
   MOVE_IN_WORDS,
   WHILE_PLANNED,
@@ -27,6 +37,7 @@ export type Recorded =
       {
         kind:
           | EventWithoutFacts['kind']
+          | 'built-as'
           | 'stopped'
           | 'memory-full'
           | 'split-made'
@@ -46,6 +57,7 @@ type Reader<T> = [pattern: RegExp, read: (groups: Groups) => T | null];
 const KEYS = ['card', 'branch', 'done', 'now'] as const;
 const KEYS_FOR_PEOPLE = ['because:', 'next:'];
 const KINDS_WITHOUT_FACTS = Object.keys(LINES_WITHOUT_FACTS) as EventWithoutFacts['kind'][];
+const BUILT_TYPES = Object.keys(BUILT_AS_IN_WORDS) as BuiltAsEvent['type'][];
 const MOVES = Object.keys(MOVE_IN_WORDS) as PieceMoved['to'][];
 const FAILED_HOWS: readonly FailedHow[] = ['refused', 'crashed', 'stuck', 'not-started'];
 const MODEL_REASON = 'it goes on with the model it had';
@@ -72,6 +84,7 @@ const EVENTS: readonly Reader<Recorded>[] = [
     ({ ids }) => ({ kind: 'commented', comments: ids.split(' ') }),
   ],
   [whole(`others: committed ${RANGE}`), ({ from, to }) => ({ kind: 'others-committed', from, to })],
+  [whole('temper: builds it as (?<what>.+)'), ({ what }) => builtAsRead(what)],
   [whole(`temper: stopped(?: a round, ${ROUND_SO_FAR})?`), stopped],
   [
     whole(
@@ -179,6 +192,12 @@ function question(groups: Groups): Recorded | null {
   const sessionId = soFar?.sessions.at(-1);
   if (soFar === null || sessionId === undefined) return null;
   return { kind: 'asked', name: { ...workerIn(groups), sessionId }, soFar, endCommit: groups.to };
+}
+
+function builtAsRead(what: string): Recorded | null {
+  if (what === DOCS_ONLY_IN_WORDS) return { kind: 'built-as', type: 'chore', docsOnly: true };
+  const type = BUILT_TYPES.find((known) => BUILT_AS_IN_WORDS[known] === what);
+  return type === undefined ? null : { kind: 'built-as', type, docsOnly: false };
 }
 
 function stopped(groups: Groups): Recorded | null {

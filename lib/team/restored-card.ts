@@ -19,9 +19,10 @@ import { saveWorkLeft } from './closing.ts';
 import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
+import { eventsAtStart } from './core/decisions/built-as.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
-import { leftToUser, notStarted } from './core/decisions/stops.ts';
-import { walkTheChain, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
+import { leftToUser, notStarted, typeProblem } from './core/decisions/stops.ts';
+import { walkTheChain, walkWithoutProgress, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { CANNOT_TELL } from './core/ticket/built-so-far.ts';
 import { wayOnIn, type NeedsYou } from './core/ticket/needs-you.ts';
 import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
@@ -69,12 +70,14 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   const place = placeIn(lines, card);
   const branch = branchOfTeam(branches, place);
   if (branch === null) return null;
-  const { names, isInClone, isOnGithub, isUnused } = branch;
+  const { names, isInClone, isOnGithub } = branch;
   const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
   if (pullRequest?.isOpen === false) return null;
+  const problem = problemWithoutPlace(place, card);
+  if (problem !== null) return { cannot: problem };
   const found = {
     names,
-    place: place ?? (isUnused ? { ...names, events: [], now: NOTHING } : null),
+    place: place ?? placeAtStart(card, branch),
     progress: place === null ? null : lines,
     comments,
     isUntold,
@@ -86,6 +89,16 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   if ('cannot' in left) return left;
   const refusedByKaneo = await sayItStopped(on, found, left);
   return orCannot(o, names, () => restore(on, found, { ...left, refusedByKaneo }, pullRequest));
+}
+
+// PROGRESS says what the card was started as. Without it, only the labels do.
+function problemWithoutPlace(place: RecordedPlace | null, card: Card): NeedsYou | null {
+  return place === null ? typeProblem(card) : null;
+}
+
+// Null when the branch has work, as nothing says then where the card is.
+function placeAtStart(card: Card, { names, isUnused }: BranchOfCard): RecordedPlace | null {
+  return isUnused ? { ...names, events: eventsAtStart(card), now: NOTHING } : null;
 }
 
 function saveWhatIsLeft({ o, ctx }: OnCard, { names, place, isInClone }: Found): Left | Cannot {
@@ -226,10 +239,9 @@ function restore(
   const wasAt = place?.now ?? NOTHING;
   const recorded = place === null ? null : withStop(place);
   const said = elsewhere(o, comments, saidOnPullRequest(ctx, place, pullRequest));
-  const proven = provenBranch(
-    { ctx, card, names },
-    { walkBy: (reports) => walkTheChain(recorded, reports, said), takesFromGithub: true },
-  );
+  const walkBy = (reports: BranchReports) =>
+    recorded === null ? walkWithoutProgress(reports, eventsAtStart(card)) : walkTheChain(recorded, reports, said);
+  const proven = provenBranch({ ctx, card, names }, { walkBy, takesFromGithub: true });
   if ('cannot' in proven) return proven;
   const { onTeam, worktree, walk, reports, installCommand } = proven;
   const waits = waitsFor(o, place, comments);

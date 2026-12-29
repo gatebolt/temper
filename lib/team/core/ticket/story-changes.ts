@@ -61,6 +61,7 @@ const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const WHY_AFTER: Record<EventInFixedWords, string> = {
+  'built-as': 'temper has claimed the card',
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
   retried: 'you moved the card to Ready',

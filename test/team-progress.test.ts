@@ -62,6 +62,12 @@ const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', fa
 const CI_FAILED = landingFailed({ reason: 'ci-failed', commit: END, checks: ['test, "lint"', 'build'], log: CI_LOG });
 
 const EVENTS = {
+  'built-as': [
+    { kind: 'built-as', type: 'improvement', docsOnly: false },
+    { kind: 'built-as', type: 'bug', docsOnly: false },
+    { kind: 'built-as', type: 'chore', docsOnly: false },
+    { kind: 'built-as', type: 'chore', docsOnly: true },
+  ],
   round: [
     { kind: 'round', handoff: done(ARCHITECT), ...COMMITS },
     { kind: 'round', handoff: done(ENGINEER, { findings: [blocking('R1'), blocking('R3')] }), ...COMMITS },
@@ -223,6 +229,10 @@ test('the lines are those of the agreed format', () => {
     'card: TEMPER-200',
     'branch: feat/TEMPER-200-csv-export',
     'done:',
+    '- temper: builds it as an improvement',
+    '- temper: builds it as a bug',
+    '- temper: builds it as a chore',
+    '- temper: builds it as a docs-only chore',
     `- architect, the whole card, round 1: passed, ${from}..${to}, session ${SESSION}`,
     `- engineer, task 2, round 3: blocking R1 R3, ${from}..${to}, session ${SESSION}`,
     `- qa, the whole card, round 1: failed, ${from}..${to}, session ${SESSION}`,
@@ -263,6 +273,21 @@ test('the lines are those of the agreed format', () => {
     'next: reviewer, task 1, round 2',
   ]);
 });
+
+test('what a card is built as reads back at its place, also when it changed in the middle', () => {
+  const [docsOnly, withCode] = EVENTS['built-as'].slice(-2).reverse();
+  const [designed] = EVENTS.round;
+  const events: CardEvent[] = [docsOnly, designed, withCode, designed];
+  assert.deepEqual(readBack(place({ events })).events, events.map(recordedOf));
+});
+
+for (const what of ['a story', 'a spike', 'an epic', 'a docs-only bug', 'constructor']) {
+  test(`a card is never read as built as ${what}`, () => {
+    const line = `- temper: builds it as ${what}`;
+    const lines = progressLines(place()).flatMap((one) => (one === 'done:' ? [one, line] : [one]));
+    assert.deepEqual(readProgress(lines), { refused: `PROGRESS, line 4: ${line}` });
+  });
+}
 
 test('file names with a comma, a space, a quote and a line break read back the same', () => {
   const failure: LandingFailure = { reason: 'conflict', files: ['a, b.ts', 'c "d".ts', 'e\nf.ts', 'g\u2028h.ts'] };
