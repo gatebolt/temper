@@ -3,27 +3,20 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
-import { commit, FAILS, HANG, planOf, report, TWO_TASKS, workOnTwoTasks, writeFile } from './helpers/build-rig.mjs';
+import { FAILS, HANG, report, workOnTwoTasks } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
   building, PLANNED, pollUntil, progressOf, SLUG, timesRan, untilBlocked, untilRole,
 } from './helpers/full-memory.mjs';
+import { LAST, plansSecond, PLANS_PIECE, splits, TWO_PIECES } from './helpers/split-card-work.mjs';
 import { pullRequests, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, sessionIdOf } from './helpers/watch-setup.mjs';
 
-const SPLIT_CARD = 1;
-const PLANS_PIECE = 7;
-const [FIRST, SECOND] = TWO_TASKS;
-const LAST = '- 3 points — Import from CSV — C2';
 const COUNTED = 'The card was split, and these are all its criteria: C1, C2. They count, whatever the card lists now.';
+const PIECES = ['Export to CSV', 'Import from CSV'];
 const TO_LANDING = ['engineer 2', 'reviewer 2', 'tech-writer card', 'qa card', 'check card'];
 
 afterEach(stopWatchers);
-
-const plans = (tasks, ...reported) => session(writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)), report(...reported));
-const splits = (...edits) => plans([FIRST], SPLIT_CARD, ...edits);
-const plansSecond = (...edits) => plans(TWO_TASKS, PLANS_PIECE, ...edits);
-const TWO_PIECES = { ...workOnTwoTasks(), 'tech-lead card': [splits(), plansSecond()] };
 
 const inReview = (t) => pollUntil(t, () => t.columnNow('s') === 'In Review', 'the card to be in review');
 const promptOf = (t, worker) => t.prompts()[rolesThatRan(t).lastIndexOf(worker)];
@@ -36,6 +29,8 @@ function notesOf(t, worker) {
     return file === undefined ? null : readFileSync(join(folder, file), 'utf8');
   });
 }
+
+const titlesOfSubTickets = (t) => fake.state.tasks.filter(({ id }) => id !== t.tasks.s.id).map(({ title }) => title);
 
 function changeCriteria(t, edit) {
   const card = fake.state.tasks.find(({ id }) => id === t.tasks.s.id);
@@ -52,7 +47,9 @@ describe('a card that the Tech lead splits', { concurrency: 1 }, () => {
     assert.deepEqual([t.needsYou('s').length, pullRequests(t).length], [0, 1]);
     const [first, second] = notesOf(t, 'tech-lead card');
     assert.equal(first, null);
-    assert.match(second, /^Split card:\n[^]*\ncriteria: C1, C2\n[^]*\n\nPlan the next piece:\n[^]*\npiece: Import from CSV — C2$/);
+    assert.match(second, /^Split card:\n[^]*\npieces:\n- Export to CSV \(KAN-2\) — C1\n- Import from CSV \(KAN-3\) — C2\ncriteria: C1, C2\n/);
+    assert.match(second, /\n\nPlan the next piece:\n[^]*\npiece: Import from CSV \(KAN-3\) — C2$/);
+    assert.deepEqual(titlesOfSubTickets(t), PIECES);
     for (const worker of ['tech-lead card', 'tech-writer card', 'qa card', 'check card']) {
       assert.ok(promptOf(t, worker).includes(COUNTED), worker);
     }
@@ -73,6 +70,7 @@ describe('a card that the Tech lead splits', { concurrency: 1 }, () => {
         ...PLANNED, 'engineer 1', 'reviewer 1', 'tech-lead card', 'engineer 2', ...TO_LANDING,
       ]);
       assert.ok(promptOf(t, 'qa card').includes(COUNTED));
+      assert.deepEqual(titlesOfSubTickets(t), PIECES);
       assert.equal(t.needsYou('s').length, 1);
     });
   }
@@ -109,7 +107,7 @@ describe('a card that the Tech lead splits', { concurrency: 1 }, () => {
     });
     await untilRole(t, 'tech-lead card', 2);
     const [, second] = notesOf(t, 'tech-lead card');
-    assert.match(second, /^- Export \*\*\* — C1$/m);
+    assert.match(second, /^- Export \*\*\* \(KAN-2\) — C1$/m);
     assert.ok(!second.includes(BOT_PASSWORD));
   });
 });

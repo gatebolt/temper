@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doingInWords } from '../lib/team/phase-in-words.ts';
+import { detailsOf, doingInWords, phaseInWords, whatFailed } from '../lib/team/phase-in-words.ts';
 
 const roundOf = (role, task) => ({ step: { role, task }, failedTries: [] });
 const ENGINEER = roundOf('engineer', 2);
@@ -20,6 +20,7 @@ for (const [phase, words] of [
   [{ kind: 'installing' }, 'temper is installing the packages'],
   [{ kind: 'asking-main' }, 'temper is running the gates on main'],
   [{ kind: 'making-card' }, 'temper is making a new card'],
+  [{ kind: 'making-sub-tickets' }, 'temper is making the sub-tickets'],
   [{ kind: 'between' }, 'temper is between two steps'],
   [{ kind: 'handing-over' }, 'temper is handing it over to landing'],
   [{ kind: 'closing' }, 'temper is stopping work on it'],
@@ -29,3 +30,10 @@ for (const [phase, words] of [
 ]) {
   test(`${phase.kind}: ${words}`, () => assert.equal(doingInWords(phase), words));
 }
+
+test('making the sub-tickets that fails names those that are there', () => {
+  const phase = { kind: 'making-sub-tickets', made: [], then: { kind: 'between', lastAtWork: 'the Tech lead' } };
+  assert.deepEqual([phaseInWords(phase), whatFailed(phase)], ['making the sub-tickets', 'temper could not make the sub-tickets']);
+  assert.deepEqual(detailsOf(phase), ['made so far: none']);
+  assert.deepEqual(detailsOf({ ...phase, made: ['KAN-41', 'KAN-42'] }), ['made so far: KAN-41, KAN-42']);
+});

@@ -8,7 +8,9 @@ export const COLUMN = Object.freeze({
 type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
 // In the board's order.
 export const COLUMNS = Object.values(COLUMN);
-export const LABEL = Object.freeze({ readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused' });
+export const LABEL = Object.freeze({
+  readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket',
+});
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',

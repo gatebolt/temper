@@ -9,6 +9,8 @@ import { finishedTasks, startedTasks, type CardEvent, type Progress, type Worker
 // `at` is the place of the report that split the card in its events.
 export type CardSplit = { at: number; pieces: readonly SplitPiece[] };
 export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' };
+// `session` is that of the report with the split, and `points` are the card's.
+export type SplitToMake = { session: string; points: string; pieces: readonly SplitPiece[] };
 export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria'>;
 
 type Events = readonly CardEvent[];
@@ -39,7 +41,33 @@ export function plansPiece(handoff: DoneHandoff): boolean {
 export function piecesOf(progress: Progress): readonly Piece[] | null {
   const split = splitIn(progress.events);
   if (split === null) return null;
-  return split.pieces.map((piece, index) => ({ ...piece, ticket: null, state: stateOf(progress, split, index) }));
+  const tickets = ticketsIn(progress.events);
+  return split.pieces.map((piece, index) => ({
+    ...piece,
+    ticket: tickets?.[index] ?? null,
+    state: stateOf(progress, split, index),
+  }));
+}
+
+// Null when the card is not split, or has its sub-tickets.
+export function splitToMake(events: Events): SplitToMake | null {
+  const split = splitIn(events);
+  if (split === null || ticketsIn(events) !== null) return null;
+  const report = events[split.at];
+  if (report.kind !== 'round' && report.kind !== 'answered') return null;
+  const { sessionId: session, fields } = report.handoff;
+  return { session, points: String(fields.points), pieces: split.pieces };
+}
+
+// Right after the split, as the last event says what the card waits for.
+export function withSplitMade(events: Events, tickets: readonly string[]): Events {
+  const split = splitIn(events);
+  if (split === null) throw new Error('the card is not split, so it has no sub-tickets');
+  return events.toSpliced(split.at + 1, 0, { kind: 'split-made', tickets });
+}
+
+function ticketsIn(events: Events): readonly string[] | null {
+  return events.find((event) => event.kind === 'split-made')?.tickets ?? null;
 }
 
 export function pieceOfTask(progress: Progress, task: TaskRef): Piece | null {

@@ -91,6 +91,7 @@ const BECAUSE = {
       'the memory of a role was full',
     ],
   ],
+  'split-made': [[{ kind: 'split-made', tickets: ['KAN-41', 'KAN-42'] }, 'temper made the sub-tickets']],
   stopped: [[{ kind: 'stopped', soFar: SO_FAR }, 'temper stopped']],
 } satisfies Record<CardEvent['kind'], [CardEvent, string][]>;
 

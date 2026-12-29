@@ -16,7 +16,10 @@ export type Recorded =
   | { kind: 'landing-failed'; failure: RecordedFailure }
   | Extract<
       CardEvent,
-      { kind: EventWithoutFacts['kind'] | 'stopped' | 'memory-full' | 'others-committed' | 'place-unclear' }
+      {
+        kind:
+          EventWithoutFacts['kind'] | 'stopped' | 'memory-full' | 'split-made' | 'others-committed' | 'place-unclear';
+      }
     >;
 export type RecordedPlace = { ticket: string; branch: string; events: Recorded[]; now: Now };
 
@@ -60,6 +63,7 @@ const EVENTS: readonly Reader<Recorded>[] = [
     ),
     memoryFull,
   ],
+  [whole(`temper: split into (?<ids>${IDS})`), ({ ids }) => ({ kind: 'split-made', tickets: ids.split(' ') })],
   [whole('temper: could not tell where the card was: (?<json>.+)'), ({ json }) => placeUnclear(textIn(json))],
   [whole('temper: landing failed: (?<json>.+)'), ({ json }) => landingFailed(textIn(json))],
   [

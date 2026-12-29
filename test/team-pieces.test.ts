@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
-import { criteriaThatCount, pieceOfTask, piecesOf, pieceToPlan, splitIn } from '../lib/team/core/decisions/pieces.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import {
+  cardSplitIn,
+  criteriaThatCount,
+  pieceOfTask,
+  piecesOf,
+  pieceToPlan,
+  splitIn,
+  splitToMake,
+  withSplitMade,
+} from '../lib/team/core/decisions/pieces.ts';
+import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
+import type { StoppedCard } from '../lib/team/card-types.ts';
+import { goOnWith } from '../lib/team/stopped-cards.ts';
 import {
   ANSWER,
   asksFor,
@@ -316,4 +329,91 @@ test('only a report of the Tech lead with a split that can be read splits the ca
   assert.equal(piecesOf({ plan: FIRST_PIECE, events: [design, unreadable] }), null);
   assert.equal(splitIn([byArchitect]), null);
   assert.deepEqual(splitIn([design, plan]), { at: 1, pieces: [EXPORT, IMPORT] });
+});
+
+const TICKETS = ['KAN-41', 'KAN-42'];
+const MADE: CardEvent = { kind: 'split-made', tickets: TICKETS };
+const JUST_SPLIT = before('engineer 1 r1', FIRST_PIECE);
+const withTickets = ({ plan, events }: Progress): Progress => ({ plan, events: withSplitMade(events, TICKETS) });
+const kindsOf = ({ events }: Progress) => events.map(({ kind }) => kind);
+
+test('the sub-tickets are to be made from the split until they are made', () => {
+  assert.equal(splitToMake(before('tech-lead card r1').events), null);
+  assert.equal(splitToMake(follow(oneTask).events), null);
+  const toMake = { session: 'tech-lead card r1', points: '8', pieces: [EXPORT, IMPORT] };
+  assert.deepEqual(splitToMake(JUST_SPLIT.events), toMake);
+  assert.deepEqual(splitToMake(LANDED.events), toMake);
+  assert.equal(splitToMake(withTickets(LANDED).events), null);
+});
+
+test('the sub-tickets of a split in an answer are to be made too', () => {
+  const { session, points, pieces } = splitToMake(SPLIT_IN_ANSWER.events) ?? {};
+  assert.deepEqual(
+    [session, points, pieces?.map(({ name }) => name)],
+    ['tech-lead card r2', '8', ['Quoting', 'Import']],
+  );
+  assert.equal(splitToMake(withTickets(SPLIT_IN_ANSWER).events), null);
+});
+
+test('that they were made stands right after the split, whatever has happened since', () => {
+  const { events } = JUST_SPLIT;
+  const later: CardEvent[] = [
+    { kind: 'stopped', soFar: null },
+    { kind: 'place-unclear', what: 'its report is gone' },
+  ];
+  assert.deepEqual(withSplitMade([...events, ...later], TICKETS), [...events, MADE, ...later]);
+  assert.throws(() => withSplitMade(follow(oneTask).events, TICKETS), /the card is not split/);
+});
+
+test('an answer of the user goes to the role that stopped, though the sub-tickets were made after that', () => {
+  const lost: CardEvent[] = [
+    { kind: 'stopped', soFar: null },
+    { kind: 'place-unclear', what: 'its report is gone' },
+  ];
+  const { plan, events } = SPLIT_IN_ANSWER;
+  const progress = withTickets({ plan, events: [...events, ...lost] });
+  const stopped = { wayOn: 'answer', progress } as StoppedCard;
+  const goesOn = goOnWith(stopped, [{ id: 'm1', text: 'Use a semicolon.' }]).progress;
+  assert.deepEqual(kindsOf(goesOn).slice(-5), ['answered', 'split-made', 'stopped', 'user-answered', 'place-unclear']);
+  const { asker, replies } = talkIn(goesOn.events.slice(0, -1));
+  assert.deepEqual([asker?.role, replies.length], ['engineer', 2]);
+});
+
+test('once they are made, the pieces and the notes name the sub-tickets', () => {
+  const landed = withTickets(LANDED);
+  const pieces = [
+    { ...EXPORT, ticket: 'KAN-41', state: 'done' },
+    { ...IMPORT, ticket: 'KAN-42', state: 'done' },
+  ];
+  assert.deepEqual(piecesOf(landed), pieces);
+  assert.deepEqual(cardSplitIn(landed)?.pieces, [
+    { name: 'Export', criteria: ['C1', 'C2'], ticket: 'KAN-41' },
+    { name: 'Import', criteria: ['C3'], ticket: 'KAN-42' },
+  ]);
+  const secondToPlan = withTickets(before('tech-lead card r2', FIRST_PIECE));
+  assert.equal(pieceToPlan(secondToPlan)?.ticket, 'KAN-42');
+  const { note } = roleAfter(secondToPlan);
+  assert.ok(note?.reason === 'plan-piece');
+  assert.equal(note.ticket, 'KAN-42');
+});
+
+test('that they were made changes nothing in what comes next, at any step of the card', () => {
+  const withoutTickets = (progress: Progress) =>
+    JSON.parse(JSON.stringify(nextStep(progress), (key, value: unknown) => (key === 'ticket' ? null : value)));
+  const splitAt = WALK.order.indexOf('engineer 1 r1');
+  const steps = WALK.order.map((_, at) => WALK.events.slice(0, at)).slice(splitAt);
+  const plannedAgainAt = WALK.order.indexOf('tech-lead card r2');
+  for (const events of steps) {
+    const progress = { plan: events.length > plannedAgainAt ? BOTH_PIECES : FIRST_PIECE, events };
+    assertGoesOnTheSame(withTickets(progress));
+    assert.deepEqual(withoutTickets(withTickets(progress)), withoutTickets(progress));
+  }
+});
+
+test('the role that asked goes on in its round after an answer that split the card', () => {
+  const made = withTickets(SPLIT_IN_ANSWER);
+  assertGoesOnTheSame(made);
+  const [step, unmade] = [roleAfter(made), roleAfter(SPLIT_IN_ANSWER)];
+  assert.deepEqual([step.role, step.task, step.round], ['engineer', 2, 1]);
+  assert.deepEqual([step.answers, step.soFar], [unmade.answers, unmade.soFar]);
 });

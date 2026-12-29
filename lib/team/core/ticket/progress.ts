@@ -32,7 +32,10 @@ export type EventWithoutFacts = Extract<
   { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
 >;
 // What temper itself did or met, with its facts.
-type OwnEvent = Extract<CardEvent, { kind: 'stopped' | 'memory-full' | 'place-unclear' | 'landing-failed' }>;
+type OwnEvent = Extract<
+  CardEvent,
+  { kind: 'stopped' | 'memory-full' | 'split-made' | 'place-unclear' | 'landing-failed' }
+>;
 
 export const COMMIT_LENGTH = 12;
 export const BETWEEN_STEPS = 'temper, between two steps';
@@ -118,6 +121,8 @@ function ownEventInWords(event: OwnEvent): string {
       return stopInWords(event.soFar);
     case 'memory-full':
       return fullMemory(event);
+    case 'split-made':
+      return `split into ${event.tickets.join(' ')}`;
     case 'place-unclear':
       return `could not tell where the card was: ${JSON.stringify(textThatFits(event.what, LONGEST_JSON))}`;
     case 'landing-failed':

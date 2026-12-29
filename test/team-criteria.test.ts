@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { criteriaOf } from '../lib/team/core/criteria.ts';
+import { criteriaOf, criteriaTexts } from '../lib/team/core/criteria.ts';
 
 function card(...criteria: string[]): string {
   return ['As a user, I want to export.', '', '## Acceptance criteria', '', ...criteria, ''].join('\n');
@@ -49,4 +49,35 @@ test('an empty acceptance criteria section is refused', () => {
   assert.deepEqual(criteriaOf(card()), {
     refused: 'the "## Acceptance criteria" section has no "- [ ] C1: <what>" line',
   });
+});
+
+const textsOf = (description: string) => Object.fromEntries(criteriaTexts(description));
+
+test('each criterion is given with the lines under it, as they are on the card', () => {
+  const description = card(
+    'Each one is tried by QA.',
+    '- [ ] C1: a',
+    '  - a detail',
+    '',
+    '- [x] C2: b',
+    '  and more of it',
+  );
+  assert.deepEqual(textsOf(description), { C1: '- [ ] C1: a\n  - a detail', C2: '- [x] C2: b\n  and more of it' });
+});
+
+test('what stands under a criterion that has no number is given to none', () => {
+  assert.deepEqual(textsOf(card('- [ ] C1: a', '- [ ] b', '  - of b')), { C1: '- [ ] C1: a' });
+});
+
+test('the texts are there with a gap in the numbers, and one that was taken out is not', () => {
+  assert.deepEqual(textsOf(card('- [ ] C1: a', '- [ ] C3: c')), { C1: '- [ ] C1: a', C3: '- [ ] C3: c' });
+});
+
+test('a criterion is given without its code block', () => {
+  assert.deepEqual(textsOf(card('- [ ] C1: a', '  ```', '  x', '  ```', '  after')), { C1: '- [ ] C1: a\n  after' });
+});
+
+test('a description with no criteria that can be read has no texts', () => {
+  assert.deepEqual(textsOf('Export to CSV.'), {});
+  assert.deepEqual(textsOf(card('- [ ] C1: a', '```')), {});
 });

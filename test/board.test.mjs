@@ -1239,3 +1239,36 @@ test('columnOf reads the one card: its column, or null once it is not on this bo
   fake.state.tasks = [];
   assert.equal(await board.columnOf(task.id), null);
 });
+
+async function boardOfProject() {
+  await boot();
+  const events = [];
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1',
+    events: (line) => events.push(line) });
+  return { board, events };
+}
+
+test('the same link made again is no failure and makes no second one, and a link to a deleted card fails', async () => {
+  const { board } = await boardOfProject();
+  const [parent, child] = [1, 2].map(() => fake.state.addTask({ projectId: project.id, column: 'In Progress' }));
+  await board.link(parent.id, child.id, 'subtask');
+  await board.link(parent.id, child.id, 'subtask');
+  assert.equal(fake.state.relations.length, 1);
+  const client = createClient({ url: fake.url, token });
+  await client.request('DELETE', `/task/${child.id}`);
+  assert.deepEqual(fake.state.relations, []);
+  const again = { sourceTaskId: parent.id, targetTaskId: child.id, relationType: 'subtask' };
+  await assert.rejects(client.request('POST', '/task-relation', again), { status: 404 });
+  await assert.rejects(board.link(parent.id, child.id, 'subtask'), /no card matches/);
+});
+
+test('createTask makes a card without a label in the column, and gives its ticket', async () => {
+  const { board, events } = await boardOfProject();
+  const made = await board.createTask({ title: 'Export', description: 'What it does.', column: 'In Progress' });
+  const [task] = fake.state.tasks;
+  assert.deepEqual(made, { id: task.id, ticket: 'KAN-1' });
+  assert.deepEqual([task.title, task.description, task.status], ['Export', 'What it does.', 'in-progress']);
+  assert.deepEqual([fake.state.taskLabels, events], [[], ['KAN-1 board: created — Export']]);
+  await assert.rejects(board.createTask({ title: 'Export', description: '', column: 'Nowhere' }), /no column named Nowhere/);
+  assert.equal(fake.state.tasks.length, 1);
+});

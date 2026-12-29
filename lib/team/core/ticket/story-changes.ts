@@ -79,6 +79,7 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'ready-to-merge': 'the pull request is ready to merge',
   stopped: 'temper stopped',
   'memory-full': 'the memory of a role was full',
+  'split-made': 'temper made the sub-tickets',
   'place-unclear': 'temper could not tell where the card was',
 };
 

@@ -48,6 +48,8 @@ export type Phase =
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
   // The Architect found work that is not part of this card.
   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
+  // `made`: the sub-tickets of the split card so far. `then`: where the card goes on.
+  | { kind: 'making-sub-tickets'; made: readonly string[]; then: PhaseOf<'between'> }
   // `isSaved`: the unfinished files of the role are committed.
   | { kind: 'waiting-for-claude'; round: Round; wait: Wait; errorText: string; isSaved: boolean }
   | { kind: 'trying-again'; round: Round; failed: TryAgain }

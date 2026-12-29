@@ -7,6 +7,7 @@ import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
+import { splitToMake } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -20,6 +21,7 @@ import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
+import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 import { waitForClaude } from './waiting-for-claude.ts';
@@ -64,6 +66,7 @@ type RolePhase = PhaseOf<
   | 'ended'
   | 'saving'
   | 'making-card'
+  | 'making-sub-tickets'
 >;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
@@ -86,6 +89,8 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
       return save(build, ctx, phase, { isLastChance });
     case 'making-card':
       return makeNewCard(build, ctx, phase);
+    case 'making-sub-tickets':
+      return makeSubTickets(build, ctx, phase);
   }
 }
 
@@ -159,6 +164,10 @@ async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promis
 async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): Promise<Advance> {
   const { lastAtWork, mayHaveFiles } = phase;
   const { branch, progress } = build;
+  // Before any role starts, so that its notes name the sub-tickets.
+  if (splitToMake(progress.events) !== null) {
+    return { phase: { kind: 'making-sub-tickets', made: [], then: phase } };
+  }
   const worktree = worktreeOf(build);
   const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));

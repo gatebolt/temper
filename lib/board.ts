@@ -353,16 +353,28 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     await client.request('POST', '/label', { name, color: LABEL_COLOR, workspaceId, taskId: card.id });
   }
 
+  type NewTask = { title: string; description: string; column: string };
+
+  async function postTask({ title, description, column }: NewTask): Promise<Task> {
+    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
+    if (!slug) throw new Error(`no column named ${column}`);
+    return client.request('POST', `/task/${projectId}`, { title, description, priority: 'no-priority', status: slug });
+  }
+
+  // The card alone, without a label. Kaneo makes another one each time.
+  async function createTask(wanted: NewTask): Promise<Pick<Card, 'id' | 'ticket'>> {
+    const { id, number } = await target((await postTask(wanted)).id);
+    await log(number, `created — ${wanted.title}`);
+    return { id, ticket: await ticketOf(number) };
+  }
+
   async function createCard({ type, title, description = '', column = COLUMN.backlog, parent }: {
     type: string; title: string; description?: string; column?: string; parent?: string;
   }) {
     if (!TYPES.includes(type)) {
       throw new Error(`unknown card type ${JSON.stringify(type ?? '')}: use one of ${TYPES.join(', ')}`);
     }
-    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
-    if (!slug) throw new Error(`no column named ${column}`);
-    const task = await client.request('POST', `/task/${projectId}`,
-      { title, description, priority: 'no-priority', status: slug });
+    const task = await postTask({ title, description, column });
     await attachLabel(task, `type:${type}`);
     if (parent) {
       const parentCard = await target(parent);
@@ -443,7 +455,11 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
 
   async function link(sourceRef: string, targetRef: string, relationType: string) {
     const [source, dest] = [await target(sourceRef), await target(targetRef)];
-    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType });
+    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType })
+      .catch((err) => {
+        // The link is there already, as when the answer to an earlier try was lost.
+        if (err.status !== 409) throw err;
+      });
     await log(source.number, `link — ${relationType} ${await ticketOf(dest.number)}`);
   }
 
@@ -518,7 +534,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createTask, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }

@@ -56,6 +56,8 @@ export type CardEvent =
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
   | MemoryFull
+  // The sub-tickets of a split card, in the order of its pieces.
+  | { kind: 'split-made'; tickets: readonly string[] }
   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
   | { kind: 'claude-back' } // after a limit or an outage that temper waited out

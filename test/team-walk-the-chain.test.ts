@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
-import { piecesOf } from '../lib/team/core/decisions/pieces.ts';
+import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
 import {
   walkOfRebased,
   walkTheChain,
@@ -513,6 +513,21 @@ test('a split whose answer is dropped is kept with its plan, so the second piece
     ],
   );
   assert.deepEqual(playedOn(walk).slice(0, 2), ['reviewer 2 r1', 'tech-lead card r3']);
+});
+
+test('sub-tickets that are dropped with the newest code are to be made again for the same split', () => {
+  const built = [
+    ...TASK_1_FINISHED,
+    eventAfter(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), {}, undefined),
+  ];
+  const reviewer = roleAfter({ plan: PLAN_OF_THREE, events: built });
+  const asked = [...built, asks(reviewer, 'tech-lead')];
+  const split = answerOf(roleAfter({ plan: PLAN_OF_THREE, events: asked }), SPLIT_REST);
+  const made = withSplitMade([...asked, split], ['KAN-41', 'KAN-42']);
+  const card = cardWith([...made, { kind: 'round', ...accepted(reviewer) }], PLAN_OF_THREE.slice(0, 2));
+  assert.equal(splitToMake(card.progress.events), null);
+  const { events } = walked(card, { ...withoutLastReport(card), ...CODE }).progress;
+  assert.equal(splitToMake(events)?.session, sessionOf('tech-lead card r2'));
 });
 
 test('a dropped answer that only changed the plan is not kept as a piece of its own', () => {

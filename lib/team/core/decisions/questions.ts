@@ -143,6 +143,7 @@ function afterWork(state: State, event: WorkEvent): State {
     case 'base-merged':
     case 'scratch-cleared':
     case 'others-committed':
+    case 'split-made':
       return state;
     case 'round':
     case 'gate-in-doubt':
