@@ -267,3 +267,205 @@ Found with a search for the old words and for calls of `needsYouText`, `optionsI
 
 **Unchanged:** `watch-answers.test.ts` (goes by the first line only), the `vm-*` tests, `team-pr-replies*.test.ts`.
 
+## Task 2: a card is built as what it is
+
+### Serious findings
+
+**S1. temper ends between making the branch and the first PROGRESS: a Chore goes on as a Story.** The branch is there and unused, so `restored-card.ts:79` makes a place with `events: []`. That place counts as PROGRESS, so "without PROGRESS, the card's type now" never applies. The Engineer is then asked for a failing test, and `- Tests: none` is refused. The plan names only the walk by reports. *Correction:* the made-up place starts with `eventsAtStart(card)`.
+
+**S2. A finished Chore whose pull request was rebased becomes a Story.** Someone rebases it and comments. `walkTheChain` is refused, and `walkOfRebased` starts from the reports with no event. The change is then built by a Story's rules. *Correction:* `walkOfRebased` starts from the `built-as` events that PROGRESS has.
+
+**S3. Without PROGRESS, a type that can't be built slips past the check.** PROGRESS is gone, or temper ended before the first one, and the label is now `type:bug`, `type:spike` or missing. `restoreCard` doesn't look at the type. A Bug would be built by the team's steps in this task, and a Spike or a card with no type as a Story: temper would be guessing. *Correction:* without a place that PROGRESS gives, `restoreCard` asks `typeProblem(card)` first and gives `{ cannot }`. Both ways of holding a card then Block it, once. After the label is put right, Ready restores it as usual.
+
+**S4. The PROGRESS line can be written so that it is never read.** `whole('temper: builds it as a bug')` has no named group, so `firstRead` passes over it and `readProgress` refuses the whole comment. The card then loses its place: Blocked as "can't read its PROGRESS", or a look by the Architect. *Correction:* one pattern with the group `what`, as in section 4.
+
+**S5. The planned test "temper ends right after the claim of a Chore: it goes on as a Chore" can't pass as written.** Right after the move to In Progress there is no branch, so the card is Blocked with "temper builds only cards in Ready", as a Story is today. *Correction:* two tests, one for each side of the first PROGRESS (section 4).
+
+### Minor findings
+
+- `routeIn` and `routeStartedAt` have no caller here (question 7). `AS_STORY` has one, inside this task.
+- The title of the draft, the landing and the squash message come from the card's label now (`backup.ts:124`, `land.ts:328,352`). A Chore relabelled as a Story gets `feat`. Landing has no events at hand, so this goes to task 6, which changes the titles anyway. The test on a changed label must not check the title.
+- Until task 6, an Improvement or a Story with `docs-only` is built and the label ignored, and sub-tickets of a Chore get `type:story`. Both are in the same pull request.
+- `BUILD_AS_STORY` tells the user only of `type:story`, though two more types can be built now. Task 6 can widen it.
+- `commands/project.md:18` still says that all four types are Blocked, and `test/skills-text.test.mjs:986` holds it to that. Task 7 changes both.
+- A card whose unused branch was deleted keeps its old PROGRESS. If temper ends again before the new build's first PROGRESS, the old type counts. Nothing was built, and it needs three rare things at once: leave it.
+- For a card Blocked by S3 with an unused branch, "Built so far" says that temper can't tell, though nothing is built.
+- `docsOnly: true` and `bug` can't reach a real history in this task. The four lines are still written and read here, as the plan asks.
+
+### The corrected design
+
+#### The questions of the brief
+
+1. **Only `built-as`:** `builtSoFar` counts rounds and `ready-to-merge`, so it says "Nothing yet." with no change. A test holds it.
+2. **Twice, and in the middle:** nothing in writing or reading depends on the place. `builtAsIn` takes the newest.
+3. `needsYouText` and `wayOnIn` are not touched.
+4. **The moment:** the event is in memory from the claim, and on the card with the first PROGRESS, which is written before the install.
+
+| temper ends | What the next temper sees | Built as |
+|---|---|---|
+| before the move to In Progress | a card in Ready | the label now |
+| after the move, before the branch | In Progress, no branch: Blocked, "move it to Ready" | the label at that claim |
+| after the branch, before the first PROGRESS | an unused branch, no place | the label now (S1); refused if it can't be built (S3) |
+| after the story file was saved, before Kaneo has PROGRESS, or Kaneo loses the reply | the story file; `endLastBuild` writes it again | the event, once |
+| the same, on another computer | the unused branch was never pushed: as in row 2 | the label at that claim |
+| after PROGRESS | the event | the event, whatever the label says |
+
+   A label changed while the same temper runs changes nothing: the event is in memory from the claim. `Ruling:` before the first PROGRESS nothing is built, so the label at the restart counts.
+5. The table in section 1.
+6. See "Types with a new field" below.
+7. `builtAsIn` has two callers here. `routeIn` waits for task 3 (`bugStep`), `routeStartedAt` for task 5. `Route` goes with `routeIn`.
+
+#### `lib/team/core/decisions/history.ts`
+
+```ts
+// What temper builds a card as, from its type and its `docs-only` label when the build began.
+export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
+// A Story has none.
+export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
+```
+
+`CardEvent` gets `| BuiltAsEvent`. `Ruling:` both types stand here and not in `built-as.ts`, so that the two files don't import each other.
+
+#### `lib/team/core/decisions/built-as.ts` (new)
+
+```ts
+type Labelled = { type: string | null; labels: readonly string[] };
+export const AS_STORY: BuiltAs = { type: 'story', docsOnly: false };
+export function builtAs(card: Labelled): BuiltAs | null; // null: a type that temper doesn't build
+export function eventsAtStart(card: Labelled): BuiltAsEvent[]; // none for a Story
+export function builtAsIn(events: readonly CardEvent[]): BuiltAs; // the newest event wins; without one, AS_STORY
+```
+
+- `docsOnly` is true only for `chore` with the exact label. Add `docsOnly: 'docs-only'` to `LABEL` in `lib/workflow.ts`; `LABELS` waits for task 6.
+- `eventsAtStart` gives `[]` for null too. Both callers have asked `typeProblem` before.
+- `builtAsIn` returns only `type` and `docsOnly`, without `kind`.
+- `Ruling:` `builtAs` can give null, unlike the plan's contract, so that an unknown type is never silently a Story.
+
+#### `lib/team/core/ticket/progress.ts` and `read-progress.ts`
+
+```ts
+// progress.ts
+export const BUILT_AS_IN_WORDS: Record<BuiltAsEvent['type'], string> =
+  { improvement: 'an improvement', bug: 'a bug', chore: 'a chore' };
+export const DOCS_ONLY_IN_WORDS = 'a docs-only chore';
+// ownEventInWords, case 'built-as':
+return `builds it as ${event.docsOnly ? DOCS_ONLY_IN_WORDS : BUILT_AS_IN_WORDS[event.type]}`;
+
+// read-progress.ts
+[whole('temper: builds it as (?<what>.+)'), ({ what }) => builtAsRead(what)],
+function builtAsRead(what: string): Recorded | null; // null for any other words
+```
+
+`OwnEvent` and the last part of `Recorded` get `'built-as'`.
+
+#### The walks
+
+```ts
+// walk-the-reports.ts: `start` is what stood before the first report
+export function walkReports(reports: BranchReports, whyByReports: string, start: readonly BuiltAsEvent[]): Proven;
+// walk-the-chain.ts
+export function walkTheChain(recorded: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal;
+export function walkWithoutProgress(reports: BranchReports, start: readonly BuiltAsEvent[]): Walk | Refusal;
+// walkOfRebased keeps its signature; its start is events.filter((event) => event.kind === 'built-as')
+```
+
+`Ruling:` a second function in place of `recorded: null`, as only that case needs the start.
+
+#### `lib/team/restored-card.ts`
+
+- In `restoreCard`, after the check on a closed pull request and before anything is saved: `const problem = place === null ? typeProblem(card) : null; if (problem !== null) return { cannot: problem };`
+- The fallback for an unused branch moves into a helper, to stay within complexity 12: `placeAtStart(card, branch): RecordedPlace | null` gives `{ ...names, events: eventsAtStart(card), now: NOTHING }` when `isUnused`, else null. If lint still counts too many, the type check goes into a helper as well.
+- In `restore`: `recorded === null ? walkWithoutProgress(reports, eventsAtStart(card)) : walkTheChain(recorded, reports, said)`.
+
+#### `lib/team/core/decisions/stops.ts`
+
+`BoardCard` gets `labels: readonly string[]`.
+
+```ts
+export function typeProblem(card: Pick<BoardCard, 'type' | 'labels'>): NeedsYou | null;
+```
+
+1. An Epic or an Initiative: `notYet(…, 'TEMPER-110')`, as today.
+2. `builtAs(card)?.docsOnly`: `notYet('a Chore with the label docs-only', 'TEMPER-129')`.
+3. `LATER_TYPES`, now only `bug` and `spike`: `notYet(…, 'TEMPER-129')`.
+4. `builtAs(card) === null`: `withoutKnownType(type)`. Else null.
+
+`whyNotBuildable`: a card that isn't alone and is no Epic or Initiative gets "part of an Epic or an Initiative"; every other one `typeProblem(card)`; then the column. The order of today's answers stays.
+
+#### The rest
+
+- `claim.ts:92`: passes `labels` too.
+- `card-build.ts`, `cardBuild`: `runBuild(ctx, { ...newBuild(…), progress: { plan: null, events: eventsAtStart(card) } })`. `newBuild` stays as it is, as `buildAgain` uses it for cards with any label.
+- `next-step.ts`: `RoleStep` gets `builtAs: BuiltAs`. `FIRST_SESSION` has `AS_STORY`, and `nextStep` puts `builtAs: builtAsIn(events)` over it, as it does with `cardSplit`.
+- `round.ts`: `cardType: step.builtAs.type`; `CARD_TYPE` goes. `planning-files.ts`: `cardType: builtAsIn(progress.events).type`.
+- `Ruling:` the type goes on the step, not into a parameter of `orderRound`: 24 calls in `team-round.test.mjs` would change, and nothing would check them.
+- `questions.ts`, `afterWork`: `case 'built-as'` beside `piece-moved`, returns the state.
+- `story-changes.ts`, `WHY_AFTER`: `'built-as': 'temper has claimed the card'`, the words that a Story has at that point.
+
+#### Order of work
+
+1. `history.ts`, `built-as.ts`, `workflow.ts`; `progress.ts`, `read-progress.ts`, `questions.ts`, `story-changes.ts`. Tests: built-as, progress, story-changes, built-so-far.
+2. The walks, `next-step.ts`, `round.ts`, `planning-files.ts`. Tests: walk-the-chain, round.
+3. `stops.ts`, `claim.ts`, `card-build.ts`, `restored-card.ts`. Tests: stops, claim, restored-card.
+4. The watcher tests.
+
+#### Tests
+
+`test/team-built-as.test.ts` (new):
+- `builtAs`: the four types, a Chore with and without `docs-only`, `docs-only` on an Improvement (false), `Docs-Only` (false), and null for a Spike, an Epic, `task` and no type;
+- `eventsAtStart`: none for a Story, one for a Chore;
+- `builtAsIn`: a Story without an event; of two events, the newest, though rounds stand between them.
+
+`test/team-progress.test.ts`:
+- a `built-as` row in `EVENTS` with all four, and the four exact lines;
+- a list with the event first and again in the middle reads back in the same order;
+- `temper: builds it as a story` and `… a spike` are refused.
+
+`test/team-story-changes.test.ts`: the row in `BECAUSE`. `test/team-built-so-far.test.ts`: only `built-as` says "Nothing yet."
+
+`test/team-walk-the-chain.test.ts`, with `follow(twoTasks, {}, [event])`:
+- with PROGRESS, a Chore stays one, and two events are both kept;
+- without PROGRESS, by the reports, the event is first and `nextStep` gives a Chore;
+- rebased, the event is there still (S2);
+- the event is there after code that no step proves (`withNewestCodeReviewed`).
+
+`test/team-round.test.mjs`, from steps of `nextStep` with the event first:
+- the order of a Chore says `cardType: 'chore'`, that of a Story still `story`;
+- a plan with `- Tests: none` is taken on a Chore and refused on an Improvement;
+- a Chore whose test did not pass before the first change is refused with the text of `didNotPassBeforeChange`.
+
+`test/team-stops.test.ts`: an Improvement and a Chore can be built; a Chore with `docs-only`, a Bug and a Spike can't yet.
+
+`test/team-restored-card.test.mjs`:
+- an unused branch and no PROGRESS on a Chore: the events are `built-as`, `stopped` (S1);
+- the same with `type:bug` and with no type label: `cannot`, with that text (S3).
+
+`test/watch-card-types.test.mjs` (new):
+- an Improvement from Ready to In Review with the roles of a Story, title `feat(KAN-1): …`, PROGRESS with `builds it as an improvement`;
+- a Chore the same, title `refactor(KAN-1): …`, with a plan that has `- Tests: none`. Engineer: `bash(GATE)`, the edit, `bash(GATE)`, commit, `report(1, …)` with `GATE` as the command;
+- a Chore is Blocked, its label becomes `type:story`, temper restarts, Ready: the next Engineer's order still has a Chore's rules (its prompt has no `test-failed-before-code`);
+- temper is killed while the Architect of a Chore works: Blocked, then Ready, and it goes on as a Chore;
+- PROGRESS and the story file of a Chore are deleted (pattern: `watch-goes-on.test.mjs:226`): it goes on from its reports as a Chore;
+- Kaneo loses the reply to the first PROGRESS: the event is on the card once.
+
+The first watcher test of a Story (`watch-team.test.mjs:46`) gets one line: its PROGRESS has no `builds it as`.
+
+#### Types with a new field, and who builds them by hand
+
+CI's typecheck covers `lib`, `scripts` and `test/**/*.ts`, not the `.mjs` tests.
+
+| Type | By hand in |
+|---|---|
+| `CardEvent`, a new kind | `team-progress.test.ts:137` and `team-story-changes.test.ts:105`: both need every kind |
+| `RoleStep.builtAs` | `team-stops.test.ts:101`, `stepOf`. All others come from `nextStep` or spread such a step |
+| `BoardCard.labels` | `team-stops.test.ts:754` (`READY_TO_BUILD`), `886`, the list at `903` with its `satisfies` and the call at `924`, `937`, `953`, `961` |
+| the export `typeProblem` | `team-stops.test.ts:761`, `EVERY_STOP`: a row with `none`. Red at runtime too |
+| `walkTheChain(null, …)` | `team-walk-the-chain.test.ts:69` and `660`: `walkWithoutProgress(reports, [])` |
+
+Also change: the rows for a Chore and an Improvement at `team-stops.test.ts:905-906` go. `eval-history.ts`, `going-on.ts` and `follow-card.ts` need nothing. `Invocation` has no new field in this task.
+
+#### For task 5
+
+- `walkOfRebased` puts both events in front of the reports. For a card that was docs-only first, the Tech writer's report is then not the step that comes next. Task 5 has to settle that.
+- `withNewestCodeReviewed` drops an event that stands after the newest build of an Engineer. That can't happen while only a docs-only Chore gets a second event.
+- `afterWork` leaves an open question open. Task 5 ends it.
