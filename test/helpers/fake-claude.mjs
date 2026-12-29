@@ -53,7 +53,6 @@ import { pathToFileURL } from 'node:url';
 const argv = process.argv.slice(2);
 const sessionId = argv[argv.indexOf('--session-id') + 1];
 const earlierCalls = existsSync(process.env.FAKE_CLAUDE_LOG) ? readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
-appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
 const workerOf = (call) => {
   const { task, role } = /\\/handoffs\\/(?<task>[^./]+)\\.(?<role>[^./]+)\\.r/.exec(call.argv[1])?.groups ?? {};
@@ -70,6 +69,7 @@ const transcript = join(transcriptDir, sessionId + '.jsonl');
 let transcriptGiven = false;
 mkdirSync(transcriptDir, { recursive: true });
 writeFileSync(transcript, '');
+appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const record = (event) => {
   if (!transcriptGiven) appendFileSync(transcript, JSON.stringify(event) + '\\n');
 };
