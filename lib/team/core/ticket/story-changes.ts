@@ -82,7 +82,7 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'memory-full': 'the memory of a role was full',
   'split-made': 'temper made the sub-tickets',
   'piece-moved': 'you moved a sub-ticket',
-  'piece-dropped': 'you took a sub-ticket out',
+  'piece-dropped': 'temper dropped what was not finished of a sub-ticket',
   'place-unclear': 'temper could not tell where the card was',
 };
 

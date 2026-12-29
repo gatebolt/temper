@@ -1051,6 +1051,9 @@ function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | n
         return { kind: 'gate-in-doubt', ...accepted(step, asksFor('architect', 'K1')) };
       }
       return { kind: 'round', ...accepted(step, randomOutcome(step, chance)) };
+    case 'drop-piece':
+    case 'wait-for-sub-ticket':
+      throw new Error(`no card of these histories is split, but temper came to ${step.kind}`);
   }
 }
 

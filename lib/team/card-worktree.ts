@@ -23,6 +23,7 @@ import {
   newestOfBranch,
   nulSeparated,
 } from './mirror-git.ts';
+import { commitOfUndo } from './undo-commit.ts';
 import {
   deleteInside,
   madeWorktreeAt,
@@ -275,18 +276,11 @@ function branchChanges(
     undoFiles(files, commit, what) {
       refuseUnsafeCommit();
       if (files.length === 0) return;
-      putFilesBackTo(folder, commit, files);
-      gitAsUser('commit', '-q', '-m', message(what));
+      const identity = userIdentity(ctx.clone);
+      fastForwardTo(commitOfUndo(folder, { files, asAt: commit, message: message(what), identity }));
     },
     ...unfinishedWork(folder, { git, gitAsUser, refuseUnsafeCommit, message }),
   };
-}
-
-// Through stdin, as a card can have more files than one command line holds.
-function putFilesBackTo(folder: string, commit: string, files: readonly string[]): void {
-  const restore = ['--literal-pathspecs', 'restore', `--source=${commit}`, '--staged', '--worktree'];
-  const names = files.map((file) => `${file}\0`).join('');
-  runGit(['-C', folder, ...restore, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: names });
 }
 
 function putBack(

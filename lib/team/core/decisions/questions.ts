@@ -34,7 +34,17 @@ type RoundAtWork = {
 type Waiting = { question: Open; asking: RoundAtWork };
 type WorkEvent = Exclude<
   CardEvent,
-  { kind: 'asked' | 'answered' | 'memory-full' | 'user-answered' | 'retried' | 'claude-back' | 'place-unclear' }
+  {
+    kind:
+      | 'asked'
+      | 'answered'
+      | 'memory-full'
+      | 'user-answered'
+      | 'retried'
+      | 'claude-back'
+      | 'place-unclear'
+      | 'piece-dropped';
+  }
 >;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
 
@@ -134,6 +144,9 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...state, goingOn: withWordOfUser(state.goingOn, null) };
     case 'place-unclear':
       return afterLostPlace(state, event.what);
+    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with.
+    case 'piece-dropped':
+      return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
     default:
       return afterWork(state, event);
   }
@@ -143,9 +156,13 @@ function afterWork(state: State, event: WorkEvent): State {
   switch (event.kind) {
     case 'stopped':
       return { ...state, goingOn: afterStop(state.goingOn, event.soFar) };
-    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with.
-    case 'piece-dropped':
-      return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
+    // temper's own steps and the user's moves end no role's round: the Check gets its answer after the clear-out.
+    case 'base-merged':
+    case 'scratch-cleared':
+    case 'others-committed':
+    case 'split-made':
+    case 'piece-moved':
+      return state;
     case 'round':
     case 'gate-in-doubt':
       return afterRound(state, event.handoff);
@@ -155,9 +172,6 @@ function afterWork(state: State, event: WorkEvent): State {
     case 'landing-failed':
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };
-    // temper's own steps and the user's moves end no role's round: the Check gets its answer after the clear-out.
-    default:
-      return state;
   }
 }
 

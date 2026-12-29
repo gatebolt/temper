@@ -9,7 +9,7 @@ import { givesDesign, givesPlan, newestGiver } from './core/decisions/walk-the-c
 import { asPlainText } from './core/markdown.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { COMMIT_LENGTH } from './core/ticket/progress.ts';
-import { alsoTold, isTold } from './core/ticket/story-changes.ts';
+import { isTold } from './core/ticket/story-changes.ts';
 import { changesToUndo } from './own-changes.ts';
 import { planningFilesOf } from './round.ts';
 import { redacted, redactedAll } from './session-result.ts';
@@ -18,7 +18,7 @@ type Dropped = { event: PieceDropped; did: string };
 
 // Takes what is not reviewed of the piece out of the branch again, so that none of it gets into the pull request. Doing
 // it twice changes nothing more.
-export async function dropPiece(build: Build, step: PieceToDrop): Promise<NeedsYou | Dropped> {
+export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
   const { onTeam, branch, o } = build;
   const { events } = build.progress;
   const worktree = worktreeOf(build);
@@ -28,8 +28,11 @@ export async function dropPiece(build: Build, step: PieceToDrop): Promise<NeedsY
   const from = startOfTasks(events, tasks);
   if (from !== null) {
     const { own, shared } = filesToUndo(worktree, { from, to: worktree.head() }, commitsToKeep(events, tasks, from));
-    const notAskedYet = await tellOfShared(build, shared, `${ticket} since ${from.slice(0, COMMIT_LENGTH)}`);
-    if (notAskedYet.length > 0) return sharedFiles(ticket, notAskedYet, branch);
+    const inStatus = (file: string) => redacted(leftToUser(file, `${ticket} since ${from.slice(0, COMMIT_LENGTH)}`), o);
+    const notAskedYet = shared.filter((file) => !isTold(build.ticket.story(), inStatus(file)));
+    if (notAskedYet.length > 0) {
+      return { ...sharedFiles(ticket, notAskedYet, branch), toldOnceAsked: notAskedYet.map(inStatus) };
+    }
     worktree.undoFiles(own, from, `take the unfinished work of ${ticket} out`);
   }
   putPlanningBack(worktree, onTeam.slug, events);
@@ -47,13 +50,9 @@ function filesToUndo(worktree: CardWorktree, range: CommitRange, toKeep: readonl
   return changesToUndo(worktree.path, range, main, toKeep);
 }
 
-// Gives those that STATUS did not have yet. For the others the card has stopped before, and the user moved it on.
-async function tellOfShared({ o, ticket }: Build, files: readonly string[], work: string): Promise<string[]> {
-  const inWords = (file: string) =>
-    redacted(`temper leaves ${asPlainText(file)} to you, as it has other work in it than that on ${work}`, o);
-  const notTold = files.filter((file) => !isTold(ticket.story(), inWords(file)));
-  if (notTold.length > 0) await ticket.tryToWrite(alsoTold(ticket.story(), o.now(), notTold.map(inWords)));
-  return notTold;
+// STATUS has this for a file once the card has stopped for it, and then the user moved it on.
+function leftToUser(file: string, work: string): string {
+  return `temper leaves ${asPlainText(file)} to you, as it has other work in it than that on ${work}`;
 }
 
 function sharedFiles(ticket: string, files: readonly string[], branch: string): NeedsYou {

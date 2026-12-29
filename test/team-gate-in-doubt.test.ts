@@ -42,7 +42,10 @@ function orderUntilLanding(before: readonly CardEvent[]): string[] {
   while (order.at(-1) !== 'land') {
     assert.ok(order.length < 20, order.join(', '));
     const step = nextStep({ plan: twoTasks, events });
-    assert.ok(step.kind !== 'ask-user' && step.kind !== 'ask-question', step.kind);
+    assert.ok(
+      step.kind !== 'ask-user' && step.kind !== 'ask-question' && step.kind !== 'wait-for-sub-ticket',
+      step.kind,
+    );
     order.push(nameOf(step));
     events.push(eventAfter(step, {}, undefined));
   }

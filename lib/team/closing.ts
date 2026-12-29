@@ -221,6 +221,9 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
   build.isMoveTried = true;
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
+  if (stop.toldOnceAsked !== undefined) {
+    await ticket.tryToWrite(alsoTold(ticket.story(), o.now(), stop.toldOnceAsked));
+  }
   steps.cardIs({ kind: 'blocked', wayOn: needs.wayOn });
   replyAfterBlock(build, build.progress.events, needs);
   hold(m, ctx, build, needs.wayOn);

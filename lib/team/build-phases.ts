@@ -193,7 +193,7 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
 }
 
 async function dropFromBranch(build: Build, step: PieceToDrop): Promise<Advance> {
-  const dropped = await dropPiece(build, step);
+  const dropped = dropPiece(build, step);
   return 'happened' in dropped ? blocked(dropped) : finishOwnStep(build, dropped.event, dropped.did);
 }
 
