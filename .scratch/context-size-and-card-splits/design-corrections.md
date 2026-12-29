@@ -1395,6 +1395,13 @@ The fixes so far did not help. Read what is still open and the diff, and find ou
 Task 5 owns no new event type. It adds the note reasons `plan-piece` and `card-split`.
 
 
+#### Correction after the review of part 5a. It wins over all text above
+
+- The last piece does not end where the docs began. It ends at the first work on the whole card after the split: an Engineer, a Reviewer, the Tech writer, QA or the Check with the task `card`. Docs from before the split don't count, and they need not run again after it. The Architect and the Tech lead don't count either, as they also run while pieces are built.
+- The check of mixed tasks in a plan stops at the same place.
+- A card can be split after a failed Check: a decision adds tasks, and the answer to their Engineer splits it. So "at the Check all criteria are finished" does not hold for every split.
+- Part 5b keeps the check `addedTask` in `round.ts` for a report with a split. Without it a question about the whole card could add a task, and `nextStep` throws.
+
 ## Task 6: corrections after the attack on its design
 
 They win over the text of task 6 in plan.md. The real Kaneo was checked first: see "Tasks 6 and 8".
