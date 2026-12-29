@@ -54,3 +54,4 @@
 53. (Task 10a) `test/helpers/eval-history.ts`, `fullMemoryOf`: `next` comes from the note in the case, so the replay does not prove that temper would choose it. Both are right today. Calling `whenFull` would keep them so.
 54. (Task 10a) `evals/tech-lead-full-task/graders/saved-work-stays.md:7` is stricter than temper: it wants both files of the saved work under Task 2, also when only one still changes. Look at it first if that eval goes red.
 55. (Task 10a) `about-the-full-task` and `key-answer` have no wrong answer in the tests.
+56. (Task 9a) `lib/team/card-ticket.ts:60`, `dropUnwritten`: a look that Kaneo takes on the sub-ticket but refuses for good on the parent stays on the sub-ticket until its details next change. Proven, unlikely in practice.
