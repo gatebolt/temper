@@ -12,8 +12,9 @@ import {
 } from '../lib/team/core/decisions/history.ts';
 import { commentsToRead } from '../lib/team/core/decisions/comment-round.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
-import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { rolesThatWait, talkIn, withoutOpenLook } from '../lib/team/core/decisions/questions.ts';
+import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { MAY_ASK } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';

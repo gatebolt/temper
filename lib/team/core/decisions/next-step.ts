@@ -1,10 +1,8 @@
 import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
-import { endsAsAnswer, isAnswered } from '../roles/answer.ts';
 import { newCardIn } from '../roles/architect.ts';
-import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { Answered, Decision, Fields, MemoryFullNote, Model, Note, Role, TaskRef } from '../types.ts';
+import type { Answered, Decision, MemoryFullNote, Model, Note, Role, TaskRef } from '../types.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import {
   changedNothing,
@@ -31,7 +29,15 @@ import {
   type RoundSoFar,
 } from './history.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
-import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
+import {
+  cardEngineer,
+  reviewerModel,
+  roleModel,
+  strongerThan,
+  taskEngineer,
+  type CardRole,
+  type ModelChoice,
+} from './models.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, pieceToPlan, type ToldOfSplit } from './pieces.ts';
 import {
@@ -84,7 +90,6 @@ export type Step =
   | { kind: 'ask-question'; question: OpenQuestion };
 
 type Events = readonly CardEvent[];
-type ModelChoice = Pick<RoleStep, 'model' | 'reason'>;
 export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'wait-for-sub-ticket' }>;
 type NoteForRound = (round: number) => Note | null;
 
@@ -143,18 +148,6 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   );
 }
 
-// What comes next when the step passes. Null after landing, when the user is asked, and after a Tech lead who has not
-// written the plan yet, as the plan names the next step.
-export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
-  if (step.kind === 'land' || isForUser(step)) return null;
-  if (step.kind === 'run' && isPlanUnwritten(plan, step)) return null;
-  return nextStep({ plan, events: [...events, passed(step)] });
-}
-
-function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): boolean {
-  return role === 'tech-lead' && (plan === null || note?.reason === 'plan-piece');
-}
-
 // Null when it cannot be worked out: that stops the card when it goes on, and must not break a stop.
 export function nextStepIfKnown(progress: Progress): Step | null {
   try {
@@ -169,33 +162,8 @@ export function stepForUser(progress: Progress): StepForUser | null {
   return step !== null && isForUser(step) ? step : null;
 }
 
-function isForUser(step: Step): step is StepForUser {
+export function isForUser(step: Step): step is StepForUser {
   return step.kind === 'ask-user' || step.kind === 'ask-question' || step.kind === 'wait-for-sub-ticket';
-}
-
-function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent {
-  switch (step.kind) {
-    case 'merge-base':
-      return { kind: 'base-merged' };
-    case 'clear-scratch':
-      return { kind: 'scratch-cleared' };
-    case 'drop-piece':
-      return { kind: 'piece-dropped', ticket: step.piece.ticket ?? '', tasks: step.tasks, undone: null };
-    case 'run': {
-      const { role, task, round, note } = step;
-      const report = { sessionId: '', summary: '', fields: passedFields(step), proof: [], findings: [], previous: [] };
-      const handoff = { ...report, kind: 'done', role, task, round } as const;
-      const kind = endsAsAnswer(note) ? 'answered' : 'round';
-      return { kind, handoff, startCommit: '', endCommit: '' };
-    }
-  }
-}
-
-function passedFields({ role, note }: RoleStep): Fields {
-  if (isAnswered(note)) return { answer: '', recommendation: '', research: '' };
-  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
-  const answers = note.comments.map(({ n }) => commentAnswerItem({ n, kind: 'change', words: 'it is changed' }));
-  return { [COMMENTS.key]: answers };
 }
 
 function commentsStep(events: Events): Step | null {
@@ -371,31 +339,4 @@ function reviewerStep(events: Events, task: TaskRef, engineer: Model): RoleStep 
   const choice = { model: reviewerModel(engineer), reason: strongerThan('the Engineer', engineer) };
   const step: RoleStep = { kind: 'run', role: 'reviewer', task, round, ...choice, note, ...FIRST_SESSION, reviewed };
   return isAgain ? toldOfMovedWork(events, 'reviewer', step) : step;
-}
-
-function taskEngineer({ model: planned, reason }: PlanTask): (round: number) => ModelChoice {
-  return (round) => ({
-    model: engineerModel(planned, round),
-    reason: round === 1 ? reason : strongerThanLastRound(round, engineerModel(planned, round - 1)),
-  });
-}
-
-function cardEngineer(plan: readonly PlanTask[]): (round: number) => ModelChoice {
-  return (round) => ({
-    model: cardFixModel(plan, round),
-    reason:
-      round === 1
-        ? strongerThan('the strongest Engineer in the plan', strongestModel(plan))
-        : strongerThanLastRound(round, cardFixModel(plan, round - 1)),
-  });
-}
-
-function strongerThanLastRound(round: number, model: Model): string {
-  return strongerThan(`the Engineer of round ${round - 1}`, model);
-}
-
-function strongerThan(who: string, model: Model): string {
-  return reviewerModel(model) === model
-    ? `${who} was on ${model}, and no model is stronger`
-    : `one step stronger than ${who}, who was on ${model}`;
 }

@@ -8,9 +8,10 @@ import {
   type Progress,
   type WorkForTeam,
 } from '../decisions/history.ts';
-import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
+import type { RoleStep, Step } from '../decisions/next-step.ts';
 import { pieceName } from '../decisions/piece-steps.ts';
 import { answerIn } from '../decisions/questions.ts';
+import { turnAfter } from '../decisions/turn-after.ts';
 import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
