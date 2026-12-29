@@ -1297,9 +1297,11 @@ There is no total time limit, and no cost limit unless you set one:
 - **Context.** A role's memory may hold 200,000 tokens by default, and
   `temper limits context 150000` makes that 150,000. The lowest is 100,000, as Claude Code
   accepts no less. temper passes the limit to each role's Claude Code session. Claude Code
-  compacts a full memory, that is, it replaces what it holds with a summary. It can do so
-  somewhat later than the limit. temper then [steps in](#when-a-roles-memory-is-full). A
-  running watcher uses a new limit from its next card.
+  compacts a full memory, that is, it replaces what it holds with a summary. It does so
+  before the limit, by about 33,000 tokens: near 167,000 with the default, and near 67,000
+  with the lowest. As a role can use 50,000 before its real work starts, the lowest is for
+  testing. temper then [steps in](#when-a-roles-memory-is-full). A running watcher uses a
+  new limit from its next card.
 - **Stall.** A role that prints nothing for the stall time gets a look. 15 minutes is the
   default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
   Investigator, in a session of its own beside the role, reads the role's log and worktree,
