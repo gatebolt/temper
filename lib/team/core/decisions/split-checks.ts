@@ -30,7 +30,8 @@ function criteriaProblem(pieces: readonly SplitPiece[], { criteria, progress }: 
   const again = inPieces.find((id) => finished.has(id));
   if (again !== undefined) return `split: ${again} is finished already, so it goes in no piece`;
   const left = criteria.filter((id) => !finished.has(id) && !inPieces.includes(id));
-  return left.length === 0 ? null : `split: ${left.join(', ')} is not finished and in no piece`;
+  if (left.length === 0) return null;
+  return `split: ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} not finished and in no piece`;
 }
 
 // Finished once every task that covers it is.

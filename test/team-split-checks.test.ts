@@ -76,7 +76,7 @@ const SPLITS: [string, SplitPiece[], Progress, string | null, string[]?][] = [
     'two criteria left out',
     [piece('A', 'C1'), piece('B', 'C2')],
     UNPLANNED,
-    'split: C3, C4 is not finished and in no piece',
+    'split: C3, C4 are not finished and in no piece',
     [...ON_CARD, 'C4'],
   ],
   [
