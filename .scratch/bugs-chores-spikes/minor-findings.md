@@ -12,3 +12,8 @@
 | 8 | 2 | `user-moves.ts:33`, `workflow.ts:93` | A started card whose type label is taken off is never picked up, and nobody is told. Older than this work, and the same for a Story | |
 | 9 | 2 | `restored-card.ts`, `problemWithoutPlace` | A started card with lost PROGRESS and an unknown type gets the texts of a card that never started, with "Build it as a Story" recommended | |
 | 10 | 2 | `watch-card-types.test.mjs` | "Killed while its Architect worked" keeps the label, so it doesn't prove that the type comes from PROGRESS. Another test does | |
+| 11 | 3 | `roles/architect.ts:198`, `rules.ts:155` | An Architect that looks for a lost place on a Bug is shown an example that answers a Tech lead. Its keys and rules are right | |
+| 12 | 3 | `rules-beyond-keys.ts:35,50`, the briefs | "A file that the design doesn't name, ask the Architect" can be read as every file on a Bug without a design: extra sessions, no stop. Watch it in the live test | |
+| 13 | 3 | a Bug without a design | When the Check blocks later on a file that a decision allowed, the Architect is asked once more. It ends well | |
+| 14 | 3 | `rules.ts`, `questionRule` | The Investigator reads "one item for each thing you tried" and "one question each, on one line": they pull against each other. Code takes both | |
+| 15 | 3 | `roles/engineer.ts:50` | The key list still explains `outside-design` as "files the fix needs that the design does not name", also on a Bug without a design. Goes with 12 | |
