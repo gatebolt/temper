@@ -1395,6 +1395,492 @@ The fixes so far did not help. Read what is still open and the diff, and find ou
 Task 5 owns no new event type. It adds the note reasons `plan-piece` and `card-split`.
 
 
+## Task 6: corrections after the attack on its design
+
+They win over the text of task 6 in plan.md. The real Kaneo was checked first: see "Tasks 6 and 8".
+
+#### 2. Serious findings
+
+**S1. A lost answer to the link makes the parent wait for ever.** Kaneo makes the link and the answer is lost. The repeat gets 409, which `failureForTheWatcher` takes for an outage. Every poll then tries again and gets 409 again, and the watcher claims no other card. The Architect's new card has this fault today (`new-card.ts`), unseen because the fake takes the link twice.
+Correction: `board.link` takes 409 as done, and the fake answers as Kaneo does.
+
+**S2. A repeat takes back the user's move.** Piece 1 is in Ready. The user moves it to Backlog or Done to take it out. temper is killed before `split-made`, starts again and finds piece 1. "Then moved to Ready" puts it back, against decision 8. Its column can't tell: it is made in Backlog too.
+Correction: temper moves it only when its history has no move at all. That is also right after a lost answer to temper's own move.
+
+**S3. A listing that misses a card makes a second sub-ticket** (Review Focus 2). Piece 1 was made and the answer was lost. The next listing misses it, and it is made again.
+Correction: before making one, it must be missing in two listings in a row. And before the event, a sub-ticket of this parent that is not one of the chosen goes to Backlog when it is in Ready or In Progress. That one sweep also does the "split done again" rule.
+
+**S4. The event at the end of the list sends the user's words to the wrong role.** After an unclear place, the last event is `place-unclear`, and `withoutLook`, `goOnWith` and `workAtEnd` look at exactly the last one. When `split-made` is added after it and the card stops before the look has begun, the user's answer goes to the Architect who looks, and not to the role that stopped. In the same way, a comment or a failed landing at the end of a finished card's events would no longer be the last one.
+Correction: `split-made` goes right after the report with the split, wherever that stands.
+
+**S5. A phase that starts only after the Tech lead's report is skipped by the other ways on.** A restored card, a card whose `split-made` was dropped (S1 of task 5), and a card without PROGRESS have the split in their events and no such report to save. The role would start without tickets in its notes, and there would be no sub-tickets.
+Correction: the phase starts in `takeNextStep` whenever `splitToMake(events)` is not null. So a role always gets the same notes as before a restart.
+
+**S6. "A stop still finishes it" works against the user.** The user moves the parent to Backlog or Done while Kaneo fails on piece 2. With the phase on the way out, temper would still make the rest and put them in Ready, for a card that the user has just taken away. A `temper stop` would also wait for up to 20 requests a piece.
+Correction: the phase is not on the way out. The card closes at once, and the rest is made when it goes on. Nothing is lost, as S5 finds the split again.
+
+**S7. Two of the tests in the plan can't be green before task 7.** "The user moves the parent in between" and any test that ends in a pull request, on the whole watcher: the parent leaves In Progress, and the watcher claims and Blocks a sub-ticket.
+Correction: these run on `buildRig`. See 4.8.
+
+#### 4. The corrected design
+
+**Rulings that the user could overrule**
+- `Ruling:` a stop or a move of the parent does not finish the sub-tickets. They are made when the card goes on.
+- `Ruling:` one sub-ticket a step, in place of one write a step. Each write first looks at what is there, so repeating the whole step is safe, and the code needs no state for each write.
+- `Ruling:` a sub-ticket that has ever been moved is not moved again by this task.
+- `Ruling:` an old sub-ticket goes to Backlog only from Ready or In Progress.
+- `Ruling:` a sub-ticket also says that questions are asked on the parent.
+
+Files: new `lib/team/sub-tickets.ts` (Kaneo) and `lib/team/core/ticket/sub-ticket.ts` (its words, pure); changes in the twelve files of 4.3. Run prettier over all of it.
+
+##### 4.1 `lib/team/core/ticket/sub-ticket.ts`
+
+```ts
+import { criteriaTexts } from '../criteria.ts';
+import type { SplitToMake } from '../decisions/pieces.ts';
+import { asPlainText } from '../markdown.ts';
+import type { SplitPiece } from '../split.ts';
+
+type Parent = { ticket: string; description: string };
+type MadePiece = Pick<SplitPiece, 'name' | 'points'> & { ticket: string };
+
+const FIRST_LINE = /^Piece \d+ of (\S+), made by temper \(split \S+\)\.$/;
+
+// temper finds a sub-ticket again by this line alone.
+export function firstLineOf({ ticket }: Pick<Parent, 'ticket'>, session: string, n: number): string {
+  return `Piece ${n} of ${ticket}, made by temper (split ${session}).`;
+}
+
+export function isPieceOf({ ticket }: Pick<Parent, 'ticket'>, description: string): boolean {
+  return FIRST_LINE.exec(description.split('\n')[0].trim())?.[1] === ticket;
+}
+
+export function subTicketText(parent: Parent, { session, pieces }: SplitToMake, n: number): string {
+  const { points, criteria } = pieces[n - 1];
+  const texts = criteriaTexts(parent.description);
+  return [
+    firstLineOf(parent, session, n),
+    `temper builds it on the branch of ${parent.ticket}, where all pieces share one pull request and all questions are asked.`,
+    '',
+    `Points: ${points}`,
+    '',
+    '## Acceptance criteria',
+    '',
+    ...criteria.map((id) => texts.get(id) ?? `- [ ] ${id}: its text is no longer on ${parent.ticket}`),
+  ].join('\n');
+}
+
+export function splitInWords(points: string, made: readonly MadePiece[]): string {
+  const [last, ...others] = made
+    .map((one) => `${one.ticket} (${asPlainText(one.name)}, ${pointsInWords(one.points)})`)
+    .toReversed();
+  return `Split into ${others.toReversed().join(', ')} and ${last}, because it was ${points} points`;
+}
+
+const pointsInWords = (points: number): string => (points === 1 ? '1 point' : `${points} points`);
+```
+
+##### 4.2 `lib/team/sub-tickets.ts`
+
+```ts
+import type { Board, Card } from '../board.ts';
+import { onCard } from '../watch/forbidden.ts';
+import type { Ctx, CycleOptions } from '../watch/types.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
+import type { Advance, Build, PhaseOf } from './build.ts';
+import { splitToMake, withSplitMade, type SplitToMake } from './core/decisions/pieces.ts';
+import { firstLineOf, isPieceOf, splitInWords, subTicketText } from './core/ticket/sub-ticket.ts';
+import { ownStepDone } from './progress-on-card.ts';
+import { redactedAll } from './session-result.ts';
+
+type Made = Pick<Card, 'id' | 'ticket' | 'parentId'>;
+
+const SUBTASK = 'subtask';
+// Where an older sub-ticket would still look like work.
+const TO_BE_BUILT = new Set<string>([COLUMN.ready, COLUMN.inProgress]);
+
+// One sub-ticket for each call. A call that failed is made again, and finds what is there.
+export async function makeSubTickets(
+  build: Build,
+  { board }: Ctx,
+  phase: PhaseOf<'making-sub-tickets'>,
+): Promise<Advance> {
+  const { o, card, progress, ticket } = build;
+  const { made, then } = phase;
+  const toMake = splitToMake(progress.events);
+  if (toMake === null) throw new Error('the card has its sub-tickets already');
+  const split = redactedAll(toMake, o);
+  if (made.length < split.pieces.length) {
+    const newest = await makeSubTicket(board, card, split, made.length + 1);
+    return { phase: { ...phase, made: [...made, newest] } };
+  }
+  await putOlderOnesAway(o, board, card, made);
+  const withTickets = { ...progress, events: withSplitMade(progress.events, made) };
+  const did = splitInWords(split.points, split.pieces.map((piece, index) => ({ ...piece, ticket: made[index] })));
+  await ticket.write(ownStepDone(build, withTickets, did));
+  return { phase: then, changes: { progress: withTickets } };
+}
+
+export async function makeSubTicket(board: Board, card: Card, split: SplitToMake, n: number): Promise<string> {
+  const { id, ticket, parentId } = await foundOrMade(board, card, split, n);
+  // First, as it keeps the watcher from taking the ticket for a card of its own.
+  await board.label(id, LABEL.subTicket);
+  await board.label(id, 'type:story');
+  if (parentId === null) await board.link(card.id, id, SUBTASK);
+  // One that has been moved is where the user put it, or in Ready already.
+  const hasMoved = (await board.history(id)).some(({ type }) => type === 'status_changed');
+  if (!hasMoved) await board.moveCard(id, COLUMN.ready);
+  return ticket;
+}
+
+async function foundOrMade(board: Board, card: Card, split: SplitToMake, n: number): Promise<Made> {
+  const firstLine = firstLineOf(card, split.session, n);
+  const isIt = ({ description }: Card) => description.split('\n')[0].trim() === firstLine;
+  let cards = await board.listCards();
+  // A listing comes in pages, and a card can fall between two of them.
+  if (!cards.some(isIt)) cards = await board.listCards();
+  const found = cards.find(isIt);
+  if (found !== undefined) return found;
+  const parent = cards.find(({ id }) => id === card.id) ?? card;
+  const description = subTicketText(parent, split, n);
+  const made = await board.createTask({ title: split.pieces[n - 1].name, description, column: COLUMN.backlog });
+  return { ...made, parentId: null };
+}
+
+// Those of a split that was done again, or one that was made twice.
+export async function putOlderOnesAway(
+  o: CycleOptions,
+  board: Board,
+  card: Card,
+  made: readonly string[],
+): Promise<void> {
+  const isOlder = ({ ticket, column, description }: Card) =>
+    isPieceOf(card, description) && !made.includes(ticket) && TO_BE_BUILT.has(column);
+  const why = `Not built: ${card.ticket} is now split into ${made.join(', ')}`;
+  for (const older of (await board.listCards()).filter(isOlder)) {
+    await onCard(o, older.ticket, () => board.moveCard(older.id, COLUMN.backlog, why));
+  }
+}
+```
+
+##### 4.3 The changes in files that exist
+
+The diff of the copy, on top of task 5a.
+
+```diff
+diff --git a/lib/board.ts b/lib/board.ts
+--- a/lib/board.ts
++++ b/lib/board.ts
+@@ -355,2 +355,12 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
+ 
++  // Not idempotent, as Kaneo takes the same text twice.
++  async function createTask({ title, description, column }: { title: string; description: string; column: string }):
++    Promise<Pick<Card, 'id' | 'number' | 'ticket'>> {
++    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
++    if (!slug) throw new Error(`no column named ${column}`);
++    const { id, number } = await client.request('POST', `/task/${projectId}`,
++      { title, description, priority: 'no-priority', status: slug });
++    return { id, number, ticket: await ticketOf(number) };
++  }
++
+   async function createCard({ type, title, description = '', column = COLUMN.backlog, parent }: {
+@@ -361,6 +371,3 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
+     }
+-    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
+-    if (!slug) throw new Error(`no column named ${column}`);
+-    const task = await client.request('POST', `/task/${projectId}`,
+-      { title, description, priority: 'no-priority', status: slug });
++    const task = await createTask({ title, description, column });
+     await attachLabel(task, `type:${type}`);
+@@ -445,3 +452,5 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
+     const [source, dest] = [await target(sourceRef), await target(targetRef)];
+-    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType });
++    // 409: the link is there already, as when the answer to an earlier try was lost.
++    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType })
++      .catch((err) => { if (err.status !== 409) throw err; });
+     await log(source.number, `link — ${relationType} ${await ticketOf(dest.number)}`);
+@@ -520,3 +529,3 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
+   return {
+-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
++    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createTask, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
+diff --git a/lib/team/build-phases.ts b/lib/team/build-phases.ts
+--- a/lib/team/build-phases.ts
++++ b/lib/team/build-phases.ts
+@@ -9,2 +9,3 @@ import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
+ import { nextStep } from './core/decisions/next-step.ts';
++import { splitToMake } from './core/decisions/pieces.ts';
+ import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
+@@ -22,2 +23,3 @@ import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from
+ import { reasonOf } from './session-result.ts';
++import { makeSubTickets } from './sub-tickets.ts';
+ import { takeUp } from './take-up.ts';
+@@ -66,2 +68,3 @@ type RolePhase = PhaseOf<
+   | 'making-card'
++  | 'making-sub-tickets'
+ >;
+@@ -88,2 +91,4 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
+       return makeNewCard(build, ctx, phase);
++    case 'making-sub-tickets':
++      return makeSubTickets(build, ctx, phase);
+   }
+@@ -161,2 +166,6 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>):
+   const { branch, progress } = build;
++  // Before any role starts, so that its notes name the sub-tickets.
++  if (splitToMake(progress.events) !== null) {
++    return { phase: { kind: 'making-sub-tickets', made: [], then: phase } };
++  }
+   const worktree = worktreeOf(build);
+diff --git a/lib/team/build.ts b/lib/team/build.ts
+--- a/lib/team/build.ts
++++ b/lib/team/build.ts
+@@ -50,2 +50,4 @@ export type Phase =
+   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
++  // The card was split. `made` are the sub-tickets so far, and `then` is where the card goes on.
++  | { kind: 'making-sub-tickets'; made: readonly string[]; then: Extract<Phase, { kind: 'between' }> }
+   // `isSaved`: the unfinished files of the role are committed.
+diff --git a/lib/team/core/criteria.ts b/lib/team/core/criteria.ts
+--- a/lib/team/core/criteria.ts
++++ b/lib/team/core/criteria.ts
+@@ -1,2 +1,2 @@
+-import { sectionsUnder } from './markdown.ts';
++import { FENCE_PLACEHOLDER, sectionsUnder } from './markdown.ts';
+ import type { Refusal } from './types.ts';
+@@ -15,3 +15,20 @@ export function criteriaOf(description: string): string[] | Refusal {
+   const [section] = sections;
+-  return readNumbers(section.filter((line) => TOP_LEVEL_ITEM.test(line) || CHECKBOX.test(line)));
++  return readNumbers(section.filter(isItem));
++}
++
++// Each criterion with the lines under it, as on the card. One that can't be found is left out.
++export function criteriaTexts(description: string): ReadonlyMap<string, string> {
++  const sections = sectionsUnder(HEADING, description);
++  if ('refused' in sections) return new Map();
++  const texts = new Map<string, string>();
++  let id: string | undefined;
++  for (const line of sections.flat().filter((one) => one !== '' && one.trim() !== FENCE_PLACEHOLDER)) {
++    if (isItem(line)) id = NUMBERED_CHECKBOX.exec(line)?.[1];
++    if (id !== undefined) texts.set(id, [texts.get(id), line].filter((one) => one !== undefined).join('\n'));
++  }
++  return texts;
++}
++
++function isItem(line: string): boolean {
++  return TOP_LEVEL_ITEM.test(line) || CHECKBOX.test(line);
+ }
+diff --git a/lib/team/core/decisions/history.ts b/lib/team/core/decisions/history.ts
+--- a/lib/team/core/decisions/history.ts
++++ b/lib/team/core/decisions/history.ts
+@@ -58,2 +58,4 @@ export type CardEvent =
+   | MemoryFull
++  // The sub-tickets of a split card, in the order of its pieces.
++  | { kind: 'split-made'; tickets: readonly string[] }
+   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
+diff --git a/lib/team/core/decisions/pieces.ts b/lib/team/core/decisions/pieces.ts
+--- a/lib/team/core/decisions/pieces.ts
++++ b/lib/team/core/decisions/pieces.ts
+@@ -11,2 +11,4 @@ export type CardSplit = { at: number; pieces: readonly SplitPiece[] };
+ export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' };
++// `session` is that of the report with the split, and `points` are the card's.
++export type SplitToMake = { session: string; points: string; pieces: readonly SplitPiece[] };
+ export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria'>;
+@@ -38,3 +40,29 @@ export function piecesOf(progress: Progress): readonly Piece[] | null {
+   if (split === null) return null;
+-  return split.pieces.map((piece, index) => ({ ...piece, ticket: null, state: stateOf(progress, split, index) }));
++  const tickets = ticketsIn(progress.events) ?? [];
++  return split.pieces.map((piece, index) => ({
++    ...piece,
++    ticket: tickets[index] ?? null,
++    state: stateOf(progress, split, index),
++  }));
++}
++
++// Null when the card is not split, or has its sub-tickets.
++export function splitToMake(events: Events): SplitToMake | null {
++  const split = splitIn(events);
++  if (split === null || ticketsIn(events) !== null) return null;
++  const report = events[split.at];
++  if (!('handoff' in report) || report.handoff.kind !== 'done') return null;
++  const { sessionId: session, fields } = report.handoff;
++  return { session, points: String(fields.points), pieces: split.pieces };
++}
++
++// Right after the split, as what stands last in the events says what the card waits for.
++export function withSplitMade(events: Events, tickets: readonly string[]): Events {
++  const split = splitIn(events);
++  if (split === null) throw new Error('the card is not split, so it has no sub-tickets');
++  return events.toSpliced(split.at + 1, 0, { kind: 'split-made', tickets });
++}
++
++function ticketsIn(events: Events): readonly string[] | null {
++  return events.find((event) => event.kind === 'split-made')?.tickets ?? null;
+ }
+diff --git a/lib/team/core/decisions/questions.ts b/lib/team/core/decisions/questions.ts
+--- a/lib/team/core/decisions/questions.ts
++++ b/lib/team/core/decisions/questions.ts
+@@ -145,2 +145,3 @@ function afterWork(state: State, event: WorkEvent): State {
+     case 'others-committed':
++    case 'split-made':
+       return state;
+diff --git a/lib/team/core/ticket/progress.ts b/lib/team/core/ticket/progress.ts
+--- a/lib/team/core/ticket/progress.ts
++++ b/lib/team/core/ticket/progress.ts
+@@ -34,3 +34,3 @@ export type EventWithoutFacts = Extract<
+ // What temper itself did or met, with its facts.
+-type OwnEvent = Extract<CardEvent, { kind: 'stopped' | 'memory-full' | 'place-unclear' | 'landing-failed' }>;
++type OwnEvent = Extract<CardEvent, { kind: 'stopped' | 'memory-full' | 'split-made' | 'place-unclear' | 'landing-failed' }>;
+ 
+@@ -120,2 +120,4 @@ function ownEventInWords(event: OwnEvent): string {
+       return fullMemory(event);
++    case 'split-made':
++      return `split into ${event.tickets.join(' ')}`;
+     case 'place-unclear':
+diff --git a/lib/team/core/ticket/read-progress.ts b/lib/team/core/ticket/read-progress.ts
+--- a/lib/team/core/ticket/read-progress.ts
++++ b/lib/team/core/ticket/read-progress.ts
+@@ -18,3 +18,3 @@ export type Recorded =
+       CardEvent,
+-      { kind: EventWithoutFacts['kind'] | 'stopped' | 'memory-full' | 'others-committed' | 'place-unclear' }
++      { kind: EventWithoutFacts['kind'] | 'stopped' | 'memory-full' | 'split-made' | 'others-committed' | 'place-unclear' }
+     >;
+@@ -62,2 +62,3 @@ const EVENTS: readonly Reader<Recorded>[] = [
+   ],
++  [whole(`temper: split into (?<ids>${IDS})`), ({ ids }) => ({ kind: 'split-made', tickets: ids.split(' ') })],
+   [whole('temper: could not tell where the card was: (?<json>.+)'), ({ json }) => placeUnclear(textIn(json))],
+diff --git a/lib/team/core/ticket/story-changes.ts b/lib/team/core/ticket/story-changes.ts
+--- a/lib/team/core/ticket/story-changes.ts
++++ b/lib/team/core/ticket/story-changes.ts
+@@ -81,2 +81,3 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
+   'memory-full': 'the memory of a role was full',
++  'split-made': 'temper made the sub-tickets',
+   'place-unclear': 'temper could not tell where the card was',
+diff --git a/lib/team/phase-in-words.ts b/lib/team/phase-in-words.ts
+--- a/lib/team/phase-in-words.ts
++++ b/lib/team/phase-in-words.ts
+@@ -16,2 +16,4 @@ export function phaseInWords(phase: Phase): string {
+       return 'making a new card';
++    case 'making-sub-tickets':
++      return 'making the sub-tickets';
+     case 'between':
+@@ -39,2 +41,4 @@ export function doingInWords(phase: Phase): string {
+       return 'temper is making a new card';
++    case 'making-sub-tickets':
++      return 'temper is making the sub-tickets';
+     case 'between':
+@@ -82,2 +86,3 @@ export function whatFailed(phase: Phase): string {
+   if (phase.kind === 'making-card') return 'temper could not make and link the new card';
++  if (phase.kind === 'making-sub-tickets') return 'temper could not make the sub-tickets';
+   if (phase.kind !== 'saving') return 'temper could not go on with the card';
+@@ -88,2 +93,3 @@ export function detailsOf(phase: Phase): string[] {
+   if (phase.kind === 'making-card') return [`its title is "${phase.wanted.title}"`];
++  if (phase.kind === 'making-sub-tickets') return [`made so far: ${phase.made.join(', ') || 'none'}`];
+   if (phase.kind !== 'saving') return [];
+diff --git a/lib/workflow.ts b/lib/workflow.ts
+--- a/lib/workflow.ts
++++ b/lib/workflow.ts
+@@ -10,3 +10,3 @@ type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
+ export const COLUMNS = Object.values(COLUMN);
+-export const LABEL = Object.freeze({ readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused' });
++export const LABEL = Object.freeze({ readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket' });
+ export const ROLE_LABEL = 'role:';
+```
+
+##### 4.4 The fake Kaneo
+
+```diff
+diff --git a/test/helpers/fake-kaneo.mjs b/test/helpers/fake-kaneo.mjs
+--- a/test/helpers/fake-kaneo.mjs
++++ b/test/helpers/fake-kaneo.mjs
+@@ -240,2 +240,3 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
+         state.tasks = state.tasks.filter((t) => t !== task);
++        state.relations = state.relations.filter((r) => r.sourceTaskId !== a && r.targetTaskId !== a);
+         return [200, { success: true }];
+@@ -296,2 +297,4 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
+       case 'POST task-relation': {
++        if ([body.sourceTaskId, body.targetTaskId].some((id) => !state.tasks.some((t) => t.id === id))) return [404, { message: 'Target task not found', code: 'NOT_FOUND' }];
++        if (state.relations.some((r) => r.sourceTaskId === body.sourceTaskId && r.targetTaskId === body.targetTaskId && r.relationType === body.relationType)) return [409, { message: 'This relation already exists', code: 'CONFLICT' }];
+         state.addRelation(body.sourceTaskId, body.targetTaskId, body.relationType);
+```
+
+##### 4.5 The order of the writes
+
+1. The Tech lead's report is on the card, with PROGRESS (as today).
+2. For each piece: look for it in the listing, twice when it is missing; make it in Backlog; label `sub-ticket`; label `type:story`; link to the parent; move to Ready.
+3. Old ones to Backlog, with a line that says why.
+4. STATUS and PROGRESS with `temper: split into KAN-41 KAN-42`, in one write of the ticket.
+5. Back to `between`, and the next role starts.
+
+| When | What follows |
+|---|---|
+| Kaneo is down, at any write | the parent's STATUS says what temper waits for; the next poll does the step again and finds what is there |
+| Kaneo makes it and loses the answer | the same |
+| temper is killed, at any point | the next start Blocks the card as cut off, as today. Ready brings it on, and the phase starts from the first piece and finds them all |
+| Kaneo refuses for good | the parent is Blocked: "temper could not make the sub-tickets", the reason, and which were made. Ready tries again |
+| The user moves the parent | the pieces of this tick are still made. At the next poll the card is let go |
+| The user moves a sub-ticket | it stays there |
+
+In the copy, each of the 12 writes for two pieces was made to fail before it was done and after it, with and without a new start: 48 runs, each with the same board at the end as a run without a fault. Also seen there: a user's move to Backlog stays after a new start, a second split puts the old ones in Backlog, and a listing that misses a card once makes no second one.
+
+##### 4.6 The phase
+
+`{ kind: 'making-sub-tickets'; made: readonly string[]; then: PhaseOf<'between'> }`. It is not in `ON_THE_WAY_OUT` and not in `WAITS_FOR_THE_NEXT_TICK`. `then` keeps `lastAtWork` and `mayHaveFiles`, so the check of the worktree is the same as without a split.
+
+##### 4.7 Order of steps
+
+1. The fake Kaneo (4.4) and `board.link`, with its test in `team-fix-rounds` or `board.test.mjs` seen failing first.
+2. The event: `history.ts`, `questions.ts`, `progress.ts`, `read-progress.ts`, `story-changes.ts`, `pieces.ts`.
+3. `criteria.ts`, `core/ticket/sub-ticket.ts`.
+4. `board.createTask`, `LABEL.subTicket`, `sub-tickets.ts`, with the test of the module.
+5. `build.ts`, `build-phases.ts`, `phase-in-words.ts`, then the few whole builds and the watcher test.
+6. Task 5b's whole builds: tickets in the notes and more cards on the board.
+7. Commit `feat(TEMPER-127): make the sub-tickets of a split card`.
+
+##### 4.8 Tests, each seen failing
+
+**Pure, milliseconds**
+
+`team-progress`, `team-story-changes`: `split-made` in the tables; the line `- temper: split into KAN-41 KAN-42`; also with a key that has a dash.
+`team-pieces`
+- `splitToMake`: null without a split and after `split-made`; the session, the points and the pieces for a split in a first plan and in an answer.
+- `withSplitMade` puts it right after the split, also with `stopped` and `place-unclear` behind it.
+- S4: a card that stops before its look has begun, then `goOnWith`: the user's answer goes to the role that stopped.
+- `piecesOf` and both notes have the tickets after it, and `pieceToPlan` too.
+
+`team-questions`: a split in an answer, then `split-made`: the same role goes on in the same round.
+`team-walk-the-chain`: a history with `split-made` through `assertGoesOnTheSame`; when it was dropped with the newest code (task 5's S1), `splitToMake` gives the same session again.
+`team-criteria`: the texts with the lines under them; the user took one out; the numbers have a gap; no section.
+`team-sub-ticket.test.ts` (new): the exact text; a criterion without a text; `isPieceOf` for another parent, KAN-1 against KAN-10, and a person's card; the STATUS line for two and three pieces, for 1 point, and with markup in a name.
+`team-phase-in-words`: the new phase.
+
+**The module on the fake Kaneo, no git and no Claude: `team-sub-tickets.test.mjs` (new), a few seconds**
+- two sub-tickets with the exact text, order, labels, parent and column.
+- in a loop over every write: it fails before it is done, or is done and the answer is lost; then the step is done again by the same board, and by a new one from the first piece (killed). The board is the same as after a clean run. The test counts the writes of the clean run, so a new write is tried too.
+- S2: the user moves one to Backlog, to Done and to Grilling, and all is done again: it stays.
+- S3: a listing without it once; and two with the same first line: the lower number is kept, the other goes to Backlog.
+- a second split: the old ones in Ready go to Backlog with the reason, one in Done stays, and one that Kaneo refuses to move is a note.
+- a secret in a name is not on the board. This one goes through `makeSubTickets`.
+
+`board.test.mjs`: the same link twice is no failure, a link to a deleted card is; `createTask` gives the ticket and no label.
+
+**Whole builds on `buildRig`: `team-sub-tickets-build.test.mjs` (new), about five builds**
+- a split in the first plan: the notes and PROGRESS have the tickets, STATUS has the "Split into" line, and the Engineer starts after them.
+- a split in an answer: the sub-tickets are there before the Engineer who waited goes on in his round.
+- Kaneo refuses the second for good (400 on its `POST task`): Blocked with the reason and "made so far: KAN-2"; then Ready, and one of each.
+- Kaneo is down at the second, and the user moves the parent to Backlog: no more are made, and the card is let go. Back in In Progress there is one of each.
+- PROGRESS is gone from the card: the same sub-tickets are found before the Architect looks, and `cardSplitIn` gives the same tickets as before.
+
+**The whole watcher: `watch-sub-tickets.test.mjs` (new), one test**
+- killed between the first and the second (`killedWhen`), started again, Blocked as cut off, Ready: one sub-ticket for each piece, and the Engineer starts. The Engineer hangs, so that the parent stays In Progress and task 7 is not needed.
+
+The rest of the whole-watcher tests belong to task 7, in the same file. Three new files move the CI split: estimate it with `fit/with-new.mjs` before the push.
+
+##### 4.9 What later tasks get
+
+- Task 7: `Piece.ticket` is null until `split-made`. Leave alone a sub-ticket whose ticket is in no piece: it is half made, or of an old split. Until task 7, a sub-ticket in Ready is claimed and Blocked once its parent has left In Progress and Blocked. **So nothing may be released between 6 and 7.**
+- Task 8: a sub-ticket's first move, Backlog to Ready, is the bot's. A move by the user before `split-made` is only in the history, which task 8 reads anyway.
+- Task 9: `Piece.ticket` is a ticket and not an id. The id comes from task 7's `ctx.subTickets`.
+
+
 ## Task 9: what task 4 leaves for it
 
 - All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
