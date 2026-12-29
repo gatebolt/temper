@@ -62,7 +62,7 @@ export type EndedRole = {
   wasStuck: boolean;
   full: FullSession | null; // null: its memory was not full, or temper let it go on after that
   filled: MemoryFull | null; // for the card's events
-  savedAt: string | null; // the commit with the unfinished work of a role stopped for its full memory
+  savedAt: string | null; // the commit with the unfinished work that temper saved
   isWorkSaved: boolean; // temper made a commit of that work
   estimates: string | null; // of the tasks in its new plan
   trouble: Trouble | null; // with Claude, and not with what the role did
@@ -143,7 +143,7 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
       return { ...role, report, savedAt, isWorkSaved: saved !== null, filled };
     }
     if (question !== null) {
-      return { ...role, report, asked: { handoff: question, endCommit: team.worktree.head() } };
+      return { ...role, report, savedAt: saved, asked: { handoff: question, endCommit: team.worktree.head() } };
     }
     if (role.problem !== null || result.kind !== 'accepted' || result.handoff.kind !== 'done') {
       return { ...role, report };

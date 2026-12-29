@@ -6,7 +6,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { readStopSteps } from '../lib/watch/stop-steps.ts';
 import { architectOf, bash, GOOD_WORK, HANG, TWO_TASKS, workOnTwoTasks, writeFile } from './helpers/build-rig.mjs';
 import { isWriteOnCard } from './helpers/each-write.mjs';
-import { session } from './helpers/fix-sessions.mjs';
+import { asksUser, session } from './helpers/fix-sessions.mjs';
 import {
   building, FILLS_UP, FULL, HALF, inRepo, killedWhen, poll, pollUntil, progressOf, QUOTES, savedAt, SLUG, splitsInto,
   statusOf, timesRan, TRIES, untilBlocked, untilFull, untilRole, whatTemperDid,
@@ -190,6 +190,23 @@ describe('FULL MEMORY on the card', { concurrency: 1 }, () => {
       assert.deepEqual([whatTemperDid(t), t.needsYou('s')], [[], []]);
     });
   }
+
+  test('a role that fills up and asks a question before temper looks has a block with the commit of its unfinished work', async () => {
+    const until = {};
+    const t = await building((rig) => {
+      until.noPolls = gate(rig);
+      const draft = writeFile(designPath(SLUG), 'half a design');
+      return { 'architect card': [until.noPolls.closed, FULL, draft, ...session(asksUser('architect'))] };
+    });
+    await untilRole(t, 'architect card');
+    until.noPolls.open();
+    await waitFor(() => !memoOf(t.opts).build.isRunning(), 'the Architect to end');
+    await untilBlocked(t);
+    assert.deepEqual(didAndResult(t), [[HAD_ENDED, 'the Architect asked a question']]);
+    const [saved] = /[\da-f]{7}$/.exec(recorded(t, 'saved')[0]) ?? [];
+    assert.ok(saved, recorded(t, 'saved')[0]);
+    assert.equal(inRepo(t, 'show', `${saved}:${designPath(SLUG)}`), 'half a design');
+  });
 
   test('files that can not be saved at a split: the block does not say that the Tech lead was asked', async () => {
     const t = await building({ 'engineer 1': [bash('git checkout -q -b mine'), ...FILLS_UP] });
