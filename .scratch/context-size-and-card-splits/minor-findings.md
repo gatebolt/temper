@@ -26,3 +26,4 @@
 25. (Task 5a) `pieces.ts`, `pieceOfTask`: `at` is the place of a piece there, and of an event everywhere else. Call it `index`.
 26. (Task 5a) `split-checks.ts`, `criteriaProblem`: "C3, C4 is not finished and in no piece" is wrong for more than one.
 27. (Task 5a) No test splits the card in a decision. It works in a probe.
+28. (Task 5a, re-review) No test that a question of a role on the whole card, or a gate in doubt, ends the last piece.
