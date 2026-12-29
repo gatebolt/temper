@@ -672,8 +672,741 @@ Nothing stands in the way of tasks 5 to 9. For task 9: numbers and `see full: <n
 - The Tech lead's brief needs a short section on the note about a full memory.
 - `split-into: 1` leaves the task whole and is only accepted with a word of the user. The brief's section on a full memory must say so, and that the user is asked first.
 
+## Task 5: corrections after the attack on its design
+
+They win over the text of task 5 in plan.md.
+
+#### 2. Serious findings
+
+**S1. A split can be lost at a restart, and half of the card is then never built.** `withNewestCodeReviewed` (`walk-the-chain.ts`) drops all events after the newest round of an Engineer that built something. The plan on the branch is kept on purpose (test "a plan and a design that a dropped answer changed are kept").
+Course: the Reviewer of task 2 asks the Tech lead, who answers with a split. temper is restarted, the Reviewer's report can't be read, and there is code since then. The split is dropped, its plan stays, and that plan has only the first piece. **Proven in the copy:** the order is then `reviewer 2 r1, tech-writer card r1, merge-base, qa card r1 ...`, and the second piece is never planned.
+Correction: reports that plan a piece are kept, as `round` events after the last build. With it the same script gives `reviewer 2 r1, tech-lead card r3, engineer 3 r1 ...`.
+
+**S2. An edit of the parent's criteria Blocks a split card for nothing** (Review Focus 4). `provenBranch` reads the criteria before the walk, and gives up when they can't be read. The user takes C2 out and does not number the rest again; temper restarts; "temper cannot read what to build". An edit that can be read is wrong too: QA would be asked for the new list.
+Correction: read them after the walk, and only for a card that is not split. A split card takes `criteriaThatCount(progress)`.
+
+**S3. The only right plan would be refused after a half-way split.** Task 1 is finished and covers C1 and C2. Task 3, not started, covers C2 as well. So C2 is not finished and goes in the second piece. Task 1 must stay as it is, so the plan of the first piece names C2, which is in no piece planned so far. If names are checked against the pieces so far, that plan is refused twice and the card is Blocked. If only coverage by any task is checked, the opposite happens later: the plan of the second piece passes without a task for C2.
+Correction: names are checked against every criterion that counts. Coverage is checked for each piece, by tasks that were not finished before the split.
+
+**S4. A piece that is done would go back to being built, and a fix would move a piece.** With pieces told apart by criteria alone, a task that a decision adds after the Check, for C1, belongs to the first piece. That piece is then unfinished again, and task 7 would take its sub-ticket out of Done.
+Correction: a piece ends at the event where the next piece was planned or the docs began. A task that starts after that is the parent's, whatever its criteria.
+
+**S5. The split's numbers of `split-into` go to other tasks.** `tasksFromSplits` keeps numbers. After a full memory on task 2 (tasks 2, 3 and 4 come from it), a card split gives a new plan where task 3 is something else. That Engineer reads "a session's memory was full before on this task", may leave out its failing test, and at its first full memory the user is asked in place of a split. This was minor 6, rare; with card splits it is the normal case.
+Correction: at the card's split, the numbers of tasks that have not started are dropped. In the other order nothing is needed, as pieces hold no task numbers.
+
+**S6. Refusing a second split by `splitProblem` alone tells the Tech lead the wrong thing first.** After a split the start message would still say "split, required when points is 8 or 13". The Tech lead that sizes a piece at 8 must then give a split, which is refused, and with the second try the card is Blocked for a refused report, not with `tooManyPoints` as story 37 asks.
+Correction: `keys()` has no `split` on a card that is split already, and `points: 8` stands alone there. It knows this from the `card-split` note, or from the note `plan-piece`.
+
+**S7. After "build it as it is", the card would be Blocked for ever.** Once a piece is over 5 points the user is asked. If they say that it goes on as it is, the Tech lead can only give 8 again, which stops again. Task 3 had the same with `split-into: 1`.
+Correction: one sentence in the rules: then plan it and give 5 points.
+
+**S8. The brief has no room.** It has 499 of 500 words, and needs the split, the next piece and the full memory. As written in the plan, `team-briefs` goes red.
+Correction: the rules of a split move to the rules block, where story 27 wants them. The new brief in 4B has exactly 500 words and no prose problem, by the repo's own functions.
+
+**S9. `ticket: string` in the note can't be made in task 5.** There is no sub-ticket before task 6, and `turnAfter` works out steps ahead of `split-made` later too.
+Correction: `ticket: string | null`. The line shows the ticket only when there is one.
+
+#### 4. The corrected design
+
+**The seam.** 5a has the pure half: which pieces, which is next, the checks, the notes, the walk. Nothing in production can reach it, because a report with `split:` still Blocks the card. 5b changes what the Tech lead may report and calls 5a. Each part passes by itself: 5a changes no key, rule, brief or prompt.
+
+**Rulings that the user could overrule**
+- `Ruling:` a piece is "being built" from the moment its plan is accepted. The plan says from its first task, which starts seconds later.
+- `Ruling:` a card that is split already gets a standing note `Split card:` for the Tech lead, the Tech writer, QA and the Check. It lists the pieces and the criteria that count. The start message lists the criteria too.
+- `Ruling:` over 5 points after the split, the user may let the piece go on as it is. The Tech lead then writes 5.
+- `Ruling:` a task whose criteria are all from finished work, added while a piece is built, is allowed and belongs to the parent.
+- `Ruling:` tasks added once the docs have begun are not checked for their piece.
+
+#### 4A. Part 5a: work out the pieces
+
+Files: new `core/decisions/pieces.ts`, `core/decisions/split-checks.ts`; changed `core/split.ts`, `core/types.ts`, `core/note.ts`, `core/retry-note.ts`, `core/roles/tech-lead.ts` (one export), `core/decisions/history.ts`, `step-notes.ts`, `next-step.ts`, `when-full.ts`, `walk-the-chain.ts`, `stops.ts` (one import), `scripts/eval-shapes.ts`. Paths are in `lib/team/`.
+
+##### 4A.1 `core/decisions/pieces.ts`
+
+```ts
+import { itemsOf } from '../handoff-lines.ts';
+import type { PlanTask } from '../plan.ts';
+import { ANSWER } from '../roles/answer.ts';
+import { SPLIT } from '../roles/tech-lead.ts';
+import { readSplit, type SplitPiece } from '../split.ts';
+import type { CardSplitNote, DoneHandoff, Role, TaskRef } from '../types.ts';
+import { finishedTasks, startedTasks, type CardEvent, type Progress } from './history.ts';
+
+// `at` is the place of the report that split the card in its events.
+export type CardSplit = { at: number; pieces: readonly SplitPiece[] };
+export type Piece = SplitPiece & { ticket: string | null; state: 'waiting' | 'being-built' | 'done' };
+export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria'>;
+
+type Events = readonly CardEvent[];
+
+export function splitIn(events: Events): CardSplit | null {
+  for (const [at, event] of events.entries()) {
+    if (event.kind !== 'round' && event.kind !== 'answered') continue;
+    const pieces = piecesIn(event.handoff);
+    if (pieces !== null) return { at, pieces };
+  }
+  return null;
+}
+
+export function piecesIn({ role, fields }: DoneHandoff): SplitPiece[] | null {
+  if (role !== 'tech-lead' || fields[SPLIT.key] === undefined) return null;
+  const pieces = readSplit(itemsOf(fields[SPLIT.key]));
+  return 'refused' in pieces ? null : pieces;
+}
+
+// Splits the card, or plans its next piece.
+export function plansPiece(handoff: DoneHandoff): boolean {
+  return piecesIn(handoff) !== null || isPlanOfItsOwn(handoff);
+}
+
+export function piecesOf(progress: Progress): readonly Piece[] | null {
+  const split = splitIn(progress.events);
+  if (split === null) return null;
+  return split.pieces.map((piece, index) => ({ ...piece, ticket: null, state: stateOf(progress, split, index) }));
+}
+
+export function pieceOfTask(progress: Progress, task: TaskRef): Piece | null {
+  const split = splitIn(progress.events);
+  if (split === null) return null;
+  const index = split.pieces.findIndex((_, one) => tasksOf(progress, split, one).some(({ n }) => n === task));
+  return piecesOf(progress)?.[index] ?? null;
+}
+
+export function pieceToPlan(progress: Progress): Piece | null {
+  const pieces = piecesOf(progress) ?? [];
+  if (pieces.some(({ state }) => state === 'being-built')) return null;
+  return pieces.find(({ state }) => state === 'waiting') ?? null;
+}
+
+// The split's own report plans the first.
+export function plannedPieces(events: Events, { at }: CardSplit): number {
+  return 1 + laterPlans(events, at).length;
+}
+
+// Those of the split and of the work before it, or those on the card when it is not split.
+export function criteriaThatCount({ plan, events }: Progress, onCard: readonly string[]): string[] {
+  const split = splitIn(events);
+  if (split === null) return [...onCard];
+  const before = startedTasks({ plan, events: events.slice(0, split.at) });
+  const all = [...before, ...split.pieces].flatMap(({ criteria }) => criteria);
+  return [...new Set(all)].sort((one, other) => numberOf(one) - numberOf(other));
+}
+
+export function cardSplitIn(progress: Progress): ToldOfSplit | null {
+  const pieces = piecesOf(progress);
+  if (pieces === null) return null;
+  return {
+    pieces: pieces.map(({ name, criteria, ticket }) => ({ name, criteria, ticket })),
+    criteria: criteriaThatCount(progress, []),
+  };
+}
+
+export function hasDocsStarted(events: Events): boolean {
+  return docsAt(events) !== null;
+}
+
+const numberOf = (criterion: string): number => Number(criterion.slice(1));
+
+function stateOf(progress: Progress, split: CardSplit, index: number): Piece['state'] {
+  const { events } = progress;
+  if (index >= plannedPieces(events, split)) return 'waiting';
+  if (endOf(events, split, index) !== null) return 'done';
+  const finished = new Set(finishedTasks(progress).map(({ n }) => n));
+  return tasksOf(progress, split, index).every(({ n }) => finished.has(n)) ? 'done' : 'being-built';
+}
+
+// A task that starts after the piece was done is the card's own, whatever its criteria are.
+function tasksOf({ plan, events }: Progress, split: CardSplit, index: number): PlanTask[] {
+  if (index >= plannedPieces(events, split)) return [];
+  const end = endOf(events, split, index);
+  const tasks = end === null ? (plan ?? []) : startedTasks({ plan, events: events.slice(0, end) });
+  const before = new Set(finishedTasks({ plan, events: events.slice(0, split.at) }).map(({ n }) => n));
+  return tasks.filter(({ n, criteria }) => !before.has(n) && isWithin(criteria, split.pieces[index]));
+}
+
+export function isWithin(criteria: readonly string[], piece: SplitPiece): boolean {
+  return criteria.every((id) => piece.criteria.includes(id));
+}
+
+// Where the next piece was planned, or the docs began, as temper does both only once every task is finished.
+function endOf(events: Events, { at }: CardSplit, index: number): number | null {
+  return laterPlans(events, at)[index] ?? docsAt(events);
+}
+
+function laterPlans(events: Events, splitAt: number): number[] {
+  return events.flatMap((event, at) =>
+    at > splitAt && event.kind === 'round' && isPlanOfItsOwn(event.handoff) ? [at] : [],
+  );
+}
+
+// Never a decision or an answer that changes the plan.
+function isPlanOfItsOwn({ role, fields }: DoneHandoff): boolean {
+  return role === 'tech-lead' && fields.plan !== undefined && fields[ANSWER.key] === undefined;
+}
+
+function docsAt(events: Events): number | null {
+  const at = events.findIndex((event) => roleOf(event) === 'tech-writer');
+  return at === -1 ? null : at;
+}
+
+function roleOf(event: CardEvent): Role | null {
+  if ('handoff' in event) return event.handoff.role;
+  return event.kind === 'memory-full' ? event.worker.role : null;
+}
+```
+
+##### 4A.2 `core/decisions/split-checks.ts`
+
+```ts
+import type { PlanTask } from '../plan.ts';
+import { MOST_POINTS, type SplitPiece } from '../split.ts';
+import { finishedTasks, startedTasks, type Progress } from './history.ts';
+import { hasDocsStarted, isWithin, type CardSplit } from './pieces.ts';
+
+type Before = { criteria: readonly string[]; progress: Progress };
+type PlannedPieces = { split: CardSplit; planned: number; progress: Progress };
+
+// `criteria` are those on the card, and `progress` is from before the split.
+export function splitProblem(pieces: readonly SplitPiece[], before: Before): string | null {
+  return sizeProblem(pieces) ?? criteriaProblem(pieces, before) ?? startedTaskProblem(pieces, before);
+}
+
+function sizeProblem(pieces: readonly SplitPiece[]): string | null {
+  if (pieces.length < 2) return 'split: a card is split into two pieces or more';
+  const big = pieces.find(({ points }) => points > MOST_POINTS);
+  return big === undefined
+    ? null
+    : `split: the piece ${big.name} has ${big.points} points, and a piece has ${MOST_POINTS} at most`;
+}
+
+function criteriaProblem(pieces: readonly SplitPiece[], { criteria, progress }: Before): string | null {
+  const inPieces = pieces.flatMap((piece) => piece.criteria);
+  const twice = inPieces.find((id, index) => inPieces.indexOf(id) !== index);
+  if (twice !== undefined) return `split: ${twice} is there twice, and each criterion is in one piece`;
+  const unknown = inPieces.find((id) => !criteria.includes(id));
+  if (unknown !== undefined) return `split: ${unknown} is not a criterion on the card`;
+  const finished = finishedCriteria(progress);
+  const again = inPieces.find((id) => finished.has(id));
+  if (again !== undefined) return `split: ${again} is finished already, so it goes in no piece`;
+  const left = criteria.filter((id) => !finished.has(id) && !inPieces.includes(id));
+  return left.length === 0 ? null : `split: ${left.join(', ')} is not finished and in no piece`;
+}
+
+// Finished once every task that covers it is.
+function finishedCriteria(progress: Progress): Set<string> {
+  const finished = finishedTasks(progress);
+  const open = new Set((progress.plan ?? []).filter((task) => !finished.includes(task)).flatMap(criteriaOfTask));
+  return new Set(finished.flatMap(criteriaOfTask).filter((id) => !open.has(id)));
+}
+
+const criteriaOfTask = ({ criteria }: PlanTask): string[] => criteria;
+
+function startedTaskProblem([first]: readonly SplitPiece[], { criteria, progress }: Before): string | null {
+  const finished = finishedTasks(progress);
+  for (const task of startedTasks(progress).filter((one) => !finished.includes(one))) {
+    const outside = task.criteria.filter((id) => criteria.includes(id) && !first.criteria.includes(id));
+    if (outside.length > 0) {
+      return `split: task ${task.n} has been started, so the first piece must have ${outside.join(', ')} too`;
+    }
+  }
+  return null;
+}
+
+export function pieceTasksProblem(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): string | null {
+  const { plan, events } = progress;
+  const soFar = split.pieces.slice(0, planned);
+  const numbersOf = (tasks: readonly PlanTask[]) => new Set(tasks.map(({ n }) => n));
+  const finished = numbersOf(finishedTasks(progress));
+  const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
+  const isInOnePiece = ({ criteria }: PlanTask) =>
+    soFar.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
+  const mixed = hasDocsStarted(events) ? undefined : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
+  if (mixed !== undefined) {
+    return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
+  }
+  for (const piece of soFar) {
+    const covered = after.filter((task) => !before.has(task.n) && isWithin(task.criteria, piece)).flatMap(criteriaOfTask);
+    const left = piece.criteria.filter((id) => !covered.includes(id));
+    if (left.length > 0) return `no task of the piece ${piece.name} covers ${left.join(', ')}`;
+  }
+  return null;
+}
+
+function isInPiece(id: string, { pieces }: CardSplit): boolean {
+  return pieces.some(({ criteria }) => criteria.includes(id));
+}
+```
+
+Also in this file, for 5b (not in the copy):
+
+```ts
+// Null when the card is not split. A report with a split plans the first piece.
+export function piecesPlannedBy(handoff: DoneHandoff, note: Note | null, progress: Progress): PlannedPieces | null {
+  const made = piecesIn(handoff);
+  if (made !== null) return { split: { at: progress.events.length, pieces: made }, planned: 1, progress };
+  const split = splitIn(progress.events);
+  if (split === null) return null;
+  const planned = plannedPieces(progress.events, split) + (note?.reason === 'plan-piece' ? 1 : 0);
+  return { split, planned, progress };
+}
+```
+
+##### 4A.3 The changes in files that exist
+
+This is the diff of the copy. Run prettier over it. `split.ts` gets `MOST_POINTS`, and `stops.ts` imports it in place of its own.
+
+```diff
+--- a/scripts/eval-shapes.ts
++++ b/scripts/eval-shapes.ts
+@@ -86,2 +86,3 @@
+   'memory-full': { task: isWholeAboveZero, tokens: isSizeOrNull, commits: isTextOrNull },
++  'plan-piece': { name: isText, criteria: isFilledTextList, ticket: isTextOrNull },
+ };
+@@ -103,2 +104,8 @@
+   'task-split': {},
++  'card-split': {
++    pieces: (value) =>
++      Array.isArray(value) &&
++      value.every((piece) => hasFields(piece, { name: isText, criteria: isFilledTextList, ticket: isTextOrNull })),
++    criteria: isFilledTextList,
++  },
+ };
+--- a/lib/team/core/retry-note.ts
++++ b/lib/team/core/retry-note.ts
+@@ -2,5 +2,5 @@
+ import { QUESTION } from './handoff-lines.ts';
+-import { valueOrListLines } from './line-format.ts';
++import { listLines, valueOrListLines } from './line-format.ts';
+ import { headerLines } from './parties.ts';
+-import type { Answered, FailedTryNote, MemoryFullNote, RetryNote, TaskSplitNote } from './types.ts';
++import type { Answered, CardSplitNote, FailedTryNote, MemoryFullNote, PieceOfCard, RetryNote, TaskSplitNote } from './types.ts';
+ 
+@@ -15,2 +15,3 @@
+ const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
++const WHICH_CRITERIA_COUNT = 'what to know: these criteria count, whatever the card lists since then.';
+ const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
+@@ -58,2 +59,4 @@
+       return taskSplitText(note);
++    case 'card-split':
++      return cardSplitText(note);
+   }
+@@ -79,2 +82,17 @@
+ 
++export function pieceInWords({ name, criteria, ticket }: PieceOfCard): string {
++  return `${oneLine(name)}${ticket === null ? '' : ` (${ticket})`} — ${criteria.join(', ')}`;
++}
++
++function cardSplitText(note: CardSplitNote): string {
++  return [
++    'Split card:',
++    ...headerLines({ ...note, from: 'watcher' }),
++    whyLine('the card was too big, so its pieces are built one after another on this branch'),
++    ...listLines('pieces', note.pieces.map(pieceInWords)),
++    `criteria: ${note.criteria.join(', ')}`,
++    WHICH_CRITERIA_COUNT,
++  ].join('\n');
++}
++
+ function failedTryLines(title: string, note: FailedTryNote): string[] {
+--- a/lib/team/core/note.ts
++++ b/lib/team/core/note.ts
+@@ -5,3 +5,3 @@
+ import { headerLines, taskText } from './parties.ts';
+-import { fullMemoryLines, isOnSplitTask, retryNoteText } from './retry-note.ts';
++import { fullMemoryLines, isOnSplitTask, pieceInWords, retryNoteText } from './retry-note.ts';
+ import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext } from './types.ts';
+@@ -30,2 +30,3 @@
+   'memory-full': 'Memory full:',
++  'plan-piece': 'Plan the next piece:',
+ };
+@@ -103,2 +104,4 @@
+       return fullMemoryLines(note);
++    case 'plan-piece':
++      return [`piece: ${pieceInWords(note)}`];
+     case 'qa-level':
+--- a/lib/team/core/split.ts
++++ b/lib/team/core/split.ts
+@@ -3,2 +3,4 @@
+ 
++export const MOST_POINTS = 5; // of a card or a piece
++
+ export type SplitPiece = { points: number; name: string; criteria: string[] };
+--- a/lib/team/core/types.ts
++++ b/lib/team/core/types.ts
+@@ -40,2 +40,3 @@
+ export type Questions = [string, ...string[]];
++export type Criteria = readonly [string, ...string[]];
+ export type Note = NoteHeader &
+@@ -67,2 +68,4 @@
+     | { reason: 'memory-full'; task: number; tokens: number | null; commits: ReviewRange | null }
++    // The Tech lead plans the next piece of a split card.
++    | { reason: 'plan-piece'; name: string; criteria: Criteria; ticket: string | null }
+   );
+@@ -161,3 +164,12 @@
+ export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
+-export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote;
++export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
++// `criteria` are all that count, whatever the card says since it was split.
++export type CardSplitNote = {
++  reason: 'card-split';
++  to: Role;
++  about: About;
++  pieces: readonly PieceOfCard[];
++  criteria: readonly string[];
++};
++export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
+ export type Answered = {
+--- a/lib/team/core/roles/tech-lead.ts
++++ b/lib/team/core/roles/tech-lead.ts
+@@ -23,2 +23,4 @@
+ 
++export const SPLIT: KeyRule = { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE };
++
+ const KEYS: readonly KeyRule[] = [
+@@ -27,3 +29,3 @@
+   { key: 'tasks', shape: 'value', required: PLANNED, valueFormat: COUNT },
+-  { key: 'split', shape: 'list', required: TOO_BIG, itemFormat: SPLIT_PIECE },
++  SPLIT,
+ ];
+--- a/lib/team/core/decisions/history.ts
++++ b/lib/team/core/decisions/history.ts
+@@ -178,3 +178,7 @@
+ export function startedTasks({ plan, events }: Progress): PlanTask[] {
+-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerPaused(events, n));
++  return (plan ?? []).filter(({ n }) => isStarted(events, n));
++}
++
++export function isStarted(events: readonly CardEvent[], task: number): boolean {
++  return lastRound(events, 'engineer', task) !== null || hasEngineerPaused(events, task);
+ }
+--- a/lib/team/core/decisions/walk-the-chain.ts
++++ b/lib/team/core/decisions/walk-the-chain.ts
+@@ -18,2 +18,3 @@
+ import { nextStep, type RoleStep, type Step } from './next-step.ts';
++import { plansPiece } from './pieces.ts';
+ import { rolesThatWait, withoutOpenLook, wordOfUser } from './questions.ts';
+@@ -399,4 +400,13 @@
+   const commented = events.slice(builtAt + 1).filter((event) => event.kind === 'commented');
+-  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...commented, ...commentedLater];
++  const plans = events.slice(builtAt + 1).flatMap(planForPieces);
++  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...plans, ...commented, ...commentedLater];
+   return { ...proven, events: kept, provenUpTo: tip };
++}
++
++// The branch keeps the plan, so the card must stay split as that plan has it. A round, as the question before an answer
++// is gone.
++function planForPieces(event: CardEvent): CardEvent[] {
++  return (event.kind === 'round' || event.kind === 'answered') && plansPiece(event.handoff)
++    ? [{ ...event, kind: 'round' }]
++    : [];
+ }
+--- a/lib/team/core/decisions/step-notes.ts
++++ b/lib/team/core/decisions/step-notes.ts
+@@ -15,2 +15,3 @@
+   NoteHeader,
++  PieceOfCard,
+   PrComment,
+@@ -63,2 +64,7 @@
+ 
++export function planPieceNote({ name, criteria, ticket }: PieceOfCard, round: number): Note {
++  const header: NoteHeader = { from: 'watcher', to: 'tech-lead', about: workOf('card', round) };
++  return { ...header, reason: 'plan-piece', name, criteria: atLeastOne(criteria), ticket };
++}
++
+ export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
+--- a/lib/team/core/decisions/next-step.ts
++++ b/lib/team/core/decisions/next-step.ts
+@@ -33,2 +33,3 @@
+ import { cardFixModel, engineerModel, reviewerModel, roleModel, strongestModel, type CardRole } from './models.ts';
++import { cardSplitIn, pieceToPlan, type ToldOfSplit } from './pieces.ts';
+ import { answersFor, questionNote, talkIn, type Expert, type Open, type OpenQuestion } from './questions.ts';
+@@ -41,2 +42,3 @@
+   engineerNote,
++  planPieceNote,
+   ownFindingsNote,
+@@ -61,2 +63,3 @@
+   isFromSplit: boolean; // of a task that was split as a memory was full
++  cardSplit: ToldOfSplit | null; // null: the card is not split
+   soFar: RoundSoFar | null; // null: the round starts with this step
+@@ -90,3 +93,3 @@
+ const NO_NOTE: NoteForRound = () => null;
+-const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, soFar: null };
++const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, cardSplit: null, soFar: null };
+ 
+@@ -103,3 +106,4 @@
+   const answers = answersFor(step, talk);
+-  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), soFar };
++  const cardSplit = cardSplitIn({ plan, events });
++  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), cardSplit, soFar };
+ }
+@@ -117,2 +121,3 @@
+     taskStep(plan, events) ??
++    pieceStep({ plan, events }) ??
+     changesStep(plan, events) ??
+@@ -130,3 +135,3 @@
+   if (step.kind === 'land' || isForUser(step)) return null;
+-  if (step.kind === 'run' && step.role === 'tech-lead' && plan === null) return null;
++  if (step.kind === 'run' && step.role === 'tech-lead' && (plan === null || step.note?.reason === 'plan-piece')) return null;
+   return nextStep({ plan, events: [...events, passed(step)] });
+@@ -190,2 +195,7 @@
+   return null;
++}
++
++function pieceStep(progress: Progress): Step | null {
++  const piece = pieceToPlan(progress);
++  return piece === null ? null : cardStep(progress.events, 'tech-lead', (round) => planPieceNote(piece, round));
+ }
+--- a/lib/team/core/decisions/when-full.ts
++++ b/lib/team/core/decisions/when-full.ts
+@@ -2,3 +2,4 @@
+ import type { TaskRef } from '../types.ts';
+-import type { CardEvent, MemoryFull, Worker } from './history.ts';
++import { isStarted, type CardEvent, type MemoryFull, type Worker } from './history.ts';
++import { splitIn } from './pieces.ts';
+ 
+@@ -40,3 +41,5 @@
+   let toSplit: TaskRef | null = null;
+-  for (const event of events) {
++  const splitAt = splitIn(events)?.at;
++  for (const [at, event] of events.entries()) {
++    if (at === splitAt) fromSplits = fromSplits.filter((task) => isStarted(events.slice(0, at), task));
+     if (event.kind === 'memory-full' && event.next === 'split') toSplit = event.worker.task;
+```
+
+##### 4A.4 What the walk does
+
+- **A split in the first plan:** the event is `round`. Next is `engineer 1 r1`, with the tasks of the first piece.
+- **In an answer:** the event is `answered`. The role that asked goes on in its round.
+- **In a decision:** the event is `round`, and the fix goes on.
+- **All tasks of the plan finished, a piece not planned:** `tech-lead card r<n>` with the note `plan-piece`. After the last piece: docs, QA, Check, landing, once.
+- **Between task 5 and task 6:** nothing else. There is no sub-ticket and no step for one. `Piece.ticket` is null, and the card is built piece by piece on its branch into one pull request. So the branch works after task 5 alone.
+
+The order for two pieces with three tasks, from the copy: `architect card r1, tech-lead card r1, engineer 1 r1, reviewer 1 r1, engineer 2 r1, reviewer 2 r1, tech-lead card r2, engineer 3 r1, reviewer 3 r1, tech-writer card r1, merge-base, qa card r1, clear-scratch, check card r1, land`.
+
+##### 4A.5 Order of steps
+1. `split.ts`, `tech-lead.ts` (`SPLIT`), `stops.ts`, `types.ts`, `note.ts`, `retry-note.ts`, `eval-shapes.ts`.
+2. `history.ts` (`isStarted`), `pieces.ts`, `split-checks.ts`.
+3. `step-notes.ts`, `next-step.ts`, `when-full.ts`, `walk-the-chain.ts`.
+4. Test helpers: `follow-card.ts`, `fieldsOf` gives `{ plan: 'plan.md' }` for a `plan-piece` note. `going-on.ts`, `assertGoesOnFrom` also compares `piecesOf` before and after the walk, so that every history in every test proves it.
+5. Commit `feat(TEMPER-127): work out the pieces of a split card`.
+
+##### 4A.6 Tests, each seen failing
+`team-split-checks` (new)
+- a right split; fewer than two pieces; a piece of 8 points; a criterion in two pieces, and twice in one; one that is not on the card; one that is finished; one left out; a started task with a criterion outside the first piece, and the same when that criterion is no longer on the card (allowed).
+- S3: a criterion shared by a finished task and one that has not started counts as not finished. The plan of the first piece is right with task 1 as it was. The plan of the second piece is refused without a task of its own for that criterion.
+- a task for a piece that is not planned yet; a task over two pieces; a task for finished work only (allowed); a mixed task after the docs began (allowed).
+- `piecesPlannedBy` for a split, for `plan-piece`, for a changed plan in an answer, and for a card that is not split.
+
+`team-pieces` (new)
+- the state of each piece after every step from the first plan to landing.
+- the task of each piece; a finished task from before the split has none; the whole card has none.
+- S4: a task added by a decision after the Check has no piece, and both pieces stay done; the same for a task for the first piece that is added while the second is built.
+- a decision or an answer that changes the plan doesn't count as the plan of the next piece.
+- `pieceToPlan` is null while a piece is built, after the last one, and on a card that is not split.
+- `criteriaThatCount`: with the finished ones, in order, C10 after C9, and not those on the card.
+- `split-into` within a piece after the card's split: the new tasks are in that piece.
+- a split in a report that can't be read as one gives no split, and doesn't throw.
+
+`team-next-step`
+- the exact order above; the exact `plan-piece` note; `cardSplit` on the steps of a split card, and null on another.
+- a split in an answer: the Engineer goes on in the same round from the same start commit.
+- "next" on the card while the last task is reviewed is the Tech lead.
+
+`team-walk-the-chain`
+- each history above through `assertGoesOnTheSame`.
+- S1, with the course of events above: the Reviewer is next, and the second piece is still planned.
+- without PROGRESS: a split card is found again from its reports.
+
+`team-when-full`: S5, a split of the card after `split-into`, with the later task not started and started; and `split-into` after the card's split.
+`team-note`: the exact text of both notes, with and without tickets.
+
+#### 4B. Part 5b: let the Tech lead split
+
+Files: `core/roles/tech-lead.ts`, `core/note.ts`, `core/rules-beyond-keys.ts`, `core/plan.ts`, `core/decisions/stops.ts`, `round.ts`, `order-role.ts`, `proven-branch.ts`, `briefs/tech-lead.md`, the comment in `core/card-files.ts:6`, six prompts of evals.
+
+##### 4B.1 `core/note.ts`, `core/roles/tech-lead.ts`
+
+```ts
+// note.ts, beside mayHaveOldTests
+export function isOnSplitCard({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return note?.reason === 'plan-piece' || retryNotes.some(({ reason }) => reason === 'card-split');
+}
+
+// tech-lead.ts
+const SIZES = ['1', '2', '3', '5', '8', '13'];
+const AT_ANY_SIZE: KeyCondition = { key: 'points', values: SIZES };
+const KEYS = [POINTS, ...planKeys(AT_ANY_SIZE), SPLIT];      // a card that is not split
+const KEYS_OF_PIECE = [POINTS, ...planKeys(PLANNED)];        // points 8 or 13 stand alone
+// planKeys(required) gives `plan` and `tasks`
+
+function keys({ note, retryNotes }: RoleContext) {
+  if (note?.reason === 'changes-requested') return [COMMENTS];
+  if (note?.reason === 'memory-full') return KEYS_ON_FULL_MEMORY;
+  return withAnswer(isOnSplitCard({ note, retryNotes }) ? KEYS_OF_PIECE : KEYS, note);
+}
+```
+- The condition on `points` stays, and is not `required: true`: `withAnswer` would make the keys optional one by one, and an answer could then have a plan without points.
+- The example of a split gets `plan` and `tasks: 1` before `split:`. A new example at the end has the note `plan-piece` (Import from CSV, C2, ticket null): `points: 3`, `plan`, `tasks: 2`, and the summary `Planned the import as one new task, after the finished export.`
+
+##### 4B.2 `core/rules-beyond-keys.ts`
+
+`SPLIT_CARD_RULE`, for the Tech lead when its keys have `split` (`hasKey(invocation, SPLIT)`):
+1. `Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them.`
+2. `Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks.`
+3. `A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria.`
+4. `The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.`
+
+`PIECE_RULE`, for the Tech lead when `isOnSplitCard` and the note is not about comments:
+1. `The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task.`
+2. With the note `plan-piece` also: `Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.`
+3. When its keys have `points` also: `Points are those of the piece that is built now. Over 5, give them without a plan: temper then asks the user. When they answer that it goes on as it is, plan it and give 5.`
+
+`criteriaRule`, for the Tech lead, the Tech writer, QA and the Check, from the note `card-split`: `The card was split, and these are all its criteria: C1, C2, C3. They count, whatever the card lists now.` Once a piece has a ticket (from task 6 on), also: `When the text of one is gone from the card, read it on the ticket of its piece.`
+
+##### 4B.3 `core/plan.ts`, `round.ts`, `order-role.ts`
+
+- `PlanAgainst` gets `mustCover: readonly string[]`. `coverageProblem` uses it; the names use `criteria`.
+- `factsOf`: `criteria: criteriaThatCount(progress, card.criteria)`.
+- `readPlanning` gives `readCardPlan` the whole handoff:
+
+```ts
+const made = piecesIn(handoff);
+const cannotSplit = made === null ? null : splitProblem(made, { criteria: card.criteria, progress });
+if (cannotSplit !== null) return { refused: cannotSplit };
+const pieces = piecesPlannedBy(handoff, note, progress);
+const criteria = criteriaThatCount(progress, card.criteria);
+// readPlan(text, { cardType, designFiles, criteria, mustCover: pieces === null ? criteria : [] })
+// and as the last check: pieces === null ? null : pieceTasksProblem(plan, pieces)
+```
+- `planningFilesProblem`: also for `plan-piece`, with `mayChange` true.
+- `retryNotesFor`: `cardSplitNotes(step)` comes first, before the decision. It gives the note for the four roles when `step.cardSplit` is not null.
+- `order-role.ts`, `withoutSecrets`: `cardSplit` too.
+
+If `readCardPlan` gets past 60 lines or complexity 12, its checks go in a function `cardPlanProblem` in the same file.
+
+##### 4B.4 `core/decisions/stops.ts`
+
+`tooManyPoints` is null when the report has a `split`. Else: `The Tech lead (the whole card, round 3) sized the piece that is built now at 8 points, and temper builds 5 at most. The card is split already, and temper splits a card once:` with the report's summary in the fence, then on a new line `Your answer can say how to make it smaller, or that it goes on as it is.` The way on stays `answer`.
+
+##### 4B.5 `proven-branch.ts`
+
+After the walk, in place of the lines before the worktree:
+
+```ts
+// A split card keeps the criteria that it was split by, whatever the card says since then.
+const isSplit = splitIn(walk.progress.events) !== null;
+const criteria = isSplit ? criteriaThatCount(walk.progress, []) : criteriaOf(card.description);
+```
+The refusal and its text stay as they are. The branch is then taken from GitHub before the refusal, as it already is when the settings are refused.
+
+##### 4B.6 `briefs/tech-lead.md`, whole
+
+Exactly 500 words, so each later word needs one taken out.
+
+```md
+# Tech lead
+
+#### Your job
+
+You turn the Architect's design into a plan the Engineer can follow one task at a time. Each task is small enough for one short session.
+
+Choose the model with a reason. Haiku suits code the plan spells out exactly. Sonnet suits work described in words, or spread over several files. Opus suits risky work. When you are unsure, choose Sonnet.
+
+Estimate the card's points again. Over five, split the card into pieces and plan the first one too. See your rules.
+
+#### When you run
+
+You run on every card that builds code, after the Architect when one was needed. On a split card you run again before each later piece.
+
+#### What you read
+
+Read the card, the design, any research notes, and on a bug the root cause with its reproducing command.
+
+#### What you write
+
+Write the plan at the path your rules give, and commit it. Code reads the task lines your rules show, so keep each one to its shape.
+
+Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. A task that only adds tests names them under both. Only a chore may write `- Tests: none`; every other task names a test file.
+
+Every task's files come from the design. Every acceptance criterion you plan for is covered by at least one task. Order the tasks so each one builds on work already done, and the tests pass after each.
+
+Plan code and tests only. The docs belong to the Tech writer, who runs after the tasks, so no task is only docs.
+
+Leave the code out of the plan. Say what each task must do and how to know it works.
+
+#### Where you stop
+
+You never change the design. A file the plan needs that the design lacks is a question for the Architect. You write no code and no tests, and commit nothing outside `.scratch/`.
+
+#### Your questions
+
+A doubt about the design goes to the Architect. A question of fact goes to the Researcher. A choice that changes what the user gets goes to the user, and so does a card you cannot split by your rules.
+
+#### When your note is a question
+
+Answer in one line the asker can act on, and name the file or interface. The asker starts with no memory. Change the plan only when the answer needs it.
+
+#### When your note is about a full memory
+
+A task was too big for one session. Read its commits and split it. Only the user can let it go on whole, so ask them first.
+
+#### When your note says a decision is needed
+
+The fixes so far did not help. Read what is still open and the diff, and find out why. Then answer with what the fixer does differently in its one last round. A task with a clean newest review is finished and stays as it is.
+
+<!-- temper:rules -->
+```
+
+##### 4B.7 Order of steps
+1. `note.ts`, `tech-lead.ts`, `plan.ts`, with their tests.
+2. `rules-beyond-keys.ts`, the brief, the comment in `card-files.ts`, then `node scripts/eval-prompts.ts`.
+3. `stops.ts`, `round.ts`, `order-role.ts`, `proven-branch.ts`.
+4. The new whole-build tests. Measure the file and look at the split in `ci.yml` before the push.
+5. Commit `feat(TEMPER-127): let the tech lead split a card and plan it by piece`.
+
+##### 4B.8 Tests, each seen failing
+`team-roles-planning`: the rows of the table in section 1; at 8 points a split with a plan; a split card with 8 points alone, with a plan (refused), and with `split` (unknown key); an answer with 8 points needs plan, tasks and split.
+`team-start-message`: the split rules on a card that is not split, and not after it; the piece rules in `plan-piece`, in an answer and at a full memory; the four roles list the criteria that count, and the Engineer and the Reviewer don't.
+`team-note-examples`: `tech-lead: plan-piece` in `EVERY_NOTE`, with a card of two pieces in `CARDS`.
+`team-stops`: no stop for a split; the exact text of the stop on a split card, for a plan and for an answer.
+`team-round`
+- a split with a plan is accepted, and gives the plan; each kind of refusal once (one from `splitProblem`, one from `pieceTasksProblem`, one of the plan itself).
+- the second plan may name a criterion that the card no longer has, and must cover its piece.
+- `plan-piece` with a changed design is refused.
+- QA of a split card is held to the criteria of the split, with others in `card.criteria`.
+- the note `Split card:` stands below a refusal, also on a second try, and a secret in a piece's name is redacted.
+
+`team-restored-card`: the test of criteria that can't be read stays green for a card that is not split.
+`team-split-card.test.mjs` (new, whole builds)
+- a card of two pieces from the claim to one pull request: the order of the roles, the note of the second Tech lead session, and QA told C1 and C2.
+- Review Focus 4: the card stops in the second piece; the user adds a criterion, or leaves the section so that it can't be read; temper is started again; the card goes on by itself, and QA is asked for C1 and C2 only.
+- a split that breaks a rule is refused with its reason, and the second try counts.
+- a second piece of 8 points Blocks the card with the text above, and an answer brings it on.
+
+#### 4C. What the later tasks get
+
+| Task | Uses | Adds itself |
+|---|---|---|
+| 6 | `splitIn(events)`: `events[at].handoff.sessionId` is the session in the first line of a sub-ticket. `piecesOf` for points and criteria. Its phase starts when `splitIn` is not null and there is no `split-made` | the event type `split-made`, its PROGRESS line, and `ticket` in `piecesOf`, from which both notes get it. When S1's correction drops a `split-made`, making them again finds them by their first line |
+| 7 | `piecesOf(progress)`: waiting is Ready, being built is In Progress, done is Done | nothing here |
+| 8 | names are already checked against all criteria of the split, and coverage for each piece | the event type `piece-moved`, the states `held` and `left-out`. `criteriaThatCount` leaves out those of a left-out piece; the names then need the full list. `laterPlans` goes by place, so once a piece is skipped, task 8 must work out for each plan which piece was next at that event |
+| 9 | `pieceOfTask(progress, task)`; `pieceToPlan(progress)` for the Tech lead with the note `plan-piece` | nothing here |
+
+Task 5 owns no new event type. It adds the note reasons `plan-piece` and `card-split`.
+
+
 ## Task 9: what task 4 leaves for it
 
 - All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
 - `memoryAtEnd` closes the block of a split from the Tech lead's own step, which is on the whole card. The block is on the ticket of the task that was split: call `withResults` with that ticket's story.
 - `tellGoesOn` and `nearlyFull` write to `build.ticket`, and `estimatesFor` lists every unfinished task of the newest plan.
+
+## Tasks 6 and 8: what the real Kaneo does (checked on the practice board, 2026-12-29)
+
+Three cards were made for this on RIGTS and deleted again.
+
+- Deleting a card also deletes its links, whether it was the parent or the child. A sub-ticket whose parent was deleted stays in its column with its labels, and has no parent (`parentId` is null).
+- Making the same link a second time is refused with 409, `This relation already exists`, and no second link is made. So a repeat after a lost reply must look first, or take that 409 as done.
+- Making a link to a deleted card is refused with 404, `Target task not found`. `columnOf` gives null for a deleted card.
+- The history names who moved a card: 80 moves on the six newest practice cards, none without a `userId`, and two different users on each card, the bot and a person. Each move has `oldStatus`, `newStatus` and `createdAt`.
+- Not checked: how long after a move the history shows it.
