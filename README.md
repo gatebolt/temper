@@ -851,8 +851,8 @@ into.
 - **One branch, one pull request, one merge.** The parts are built one after another on the
   parent's branch, and the Tech lead plans each one when its turn comes. The Tech writer, QA and
   the Check work once at the end, on everything together.
-- **The columns.** A sub-ticket waits in Ready, is in In Progress while its part is planned or
-  built, and goes to Done when its tasks are reviewed. That is before you merge the parent.
+- **The columns.** A sub-ticket waits in Ready, goes to In Progress once its part is planned,
+  and to Done when its tasks are reviewed. That is before you merge the parent.
 - **A card is split once.** When a part turns out to be above 5 points itself, or the card can't
   be split at all, the question is on the card you watch.
 
