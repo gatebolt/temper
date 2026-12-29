@@ -20,6 +20,7 @@ import { blockCutOffCards } from './cut-off-cards.ts';
 import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards } from './boards.ts';
+import { sendPiecesBack } from './pieces-back.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
 import { pullRequestsAgain } from './pull-requests-again.ts';
@@ -60,6 +61,7 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await projectBlocks(o, ctx);
   await takeOldRolesOff(o, m, ctx);
   await followParents(o, m, ctx);
+  await sendPiecesBack(o, m, ctx);
 }
 
 // Each step sees the board as the one before it left it.

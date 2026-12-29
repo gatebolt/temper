@@ -208,6 +208,15 @@ for (const [when, progress] of [
   });
 }
 
+test('of two pieces that are back once the card has landed, both are built before the docs, QA and the Check', () => {
+  const importIsPlanned = upTo('engineer 2 r1', moved(LANDED, IMPORT, 'back'), IMPORT_PLANNED);
+  const all = [...IMPORT_PLANNED['tech-lead card r2'], taskFor(4, 'C4')];
+  const walk = walkOn(moved(importIsPlanned, PRINT, 'back'), { 'tech-lead card r3': all });
+  assert.deepEqual(engineersIn(walk), ['engineer 2 r1', 'engineer 3 r1', 'engineer 4 r1']);
+  assert.equal(orderAfter('reviewer 4 r1', walk)[0], 'tech-writer card r2');
+  assert.deepEqual(statesIn(landed(walk, all)), ['done', 'done', 'done']);
+});
+
 test('the docs after a piece that is back right after QA failed on them have what QA found, and are written once', () => {
   const { plan, events } = upTo('qa card r1', ONLY_EXPORT);
   const failed = follow([...(plan ?? [])], { rounds: { 'qa card r1': testedAs('pass', 'fail') } }, events);
