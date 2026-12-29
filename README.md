@@ -828,7 +828,7 @@ watcher's next round, 30 to 60 seconds later. The first push opens a draft pull 
 Where the repo's plan has no drafts, the pull request opens at step 9 instead.
 
 While a role works, the card has its label, such as `role:architect`. On a split card, the
-label is on the sub-ticket whose part is worked on.
+label is on the sub-ticket whose part is planned or built, and on the parent for all other work.
 
 When temper can't accept a role's report, or a role ends without one, temper starts that
 role once more in a new session. Its note says why, and the files of the first try are
@@ -852,15 +852,16 @@ into.
   parent's branch, and the Tech lead plans each one when its turn comes. The Tech writer, QA and
   the Check work once at the end, on everything together.
 - **The columns.** A sub-ticket waits in Ready, goes to In Progress once its part is planned,
-  and to Done when its tasks are reviewed. That is before you merge the parent.
+  and to Done when its tasks are reviewed. That is before you merge the parent. While its part
+  is being planned, it is still in Ready and has the label `role:tech-lead`.
 - **A card is split once.** When a part turns out to be above 5 points itself, or the card can't
-  be split at all, the question is on the card you watch.
+  be split at all, temper asks you. Your answer can say that it goes on as it is.
 
 **Watch the parent.** It has every question and NEEDS YOU, QA, the Check, the pull request, the
 total cost and a line for each sub-ticket. Write your answers and comments there: temper doesn't
-read comments on a sub-ticket. A sub-ticket has the notes, the reports, the full memory and the
-cost of its own part, for when you want to look something up. Attached files are kept on the
-parent and linked from the sub-ticket.
+read comments on a sub-ticket. A sub-ticket has the details of its own part, for when you want to
+look something up: the steps and cost in its STATUS, the notes, the reports, the investigations
+and the full memory. Attached files are kept on the parent and linked from the sub-ticket.
 
 **You can move a sub-ticket**, and your move wins:
 
@@ -872,7 +873,7 @@ parent and linked from the sub-ticket.
 | is being built | any other column, such as Grilling or Blocked | stops the role, and the parent waits in Blocked |
 | is being planned | any other column, such as Grilling or Blocked | drops the plan for it, puts it on hold and builds the other parts |
 | is being built | Ready | stops the role, starts it again and moves the sub-ticket back to In Progress |
-| waits for its turn, or is being built | In Progress | nothing |
+| waits for its turn, or is being planned or built | In Progress | nothing |
 | is on hold | Ready or In Progress | goes on with it |
 | is on hold | Backlog or Done | builds the card without it |
 | was taken out | Ready or In Progress | plans it again and builds it, unless the docs of the parent have begun |
@@ -887,8 +888,8 @@ parent and linked from the sub-ticket.
   test, the parent waits in Blocked until you bring one back.
 - **A question on the parent** isn't answered by moving a sub-ticket to Ready. Taking out the
   part that the question is about does end it.
-- **A deleted sub-ticket** is built all the same, and the parent's STATUS says so. To leave a part
-  out, move its sub-ticket to Backlog.
+- **A deleted sub-ticket** is built all the same, with its details on the parent, whose STATUS says
+  so. To leave a part out, move its sub-ticket to Backlog.
 - **When you move the parent** to Backlog or Done, its unfinished sub-tickets go with it, except
   one that you put where it is yourself.
 
@@ -911,6 +912,9 @@ since its memory was last full. Your answer can say that it goes on as it is.
 After each plan, STATUS lists the estimated size of every unfinished task, such as
 `Task 2: ~90k, 45%`: about 90,000 tokens, 45% of the limit. It goes by the size of the files that
 the task names. It is only an estimate, and stops nothing.
+
+On a split card, the warnings and sizes for a part are in the STATUS of its sub-ticket. The sizes
+that come with the split itself are on the parent.
 
 #### When something goes wrong
 
@@ -976,7 +980,8 @@ temper keeps five comments on the card and edits them in place:
 A sixth, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
 It has a numbered block for each time, always with the same lines: the time, the role and its
 task, the size and the limit, the commit with the saved work, what temper did, and the result.
-The result is `not known yet` until the work has gone on.
+The result is `not known yet` until the role has finished, its task is split, or its memory is
+full again.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
@@ -1051,16 +1056,16 @@ do. Every commit stays on its branch. These stop a card:
 - **A role:** it reports that it can't go on, has a question that only you can settle, fails
   two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
   report temper can't accept, or when temper stops the role because a [look](#budgets)
-  finds it stuck. A [full memory](#when-a-roles-memory-is-full) is no failed try, and stops
-  the card only when there is no progress. A role that can't be started stops the card at once, except when the
-  machine has no file handles left: that counts as a failed try.
+  finds it stuck. A role that can't be started stops the card at once, except when the
+  machine has no file handles left: that counts as a failed try. A full memory is no failed
+  try, but temper [sometimes has to ask you](#when-a-roles-memory-is-full) how to go on.
 - **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
   other card starts until you have put it right and moved this card to Ready. If you move
   the card elsewhere or delete it, temper tries the next one.
 - **The work:** the Tech lead sizes one part of a [split card](#when-a-card-is-too-big) above
   5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong).
 - **A sub-ticket:** you put the part that is being built on hold, only parts on hold are left, or
-  you took out every part that was left to build.
+  you took out parts until no criterion is left to test.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
@@ -1093,8 +1098,8 @@ its build still starts from Ready.
 What you can do depends on where it stopped:
 
 - **Something was missing before the build.** Put it right and move the card to Ready.
-- **The build stopped.** Do what NEEDS YOU says: an `Answer:`, or a move to Ready. Or finish
-  it yourself from the card's branch, or start again.
+- **The build stopped.** Do what NEEDS YOU says: an `Answer:`, a move to Ready, or a move of a
+  sub-ticket. Or finish it yourself from the card's branch, or start again.
   - To finish it, work in your own clone and not on the watcher's machine, as a role can
     write git hooks there. First take temper's notes out of `.scratch/`, which stay on the
     branch until the team is done. On the branch, run the commands below, then commit and push.
@@ -1152,7 +1157,7 @@ You can move a card at any time:
 
 | You move it to | A card being built, or stopped | A card with a finished pull request |
 |---|---|---|
-| Ready | goes on where it stopped | temper follows its pull request again |
+| Ready | goes on where it stopped, or back to Blocked when it waits for a sub-ticket | temper follows its pull request again |
 | Backlog | is on hold: the role stops, and its work is saved and pushed | is on hold: no pushes, no fixes, and it stays in Backlog when the checks turn green |
 | Done | the role stops, its work is saved on the VM, and nothing more is pushed | nothing more is pushed, and the pull request is yours |
 
