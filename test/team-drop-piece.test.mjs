@@ -9,7 +9,10 @@ import { advance } from '../lib/team/build-phases.ts';
 import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { planPath } from '../lib/team/core/card-files.ts';
+import { stopped, withDetails } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
+import { whatFailed } from '../lib/team/phase-in-words.ts';
+import { reasonOf } from '../lib/team/session-result.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
 import { accepted } from './helpers/follow-card.ts';
@@ -97,8 +100,8 @@ async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
       build.progress = moved(build.progress, 'KAN-3', 'left-out', how);
     },
     // As a new start of temper: STATUS is what the file beside the card has.
-    startAgain() {
-      build.ticket = cardTicket(o, board, card, savedStory(o, card.ticket) ?? newStory(0));
+    startAgain(ticketBoard = board) {
+      build.ticket = cardTicket(o, ticketBoard, card, savedStory(o, card.ticket) ?? newStory(0));
     },
     async drop() {
       const { phase, changes } = await advance({ ...build, phase: BETWEEN, ending: null }, {});
@@ -109,6 +112,12 @@ async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
     async close(needs, board = t.board) {
       const { phase } = await advance({ ...build, phase: { kind: 'closing' }, ending: { kind: 'block', needs } }, { board, projectId: project.id, workspaceId: 'ws1', cards: [card] });
       assert.equal(phase.kind, 'finished');
+    },
+    savedNow: () => savedStory(o, card.ticket)?.now,
+    // The NEEDS YOU of a step that failed, as the build makes it and the closing puts it on the card.
+    async needsYouAfter(err) {
+      await t.close(stopped(withDetails(whatFailed(BETWEEN), [reasonOf(err, o)]), NAMES.branch));
+      return fake.state.comments.findLast(({ content }) => content.includes('NEEDS YOU')).content;
     },
     askedOnCard: () => fake.state.comments.filter(({ content }) => content.includes('You took KAN-3 out')).length,
     steps: () => build.ticket.story().steps.map(({ text }) => text),
@@ -248,8 +257,52 @@ test('a draft of the next plan is put back to the text that temper accepted last
   assert.equal(t.steps().at(-1), 'temper stopped work on KAN-3 (Import). It had no unfinished task');
 });
 
+const RETRIED = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
+
+describe('a file of others where the undo would put a file or a folder back', () => {
+  async function stopsForFile(t, file) {
+    const before = t.head();
+    const text = t.text(file);
+    const failure = await t.drop().then(({ event }) => assert.fail(`it gave ${event?.kind}`), (err) => err);
+    assert.deepEqual([t.head(), isClean(t), t.text(file)], [before, true, text]);
+    const needsYou = await t.needsYouAfter(failure);
+    assert.ok(needsYou.includes(`The files: ${file}\n`), needsYou);
+    assert.match(needsYou, /Move or rename these files on the branch, commit that and push it/);
+  }
+
+  test('stays in the folder that the task made of a file, until the user has moved it', async () => {
+    const t = await rig({ files: { ...FILES, config: 'one\n' } });
+    const from = t.head();
+    git(t.worktree.path, 'rm', '-q', 'config');
+    t.commit({ 'config/a.ts': 'a\n' });
+    t.add({ kind: 'stopped', soFar: t.soFarSince(from) });
+    t.othersCommit({ 'config/theirs.ts': 'theirs\n' });
+    t.leaveOut();
+    await stopsForFile(t, 'config/theirs.ts');
+
+    const beforeTheMove = t.head();
+    git(t.worktree.path, 'mv', 'config/theirs.ts', 'lib/theirs.ts');
+    git(t.worktree.path, 'commit', '-q', '-m', 'move it');
+    t.add(...RETRIED, { kind: 'others-committed', from: beforeTheMove, to: t.head() });
+    assert.equal((await t.drop()).event?.kind, 'piece-dropped');
+    assert.deepEqual(['config', 'config/a.ts', 'lib/theirs.ts'].map(t.text), ['one\n', null, 'theirs\n']);
+  });
+
+  test('stays where the task made a file of a folder, also once the user was asked about it', async () => {
+    const t = await rig({ files: { ...FILES, 'config/a.ts': 'a\n' } });
+    const from = t.head();
+    git(t.worktree.path, 'rm', '-q', 'config/a.ts');
+    t.commit({ config: 'half done\n' });
+    t.add({ kind: 'stopped', soFar: t.soFarSince(from) });
+    t.othersCommit({ config: 'half done, and theirs\n' });
+    t.leaveOut();
+    await t.close((await t.drop()).needs);
+    t.add(...RETRIED);
+    await stopsForFile(t, 'config');
+  });
+});
+
 describe('a file that has other work in it too', () => {
-  const RETRIED = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
   const saidAbout = (file, t) => t.steps().filter((text) => text.startsWith('temper leaves') && text.includes(file));
 
   async function withSharedFiles(...files) {
@@ -288,6 +341,22 @@ describe('a file that has other work in it too', () => {
     t.startAgain();
     assert.match((await t.drop()).needs?.happened ?? 'not asked', /lib\/a\.ts/);
     assert.deepEqual(saidAbout('lib/a.ts', t), []);
+  });
+
+  test('is told with a STATUS that says temper stopped, though Kaneo refused that part before', async () => {
+    const t = await withSharedFiles('lib/a.ts');
+    t.leaveOut();
+    const { needs } = await t.drop();
+    let isRefusing = true;
+    const refused = (write) => (...args) => (isRefusing ? Promise.reject(new Error('it is too long')) : write(...args));
+    t.startAgain({ ...t.board, comment: refused(t.board.comment), editComment: refused(t.board.editComment) });
+    const moveCard = async (...args) => {
+      isRefusing = false;
+      await t.board.moveCard(...args);
+    };
+    await t.close(needs, { ...t.board, moveCard });
+    assert.equal(saidAbout('lib/a.ts', t).length, 1);
+    assert.equal(t.savedNow(), 'temper has stopped, and the card waits for you');
   });
 
   test('is asked about again when Kaneo did not take the question', async () => {

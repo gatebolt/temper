@@ -212,9 +212,9 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
     build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);
   }
   const answersBefore = needs.wayOn === 'answer' ? build.answersBefore : null;
+  const waitsForUser = { ...temperStopped('and the card waits for you'), prUrl };
   const isAllWritten = await ticket.tryToWrite({
-    ...temperStopped('and the card waits for you'),
-    prUrl,
+    ...waitsForUser,
     ...placeAtStop(build, AS_NEEDS_YOU_SAYS, answersBefore),
   });
   sayProgress(build, isAllWritten);
@@ -222,7 +222,7 @@ async function blockAndHold(stop: NeedsYou, build: Build, ctx: Ctx, lastPush: Ba
   build.isMoveTried = true;
   await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
   if (stop.toldOnceAsked !== undefined) {
-    await ticket.tryToWrite(alsoTold(ticket.story(), o.now(), stop.toldOnceAsked));
+    await ticket.tryToWrite({ ...waitsForUser, ...alsoTold(ticket.story(), o.now(), stop.toldOnceAsked) });
   }
   steps.cardIs({ kind: 'blocked', wayOn: needs.wayOn });
   replyAfterBlock(build, build.progress.events, needs);
