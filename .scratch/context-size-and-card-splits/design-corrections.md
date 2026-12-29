@@ -1888,6 +1888,12 @@ The rest of the whole-watcher tests belong to task 7, in the same file. Three ne
 - Task 9: `Piece.ticket` is a ticket and not an id. The id comes from task 7's `ctx.subTickets`.
 
 
+## Task 7: what task 6 leaves for it
+
+- Found while building task 6: when temper is killed with a sub-ticket already in Ready, the poll at the next start that Blocks the parent as cut off also claims that sub-ticket, as `claimNext` counts the cards in `notToClaim` as In Review. It is Blocked as "part of an Epic or an Initiative", and the parent then can't go on. So 4.8 of task 6 was wrong that a kill and a start are safe before task 7.
+- Task 7 adds that test: `watch-sub-tickets.test.mjs` kills temper while the first sub-ticket is in Backlog, and task 7 does the same with one in Ready.
+- Nothing is released between tasks 6 and 7.
+
 ## Task 9: what task 4 leaves for it
 
 - All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
@@ -1902,4 +1908,5 @@ Three cards were made for this on RIGTS and deleted again.
 - Making the same link a second time is refused with 409, `This relation already exists`, and no second link is made. So a repeat after a lost reply must look first, or take that 409 as done.
 - Making a link to a deleted card is refused with 404, `Target task not found`. `columnOf` gives null for a deleted card.
 - The history names who moved a card: 80 moves on the six newest practice cards, none without a `userId`, and two different users on each card, the bot and a person. Each move has `oldStatus`, `newStatus` and `createdAt`.
-- Not checked: how long after a move the history shows it.
+- The history shows a move at once: six moves in a row were each there at the first read, within 0.15 seconds. A new card has no move in its history.
+- The answer to making a card has its `number` and its `id`.
