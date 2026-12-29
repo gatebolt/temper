@@ -40,3 +40,5 @@
 39. (Task 7) `sub-ticket-columns.ts`, `sayWhichAreGone`: when Kaneo refuses the parent's comments for good, each poll makes one more listing and one more refused write. Fix: remember in the build that it was tried.
 40. (Task 7) `watch/time-entries.ts`: its reading through the one function has no test. No split card can be under an Initiative today.
 41. (Task 7) `watch/types.ts:89`: say "Puts each sub-ticket in the column of its piece."
+42. (Task 8a) `unfinished-tasks.ts`, `commitsToKeep`: with commits of others inside a paused round of another task, a file of that round can be taken for a shared one, and the user is asked about it for nothing.
+43. (Task 8a) `undo-commit.ts`: when others added a file inside a folder that the unfinished task made in place of a file, git refuses the undo, and the card is Blocked with git's error until the user solves it. Read, not tested.
