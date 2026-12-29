@@ -39,7 +39,7 @@ export async function followParents(o: CycleOptions, m: Memo, ctx: Ctx): Promise
   }
 }
 
-type WithParent = { subTicket: Card; parent: Card };
+export type WithParent = { subTicket: Card; parent: Card };
 
 // Unless the user put it there.
 async function followWhenFinished(

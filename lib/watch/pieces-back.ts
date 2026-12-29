@@ -8,11 +8,10 @@ import { COLUMN, KEPT_BY_USER, LABEL, TO_BE_BUILT } from '../workflow.ts';
 import { cardSpeaker, isFollowed } from './card-speaker.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
-import { parentOf } from './sub-tickets.ts';
+import { parentOf, type WithParent } from './sub-tickets.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type Watching = { o: CycleOptions; m: Memo; ctx: Ctx };
-type WithParent = { subTicket: Card; parent: Card };
 
 // For a finished parent, as no build is there to take the piece in. Only before upkeep and landing: a landing that runs
 // its gates would not notice that the card went back.
