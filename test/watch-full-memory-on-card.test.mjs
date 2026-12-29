@@ -101,6 +101,27 @@ describe('FULL MEMORY on the card', { concurrency: 1 }, () => {
     assert.equal(count(statusOf(t), GOES_ON), 1);
   });
 
+  test('a block that Kaneo refuses for good is on the card with the next write', async () => {
+    const until = {};
+    const t = await building((rig) => {
+      Object.assign(until, { refusing: gate(rig), done: gate(rig) });
+      return {
+        'architect card': [FILLS_UP, [until.refusing.closed, FULL, until.done.closed, ...DESIGNS]], 'tech-lead card': [HANG],
+      };
+    });
+    await untilRole(t, 'architect card', 2);
+    t.fetch = async (url, init) =>
+      (isWriteOnCard(url, init) ? Response.json({ message: 'No.' }, { status: 400 }) : globalThis.fetch(url, init));
+    until.refusing.open();
+    await untilFull(t, 2);
+    assert.equal(recorded(t, 'full').length, 1);
+    t.fetch = globalThis.fetch;
+    until.done.open();
+    await untilRole(t, 'tech-lead card');
+    assert.deepEqual(didAndResult(t),
+      [[FRESH, FULL_AGAIN], ['let the Architect go on past the limit', 'the Architect finished']]);
+  });
+
   test('when the user is asked, the block names the commit with the unfinished files, and the role that finishes closes it', async () => {
     const until = {};
     const t = await building((rig) => {

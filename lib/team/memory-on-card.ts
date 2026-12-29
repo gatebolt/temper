@@ -41,12 +41,13 @@ export async function tellGoesOn({ o, ticket }: Build, round: Round, full: FullS
   const block = blockOf(o, round, full, { saved: null, did: 'carry-on', result: null });
   const told = [wasFullInWords(workerOf(round), 'carry-on')];
   try {
-    await ticket.tryToWrite(
+    const isWritten = await ticket.tryToWrite(
       whereRoleWorks(ticket.story(), (before) => ({
         ...alsoTold(before, full.at, told),
         fullMemory: withFullMemory(before.fullMemory, block),
       })),
     );
+    if (!isWritten) ticket.keepUnwritten();
   } catch {
     ticket.keepUnwritten();
   }
