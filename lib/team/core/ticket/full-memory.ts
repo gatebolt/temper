@@ -9,7 +9,7 @@ export type FullMemory = {
   tokens: number | null; // null: not known
   limit: number;
   saved: string | null; // the commit; null when temper saved nothing
-  did: WhenFull | 'role-had-ended';
+  did: WhenFull | 'role-had-ended' | 'role-was-stopped';
   result: string | null; // null: not known yet
 };
 export type Finished = Pick<FullMemory, 'role' | 'task'> & { split: { task: number; into: number } | null };
@@ -93,6 +93,8 @@ function whatTemperDid({ did, role, task }: FullMemory): string {
       return `stopped ${partyInWords(role)}, as only you can say how to go on`;
     case 'role-had-ended':
       return 'nothing, as the role had ended';
+    case 'role-was-stopped':
+      return 'nothing, as the role was being stopped already';
   }
 }
 

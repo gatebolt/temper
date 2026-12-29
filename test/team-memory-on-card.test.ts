@@ -4,8 +4,9 @@ import { NO_CONTEXT, withCompaction, withPrompt, type ContextSize } from '../lib
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
-import { estimatesFor, nearlyFull } from '../lib/team/memory-on-card.ts';
-import type { OnTeam, RoleWork } from '../lib/team/role-steps.ts';
+import { estimatesFor, memoryAtEnd, nearlyFull } from '../lib/team/memory-on-card.ts';
+import type { EndedRole, OnTeam, RoleWork } from '../lib/team/role-steps.ts';
+import type { CycleOptions } from '../lib/watch/types.ts';
 
 const LIMIT = 200_000;
 const WARNING = 'The Engineer (task 2) has filled 62% of its memory: 124000 of 200000 tokens';
@@ -38,6 +39,31 @@ test('the next session of the same role is warned of too', () => {
 test('a memory that was full already gets no warning', () => {
   assert.deepEqual(warned(newStory(0), 0, { context: withCompaction(NO_CONTEXT, 210_000) }).steps, []);
 });
+
+for (const [how, stoppedByWatcher, did] of [
+  ['had ended by itself', false, 'role-had-ended'],
+  ['was stopped by temper for another reason', true, 'role-was-stopped'],
+] as const) {
+  test(`a memory that is seen to be full once the role ${how} is told so`, () => {
+    const role = {
+      round: { step: { role: 'reviewer', task: 2, note: null }, failedTries: [] },
+      ended: { stoppedByWatcher, endedAt: 7 },
+      result: { kind: 'died', isCrash: false },
+      full: { at: 7, tokens: 210_000, did: 'role-had-ended' },
+      accepted: null,
+      filled: null,
+      savedAt: null,
+      estimates: null,
+    } as unknown as EndedRole;
+    const o = { limits: { contextTokens: LIMIT } } as unknown as CycleOptions;
+    const { fullMemory, steps } = memoryAtEnd(o, role, newStory(0));
+    assert.deepEqual(
+      fullMemory.map((one) => one.did),
+      [did],
+    );
+    assert.equal(steps.at(-1)?.text, 'The Reviewer (task 2) had filled its memory when it ended');
+  });
+}
 
 const PLAN: PlanTask[] = [
   { n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: ['C1'] },

@@ -96,6 +96,7 @@ for (const [did, expected] of [
   ['carry-on', 'let the Reviewer go on past the limit'],
   ['ask-user', 'stopped the Reviewer, as only you can say how to go on'],
   ['role-had-ended', 'nothing, as the role had ended'],
+  ['role-was-stopped', 'nothing, as the role was being stopped already'],
 ] as const) {
   test(`what temper did is said for ${did}`, () => {
     assert.equal(lineOf({ did }, 'temper did'), `temper did: ${expected}`);

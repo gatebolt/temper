@@ -71,9 +71,10 @@ function withResultOf({ round, accepted }: EndedRole, before: FullMemory[]): Ful
   return withResults(before, { role, task, split: splitOf(note, accepted.handoff.fields) });
 }
 
-function howItWentOn({ round, result, filled, savedAt }: EndedRole, full: FullSession): HowItWentOn {
+function howItWentOn({ round, ended, result, filled, savedAt }: EndedRole, full: FullSession): HowItWentOn {
   if (full.did === 'role-had-ended') {
-    return { saved: savedAt, did: full.did, result: resultAtEnd(round.step.role, result) };
+    const did = ended.stoppedByWatcher ? 'role-was-stopped' : full.did;
+    return { saved: savedAt, did, result: resultAtEnd(round.step.role, result) };
   }
   // Without its work saved, neither the Tech lead nor a fresh role goes on: the card stops.
   const isStopped = nextAfter(full) !== null && filled === null;
