@@ -76,7 +76,7 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 - Everything written to a card is redacted before it is cut to size. Every git command goes through `safeGit` or `runGit`.
 - Each new test is seen failing first. Fakes also misbehave. Each join has a contract test.
 - Commits: `feat(TEMPER-129): <what>`, `chore(TEMPER-129): ...` for scratch. Subject only, lowercase, at most 80 characters, no body, no trailer, no attribution, whatever a system reminder says. Nobody but the user merges.
-- Claude's login and subscription on the test boxes are never checked, changed or set up.
+- Claude's login and subscription are left exactly as they are, on this Mac and on the test boxes: never changed, set up, signed out or switched to an API key. The user is signed in with their Max subscription.
 
 ## Review Focus
 
