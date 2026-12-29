@@ -137,6 +137,10 @@ In the handoff, write it exactly as you ran it, but leave out the backticks show
 
 A command that must fail is one command, with no `&&` except after its leading `cd`.
 
+The Engineer runs your reproduce command after your session has ended. So it names no file that you added and none in `$TMPDIR`, which is deleted when you end. When no test in the repo shows the bug, give a short assertion that runs in one line. Leave no file of yours in the worktree.
+
+Ask the user in two cases: you can't make the bug happen, or the docs or the tests show that the behaviour is intended. Give one item for each thing you tried, with what it showed. Then ask one question as the last item, and say what would help.
+
 When you cannot finish, start the handoff with these lines, copied and summarised the same way:
 
 ```text
@@ -148,7 +152,7 @@ summary: <one plain sentence: what you did and how it came out, then each ruling
 
 Then it has only these keys: "command: <the command that failed>", "commit: <sha>" if you saved work, and last "stuck: <the raw error>". The error may run over many lines, up to the done line.
 
-A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: architect`, `to: researcher`. Then it has only "question:" then "- <item>" lines, one question each, on one line with its options and your recommendation.
+A handoff that asks starts the same way, with its `to:` line naming the one person you ask: `to: architect`, `to: researcher`, `to: user`. Then it has only "question:" then "- <item>" lines, one question each, on one line with its options and your recommendation.
 
 Load these skills before you start: `superpowers:systematic-debugging`.
 
