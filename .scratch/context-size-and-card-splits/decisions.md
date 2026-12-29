@@ -140,3 +140,19 @@ QA and the Check, once, on everything together
   - temper never moves a sub-ticket to Ready that has been moved before, and old ones of a split that was done again go to Backlog only from Ready or In Progress;
   - a sub-ticket says that questions are asked on the parent;
   - CI has 49 test jobs in place of 52.
+
+**Handover after session 4 (2026-12-29): tasks 7 and 8 are done.**
+- Sub-tickets move along with their parent, and the user's move of a sub-ticket wins. `plan.md`, "Where it stands", says what is next.
+- Rulings of Claude, for the user to correct:
+  - temper moves a sub-ticket forward freely, any other way only when it had put it where it is, and to Done only once;
+  - an unfinished sub-ticket follows the parent to Backlog or Done only when temper put it where it is; one that the user put in Ready stays there, and nobody builds it once the parent is merged;
+  - a sub-ticket that comes back after the docs have begun stays where the user put it, and STATUS on the parent says once that it is too late;
+  - a sub-ticket that comes back after its half-done code was taken out is planned again;
+  - reviewed tasks of a piece that is taken out stay in the branch, and the pull request says which piece was not finished;
+  - files that hold work of others too are not undone: temper asks once, and leaves them as they are after Ready;
+  - when every sub-ticket is taken out, the parent waits in Blocked, also when one reviewed task was built;
+  - Ready on a sub-ticket does not answer a question on the parent; taking the piece out ends it;
+  - a sub-ticket that is deleted is built all the same, and STATUS on the parent says so;
+  - a comment on a sub-ticket in Done makes no follow-up card;
+  - CI has 81 test jobs in place of 49.
+- For the user to know: a card that waits for a sub-ticket is free once that is Done. It is then built from main, before the parent is merged.

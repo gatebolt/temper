@@ -46,7 +46,7 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 **The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-29, after session 3):** tasks 1 to 6 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 4: tasks 7 and 8. `design-corrections.md` wins over this plan: read its part 4C of task 5, 4.9 of task 6, "Task 7: what task 6 leaves for it" and "Tasks 6 and 8: what the real Kaneo does", so task 8's check on the practice board is done. Task 7 starts with the attack on its design. **Nothing may be released before task 7,** as the watcher can still claim a sub-ticket as a card of its own. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push.
+**Where it stands (2026-12-29, after session 4):** tasks 1 to 8 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 5: tasks 9 and 10, and `live-test.md` meanwhile. `design-corrections.md` wins over this plan: read its "Task 9: what task 4 leaves for it" and "What tasks 9 and 10 get" at the end of part 8b. Task 9 starts with the attack on its design; the attacker's log is searched for a compaction, as happened with task 8. The table "What a move means" in part 8b is what the README has to say. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push: `fit/worst.mjs` in `.superpowers/sdd/plan/` finds it from the measured CI runs.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -317,8 +317,8 @@ export type FullMemory = {
 - "Deleted" is asked of Kaneo with `columnOf`, as one listing can miss a card. It is noted once on the parent, and the build goes on.
 - A Story that a person put under a parent is still refused as today.
 
-- [ ] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked or deleted, and after a restart; the columns through a whole build; temper killed between the last review and the move to Done; the user deletes one; the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until it is merged, and one that is blocked by a sub-ticket until that is Done.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): move sub-tickets along with their parent`.
+- [x] **Tests, whole watcher, each seen failing:** no sub-ticket is claimed, Blocked, assigned, restored or taken up in any column, also with the parent Blocked or deleted, and after a restart; the columns through a whole build; temper killed between the last review and the move to Done; the user deletes one; the parent to Backlog and back, and to Done; a card that is blocked by the parent waits until it is merged, and one that is blocked by a sub-ticket until that is Done.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): move sub-tickets along with their parent`.
 
 ### Task 8: The user moves a sub-ticket
 
@@ -347,8 +347,8 @@ export type FullMemory = {
 - Its criteria no longer count. A plan may still name them in finished or started tasks: names are checked against all criteria of the split, coverage only against the pieces that are still in. `taskStep` skips the unfinished tasks of left-out and held pieces.
 - The next Tech lead, the Tech writer, QA and the Check are told what was left out, and so is the pull request.
 
-- [ ] **Tests, whole watcher, each seen failing:** moved to Done, Backlog, Grilling, In Progress and Ready, each while it waits and while it is built; the user's move in the same moment as temper's, and temper's move with a lost reply (Review Focus 3); a half-done task of a left-out piece is not in the pull request, also when temper is killed around the undo; someone else's commit on the same file; QA and the Check pass without its criteria, also after a restart; a piece brought back is built and reviewed again; a question from a piece that is then left out; other cards are built while a parent waits; all left out.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the user's move of a sub-ticket win`.
+- [x] **Tests, whole watcher, each seen failing:** moved to Done, Backlog, Grilling, In Progress and Ready, each while it waits and while it is built; the user's move in the same moment as temper's, and temper's move with a lost reply (Review Focus 3); a half-done task of a left-out piece is not in the pull request, also when temper is killed around the undo; someone else's commit on the same file; QA and the Check pass without its criteria, also after a restart; a piece brought back is built and reviewed again; a question from a piece that is then left out; other cards are built while a parent waits; all left out.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): let the user's move of a sub-ticket win`.
 
 ### Task 9: The details on the sub-ticket, the questions on the parent
 

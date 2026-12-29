@@ -50,3 +50,4 @@
 49. (Task 8b) `sub-ticket-columns.ts:47`, `watch/sub-tickets.ts:48`: a finished sub-ticket that the user drags to Ready in the same moment that temper moves it to Done ends in Done one poll later. The piece is finished, so nothing is built wrongly. The builder found no small rule for this and 50 (about 30 lines).
 50. (Task 8b) `watch/sub-tickets.ts:49`: the user's move in the same moment as temper's is lost when Kaneo also refuses the put-back with a 500, and the piece is built. Kaneo's history still has the move.
 51. (Task 8b) With two sub-tickets on hold and one of them taken out, the parent goes on waiting for the other, and STATUS names the move only once the parent goes on.
+52. (Task 8b) `heed-moves.ts:32`, `piece-moves.ts:40`: when Kaneo fails once on the history right after the parent was freed, the old question is asked once more before the right one.
