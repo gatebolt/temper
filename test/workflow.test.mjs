@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQueue, epicRollUp, goMoves, nextCard, pickAcross, projectBlockMove } from '../lib/workflow.ts';
+import {
+  buildQueue, epicRollUp, goMoves, nextCard, pickAcross, projectBlockMove, separateSubTickets,
+} from '../lib/workflow.ts';
 
 let n = 0;
 const card = (over) => ({
@@ -124,4 +126,40 @@ test('goMoves readies the Backlog cards of temper\'s that block the tree, and th
   const epic = card({ type: 'epic', column: 'Backlog', parentId: initiative.id, blockedBy: [gates.id, users.id] });
   assert.deepEqual(goMoves([initiative, epic, gates, docker, users], initiative).ready,
     [docker, gates, epic].sort((a, b) => a.number - b.number));
+});
+
+const FIRST_LINE = 'Piece 1 of KAN-1, made by temper (split 0c4f).';
+const subTicket = (over) => card({ labels: ['sub-ticket', 'type:story'], description: `${FIRST_LINE}\n\nPoints: 2`, ...over });
+
+test('a card with the label of a sub-ticket is one, whatever its text is and also without a parent', () => {
+  const parent = card({ column: 'In Progress', description: '' });
+  const under = subTicket({ parentId: parent.id });
+  const alone = subTicket({ description: 'The user wrote this again.' });
+  assert.deepEqual(separateSubTickets([under, parent, alone]), { cards: [parent], subTickets: [under, alone] });
+});
+
+test('a card without a type is a sub-ticket by its first line, and one with a type is not', () => {
+  const notLabelledYet = card({ type: null, description: `${FIRST_LINE}\n` });
+  const labelTakenOff = card({ description: FIRST_LINE });
+  const byAPerson = card({ type: null, description: 'Piece 1 of KAN-1, as we agreed.' });
+  assert.deepEqual(separateSubTickets([notLabelledYet, labelTakenOff, byAPerson]),
+    { cards: [labelTakenOff, byAPerson], subTickets: [notLabelledYet] });
+});
+
+test('a Story that a person put under a parent stays a card', () => {
+  const parent = card({ description: '' });
+  const child = card({ parentId: parent.id, description: 'By hand.' });
+  assert.deepEqual(separateSubTickets([parent, child]).cards, [parent, child]);
+});
+
+test('a card that waits for a sub-ticket is free once that is Done, unless it waits for another card too', () => {
+  const other = card({ column: 'In Review', description: '' });
+  const queueWith = (column) => {
+    const piece = subTicket({ column });
+    const waits = card({ title: 'waits', description: '', blockedBy: [piece.id] });
+    const waitsForBoth = card({ description: '', blockedBy: [piece.id, other.id] });
+    return buildQueue(separateSubTickets([piece, waits, waitsForBoth, other]).cards).map(({ title }) => title);
+  };
+  assert.deepEqual(queueWith('In Progress'), []);
+  assert.deepEqual(queueWith('Done'), ['waits']);
 });

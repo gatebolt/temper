@@ -14,6 +14,7 @@ import { onBoard, onCard } from './forbidden.ts';
 import { isPausedByUser } from './pause.ts';
 import { asPicked, writeStatus } from './status.ts';
 import { NO_STEPS, stepsOfStop } from './stop-steps.ts';
+import { refresh } from './sub-tickets.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
 
@@ -89,8 +90,9 @@ export async function tickBuild(o: CycleOptions, m: Memo, build: CardBuild, ctxs
   let status: CycleStatus = 'working';
   await onBoard(o, m, ctx, async () => {
     // A board that sits this cycle out, as its clone is not ready, was not read: the card goes on all the same.
-    if (!ctxs.includes(ctx)) ctx.cards = await ctx.board.listCards();
+    if (!ctxs.includes(ctx)) await refresh(ctx);
     status = statusAfter(o, m, build, await build.tick(ctx));
+    await build.moveSubTickets(ctx);
     if (build.isFinished() && !wasFinished) await showOnInitiative(o, m, ctx, build.card);
   });
   return status;
@@ -161,7 +163,7 @@ export async function stopBuild(o: Options, m: Memo, why: string | null): Promis
   const steps = build.isFinished() ? null : stepsOfStop(o, build.current());
   try {
     // No cards: where the card is now is asked of Kaneo.
-    await build.stop({ ...claimedOn, cards: [] }, why, steps ?? NO_STEPS);
+    await build.stop({ ...claimedOn, cards: [], subTickets: [] }, why, steps ?? NO_STEPS);
     steps?.returned();
   } catch (err) {
     steps?.notTold(whyNotTold(err, o), {

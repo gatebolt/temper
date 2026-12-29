@@ -1,5 +1,6 @@
 // The board's workflow rules, on plain card arrays; board.ts only talks to Kaneo.
 import type { Card } from './board.ts';
+import { isTextOfSubTicket } from './team/core/ticket/sub-ticket.ts';
 
 export const COLUMN = Object.freeze({
   grilling: 'Grilling', backlog: 'Backlog', ready: 'Ready', inProgress: 'In Progress', testing: 'Testing',
@@ -26,6 +27,21 @@ const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.test
 const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);
 
 const doneIds = (cards: Card[]) => new Set(cards.filter((c) => c.column === COLUMN.done).map((c) => c.id));
+
+// A sub-ticket is its parent's to build, so no rule below may see one. A card that waits for one is free once that is
+// Done.
+export function separateSubTickets(all: Card[]): { cards: Card[]; subTickets: Card[] } {
+  const subTickets = all.filter(isSubTicket);
+  const done = doneIds(subTickets);
+  const cards = all
+    .filter((card) => !isSubTicket(card))
+    .map((card) => ({ ...card, blockedBy: card.blockedBy.filter((id) => !done.has(id)) }));
+  return { cards, subTickets };
+}
+
+// Without a type, temper has made it and not labelled it yet.
+const isSubTicket = ({ labels, type, description }: Card) =>
+  labels.includes(LABEL.subTicket) || (type === null && isTextOfSubTicket(description));
 
 export function topOf(card: Card, cards: Card[]) {
   const byId = new Map(cards.map((c) => [c.id, c]));

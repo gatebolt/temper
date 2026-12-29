@@ -1,6 +1,6 @@
 import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
+import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext, separateSubTickets } from './workflow.ts';
 
 export type Card = {
   id: string;
@@ -507,7 +507,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   async function nextCard() {
-    return pickNext(await listCards());
+    return pickNext(separateSubTickets(await listCards()).cards);
   }
 
   // The Initiative moves last: a go cut short leaves it where it was, and running it again moves only what is left.

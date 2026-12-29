@@ -219,6 +219,13 @@ test('next skips ready-to-land cards', async () => {
   assert.equal((await ok('next')).number, t2.number);
 });
 
+test('next passes over a sub-ticket, which is built with its parent', async () => {
+  await seedColumns();
+  seed('Ready', ['type:story', 'sub-ticket']);
+  const t2 = seed('Ready');
+  assert.equal((await ok('next')).number, t2.number);
+});
+
 test('next prefers an interrupted In Progress card', async () => {
   await seedColumns();
   seed('Ready');

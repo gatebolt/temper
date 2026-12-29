@@ -75,6 +75,8 @@ export type Ctx = {
   clone: string;
   main: string;
   cards: Card[];
+  // Each belongs to the parent that temper split, and is never in `cards`.
+  subTickets: Card[];
   dirty?: boolean;
   refused?: boolean;
 };
@@ -84,6 +86,8 @@ export type CardBuild = {
   readonly claimedOn: Ctx;
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
+  // Puts those of a split card in the columns of their pieces.
+  moveSubTickets(ctx: Ctx): Promise<void>;
   // `why`: the error that ends the watcher, if one does.
   stop(ctx: Ctx, why: string | null, steps: StopSteps): Promise<void>;
   // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.

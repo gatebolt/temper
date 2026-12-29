@@ -11,6 +11,7 @@ import { fakeVm } from './helpers/fake-vm.ts';
 import { session } from './helpers/fix-sessions.mjs';
 import { INVESTIGATOR_LOOKED, longCall, MINUTE, SAYS_WORKING } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
+import { addSubTicket } from './helpers/sub-tickets-on-board.mjs';
 import { inColumn, rolesThatRan, roleStarted, stopWatchers, TEAM, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { count, leaveToLanding, setup, sleep, story } from './helpers/watch-setup.mjs';
@@ -140,7 +141,7 @@ async function builtBesideLanding(tick, { land, pollMs = 50, signal, isReadyToLa
   Object.assign(t.opts, { pollMs: () => pollMs, ...(signal ? { signal } : {}) });
   await runCycle(t.opts);
   const m = memoOf(t.opts);
-  const seen = { ticks: 0, backUps: 0, isOver: false };
+  const seen = { ticks: 0, backUps: 0, isOver: false, tickets: null };
   m.build = {
     card: await t.card('s'),
     claimedOn: m.ctxs[0],
@@ -149,6 +150,9 @@ async function builtBesideLanding(tick, { land, pollMs = 50, signal, isReadyToLa
       seen.ticks += 1;
       await tick?.(seen.ticks, seen);
       return seen.isOver ? 'finished' : 'working';
+    },
+    moveSubTickets: async ({ cards, subTickets }) => {
+      seen.tickets = [cards, subTickets].map((listed) => listed.map(({ ticket }) => ticket));
     },
     isRunning: () => !seen.isOver,
     isFinished: () => seen.isOver,
@@ -177,6 +181,17 @@ describe('the polls beside a landing', () => {
     landing.end();
     await cycle;
     assert.deepEqual([most, inside], [1, 0]);
+  });
+
+  test('each sees a sub-ticket made since the cycle began, and never among the cards', async () => {
+    const { t, landing, seen } = await builtBesideLanding((tick) => {
+      if (tick === 1) addSubTicket(t, 'piece', 'Ready');
+    });
+    const cycle = runCycle(t.opts);
+    await ticksReach(seen, 3);
+    landing.end();
+    await cycle;
+    assert.deepEqual(seen.tickets, [['KAN-1', 'KAN-2'], ['KAN-3']]);
   });
 
   test('one that is under way ends before the cycle goes on', async () => {

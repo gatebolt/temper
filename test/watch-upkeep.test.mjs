@@ -77,7 +77,8 @@ async function pollFor20Minutes(t, build = null) {
 }
 const buildOf = (t, over = {}) => ({
   card: { id: t.tasks.s.id, ticket: 'KAN-1' }, claimedOn: { projectId: t.tasks.s.projectId }, letGo: async () => {},
-  backUp: async () => {}, tick: async () => 'working', isRunning: () => true, isFinished: () => false, isOver: () => false,
+  backUp: async () => {}, tick: async () => 'working', moveSubTickets: async () => {},
+  isRunning: () => true, isFinished: () => false, isOver: () => false,
   current: () => null, waitsFor: () => null, ...over,
 });
 

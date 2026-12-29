@@ -19,7 +19,7 @@ import { resetAnswered } from './card-state.ts';
 import { blockCutOffCards } from './cut-off-cards.ts';
 import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
-import { blockUntyped, openBoards, refresh } from './boards.ts';
+import { blockUntyped, openBoards } from './boards.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
 import { pullRequestsAgain } from './pull-requests-again.ts';
@@ -31,6 +31,7 @@ import { projectBlocks, resumeInitiatives } from './initiatives.ts';
 import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
+import { followParents, refresh } from './sub-tickets.ts';
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
@@ -57,6 +58,7 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await blockUntyped(o, ctx);
   await resumeInitiatives(o, ctx);
   await projectBlocks(o, ctx);
+  await followParents(o, ctx);
 }
 
 // Each step sees the board as the one before it left it.

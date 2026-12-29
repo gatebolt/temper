@@ -17,6 +17,10 @@ export function isPieceOf({ ticket }: Pick<Parent, 'ticket'>, description: strin
   return FIRST_LINE.exec(firstLineIn(description))?.[1] === ticket;
 }
 
+export function isTextOfSubTicket(description: string): boolean {
+  return FIRST_LINE.test(firstLineIn(description));
+}
+
 export function firstLineIn(description: string): string {
   return description.split('\n')[0].trim();
 }

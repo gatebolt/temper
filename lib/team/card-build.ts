@@ -38,6 +38,7 @@ import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
 import { stoppedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles } from './stopped-cards.ts';
+import { moveSubTickets } from './sub-ticket-columns.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 import { whatItWaitsFor } from './waiting-for-claude.ts';
 
@@ -124,6 +125,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     waitsFor: () => whatItWaitsFor(build) ?? whatLooksWaitFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
+    moveSubTickets: (newest) => moveSubTickets(build, newest),
     stop: (newest, why, steps) =>
       stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }, steps),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),

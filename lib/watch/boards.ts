@@ -1,5 +1,5 @@
 import { createBoard, listSeen } from '../board.ts';
-import type { Card, LinkedBoard } from '../board.ts';
+import type { LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
 import { withoutKnownType } from '../team/core/decisions/stops.ts';
 import { letGoOfUnwatchedCards } from '../team/stopped-cards.ts';
@@ -12,6 +12,7 @@ import { rightsProblem } from './bot-rights.ts';
 import { forbidden, isForbidden, onCard, skip } from './forbidden.ts';
 import { openClone } from './clone.ts';
 import type { Cloned } from './clone.ts';
+import { cardsOn } from './sub-tickets.ts';
 
 export async function blockUntyped(o: CycleOptions, ctx: Ctx): Promise<void> {
   for (const card of ctx.cards.filter(({ type, column }) => type === null && column === COLUMN.ready)) {
@@ -67,16 +68,16 @@ async function openBoard(o: CycleOptions, m: Memo, project: LinkedBoard): Promis
     events: o.post,
     fetch: o.fetch,
   });
-  let cards: Card[];
+  let listed: Pick<Ctx, 'cards' | 'subTickets'>;
   try {
-    cards = await board.listCards();
+    listed = await cardsOn(board);
   } catch (err) {
     if (!isForbidden(err)) throw err;
     forbidden(o, m, { projectId: project.id, workspaceId: project.workspaceId, name });
     return null;
   }
   m.skipped.delete(project.id);
-  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...cloned, cards };
+  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...cloned, ...listed };
 }
 
 function cloneOrWait(o: CycleOptions, m: Memo, project: LinkedBoard, name: string): Cloned | null {
@@ -99,8 +100,4 @@ function cloneOrWait(o: CycleOptions, m: Memo, project: LinkedBoard, name: strin
 function forgetUnlisted(m: Memo, listed: Set<string>) {
   for (const id of m.waiting.keys()) if (!listed.has(id)) m.waiting.delete(id);
   for (const id of m.skipped.keys()) if (!listed.has(id)) m.skipped.delete(id);
-}
-
-export async function refresh(ctx: Ctx) {
-  ctx.cards = await ctx.board.listCards();
 }
