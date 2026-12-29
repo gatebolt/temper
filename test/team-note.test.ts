@@ -14,6 +14,7 @@ import type {
   Note,
   NoteHeader,
   RetryNote,
+  RootCauseNote,
 } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
@@ -409,6 +410,42 @@ test('old tests can be there in a fix round and on a split task, and in no other
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [taskSplit, refused] }), true);
   assert.equal(mayHaveOldTests({ note: reviewNote, retryNotes: [] }), true);
+});
+
+const rootCause: RootCauseNote = {
+  reason: 'root-cause-found',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 1 },
+  cause: 'toCsv never quotes a field\nthat holds a comma',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — the fields are joined', 'git log -1 — unchanged\nsince v1'],
+  structure: 'no',
+};
+const ROOT_CAUSE_TEXT = [
+  'Root cause found:',
+  'from: investigator',
+  'to: tech-lead',
+  'about: tech-lead, the whole card, round 1',
+  'cause: toCsv never quotes a field that holds a comma',
+  'reproduce: node --test test/a.test.ts — 1 fail',
+  'evidence:',
+  '- lib/a.ts:3 — the fields are joined',
+  '- git log -1 — unchanged since v1',
+  'structure: no',
+].join('\n');
+
+test('the root cause of a bug is told whole, with a line for each piece of evidence', () => {
+  assert.equal(retryNoteText(rootCause), ROOT_CAUSE_TEXT);
+});
+
+test('the root cause stands below the refusal in the note file, right above the note', () => {
+  const text = noteFileText(reviewNote, [rootCause, refused]);
+  assert.equal(text, [retryNoteText(refused), ROOT_CAUSE_TEXT, noteText(reviewNote)].join('\n\n'));
+});
+
+test('a root cause never makes a round one that may have old tests', () => {
+  assert.equal(isFixRound(null), false);
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [rootCause] }), false);
 });
 
 const wordOfUser: Answered = {

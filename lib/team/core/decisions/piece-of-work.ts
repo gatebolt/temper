@@ -1,7 +1,8 @@
 import type { About } from '../types.ts';
 import type { Progress } from './history.ts';
-import { nextStepIfKnown, type RoleStep } from './next-step.ts';
+import { nextStepIfKnown } from './next-step.ts';
 import { pieceOfTask, type Piece } from './pieces.ts';
+import type { RoleStep } from './role-step.ts';
 
 type Work = Pick<RoleStep, 'task' | 'note'>;
 type PieceOfWork = Pick<Piece, 'ticket' | 'name'>;

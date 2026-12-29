@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { changesToMake, commentsToRead, openComments } from '../lib/team/core/decisions/comment-round.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import type { HandoffName, Party, PrComment } from '../lib/team/core/types.ts';
 import {

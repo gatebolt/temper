@@ -2,9 +2,10 @@ import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
-import type { RoleStep, Step } from '../decisions/next-step.ts';
+import type { Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
-import { turnAfter } from '../decisions/turn-after.ts';
+import type { RoleStep } from '../decisions/role-step.ts';
+import { looksForRootCause, turnAfter } from '../decisions/turn-after.ts';
 import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
@@ -16,6 +17,8 @@ import { dateAndTime } from './date-and-time.ts';
 import { withInvestigation, type Investigation } from './investigations.ts';
 import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
+
+const AFTER_ROOT_CAUSE = 'the Tech lead, or the Architect first when the structure must change';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
 type Attachments = { links: Link[]; missing: readonly Missing[] };
@@ -100,6 +103,7 @@ export function turnInWords(step: Step): string {
 }
 
 export function turnAfterInWords(progress: Progress, step: Step): string {
+  if (step.kind === 'run' && looksForRootCause(step)) return AFTER_ROOT_CAUSE;
   const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
 }

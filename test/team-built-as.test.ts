@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builtAs, builtAsIn, eventsAtStart } from '../lib/team/core/decisions/built-as.ts';
+import { builtAs, builtAsIn, eventsAtStart, routeIn } from '../lib/team/core/decisions/built-as.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { follow, oneTask } from './helpers/follow-card.ts';
 
@@ -39,4 +39,10 @@ test('the newest of two events wins, though rounds stand between them', () => {
   const rounds = follow(oneTask).events.slice(0, 2);
   assert.deepEqual(builtAsIn([docsOnly, ...rounds]), { type: 'chore', docsOnly: true });
   assert.deepEqual(builtAsIn([docsOnly, ...rounds, withCode, ...rounds]), { type: 'chore', docsOnly: false });
+});
+
+test('only a Bug takes another route than a Story', () => {
+  assert.equal(routeIn(eventsAtStart(labelled('bug'))), 'bug');
+  assert.equal(routeIn(eventsAtStart(labelled('chore'))), 'team');
+  assert.equal(routeIn(eventsAtStart(labelled('story'))), 'team');
 });

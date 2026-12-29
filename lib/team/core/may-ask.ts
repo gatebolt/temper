@@ -1,6 +1,6 @@
-import type { Party, Role } from './types.ts';
+import type { Note, Party, Role } from './types.ts';
 
-export const MAY_ASK: Record<Role, readonly Party[]> = {
+const COLLEAGUES: Record<Role, readonly Party[]> = {
   researcher: ['user'],
   architect: ['researcher', 'user'],
   'tech-lead': ['architect', 'researcher', 'user'],
@@ -11,3 +11,7 @@ export const MAY_ASK: Record<Role, readonly Party[]> = {
   check: ['architect', 'tech-lead', 'researcher'],
   investigator: ['architect', 'researcher'],
 };
+
+export function mayAsk(role: Role, note: Note | null): readonly Party[] {
+  return note?.reason === 'root-cause' ? [...COLLEAGUES[role], 'user'] : COLLEAGUES[role];
+}

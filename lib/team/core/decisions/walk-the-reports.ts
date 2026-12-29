@@ -2,7 +2,8 @@ import { endsAsAnswer } from '../roles/answer.ts';
 import type { HandoffName, Refusal } from '../types.ts';
 import { aboutStep, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
 import type { BuiltAsEvent, CardEvent, Worker } from './history.ts';
-import { nextStep, type RoleStep, type Step } from './next-step.ts';
+import { nextStep, type Step } from './next-step.ts';
+import type { RoleStep } from './role-step.ts';
 
 type Events = readonly CardEvent[];
 export type Commented = Extract<CardEvent, { kind: 'commented' }>;

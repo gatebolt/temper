@@ -98,7 +98,8 @@ function sentUpProblem({ fields }: DoneHandoff, { changedFiles, designFiles }: H
   const [changed] = changedFiles;
   if (changed !== undefined) return `${OUTSIDE_DESIGN.key}: but ${changed} changed: put it back`;
   const files = itemsOf(sentUp).map((item) => repoPath(item.split(REASON_DASH)[0]));
-  const inDesign = files.find((file) => fileOutsideDesign([file], designFiles) === undefined);
+  const inDesign =
+    designFiles === null ? undefined : files.find((file) => fileOutsideDesign([file], designFiles) === undefined);
   return inDesign === undefined ? null : `${OUTSIDE_DESIGN.key}: ${inDesign} is in the design, so you may change it`;
 }
 

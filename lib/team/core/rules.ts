@@ -5,7 +5,7 @@ import { ANSWER_SHAPES, FINDING_SHAPES, FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY 
 import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
 import { fencedText } from './markdown.ts';
-import { MAY_ASK } from './may-ask.ts';
+import { mayAsk } from './may-ask.ts';
 import { findingIdsOf, noteFileText } from './note.ts';
 import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
@@ -135,8 +135,10 @@ function otherEndingsSection(invocation: Invocation): string {
   ].join('\n\n');
 }
 
-function questionRule({ role }: Invocation): string {
-  const toLines = MAY_ASK[role].map((party) => `\`${startingLine('to', party)}\``).join(', ');
+function questionRule({ role, note }: Invocation): string {
+  const toLines = mayAsk(role, note)
+    .map((party) => `\`${startingLine('to', party)}\``)
+    .join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
   return [
     `A handoff that asks starts the same way, with its \`to:\` line naming the one person you ask: ${toLines}.`,

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blamedOnCard, type CardEvent } from '../lib/team/core/decisions/history.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import {
   accepted,

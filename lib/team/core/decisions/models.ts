@@ -2,7 +2,10 @@ import type { PlanTask } from '../plan.ts';
 import type { Model, Role } from '../types.ts';
 
 export type ModelChoice = { model: Model; reason: string };
-export type CardRole = Extract<Role, 'researcher' | 'architect' | 'tech-lead' | 'tech-writer' | 'qa' | 'check'>;
+export type CardRole = Extract<
+  Role,
+  'researcher' | 'architect' | 'tech-lead' | 'tech-writer' | 'qa' | 'check' | 'investigator'
+>;
 
 const ROLE_MODELS: Record<CardRole, Model> = {
   researcher: 'Sonnet',
@@ -11,6 +14,7 @@ const ROLE_MODELS: Record<CardRole, Model> = {
   'tech-writer': 'Sonnet',
   qa: 'Sonnet',
   check: 'Sonnet',
+  investigator: 'Sonnet',
 };
 
 const WEAKEST_FIRST: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];

@@ -1,6 +1,7 @@
 import { LABEL } from '../../../workflow.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
+export type Route = 'team' | 'bug';
 type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
@@ -21,4 +22,8 @@ export function eventsAtStart(card: Labelled): BuiltAsEvent[] {
 export function builtAsIn(events: readonly CardEvent[]): BuiltAs {
   const newest = events.findLast((event) => event.kind === 'built-as');
   return newest === undefined ? AS_STORY : { type: newest.type, docsOnly: newest.docsOnly };
+}
+
+export function routeIn(events: readonly CardEvent[]): Route {
+  return builtAsIn(events).type === 'bug' ? 'bug' : 'team';
 }

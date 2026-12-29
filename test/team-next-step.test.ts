@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';

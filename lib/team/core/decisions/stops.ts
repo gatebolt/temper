@@ -25,13 +25,15 @@ import {
   keepBothSteps,
   PUT_RIGHT_ON_MAIN,
   readyChoices,
+  rootCauseChoices,
   ROLES_CAN_WRITE_HOOKS,
   START_AGAIN,
   waitUntilDone,
   withBothKept,
 } from './choices.ts';
-import type { RoleStep, Step } from './next-step.ts';
+import type { Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
+import type { RoleStep } from './role-step.ts';
 import type { Tried } from './step-notes.ts';
 import { WAY_ON, type Stop, type WayOn } from './ways-on.ts';
 
@@ -52,10 +54,7 @@ const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
 ]);
-const LATER_TYPES = new Map([
-  ['bug', 'a Bug'],
-  ['spike', 'a Spike'],
-]);
+const LATER_TYPES = new Map([['spike', 'a Spike']]);
 const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
@@ -112,7 +111,8 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: strin
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
     questions,
     wayOn: WAY_ON.question,
-    choices: answerChoices(asker, 'decides itself, or asks again'),
+    // Only an Investigator who looks for a root cause has its question on the card.
+    choices: role === 'investigator' ? rootCauseChoices(asker) : answerChoices(asker, 'decides itself, or asks again'),
   };
 }
 

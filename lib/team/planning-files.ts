@@ -8,8 +8,8 @@ import {
   startedTasks,
   type Progress,
 } from './core/decisions/history.ts';
-import type { RoleStep } from './core/decisions/next-step.ts';
 import { criteriaOfPlan, piecesIn } from './core/decisions/pieces.ts';
+import type { RoleStep } from './core/decisions/role-step.ts';
 import { piecesPlannedBy, pieceTasksProblem, splitProblem } from './core/decisions/split-checks.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import {

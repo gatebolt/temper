@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Progress } from '../lib/team/core/decisions/history.ts';
 import { builtSoFar } from '../lib/team/core/ticket/built-so-far.ts';
-import { asksFor, follow, planned, type Script } from './helpers/follow-card.ts';
+import { A_BUG, asksFor, follow, NEEDS_NEW_STRUCTURE, planned, type Script } from './helpers/follow-card.ts';
 import { leaveOut } from './helpers/moved-pieces.ts';
 import { BOTH_PIECES, eventsBefore, followSplit } from './helpers/split-card.ts';
 
@@ -20,6 +20,12 @@ test('nothing is built before the first step ends', () => {
 
 test('a design alone is named', () => {
   assert.equal(builtSoFar({ ...before('tech-lead card r1'), plan: null }), 'the design.');
+});
+
+test('the root cause of a bug is named first', () => {
+  const { events } = follow(THREE_TASKS, { rounds: { 'investigator card r1': NEEDS_NEW_STRUCTURE } }, [A_BUG]);
+  assert.equal(builtSoFar({ plan: null, events: events.slice(0, 2) }), 'the root cause.');
+  assert.equal(builtSoFar({ plan: null, events: events.slice(0, 3) }), 'the root cause and the design.');
 });
 
 test('a plan of which no task is finished is named without its tasks', () => {

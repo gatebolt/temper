@@ -13,6 +13,7 @@ const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth g
 const SCRATCH_AS_ON_MAIN =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
 const STARTS_ON_CARD = 'temper starts on the card.';
+const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
@@ -40,7 +41,7 @@ export const BUILD_AS_STORY: Choice = {
 export const BUILD_IT_YOURSELF: Choice = {
   want: 'Build it yourself',
   steps: ['Run /temper:work in your own clone'],
-  then: 'temper builds nothing on this card.',
+  then: BUILDS_NOTHING,
 };
 export const CLOSE_PULL_REQUEST: Choice = {
   want: 'Stop this change',
@@ -63,6 +64,18 @@ export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choi
   return [
     { want: 'Answer', steps: [ANSWER_STEP], then: `${who} goes on with your answer.` },
     { want: 'Go on without an answer', steps: [READY], then: `${who} ${withoutAnswer}.` },
+    FOR_LATER,
+  ];
+}
+
+export function rootCauseChoices(asker: string): [Choice, ...Choice[]] {
+  return [
+    { want: 'Help it find the bug', steps: [ANSWER_STEP], then: `${asker} tries again with your answer.` },
+    {
+      want: "Close the card, as it isn't a bug after all",
+      steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
+      then: BUILDS_NOTHING,
+    },
     FOR_LATER,
   ];
 }

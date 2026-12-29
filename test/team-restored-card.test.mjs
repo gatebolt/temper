@@ -433,7 +433,7 @@ describe('a card with a branch that is not used yet, and no PROGRESS,', { concur
   });
 
   for (const [what, labels, reason] of [
-    ['a Bug', ['type:bug'], /^This card is a Bug, and temper cannot build that until TEMPER-129 is done/],
+    ['a Spike', ['type:spike'], /^This card is a Spike, and temper cannot build that until TEMPER-129 is done/],
     ['a card without a type', [], /^This card has no type label\.$/],
   ]) {
     test(`is not taken for a Story when it is ${what}, and nothing is written on it`, async () => {

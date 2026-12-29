@@ -93,13 +93,9 @@ test('a secret that starts before the place where a long question is cut, and en
   assert.doesNotMatch(text, /hunter/);
 });
 
-test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
-  const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
-  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'ordinary' };
-  const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
-  const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
+async function noteCommittedAfter(events) {
   const committed = [];
-  const build = buildWith([asked, { ...report, kind: 'answered' }]);
+  const build = buildWith(events);
   Object.assign(build.worktree, {
     path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', mainInBranch: () => 'm',
   });
@@ -109,10 +105,31 @@ test('the answer that a role goes on with has its secrets out before its note is
   const { phase } = await advance(build, {});
   assert.equal(phase.kind, 'ordered');
   assert.equal(committed.length, 1);
-  assert.equal(committed[0].retryNotes[0].reason, 'answered');
+  return committed[0];
+}
+
+test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
+  const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'ordinary' };
+  const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
+  const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
+  const committed = await noteCommittedAfter([asked, { ...report, kind: 'answered' }]);
+  assert.equal(committed.retryNotes[0].reason, 'answered');
   const text = JSON.stringify(committed);
   assert.match(text, /use \*\*\*/);
   assert.doesNotMatch(text, /hunter/);
+});
+
+test('the root cause of a bug has its secrets out before a note with it is committed', async () => {
+  const fields = {
+    cause: `it logs in with ${SECRET}`, reproduce: `node a.js — ${SECRET}`, evidence: [`env — ${SECRET}`], structure: 'no',
+  };
+  const committed = await noteCommittedAfter([
+    { kind: 'built-as', type: 'bug', docsOnly: false }, roundBy('investigator', 'card', { fields }),
+  ]);
+  const [{ reason, cause, reproduce, evidence }] = committed.retryNotes;
+  assert.deepEqual([reason, cause, reproduce, evidence],
+    ['root-cause-found', 'it logs in with ***', 'node a.js — ***', ['env — ***']]);
 });
 
 test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {

@@ -5,7 +5,7 @@ import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
+import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import { COMMENTS } from './roles/comment-answers.ts';
 import {
@@ -189,21 +189,28 @@ function movedWorkRule({ retryNotes }: Pick<Invocation, 'retryNotes'>): string {
   return 'The decision in your note moved work to a new card, so that work is no longer part of this card. Answer its finding as fixed, and do not list it again.';
 }
 
-function decisionRule({ note }: Invocation): string {
+function decisionRule(invocation: Invocation): string {
+  const { note } = invocation;
   if (note?.reason !== 'decision-needed') return '';
   const newCard = note.mayMakeCard
     ? ` When it is separate work, give ${NEW_CARD} instead: temper makes the card and links it. Then say in your answer what is left to do here.`
     : '';
-  return `A line of the note that starts with \`${SENT_UP_LINE_START}\` names a file that the Engineer needs for the fix. When this card needs it, add it to the design, also when it is a readme or another doc. Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
+  const aboutFile = hasNoDesign(invocation)
+    ? 'Say in your answer whether this card may change it.'
+    : 'When this card needs it, add it to the design, also when it is a readme or another doc.';
+  return `A line of the note that starts with \`${SENT_UP_LINE_START}\` names a file that the Engineer needs for the fix. ${aboutFile} Say in your answer what may change in it.${newCard} When you cannot decide, ask the user.`;
 }
 
 function hasKey(invocation: Invocation, { key }: KeyRule): boolean {
   return ROLE_SPECS[invocation.role].keys(invocation).some((rule) => rule.key === key);
 }
 
+const WHAT_IS_OUTSIDE = 'This card has no design, so a file that no task of the plan names counts as outside it.';
+
 function outsideDesignRule(invocation: Invocation): string {
   if (!hasKey(invocation, OUTSIDE_DESIGN)) return '';
-  return `When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
+  const withoutDesign = hasNoDesign(invocation) ? `${WHAT_IS_OUTSIDE} ` : '';
+  return `${withoutDesign}When the fix needs a file that the design does not name, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
 }
 
 function testOrderRules(invocation: Invocation): string {
@@ -224,6 +231,26 @@ function testOrderRules(invocation: Invocation): string {
 const NAMED_LINES_RULE =
   "After your session, temper opens each file that you name with a line. When one isn't there, your look doesn't count. So name a file that will still be there, by its path in the worktree or its full path, and never one in `$TMPDIR`, which is deleted when you end.";
 
+const REPRODUCE_RULE =
+  'The Engineer runs your reproduce command after your session has ended. So it names no file that you added and none in `$TMPDIR`, which is deleted when you end. When no test in the repo shows the bug, give a short assertion that runs in one line. Leave no file of yours in the worktree.';
+const ASK_ABOUT_BUG_RULE =
+  "Ask the user in two cases: you can't make the bug happen, or the docs or the tests show that the behaviour is intended. Give one item for each thing you tried, with what it showed. Then ask one question as the last item, and say what would help.";
+
+const ANSWER_WITHOUT_DESIGN_RULE =
+  'This card has no design, and needs none for your answer. Answer in words, and name each file that may change.';
+
+function designRules(invocation: Invocation): string {
+  return paragraphs(
+    `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
+    answeringRule(
+      invocation,
+      'design',
+      'design and files, both together,',
+      `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
+    ),
+  );
+}
+
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: ({ slug }) =>
     paragraphs(
@@ -233,13 +260,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   architect: (invocation) => {
     if (isAboutPlace(invocation.note)) return lookRule(invocation);
     return paragraphs(
-      `In the design, list the files under one \`${DESIGN_FILES_HEADING}\` heading, one list item for each file and no other items: "- ${DESIGN_FILE_LINE}".`,
-      answeringRule(
-        invocation,
-        'design',
-        'design and files, both together,',
-        `A file this card added is still new. A file that is on \`origin/${invocation.base}\`, also one merged in since, is a change. Keep every file of a finished task.`,
-      ),
+      isAnswered(invocation.note) && hasNoDesign(invocation) ? ANSWER_WITHOUT_DESIGN_RULE : designRules(invocation),
       decisionRule(invocation),
       changesForAnswerRule(invocation),
     );
@@ -265,7 +286,10 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),
-  investigator: ({ note }) => (note?.reason === 'quiet-session' ? NAMED_LINES_RULE : ''),
+  investigator: ({ note }) => {
+    if (note?.reason === 'root-cause') return paragraphs(REPRODUCE_RULE, ASK_ABOUT_BUG_RULE);
+    return note?.reason === 'quiet-session' ? NAMED_LINES_RULE : '';
+  },
   'tech-writer': (invocation) =>
     paragraphs(
       criteriaRule(invocation.retryNotes),

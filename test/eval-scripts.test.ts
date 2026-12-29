@@ -160,6 +160,26 @@ for (const ticket of ['EVAL-2', null]) {
   });
 }
 
+test('a case file takes the root cause of a bug, and refuses one without its command', () => {
+  const { to, about } = header;
+  const rootCause = {
+    reason: 'root-cause-found',
+    to,
+    about,
+    cause: 'toCsv never quotes',
+    reproduce: 'node --test test/a.test.ts — 1 fail',
+    evidence: ['lib/a.ts:3 — it joins'],
+    structure: 'yes',
+  };
+  const caseWith = (retryNote: object) => ({
+    ...architectCase,
+    invocation: { ...invocation, note: null, retryNotes: [retryNote], notePath: 'n.md' },
+  });
+  assert.deepEqual(readEvalCase(caseFile(caseWith(rootCause))), caseWith(rootCause));
+  const withoutCommand = Object.fromEntries(Object.entries(rootCause).filter(([key]) => key !== 'reproduce'));
+  assert.throws(() => readEvalCase(caseFile(caseWith(withoutCommand))), /invocation\.retryNotes is not a list/);
+});
+
 const comment = { n: 1, author: 'ana', text: 'Rename it', place: { file: 'lib/a.ts', line: 3 }, decided: null };
 
 test('a case file takes a note with comments on a pull request', () => {

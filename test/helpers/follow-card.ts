@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
+import type { AcceptedRound, BuiltAsEvent, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
+import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import type {
   Answered,
@@ -11,6 +12,7 @@ import type {
   Model,
   PrComment,
   Role,
+  RootCause,
 } from '../../lib/team/core/types.ts';
 import { assertGoesOnTheSame } from './going-on.ts';
 
@@ -70,6 +72,15 @@ export const CI_FAILED: LandingFailure = {
 export const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnpm test failed' };
 export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
 
+export const A_BUG: BuiltAsEvent = { kind: 'built-as', type: 'bug', docsOnly: false };
+export const ROOT_CAUSE = {
+  cause: 'toCsv never quotes a field',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — the fields are joined as they are'],
+  structure: 'no',
+} satisfies RootCause;
+export const NEEDS_NEW_STRUCTURE: Outcome = { fields: { ...ROOT_CAUSE, structure: 'yes' } };
+
 export function commented(first: PrComment, ...others: PrComment[]): CardEvent {
   return { kind: 'commented', comments: [first, ...others] };
 }
@@ -89,6 +100,7 @@ export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${ste
 function fieldsOf({ role, note }: RoleStep): Fields {
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
   if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
+  if (note?.reason === 'root-cause') return ROOT_CAUSE;
   if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
   return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
 }

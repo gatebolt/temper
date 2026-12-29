@@ -2,16 +2,14 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { runCycle } from '../lib/watch/cycle.ts';
-import { memoOf } from '../lib/watch/options.ts';
 import { planPath } from '../lib/team/core/card-files.ts';
 import {
-  bash, CODE, commit, FAILS, GATE, GOOD_WORK, HANG, report, teamScript, writeFile,
+  bash, CODE, commit, FAILS, GATE, GOOD_WORK, HANG, report, writeFile,
 } from './helpers/build-rig.mjs';
 import { codeOf, session } from './helpers/fix-sessions.mjs';
 import { kill, pullRequests, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
-import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, setup, story } from './helpers/watch-setup.mjs';
+import { cardOfType, inReview, progressOf, promptsOf, restart, untilRole, untilStopped } from './helpers/typed-cards.mjs';
+import { count, fake } from './helpers/watch-setup.mjs';
 
 const PLAN = planPath('kan-1-export-csv');
 const PLAN_WITHOUT_TESTS = `### Task 1: Write ${CODE}
@@ -30,24 +28,6 @@ const CHORE_WORK = {
 const ENGINEER_DIES = { ...CHORE_WORK, 'engineer 1': [[FAILS], CHORE_WORK['engineer 1']] };
 const NEEDS_FAILING_TEST = /test-failed-before-code/;
 const AS_CHORE = '- temper: builds it as a chore';
-const TRIES = { tries: 400 };
-
-const poll = (t) => runCycle(t.opts);
-const pollUntil = (t, isTrue, what) => waitFor(async () => (await poll(t), isTrue()), what, TRIES);
-const inReview = (t) => pollUntil(t, () => t.columnNow('s') === 'In Review', 'the card to be in review');
-const untilStopped = (t) =>
-  pollUntil(t, () => t.columnNow('s') === 'Blocked' && memoOf(t.opts).build === null, 'the card to stop');
-const untilRole = (t, worker) => pollUntil(t, () => rolesThatRan(t).includes(worker), `${worker} to start`);
-const restart = (t) => { t.opts = { ...t.opts }; };
-const progressOf = (t) => t.comment('s', 'PROGRESS');
-const promptsOf = (t, worker) => t.prompts().filter((_, i) => rolesThatRan(t)[i] === worker);
-
-async function cardOfType(type, work = {}) {
-  const t = await setup({ cards: [story({ type })], gates: GATE, script: teamScript('KAN-1', { work }) });
-  t.fetch = globalThis.fetch;
-  t.opts.fetch = (...request) => t.fetch(...request);
-  return t;
-}
 
 function takeProgressAway(t) {
   const { comments } = fake.state;

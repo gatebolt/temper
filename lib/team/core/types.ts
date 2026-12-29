@@ -173,7 +173,11 @@ export type CardSplitNote = {
   criteria: readonly string[];
   droppedTasks: readonly number[];
 };
-export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
+export type RootCause = { cause: string; reproduce: string; evidence: readonly string[]; structure: 'yes' | 'no' };
+// Stands on every round that plans, builds or reviews a bug.
+export type RootCauseNote = { reason: 'root-cause-found'; to: Role; about: About } & RootCause;
+export type RetryNote =
+  FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote | RootCauseNote;
 export type Answered = {
   reason: 'answered';
   from: Party;

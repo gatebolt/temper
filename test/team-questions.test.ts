@@ -12,10 +12,11 @@ import {
 } from '../lib/team/core/decisions/history.ts';
 import { commentsToRead } from '../lib/team/core/decisions/comment-round.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
-import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { rolesThatWait, talkIn, withoutOpenLook } from '../lib/team/core/decisions/questions.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
-import { MAY_ASK } from '../lib/team/core/may-ask.ts';
+import { mayAsk } from '../lib/team/core/may-ask.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
@@ -1030,7 +1031,7 @@ function saidByUser({ oneOf }: Chance): CardEvent {
   return oneOf([{ kind: 'retried' }, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }]);
 }
 
-function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | null {
+function randomEvent(step: Step, chance: Chance, canAsk: boolean): CardEvent | null {
   switch (step.kind) {
     case 'ask-user':
     case 'ask-question':
@@ -1044,8 +1045,8 @@ function randomEvent(step: Step, chance: Chance, mayAsk: boolean): CardEvent | n
         ? { kind: 'ready-to-merge' }
         : { kind: 'landing-failed', failure: chance.oneOf(LANDING_FAILURES) };
     case 'run':
-      if (mayAsk && chance.happens(0.25)) return asks(step, chance.oneOf(MAY_ASK[step.role]));
-      if (mayAsk && chance.happens(0.1)) return memoryFull(step, isOnTask(step) ? 'split' : 'fresh');
+      if (canAsk && chance.happens(0.25)) return asks(step, chance.oneOf(mayAsk(step.role, step.note)));
+      if (canAsk && chance.happens(0.1)) return memoryFull(step, isOnTask(step) ? 'split' : 'fresh');
       if (step.note?.reason === 'question') return answers(step);
       if (step.note?.reason === 'memory-full') return splits(step);
       if (step.role === 'check' && chance.happens(0.2)) {

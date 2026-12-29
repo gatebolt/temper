@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CardOnTeam, CardWorktree, RoleOrder } from './card-types.ts';
 import { handoffPathFor, notePathFor } from './core/card-files.ts';
 import type { PlacedTry, RoundSoFar } from './core/decisions/history.ts';
-import type { RoleStep } from './core/decisions/next-step.ts';
+import type { RoleStep } from './core/decisions/role-step.ts';
 import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import type {
@@ -14,6 +14,7 @@ import type {
   RetryNote,
   ReviewInput,
   Role,
+  RootCauseNote,
   TaskSplitNote,
   TryAgain,
 } from './core/types.ts';
@@ -37,6 +38,7 @@ const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: str
 };
 // Those that plan for the criteria, or judge by them.
 const TOLD_OF_CARD_SPLIT: readonly Role[] = ['tech-lead', 'tech-writer', 'qa', 'check'];
+const TOLD_OF_ROOT_CAUSE: readonly Role[] = ['architect', 'tech-lead', 'engineer', 'reviewer'];
 
 // The step's note, decision, answers and pieces are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
@@ -133,8 +135,8 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
   return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
-// In the order they happened, as the note file shows the newest on top. The card's split stands on every round, so it
-// comes first.
+// In the order they happened, as the note file shows the newest on top. The root cause and the card's split
+// stand on every round, so they come first.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
   const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
@@ -144,12 +146,18 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
   ]);
   const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
   return [
+    ...rootCauseNotes(step),
     ...cardSplitNotes(step),
     ...(decision === null ? [] : [decision]),
     ...taskSplitNotes(step),
     ...untilLastFailure,
     ...sinceLastFailure,
   ];
+}
+
+function rootCauseNotes({ role, task, round, rootCause }: RoleStep): RootCauseNote[] {
+  if (rootCause === null || !TOLD_OF_ROOT_CAUSE.includes(role)) return [];
+  return [{ reason: 'root-cause-found', to: role, about: { role, task, round }, ...rootCause }];
 }
 
 function cardSplitNotes({ role, task, round, cardSplit }: RoleStep): CardSplitNote[] {

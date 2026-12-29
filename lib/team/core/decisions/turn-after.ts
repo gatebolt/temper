@@ -2,14 +2,19 @@ import { endsAsAnswer, isAnswered } from '../roles/answer.ts';
 import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
 import type { Fields } from '../types.ts';
 import type { CardEvent, Progress } from './history.ts';
-import { isForUser, nextStep, type RoleStep, type Step, type StepForUser } from './next-step.ts';
+import { isForUser, nextStep, type Step, type StepForUser } from './next-step.ts';
+import type { RoleStep } from './role-step.ts';
 
-// What comes next when the step passes. Null after landing, when the user is asked, and after a Tech lead who has not
-// written the plan yet, as the plan names the next step.
+// What comes next when the step passes. Null after landing, when the user is asked, and after a role whose report names
+// the next step: an Investigator who looks for a root cause, and a Tech lead who has not written the plan yet.
 export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
   if (step.kind === 'land' || isForUser(step)) return null;
-  if (step.kind === 'run' && isPlanUnwritten(plan, step)) return null;
+  if (step.kind === 'run' && (looksForRootCause(step) || isPlanUnwritten(plan, step))) return null;
   return nextStep({ plan, events: [...events, passed(step)] });
+}
+
+export function looksForRootCause({ note }: RoleStep): boolean {
+  return note?.reason === 'root-cause';
 }
 
 function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): boolean {

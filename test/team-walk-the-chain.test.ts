@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
 import { builtAsIn } from '../lib/team/core/decisions/built-as.ts';
 import type { BuiltAsEvent, CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import {
   walkOfRebased,
   walkTheChain,
@@ -16,6 +17,7 @@ import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/t
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
 import type { Options } from '../lib/watch/types.ts';
 import {
+  A_BUG,
   accepted,
   ANSWER,
   answersComments,
@@ -30,6 +32,7 @@ import {
   GATE_FAILED,
   nameOf,
   planned,
+  ROOT_CAUSE,
   STILL_R1,
   twoTasks,
   type Script,
@@ -889,6 +892,32 @@ test('a Chore with code that no step proves is reviewed as a Chore', () => {
   assert.equal(kindsAndNames(walk)[0], 'built-as');
   assert.equal(walk.provenUpTo, commitOf('tip'));
   assert.deepEqual(nextAfter(walk).builtAs, AS_CHORE);
+});
+
+const BUG_REVIEWED = follow(twoTasks, {}, [A_BUG]).events.slice(0, 5);
+
+test('without PROGRESS: a Bug has its root cause, and goes on at the same step', () => {
+  const card = cardWith(BUG_REVIEWED);
+  const step = nextAfter(walkedWithoutProgress(card, {}, [A_BUG]));
+  assert.equal(nameOf(step), 'reviewer 1 r1');
+  assert.deepEqual(step.rootCause, ROOT_CAUSE);
+});
+
+test("without PROGRESS: the Investigator's report as the last one does not count", () => {
+  const card = cardWith(BUG_REVIEWED.slice(0, 2));
+  const walk = walkedWithoutProgress(card, {}, [A_BUG]);
+  assert.deepEqual(walk.progress.events, [A_BUG]);
+  assert.match(walk.unclear ?? '', /The Investigator .*: nothing shows that its report was accepted/);
+  assert.equal(nameOf(nextAfter(walk)), 'investigator card r1');
+});
+
+test('a finished Bug that was rebased has its root cause, and a comment starts the Tech lead', () => {
+  const comment: PrComment = { id: 'line-1', author: 'ana', text: 'Say "Download"', place: null };
+  const walk = walkedRebased(cardWith([...follow(twoTasks, {}, [A_BUG]).events, commented(comment)]));
+  assert.deepEqual(kindsAndNames(walk).slice(0, 2), ['built-as', 'round investigator card r1']);
+  const step = nextAfter(walk);
+  assert.equal(nameOf(step), 'tech-lead card r2');
+  assert.deepEqual(step.rootCause, ROOT_CAUSE);
 });
 
 const UNCLEAR: CardEvent = { kind: 'place-unclear', what: 'The Engineer (task 2, round 1): its report is gone' };

@@ -6,9 +6,10 @@ import { COMMENT_MAX, MOVE_MARKER } from '../lib/board.ts';
 import { AS_STORY } from '../lib/team/core/decisions/built-as.ts';
 import { troubleWith } from '../lib/team/core/decisions/claude-trouble.ts';
 import { cutOff } from '../lib/team/core/decisions/cut-off.ts';
-import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
+import type { Step } from '../lib/team/core/decisions/next-step.ts';
 import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
@@ -115,6 +116,7 @@ function stepOf(role: Role): RoleStep {
     isFromSplit: false,
     cardSplit: null,
     builtAs: AS_STORY,
+    rootCause: null,
     soFar: null,
   };
 }
@@ -514,6 +516,33 @@ test('a question for the user is shown in full, with the ways to answer it', () 
   });
 });
 
+const HELP_FIND_IT: Choice[] = [
+  {
+    want: 'Help it find the bug',
+    steps: ['Comment `Answer: …` on this card, with your answer in place of the dots'],
+    then: 'the Investigator tries again with your answer.',
+  },
+  {
+    want: "Close the card, as it isn't a bug after all",
+    steps: ['Move this card to Done', 'Close its draft pull request on GitHub, if there is one'],
+    then: 'temper builds nothing on this card.',
+  },
+  FOR_LATER,
+];
+
+test('a question of the Investigator lists what it tried, and how the user can help, close or leave the card', () => {
+  const { handoff } = openQuestion({}, ['the export page — it quotes', 'Which file did you export?']);
+  const asked = openQuestion({ handoff: { ...handoff, role: 'investigator', task: 'card' } });
+  const needs = questionForUser(asked, null);
+  assert.deepEqual(needs, {
+    happened: `The Investigator asks you:\n${fenced('the export page — it quotes', 'Which file did you export?')}`,
+    wayOn: 'answer',
+    questions: ['the export page — it quotes', 'Which file did you export?'],
+    choices: HELP_FIND_IT,
+  });
+  assert.equal(wayOnIn(needsYouText(needs, ON)), 'answer');
+});
+
 test('a question about a sub-ticket names it, with its markup shown as written', () => {
   assert.equal(
     questionForUser(openQuestion(), 'KAN-3 (Import [*.csv])').happened,
@@ -803,7 +832,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
     'none',
     [
       { ...READY_TO_BUILD, type: 'epic' },
-      { ...READY_TO_BUILD, type: 'bug' },
+      { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
       { ...READY_TO_BUILD, isAlone: false },
       { ...READY_TO_BUILD, column: 'Backlog' },
@@ -897,6 +926,7 @@ for (const [what, type] of [
   ['a Story', 'story'],
   ['an Improvement', 'improvement'],
   ['a Chore', 'chore'],
+  ['a Bug', 'bug'],
 ]) {
   test(`${what} in Ready that stands alone can be built`, () => {
     assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`] }), null);
@@ -918,7 +948,6 @@ const BUILD_WITH_TEMPER: Choice = {
 };
 
 for (const [what, card, reason, ticket] of [
-  ['a Bug', { type: 'bug', isAlone: true }, 'This card is a Bug', 'TEMPER-129'],
   [
     'a Chore with docs-only',
     { type: 'chore', labels: ['type:chore', 'docs-only'], isAlone: true },

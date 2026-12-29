@@ -565,6 +565,36 @@ test("a look at a quiet session is shown the note's first line, its work and the
   assert.doesNotMatch(rulesBlock(invocation('investigator')), opensLines, 'temper opens no line of another job');
 });
 
+const LOOKS_FOR_CAUSE: Note = { ...noteTo('investigator'), reason: 'root-cause' };
+const FOR_ROOT_CAUSE = [
+  'The Engineer runs your reproduce command after your session has ended. So it names no file that you added and none in `$TMPDIR`, which is deleted when you end. When no test in the repo shows the bug, give a short assertion that runs in one line. Leave no file of yours in the worktree.',
+  "Ask the user in two cases: you can't make the bug happen, or the docs or the tests show that the behaviour is intended. Give one item for each thing you tried, with what it showed. Then ask one question as the last item, and say what would help.",
+];
+
+test('an Investigator who looks for a root cause is told what its command may name, and when to ask the user', () => {
+  const block = rulesBlock(invocation('investigator', { cardType: 'bug', note: LOOKS_FOR_CAUSE, notePath: 'n.md' }));
+  for (const rule of FOR_ROOT_CAUSE) assert.ok(block.split('\n').includes(rule), block);
+  assert.match(block, /`to: architect`, `to: researcher`, `to: user`\./);
+});
+
+test('an Investigator on another job reads neither, nor that it may ask the user', () => {
+  const quiet: Note = {
+    ...noteTo('investigator'),
+    reason: 'quiet-session',
+    quietMinutes: 15,
+    runningNow: null,
+    log: 'session.jsonl',
+    worktree: '/w',
+    lastLook: null,
+  };
+  const investigate: Note = { ...noteTo('investigator'), reason: 'investigate', problem: 'a gate is red' };
+  for (const note of [quiet, investigate]) {
+    const block = rulesBlock(invocation('investigator', { cardType: 'bug', note, notePath: 'n.md' }));
+    for (const rule of FOR_ROOT_CAUSE) assert.ok(!block.includes(rule), block);
+    assert.doesNotMatch(block, /`to: user`/);
+  }
+});
+
 test('the stuck ending shows its own starting lines', () => {
   const [, stuck] = shownStarts(rulesBlock(invocation('researcher', { cardType: 'spike' })));
   assert.deepEqual(stuck, ['from: researcher', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
@@ -932,6 +962,48 @@ test('an Architect who decides is told what to do about a file outside the desig
   const block = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
   assert.ok(block.split('\n').includes(rule), block);
   assert.doesNotMatch(rulesBlock(invocation('architect')), /outside the design:/);
+});
+
+const NO_DESIGN = 'This card has no design, and needs none for your answer.';
+const rootCauseFor = (to: Role, structure: 'yes' | 'no'): RetryNote => ({
+  reason: 'root-cause-found',
+  to,
+  about: { role: to, task: 'card', round: 1 },
+  cause: 'toCsv never quotes',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — it joins'],
+  structure,
+});
+const onBug = (role: Role, note: Note, structure: 'yes' | 'no') =>
+  rulesBlock(
+    invocation(role, { cardType: 'bug', note, retryNotes: [rootCauseFor(role, structure)], notePath: 'n.md' }),
+  );
+
+test('an Architect who answers or decides on a bug without a design does so in words', () => {
+  for (const note of [decisionNeeded, questionNote('architect')]) {
+    const block = onBug('architect', note, 'no');
+    assert.ok(block.split('\n').includes(`${NO_DESIGN} Answer in words, and name each file that may change.`), block);
+    assert.doesNotMatch(block, /## Files|add it to the design|Give answer alone|^- (design|files)\b/m);
+  }
+  const decides = onBug('architect', decisionNeeded, 'no').split('\n');
+  const rule =
+    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. Say in your answer whether this card may change it. Say in your answer what may change in it. When you cannot decide, ask the user.';
+  assert.ok(decides.includes(rule), decides.join('\n'));
+});
+
+test('an Engineer on a bug without a design is told what counts as outside it', () => {
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  const rule =
+    'This card has no design, so a file that no task of the plan names counts as outside it. When the fix needs';
+  assert.ok(onBug('engineer', landFailed, 'no').includes(rule));
+  assert.doesNotMatch(onBug('engineer', landFailed, 'yes'), /This card has no design/);
+});
+
+test('with a design, the Architect of a bug reads what the Architect of a Story reads', () => {
+  const rulesFrom = (block: string) => block.slice(block.indexOf('In the design, list the files'));
+  const story = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
+  assert.equal(rulesFrom(onBug('architect', decisionNeeded, 'yes')), rulesFrom(story));
+  assert.doesNotMatch(story, /has no design/);
 });
 
 test('an Architect may make a new card only when the note allows it', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { MAY_ASK } from '../lib/team/core/may-ask.ts';
+import { mayAsk } from '../lib/team/core/may-ask.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { ROLES, type HandoffFacts, type Note, type Party, type Role } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
@@ -229,11 +229,44 @@ const SPEC_TABLE: Record<Role, Party[]> = {
 
 for (const role of ROLES) {
   test(`the ${role} may ask whom the spec says, and each of them`, () => {
-    assert.deepEqual(MAY_ASK[role], SPEC_TABLE[role]);
+    assert.deepEqual(mayAsk(role, null), SPEC_TABLE[role]);
     for (const to of SPEC_TABLE[role]) {
       const lines = [...startLines(role, { to }), ...ASKING, 'done'];
       const read = readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), nothingCommitted);
       assert.equal('to' in read ? read.to : read, to);
     }
+  });
+}
+
+const toInvestigator = { from: 'watcher', to: 'investigator', about: { role: null, task: 'card', round: 1 } } as const;
+const ROOT_CAUSE: Note = { ...toInvestigator, reason: 'root-cause' };
+const INVESTIGATE: Note = { ...toInvestigator, reason: 'investigate', problem: 'the gate is red' };
+const QUIET: Note = {
+  ...toInvestigator,
+  reason: 'quiet-session',
+  quietMinutes: 15,
+  runningNow: null,
+  log: 'session.jsonl',
+  worktree: '/w',
+  lastLook: null,
+};
+
+function investigatorAsks(to: Party, note: Note) {
+  const lines = [...startLines('investigator', { to }), ...ASKING, 'done'];
+  return readHandoff('card.investigator.r1.s1.md', lines.join('\n'), { ...nothingCommitted, note });
+}
+
+test('an Investigator who looks for a root cause may ask the user too', () => {
+  assert.deepEqual(mayAsk('investigator', ROOT_CAUSE), ['architect', 'researcher', 'user']);
+  const read = investigatorAsks('user', ROOT_CAUSE);
+  assert.equal('to' in read ? read.to : read, 'user');
+});
+
+for (const note of [QUIET, INVESTIGATE]) {
+  test(`an Investigator with the note ${note.reason} may not ask the user`, () => {
+    assert.deepEqual(mayAsk('investigator', note), ['architect', 'researcher']);
+    assert.deepEqual(investigatorAsks('user', note), {
+      refused: 'investigator handoff: to: investigator may ask one of architect, researcher, not "user"',
+    });
   });
 }

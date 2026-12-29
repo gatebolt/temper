@@ -1,3 +1,4 @@
+import { rootCauseIn } from '../decisions/bug-steps.ts';
 import {
   droppedTasks,
   finishedTasks,
@@ -22,6 +23,7 @@ const inWords = new Intl.ListFormat('en-GB');
 export function builtSoFar(progress: Progress): string {
   const { events } = progress;
   const done = [
+    ...(rootCauseIn(events) === null ? [] : ['the root cause']),
     ...(hasDoneCardStep(events, 'architect') ? ['the design'] : []),
     ...(hasDoneCardStep(events, 'tech-lead') ? ['the plan'] : []),
     ...tasksAndPieces(progress),

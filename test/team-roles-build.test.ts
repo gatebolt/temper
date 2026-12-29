@@ -186,6 +186,11 @@ const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
 const ON_SPLIT_TASK: Partial<HandoffFacts> = {
   retryNotes: [{ reason: 'task-split', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } }],
 };
+test('Engineer: without a design, a file that a fix needs can be sent up', () => {
+  const read = engineer(SENT_UP, { ...UNTOUCHED_REVIEW, cardType: 'bug', designFiles: null });
+  assert.ok('kind' in read, JSON.stringify(read));
+});
+
 const COMMENT_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
 

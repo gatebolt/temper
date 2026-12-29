@@ -276,6 +276,42 @@ test("the order of a fix round has the step's round in its paths and its note", 
   assert.equal(t.worktree.read(notePath), noteText(note));
 });
 
+const A_BUG = { ...A_CHORE, type: 'bug' };
+const ROOT_CAUSE = {
+  cause: 'toCsv never quotes', reproduce: `node --test ${TEST} — 1 fail`, evidence: [`${CODE}:1 — it joins`], structure: 'no',
+};
+const INVESTIGATED = roundBy('investigator');
+Object.assign(INVESTIGATED.handoff.fields, ROOT_CAUSE);
+const PLANS_FIX = nextStep({ ...NOTHING_DONE, events: [A_BUG, INVESTIGATED] });
+
+test('the root cause of a bug is told to those who plan, build or review, and to no other role', () => {
+  const t = cardAtWork();
+  const reviewed = REVIEWER.reviewed;
+  const toldIn = (role) => orderRound(t.card, { ...PLANS_FIX, role, reviewed }, t.worktree)
+    .order.invocation.retryNotes.filter(({ reason }) => reason === 'root-cause-found');
+  const told = Object.keys(ROLE_SPECS).filter((role) => toldIn(role).length === 1);
+  assert.deepEqual(told.toSorted(), ['architect', 'engineer', 'reviewer', 'tech-lead']);
+  assert.deepEqual(toldIn('tech-lead'), [{
+    reason: 'root-cause-found', to: 'tech-lead', about: { role: 'tech-lead', task: 'card', round: 1 }, ...ROOT_CAUSE,
+  }]);
+});
+
+test('the root cause comes before the split of the card, a decision and a refusal', () => {
+  const t = cardAtWork();
+  const cardSplit = { pieces: [], criteria: ['C1'], droppedTasks: [] };
+  const first = orderRound(t.card, { ...PLANS_FIX, cardSplit, decision: DECISION }, t.worktree);
+  const again = secondTry(first, asRefused('tasks is missing'), t.worktree);
+  assert.deepEqual(again.order.invocation.retryNotes.map(({ reason }) => reason),
+    ['root-cause-found', 'card-split', 'decision', 'handoff-refused']);
+});
+
+test('the plan of a bug without a design may name any file', async () => {
+  const events = [A_BUG, INVESTIGATED];
+  const { result, plan } = await play(cardAtWork(), PLANS_FIX, { events });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  assert.deepEqual(plan, [TASK]);
+});
+
 const DECISION = {
   reason: 'decision', newCard: null, from: 'tech-lead', to: 'engineer', about: { role: 'engineer', task: 1, round: 3 },
   why: 'the Reviewer has blocked 2 times in a row', answer: 'Quote every field.',

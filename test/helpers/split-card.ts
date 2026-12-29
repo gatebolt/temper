@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { CardEvent, Progress } from '../../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import type { Fields, Party } from '../../lib/team/core/types.ts';
 import { accepted, ANSWER, asksFor, follow, planned, type Script, type Walk } from './follow-card.ts';
