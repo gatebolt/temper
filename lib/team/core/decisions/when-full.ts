@@ -40,7 +40,8 @@ export function lastFull(events: readonly CardEvent[], { role, task, round }: Wo
   return ofRound.at(-1) ?? null;
 }
 
-// By the numbers that they have in the newest plan.
+// By the numbers they got when their task was split, moved up by later splits. A plan that renumbers tasks that have not
+// started is not followed.
 export function tasksFromSplits(events: readonly CardEvent[]): ReadonlySet<number> {
   let fromSplits: readonly number[] = [];
   let toSplit: TaskRef | null = null;
