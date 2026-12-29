@@ -878,22 +878,23 @@ once the card goes on.
 | waits for its turn, or is being planned or built | In Progress | nothing |
 | is on hold | Ready or In Progress | goes on with it |
 | is on hold | Backlog or Done | builds the card without it |
-| was taken out | Ready or In Progress | plans it again and builds it, unless the docs of the parent have begun |
+| was taken out | Ready or In Progress | plans it again and builds it. If the docs, QA or the Check have begun, the role at work finishes first, and they run again afterwards |
 | is finished | any column | nothing: the sub-ticket stays where you put it |
 
 - **What you take out** no longer counts for QA and the Check. Its tasks that were already
   reviewed stay in the branch, and the pull request names the part and its criteria. When a file
   with unfinished code has other work in it too, the parent stops once and asks you to clean it up.
-- **Too late.** Once the docs of the parent have begun, a part that you bring back isn't built.
-  The sub-ticket stays where you put it, and the parent's STATUS says so.
+- **Late is fine.** You can bring a part back for as long as the parent is being built. While the
+  parent is in Blocked or Testing, the part waits with it.
 - **Nothing left.** When you take out every unfinished sub-ticket and no criterion is left to
   test, the parent waits in Blocked until you bring one back.
 - **A question on the parent** isn't answered by moving a sub-ticket to Ready. Taking out the
   part that the question is about does end it.
 - **A deleted sub-ticket** is built all the same, with its details on the parent, whose STATUS says
   so. To leave a part out, move its sub-ticket to Backlog.
-- **When you move the parent** to Backlog or Done, its unfinished sub-tickets go with it, except
-  one that you put where it is yourself.
+- **When you move the parent** to Backlog or Done, its unfinished sub-tickets go with it, also one
+  that you put in Ready. They come back and are built when the parent does. Once the parent is
+  merged, a part that was not built needs a card of its own, and the sub-ticket says so.
 
 #### When a role's memory is full
 
