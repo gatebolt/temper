@@ -30,7 +30,7 @@ type RoleStart = Attachments & {
   note: string | null;
   next: string;
 };
-type RoleEnd = Attachments & {
+export type RoleEnd = Attachments & {
   at: number;
   worker: string;
   sessionId: string;

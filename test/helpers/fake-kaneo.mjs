@@ -239,6 +239,7 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
         if (!holds(currentUserId, state.projects.find((x) => x.id === task.projectId)?.workspaceId, 'task:delete')) return denied;
         state.tasks = state.tasks.filter((t) => t !== task);
         state.relations = state.relations.filter((r) => r.sourceTaskId !== a && r.targetTaskId !== a);
+        state.comments = state.comments.filter((c) => c.taskId !== a);
         return [200, { success: true }];
       }
       case 'GET activity': return [200, state.activity.filter((x) => x.taskId === a)];

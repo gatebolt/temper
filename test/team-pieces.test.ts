@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { subTicketOfWork } from '../lib/team/core/decisions/piece-steps.ts';
 import {
   cardSplitIn,
   criteriaThatCount,
@@ -416,4 +417,65 @@ test('the role that asked goes on in its round after an answer that split the ca
   const [step, unmade] = [roleAfter(made), roleAfter(SPLIT_IN_ANSWER)];
   assert.deepEqual([step.role, step.task, step.round], ['engineer', 2, 1]);
   assert.deepEqual([step.answers, step.soFar], [unmade.answers, unmade.soFar]);
+});
+
+const ticketOf = (progress: Progress) => subTicketOfWork(progress, roleAfter(progress));
+const ticketBefore = (name: string, plan: PlanTask[], walk: Walk = WALK) =>
+  ticketOf(withTickets(before(name, plan, walk)));
+
+for (const [name, plan, ticket] of [
+  ['engineer 1 r1', FIRST_PIECE, 'KAN-41'],
+  ['reviewer 2 r1', FIRST_PIECE, 'KAN-41'],
+  ['tech-lead card r2', FIRST_PIECE, 'KAN-42'],
+  ['engineer 3 r1', BOTH_PIECES, 'KAN-42'],
+  ['tech-writer card r1', BOTH_PIECES, null],
+  ['qa card r1', BOTH_PIECES, null],
+  ['check card r1', BOTH_PIECES, null],
+] as const) {
+  test(`${name} works on ${ticket ?? 'the card itself'}`, () => {
+    assert.equal(ticketBefore(name, [...plan]), ticket);
+  });
+}
+
+test('who decides, answers or splits something about a task works on the sub-ticket of that task', () => {
+  const decides = followSplit({
+    rounds: { ...reviewFailsTwice(2), 'tech-lead card r2': { fields: { answer: ANSWER } } },
+    newPlans: { 'tech-lead card r3': BOTH_PIECES },
+  });
+  assert.equal(ticketBefore('tech-lead card r2', FIRST_PIECE, decides), 'KAN-41');
+  const { events } = withTickets(before('engineer 3 r1'));
+  const engineer = roleAfter({ plan: BOTH_PIECES, events });
+  const asked = { plan: BOTH_PIECES, events: [...events, asks(engineer, 'tech-lead')] };
+  assert.equal(ticketOf(asked), 'KAN-42');
+  const { role, task, round, model, reason } = engineer;
+  const full: CardEvent = {
+    kind: 'memory-full',
+    worker: { role, task, round },
+    soFar: { startCommit: 'c1', sessions: ['s1'], failedTries: [], model, reason },
+    tip: 'c2',
+    tokens: null,
+    next: 'split',
+  };
+  assert.equal(ticketOf({ plan: BOTH_PIECES, events: [...events, full] }), 'KAN-42');
+});
+
+test('work on a card that is not split, or before its sub-tickets are made, is on the card itself', () => {
+  assert.equal(ticketOf(before('architect card r1', FIRST_PIECE)), null);
+  assert.equal(ticketOf({ plan: oneTask, events: follow(oneTask).events.slice(0, 2) }), null);
+  assert.equal(ticketOf(JUST_SPLIT), null);
+});
+
+test('a fix of the whole card, and a task that is added after the pieces, are on the card itself', () => {
+  const walk = followSplit({
+    rounds: {
+      'check card r1': asksFor('tech-lead', 'K1'),
+      'check card r2': asksFor('tech-lead', 'K1'),
+      'tech-lead card r3': { fields: { answer: ANSWER, plan: 'plan.md' } },
+    },
+    newPlans: { 'tech-lead card r2': BOTH_PIECES, 'tech-lead card r3': FOR_FIRST_PIECE },
+  });
+  assert.equal(ticketBefore('engineer 4 r1', FOR_FIRST_PIECE, walk), null);
+  const fix = walk.order.find((name) => /^(engineer|tech-writer) card/.test(name) && name !== 'tech-writer card r1');
+  assert.ok(fix !== undefined, walk.order.join(', '));
+  assert.equal(ticketBefore(fix, BOTH_PIECES, walk), null);
 });

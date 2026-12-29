@@ -26,6 +26,7 @@ const FRESH = 'started a fresh Architect that goes on from the saved work';
 const HAD_ENDED = 'nothing, as the role had ended';
 const GOES_ON = 'The Architect filled its memory, and goes on past the limit';
 const OPEN = 'not known yet';
+const FULL_AGAIN = 'its memory was full again: see the next block of the same role and task';
 
 afterEach(stopWatchers);
 
@@ -95,7 +96,7 @@ describe('FULL MEMORY on the card', { concurrency: 1 }, () => {
     await untilBlocks(t, 2);
     await poll(t);
     assert.deepEqual(didAndResult(t),
-      [[FRESH, 'its memory was full again: see full: 2'], ['let the Architect go on past the limit', OPEN]]);
+      [[FRESH, FULL_AGAIN], ['let the Architect go on past the limit', OPEN]]);
     assert.equal(recorded(t, 'saved')[1], 'nothing');
     assert.equal(count(statusOf(t), GOES_ON), 1);
   });
@@ -118,7 +119,7 @@ describe('FULL MEMORY on the card', { concurrency: 1 }, () => {
     await t.say('s', 'Answer: Go on.');
     await untilRole(t, 'tech-lead card');
     assert.deepEqual(recorded(t, 'result'),
-      ['its memory was full again: see full: 2', 'its memory was full again: see full: 3', 'the Architect finished']);
+      [FULL_AGAIN, FULL_AGAIN, 'the Architect finished']);
   });
 
   test('temper is killed once the block is on the card: the same block gets its result after the restart', async () => {

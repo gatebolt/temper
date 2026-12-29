@@ -10,7 +10,8 @@ import type { Progress } from './core/decisions/history.ts';
 import { nextStepIfKnown } from './core/decisions/next-step.ts';
 import { atLineStart, workerInWords } from './core/parties.ts';
 import type { Now } from './core/ticket/progress.ts';
-import { missingSteps, roleEnded, temperStopped } from './core/ticket/story-changes.ts';
+import { storyOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
+import { missingSteps, roleEnded, temperStopped, type RoleEnd } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory, type Link } from './core/ticket/story.ts';
 import { keepLog } from './local-files.ts';
 import { workerOf } from './round.ts';
@@ -66,18 +67,22 @@ export async function attachLogOfCutOffRole(
 ): Promise<Partial<CardStory>> {
   const sessionId = now.soFar.sessions.at(-1);
   const story = savedStory(o, card.ticket) ?? newStory(o.now());
-  if (sessionId === undefined || hasLogOf(story, sessionId)) return {};
+  const { reports } = storyOfRole(story);
+  if (sessionId === undefined || hasLogOf(reports, sessionId)) return {};
   const session = { ticket: card.ticket, sessionId };
   if (keepLog(o, session) === null) return {};
   const { links, missing } = redactedAll(await sessionFiles(o, ctx.board, card).attachLog(session), o);
   const stops = temperStopped('and the card waits for you');
   // Kaneo did not answer when the role ended, so its entry has no log.
-  if (story.reports.some((report) => report.sessionId === sessionId)) {
-    const steps = [...story.steps, ...missingSteps(o.now(), missing)];
-    return { ...withLinks(story, sessionId, links), steps, ...stops };
+  if (reports.some((report) => report.sessionId === sessionId)) {
+    const withLog = whereRoleWorks(story, (before) => ({
+      ...withLinks(before, sessionId, links),
+      steps: [...before.steps, ...missingSteps(o.now(), missing)],
+    }));
+    return { ...withLog, ...stops };
   }
   const worker = workerAtWork(now);
-  const entry = roleEnded(story, {
+  const roleEnd: RoleEnd = {
     at: o.now(),
     worker,
     sessionId,
@@ -88,8 +93,8 @@ export async function attachLogOfCutOffRole(
     links,
     missing,
     next: null,
-  });
-  return { ...entry, ...stops };
+  };
+  return { ...whereRoleWorks(story, (before) => roleEnded(before, roleEnd)), ...stops };
 }
 
 function withLinks({ reports }: CardStory, sessionId: string, links: readonly Link[]): Pick<CardStory, 'reports'> {
@@ -100,6 +105,6 @@ function withLinks({ reports }: CardStory, sessionId: string, links: readonly Li
   };
 }
 
-function hasLogOf({ reports }: CardStory, sessionId: string): boolean {
+function hasLogOf(reports: CardStory['reports'], sessionId: string): boolean {
   return reports.some(({ links }) => links.some(({ name }) => name.startsWith(`${sessionId}.`)));
 }

@@ -1,7 +1,8 @@
 import type { Board, Card } from '../board.ts';
 import { isPieceOf, isTextOfSubTicket } from '../team/core/ticket/sub-ticket.ts';
 import { columnByUser, columnInBetween } from '../team/moved-on.ts';
-import { KEPT_BY_USER, separateSubTickets, TO_BE_BUILT } from '../workflow.ts';
+import { tryToUnlabel } from '../team/role-labels.ts';
+import { KEPT_BY_USER, ROLE_LABEL, separateSubTickets, TO_BE_BUILT } from '../workflow.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
@@ -32,6 +33,18 @@ export async function followParents(o: CycleOptions, m: Memo, ctx: Ctx): Promise
     await onSubTicket(o, subTicket, async () => {
       if ((await columnByUser(o, ctx.board, subTicket.id)) === subTicket.column) m.putThereByUser.add(asItIs);
       else await moveSubTicket(ctx, subTicket, parent.column, why);
+    });
+  }
+}
+
+// Those that a role left when temper was killed, or that Kaneo did not take off then.
+export async function takeOldRolesOff(o: CycleOptions, m: Memo, { board, cards, subTickets }: Ctx): Promise<void> {
+  for (const subTicket of subTickets) {
+    const labels = subTicket.labels.filter((label) => label.startsWith(ROLE_LABEL));
+    const isBeingBuilt = m.build !== null && parentOf(subTicket, cards)?.id === m.build.card.id;
+    if (labels.length === 0 || isBeingBuilt) continue;
+    await onSubTicket(o, subTicket, async () => {
+      for (const label of labels) await tryToUnlabel(o, board, subTicket, label);
     });
   }
 }

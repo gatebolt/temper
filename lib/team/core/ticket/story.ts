@@ -27,7 +27,14 @@ export type CardStory = {
   investigations: string[];
   // Oldest first. Empty until a memory was full.
   fullMemory: FullMemory[];
+  // Of a split card only.
+  subTickets?: StoryOfSubTickets;
 };
+export type Details = Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations' | 'fullMemory'>;
+// By ticket. `roleOn`: the one that the last role to start works on, or null for the card itself.
+export type StoryOfSubTickets = { roleOn: string | null; details: Record<string, DetailsOfSubTicket> };
+// `isBehind`: the sub-ticket may not have all of it. `isOnParent`: the sub-ticket is gone, or refuses it for good.
+export type DetailsOfSubTicket = Details & { isBehind: boolean; isOnParent: boolean };
 
 export function newStory(startedAt: number): CardStory {
   return {

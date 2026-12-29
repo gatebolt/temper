@@ -27,16 +27,27 @@ const WHAT_TEMPER_DID: Record<TemperDid, string> = {
   'gives-up': 'stopped it, to move the card to Blocked, as this was its second try',
 };
 
+const NUMBER_LINE = /^investigation: \d+/;
+const numberLine = (number: number): string => `investigation: ${number}`;
+
 // The texts must be redacted already.
 export function withInvestigation(ticket: string, before: readonly string[], newest: Investigation): string[] {
   const [cardLine = `card: ${ticket}`, ...looks] = before;
   return [cardLine, ...looks, blockOf(looks.length + 1, newest)];
 }
 
+// The looks at the roles of another ticket, numbered on after this card's own.
+export function withLooksOf(ticket: string, before: readonly string[], [, ...others]: readonly string[]): string[] {
+  if (others.length === 0) return [...before];
+  const [cardLine = `card: ${ticket}`, ...looks] = before;
+  const numbered = others.map((look, index) => look.replace(NUMBER_LINE, numberLine(looks.length + index + 1)));
+  return [cardLine, ...looks, ...numbered];
+}
+
 function blockOf(number: number, look: Investigation): string {
   const { at, about, quietMinutes, running, verdict, stopBecause, temperDid } = look;
   return [
-    `investigation: ${number}`,
+    numberLine(number),
     `time: ${dateAndTime(at)} UTC`,
     `role: ${about.role}, ${taskText(about.task)}`,
     `quiet for: ${minutesInWords(quietMinutes)}`,

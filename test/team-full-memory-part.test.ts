@@ -142,10 +142,14 @@ test('a split is no result for a role that only carried on with that task', () =
   assert.deepEqual(withResults([carriedOn], splitsTask(3, 2)), [carriedOn]);
 });
 
-test('a role that fills up again gives its older block that result, with the number of the new one', () => {
+test('a role that fills up again gives its older block that result', () => {
   const carriedOn: FullMemory = { ...REVIEWER, did: 'carry-on' };
   const all = [REVIEWER, ENGINEER, carriedOn].reduce<FullMemory[]>(withFullMemory, []);
-  assert.deepEqual(resultsOf(all), ['its memory was full again: see full: 3', null, null]);
+  assert.deepEqual(resultsOf(all), [
+    'its memory was full again: see the next block of the same role and task',
+    null,
+    null,
+  ]);
   const ofOtherTask = withFullMemory(all, { ...REVIEWER, task: 4 });
   assert.deepEqual(resultsOf(ofOtherTask), [...resultsOf(all), null]);
 });

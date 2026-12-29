@@ -15,10 +15,11 @@ export type FullMemory = {
 export type Finished = Pick<FullMemory, 'role' | 'task'> & { split: { task: number; into: number } | null };
 
 const SHORT_COMMIT = 7;
+// Without its number, which differs once the block is on another ticket.
+const FULL_AGAIN = 'its memory was full again: see the next block of the same role and task';
 
 export function withFullMemory(before: readonly FullMemory[], newest: FullMemory): FullMemory[] {
-  const seeNewest = `its memory was full again: see full: ${before.length + 1}`;
-  const closed = before.map((one) => (isSameWork(one, newest) ? withResult(one, seeNewest) : one));
+  const closed = before.map((one) => (isSameWork(one, newest) ? withResult(one, FULL_AGAIN) : one));
   return [...closed, newest];
 }
 

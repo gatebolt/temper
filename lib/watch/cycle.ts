@@ -32,7 +32,7 @@ import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
 import { sayTooLateForFinished } from './late-sub-tickets.ts';
-import { followParents, refresh } from './sub-tickets.ts';
+import { followParents, refresh, takeOldRolesOff } from './sub-tickets.ts';
 
 // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
 const INVITE_CHECK_MS = 5 * 60_000;
@@ -59,6 +59,7 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await blockUntyped(o, ctx);
   await resumeInitiatives(o, ctx);
   await projectBlocks(o, ctx);
+  await takeOldRolesOff(o, m, ctx);
   await followParents(o, m, ctx);
   await sayTooLateForFinished(o, m, ctx);
 }

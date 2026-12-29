@@ -12,7 +12,7 @@ import {
 import { block } from '../watch/block.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, ROLE_LABEL } from '../workflow.ts';
-import { continueStory, savedStory, tryToUnlabel, writeStopped } from './card-ticket.ts';
+import { continueStory, savedStory, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
@@ -32,6 +32,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { wasMovedOn } from './moved-on.ts';
 import { opened, orCannot, provenBranch, type Cannot } from './proven-branch.ts';
 import { redactedComments } from './pull-request-replies.ts';
+import { tryToUnlabel } from './role-labels.ts';
 import { sessionFiles } from './session-files.ts';
 import { redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';

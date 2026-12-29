@@ -17,6 +17,7 @@ import { screenshotsIn } from './core/roles/qa.ts';
 import { researchNotesIn } from './core/roles/researcher.ts';
 import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
+import { roleWorksOn, subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import {
   missingInWords,
   missingSteps,
@@ -24,6 +25,7 @@ import {
   roleEnded,
   roleStarts,
   roundEndInWords,
+  type RoleEnd,
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
@@ -83,7 +85,7 @@ type EndOfRole = Pick<EndedRole, 'result' | 'full'> & { errorText: string; stuck
 export async function announceRole(
   work: RoleWork,
   round: Round,
-  { next, place }: StepOnCard & { next: string },
+  { next, place, subTicket }: StepOnCard & { next: string; subTicket: string | null },
 ): Promise<NeedsYou | null> {
   const { o, ticket, files } = work;
   const { step, order } = round;
@@ -95,9 +97,12 @@ export async function announceRole(
     await ticket.write({ steps: [...ticket.story().steps, ...missingSteps(o.now(), missing)] });
     return refused;
   }
-  await ticket.showRole(step.role);
+  const on = roleWorksOn(ticket.story(), subTicket);
+  const story = { ...ticket.story(), ...on };
+  await ticket.showRole(step.role, subTicketOfRole(story));
   const start = { at: o.now(), worker: workerOf(round), step, note: noteFileText(note, retryNotes) };
-  await ticket.write({ ...roleStarts(ticket.story(), { ...start, links, missing, next }), ...place });
+  const started = whereRoleWorks(story, (before) => roleStarts(before, { ...start, links, missing, next }));
+  await ticket.write({ ...on, ...started, ...place });
   return null;
 }
 
@@ -203,12 +208,8 @@ export async function saveRole(
   const { sessionId } = round.order.invocation;
   const { endedAt: at, context } = ended;
   const { isWhole, links, missing } = redactedAll(await attachHistory(work, role, isLastChance), o);
-  const before = ticket.story();
-  const warned = {
-    ...before,
-    ...nearlyFull(before, { at, worker, sessionId, context, limit: o.limits.contextTokens }),
-  };
-  const withEnd = roleEnded(warned, {
+  const inSession = { at, worker, sessionId, context, limit: o.limits.contextTokens };
+  const roleEnd: RoleEnd = {
     at,
     worker,
     sessionId,
@@ -224,8 +225,13 @@ export async function saveRole(
     links,
     missing,
     next,
+  };
+  const saved = whereRoleWorks(ticket.story(), (before) => {
+    const warned = { ...before, ...nearlyFull(before, inSession) };
+    const withEnd = roleEnded(warned, roleEnd);
+    return { ...withEnd, ...memoryAtEnd(o, role, { ...warned, ...withEnd }) };
   });
-  await ticket.write({ ...withEnd, ...memoryAtEnd(o, role, { ...warned, ...withEnd }), ...place });
+  await ticket.write({ ...saved, ...place });
   await logTime(o, m, ctx, card, ended.startedAt, ended.endedAt, sessionEntry(ended.usage));
   // Until the round is over, a later session of it may prove its work with what this one ran.
   if (isWhole && role.accepted !== null) deleteLocalCopies(work, round);

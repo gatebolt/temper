@@ -21,7 +21,7 @@ export const TESTS_FIRST = session(report(
 
 // A card in two pieces, KAN-2 (`first`) and KAN-3 (`second`), once this role is at work.
 export async function splitCardAt(role, work) {
-  const t = await building({ ...TWO_PIECES, ...work });
+  const t = await building((rig) => ({ ...TWO_PIECES, ...(typeof work === 'function' ? work(rig) : work) }));
   await untilRole(t, role);
   const [first, second] = fake.state.tasks.filter(({ id }) => id !== t.tasks.s.id);
   Object.assign(t.tasks, { first, second });

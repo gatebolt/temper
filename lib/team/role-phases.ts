@@ -12,11 +12,13 @@ import {
 } from './build.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
+import { subTicketOfWork } from './core/decisions/piece-steps.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { endsAsAnswer } from './core/roles/answer.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
+import { subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import {
   atWork,
   cannotLookYet,
@@ -60,7 +62,8 @@ export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Pro
     because: whyTriedAgain(round),
     next,
   });
-  const refused = await announceRole(build, round, { next, place });
+  const subTicket = subTicketOfWork(build.progress, round.step);
+  const refused = await announceRole(build, round, { next, place, subTicket });
   return refused === null ? { phase: { kind: 'announced', round } } : blocked(refused);
 }
 
@@ -92,7 +95,8 @@ export async function tellNotStarted({ ticket, ending }: Build, phase: PhaseOf<'
   const { round, tryAgain } = phase;
   const failed = ending === null ? tryAgain : undefined;
   const next = failed === undefined ? null : secondTryInWords(round.step);
-  await ticket.write(roleNotStarted(ticket.story(), { ...phase, worker: workerOf(round), next }));
+  const notStarted = { ...phase, worker: workerOf(round), next };
+  await ticket.write(whereRoleWorks(ticket.story(), (before) => roleNotStarted(before, notStarted)));
   return { phase: failed === undefined ? { kind: 'closing' } : { kind: 'trying-again', round, failed } };
 }
 
@@ -117,11 +121,12 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   // No look lasts long enough for its key to be due.
   await o.keys.maybeSwapSessionKey(session.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
-  await ticket.showRole(round.step.role);
+  await ticket.showRole(round.step.role, subTicketOfRole(ticket.story()));
   const worker = workerOf(round);
   const { sessionId } = round.order.invocation;
   const inSession = { at: o.now(), worker, sessionId, context: now.context, limit: o.limits.contextTokens };
-  await ticket.tryToWrite({ ...roleInWords(build, worker), ...nearlyFull(ticket.story(), inSession), prUrl });
+  const warning = whereRoleWorks(ticket.story(), (before) => nearlyFull(before, inSession));
+  await ticket.tryToWrite({ ...roleInWords(build, worker), ...warning, prUrl });
   if (look.unsaved.length === 0) return { phase };
   return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
 }

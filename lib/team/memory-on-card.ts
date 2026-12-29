@@ -14,6 +14,7 @@ import {
   withResults,
   type FullMemory,
 } from './core/ticket/full-memory.ts';
+import { whereRoleWorks } from './core/ticket/split-story.ts';
 import { alsoTold } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { nextAfter, type FullSession } from './full-memory.ts';
@@ -37,13 +38,15 @@ export function nearlyFull({ steps }: CardStory, session: InSession): Pick<CardS
 
 // It never throws, as the role goes on whatever Kaneo takes: the next write brings what this one could not.
 export async function tellGoesOn({ o, ticket }: Build, round: Round, full: FullSession): Promise<void> {
-  const story = ticket.story();
   const block = blockOf(o, round, full, { saved: null, did: 'carry-on', result: null });
+  const told = [wasFullInWords(workerOf(round), 'carry-on')];
   try {
-    await ticket.tryToWrite({
-      ...alsoTold(story, full.at, [wasFullInWords(workerOf(round), 'carry-on')]),
-      fullMemory: withFullMemory(story.fullMemory, block),
-    });
+    await ticket.tryToWrite(
+      whereRoleWorks(ticket.story(), (before) => ({
+        ...alsoTold(before, full.at, told),
+        fullMemory: withFullMemory(before.fullMemory, block),
+      })),
+    );
   } catch {
     ticket.keepUnwritten();
   }
