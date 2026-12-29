@@ -28,7 +28,7 @@ export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
   const from = startOfTasks(events, tasks);
   if (from !== null) {
     const { own, shared } = filesToUndo(worktree, { from, to: worktree.head() }, commitsToKeep(events, tasks, from));
-    const inStatus = (file: string) => redacted(leftToUser(file, `${ticket} since ${from.slice(0, COMMIT_LENGTH)}`), o);
+    const inStatus = (file: string) => leftToUser(redacted(file, o), `${ticket} since ${from.slice(0, COMMIT_LENGTH)}`);
     const notAskedYet = shared.filter((file) => !isTold(build.ticket.story(), inStatus(file)));
     if (notAskedYet.length > 0) {
       return { ...sharedFiles(ticket, notAskedYet, branch), toldOnceAsked: notAskedYet.map(inStatus) };
@@ -50,7 +50,8 @@ function filesToUndo(worktree: CardWorktree, range: CommitRange, toKeep: readonl
   return changesToUndo(worktree.path, range, main, toKeep);
 }
 
-// STATUS has this for a file once the card has stopped for it, and then the user moved it on.
+// `file` must be redacted already: escaping its markup can hide a secret. STATUS has this for a file
+// once the card has stopped for it, and then the user moved it on.
 function leftToUser(file: string, work: string): string {
   return `temper leaves ${asPlainText(file)} to you, as it has other work in it than that on ${work}`;
 }

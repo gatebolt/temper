@@ -3,7 +3,6 @@ import { oneLine } from '../../../watch/text.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
 import type { RoleStep, Step } from '../decisions/next-step.ts';
-import { pieceName } from '../decisions/piece-steps.ts';
 import { answerIn } from '../decisions/questions.ts';
 import { turnAfter } from '../decisions/turn-after.ts';
 import { minutesInWords } from '../line-format.ts';
@@ -87,7 +86,7 @@ export function turnInWords(step: Step): string {
     case 'clear-scratch':
       return 'temper takes .scratch/ out of the branch';
     case 'drop-piece':
-      return `temper drops what is not finished of ${asPlainText(pieceName(step.piece))}`;
+      return `temper drops what is not finished of ${step.piece.ticket ?? 'a sub-ticket'}`;
     case 'wait-for-sub-ticket':
       return 'temper waits for a move of a sub-ticket';
     case 'land':

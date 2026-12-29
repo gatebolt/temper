@@ -333,6 +333,19 @@ describe('a file that has other work in it too', () => {
     assert.equal(saidAbout('lib/a.ts', t).length, 1);
   });
 
+  test('has no secret of its name in STATUS, also one with markup in it, and is told once', async () => {
+    const t = await withSharedFiles('lib/hunter*2.ts');
+    t.build.o.secrets = () => ['hunter*2'];
+    t.leaveOut();
+    await t.close((await t.drop()).needs);
+    const told = saidAbout('', t);
+    assert.equal(told.length, 1);
+    assert.match(told[0], /^temper leaves lib\/\\\*\\\*\\\*\.ts to you/);
+    t.add(...RETRIED);
+    t.startAgain();
+    assert.equal((await t.drop()).event?.kind, 'piece-dropped');
+  });
+
   test('is asked about again when the card stopped before the question was on it', async () => {
     const t = await withSharedFiles('lib/a.ts');
     t.leaveOut();

@@ -140,7 +140,13 @@ test('a card whose half built piece the user put on hold is Blocked until they m
   assert.equal(changes.ending.needs.wayOn, 'sub-ticket');
   assert.match(needsYouText(changes.ending.needs), /This card waits for KAN-3 \(Import\)/);
   assert.equal(turnInWords(nextStep(held)), 'temper waits for a move of a sub-ticket');
-  assert.equal(turnInWords(nextStep(moved(half, 'KAN-3', 'left-out'))), 'temper drops what is not finished of KAN-3 (Import)');
+});
+
+test('what is dropped is named by its ticket alone, as the name of a piece can have a secret in it', () => {
+  const half = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+  const drops = nextStep(moved(half, 'KAN-3', 'left-out'));
+  const piece = { ...drops.piece, name: 'Import with hunter*2' };
+  assert.equal(turnInWords({ ...drops, piece }), 'temper drops what is not finished of KAN-3');
 });
 
 test('STATUS says that the user is asked next', () => {
