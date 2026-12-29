@@ -46,7 +46,7 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-127. They win over eve
 
 **The user said go on 2026-12-28.** They saw the code design and the tasks, and confirmed that the parent waits in Blocked when a sub-ticket is moved elsewhere while it is being built. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-29, after session 4):** tasks 1 to 8 are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 5: tasks 9 and 10, and `live-test.md` meanwhile. `design-corrections.md` wins over this plan: read its "Task 9: what task 4 leaves for it" and "What tasks 9 and 10 get" at the end of part 8b. Task 9 starts with the attack on its design; the attacker's log is searched for a compaction, as happened with task 8. The table "What a move means" in part 8b is what the README has to say. New whole-watcher tests go in files of their own, each under 3 minutes, and `ci.yml` may need another number of jobs in the same push: `fit/worst.mjs` in `.superpowers/sdd/plan/` finds it from the measured CI runs.
+**Where it stands (2026-12-29, after session 5):** all ten tasks are built, reviewed and green in CI. Draft pull request #75 is open. Main has not moved since 72219c74 (#74). Next is session 6, the final session, in the order below. `minor-findings.md` has 60 lines for the whole-branch review: look at 16 first, then 23, 37, 49 and 50. `live-test.md` is ready, and last slice's scripts are in `.superpowers/sdd/plan/live/`. **Ask the user for one thing at the start of the session: the Tailscale sign-in for `ssh incus1@incus1`,** as only they can do it; the live test needs nothing else from them. About 3,400 lines of code were added against 3,040 planned, so give the whole-branch reviewer the code in parts, or two reviewers, when one would fill up. The review diffs and reports of every task are in `.superpowers/sdd/plan/`.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -365,16 +365,16 @@ export type FullMemory = {
 - Looks of the Investigator at a role on a piece are details too. A stop, a cut-off and a restart also clean the `role:` label and "is at work" on the sub-ticket.
 - The parent's STATUS starts with one line for each sub-ticket: name, state, cost.
 
-- [ ] **Tests, whole watcher, each seen failing:** a card of 8 points from claim to pull request, with the comments of all three cards checked; a question on Import is asked and answered on the parent; the cost on the parent is the sum; the sub-ticket is deleted while its Engineer works; Kaneo fails on the sub-ticket only; Kaneo failing there for ten polls adds no second line or cost to the parent; temper killed between the two writes loses no report and writes none twice; a killed temper leaves no `role:` label on a sub-ticket.
-- [ ] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): keep each part's details on its sub-ticket`.
+- [x] **Tests, whole watcher, each seen failing:** a card of 8 points from claim to pull request, with the comments of all three cards checked; a question on Import is asked and answered on the parent; the cost on the parent is the sum; the sub-ticket is deleted while its Engineer works; Kaneo fails on the sub-ticket only; Kaneo failing there for ten polls adds no second line or cost to the parent; temper killed between the two writes loses no report and writes none twice; a killed temper leaves no `role:` label on a sub-ticket.
+- [x] **Implement, run each changed test file once in full, commit** `feat(TEMPER-127): keep each part's details on its sub-ticket`.
 
 ### Task 10: Evals and README
 
 **Files:** Modify `evals/tech-lead-oversize/`, `README.md`. Create `evals/tech-lead-full-task/`, `evals/tech-lead-next-piece/`, `evals/reviewer-after-full-memory/`. Test: the repo's own checks of the evals and the README.
 
-- [ ] **Evals:** the oversize case expects `split:` by the five rules and the plan of the first piece; a full task gives `split-into` and a plan that keeps later tasks after it; the next piece gives tasks only for its own criteria; a fresh Reviewer goes on from saved work. They run in the final session, on the Mac.
-- [ ] **README:** the limit, what happens at a full memory, the new part, split cards, and which ticket to watch. Load `plain-english-content:plain-english-content` first.
-- [ ] **Commit** `feat(TEMPER-127): cover full memory and splits in evals and readme`.
+- [x] **Evals:** the oversize case expects `split:` by the five rules and the plan of the first piece; a full task gives `split-into` and a plan that keeps later tasks after it; the next piece gives tasks only for its own criteria; a fresh Reviewer goes on from saved work. They run in the final session, on the Mac.
+- [x] **README:** the limit, what happens at a full memory, the new part, split cards, and which ticket to watch. Load `plain-english-content:plain-english-content` first.
+- [x] **Commit** `feat(TEMPER-127): cover full memory and splits in evals and readme`.
 
 ## Live test
 

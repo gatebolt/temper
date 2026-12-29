@@ -156,3 +156,17 @@ QA and the Check, once, on everything together
   - a comment on a sub-ticket in Done makes no follow-up card;
   - CI has 81 test jobs in place of 49.
 - For the user to know: a card that waits for a sub-ticket is free once that is Done. It is then built from main, before the parent is merged.
+
+**Handover after session 5 (2026-12-29): tasks 9 and 10 are done, so everything is built.**
+- Each sub-ticket has the details of its own part, the parent has the overview and every question, and the evals and the README cover it all. `plan.md`, "Where it stands", says what is next.
+- Rulings of Claude, for the user to correct:
+  - a split card keeps one story in one saved file, with each sub-ticket's details as a part of it;
+  - attached files are kept on the parent, and the sub-ticket has their links;
+  - a sub-ticket that Kaneo refuses for good or that is deleted has its details on the parent from then on; when Kaneo is only down, the parent goes on and the sub-ticket is brought up to date later;
+  - a sub-ticket says that the parent tells what happens now, and that temper reads nothing written on it;
+  - a role that decides or answers something about a part works on that part's sub-ticket, however often the question was passed on;
+  - the report that splits the card, and also plans the first part, is on the parent;
+  - the `role:` label is on the sub-ticket only, and time entries stay on the parent;
+  - a full memory's lines say "see the next block of the same role and task" in place of a number;
+  - when the user moves a sub-ticket while the parent waits in Blocked for an answer, the list on the parent changes once the card goes on;
+  - CI has 87 test jobs in place of 81.
