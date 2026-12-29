@@ -7,3 +7,5 @@
 | 3 | 1 | `needs-you.ts`, `needsYouText` | The closing fence isn't counted in the room. It only matters for a fence of about 70 backticks with a cut `also` | |
 | 4 | 1 | `built-so-far.ts`, `tasksToBuild` | The filter on `droppedTasks` does nothing on a card that isn't split | |
 | 5 | 1 | `stops.ts` | The empty line before `type WentWrong` is gone | |
+| 6 | 1 | `team-card-build.test.mjs` | The check of "the design" stands in the test about events.log, so a failure names the wrong thing | |
+| 7 | 1 | `team-gates-on-main.test.mjs:40` | Writes out by hand what the helper `goOnText` gives | |

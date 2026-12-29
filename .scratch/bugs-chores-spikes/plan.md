@@ -48,7 +48,7 @@ The rules files for helpers (`attack-rules.md`, `builder-rules.md`, `reviewer-ru
 
 **The user said go on 2026-12-29.** They saw the code design and the tasks. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-29):** no code yet, nothing pushed. Next is session 1: correct the names in the copied helper files, then the attack on task 1's design.
+**Where it stands (2026-12-29, session 1 finished):** task 1 of 7 is built and approved. Draft pull request: https://github.com/gatebolt/temper/pull/76. First check that CI is green on the newest commit. Next is session 2, tasks 2 and 3: start with the attack on task 2's design. The attack on 2 also settles: a card whose only event is `built-as` still says "Nothing yet."; the event can stand twice and in the middle of a history (task 5); `needsYouText` and `wayOnIn` as in `design-corrections.md`. Task 3 adds "the root cause" to `built-so-far.ts`. `attack-rules.md`, `builder-rules.md`, `reviewer-rules.md`, `constraints.md`, `code-design.md`, `ci.sh`, `card.sh` and `fit/` in `.superpowers/sdd/plan/` name this card, worktree and pull request.
 
 | Session | Work | Ends with |
 |---|---|---|
