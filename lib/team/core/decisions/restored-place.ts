@@ -3,9 +3,10 @@ import { newCardIn, type NewCard } from '../roles/architect.ts';
 import { strayCommitProblem } from '../roles/field-checks.ts';
 import type { Now } from '../ticket/progress.ts';
 import type { RecordedPlace } from '../ticket/read-progress.ts';
+import type { BranchReports } from './branch-texts.ts';
 import { pausedRound, type CardEvent, type RoundSoFar } from './history.ts';
 import { nextStep, nextStepIfKnown } from './next-step.ts';
-import type { BranchReports, Walk } from './walk-the-chain.ts';
+import type { Walk } from './walk-the-chain.ts';
 
 type Events = readonly CardEvent[];
 

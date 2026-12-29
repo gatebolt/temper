@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { BranchReports } from '../../lib/team/core/decisions/branch-texts.ts';
 import {
   isDecision,
   type CardEvent,
@@ -10,7 +11,7 @@ import {
 } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import { piecesOf } from '../../lib/team/core/decisions/pieces.ts';
-import { walkTheChain, type BranchReports, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
+import { walkTheChain, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
 import { FINDINGS_KEY, findingLine, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
 import { readAcceptedReport } from '../../lib/team/core/handoff.ts';

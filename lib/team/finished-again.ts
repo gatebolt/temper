@@ -4,15 +4,10 @@ import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { CardNames } from './card-types.ts';
 import { cardNames, namesOfBranch } from './card-worktree.ts';
+import type { BranchReports } from './core/decisions/branch-texts.ts';
 import { commitAtStop, eventsToGoOnFrom } from './core/decisions/restored-place.ts';
 import { stopped } from './core/decisions/stops.ts';
-import {
-  walkOfRebased,
-  walkTheChain,
-  type BranchReports,
-  type Elsewhere,
-  type Walk,
-} from './core/decisions/walk-the-chain.ts';
+import { walkOfRebased, walkTheChain, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import type { RecordedPlace } from './core/ticket/read-progress.ts';
 import type { PrComment, Refusal } from './core/types.ts';
 import { isWork, markReadyToMerge, workAtEnd, type FinishedCard } from './finished-cards.ts';

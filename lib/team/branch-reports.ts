@@ -1,7 +1,7 @@
 import { runGit } from '../safe-git.ts';
 import type { CardWorktree } from './card-types.ts';
 import { designPath, handoffPathFor, planPath, scratchDir } from './core/card-files.ts';
-import type { BranchReports } from './core/decisions/walk-the-chain.ts';
+import type { BranchReports } from './core/decisions/branch-texts.ts';
 import { parseHandoffName } from './core/handoff-name.ts';
 import type { HandoffName } from './core/types.ts';
 import { ownChanges } from './own-changes.ts';

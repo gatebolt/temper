@@ -1,11 +1,11 @@
 import { worktreeOf, type Build } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import type { CardEvent, CommitRange, PieceDropped } from './core/decisions/history.ts';
+import { givesDesign, givesPlan, newestGiver } from './core/decisions/branch-texts.ts';
 import { pieceName } from './core/decisions/piece-steps.ts';
 import type { PieceToDrop } from './core/decisions/pieces.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { commitsToKeep, startOfTasks } from './core/decisions/unfinished-tasks.ts';
-import { givesDesign, givesPlan, newestGiver } from './core/decisions/walk-the-chain.ts';
 import { asPlainText } from './core/markdown.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { COMMIT_LENGTH } from './core/ticket/progress.ts';

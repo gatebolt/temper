@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
-import {
-  walkOfRebased,
-  walkTheChain,
-  type BranchReports,
-  type Walk,
-} from '../lib/team/core/decisions/walk-the-chain.ts';
+import { walkOfRebased, walkTheChain, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
