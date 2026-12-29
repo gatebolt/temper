@@ -87,7 +87,7 @@ export function pieceOfTask(progress: Progress, task: TaskRef): Piece | null {
   const split = splitIn(progress.events);
   if (split === null) return null;
   const tracks = tracksIn(progress.events, split);
-  const index = tracks.findIndex((track, at) => tasksOf(progress, split, at, track).some(({ n }) => n === task));
+  const index = tracks.findIndex((track, place) => tasksOf(progress, split, place, track).some(({ n }) => n === task));
   return piecesOf(progress)?.[index] ?? null;
 }
 
