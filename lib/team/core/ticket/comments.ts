@@ -4,6 +4,7 @@ import { sessionFigures } from '../../../time-cost.ts';
 import { oneLine } from '../../../watch/text.ts';
 import type { ContextSize } from '../context-size.ts';
 import { asPlainText } from '../markdown.ts';
+import { dateAndTime } from './date-and-time.ts';
 import { fullMemoryText } from './full-memory.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
 import { pieceLines } from './split-story.ts';
@@ -272,8 +273,4 @@ function timeOf(at: number, startedAt: number): string {
   const [startDay] = dateAndTime(startedAt).split(' ');
   const [day, time] = dateAndTime(at).split(' ');
   return day === startDay ? time : `${day} ${time}`;
-}
-
-export function dateAndTime(at: number): string {
-  return new Date(at).toISOString().slice(0, 'YYYY-MM-DDTHH:MM'.length).replace('T', ' ');
 }

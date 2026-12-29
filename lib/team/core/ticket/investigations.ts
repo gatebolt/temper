@@ -3,7 +3,7 @@ import type { Verdict } from '../decisions/quiet-role.ts';
 import { listLines, minutesInWords } from '../line-format.ts';
 import { taskText } from '../parties.ts';
 import type { HandoffName } from '../types.ts';
-import { dateAndTime } from './comments.ts';
+import { dateAndTime } from './date-and-time.ts';
 
 export type TemperDid =
   'left-alone' | 'role-went-on' | 'role-had-ended' | 'stopped-card' | 'memory-was-full' | 'tries-again' | 'gives-up';
