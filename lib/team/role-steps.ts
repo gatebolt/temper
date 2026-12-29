@@ -110,7 +110,7 @@ export async function announceRole(
 // What is done here is done once, however often the ticket has to be written again.
 export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
   const { o, m, card, branch } = work;
-  const { order, startCommit } = round;
+  const { order, startCommit, sessionStart } = round;
   // A token rotated while the role ran must be known before its log is redacted.
   readGithubTokens(o, m);
   const log = keepLog(o, order.invocation);
@@ -138,8 +138,9 @@ export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ende
     const saved = question !== null || wasFull ? saveUnfinishedWork(round, team.card.slug, team.worktree) : null;
     const report = team.worktree.read(handoffPathFor(order.invocation));
     if (wasFull) {
-      const savedAt = team.worktree.head();
-      const filled = fullMemoryOf(round, full, savedAt);
+      const tip = team.worktree.head();
+      const savedAt = tip === sessionStart ? null : tip;
+      const filled = fullMemoryOf(round, full, tip);
       return { ...role, report, savedAt, isWorkSaved: saved !== null, filled };
     }
     if (question !== null) {

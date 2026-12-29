@@ -22,7 +22,8 @@ const [, SECOND] = TWO_TASKS;
 const DESIGNS = session(...GOOD_WORK['architect card']);
 const NEARLY_FULL = { prompt: 124_000 };
 const WARNING = 'The Architect has filled 62% of its memory: 124000 of 200000 tokens';
-const FRESH = 'started a fresh Architect that goes on from the saved work';
+const FRESH = 'started a fresh Architect';
+const FRESH_FROM_SAVED = `${FRESH} that goes on from the saved work`;
 const HAD_ENDED = 'nothing, as the role had ended';
 const GOES_ON = 'The Architect filled its memory, and goes on past the limit';
 const OPEN = 'not known yet';
@@ -34,7 +35,8 @@ const isFullMemory = (text) => text.includes('**FULL MEMORY**');
 const partsOf = (t) => t.comments('s').filter(isFullMemory);
 // What each block says after `key`.
 const recorded = (t, key) => [...partsOf(t).join('\n').matchAll(new RegExp(`^${key}: (.*)$`, 'gm'))].map(([, value]) => value);
-const didAndResult = (t) => recorded(t, 'temper did').map((did, index) => [did, recorded(t, 'result')[index]]);
+const whatTemperDidOnCard = (t) => recorded(t, 'temper did');
+const didAndResult = (t) => whatTemperDidOnCard(t).map((did, index) => [did, recorded(t, 'result')[index]]);
 const untilBlocks = (t, times) => pollUntil(t, () => recorded(t, 'full').length === times, `block ${times}`);
 const refused = () => new Response('{"message":"down"}', { status: 503 });
 
@@ -141,6 +143,28 @@ describe('FULL MEMORY on the card', { concurrency: 1 }, () => {
     await untilRole(t, 'tech-lead card');
     assert.deepEqual(recorded(t, 'result'),
       [FULL_AGAIN, FULL_AGAIN, 'the Architect finished']);
+  });
+
+  test('a role that fills up with nothing written has nothing saved', async () => {
+    const t = await building({ 'architect card': [FILLS_UP, [HANG]] });
+    await untilRole(t, 'architect card', 2);
+    assert.deepEqual([recorded(t, 'saved'), whatTemperDidOnCard(t)], [['nothing'], [FRESH]]);
+  });
+
+  test('a later session of the round that adds nothing has nothing saved, though the one before it left work', async () => {
+    const until = {};
+    const t = await building((rig) => {
+      until.again = gate(rig);
+      const draft = writeFile(designPath(SLUG), 'half a design');
+      return { 'architect card': [[draft, ...FILLS_UP], [FULL, until.again.closed, ...FILLS_UP]] };
+    });
+    await untilFull(t, 2);
+    until.again.open();
+    await untilBlocked(t);
+    const [first, ...later] = recorded(t, 'saved');
+    assert.match(first, /^commit [\da-f]{7}$/);
+    assert.deepEqual(later, ['nothing', 'nothing']);
+    assert.equal(whatTemperDidOnCard(t)[0], FRESH_FROM_SAVED);
   });
 
   test('temper is killed once the block is on the card: the same block gets its result after the restart', async () => {

@@ -81,12 +81,12 @@ export function fullMemoryText(one: FullMemory, number: number, time: string): s
   ].join('\n');
 }
 
-function whatTemperDid({ did, role, task }: FullMemory): string {
+function whatTemperDid({ did, role, task, saved }: FullMemory): string {
   switch (did) {
     case 'split':
       return `asked the Tech lead to split ${taskText(task)}`;
     case 'fresh':
-      return `started a fresh ${ROLE_NAMES[role]} that goes on from the saved work`;
+      return `started a fresh ${ROLE_NAMES[role]}${saved === null ? '' : ' that goes on from the saved work'}`;
     case 'carry-on':
       return `let ${partyInWords(role)} go on past the limit`;
     case 'ask-user':

@@ -87,6 +87,7 @@ result: task 3 became tasks 3 and 4
 test('what is not known is said, and the whole card is named', () => {
   assert.equal(lineOf({ tokens: null }, 'size'), 'size: unknown, limit 200000');
   assert.equal(lineOf({ saved: null }, 'saved'), 'saved: nothing');
+  assert.equal(lineOf({ saved: null }, 'temper did'), 'temper did: started a fresh Reviewer');
   assert.equal(lineOf({ role: 'qa', task: 'card' }, 'role'), 'role: qa, the whole card');
   assert.equal(lineOf({}, 'result'), 'result: not known yet');
 });

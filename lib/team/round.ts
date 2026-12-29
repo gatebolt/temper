@@ -23,6 +23,7 @@ export type Round = {
   step: RoleStep;
   order: RoleOrder;
   startCommit: string;
+  sessionStart: string; // the commit where its newest session began
   mainAtStart: string;
   failedTries: readonly PlacedTry[]; // oldest first
   earlierSessions: readonly string[]; // oldest first, with those of the failed tries
@@ -45,11 +46,13 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
   const failedTries = soFar?.failedTries ?? [];
   const invocation = invocationFor(card, step, failedTries);
   commitNote(invocation, worktree);
-  const startCommit = soFar?.startCommit ?? worktree.head();
+  const sessionStart = worktree.head();
+  const startCommit = soFar?.startCommit ?? sessionStart;
   return {
     step,
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit,
+    sessionStart,
     mainAtStart: worktree.mainInBranch(startCommit),
     failedTries,
     earlierSessions: soFar?.sessions ?? [],
@@ -72,6 +75,7 @@ export function secondTry(round: Round, failed: TryAgain, worktree: CardWorktree
   return {
     ...round,
     order: { ...order, invocation },
+    sessionStart: worktree.head(),
     failedTries,
     earlierSessions: [...earlierSessions, sessionId],
   };
