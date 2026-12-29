@@ -8,6 +8,7 @@ import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import { aboutText, expectedAbout } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { rulesBlock } from '../lib/team/core/rules.ts';
 import {
   orderRound, resultOfRound, secondTry, soFarOf, whyTriedAgain, workerOf,
 } from '../lib/team/round.ts';
@@ -727,6 +728,24 @@ describe('a report that splits the card', { concurrency: 4 }, () => {
       refused: inPlanFile("task 2 is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer"),
     });
   });
+});
+
+test('a card that cannot be split is planned whole at 5 points once the user lets it go on', async () => {
+  const t = cardAtWork();
+  const answer = {
+    reason: 'answered', from: 'user', to: 'tech-lead', about: { role: 'tech-lead', task: 'card', round: 1 },
+    questions: ['It is 8 points and cannot be split. May it go on?'], answer: 'Build it as it is.', notes: null,
+  };
+  const actionsFor = (order) => [
+    ...WORK['tech-lead'](order.invocation), ...handOver(order, exampleFor(order).replace('points: 3', 'points: 5')),
+  ];
+  const { round, result, plan } = await play(t, { ...TECH_LEAD, answers: [answer] }, { events: DESIGNED, actionsFor });
+  assert.match(rulesBlock(round.order.invocation), /When they answer that it goes on as it is, plan the whole card and give 5\./);
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  assert.equal(result.handoff.fields.points, '5');
+  const planned = { ...roundBy('tech-lead'), handoff: result.handoff };
+  const next = nextStep({ plan, events: [...DESIGNED, planned] });
+  assert.deepEqual([next.kind, next.role, next.task], ['run', 'engineer', 1]);
 });
 
 describe('a card that is split', { concurrency: 4 }, () => {

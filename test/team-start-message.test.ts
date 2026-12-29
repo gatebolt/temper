@@ -639,7 +639,7 @@ for (const [role, work, workKeys, kept, optionalKeys] of [
     const rule = `Give answer alone when the ${work} stays the same. Write the ${work} only when your answer changes it, and then give ${workKeys} beside answer. ${kept}`;
     assert.ok(block.split('\n').includes(rule), block);
     assert.match(block, /^answer: /m);
-    assert.doesNotMatch(rulesBlock(invocation(role)), /answer/);
+    assert.doesNotMatch(rulesBlock(invocation(role)), /Give answer alone|beside answer|^(- )?answer\b/m);
   });
 }
 
@@ -723,7 +723,10 @@ test('a role with an answer has the same starting lines and keys as without, and
 const NO_NEW_TASK =
   'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
 
-test('a Tech lead asked about the whole card is told to add no task to the plan', () => {
+const NO_SPLIT =
+  'Do not split the card for it either: when you change the plan, give 5 points at most, and leave split out.';
+
+test('a Tech lead asked about the whole card is told to add no task to the plan, and not to split the card', () => {
   const asks = (task: Invocation['task']): Note => ({
     from: 'check',
     to: 'tech-lead',
@@ -734,6 +737,9 @@ test('a Tech lead asked about the whole card is told to add no task to the plan'
   const block = (note: Note) => rulesBlock(invocation('tech-lead', { note, notePath: 'n.md' }));
   assert.ok(block(asks('card')).includes(NO_NEW_TASK));
   assert.doesNotMatch(block(asks('card')), /add a new task at the end/);
+  assert.ok(block(asks('card')).includes(NO_SPLIT));
+  assert.doesNotMatch(block(asks('card')), /split the card and plan its first piece/);
+  assert.ok(!block(asks(2)).includes(NO_SPLIT));
   assert.match(block(asks(2)), /add a new task at the end/);
   assert.ok(!block(asks(2)).includes(NO_NEW_TASK));
   assert.ok(!block({ ...decisionNeeded, to: 'tech-lead', about: asks('card').about }).includes(NO_NEW_TASK));
@@ -767,9 +773,9 @@ test('a Tech lead with a full memory in its note is told to split that task, and
 });
 
 const SPLIT_CARD_RULE =
-  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.';
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
 const ON_SPLIT_CARD =
-  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task.';
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
 const PLAN_PIECE_NOW =
   'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
 const POINTS_OF_PIECE =
@@ -835,6 +841,11 @@ for (const [when, note, rule] of [
     assert.doesNotMatch(block, /Over 5 points, split the card|^- split,/m);
   });
 }
+
+test('a Tech lead asked about the whole of a split card is told nothing of splitting it', () => {
+  const note: Note = { ...QUESTION_ON_TASK, from: 'check', about: { role: 'check', task: 'card', round: 1 } };
+  assert.ok(!onSplitCard('tech-lead', note).includes(NO_SPLIT));
+});
 
 test('a Tech lead with comments on a split card is told nothing of pieces to plan', () => {
   const { note } = withComments('tech-lead');

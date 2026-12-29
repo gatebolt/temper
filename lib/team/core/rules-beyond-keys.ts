@@ -92,17 +92,22 @@ const SPLIT_CARD_RULE = [
   'Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks.',
   'A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria.',
   'The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.',
+  'When they answer that it goes on as it is, plan the whole card and give 5.',
 ].join(' ');
 const PIECES_RULE =
-  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task.';
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
 const PLAN_PIECE_RULE =
   'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
 const POINTS_OF_PIECE_RULE =
   'Points are those of the piece that is built now. Over 5, give them without a plan: temper then asks the user. When they answer that it goes on as it is, plan it and give 5.';
 
+function canSplitCard(invocation: Invocation): boolean {
+  return hasKey(invocation, SPLIT) && !isQuestionAboutCard(invocation.note);
+}
+
 function splitCardRule(invocation: Invocation): string {
   if (isAboutComments(invocation)) return '';
-  if (!isOnSplitCard(invocation)) return hasKey(invocation, SPLIT) ? SPLIT_CARD_RULE : '';
+  if (!isOnSplitCard(invocation)) return canSplitCard(invocation) ? SPLIT_CARD_RULE : '';
   return [
     PIECES_RULE,
     ...(invocation.note?.reason === 'plan-piece' ? [PLAN_PIECE_RULE] : []),
@@ -129,9 +134,12 @@ function planKept({ note }: Invocation): string {
   return isQuestionAboutCard(note) ? `${kept}.` : `${kept}, and add a new task at the end.`;
 }
 
-function noNewTaskRule({ note }: Invocation): string {
-  if (!isQuestionAboutCard(note)) return '';
-  return 'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+function noNewTaskRule(invocation: Invocation): string {
+  if (!isQuestionAboutCard(invocation.note)) return '';
+  const noTask =
+    'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+  if (!hasKey(invocation, SPLIT)) return noTask;
+  return `${noTask} Do not split the card for it either: when you change the plan, give 5 points at most, and leave ${SPLIT.key} out.`;
 }
 
 function paragraphs(...rules: string[]): string {
