@@ -469,3 +469,299 @@ Also change: the rows for a Chore and an Improvement at `team-stops.test.ts:905-
 - `walkOfRebased` puts both events in front of the reports. For a card that was docs-only first, the Tech writer's report is then not the step that comes next. Task 5 has to settle that.
 - `withNewestCodeReviewed` drops an event that stands after the newest build of an Engineer. That can't happen while only a docs-only Chore gets a second event.
 - `afterWork` leaves an open question open. Task 5 ends it.
+
+## Task 3: a Bug starts with its cause
+
+### Serious findings
+
+**S1. A file sent up on a Bug without a design is refused, and the card is Blocked for nothing (Review Focus 4).**
+The Reviewer blocks, the fix needs `README.md`, and the Engineer follows its rules: `outside-design` alone. temper refuses with "is in the design, so you may change it". There is no design. The second try reads the same rules and does the same, so the card stops as "had two tries". The Architect never hears of it.
+*Correction:* `sentUpProblem` compares with the design only when there is one.
+
+**S2. The Architect then writes a design with one file, and the Engineer may no longer change its own files.**
+The Architect's rules say "When this card needs it, add it to the design". On this card that makes a first design, which names only the file asked for. temper takes it: `finishedTaskOutsideDesign` guards only finished tasks, and the task being fixed isn't finished. `designFiles` goes from null to `[README.md]`. The Engineer's next fix in `lib/csv.ts` is refused, the file is sent up again, and the user is asked. Later pieces of a split card are refused too. The same happens when the Tech lead or the Investigator asks the Architect something and the answer comes with a design.
+*Correction:* on a Bug without a design, an answer or a decision of the Architect has no `design` and no `files` key. The answer in words allows the file.
+
+**S3. Secrets from the report get into a committed note.**
+The evidence quotes commands and what they printed. `withoutSecrets` doesn't know the new field of the step, so the raw text is committed in the note of every later role, and shown under NOTES. `order-role.ts` isn't on the plan's list.
+*Correction:* `rootCause` is added to `withoutSecrets`, with a test.
+
+**S4. While the Investigator works, the card says that the Investigator comes next.**
+`turnAfter` (`turn-after.ts`) makes a passed report with empty fields and asks `nextStep`. Without `structure` that is no root cause, so the answer is "the Investigator" again, in STATUS and PROGRESS. Returning null alone gives "the first task of the plan", which is wrong too.
+*Correction:* `turnAfter` gives null for a root-cause step, and `turnAfterInWords` has words for it.
+
+**S5. "Move the card to Done" leaves an open draft pull request behind.**
+The Investigator's note is the first commit, so the next poll pushes it and opens a draft (`backup.ts:80`). In Done, upkeep skips the card (`upkeep.ts:195`), and nobody ever closes the draft. The user chose "nothing is built" and still has a pull request with temper's notes.
+*Correction:* choice B gets a second step: close the draft pull request. In that order the card stays in Done (`upkeep.ts:188`), and temper lets go of it. The other way round, upkeep would move it to Backlog first.
+
+**S6. The command can be gone when the Engineer needs it.**
+The brief says "try ideas in `$TMPDIR`". That folder is deleted when the session ends (`role-session.ts:198`). `node --test $TMPDIR/x.test.js — 1 fail` is accepted today. The Tech lead and the Engineer then get a command that fails for another reason: the file isn't there. Stories 7 and 9 break, and nobody notices.
+*Correction:* a rule for this job says that the command must still work after the session. An assertion in one line passes the proof format: `node -e "require('node:assert').equal(1, 2)"` (probed).
+
+**S7. The planned list of files doesn't compile, and one helper loops.**
+- `scripts/eval-shapes.ts:97` needs an entry for every reason of a retry note.
+- Moving `RoleStep` breaks the import in 8 files of `lib` and 12 test files, as a second export from `next-step.ts` would be a shim.
+- `test/helpers/follow-card.ts:89` gives the Investigator a report without fields, so `follow` never gets past it.
+
+*Correction:* all are listed in section 4.
+
+### Minor findings
+
+- The brief has 2 words left. What the Investigator needs to know about asking goes in its rules, which show only on this job.
+- "One question that lists everything tried" becomes one very long line in a code block. Several items under `question:` show as a line each, with no new code.
+- An Investigator that leaves a test file uncommitted stops the card ("changed but not committed"), as any role does today. The new rule tells it not to.
+- A Bug whose only proof is a test on main that is red already: the Engineer still has to change that test file in round 1. Main's own gate is red then, so it is rare.
+- `whyDecide` and `WHY_ARCHITECT` say "outside the design" on a card without one. Only words. Leave them.
+- Nothing refuses an Engineer who changes a file outside the plan without asking, on a Bug without a design. The spec says that the plan isn't checked against one. The Reviewer sees it.
+- With others' commits on the branch, choice B starts with "Do steps 1 to 4 of A", as every choice does then. Done works without them.
+- PROGRESS gone, the root-cause report not yet accepted, `structure: yes`, and an Architect's look committed after it: the walk takes the look for the design step, so it counts the report as accepted. The Architect still makes the design afterwards. It needs PROGRESS lost twice. Leave it.
+- The eval `architect-bug-structure` starts without the new note, though a real Architect gets it. Task 7. It isn't in `STARTED_CASES`, so CI stays green.
+- `test/skills-text.test.mjs` and the README still say that Bugs are Blocked. Task 7.
+- A comment "Answer: …" on a card in Done becomes a follow-up card, as on every Done card today.
+
+### The corrected design
+
+#### The questions of the brief
+
+**1. Review Focus 4.** In a fix round the Engineer sends the file up. The Architect decides, in words, and writes no design. `designFiles` stays null, so nothing refuses the file in the next round, whose note has the decision. The plan stays as it is and isn't checked again. If the Tech lead changes it later, only its own rules count, as there is no design. A second file sent up after that decision asks the user. After a restart the decision comes back from the Architect's report, and there is still no design. When the Architect says no, or makes a new card, it goes as on a Story.
+
+**2. The accepted step.** The file is named in section 1. The PROGRESS line is the usual one: `- investigator, the whole card, round 1: passed, <from>..<to>, session <id>`. No new line, no new reader.
+
+| Case | What happens |
+|---|---|
+| With PROGRESS | `provenRound` reads the report at its commit |
+| PROGRESS gone | `walkWithoutProgress` starts with `built-as`, so the Investigator's report is the one that comes next. It counts once a later report exists. As the last report it doesn't count: the Architect looks first, then the Investigator does it again. A Story's design has the same rule |
+| Rebased | `walkOfRebased` starts with `built-as` too (task 2), then the same walk |
+| A quiet look, also one at the Investigator itself | not in the branch, no event |
+| A full memory | a `memory-full` event and a fresh session in the same round, which still has the note `root-cause` |
+| A stuck Investigator | a second try in the same round, then the user |
+
+`rootCauseIn` takes only a `round` of the Investigator on the whole card whose report has `structure`. The other two jobs have no such key.
+
+**3. The text** comes from the report's fields in the event, so from memory, or after a restart from the branch's history. It is the same for `structure: yes` and `no`, for each piece of a split card, and for the round after a failed landing. It is a retry note, and `isFixRound` never looks at those.
+
+**4. The question to the user.** The choices match what the watcher does, once B has its second step.
+
+| The user | What temper does |
+|---|---|
+| comments `Answer: …` in Blocked | In Progress, and the Investigator goes on in the same round with question and answer |
+| asks and answers a second time | the same again. Only answers that are new since the second question count |
+| moves to Ready without an answer | `retried`: the Investigator reads that there is none, and decides or asks again |
+| moves to Done | nothing more happens. The draft pull request is the user's to close (S5) |
+| moves Done or Backlog back to Ready | as Ready. An answer that came meanwhile counts |
+| temper restarts in Blocked | PROGRESS has the older answers, and `wayOnIn` finds `ANSWER_STEP` in choice A, so both ways on work |
+| temper restarts in Backlog or Done | nothing until Ready. Then the card is restored, and the same rules hold |
+
+A question of another role goes to the user as today, also when a colleague whom the Investigator asked passes it on: the asker is then that colleague, and the usual three choices show. When the Investigator's question for a colleague ends with the user (a colleague who waits already, or three questions asked), it gets the root-cause choices too.
+
+`Ruling:` "Go on without an answer" isn't listed for this question, as the plan has three choices. Ready still works.
+
+**5. `mayAsk`.** Callers: `handoff-header.ts:22,24` with `facts.note`, and `rules.ts:139` with `invocation.note`. Tests: `team-handoff-header.test.ts:5,232`, `team-handoff.test.ts:5,75,123`, `team-questions.test.ts:18,1047` (the parameter `mayAsk` there hides the function: rename it to `canAsk`). A quiet look and the note `investigate` may ask the Architect and the Researcher, as today. In practice a question from a look counts as a failed look (`quiet-look.ts:335`).
+
+**6. The Investigator as the very first role.** No code is needed. temper's note is already a commit when the role starts, so the branch is never empty.
+
+| What happens | Result |
+|---|---|
+| fails or crashes once | second try, same round |
+| fails twice | NEEDS YOU, "Built so far: Nothing yet.", an answer or Ready goes on in the same round |
+| asks the Architect | the answer is no design. The real design is later the Architect's round 2 |
+| goes quiet | a look, as at any role |
+| memory full | once a fresh session, then as for any role that isn't on a task |
+| temper is killed | Blocked, then Ready goes on with the Investigator |
+
+**7.** See "Types with a new field". `routeIn` and `Route` come in now, `routeStartedAt` with task 5.
+
+**8. What else assumed the Architect first:** `turnAfter` (S4), the Architect's rules and keys (S2), the Engineer's rule about the design (S1). Fine as they are: `hasStepDone`, `take-up`, the first install, `stopAtProof`, `cutOff`, `piece-of-work`, the Reviewer, the Tech writer, QA, the Check and landing. The title gets `fix` from `conventional.ts` already.
+
+**9. A comment on a finished pull request** starts the Tech lead, then the Engineer on the whole card, the Reviewer, and the rest, as on a Story. The Investigator doesn't run again. Tech lead, Engineer and Reviewer still get `Root cause found:`. After a rebase the root cause comes from the reports.
+
+#### `core/types.ts`
+
+```ts
+export type RootCause = { cause: string; reproduce: string; evidence: readonly string[]; structure: 'yes' | 'no' };
+// Stands on every round that plans, builds or reviews a bug.
+export type RootCauseNote = { reason: 'root-cause-found'; to: Role; about: About } & RootCause;
+```
+
+`RetryNote` gets `| RootCauseNote`. `docsOnly` on the invocation waits for task 4.
+
+#### `core/decisions/built-as.ts`
+
+```ts
+export type Route = 'team' | 'bug';
+export function routeIn(events: readonly CardEvent[]): Route; // 'bug' when builtAsIn(events).type is 'bug'
+```
+
+`Ruling:` `'docs-only'` joins `Route` in task 4, so that no value stands here that nothing can reach.
+
+#### `core/decisions/role-step.ts` (new)
+
+Moved out of `next-step.ts` unchanged: `RoleStep`, `NoteForRound`, `NO_NOTE`, `MODEL_REASONS`, `FIRST_SESSION`, `cardStep`. All but `MODEL_REASONS` are exported.
+
+- `RoleStep` gets `rootCause: RootCause | null; // null: not a bug, or not found yet`. `FIRST_SESSION` has `rootCause: null`.
+- `MODEL_REASONS.investigator`: `a fix needs a proven cause`.
+- `export function designStep(events: readonly CardEvent[]): RoleStep | null;` gives the Architect, or null once `hasDoneCardStep(events, 'architect')`.
+
+In `models.ts`, `CardRole` and `ROLE_MODELS` get `investigator`: Sonnet.
+
+Everybody imports `RoleStep` from its new file, and `next-step.ts` doesn't export it again.
+- `lib`: `planning-files.ts`, `round.ts`, `order-role.ts`, `stops.ts`, `piece-of-work.ts`, `turn-after.ts`, `walk-the-reports.ts`, `story-changes.ts`.
+- `test`: `team-next-step`, `team-gate-in-doubt`, `team-stops`, `team-questions`, `team-restored-place`, `team-comment-round`, `team-pieces`, `team-walk-the-chain`, `team-note-examples` (`.test.ts`), and `helpers/eval-history.ts`, `split-card.ts`, `follow-card.ts`.
+
+#### `core/decisions/bug-steps.ts` (new)
+
+```ts
+export function rootCauseIn(events: readonly CardEvent[]): RootCause | null;
+export function bugStep(events: readonly CardEvent[]): RoleStep | null; // null: the Tech lead and everyone after
+```
+
+- `rootCauseIn`: the newest of `roundsOf(events, 'investigator', 'card')` whose `fields.structure` is there. `evidence` goes through `itemsOf`, `structure` is `'yes'` or else `'no'`.
+- `bugStep`: without a root cause, `cardStep(events, 'investigator', rootCauseNote)`. With `structure: 'yes'`, `designStep(events)`. Else null.
+- `rootCauseNote(round)`: `{ from: 'watcher', to: 'investigator', about: { role: null, task: 'card', round }, reason: 'root-cause' }`.
+
+#### `core/decisions/next-step.ts`
+
+```ts
+const beforePlan = routeIn(events) === 'bug' ? bugStep(events) : designStep(events);
+if (beforePlan !== null) return beforePlan;
+```
+
+This takes the place of the first line of `stepWithoutQuestion`. `nextStep` puts `rootCause: rootCauseIn(events)` beside `builtAs`. A Story's order doesn't change.
+
+#### `core/decisions/turn-after.ts` and `core/ticket/story-changes.ts`
+
+`turnAfter` gives null when the step's note has the reason `root-cause`: its report names the next step. `turnAfterInWords` says for that step: `the Tech lead, or the Architect first when the structure must change`.
+
+#### `round.ts` and `order-role.ts`
+
+- `const TOLD_OF_ROOT_CAUSE: readonly Role[] = ['architect', 'tech-lead', 'engineer', 'reviewer'];`
+- `rootCauseNotes(step): RootCauseNote[]`, built like `cardSplitNotes`, and first in `retryNotesFor`, before the card's split.
+- `withoutSecrets` takes `rootCause` too (S3).
+
+#### `core/retry-note.ts`
+
+`case 'root-cause-found'` writes:
+
+```
+Root cause found:
+from: investigator
+to: tech-lead
+about: tech-lead, the whole card, round 1
+cause: <one line>
+reproduce: <command — result, one line>
+evidence:
+- <one line each>
+structure: no
+```
+
+```ts
+// For the Architect and the Engineer, who are always told the root cause once it is found.
+export function hasNoDesign({ cardType, retryNotes }: Pick<RoleContext, 'cardType' | 'retryNotes'>): boolean;
+```
+
+True for a bug with no root-cause note that says `structure: yes`. The Architect is never asked anything between such a cause and the design, so this is exactly "there is no design".
+
+`Ruling:` the note says `from: investigator`, as the words are theirs.
+
+#### `core/roles/architect.ts` and `core/roles/engineer.ts`
+
+- `keys` of the Architect, after the look: `if (isAnswered(note) && hasNoDesign(context))` it gives `[ANSWER]`, and `NEW_CARD_KEY` too under the same condition as today. A `design` key is then refused as unknown, by the code that is there. The Architect's own design round has no note, so it keeps its keys.
+- Two new examples, both with `cardType: 'bug'` and texts of their own, as `team-briefs.test.ts` wants exactly one example in each message: an answer to a question, and a decision with `mayMakeCard: true` that allows a file in words. A decision example with `mayMakeCard: false` would break the count of two there.
+- `sentUpProblem`: `const inDesign = designFiles === null ? undefined : files.find(…)`.
+
+`Ruling:` the Architect can't add a design to a Bug with `structure: no`, also not when the Tech lead asks. The answer in words is enough, as nothing is checked against a design.
+
+#### `core/may-ask.ts`
+
+```ts
+export function mayAsk(role: Role, note: Note | null): readonly Party[];
+```
+
+The table stays as it is, no longer exported, as `COLLEAGUES`. An Investigator with the note `root-cause` gets `['architect', 'researcher', 'user']`.
+
+#### `core/rules-beyond-keys.ts`
+
+- **Investigator,** note `root-cause`, two paragraphs:
+  1. `The Engineer runs your reproduce command after your session has ended. So it names no file that you added and none in $TMPDIR, which is deleted when you end. When no test in the repo shows the bug, give a short assertion that runs in one line. Leave no file of yours in the worktree.` (`$TMPDIR` in backticks.)
+  2. `Ask the user in two cases: you can't make the bug happen, or the docs or the tests show that the behaviour is intended. Give one item for each thing you tried, with what it showed. Then ask one question as the last item, and say what would help.`
+- **Architect,** when `isAnswered(note) && hasNoDesign(invocation)`, in place of the paragraph on the design's files and `answeringRule`: `This card has no design, and needs none for your answer. Answer in words, and name each file that may change.` The decision rule then says, in place of "When this card needs it, add it to the design, also when it is a readme or another doc": `Say in your answer whether this card may change it.` The rest of it stays.
+- **Engineer,** `outsideDesignRule`, when `hasNoDesign(invocation)`, first: `This card has no design, so a file that no task of the plan names counts as outside it.`
+
+The texts for a Story don't change. No rule may hold the words "Root cause found:", as `team-briefs.test.ts` takes them for a note prefix that doesn't exist.
+
+`Ruling:` these stand in the rules and not in the brief, which has no room, and so that a quiet look never reads that it may ask the user. The three briefs stay as they are.
+
+#### `core/decisions/choices.ts` and `stops.ts`
+
+```ts
+export function rootCauseChoices(asker: string): [Choice, ...Choice[]];
+```
+
+| | want | steps | then |
+|---|---|---|---|
+| A | `Help it find the bug` | `ANSWER_STEP` | `<asker> tries again with your answer.` |
+| B | `Close the card, as it isn't a bug after all` | 1. `Move this card to Done` 2. `Close its draft pull request on GitHub, if there is one` | `temper builds nothing on this card.` |
+| C | `FOR_LATER` | | |
+
+`questionForUser` uses them when `handoff.role === 'investigator'`: only the root-cause job puts a question among the card's events. `LATER_TYPES` loses `bug`.
+
+`Ruling:` the second step of B is new. temper doesn't close the pull request itself, as the README says that in Done it is the user's.
+
+#### `core/ticket/built-so-far.ts` and `scripts/eval-shapes.ts`
+
+- First item: `the root cause`, when `rootCauseIn(events) !== null`.
+- `RETRY_NOTE_FIELDS['root-cause-found']`: `{ cause: isText, reproduce: isText, evidence: isFilledTextList, structure: isOneOf(['yes', 'no']) }`.
+
+#### Order of work
+
+1. `types.ts`, `models.ts`, `role-step.ts` with the moved imports: no change in behaviour.
+2. `built-as.ts`, `bug-steps.ts`, `next-step.ts`, `turn-after.ts`, `story-changes.ts`, `built-so-far.ts`; `follow-card.ts`.
+3. `retry-note.ts`, `round.ts`, `order-role.ts`, `eval-shapes.ts`.
+4. `may-ask.ts`, `handoff-header.ts`, `rules.ts`, `rules-beyond-keys.ts`, `architect.ts`, `engineer.ts`.
+5. `choices.ts`, `stops.ts` (a Bug is buildable), then the watcher tests.
+
+#### Tests
+
+`test/helpers/follow-card.ts`, `fieldsOf`: for the note `root-cause` it gives a cause, a command, one piece of evidence and `structure: 'no'`. `follow` checks a restart after every step by itself (`assertGoesOnTheSame`).
+
+`test/team-bug-steps.test.ts` (new):
+- the order of roles for `structure: no` and for `structure: yes`; the Investigator is on Sonnet, with that reason;
+- `rootCauseIn`: null without events, and null for an Investigator's report that has `look`, or `path`;
+- each round of the Architect, Tech lead, Engineer and Reviewer has the root cause, also a fix round after the Check and after a comment on the pull request; a Story's steps have null;
+- a comment on a finished Bug starts the Tech lead, and no Investigator;
+- a split Bug: the Tech lead of the second piece has it;
+- the Investigator asks the user twice in one round, and each answer reaches it; then the Architect, whose answer is no design (`structure: yes` still brings the Architect);
+- Review Focus 4: file sent up, the Architect decides, the Engineer goes on; a second file sent up asks the user;
+- what comes after the Investigator isn't known (`turnAfter` is null), and the words for it.
+
+`test/team-built-as.test.ts`: `routeIn` for a Bug, a Story and a Chore.
+`test/team-walk-the-chain.test.ts`: a Bug without PROGRESS and a rebased one have the root cause and go on at the same step; the Investigator's report as the last one doesn't count.
+`test/team-note.test.ts`: the note's exact text; it stands below the card's split and the decision in the file; a first round with it is no fix round and gives no `mayHaveOldTests`.
+`test/team-round.test.mjs`: the four roles are told and no other; it comes first among the retry notes; a plan with any file is taken without a design.
+`test/team-handoff-header.test.ts`: `mayAsk` for every role without a note, for the Investigator with `root-cause`, and `to: user` refused with `quiet-session` and with `investigate`.
+`test/team-roles-build.test.ts`: a file sent up without a design is accepted; with a design that names it, it is still refused.
+`test/team-roles-planning.test.ts`: on a Bug without a design, a decision with `design` and `files` is refused as unknown keys; with `structure: yes` it is taken.
+`test/team-start-message.test.ts`: the new rules show on that job only; a quiet look has none of them, nor `to: user`; a Story's Architect and Engineer read what they read today.
+`test/team-check-proof.test.ts`: a root cause whose command passed is refused (add it if the file doesn't have it yet).
+`test/team-stops.test.ts`: the root-cause question with its three choices, `wayOnIn` is `answer`; a Bug can be built.
+`test/team-built-so-far.test.ts`: `the root cause.` alone, and before `the design`.
+`test/eval-scripts.test.ts`: the new retry note is accepted, and refused without its command.
+The order of a role with a secret in the evidence, beside the existing test for `withoutSecrets`: the committed note has none (S3).
+
+`test/watch-card-types.test.mjs`. The Investigator's session: `bash('node missing.js')`, `bash('git log --oneline -1')`, then `report(0, …)` with these two as `reproduce` and `evidence`.
+- a Bug from Ready to In Review with `structure: no`: no Architect, title `fix(KAN-1): …`, and the Check's clearing doesn't take the root cause out of a later note;
+- temper is killed while the Investigator works: Blocked, Ready, and the Investigator goes on;
+- it asks the user, temper restarts, the answer comes, and the same round goes on, once;
+- it asks the user, the card goes to Done: no role starts, also after a restart. Then the draft is closed, and the card stays in Done;
+- it asks the user, Backlog, then Ready without an answer: the Investigator goes on.
+
+#### Types with a new field, and who builds them by hand
+
+| Type | By hand in |
+|---|---|
+| `RoleStep.rootCause` | `team-stops.test.ts:101`, `stepOf`. All others come from `nextStep` or spread such a step |
+| `RetryNote`, a new kind | `retry-note.ts` (switch), `scripts/eval-shapes.ts:97` (record) |
+| `CardRole`, a new role | the two records in `models.ts` and `role-step.ts` |
+| `MAY_ASK` gone | the three test files in question 5 |
+
+Also change: `team-stops.test.ts:795` and `904` and `team-claim.test.mjs:33` have a Bug as a card that can't be built, and so does task 2's `team-restored-card.test.mjs` (`type:bug` gives `cannot`): use `type:spike` there. `team-stops.test.ts:917`, a Bug inside an Epic, stays.
