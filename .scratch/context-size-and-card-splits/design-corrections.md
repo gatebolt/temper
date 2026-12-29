@@ -1894,6 +1894,479 @@ The rest of the whole-watcher tests belong to task 7, in the same file. Three ne
 - Task 7 adds that test: `watch-sub-tickets.test.mjs` kills temper while the first sub-ticket is in Backlog, and task 7 does the same with one in Ready.
 - Nothing is released between tasks 6 and 7.
 
+## Task 7: corrections after the attack on its design
+
+They win over the text of task 7 in plan.md.
+
+#### 2. Serious findings
+
+**S1. A move that is compared at every poll takes back the user's move.** The user puts KAN-3 in Backlog to take it out. The next poll finds it "wrong" and puts it in Ready. "temper never moves it back" is a global rule, and task 8 would first have to take this out again.
+Correction: temper moves freely only forward along Ready, In Progress, Done. Out of Backlog or Done, or back to Ready, only when the newest move in Kaneo's history is its own. From any other column never, as only the user puts one there.
+
+**S2. A card that waits for a sub-ticket never gets free.** `tiersOf` looks for each blocker among the Done cards that it is given. The plan names `doneIds`, but `pickAcross`, `buildQueue` and the status file all call it with cards alone.
+Correction: the one function takes the sub-tickets in Done out of `blockedBy` of the other cards. No rule in `workflow.ts` changes.
+
+**S3. A sub-ticket that fails for ever holds up or Blocks the parent.** Called inside the build's tick, a 503 on one sub-ticket ends each tick before the role is looked at. A 400, or the plain `Error` for a card that was deleted a second ago, goes to `waitOrEnd` and Blocks the parent.
+Correction: the moves are a step of their own after the tick, each inside `onCard` and `unlessItFails`.
+
+**S4. "Deleted" can't be asked with `columnOf`.** That needs an id, and PROGRESS has only tickets. After a start temper knows no id of a card that is not listed.
+Correction: when a piece's ticket is missing, the board is read once more, as task 6 does. Missing twice is gone. The line in the parent's STATUS is itself the memory of "noted once", so it is not asked again, also after a start.
+
+**S5. The parent's way back can't be told without the history.** After the parent was in Backlog, KAN-2 (moved by temper) and KAN-3 (taken out by the user before) stand side by side in Backlog. "Those go back to their piece's column" would bring back both, against story 38a. Task 7 can't leave this to task 8, as its own rule needs it.
+Correction: the rule of S1, with `wasLastMovedByTemper` in `moved-on.ts`. It works without memory, so also after a start and on another computer.
+
+**S6. "Sub-tickets that are not Done follow it" moves too much.** The parent is merged and goes to Done. The piece that the user left out is in Backlog, and one on hold is in Grilling. Both would be moved to Done, as if they were built.
+Correction: only those in Ready and In Progress follow, the two columns where temper leaves unfinished ones.
+
+**S7. The follow rule needs the board and not the build.** A build ends in the poll that sees the parent in Backlog, and when temper is off there is none. Tied to a build, the sub-tickets would stay in Ready for good.
+Correction: `followParents` runs for each board at each poll, from the listing alone. The parent is found by the first line of the text and not by the link: a sub-ticket that the user links under another card in Backlog would else go to Backlog and back at every poll, for the whole build.
+
+**S8. The time between making a sub-ticket and its label.** Kaneo makes KAN-3 and fails on the label. While it is in Backlog without labels, nothing touches it. But when the user drags it to Ready then, `blockUntyped` Blocks it with a NEEDS YOU for a type label, and asks for something on a sub-ticket. Task 6 later leaves it there, as it has been moved.
+Correction: a card **without a type** whose first line is that of a sub-ticket counts as one too. Not a card with a type: a person who takes the label `sub-ticket` off wants a card of its own.
+
+#### 4. The corrected design
+
+**Rulings that the user could overrule**
+- `Ruling:` temper moves a sub-ticket forward freely, and in any other direction only when the last move was its own.
+- `Ruling:` only sub-tickets in Ready and In Progress follow the parent to Backlog or Done.
+- `Ruling:` while the parent is in Backlog or Done, a sub-ticket that the user drags to Ready or In Progress goes back to its parent's column, with the reason. temper builds it only with the parent.
+- `Ruling:` a comment on a sub-ticket in Done makes no follow-up card.
+- `Ruling:` "deleted" is "missing from two listings in a row", so an archived sub-ticket counts too. It is said only for a piece that is not finished.
+- `Ruling:` a card without a type counts as a sub-ticket by its first line.
+- `Ruling:` when only the move to a column fails, nothing is written on the parent. It is a note in the event log.
+
+**Facts to know**
+- `board.moveCard` throws a plain `Error` for a deleted card, not a `KaneoError`, and `onCard` throws that on. So each move needs `unlessItFails` inside `onCard`.
+- `team/sub-tickets.ts`, `team/new-card.ts` and `land.ts` go on reading `board.listCards()` themselves: they look for one card, or for the sub-tickets.
+- `Piece.ticket` is null until `split-made`. A sub-ticket whose ticket is in no piece is half made or of an old split, and `moveSubTickets` leaves it alone.
+
+**Order in a poll:** read the board → `respondToBoardMoves`, with `followParents` last → upkeep and landing → `build.tick` → `build.moveSubTickets`. A tick that throws leaves the moves to the next poll.
+
+**When a move is due** (`moveSubTickets`; it does nothing when the build is finished or has an ending)
+
+| It is in | It belongs in | temper |
+|---|---|---|
+| Ready | In Progress, Done | moves it |
+| In Progress | Done | moves it |
+| In Progress | Ready | only when the last move was its own |
+| Backlog, Done | any other | only when the last move was its own |
+| any other column | any | leaves it |
+
+Right before each move it asks where the sub-ticket is now. When that differs from the listing, it does nothing, and the next poll decides.
+
+| The parent is | Its sub-tickets |
+|---|---|
+| In Progress and being built | as in the table above |
+| In Progress and waiting for its turn, Blocked, In Review, or in another column of the user | stay |
+| Backlog or Done, by the user, by a merge or by a closed pull request | those in Ready and In Progress follow |
+| gone, or missing from the listing | stay |
+| moved away and back while temper was off | nothing was moved, so nothing is to be done |
+| cut off by a kill | stay while it is Blocked. The first poll after it goes on puts them right |
+
+##### 4.1 `lib/watch/sub-tickets.ts` (new)
+
+```ts
+import type { Board, Card } from '../board.ts';
+import { isPieceOf } from '../team/core/ticket/sub-ticket.ts';
+import { COLUMN, KEPT_BY_USER, separateSubTickets } from '../workflow.ts';
+import { onCard, unlessItFails } from './forbidden.ts';
+import type { Ctx, CycleOptions } from './types.ts';
+
+const NOT_FINISHED_IN: readonly string[] = [COLUMN.ready, COLUMN.inProgress];
+
+// The only way that the watcher reads a board, so that no sweep, claim or Block sees a sub-ticket.
+export async function cardsOn(board: Board): Promise<Pick<Ctx, 'cards' | 'subTickets'>> {
+  return separateSubTickets(await board.listCards());
+}
+
+export async function refresh(ctx: Ctx): Promise<void> {
+  Object.assign(ctx, await cardsOn(ctx.board));
+}
+
+// Those that are not finished go where the user put their parent. A build brings them back with it.
+export async function followParents(o: CycleOptions, ctx: Ctx): Promise<void> {
+  for (const subTicket of ctx.subTickets.filter(({ column }) => NOT_FINISHED_IN.includes(column))) {
+    const parent = ctx.cards.find((card) => isPieceOf(card, subTicket.description));
+    if (parent === undefined || !KEPT_BY_USER.has(parent.column)) continue;
+    const why = `${parent.ticket} is in ${parent.column}, and this sub-ticket goes with it`;
+    await onSubTicket(o, subTicket, () => moveSubTicket(ctx, subTicket, parent.column, why));
+  }
+}
+
+// What fails is a note, and the next poll tries again: neither the parent nor another card waits for it.
+export async function onSubTicket(o: CycleOptions, subTicket: Card, work: () => Promise<void>): Promise<void> {
+  await onCard(o, subTicket.ticket, () => unlessItFails(o, subTicket, work));
+}
+
+// The user may have moved it since the board was read, and then it stays where they put it.
+export async function moveSubTicket({ board }: Ctx, subTicket: Card, to: string, why?: string): Promise<void> {
+  if ((await board.columnOf(subTicket.id)) !== subTicket.column) return;
+  await board.moveCard(subTicket.id, to, why);
+  subTicket.column = to;
+}
+```
+
+##### 4.2 `lib/team/sub-ticket-columns.ts` (new)
+
+```ts
+import type { Card } from '../board.ts';
+import { onCard } from '../watch/forbidden.ts';
+import { moveSubTicket, onSubTicket, refresh } from '../watch/sub-tickets.ts';
+import type { Ctx } from '../watch/types.ts';
+import { COLUMN } from '../workflow.ts';
+import type { Build } from './build.ts';
+import { piecesOf, type Piece } from './core/decisions/pieces.ts';
+import { alsoTold } from './core/ticket/story-changes.ts';
+import { wasLastMovedByTemper } from './moved-on.ts';
+
+type PieceWithTicket = Piece & { ticket: string };
+
+const COLUMN_OF: Record<Piece['state'], string> = {
+  waiting: COLUMN.ready,
+  'being-built': COLUMN.inProgress,
+  done: COLUMN.done,
+};
+const IN_ORDER: readonly string[] = [COLUMN.ready, COLUMN.inProgress, COLUMN.done];
+// In any other column, the user put it there.
+const PUT_THERE_BY_TEMPER: readonly string[] = [COLUMN.backlog, ...IN_ORDER];
+
+// Puts each sub-ticket in the column of its piece, also when an earlier move was lost.
+export async function moveSubTickets(build: Build, ctx: Ctx): Promise<void> {
+  const { o, progress, phase, ending } = build;
+  if (phase.kind === 'finished' || ending !== null) return;
+  const pieces = (piecesOf(progress) ?? []).filter((piece): piece is PieceWithTicket => piece.ticket !== null);
+  await sayWhichAreGone(build, ctx, pieces);
+  for (const { ticket, state } of pieces) {
+    const to = COLUMN_OF[state];
+    const subTicket = ctx.subTickets.find((one) => one.ticket === ticket);
+    if (subTicket === undefined || subTicket.column === to) continue;
+    await onSubTicket(o, subTicket, async () => {
+      if (await mayMove(build, ctx, subTicket, to)) await moveSubTicket(ctx, subTicket, to);
+    });
+  }
+}
+
+// Out of Backlog and Done, and back to Ready, only when temper itself put it there: the user's move stands.
+async function mayMove({ o }: Build, { board }: Ctx, { id, column }: Card, to: string): Promise<boolean> {
+  if (!PUT_THERE_BY_TEMPER.includes(column)) return false;
+  const goesForward = IN_ORDER.includes(column) && IN_ORDER.indexOf(column) < IN_ORDER.indexOf(to);
+  return goesForward || wasLastMovedByTemper(o, board, id);
+}
+
+async function sayWhichAreGone(build: Build, ctx: Ctx, pieces: readonly PieceWithTicket[]): Promise<void> {
+  const { o, card, ticket } = build;
+  const inWords = (one: string) => `${one} is no longer on the board. temper still builds its part`;
+  const isSaid = (one: string) => ticket.story().steps.some(({ text }) => text === inWords(one));
+  const isMissing = (one: string) => ![...ctx.subTickets, ...ctx.cards].some((listed) => listed.ticket === one);
+  const isGone = (one: string) => isMissing(one) && !isSaid(one);
+  const unfinished = pieces.filter(({ state }) => state !== 'done').map((piece) => piece.ticket);
+  if (!unfinished.some(isGone)) return;
+  await onCard(o, card.ticket, async () => {
+    // A listing comes in pages, and a card can fall between two of them.
+    await refresh(ctx);
+    const gone = unfinished.filter(isGone);
+    if (gone.length > 0) await ticket.tryToWrite(alsoTold(ticket.story(), o.now(), gone.map(inWords)));
+  });
+}
+```
+
+##### 4.3 The changes in files that exist
+
+The diff of the copy. `claim.ts` does not change.
+
+```diff
+--- a/lib/board.ts
++++ b/lib/board.ts
+@@ -1,5 +1,5 @@
+ import { KaneoError, type Client } from './kaneo.ts';
+ import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
+-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
++import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext, separateSubTickets } from './workflow.ts';
+ 
+ export type Card = {
+@@ -508,5 +508,5 @@
+ 
+   async function nextCard() {
+-    return pickNext(await listCards());
++    return pickNext(separateSubTickets(await listCards()).cards);
+   }
+ 
+--- a/lib/team/card-build.ts
++++ b/lib/team/card-build.ts
+@@ -39,4 +39,5 @@
+ import { stoppedInWords } from './stop-in-words.ts';
+ import { deleteLocalFiles } from './stopped-cards.ts';
++import { moveSubTickets } from './sub-ticket-columns.ts';
+ import { isHandedOver, sayHandedOver } from './temper-steps.ts';
+ import { whatItWaitsFor } from './waiting-for-claude.ts';
+@@ -125,4 +126,5 @@
+     backUp: () => backUpWhileBuilding(build, claimedOn),
+     tick: (newest) => tick(build, newest),
++    moveSubTickets: (newest) => moveSubTickets(build, newest),
+     stop: (newest, why, steps) =>
+       stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }, steps),
+--- a/lib/team/core/ticket/sub-ticket.ts
++++ b/lib/team/core/ticket/sub-ticket.ts
+@@ -18,4 +18,8 @@
+ }
+ 
++export function isTextOfSubTicket(description: string): boolean {
++  return FIRST_LINE.test(firstLineIn(description));
++}
++
+ export function firstLineIn(description: string): string {
+   return description.split('\n')[0].trim();
+--- a/lib/team/moved-on.ts
++++ b/lib/team/moved-on.ts
+@@ -1,3 +1,3 @@
+-import { sameColumn, type Card, type Comment } from '../board.ts';
++import { sameColumn, type Activity, type Board, type Card, type Comment } from '../board.ts';
+ import type { Ctx, CycleOptions } from '../watch/types.ts';
+ import { COLUMN } from '../workflow.ts';
+@@ -15,9 +15,17 @@
+   if (stoppedAt === null) return false;
+   const inProgress = (await board.columns()).find(({ name }) => sameColumn(name, COLUMN.inProgress))?.slug;
+-  const lastMove = (await board.history(card.id))
++  const lastMove = await lastMoveOf(board, card.id);
++  if (lastMove === undefined || inProgress === undefined) return false;
++  return lastMove.eventData?.newStatus === inProgress && Date.parse(lastMove.createdAt) > stoppedAt;
++}
++
++export async function wasLastMovedByTemper({ keys }: CycleOptions, board: Board, cardId: string): Promise<boolean> {
++  return (await lastMoveOf(board, cardId))?.userId === keys.botUser()!.id;
++}
++
++async function lastMoveOf(board: Board, cardId: string): Promise<Activity | undefined> {
++  return (await board.history(cardId))
+     .filter(({ type }) => type === 'status_changed')
+     .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+     .at(-1);
+-  if (lastMove === undefined || inProgress === undefined) return false;
+-  return lastMove.eventData?.newStatus === inProgress && Date.parse(lastMove.createdAt) > stoppedAt;
+ }
+--- a/lib/watch/boards.ts
++++ b/lib/watch/boards.ts
+@@ -1,4 +1,4 @@
+ import { createBoard, listSeen } from '../board.ts';
+-import type { Card, LinkedBoard } from '../board.ts';
++import type { LinkedBoard } from '../board.ts';
+ import { redact } from '../events.ts';
+ import { withoutKnownType } from '../team/core/decisions/stops.ts';
+@@ -13,4 +13,5 @@
+ import { openClone } from './clone.ts';
+ import type { Cloned } from './clone.ts';
++import { cardsOn } from './sub-tickets.ts';
+ 
+ export async function blockUntyped(o: CycleOptions, ctx: Ctx): Promise<void> {
+@@ -68,7 +69,7 @@
+     fetch: o.fetch,
+   });
+-  let cards: Card[];
++  let listed: Pick<Ctx, 'cards' | 'subTickets'>;
+   try {
+-    cards = await board.listCards();
++    listed = await cardsOn(board);
+   } catch (err) {
+     if (!isForbidden(err)) throw err;
+@@ -77,5 +78,5 @@
+   }
+   m.skipped.delete(project.id);
+-  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...cloned, cards };
++  return { projectId: project.id, workspaceId: project.workspaceId, name, board, ...cloned, ...listed };
+ }
+ 
+@@ -101,6 +102,2 @@
+   for (const id of m.skipped.keys()) if (!listed.has(id)) m.skipped.delete(id);
+ }
+-
+-export async function refresh(ctx: Ctx) {
+-  ctx.cards = await ctx.board.listCards();
+-}
+--- a/lib/watch/building.ts
++++ b/lib/watch/building.ts
+@@ -15,4 +15,5 @@
+ import { asPicked, writeStatus } from './status.ts';
+ import { NO_STEPS, stepsOfStop } from './stop-steps.ts';
++import { refresh } from './sub-tickets.ts';
+ import { refreshTimeAndCost } from './time-entries.ts';
+ import type { CardBuild, Ctx, CycleOptions, Memo, Options } from './types.ts';
+@@ -90,6 +91,7 @@
+   await onBoard(o, m, ctx, async () => {
+     // A board that sits this cycle out, as its clone is not ready, was not read: the card goes on all the same.
+-    if (!ctxs.includes(ctx)) ctx.cards = await ctx.board.listCards();
++    if (!ctxs.includes(ctx)) await refresh(ctx);
+     status = statusAfter(o, m, build, await build.tick(ctx));
++    await build.moveSubTickets(ctx);
+     if (build.isFinished() && !wasFinished) await showOnInitiative(o, m, ctx, build.card);
+   });
+@@ -162,5 +164,5 @@
+   try {
+     // No cards: where the card is now is asked of Kaneo.
+-    await build.stop({ ...claimedOn, cards: [] }, why, steps ?? NO_STEPS);
++    await build.stop({ ...claimedOn, cards: [], subTickets: [] }, why, steps ?? NO_STEPS);
+     steps?.returned();
+   } catch (err) {
+--- a/lib/watch/cycle.ts
++++ b/lib/watch/cycle.ts
+@@ -20,5 +20,5 @@
+ import { onBoard } from './forbidden.ts';
+ import { handBackLeftovers } from './assignment.ts';
+-import { blockUntyped, openBoards, refresh } from './boards.ts';
++import { blockUntyped, openBoards } from './boards.ts';
+ import { upkeepAll } from './pr-upkeep.ts';
+ import { projectPrs } from './project-prs.ts';
+@@ -32,4 +32,5 @@
+ import { pausedNow } from './pause.ts';
+ import { safetyNetReady } from './safety-net-ready.ts';
++import { followParents, refresh } from './sub-tickets.ts';
+ 
+ // An idle watcher signs in this often, to accept the bot's invites; a busy one signs in for each session's key.
+@@ -58,4 +59,5 @@
+   await resumeInitiatives(o, ctx);
+   await projectBlocks(o, ctx);
++  await followParents(o, ctx);
+ }
+ 
+--- a/lib/watch/time-entries.ts
++++ b/lib/watch/time-entries.ts
+@@ -3,4 +3,5 @@
+ import { timeAndCostTable, withTimeAndCost } from '../time-cost.ts';
+ import { topOf, treeOf } from '../workflow.ts';
++import { cardsOn } from './sub-tickets.ts';
+ import { firstLine } from './text.ts';
+ import type { Ctx, Memo, Options } from './types.ts';
+@@ -31,5 +32,5 @@
+   if (top?.type !== 'initiative') return;
+   try {
+-    const cards = await ctx.board.listCards();
++    const { cards } = await cardsOn(ctx.board);
+     const initiative = cards.find((c) => c.id === top.id);
+     if (!initiative) return;
+--- a/lib/watch/types.ts
++++ b/lib/watch/types.ts
+@@ -76,4 +76,6 @@
+   main: string;
+   cards: Card[];
++  // Each belongs to the parent that temper split, and is never in `cards`.
++  subTickets: Card[];
+   dirty?: boolean;
+   refused?: boolean;
+@@ -85,4 +87,6 @@
+   backUp(): Promise<void>;
+   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
++  // Puts those of a split card in the columns of their pieces.
++  moveSubTickets(ctx: Ctx): Promise<void>;
+   // `why`: the error that ends the watcher, if one does.
+   stop(ctx: Ctx, why: string | null, steps: StopSteps): Promise<void>;
+--- a/lib/workflow.ts
++++ b/lib/workflow.ts
+@@ -1,4 +1,5 @@
+ // The board's workflow rules, on plain card arrays; board.ts only talks to Kaneo.
+ import type { Card } from './board.ts';
++import { isTextOfSubTicket } from './team/core/ticket/sub-ticket.ts';
+ 
+ export const COLUMN = Object.freeze({
+@@ -28,4 +29,17 @@
+ const doneIds = (cards: Card[]) => new Set(cards.filter((c) => c.column === COLUMN.done).map((c) => c.id));
+ 
++// A sub-ticket is its parent's to build, so no rule below may see one. A card that waits for one is free once that is Done.
++export function separateSubTickets(all: Card[]): { cards: Card[]; subTickets: Card[] } {
++  const subTickets = all.filter(isSubTicket);
++  const done = doneIds(subTickets);
++  const cards = all.filter((card) => !isSubTicket(card))
++    .map((card) => ({ ...card, blockedBy: card.blockedBy.filter((id) => !done.has(id)) }));
++  return { cards, subTickets };
++}
++
++// Without a type, temper has made it and not labelled it yet.
++const isSubTicket = ({ labels, type, description }: Card) =>
++  labels.includes(LABEL.subTicket) || (type === null && isTextOfSubTicket(description));
++
+ export function topOf(card: Card, cards: Card[]) {
+   const byId = new Map(cards.map((c) => [c.id, c]));
+```
+
+##### 4.4 Order of steps
+
+1. `separateSubTickets`, `isTextOfSubTicket` and `nextCard`, with their pure tests.
+2. `Ctx.subTickets`, `cardsOn`, `refresh`, and the readers of the board. Then the tests "left alone" and the kill with one in Ready.
+3. `lastMoveOf` and `wasLastMovedByTemper`.
+4. `moveSubTickets`, `CardBuild.moveSubTickets`, `tickBuild`, with the test of the module. Bring the two builds made by hand up to date.
+5. `followParents`.
+6. The whole-watcher tests. Run each changed test file once in full. Commit `feat(TEMPER-127): move sub-tickets along with their parent`.
+
+##### 4.5 Tests, each seen failing
+
+"Breaks with" names one change to the code that the test must catch.
+
+**Tests that are there already and must change**
+- `test/watch-sub-tickets.test.mjs:23` expects both sub-tickets in Ready while Engineer 1 runs. The first is in In Progress now, the second in Ready.
+- `test/watch-beside-landing.test.mjs:144` and `test/watch-upkeep.test.mjs:78` make a build by hand: both need `moveSubTickets: async () => {}`.
+- `buildRig` calls `build.tick` and not `tickBuild`, so the whole builds on it stay as they are.
+
+**Pure: `workflow.test.mjs`**
+- `separateSubTickets`: by the label, also without a parent; by the first line when there is no type; not by the first line when there is a type. Breaks with: only the label; the first line for every card.
+- A card that waits for a sub-ticket is in `buildQueue` once that is Done and not before; one that waits for another card as well stays out. Breaks with: `blockedBy` left as it is.
+- A Story that a person put under a parent stays in `cards`.
+
+`board.test.mjs`: `nextCard` passes over a sub-ticket in Ready.
+
+**The module on the fake Kaneo: `team-sub-ticket-columns.test.mjs` (new), a few seconds.** Use the rig of `team-sub-tickets.test.mjs`, with a build of `{ o, card, progress, phase, ending, ticket }`, `o.keys.botUser()`, and one client for the bot and one for the user, so that the history has two names.
+- Each row of the table "When a move is due", with the last move by the bot and by the user. Breaks with: no look at the history; the history asked for a forward move of one that the user brought back.
+- All in place: no request at all. Count them.
+- The user moves it between the listing and the move: it stays. Breaks with: no `columnOf`.
+- The move is made and its answer is lost: the next call makes no second move.
+- 400, 500 and a deleted card on the first one: a note, and the second one is moved. An outage (no answer) is thrown. Breaks with: `unlessItFails` or `onCard` left out.
+- Missing from one listing: no word on the parent, and it is moved. Missing from two: one line in STATUS, also after a second call and with a new `cardTicket` from the saved story. A finished piece that is gone: no line. One without the label `sub-ticket`: no line and no second listing.
+- A build with an ending, a finished one, a card without a split, and one before `split-made`: no request.
+
+**The whole watcher, in files of their own. Each `setup` needs its own `test`: `afterEach` closes only the last fake, and the file then never ends.**
+
+`watch-sub-tickets.test.mjs` (there already, about 20 s)
+- New: killed with the first one in Ready. At the next start only the parent is Blocked, there is one NEEDS YOU on the board, and Ready brings it on. Breaks with: `openBoard` reading `listCards`.
+
+`watch-sub-tickets-left-alone.test.mjs` (new, about 10 s)
+- One sub-ticket in each of the eight columns, with the parent Blocked, In Review and gone, three tests; six polls with a new start in between: every column, the comments, the assignees and the history are as before, and no session ran. Breaks with: any reader that skips the one function.
+- An unlabelled sub-ticket without a type in Ready is not Blocked, and a card without a type beside it is.
+- A Story that a person put under a card is Blocked as today.
+- A card that waits for a sub-ticket in Ready is not claimed, and is claimed once that is in Done. One that waits for the parent is not claimed while the parent is In Review, and is once it is in Done.
+
+`watch-sub-ticket-columns.test.mjs` (new, about 60 s)
+- A whole build of two pieces: the columns of KAN-2 and KAN-3 are, in this order, "In Progress, Ready" (Engineer 1 and Reviewer 1), "Done, Ready", "Done, In Progress" (Engineer 2 and Reviewer 2) and "Done, Done", the last before the Tech writer starts.
+- Killed after the review of task 1 is on the card and before the move to Done (`killedWhen`, on PROGRESS with the clean review): the parent is Blocked, then Ready, and KAN-2 goes to Done.
+- Kaneo refuses every later move of KAN-2 with 500: piece 2 is built, with one note.
+- The user deletes KAN-3 while Engineer 1 works: one line on the parent, also after more polls, and Engineer 2 starts.
+
+`watch-sub-tickets-with-parent.test.mjs` (new, about 30 s)
+- The user takes KAN-3 to Backlog; then the parent goes to Backlog and back to Ready: KAN-2 goes along and comes back, and KAN-3 stays. Breaks with: no look at the history.
+- The parent to Done and back, with a new start of temper in between.
+- The parent moved to Backlog while temper is off: the sub-tickets follow at the first poll.
+- A parent that is in Done with one sub-ticket in Backlog, one in Grilling and one in In Progress: only the last goes to Done.
+
+The seconds are from my throwaway runs on the Mac or estimated from them. All stay far under 3 minutes. Three new watcher files and one module file move the CI split: estimate it with `fit/around.mjs` before the push.
+
+##### 4.6 What task 7 leaves to task 8, and what it may not
+
+**May be left, as nothing is released in between:**
+- A user's move changes nothing in the build. The piece is still planned, built and counted, and the ticket stays where the user put it.
+- After its own move temper does not read the history again. Between `columnOf` and the move there are three requests, and a user's move in that time is lost.
+- The history is read at each poll for a piece that the user took out. The event `piece-moved` ends that.
+- "Ready while it is being built" doesn't stop the role. temper moves it to In Progress again.
+
+**May not be left:**
+- Taking back a user's move to Backlog, Done or any column that is not temper's.
+- A sub-ticket that is claimed, Blocked or restored by itself.
+- A sub-ticket that fails and stops its parent.
+
+**What task 8 finds**
+- `ctx.subTickets` with ids and columns of this poll, and `Piece.ticket` to match them.
+- `wasLastMovedByTemper` and `lastMoveOf` in `moved-on.ts`. A move by `followParents` is the bot's, so it is never taken for "left out".
+- One place where a user's move is seen: `mayMove` gives false. There, or before it, comes the event.
+- `COLUMN_OF` is a `Record` of all states, so `held` and `left-out` don't typecheck until task 8 says that they have no column.
+- `moveSubTickets` runs after the tick. Task 8's look at the user's moves must come before it, in `respondToBoardMoves` or at the start of the tick, so that a role is stopped in the same poll.
+- Task 9: a sub-ticket that is gone is told by the line in STATUS, or by `columnOf` with an id from `ctx.subTickets`.
+
+
 ## Task 9: what task 4 leaves for it
 
 - All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
