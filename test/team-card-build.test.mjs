@@ -12,11 +12,12 @@ import {
 } from './helpers/build-checks.mjs';
 import {
   BRANCH, closeBuildRigs, COST, DESCRIPTION, DONE, FAILS, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
-  TWO_TASKS, workOnTwoTasks,
+  TWO_TASKS, workOnTwoTasks, TITLE,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
+import { goOnText } from './helpers/needs-you-choices.mjs';
 
 const KANEO_DOWN = new KaneoError({ status: 503, code: undefined, message: 'comments are refused' });
 const TEAM = [
@@ -157,6 +158,7 @@ test('events.log says when each role starts, how it ended and what it cost', asy
   assert.match(said[1], /^KAN-1 watch: role ended — the Architect: .+, \$0\.25$/);
   assert.match(said[2], /^KAN-1 watch: role started — the Tech lead, on \S+$/);
   assert.equal(said[3], 'KAN-1 watch: role ended — the Tech lead: stopped before it was done, $0.25');
+  assert.match(t.needsYou()[0], /\n\*\*Built so far:\*\* the design\.\n/);
 });
 
 test('a role that crashes without a transcript ended at an unknown cost', async () => {
@@ -268,15 +270,29 @@ test('a folder where the worktree would go stops the card, and NEEDS YOU says to
   mkdirSync(folder, { recursive: true });
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
+  const link = `${t.o.kaneo.url}/dashboard/workspace/${t.ctx.workspaceId}/project/${t.ctx.projectId}/task/${t.task.id}`;
   assert.deepEqual(t.needsYou(), [
     [
       '🔀 temper: Moved to Blocked',
       '',
       '✋ **NEEDS YOU**',
+      '',
+      `**Card:** [KAN-1: ${TITLE}](${link})`,
       `**What happened:** temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
+      '**Built so far:** Nothing yet.',
+      '',
       '**What you can do:**',
-      '- A (recommended): make a new card with the same type and description, and move that one to Ready: it gets a folder of its own',
-      '- B: build it yourself with /temper:work',
+      '',
+      '**A (recommended): Build it from a new card**',
+      '1. Make a new card with the same type and description',
+      '2. Move the new card to Ready',
+      '',
+      'Then: temper builds the new card, which gets a folder of its own.',
+      '',
+      '**B: Build it yourself**',
+      '1. Run /temper:work in your own clone',
+      '',
+      'Then: temper builds nothing on this card.',
     ].join('\n'),
   ]);
   assert.ok(existsSync(folder));
@@ -383,7 +399,7 @@ describe('the install', { concurrency: 3 }, () => {
 
   test('that leaves thousands of files behind still tells the user what to do', async () => {
     const t = await claimed(withInstall('mkdir node_modules && cd node_modules && seq -f a-file-with-a-long-name-%g 1500 | xargs touch'));
-    await assertStopped(t, /\n… cut to fit\n```\n\*\*Also:\*\* Before you move the card to Ready, [^]*\n… cut to fit\n\*\*What you can do:\*\*/);
+    await assertStopped(t, /\n… cut to fit\n```\n\nBefore you move the card to Ready, [^]*\n… cut to fit\n\n\*\*Built so far:\*\* Nothing yet\.\n\n\*\*What you can do:\*\*/);
   });
 
   test('that is at work is told, and stopped with the build', async () => {
@@ -477,7 +493,7 @@ describe('stop', { concurrency: 3 }, () => {
     assert.equal(alive(pid), false);
     assert.equal(await t.column(), 'Blocked');
     assert.match(t.needsYou()[0], /temper stopped while the Architect was at work:\n```text\nThe watcher was told to stop\.\n```\nDone and safe: nothing yet\./);
-    assert.match(t.needsYou()[0], /then move the card to Ready: temper goes on where it stopped/);
+    assert.match(t.needsYou()[0], /Move the card to Ready\n\nThen: temper goes on where it stopped\./);
     assert.match(t.comment('REPORTS'), /stopped by temper/);
     assert.ok(t.uploads().includes(`${sessionIds(t)[0]}.log.md`));
     assert.equal(await t.poll(), 'finished');
@@ -544,7 +560,8 @@ describe('the backup', { concurrency: 3 }, () => {
     assert.match(needsYou, /The card's commits could not be pushed to GitHub:\n```text\n.*rejected/);
     assert.ok(needsYou.includes(`\`${realpathSync(t.worktree)}\``), needsYou);
     assert.match(needsYou, /`git -c core\.hooksPath=\/dev\/null -c credential\.helper='!gh auth git-credential' pull /);
-    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH} in your own clone`));
+    assert.match(needsYou, new RegExp(`\\*\\*C: Finish it yourself\\*\\*\\n1\\. Do steps 1 to 4 of A\\n`
+      + `2\\. Finish the work on the branch ${BRANCH} in your own clone`));
     assert.doesNotMatch(needsYou, /delete/);
   });
 
@@ -554,7 +571,7 @@ describe('the backup', { concurrency: 3 }, () => {
     fakeBin(join(t.host.remote, 'hooks'), 'pre-receive', '#!/bin/sh\nexit 1\n');
     git(t.worktree, 'commit', '-q', '--allow-empty', '-m', 'one');
     await assertStopped(t, /could not be pushed to GitHub:\n```text\n.*pre-receive hook declined/);
-    assert.match(t.needsYou()[0], /put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/);
+    assert.ok(t.needsYou()[0].includes(goOnText('temper')), t.needsYou()[0]);
   });
 
   test('a branch that a role deleted stops the card', async () => {

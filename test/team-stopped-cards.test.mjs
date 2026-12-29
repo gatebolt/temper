@@ -215,7 +215,7 @@ describe('a held card does not go on, and is held again once,', { concurrency: 3
     await stops(t, /asks you/);
     git(t.host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
     await goesOn(t, answer(ANSWER));
-    await stops(t, /restore the branch \S+ on GitHub first, with the button on its pull request/);
+    await stops(t, /\n1\. Restore the branch \S+ on GitHub, with the button on its pull request\n2\. Move the card to Ready\n/);
     assert.deepEqual(t.branches(), ['main']);
   });
 });
@@ -419,7 +419,7 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
   test('is named in the first NEEDS YOU when the role may not commit it, with what to do before Ready', async () => {
     const t = await claimed({ work: { 'reviewer 1': [[writeFile('lib/stray.ts', 'x'), FAILS], [HANG]] } });
     await stops(t, /The Reviewer .* stopped before it was done/);
-    assert.match(t.needsYou()[0], /\*\*Also:\*\* Before you move the card to Ready, commit these files in `[^\n`]*kan-1-export-csv`[^\n]*The files: lib\/stray\.ts\./);
+    assert.match(t.needsYou()[0], /\n\nBefore you move the card to Ready, commit these files in `[^\n`]*kan-1-export-csv`[^\n]*The files: lib\/stray\.ts\.[^\n]*\n\n\*\*Built so far:\*\*/);
     git(t.worktree, 'add', 'lib/stray.ts');
     git(t.worktree, 'commit', '-q', '-m', 'feat: keep it');
     await goesOn(t, READY);
@@ -440,7 +440,7 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
     assert.deepEqual(t.ran(), []);
     assert.match(
       t.needsYou()[0],
-      /\*\*Also:\*\* [^\n]*Before you move the card to Ready, commit any changed files in `[^\n`]*kan-1-export-csv`[^\n]*temper could not read which files are changed: [^\n]*filter\.x/,
+      /\n\n[^\n]*Before you move the card to Ready, commit any changed files in `[^\n`]*kan-1-export-csv`[^\n]*temper could not read which files are changed: [^\n]*filter\.x[^\n]*\n\n\*\*Built so far:\*\*/,
     );
   });
 

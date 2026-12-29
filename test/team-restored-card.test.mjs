@@ -436,9 +436,10 @@ describe('why nothing is left of a card that the team has worked on', { concurre
 
   test('a branch without any work of the team is not called gone', async () => {
     const t = await stoppedCard(ENGINEER_DIES);
-    const { happened, options } = await whyNothing(t);
+    const { happened, choices } = await whyNothing(t);
     assert.equal(happened, 'temper has no work of the team to go on from.');
-    assert.match(options[0], new RegExp(`from the branch ${BRANCH}`));
+    assert.equal(choices[0].want, 'Finish it yourself');
+    assert.match(choices[0].steps[0], new RegExp(`^Take the branch ${BRANCH} in your own clone`));
   });
 
   test('nothing is said when its pull request has ended', async () => {

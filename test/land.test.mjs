@@ -16,7 +16,9 @@ import { KaneoError } from '../lib/kaneo.ts';
 import { prStore } from '../lib/prs.ts';
 import { landCard, openProjectPr } from '../lib/land.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
+import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { goOnText } from './helpers/needs-you-choices.mjs';
 
 const TOKEN = 'tok-LAND-SECRET-123';
 sealProcessEnv();
@@ -100,7 +102,8 @@ process.exit(r.status ?? 1);
   const askedToFix = [];
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
-    block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+    block: (c, needs) =>
+      board.moveCard(c.id, 'Blocked', needsYouText(needs, { card: ticket, builtSoFar: needs.built ?? NOTHING_YET })),
     sendToTeam: async (_card, { failure }) => { askedToFix.push(failure); return { isSent: false, whyNot: null }; },
     finishSending: async () => false,
     takeNewComments: async () => 'none',
@@ -341,7 +344,7 @@ test('a red gate Blocks the ticket, and its draft stays as it was', async () => 
   assert.equal(card.column, 'Blocked');
   assert.ok(!card.labels.includes('ready-to-land'));
   assert.ok(t.comments().some((c) => c.includes(`temper could not land the card:\n\`\`\`text\ngate failed: ${CARD_ONLY}`)), t.comments().join('\n'));
-  assert.ok(t.comments().some((c) => c.includes(`finish it yourself from the branch ${t.branch}`)));
+  assert.ok(t.comments().some((c) => c.includes(`Finish the work on the branch ${t.branch} in your own clone`)));
   assert.deepEqual(t.ghState().prs, [draft]);
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'nothing is pushed');
   assert.deepEqual(t.prCreates(), []);
@@ -406,8 +409,9 @@ describe('a gate that is red on the card', () => {
     const t = await setup({ gates: RED });
     await assertBlocked(t, await t.land(), /^this gate fails on main too, so temper starts no fix: echo .*: error: it is broken$/);
     assert.ok(needsYou(t).includes('temper could not land the card:\n```text\nthis gate fails on main too'), needsYou(t));
-    assert.match(needsYou(t), /A \(recommended\): put the gate right on main first, then move the card to Ready: temper goes on where it stopped/);
-    assert.match(needsYou(t), /C: finish it yourself from the branch feat\/kan-1-add-thing in your own clone, or make a new card/);
+    assert.ok(needsYou(t).includes(goOnText('temper', ['Put the gate right on main'])), needsYou(t));
+    assert.match(needsYou(t), /\*\*C: Finish it yourself\*\*\n1\. Finish the work on the branch feat\/kan-1-add-thing in your own clone/);
+    assert.match(needsYou(t), /\*\*D: Start again with a new card\*\*\n1\. Make a new card/);
     assert.equal(t.told.at(-1), 'a gate failed, and temper runs the gates on main to see whether it fails there too');
   });
 
@@ -434,7 +438,7 @@ describe('a gate that is red on the card', () => {
     const t = await setup({ gates: `test -f thing.txt; ${CARD_ONLY}` });
     await assertBlocked(t, await t.land(),
       /^gate failed: test ! -f thing\.txt\ntemper cannot tell whether it fails on main too, so it starts no fix: another gate before it fails there: test -f thing\.txt$/);
-    assert.match(needsYou(t), /put the gate right on main first/);
+    assert.match(needsYou(t), /\n1\. Put the gate right on main\n2\. Move the card to Ready\n/);
   });
 
   test('Blocks the card when the gates cannot run on main', async () => {
@@ -445,7 +449,7 @@ describe('a gate that is red on the card', () => {
       `#!/bin/sh\nif [ -e "${once}" ]; then echo "temper-gates: no space left" >&2; exit 2; fi\ntouch "${once}"\nexec "${process.execPath}" "${real}" "$@"\n`);
     await assertBlocked(t, await t.land({ gatesCommand: [program] }),
       /cannot tell whether it fails on main too, so it starts no fix: the gates could not run there: temper-gates: no space left$/);
-    assert.match(needsYou(t), /A \(recommended\): put the cause right, if there is something to put right, then move the card to Ready/);
+    assert.ok(needsYou(t).includes(goOnText('temper')), needsYou(t));
   });
 
   test('is a fix, with main\'s gates never run, when only the card\'s own Gates: line has it', async () => {
@@ -973,13 +977,13 @@ test('commits that somebody pushed to the branch Block the land, with advice tha
   assert.ok(!card.labels.includes('ready-to-land'));
   const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
   assert.match(needsYou, /the branch on GitHub has commits that temper does not have/);
-  assert.match(needsYou, /on the watcher's machine, as the watcher's user/);
-  assert.match(needsYou, /then move the card to Ready: temper goes on where it stopped/);
+  assert.match(needsYou, /On the watcher's machine, as the watcher's user/);
+  assert.match(needsYou, /\d\. Move the card to Ready\n\nThen: temper goes on where it stopped\./);
   assert.doesNotMatch(needsYou, /delete/);
   const folder = /`(\/[^`]+)`/.exec(needsYou)?.[1];
   assert.equal(folder, realpathSync(t.worktree));
-  const [pull, push, ...afterAConflict] = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);
-  assert.deepEqual(afterAConflict, ['git -c core.hooksPath=/dev/null commit']);
+  const [pull, afterAConflict, push, ...others] = [...needsYou.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command);
+  assert.deepEqual([afterAConflict, others], ['git -c core.hooksPath=/dev/null commit', []]);
   for (const command of [pull, push]) {
     assert.match(command, / -c credential\.helper='!gh auth git-credential' /);
     execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
@@ -1006,8 +1010,9 @@ describe('a card that temper no longer holds, as after a restart, is left to the
     test(`when ${what} stops the land`, async () => {
       const t = await setup({ gates });
       const needsYou = await needsYouOf(t);
-      assert.match(needsYou, new RegExp(`A \\(recommended\\): finish it yourself from the branch ${t.branch}, in your own clone`));
-      assert.match(needsYou, /B: start again: make a new card/);
+      const fromTheBranch = `**A (recommended): Finish it yourself**\n1. Take the branch ${t.branch} in your own clone`;
+      assert.ok(needsYou.includes(fromTheBranch), needsYou);
+      assert.match(needsYou, /\*\*B: Start again with a new card\*\*\n1\. Make a new card/);
     });
   }
 
@@ -1016,7 +1021,8 @@ describe('a card that temper no longer holds, as after a restart, is left to the
     pushFromClone(t);
     pushSomebodysCommit(t);
     commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
-    assert.match(await needsYouOf(t), new RegExp(`A \\(recommended\\): keep both: .*, then finish it yourself from the branch ${t.branch}`));
+    assert.match(await needsYouOf(t), new RegExp(`\\*\\*A \\(recommended\\): Finish it yourself\\*\\*\\n1\\. On the watcher's machine[^]*`
+      + `\\n5\\. Take the branch ${t.branch} in your own clone`));
   });
 });
 
@@ -1028,7 +1034,7 @@ test('commits that somebody pushed to a branch without a worktree Block the land
   git(['-C', t.clone, 'worktree', 'remove', t.worktree]);
   await t.land();
   const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
-  assert.ok(needsYou.includes(`in a worktree of ${t.branch} that you make in temper's clone`), needsYou);
+  assert.ok(needsYou.includes(`make a worktree of ${t.branch} in temper's clone, and go there`), needsYou);
   assert.doesNotMatch(needsYou, /`\/|delete/);
 });
 
@@ -1043,7 +1049,7 @@ test('a worktree path that a card planted never reaches the advice', async () =>
   await t.land();
   const needsYou = t.comments().find((c) => c.includes('NEEDS YOU'));
   assert.doesNotMatch(needsYou, /planted/);
-  assert.ok(needsYou.includes(`in a worktree of ${t.branch} that you make in temper's clone`), needsYou);
+  assert.ok(needsYou.includes(`make a worktree of ${t.branch} in temper's clone, and go there`), needsYou);
 });
 
 test('a push that a rule on GitHub declines blocks the land with what GitHub said', async () => {

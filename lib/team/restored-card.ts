@@ -19,12 +19,11 @@ import { saveWorkLeft } from './closing.ts';
 import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
-import { asksForSubTicket } from './core/decisions/piece-steps.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
 import { leftToUser, notStarted } from './core/decisions/stops.ts';
 import { walkTheChain, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
-import { asksForAnswer } from './core/decisions/ways-on.ts';
-import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
+import { CANNOT_TELL } from './core/ticket/built-so-far.ts';
+import { wayOnIn, type NeedsYou } from './core/ticket/needs-you.ts';
 import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
 import { readProgress, type RecordedPlace } from './core/ticket/read-progress.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
@@ -212,7 +211,7 @@ export async function holdOrBlock(o: CycleOptions, m: Memo, ctx: Ctx, card: Card
 // The user may have moved it since the board was read.
 async function blockWhereItIs(o: CycleOptions, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
   if ((await ctx.board.columnOf(card.id)) !== card.column) return;
-  await block(o, ctx, card, needs);
+  await block(o, ctx, card, { ...needs, built: CANNOT_TELL });
   card.column = COLUMN.blocked;
 }
 
@@ -292,20 +291,20 @@ export function waitsFor(
   place: RecordedPlace | null,
   comments: readonly Comment[],
 ): Pick<StoppedCard, 'wayOn' | 'answersBefore'> {
+  const wayOn = standingWayOn(o, comments);
   if (place !== null) {
     const older = place.now.kind === 'stopped' ? place.now.answersBefore : null;
-    if (older === null) return { wayOn: isForSubTicket(o, comments) ? 'sub-ticket' : 'ready', answersBefore: null };
+    if (older === null) return { wayOn: wayOn === 'sub-ticket' ? wayOn : 'ready', answersBefore: null };
     const known = [...answersNow(comments, botId(o))].filter(([id]) => older.includes(id));
     return { wayOn: 'answer', answersBefore: new Map(known) };
   }
-  const needsYou = standingNeedsYou(comments, botId(o));
-  if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) return { wayOn: 'ready', answersBefore: null };
-  return { wayOn: 'answer', answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+  if (wayOn !== 'answer') return { wayOn: 'ready', answersBefore: null };
+  return { wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
 }
 
-function isForSubTicket(o: CycleOptions, comments: readonly Comment[]): boolean {
+export function standingWayOn(o: CycleOptions, comments: readonly Comment[]): ReturnType<typeof wayOnIn> {
   const needsYou = standingNeedsYou(comments, botId(o));
-  return needsYou !== null && asksForSubTicket(optionsIn(needsYou));
+  return needsYou === null ? 'other' : wayOnIn(needsYou);
 }
 
 // For a card with no branch any more. Null when no step of the team was done on it, or its pull request has ended.

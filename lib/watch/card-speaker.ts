@@ -1,9 +1,10 @@
 import type { Card } from '../board.ts';
-import { prStore } from '../prs.ts';
+import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import { continueStory, savedStory } from '../team/card-ticket.ts';
 import type { WorkForTeam } from '../team/core/decisions/history.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
 import { whyBackToTeam } from '../team/core/ticket/back-to-team.ts';
+import { builtSoFar, CANNOT_TELL, PULL_REQUEST_OPEN } from '../team/core/ticket/built-so-far.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { goesBackToTeam, temperStopped } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
@@ -64,6 +65,13 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
   // The user may have moved it while STATUS was written, and then it stays where they put it.
   const isStillThere = async ({ id, column }: Card) => (await ctx.board.columnOf(id)) === column;
 
+  function whatIsBuilt({ id }: Card): string {
+    const pullRequest = prStore(o.paths.prs).get(id);
+    if (pullRequest !== null && isNoLongerTeamsDraft(pullRequest)) return PULL_REQUEST_OPEN;
+    const finished = m.finishedCards.get(id);
+    return finished === undefined ? CANNOT_TELL : builtSoFar(finished.progress);
+  }
+
   async function finishSending(card: Card): Promise<boolean> {
     const finished = heldCard(card);
     const work = finished === undefined ? null : workToGoOn(finished);
@@ -97,7 +105,7 @@ export function cardSpeaker(o: CycleOptions, m: Memo, ctx: Ctx): CardSpeaker {
       if (column !== null && KEPT_BY_USER.has(column)) {
         await tell(card, temperStopped(`as the card was moved to ${column}`));
       } else {
-        await block(o, ctx, card, needs);
+        await block(o, ctx, card, { ...needs, built: whatIsBuilt(card) });
         replyAfterBlock({ o, m, card }, m.finishedCards.get(card.id)?.progress.events ?? [], needs);
       }
       dropFix(m.finishedCards, card.id);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { PULL_REQUEST_OPEN } from '../lib/team/core/ticket/built-so-far.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { CODE, GATE, HANG, cleanReview, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
@@ -179,7 +180,8 @@ describe('after a restart on the same machine', () => {
     assert.match(t.needsYou('s')[0], /There are new comments on the pull request, and temper could not give them to the team\./);
     assert.equal(count(t.needsYou('s')[0], 'could not go on with the card'), 1);
     assert.match(t.needsYou('s')[0], /worktrees\/kan-1-export-csv is not a worktree of temper's clone on feat\/KAN-1-export-csv/);
-    assert.match(t.needsYou('s')[0], /move the card to Ready: temper follows the pull request again/);
+    assert.match(t.needsYou('s')[0], /Move the card to Ready\n\nThen: temper follows the pull request again\./);
+    assert.ok(t.needsYou('s')[0].includes(`\n**Built so far:** ${PULL_REQUEST_OPEN}\n`), t.needsYou('s')[0]);
     assert.deepEqual([momentsOn(t), idsOn(t)], [['stopped'], [['comment-1']]]);
     const reads = readsOfFirstPullRequest(t);
     await polls(t, 3);

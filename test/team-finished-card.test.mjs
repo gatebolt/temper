@@ -28,6 +28,7 @@ import { keepPullHeads } from './helpers/git-fixture.mjs';
 import { assertReadyToLand, decides, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
 import { cardOnBranch } from './helpers/going-on.ts';
 import { AT_LANDING, moved, moveOf } from './helpers/moved-pieces.ts';
+import { goOnText } from './helpers/needs-you-choices.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -380,15 +381,16 @@ test('a fix that could not start goes on once that is put right', async () => {
   assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /checks:\n- CI \/ test/);
 });
 
-const PUT_IT_RIGHT = /- A \(recommended\): put the cause right[^\n]*, then move the card to Ready: temper goes on where it stopped/;
-const RESTORE_FIRST = new RegExp(`- A \\(recommended\\): restore the branch ${BRANCH} on GitHub first, with the button on its pull request, then move the card to Ready`);
+const PUT_IT_RIGHT = goOnText('temper');
+const RESTORE_FIRST = goOnText('temper', [`Restore the branch ${BRANCH} on GitHub, with the button on its pull request`]);
+const KEEP_BOTH_FIRST = "**A (recommended): Keep everybody's commits, and go on**\n1. On the watcher's machine, as the watcher's user,";
 
 async function assertNeverStarted(t, reason, whatToDo = PUT_IT_RIGHT) {
   await t.finish();
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
-  assert.match(t.needsYou()[0], whatToDo);
+  assert.ok(t.needsYou()[0].includes(whatToDo), t.needsYou()[0]);
   assertHeldOnce(t);
   assert.deepEqual(rolesThatRan(t), []);
 }
@@ -484,7 +486,7 @@ describe('a fix that cannot start goes to Blocked, with no role', { concurrency:
     userPushes(t, { 'user.txt': 'theirs\n' });
     commitFiles(t.worktree, { 'mine.txt': 'mine\n' });
     await t.claim();
-    await assertNeverStarted(t, /each have commits that the other lacks[^]*keep both: .* pull --no-rebase/, /- A \(recommended\): keep both: /);
+    await assertNeverStarted(t, /each have commits that the other lacks[^]*\n2\. Run `[^\n]* pull --no-rebase/, KEEP_BOTH_FIRST);
     assert.match(t.needsYou()[0], /The newest commits are only in temper's clone, not on GitHub/);
   });
 

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { CANNOT_TELL } from '../lib/team/core/ticket/built-so-far.ts';
 import { claimed, containersWereLookedFor } from './helpers/build-checks.mjs';
 import {
   BRANCH, buildRig, closeBuildRigs, DESCRIPTION, FAILS, HANG, openBuildRigs, SECRET,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
+import { choiceText } from './helpers/needs-you-choices.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -17,7 +19,8 @@ async function assertNotBuilt(t, reason) {
   const [needsYou, ...others] = t.needsYou();
   assert.deepEqual(others, []);
   assert.match(needsYou, reason);
-  assert.match(needsYou, /\*\*What you can do:\*\*\n- A \(recommended\): /);
+  assert.match(needsYou, /\*\*What you can do:\*\*\n\n\*\*A \(recommended\): [^\n]+\*\*\n1\. /);
+  assert.match(needsYou, /\n\*\*Built so far:\*\* Nothing yet\.\n/);
   assert.deepEqual(t.branches(), ['main']);
   assert.equal(existsSync(t.worktree), false);
   assert.deepEqual(t.ran(), []);
@@ -51,7 +54,10 @@ test('a card that already has a branch on GitHub is Blocked, and the branch is l
   assert.equal(await t.claim(), null);
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /already has the branch feat\/KAN-1-older-name/);
-  assert.match(t.needsYou()[0], /start again: make a new card with the same type and description, and move that one to Ready/);
+  assert.ok(t.needsYou()[0].includes(choiceText('B', 'Start again with a new card',
+    ['Make a new card with the same type and description', 'Move the new card to Ready'],
+    "temper builds the new card from the start. This card's branch keeps its commits.")), t.needsYou()[0]);
+  assert.ok(t.needsYou()[0].includes(`\n**Built so far:** ${CANNOT_TELL}\n`), t.needsYou()[0]);
   assert.equal(t.ctx.host.take(t.host.remote, 'feat/KAN-1-older-name'), sha);
   assert.deepEqual(t.ran(), []);
 });

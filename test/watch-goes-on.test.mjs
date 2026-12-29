@@ -5,6 +5,7 @@ import { describe, test } from 'node:test';
 import { mirrorDir } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
+import { CANNOT_TELL } from '../lib/team/core/ticket/built-so-far.ts';
 import { bash, BRANCH, FAILS, GATE, GOOD_WORK, HANG, report, teamScript } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { heldCard } from './helpers/finished-card.mjs';
@@ -265,6 +266,7 @@ describe('after temper ended', { concurrency: 1 }, () => {
     assert.equal(t.columnNow('s'), 'Blocked');
     assert.equal(t.needsYou('s').length, 2);
     assert.match(t.needsYou('s')[1], /temper could not go on with the card:\n```text\n.*index/);
+    assert.ok(t.needsYou('s')[1].includes(`\n**Built so far:** ${CANNOT_TELL}\n`), t.needsYou('s')[1]);
   });
 
   test('one Blocked card with an answer that GitHub fails on', async () => {

@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { runCycle } from '../lib/watch/cycle.ts';
+import { CANNOT_TELL } from '../lib/team/core/ticket/built-so-far.ts';
 import { BRANCH, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
 import { kill, now, rolesThatRan } from './helpers/team-watcher.mjs';
@@ -55,6 +56,7 @@ describe('a card that stopped without a word, and whose branch is gone', { concu
       await polls(t, 2);
       assert.equal(t.needsYou('s').length, 1);
       assert.match(t.needsYou('s')[0], new RegExp(`The branch ${BRANCH} is gone, and the team's work with it\\.`));
+      assert.ok(t.needsYou('s')[0].includes(`\n**Built so far:** ${CANNOT_TELL}\n`), t.needsYou('s')[0]);
       assert.deepEqual([t.columnNow('s'), t.calls().length], ['Blocked', 3]);
       assert.equal(now(t), 'temper has stopped, and the card waits for you');
     });
@@ -67,7 +69,7 @@ describe('a card that stopped without a word, and whose branch is gone', { concu
     assert.equal(t.needsYou('s').length, 1);
     const said = `temper stopped before the team's first step was done, and the branch ${BRANCH} is gone.`;
     assert.ok(t.needsYou('s')[0].includes(said), t.needsYou('s')[0]);
-    assert.match(t.needsYou('s')[0], /then move the card to Ready/);
+    assert.match(t.needsYou('s')[0], /\n1\. Put that right\n2\. Move the card to Ready\n\nThen: temper starts on the card\./);
   });
 
   test('while a role was at work does not say any more that it is', async () => {

@@ -21,7 +21,7 @@ export function cutOff({ atWork, done, notDone, branch, why }: CutOff): NeedsYou
     `Done and safe: ${done.join(', ') || 'nothing yet'}.`,
     `Not finished: ${notDone ?? 'temper cannot tell, so the Architect looks first'}.${whereItIs}`,
   ].join('\n');
-  return stopped(happened, branch, why === null ? { beforeReady: null } : {});
+  return stopped(happened, branch, why === null ? [] : undefined);
 }
 
 export function whyStopped(when: string, why: string | null): string {

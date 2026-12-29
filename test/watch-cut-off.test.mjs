@@ -169,7 +169,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     await untilStopped(t);
     await pollUntil(t, () => sessionTickets(t).includes('KAN-2'), 'the other card to start');
     assertToldOnce(t);
-    assert.match(t.needsYou('s')[0], /\*\*Also:\*\* The newest commits are only in temper's clone/);
+    assert.match(t.needsYou('s')[0], /\n\nThe newest commits are only in temper's clone[^\n]*\n\n\*\*Built so far:\*\*/);
   });
 
   test('while storage does not take its log, another card starts, and the cut-off waits', async () => {
@@ -298,7 +298,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
 
   const WHAT_IS_ASKED = [
     ['an open question', asksWhichColumns, /The Architect asks you:\n```text\nWhich columns\?/],
-    ['a fix that failed again', fixFailsAgain, /^[^]*The Reviewer has blocked 3 times in a row on task 1[^]*comment `Answer: /],
+    ['a fix that failed again', fixFailsAgain, /^[^]*The Reviewer has blocked 3 times in a row on task 1[^]*\n1\. Comment `Answer: …` on this card/],
   ];
   const KILLED_BEFORE = [
     ['the move to Blocked', (t) => killedOnce(t, () => isStoppedOnCard(t), 'PROGRESS to say stopped'), 'In Progress'],
@@ -330,7 +330,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
       await untilStopped(t);
       await polls(t, 3);
       assert.deepEqual([t.columnNow('s'), t.needsYou('s').length, t.calls().length], ['Blocked', 1, 1]);
-      assert.match(t.needsYou('s')[0], /\*\*Also:\*\* [^]*could not write everything on the card[^]*too odd/);
+      assert.match(t.needsYou('s')[0], /\*\*What happened:\*\*[^]*\n\n[^\n]*could not write everything on the card[^\n]*too odd[^\n]*\n\n\*\*Built so far:\*\*/);
       assert.equal(fake.state.uploads.filter(({ filename }) => filename === `${cutOffId}.log.md`).length, 1);
     });
   }
@@ -364,7 +364,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
       const t = await building(fixFailsAgain());
       await blockedWithoutComment(t);
       assert.match(t.needsYou('s')[0], /The Reviewer has blocked 3 times in a row on task 1, the last time after a decision:/);
-      assert.match(t.needsYou('s')[0], /comment `Answer: /);
+      assert.match(t.needsYou('s')[0], /\n1\. Comment `Answer: …` on this card/);
     });
   });
 
@@ -508,7 +508,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     const t = await building({});
     fake.state.tasks.find(({ id }) => id === t.tasks.s.id).status = 'in-progress';
     await untilStopped(t);
-    assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready\.\n[^]*A \(recommended\): move the card to Ready/);
+    assert.match(t.needsYou('s')[0], /In Progress, and temper builds only cards in Ready\.\n[^]*\*\*A \(recommended\): Build it with temper\*\*\n1\. Move the card to Ready\n\nThen: temper starts on the card\./);
     assert.deepEqual(t.calls(), []);
   });
 });

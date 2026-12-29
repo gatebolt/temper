@@ -9,7 +9,7 @@ const COMMENTED = { kind: 'commented', comments: [{ id: 'comment-1', author: 'an
 function toldOf(happened) {
   const m = { prReplies: new Map() };
   const o = { home: '/data/tw', secrets: () => [SECRET], now: () => 1_766_750_400_000 };
-  replyAfterBlock({ o, m, card: { id: 'c1', ticket: 'KAN-1' } }, [COMMENTED], { happened, wayOn: 'ready', options: ['A'] });
+  replyAfterBlock({ o, m, card: { id: 'c1', ticket: 'KAN-1' } }, [COMMENTED], { happened, wayOn: 'ready', choices: [{ want: 'A', steps: ['A'], then: 'A' }] });
   return /the team has stopped: (.*) What is needed/.exec(m.prReplies.get('c1')[0].text)[1];
 }
 

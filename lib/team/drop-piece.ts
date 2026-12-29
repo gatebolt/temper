@@ -60,8 +60,10 @@ function sharedFiles(ticket: string, files: readonly string[], branch: string): 
   const what =
     `You took ${ticket} out while a task of it was half done. temper takes that work out of the branch, but these ` +
     'files have other work in them too';
-  const beforeReady = `take out of these files what belongs to ${ticket}, commit that on the branch and push it`;
-  return stopped(withDetails(what, files), branch, { beforeReady });
+  return stopped(withDetails(what, files), branch, [
+    `Take out of these files what belongs to ${ticket}`,
+    'Commit that on the branch and push it',
+  ]);
 }
 
 // A role that was stopped can have committed a draft of either.

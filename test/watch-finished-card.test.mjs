@@ -20,6 +20,8 @@ import { tempDir } from './helpers/temp-dir.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 import { count, fake, git, setup, sleep, story } from './helpers/watch-setup.mjs';
 
+const ON_CARD = { card: 'KAN-1: Add name', builtSoFar: 'Nothing yet.' };
+
 afterEach(stopWatchers);
 
 describe('a finished pull request that breaks', () => {
@@ -184,7 +186,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     await t.move('s', 'Blocked');
     fake.state.comments.push({
       id: 'needs-you', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
-      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH))}`,
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH), ON_CARD)}`,
     });
     await poll();
     assert.equal(t.needsYou('s').length, 1);

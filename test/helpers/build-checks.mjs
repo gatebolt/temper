@@ -41,7 +41,7 @@ export async function assertStopped(t, reason) {
   assert.equal(await t.column(), 'Blocked');
   assert.equal(t.needsYou().length, 1);
   assert.match(t.needsYou()[0], reason);
-  assert.match(t.needsYou()[0], new RegExp(`- [A-D][^\\n]*: finish it yourself from the branch ${BRANCH}`));
+  assert.match(t.needsYou()[0], new RegExp(`\\n\\*\\*[A-D][^\\n]*: Finish it yourself\\*\\*\\n[^*]*the branch ${BRANCH} in your own clone`));
   assert.match(t.comment('STATUS'), /\*\*Now:\*\* temper has stopped, and the card waits for you\. \*\*Next:\*\* nothing\./);
   assert.deepEqual(await t.labels(), ['type:story']);
   assert.equal(t.build.isRunning(), false);

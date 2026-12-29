@@ -1,5 +1,7 @@
 import type { WayOn } from '../decisions/ways-on.ts';
 
+export type Choice = { want: string; steps: readonly [string, ...string[]]; then: string };
+export type Choices = readonly [Choice, ...Choice[]]; // the first is the recommended one
 export type NeedsYou = {
   happened: string;
   // What a role asks the user, in its own words. The pull request shows these, and never the rest of `happened`.
@@ -10,36 +12,68 @@ export type NeedsYou = {
   also?: readonly string[];
   // What STATUS says once the user has this, and never before. It shows that they were asked.
   toldOnceAsked?: readonly string[];
-  options: readonly [string, ...string[]];
+  // What "Built so far" says. Without it, nothing is built.
+  built?: string;
+  choices: Choices;
 };
+// Both are ready to show.
+export type OnTheCard = { card: string; builtSoFar: string };
 
 export const NEEDS_YOU = '✋ **NEEDS YOU**';
+// These two tell what brings a card on when its comment is read back, so the choices use them word for word.
+export const ANSWER_STEP = 'Comment `Answer: …` on this card, with your answer in place of the dots';
+export const GOES_ON_BY_ITSELF = 'temper goes on with this card by itself.';
 const WHAT_YOU_CAN_DO = '**What you can do:**';
+// Kaneo takes 10,000 characters, with the board's own first line.
+const LONGEST_TEXT = 9_900;
 const LONGEST_HAPPENED = 7_000;
 const LONGEST_ALSO = 2_000;
 const CUT_TO_FIT = '… cut to fit';
+const FENCE_OPENS = /^(`{3,})[^`]*$/;
 const FIRST_LETTER = 'A'.charCodeAt(0);
 
-export function needsYouText({ happened, also = [], options }: NeedsYou): string {
-  return [
-    NEEDS_YOU,
-    `**What happened:** ${cutToFit(happened, LONGEST_HAPPENED)}`,
-    ...(also.length === 0 ? [] : [`**Also:** ${cutToFit(also.join(' '), LONGEST_ALSO)}`]),
-    WHAT_YOU_CAN_DO,
-    ...options.map((option, index) => `- ${optionName(index)}: ${option}`),
-  ].join('\n');
+export function needsYouText({ happened, also = [], choices }: NeedsYou, { card, builtSoFar }: OnTheCard): string {
+  const besides = also.length === 0 ? '' : `\n\n${cutToFit(also.join(' '), LONGEST_ALSO)}\n`;
+  const withHappened = (text: string) =>
+    [
+      `${NEEDS_YOU}\n`,
+      `**Card:** ${card}`,
+      `**What happened:** ${text}${besides}`,
+      `**Built so far:** ${builtSoFar}\n`,
+      `${WHAT_YOU_CAN_DO}\n`,
+      choices.map(choiceText).join('\n\n'),
+    ].join('\n');
+  const room = LONGEST_TEXT - withHappened('').length;
+  return withHappened(cutToFit(happened, Math.min(LONGEST_HAPPENED, room)));
 }
 
-// What has happened can quote the same words, and comes first.
-export function optionsIn(needsYou: string): string {
-  return needsYou.slice(needsYou.lastIndexOf(WHAT_YOU_CAN_DO) + WHAT_YOU_CAN_DO.length);
+function choiceText({ want, steps, then }: Choice, index: number): string {
+  const numbered = steps.map((step, at) => `${at + 1}. ${step}`);
+  return [`**${choiceName(index)}: ${want}**`, ...numbered, '', `Then: ${then}`].join('\n');
 }
 
-// The comment has to hold the options too. The last line of a text with details is the fence that closes them.
+// Whole lines below the last heading: what has happened can quote the same words, and comes first.
+export function wayOnIn(needsYou: string): 'answer' | 'sub-ticket' | 'other' {
+  const lines = needsYou.slice(needsYou.lastIndexOf(WHAT_YOU_CAN_DO)).split('\n');
+  if (lines.some((line) => line.replace(/^\d+\. /, '') === ANSWER_STEP)) return 'answer';
+  return lines.includes(`Then: ${GOES_ON_BY_ITSELF}`) ? 'sub-ticket' : 'other';
+}
+
+// A code block that is cut is closed, so that the choices do not end up in it.
 function cutToFit(text: string, longest: number): string {
   if (text.length <= longest) return text;
-  const lastLine = text.includes('\n') ? text.slice(text.lastIndexOf('\n')) : '';
-  return `${cutTo(longest, text)}${lastLine}`;
+  const cut = cutTo(longest, text);
+  const fence = openFence(cut);
+  return fence === null ? cut : `${cut}\n${fence}`;
+}
+
+function openFence(text: string): string | null {
+  let open: string | null = null;
+  for (const line of text.split('\n')) {
+    if (open === null) open = FENCE_OPENS.exec(line)?.[1] ?? null;
+    else if (line === open) open = null;
+  }
+  return open;
 }
 
 export function cutTo(longest: number, text: string): string {
@@ -50,7 +84,7 @@ export function cutToEnd(longest: number, text: string): string {
   return text.length <= longest ? text : `${CUT_TO_FIT}\n${text.slice(-longest)}`;
 }
 
-function optionName(index: number): string {
+function choiceName(index: number): string {
   const letter = String.fromCharCode(FIRST_LETTER + index);
   return index === 0 ? `${letter} (recommended)` : letter;
 }

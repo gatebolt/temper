@@ -17,6 +17,7 @@ import {
 import { BRANCH, closeBuildRigs, DONE, HANG, openBuildRigs, rolesThatRan } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
+import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 
 const ARCHITECT_HANGS = { work: { 'architect card': [HANG] } };
 const ONLY_IN_THE_CLONE = /newest commits are only in temper's clone, not on GitHub: /;
@@ -110,7 +111,7 @@ describe('the last push', { concurrency: 4 }, () => {
     t.github.setState({ fail: { 'pr create': 'HTTP 502' } });
     await t.build.stop(t.ctx, WHY);
     assert.match(t.needsYou()[0], /The commits are on GitHub, but their draft pull request is not there yet: HTTP 502/);
-    assert.match(t.needsYou()[0], /move the card to Ready: temper goes on where it stopped/);
+    assert.match(t.needsYou()[0], /Move the card to Ready\n\nThen: temper goes on where it stopped\./);
     assert.doesNotMatch(t.needsYou()[0], ONLY_IN_THE_CLONE);
     t.github.setState({ fail: {} });
     await goesOnAfterRestart(t);
@@ -143,10 +144,15 @@ describe('the last push of a build that stops after somebody else pushed', { con
   test("says why it stopped, with advice that keeps everybody's commits, and goes on after it", async () => {
     const { t, needsYou, folder } = await stopped();
     assert.match(needsYou, /The watcher was told to stop\./);
-    assert.ok(needsYou.includes(`keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`${folder}\``), needsYou);
-    assert.doesNotMatch(needsYou, /delete|start again/);
-    assert.match(needsYou, /then move the card to Ready: temper goes on where it stopped/);
-    assert.match(needsYou, new RegExp(`then finish it yourself from the branch ${BRANCH} in your own clone`));
+    const keepBoth = "**A (recommended): Keep everybody's commits, and go on**\n"
+      + `1. On the watcher's machine, as the watcher's user, go to the card's worktree \`${folder}\``;
+    assert.ok(needsYou.includes(keepBoth), needsYou);
+    assert.doesNotMatch(needsYou, /delete/);
+    assert.match(needsYou, /\n5\. Move the card to Ready\n\nThen: temper goes on where it stopped\./);
+    assert.match(needsYou, new RegExp(`\\*\\*C: Finish it yourself\\*\\*\\n1\\. Do steps 1 to 4 of A\\n`
+      + `2\\. Finish the work on the branch ${BRANCH} in your own clone`));
+    // A new card is only offered once both sides' commits are kept.
+    assert.match(needsYou, /\*\*D: Start again with a new card\*\*\n1\. Do steps 1 to 4 of A\n/);
     git(folder, 'pull', '--no-rebase', 'origin', BRANCH);
     git(folder, 'push', 'origin', BRANCH);
     const both = git(folder, 'rev-parse', 'HEAD');
@@ -161,7 +167,7 @@ describe('the last push of a build that stops after somebody else pushed', { con
       symlinkSync(`${t.worktree}-moved`, t.worktree);
     });
     assert.ok(!needsYou.includes(folder), needsYou);
-    assert.match(needsYou, /in a worktree of \S+ that you make in temper's clone/);
+    assert.match(needsYou, /make a worktree of \S+ in temper's clone, and go there/);
   });
 });
 
@@ -460,7 +466,8 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
     assert.match(t.comment('STATUS'), /The Architect: was stopped by temper cost unknown/);
     assert.equal(t.uploads().filter(isArchitectsLog).length, 1);
-    assert.doesNotMatch(t.needsYou()[0], /Also:/);
+    // Nothing besides what happened: an `also` would be a paragraph of its own before what is built.
+    assert.match(t.needsYou()[0], /[^\n]\n\*\*Built so far:\*\*/);
     assert.deepEqual(await t.labels(), ['type:story']);
   });
 
@@ -484,7 +491,8 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     refuseEdits(t, TOO_LARGE, (text) => text.includes('was stopped by temper'));
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /Also:.* temper could not put all of the history of the Architect on the card: too large; its log is kept at /);
+    assert.match(t.needsYou()[0],
+      /\n\n[^\n]*temper could not put all of the history of the Architect on the card: too large; its log is kept at [^\n]*\n\n\*\*Built so far:\*\*/);
   });
 
   // As the watcher stops a build when it ends itself: it has no listing to look the card up in.
@@ -571,7 +579,8 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
     assert.match(t.needsYou()[0], /The watcher was told to stop\./);
-    assert.match(t.needsYou()[0], /A \(recommended\): put that right, then move the card to Ready/);
+    assert.ok(t.needsYou()[0].includes(choiceText('A (recommended)', 'Build it with temper', ['Put that right', MOVE_TO_READY],
+      'temper starts on the card.')), t.needsYou()[0]);
     assert.doesNotMatch(t.needsYou()[0], /branch/);
   });
 

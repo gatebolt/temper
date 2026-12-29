@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import {
   notStarted, pullRequestStopped, stopped, stoppedUntilMainIsRight,
 } from '../lib/team/core/decisions/stops.ts';
-import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { ANSWER_STEP, needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
@@ -17,13 +17,15 @@ import { now, rolesThatRan } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { count, fake, MIN, sessionTickets, setup, story, TOKEN } from './helpers/watch-setup.mjs';
 
+const ON_CARD = { card: 'KAN-1: Add name', builtSoFar: 'Nothing yet.' };
 const ANSWER = 'Answer: Name and price.';
 const WITH_ANSWER = '🔀 temper: Moved to In Progress\n\nGoing on with your answer';
 const WITHOUT_ANSWER = '🔀 temper: Moved to In Progress\n\nGoing on where it stopped';
 const CANNOT_HELP = "🔧 temper: An answer can't bring this card on. Do what its last NEEDS YOU comment says.";
 const ASKS = session(asksUser('architect'));
 const ASKED = {
-  happened: 'The Engineer asks you.', wayOn: 'answer', options: ['comment `Answer: ...` on this card with your answer.'],
+  happened: 'The Engineer asks you.', wayOn: 'answer',
+  choices: [{ want: 'Answer', steps: [ANSWER_STEP], then: 'the Engineer goes on with your answer.' }],
 };
 const NOTHING_LEFT = 'temper has no work of the team to go on from.';
 
@@ -415,7 +417,7 @@ describe('a move that the user makes at the same moment stays', () => {
     const t = await watched({ cards: [story({ column: 'Blocked' })] });
     fake.state.comments.push({
       id: 'asked', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
-      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stopped('It failed.', 'feat/x'))}`,
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stopped('It failed.', 'feat/x'), ON_CARD)}`,
     });
     userMovesAt(t, 'Done', readsComments(t));
     await polls(t, 2);
@@ -453,7 +455,7 @@ describe('a card that Kaneo keeps failing on is left out', () => {
     if (needs === null) takeTypeOff(t);
     else fake.state.comments.push({
       id: 'asked', taskId: card(t), userId: 'u_bot', createdAt: new Date().toISOString(),
-      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(needs)}`,
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(needs, ON_CARD)}`,
     });
     return t;
   };
@@ -537,7 +539,7 @@ describe('after a restart', () => {
   const saysAsBot = (t, key, content) => fake.state.comments.push({
     id: `bot-${key}-${fake.state.comments.length}`, taskId: t.tasks[key].id, userId: 'u_bot', content, createdAt: new Date().toISOString(),
   });
-  const blockedBy = (needs) => `🔀 temper: Moved to Blocked\n\n${needsYouText(needs)}`;
+  const blockedBy = (needs) => `🔀 temper: Moved to Blocked\n\n${needsYouText(needs, ON_CARD)}`;
   const blockedCard = async (...comments) => {
     const t = await setup({ cards: [story({ column: 'Blocked' })] });
     for (const comment of comments) saysAsBot(t, 's', comment);
@@ -568,7 +570,7 @@ describe('after a restart', () => {
     await polls(t, 2);
     assert.equal(t.needsYou('s').length, 2);
     assert.ok(t.needsYou('s')[1].includes(NOTHING_LEFT));
-    assert.match(t.needsYou('s')[1], /start again: make a new card/);
+    assert.match(t.needsYou('s')[1], /\*\*B: Start again with a new card\*\*\n1\. Make a new card/);
   });
 
   for (const [what, ...comments] of [

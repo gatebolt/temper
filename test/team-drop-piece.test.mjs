@@ -54,7 +54,7 @@ async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
   const posts = [];
   const post = (line) => posts.push(line);
   const paths = statePaths(tempDir('temper-drop-piece-'));
-  const o = { now: Date.now, secrets: () => [], paths, home: paths.state, client, post, noteOnce: post, keys: { botUser: () => null } };
+  const o = { now: Date.now, secrets: () => [], paths, home: paths.state, client, kaneo: { url: 'http://kaneo.test' }, post, noteOnce: post, keys: { botUser: () => null } };
   const build = {
     o, card, worktree, branch: NAMES.branch, onTeam: { base: 'main', slug: NAMES.slug },
     progress: { plan: progress.plan, events: progress.events.map(atPlan) }, phase: BETWEEN,
@@ -321,7 +321,9 @@ describe('a file that has other work in it too', () => {
     assert.equal(needs.wayOn, 'ready');
     assert.match(needs.happened, /You took KAN-3 out while a task of it was half done\.[^]*lib\/a\.ts/);
     assert.doesNotMatch(needs.happened, /import\.test/);
-    assert.match(needs.options[0], /take out of these files what belongs to KAN-3, commit that on the branch and push it/);
+    assert.deepEqual(needs.choices[0].steps, [
+      'Take out of these files what belongs to KAN-3', 'Commit that on the branch and push it', 'Move the card to Ready',
+    ]);
     assert.deepEqual([t.head(), t.askedOnCard(), saidAbout('lib/a.ts', t).length], [before, 1, 1]);
 
     t.add(...RETRIED);

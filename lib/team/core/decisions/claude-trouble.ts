@@ -1,3 +1,4 @@
+import { atLineStart } from '../parties.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import type { Unavailable } from '../why-ended.ts';
 import type { CardEvent, Progress, RoundSoFar } from './history.ts';
@@ -51,7 +52,7 @@ function waitUntil(resetsAt: number | null, { now, triesSoFar }: At): Wait {
 function askToPutRight(kind: ForTheUser, { errorText, branch }: At): NeedsYou {
   const { happened, toPutRight } = FOR_THE_USER[kind];
   const inFull = errorText === '' ? `${happened}.` : withDetails(happened, [errorText]);
-  return { ...stopped(inFull, branch, { beforeReady: toPutRight }), toPutRight };
+  return { ...stopped(inFull, branch, [atLineStart(toPutRight)]), toPutRight };
 }
 
 // A long outage would else add a pair to PROGRESS, and a note for the role, at every try.
