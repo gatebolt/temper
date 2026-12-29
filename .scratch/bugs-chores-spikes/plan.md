@@ -42,13 +42,13 @@ The user's rules of 2026-12-26 to 2026-12-28, from TEMPER-129. They win over eve
 8. **Only serious findings start a fix round,** at most two for each review. Minor ones go on `minor-findings.md` for the whole-branch review.
 9. **The card records the testing:** what ran, with numbers, each CI run (commit, result, slowest job), what the reviews found, and what was not run.
 
-The rules files for helpers (`attack-rules.md`, `builder-rules.md`, `reviewer-rules.md`) and the scripts beside them are in `.superpowers/sdd/plan/` of the worktree `context-size-and-card-splits`. Session 1 copies them, with `live/*.sh` and `live/*.mjs`, into this worktree's `.superpowers/sdd/plan/` and changes the card, paths and names.
+The rules files for helpers (`attack-rules.md`, `builder-rules.md`, `reviewer-rules.md`), the scripts beside them and those in `live/` are copied from the last slice into this worktree's `.superpowers/sdd/plan/`. They still name TEMPER-127, its worktree and box 1: session 1 changes the card, paths and names before it uses them.
 
 ## Sessions
 
 **The user said go on 2026-12-29.** They saw the code design and the tasks. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-29):** no code yet, nothing pushed. Next is session 1: copy the helper files as described above, then the attack on task 1's design.
+**Where it stands (2026-12-29):** no code yet, nothing pushed. Next is session 1: correct the names in the copied helper files, then the attack on task 1's design.
 
 | Session | Work | Ends with |
 |---|---|---|
@@ -367,5 +367,20 @@ By helpers of their own in the final session, one for each box, side by side. No
 | 2. While its Engineer works: stop temper once and start it. Expected: it goes on, with the same root cause | 2. A docs-only Chore. Expected: the Tech writer and the Check only, `docs(…)`, only doc files changed |
 | 3. A Bug that can't be made to happen. Expected: NEEDS YOU in the template, with what was tried. Then `Answer:` as the user, and the Investigator goes on | 3. A comment on that pull request. Expected: the Tech writer changes it, with a reply |
 | 4. Open the card's link in that NEEDS YOU. Expected: that card | 4. A Bug with `docs-only`. Expected: Blocked at once with the two choices; then choice A as the user, and it starts |
+
+**The test boxes** (the user's rules; both answered on 2026-12-29 at 21:30, with nothing being built)
+
+| | Box 1 | Box 2 |
+|---|---|---|
+| Machine, user | `snrdev-temper-01`, `dev` | `snrdev-temper-02`, `dev` |
+| Board, its id | temper-rig / RIGTS, `satjighm1eyiw3dtzn6w9sgy` | temper-rig / TEM, `iesbi8tf5655p4773u726uou` |
+| Repo | `junayed711/temper-rig-ts` | `junayed711/temper-rig-ts-2` |
+| Now | temper 0.0.5, stall 15 min, context 200,000, cost off, disk 81% full with 12 GB free | the same |
+
+- **The way in:** `ssh -o BatchMode=yes incus1@incus1 "incus exec <machine> -- su - dev -c '<command>'"`. No sign-in was needed. When it does ask for one (Tailscale), skip the live test's steps that need it and say so.
+- **The host `incus1`** is only the way in: change nothing on it, and touch no other machine there. No sudo on a box.
+- **Never** check, change or set up Claude's login or subscription; print a key or token; pass `--yes`; merge or close a pull request; push to `gatebolt/temper` from a box.
+- **The steps** to build the package, note what is there, install, set limits, start, and put the box back are in `.superpowers/sdd/plan/live/live-test-of-127.md`, sections 1 and 6. They worked on 2026-12-29. Its scripts name box 1 and the id of RIGTS: make a second set for box 2.
+- Cards and pull requests from earlier tests stay as they are.
 
 Before: check that no card on the box is half built, note the settings and the version. After, whatever happened: put both back. Report each step as passed, failed or skipped, with links and the cost.
