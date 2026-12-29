@@ -728,6 +728,8 @@ every round, also while a card is being built.
 
 - **Order.** Ready cards, top of the column first: drag a card up to have it built
   sooner. Across boards, it goes round-robin. A card waits until its blockers are Done.
+  One that waits for a [sub-ticket](#when-a-card-is-too-big) is free once that is Done. It
+  is then built from main, which doesn't have the sub-ticket's code until you merge the parent.
   A finished pull request that [needs a fix](#when-something-goes-wrong) or has
   [new comments](#comment-on-a-finished-pull-request) comes before any new card. So does a
   card that goes on after your answer or a move to Ready. All of them wait for the card
@@ -770,12 +772,13 @@ every round, also while a card is being built.
   landings. A cost it doesn't know shows as `unknown` and isn't in the sum.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
   Backlog, an Improvement. So does an `Answer:` there: write answers while the card is
-  in Blocked.
+  in Blocked. A comment on a [sub-ticket](#when-a-card-is-too-big) makes no card.
 
 #### What temper builds today
 
-- **A single Story**, with no parent and no cards under it, is built into a pull request.
-  The team also [fixes what goes wrong](#when-something-goes-wrong) on the way.
+- **A single Story**, with no parent and no cards of yours under it, is built into a pull
+  request. The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, and
+  [splits a Story that is too big](#when-a-card-is-too-big).
 - **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, which adds
   the other card types.
 - **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
@@ -808,7 +811,8 @@ temper makes a branch and a worktree from the newest main and runs the Install l
 Then each role works in turn, in a fresh `claude -p` session of its own:
 
 1. The Architect designs the change and names every file it touches.
-2. The Tech lead splits it into tasks and sizes the card.
+2. The Tech lead splits it into tasks and sizes the card. One above 5 points
+   [becomes a parent with sub-tickets](#when-a-card-is-too-big).
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs.
 5. temper merges the newest main into the branch.
@@ -822,7 +826,8 @@ The roles hand over in files committed under `.scratch/`. New commits are pushed
 watcher's next round, 30 to 60 seconds later. The first push opens a draft pull request.
 Where the repo's plan has no drafts, the pull request opens at step 9 instead.
 
-While a role works, the card has its label, such as `role:architect`.
+While a role works, the card has its label, such as `role:architect`. On a split card, the
+label is on the sub-ticket whose part is worked on.
 
 When temper can't accept a role's report, or a role ends without one, temper starts that
 role once more in a new session. Its note says why, and the files of the first try are
@@ -834,6 +839,77 @@ the Researcher. The answer goes back to the role, and STATUS shows both. You are
 when the choice is yours, when the colleague is itself waiting for an answer, when two
 roles are already waiting, or after three questions about the same task. An answer from
 you sets that count back to zero.
+
+#### When a card is too big
+
+The Tech lead splits a card above 5 points into parts of at most 5 points each. The card
+becomes the parent, and temper makes a sub-ticket under it for each part, with its share of the
+acceptance criteria. You aren't asked first. STATUS on the parent says what the card was split
+into.
+
+- **One branch, one pull request, one merge.** The parts are built one after another on the
+  parent's branch, and the Tech lead plans each one when its turn comes. The Tech writer, QA and
+  the Check work once at the end, on everything together.
+- **The columns.** A sub-ticket waits in Ready, is in In Progress while its part is planned or
+  built, and goes to Done when its tasks are reviewed. That is before you merge the parent.
+- **A card is split once.** When a part turns out to be above 5 points itself, or the card can't
+  be split at all, the question is on the card you watch.
+
+**Watch the parent.** It has every question and NEEDS YOU, QA, the Check, the pull request, the
+total cost and a line for each sub-ticket. Write your answers and comments there: temper doesn't
+read comments on a sub-ticket. A sub-ticket has the notes, the reports, the full memory and the
+cost of its own part, for when you want to look something up. Attached files are kept on the
+parent and linked from the sub-ticket.
+
+**You can move a sub-ticket**, and your move wins:
+
+| Its part | You move the sub-ticket to | What temper does |
+|---|---|---|
+| waits for its turn | Backlog or Done | builds the card without it |
+| waits for its turn | any other column, such as Grilling or Blocked | puts it on hold and builds the other parts. When only parts on hold are left, the parent waits in Blocked |
+| is being planned or built | Backlog or Done | stops the role, takes the unfinished code out of the branch, and builds the card without this part |
+| is being built | any other column, such as Grilling or Blocked | stops the role, and the parent waits in Blocked |
+| is being planned | any other column, such as Grilling or Blocked | drops the plan for it, puts it on hold and builds the other parts |
+| is being built | Ready | stops the role, starts it again and moves the sub-ticket back to In Progress |
+| waits for its turn, or is being built | In Progress | nothing |
+| is on hold | Ready or In Progress | goes on with it |
+| is on hold | Backlog or Done | builds the card without it |
+| was taken out | Ready or In Progress | plans it again and builds it, unless the docs of the parent have begun |
+| is finished | any column | nothing: the sub-ticket stays where you put it |
+
+- **What you take out** no longer counts for QA and the Check. Its tasks that were already
+  reviewed stay in the branch, and the pull request names the part and its criteria. When a file
+  with unfinished code has other work in it too, the parent stops once and asks you to clean it up.
+- **Too late.** Once the docs of the parent have begun, a part that you bring back isn't built.
+  The sub-ticket stays where you put it, and the parent's STATUS says so.
+- **Nothing left.** When you take out every unfinished sub-ticket and no criterion is left to
+  test, the parent waits in Blocked until you bring one back.
+- **A question on the parent** isn't answered by moving a sub-ticket to Ready. Taking out the
+  part that the question is about does end it.
+- **A deleted sub-ticket** is built all the same, and the parent's STATUS says so. To leave a part
+  out, move its sub-ticket to Backlog.
+- **When you move the parent** to Backlog or Done, its unfinished sub-tickets go with it, except
+  one that you put where it is yourself.
+
+#### When a role's memory is full
+
+Each role's session can hold [a limited number of tokens](#budgets). At 60% of the limit, STATUS
+has a warning. When the memory is full, temper stops the role, saves its work on the branch and
+goes on:
+
+| Who is full | What temper does |
+|---|---|
+| An Engineer on a task | The Tech lead splits the task into smaller ones, and the work so far is kept. |
+| Any other role, or an Engineer who fixes the whole card | A fresh session of the same role goes on from the saved work. When that one fills up too, it may go on past the limit for as long as it makes progress. |
+
+This is no failure, and it uses up no try. You are asked only when the Tech lead can't split the
+task, or when there is no progress. That means an Engineer on a task that was already split has
+made no commit, or a role that went on past the limit has made no commit and changed no file
+since its memory was last full. Your answer can say that it goes on as it is.
+
+After each plan, STATUS lists the estimated size of every unfinished task, such as
+`Task 2: ~90k, 45%`: about 90,000 tokens, 45% of the limit. It goes by the size of the files that
+the task names. It is only an estimate, and stops nothing.
 
 #### When something goes wrong
 
@@ -895,6 +971,11 @@ temper keeps five comments on the card and edits them in place:
   A report that temper can't accept has the line `report not accepted: <why>`.
 - **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
   look, what the Investigator found, with its evidence, and what temper did.
+
+A sixth, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
+It has a numbered block for each time, always with the same lines: the time, the role and its
+task, the size and the limit, the commit with the saved work, what temper did, and the result.
+The result is `not known yet` until the work has gone on.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, **NEEDS YOU**.
@@ -969,13 +1050,16 @@ do. Every commit stays on its branch. These stop a card:
 - **A role:** it reports that it can't go on, has a question that only you can settle, fails
   two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
   report temper can't accept, or when temper stops the role because a [look](#budgets)
-  finds it stuck. A role that can't be started stops the card at once, except when the
+  finds it stuck. A [full memory](#when-a-roles-memory-is-full) is no failed try, and stops
+  the card only when there is no progress. A role that can't be started stops the card at once, except when the
   machine has no file handles left: that counts as a failed try.
 - **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
   other card starts until you have put it right and moved this card to Ready. If you move
   the card elsewhere or delete it, temper tries the next one.
-- **The work:** the Tech lead sizes the card above 5 points, or a fix still fails
-  [after somebody senior decided](#when-something-goes-wrong).
+- **The work:** the Tech lead sizes one part of a [split card](#when-a-card-is-too-big) above
+  5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong).
+- **A sub-ticket:** you put the part that is being built on hold, only parts on hold are left, or
+  you took out every part that was left to build.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
 - **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
@@ -995,6 +1079,8 @@ NEEDS YOU says which of these brings the card on:
   other `Answer:` since the card stopped.
 - **Move the card to Ready.** Put right what NEEDS YOU names first. What stopped is then
   tried again. If a role had asked you something, it decides itself or asks again.
+- **Move a sub-ticket.** When the card waits for one, move that sub-ticket and not the card. The
+  card then goes on by itself.
 
 The card then goes on where it stopped, after the card being built and before new cards.
 When NEEDS YOU doesn't offer an answer and you write one all the same, temper replies that
@@ -1200,7 +1286,8 @@ There is no total time limit, and no cost limit unless you set one:
   `temper limits context 150000` makes that 150,000. The lowest is 100,000, as Claude Code
   accepts no less. temper passes the limit to each role's Claude Code session. Claude Code
   compacts a full memory, that is, it replaces what it holds with a summary. It can do so
-  somewhat later than the limit. A running watcher uses a new limit from its next card.
+  somewhat later than the limit. temper then [steps in](#when-a-roles-memory-is-full). A
+  running watcher uses a new limit from its next card.
 - **Stall.** A role that prints nothing for the stall time gets a look. 15 minutes is the
   default, and `temper limits stall 30` makes it 30; any whole number from 1 will do. The
   Investigator, in a session of its own beside the role, reads the role's log and worktree,
@@ -1809,7 +1896,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 41 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 44 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1818,7 +1905,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 111 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 132 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
