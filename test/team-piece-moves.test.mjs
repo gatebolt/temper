@@ -117,6 +117,13 @@ test('one that comes back while another piece is planned counts once that plan i
   assert.deepEqual((await movesIn(planned, AT_WORK)).map(({ ticket, to }) => [ticket, to]), [[PRINT, 'back']]);
 });
 
+test('one that is half built comes back at once, though its round is paused and a later piece waits', async () => {
+  const held = moved(stoppedAtWork(IN_THREE), EXPORT, 'held');
+  const t = await rig(held, { ...REST, [EXPORT]: READY });
+  assert.deepEqual((await movesIn(t)).map(({ ticket, to }) => [ticket, to]), [[EXPORT, 'back']]);
+  assert.equal(await isFreedByMove(t.o, t.ctx, { wayOn: 'sub-ticket', progress: held }), true);
+});
+
 test('one that comes back once the docs have begun is no move', async () => {
   const leftOut = moved(moved(AT_PLAN_OF_IMPORT, IMPORT, 'left-out'), PRINT, 'left-out');
   const columns = { ...REST, [EXPORT]: DONE, [PRINT]: BACKLOG };

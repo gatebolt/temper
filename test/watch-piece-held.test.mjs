@@ -38,14 +38,17 @@ test('a half built piece that comes back goes on with its work, also after a new
   assert.deepEqual([t.columnNow('s'), t.needsYou('s').length], ['In Progress', 1]);
 });
 
-test('a parent that the user moves to Ready while its half built piece is on hold is Blocked again', async () => {
-  const t = await halfDoneAt('engineer 1', { 'engineer 1': [HALF_DONE] });
+test('a parent that the user moves to Ready while its half built piece is on hold is Blocked again, and goes on once the piece is back in Ready', async () => {
+  const t = await halfDoneAt('engineer 1', { 'engineer 1': [HALF_DONE, [HANG]] });
   await t.move('first', 'Grilling');
   await untilBlocked(t);
   await t.move('s', 'Ready');
   await untilBlocked(t, 2);
   assert.match(progressOf(t), /^- you: put KAN-2 on hold$/m);
   assert.deepEqual(rolesThatRan(t), [...PLANNED, 'engineer 1']);
+  await t.move('first', 'Ready');
+  await untilRole(t, 'engineer 1', 2);
+  assert.deepEqual(columnsNow(t, ['s', ...PIECES]), { s: 'In Progress', first: 'In Progress', second: 'Ready' });
 });
 
 test('a piece that is put on hold while it waits stops nobody, and is waited for once the others are built', async () => {

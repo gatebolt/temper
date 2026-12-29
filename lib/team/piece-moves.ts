@@ -8,6 +8,7 @@ import { nextStepIfKnown } from './core/decisions/next-step.ts';
 import {
   hasWholeCardWorkStarted,
   pieceToPlan,
+  piecesInTheWay,
   piecesOf,
   splitIn,
   type Piece,
@@ -28,12 +29,14 @@ export async function newMoves(progress: Progress, { o, ctx, isRoleAtWork, isTru
     pieces.filter(({ state }) => state === 'held'),
   );
   const planned = pieceInPlanning(progress, isRoleAtWork);
+  const waitedFor = new Set(piecesInTheWay(progress).map((piece) => piece.ticket));
   const moves: PieceMoved[] = [];
   for (const piece of pieces) {
     const { ticket, state } = piece;
     if (ticket === null) continue;
     const add = (to: PieceMoved['to'] | null) => {
-      if (to === null || (to === 'back' && !mayComeBack(progress, planned, isRoleAtWork))) return;
+      const mustWait = to === 'back' && !waitedFor.has(ticket) && !mayComeBack(progress, planned, isRoleAtWork);
+      if (to === null || mustWait) return;
       moves.push({ kind: 'piece-moved', ticket, to, wasBeingPlanned: planned === ticket });
     };
     const subTicket = subTicketOf(piece, ctx);
@@ -89,7 +92,8 @@ function mayBeTempersMove(state: PieceState, { column }: Card): boolean {
   return KEPT_BY_USER.has(column) && state !== 'done' && state !== 'left-out';
 }
 
-// While the next piece is being planned, another one would take its place. After the docs have begun, it is too late.
+// For a piece that the card doesn't wait for. While the next piece is being planned, another one would take its place.
+// After the docs have begun, it is too late.
 function mayComeBack(progress: Progress, planned: string | null, isRoleAtWork: boolean): boolean {
   return planned === null && !isTooLate(progress, isRoleAtWork);
 }
