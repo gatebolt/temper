@@ -55,3 +55,7 @@
 54. (Task 10a) `evals/tech-lead-full-task/graders/saved-work-stays.md:7` is stricter than temper: it wants both files of the saved work under Task 2, also when only one still changes. Look at it first if that eval goes red.
 55. (Task 10a) `about-the-full-task` and `key-answer` have no wrong answer in the tests.
 56. (Task 9a) `lib/team/card-ticket.ts:60`, `dropUnwritten`: a look that Kaneo takes on the sub-ticket but refuses for good on the parent stays on the sub-ticket until its details next change. Proven, unlikely in practice.
+57. (Task 10b) README, "What the card tells you": it does not say that PROGRESS is only on the parent of a split card.
+58. (Task 9b) `split-story.ts:17`: "waits for its turn" is also said while the Tech lead plans that piece, also when that Tech lead asks something. "not built yet" would be true in both cases.
+59. (Task 9b) `closing.ts`, `whatWasTried`: a stop in which "temper asks you how to go on" names the task but not its sub-ticket.
+60. (Task 10a) `lib/team/core/roles/tech-lead.ts:45`: `tasks` doesn't say whether it counts all tasks or only the new ones, and temper never compares it with the plan.
