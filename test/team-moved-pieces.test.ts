@@ -12,7 +12,17 @@ import {
   type Piece,
 } from '../lib/team/core/decisions/pieces.ts';
 import { wayOnOptions } from '../lib/team/core/decisions/ways-on.ts';
-import { nameOf, orderAfter, stepNamed, type Walk } from './helpers/follow-card.ts';
+import type { PlanTask } from '../lib/team/core/plan.ts';
+import {
+  follow,
+  GATE_FAILED,
+  nameOf,
+  oneTask,
+  orderAfter,
+  stepNamed,
+  testedAs,
+  type Walk,
+} from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo, walkOn } from './helpers/moved-pieces.ts';
 import { asks, roleAfter, taskFor } from './helpers/split-card.ts';
@@ -164,6 +174,53 @@ test('with one piece built and the others left out, the card is finished by the 
   assert.deepEqual(stepNamed('qa card r1', walk).cardSplit?.criteria, ['C1']);
   assert.deepEqual(criteriaOfPlan(left, []), ['C1', 'C2', 'C3', 'C4']);
 });
+
+const ONLY_EXPORT = leaveOut(IN_THREE, IMPORT, PRINT);
+const AT_LANDING = upTo('land', ONLY_EXPORT);
+const LANDED: Progress = { ...AT_LANDING, events: [...AT_LANDING.events, { kind: 'ready-to-merge' }] };
+const ROLES_ON_CARD = ['tech-writer', 'qa', 'check'];
+
+for (const [when, progress] of [
+  ['before temper merges main', upTo('merge-base', ONLY_EXPORT)],
+  ['before QA', upTo('qa card r1', ONLY_EXPORT)],
+  ['before the Check', upTo('check card r1', ONLY_EXPORT)],
+  ['before it lands', AT_LANDING],
+  ['once it has landed', LANDED],
+] satisfies [string, Progress][]) {
+  test(`a piece that is back ${when} is planned and built, and then the docs, QA and the Check are done once more`, () => {
+    const walk = walkOn(moved(progress, IMPORT, 'back'), IMPORT_PLANNED);
+    assert.equal(walk.order[0], 'tech-lead card r2');
+    assert.equal(pieceToldTo('tech-lead card r2', walk), 'Import');
+    assert.deepEqual(engineersIn(walk), ['engineer 2 r1', 'engineer 3 r1']);
+    const onCard = walk.roleSteps.filter(({ role }) => ROLES_ON_CARD.includes(role));
+    assert.deepEqual(
+      onCard.map(({ role }) => role),
+      ROLES_ON_CARD,
+    );
+    assert.equal(nameOf(onCard[0]), 'tech-writer card r2');
+    assert.equal(orderAfter('reviewer 3 r1', walk)[0], 'tech-writer card r2');
+    assert.equal(walk.order.at(-1), 'land');
+  });
+}
+
+test('the docs after a piece that is back right after QA failed on them have what QA found, and are written once', () => {
+  const { plan, events } = upTo('qa card r1', ONLY_EXPORT);
+  const failed = follow([...(plan ?? [])], { rounds: { 'qa card r1': testedAs('pass', 'fail') } }, events);
+  const qaFailed = { plan, events: failed.events.slice(0, events.length + 1) };
+  const walk = walkOn(moved(qaFailed, IMPORT, 'back'), IMPORT_PLANNED);
+  assert.equal(stepNamed('tech-writer card r2', walk).note?.reason, 'qa-failed');
+  assert.equal(walk.roleSteps.filter(({ role }) => role === 'tech-writer').length, 1);
+});
+
+for (const [what, plan, events] of [
+  ['is split', IN_THREE.plan ?? [], IN_THREE.events],
+  ['is not split', oneTask, []],
+] satisfies [string, PlanTask[], readonly CardEvent[]][]) {
+  test(`the docs of a card that ${what} are written once when no piece is planned after them`, () => {
+    const { roleSteps } = follow(plan, { landings: [GATE_FAILED] }, events);
+    assert.equal(roleSteps.filter(({ role }) => role === 'tech-writer').length, 1);
+  });
+}
 
 test('the notes on a split card say which piece is left out, and not that one is held', () => {
   const { pieces } = cardSplitIn(moved(leaveOut(IN_THREE, IMPORT), PRINT, 'held')) ?? {};

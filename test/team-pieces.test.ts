@@ -134,7 +134,7 @@ test('on a card that is split after its docs were written, the first piece is be
   assert.deepEqual(pieceNames(SPLIT_AFTER_DOCS, [1, 2]), [null, 'Export']);
 });
 
-test('the last piece of a card ends at the first work on the whole card, when the docs are not written again', () => {
+test('the last piece of a card ends at the first work on the whole card, and the docs are written again', () => {
   const { plan, events: split } = SPLIT_AFTER_DOCS;
   const both = [...plan, taskFor(3, 'C2')];
   const fixedLater = [...both, taskFor(4, 'C2')];
@@ -165,6 +165,7 @@ test('the last piece of a card ends at the first work on the whole card, when th
     ['reviewer 3 r1', ['done', 'being-built']],
     ['engineer card r2', ALL_DONE],
     ['reviewer card r2', ALL_DONE],
+    ['tech-writer card r2', ALL_DONE],
     ['merge-base', ALL_DONE],
     ['qa card r3', ALL_DONE],
     ['clear-scratch', ALL_DONE],

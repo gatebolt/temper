@@ -39,7 +39,7 @@ import {
   type ModelChoice,
 } from './models.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
-import { cardSplitIn, pieceToPlan, type ToldOfSplit } from './pieces.ts';
+import { cardSplitIn, isPiecePlannedAfter, pieceToPlan, type ToldOfSplit } from './pieces.ts';
 import {
   answersFor,
   isLookOpen,
@@ -265,7 +265,9 @@ function docsStep(events: Events): Step | null {
     const fix = cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
     return stepAfterFailure(events, 'qa', fix);
   }
-  if (!isFailing(last)) return null;
+  if (!isFailing(last)) {
+    return isPiecePlannedAfter(events, written.at) ? cardStep(events, 'tech-writer', NO_NOTE) : null;
+  }
   const again = cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round));
   return toldOfMovedWork(events, 'tech-writer', again);
 }

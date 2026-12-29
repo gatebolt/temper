@@ -229,6 +229,10 @@ function endOf(events: Events, plannedAt: number): number | null {
   return end === -1 ? null : end;
 }
 
+export function isPiecePlannedAfter(events: Events, at: number): boolean {
+  return events.slice(at + 1).some(isPlanOfPiece);
+}
+
 function isPlanOfPiece(event: CardEvent): boolean {
   return event.kind === 'round' && isPlanOfItsOwn(event.handoff);
 }
