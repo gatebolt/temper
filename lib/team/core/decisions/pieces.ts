@@ -75,8 +75,8 @@ export function cardSplitIn(progress: Progress): ToldOfSplit | null {
   };
 }
 
-export function hasDocsStarted(events: Events): boolean {
-  return docsAt(events) !== null;
+export function hasDocsStarted(events: Events, { at }: CardSplit): boolean {
+  return docsAt(events, at) !== null;
 }
 
 export function isWithin(criteria: readonly string[], piece: SplitPiece): boolean {
@@ -88,7 +88,6 @@ const numberOf = (criterion: string): number => Number(criterion.slice(1));
 function stateOf(progress: Progress, split: CardSplit, index: number): Piece['state'] {
   const { events } = progress;
   if (index >= plannedPieces(events, split)) return 'waiting';
-  if (endOf(events, split, index) !== null) return 'done';
   const finished = new Set(finishedTasks(progress).map(({ n }) => n));
   return tasksOf(progress, split, index).every(({ n }) => finished.has(n)) ? 'done' : 'being-built';
 }
@@ -104,7 +103,7 @@ function tasksOf({ plan, events }: Progress, split: CardSplit, index: number): P
 
 // Where the next piece was planned, or the docs began, as temper does both only once every task is finished.
 function endOf(events: Events, { at }: CardSplit, index: number): number | null {
-  return laterPlans(events, at)[index] ?? docsAt(events);
+  return laterPlans(events, at)[index] ?? docsAt(events, at);
 }
 
 function laterPlans(events: Events, splitAt: number): number[] {
@@ -118,8 +117,9 @@ function isPlanOfItsOwn({ role, fields }: DoneHandoff): boolean {
   return role === 'tech-lead' && fields.plan !== undefined && fields[ANSWER.key] === undefined;
 }
 
-function docsAt(events: Events): number | null {
-  const at = events.findIndex((event) => roleOf(event) === 'tech-writer');
+// The docs from before the split end no piece.
+function docsAt(events: Events, splitAt: number): number | null {
+  const at = events.findIndex((event, place) => place > splitAt && roleOf(event) === 'tech-writer');
   return at === -1 ? null : at;
 }
 

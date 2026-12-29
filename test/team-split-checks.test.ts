@@ -15,6 +15,7 @@ import {
   IMPORT,
   PLAN_OF_THREE,
   roleAfter,
+  SPLIT_AFTER_DOCS,
   SPLIT_IN_ANSWER,
   SPLIT_IN_TWO,
   splitInto,
@@ -234,6 +235,14 @@ for (const [what, after, handoff, note, progress, problem] of [
     QUESTION,
     DOCS_BEGUN,
     null,
+  ],
+  [
+    'a task over two pieces, when only the docs from before the split are there',
+    [...SPLIT_AFTER_DOCS.plan, taskFor(3, 'C1', 'C2')],
+    ANSWER_REPORT,
+    QUESTION,
+    SPLIT_AFTER_DOCS,
+    `task 3: its criteria C1, C2 ${NOT_IN_ONE_PIECE}`,
   ],
   [
     'a task for work that was finished before the split',

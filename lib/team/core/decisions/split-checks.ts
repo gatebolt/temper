@@ -64,7 +64,9 @@ export function pieceTasksProblem(
   const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
   const isInOnePiece = ({ criteria }: PlanTask) =>
     soFar.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
-  const mixed = hasDocsStarted(events) ? undefined : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
+  const mixed = hasDocsStarted(events, split)
+    ? undefined
+    : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
   if (mixed !== undefined) {
     return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
   }

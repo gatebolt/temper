@@ -11,6 +11,7 @@ import {
   found,
   oneTask,
   STILL_R1,
+  testedAs,
   type Walk,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
@@ -24,6 +25,7 @@ import {
   followSplit,
   IMPORT,
   roleAfter,
+  SPLIT_AFTER_DOCS,
   SPLIT_IN_ANSWER,
   SPLIT_IN_TWO,
   splitInto,
@@ -105,6 +107,53 @@ test('a task that is added after the Check is in no piece, and both pieces stay 
     assert.deepEqual(statesIn(progress), ['done', 'done'], name);
     assert.deepEqual(pieceNames(progress, [1, 3, 4]), ['Export', 'Import', null], name);
   }
+});
+
+test('a piece whose last review is done again is being built, though the next piece has a plan', () => {
+  const events = eventsBefore('engineer 3 r1', WALK).toSpliced(WALK.order.indexOf('reviewer 2 r1'), 1);
+  assert.equal(statesIn({ plan: BOTH_PIECES, events })?.[0], 'being-built');
+});
+
+test('on a card that is split after its docs were written, the first piece is being built', () => {
+  assertGoesOnTheSame(SPLIT_AFTER_DOCS);
+  assert.deepEqual(statesIn(SPLIT_AFTER_DOCS), ['being-built', 'waiting']);
+  assert.deepEqual(pieceNames(SPLIT_AFTER_DOCS, [1, 2]), [null, 'Export']);
+});
+
+test('the pieces of a card that is split after its docs were written are built, and end at the docs after that', () => {
+  const { plan, events: split } = SPLIT_AFTER_DOCS;
+  const both = [...plan, taskFor(3, 'C2')];
+  const walk = follow(
+    plan,
+    { rounds: { 'qa card r3': testedAs('pass', 'fail') }, newPlans: { 'tech-lead card r4': both } },
+    split,
+  );
+  const plannedAgainAt = walk.order.indexOf('tech-lead card r4');
+  const states = walk.order.map((name, at) => {
+    const events = walk.events.slice(0, split.length + at);
+    return [name, statesIn({ plan: at > plannedAgainAt ? both : plan, events })];
+  });
+  const ALL_DONE = ['done', 'done'];
+  assert.deepEqual(states, [
+    ['engineer 2 r1', ['being-built', 'waiting']],
+    ['reviewer 2 r1', ['being-built', 'waiting']],
+    ['tech-lead card r4', ['done', 'waiting']],
+    ['engineer 3 r1', ['done', 'being-built']],
+    ['reviewer 3 r1', ['done', 'being-built']],
+    ['engineer card r2', ALL_DONE],
+    ['reviewer card r2', ALL_DONE],
+    ['merge-base', ALL_DONE],
+    ['qa card r3', ALL_DONE],
+    ['tech-writer card r2', ALL_DONE],
+    ['merge-base', ALL_DONE],
+    ['qa card r4', ALL_DONE],
+    ['clear-scratch', ALL_DONE],
+    ['check card r3', ALL_DONE],
+    ['land', ALL_DONE],
+  ]);
+  const fixedLater = { plan: [...both, taskFor(4, 'C2')], events: walk.events };
+  assert.deepEqual(statesIn(fixedLater), ALL_DONE);
+  assert.deepEqual(pieceNames(fixedLater, [2, 3, 4]), ['Export', 'Import', null]);
 });
 
 const reviewFailsTwice = (task: number) => ({
