@@ -54,24 +54,25 @@ function startedTaskProblem([first]: readonly SplitPiece[], { criteria, progress
   return null;
 }
 
-export function pieceTasksProblem(
-  tasks: readonly PlanTask[],
-  { split, planned, progress }: PlannedPieces,
-): string | null {
-  const { plan, events } = progress;
-  const dropped = droppedTasks(events);
+export function pieceTasksProblem(tasks: readonly PlanTask[], pieces: PlannedPieces): string | null {
+  const dropped = droppedTasks(pieces.progress.events);
   const after = tasks.filter(({ n }) => !dropped.has(n));
-  const numbersOf = (some: readonly PlanTask[]) => new Set(some.map(({ n }) => n));
+  return mixedTaskProblem(after, pieces) ?? uncoveredPieceProblem(after, pieces);
+}
+
+function mixedTaskProblem(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): string | null {
+  if (hasWholeCardWorkStarted(progress.events, split)) return null;
   const finished = numbersOf(finishedTasks(progress));
-  const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
   const isInOnePiece = ({ criteria }: PlanTask) =>
     planned.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
-  const mixed = hasWholeCardWorkStarted(events, split)
-    ? undefined
-    : after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
-  if (mixed !== undefined) {
-    return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
-  }
+  const mixed = after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
+  if (mixed === undefined) return null;
+  return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
+}
+
+function uncoveredPieceProblem(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): string | null {
+  const { plan, events } = progress;
+  const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
   for (const piece of planned) {
     const covered = after
       .filter((task) => !before.has(task.n) && isWithin(task.criteria, piece))
@@ -81,6 +82,8 @@ export function pieceTasksProblem(
   }
   return null;
 }
+
+const numbersOf = (tasks: readonly PlanTask[]): ReadonlySet<number> => new Set(tasks.map(({ n }) => n));
 
 // Null when the card is not split. A report with a split plans the first piece.
 export function piecesPlannedBy(handoff: DoneHandoff, note: Note | null, progress: Progress): PlannedPieces | null {
