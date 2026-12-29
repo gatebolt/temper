@@ -15,7 +15,7 @@ import {
   type RoundFacts,
 } from './session-result.ts';
 
-export type RoundResult = { result: SessionResult } & PlanningRead;
+type RoundResult = { result: SessionResult } & PlanningRead;
 
 export function resultOfRound(
   options: ResultOptions,
