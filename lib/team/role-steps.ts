@@ -62,7 +62,7 @@ export type EndedRole = {
   wasStuck: boolean;
   full: FullSession | null; // null: its memory was not full, or temper let it go on after that
   filled: MemoryFull | null; // for the card's events
-  savedAt: string | null; // the commit with the unfinished work that temper saved
+  savedAt: string | null; // the commit with the unfinished work; null when the session left none
   isWorkSaved: boolean; // temper made a commit of that work
   estimates: string | null; // of the tasks in its new plan
   trouble: Trouble | null; // with Claude, and not with what the role did

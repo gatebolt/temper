@@ -52,7 +52,6 @@ function keys({ note, retryNotes }: RoleContext): readonly KeyRule[] {
   return withAnswer(isOnSplitCard({ note, retryNotes }) ? KEYS_ON_SPLIT_CARD : KEYS, note);
 }
 
-// Null when the report splits no task.
 export function splitOf(note: Note | null, fields: Fields): { task: number; into: number } | null {
   return note?.reason === 'memory-full' ? { task: note.task, into: Number(fields[SPLIT_INTO.key]) } : null;
 }

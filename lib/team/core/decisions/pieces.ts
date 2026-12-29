@@ -62,7 +62,6 @@ export function piecesOf(progress: Progress): readonly Piece[] | null {
   }));
 }
 
-// Null when the card is not split, or has its sub-tickets.
 export function splitToMake(events: Events): SplitToMake | null {
   const split = splitIn(events);
   if (split === null || ticketsIn(events) !== null) return null;
@@ -97,7 +96,6 @@ export function pieceToPlan(progress: Progress): Piece | null {
   return pieces.find(({ state }) => state === 'waiting') ?? null;
 }
 
-// Null when nothing is to be dropped.
 export function pieceToDrop(progress: Progress): PieceToDrop | null {
   const split = splitIn(progress.events);
   if (split === null) return null;

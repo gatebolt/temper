@@ -13,7 +13,7 @@ import type {
   TaskRef,
 } from '../types.ts';
 
-export type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>; // a role in one of its rounds
+export type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
   | { reason: 'land-failed'; detail: string }

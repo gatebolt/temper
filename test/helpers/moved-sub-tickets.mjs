@@ -8,7 +8,6 @@ const [FIRST_TASK, SECOND_TASK] = TWO_TASKS;
 export const BUILDS_FIRST = session(...engineerOf(FIRST_TASK));
 export const BUILDS_SECOND = session(...engineerOf(SECOND_TASK));
 export const OWN_FILE = 'lib/half-done.ts';
-// Commits work that is not finished, and stays at work.
 export const HALF_DONE = [writeFile(OWN_FILE, 'export const half = 1;'), commit(OWN_FILE), HANG];
 export const HALF_DONE_IN_SHARED = [
   writeFile(TEST, 'throw new Error("not yet");'), writeFile(OWN_FILE, 'export const half = 1;'), commit(TEST, OWN_FILE), HANG,

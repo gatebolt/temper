@@ -25,7 +25,6 @@ import { reasonOf } from './session-result.ts';
 type InSession = { at: number; worker: string; sessionId: string; context: ContextSize; limit: number };
 type HowItWentOn = Pick<FullMemory, 'saved' | 'did' | 'result'>;
 
-// The steps stay as they are when there is nothing to warn of, or when the session has its warning.
 export function nearlyFull({ steps }: CardStory, session: InSession): Pick<CardStory, 'steps'> {
   const { at, worker, sessionId, context, limit } = session;
   const { peakTokens, compactions } = context;

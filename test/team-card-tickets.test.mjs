@@ -216,7 +216,6 @@ describe('the log of a role on a sub-ticket that was cut off', () => {
     soFar: { startCommit: 'a', sessions: [SESSION], failedTries: [], model: 'Sonnet', reason: 'it fits' },
   };
 
-  // This computer has the log of the session.
   async function withLog() {
     const t = await rig();
     const home = tempDir('temper-cut-off-log-');

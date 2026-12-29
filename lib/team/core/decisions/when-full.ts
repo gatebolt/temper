@@ -20,7 +20,7 @@ export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull
   return timesInSession === 1 || hasNewCommit || hasNewFiles ? 'carry-on' : 'ask-user';
 }
 
-// Since a role last ended.
+// The user answered, or moved the card to Ready, after the last role ended.
 function hasUserSpokenLast(events: readonly CardEvent[]): boolean {
   const spokenAt = events.findLastIndex(({ kind }) => kind === 'user-answered' || kind === 'retried');
   return spokenAt > events.findLastIndex(endsWordOfUser);

@@ -8,7 +8,7 @@ export type FullMemory = {
   task: TaskRef;
   tokens: number | null; // null: not known
   limit: number;
-  saved: string | null; // the commit; null when temper saved nothing
+  saved: string | null; // the commit with the unfinished work; null when temper saved nothing
   did: WhenFull | 'role-had-ended' | 'role-was-stopped';
   result: string | null; // null: not known yet
 };
