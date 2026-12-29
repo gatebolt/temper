@@ -36,3 +36,7 @@
 35. (Task 6) The criteria that are copied from the parent to a sub-ticket are not redacted, though the constraint says that everything written to a card is. The same text is on that board already.
 36. (Task 6) `sub-tickets.ts`, `putOlderOnesAway` and `isOlder`: they also take a newer double, so the names mislead.
 37. (Task 6) `board.link` takes every 409 as done, and the real Kaneo also gives 409 for the link the other way round (checked for `subtask` and `related`). `card-link` then says that a link was made that wasn't. A second parent and another type of link are accepted.
+38. (Task 7) `watch/sub-tickets.ts`, `followParents`: a sub-ticket whose first line the user has edited no longer follows its parent. Fix: `parentId` when the text names no parent.
+39. (Task 7) `sub-ticket-columns.ts`, `sayWhichAreGone`: when Kaneo refuses the parent's comments for good, each poll makes one more listing and one more refused write. Fix: remember in the build that it was tried.
+40. (Task 7) `watch/time-entries.ts`: its reading through the one function has no test. No split card can be under an Initiative today.
+41. (Task 7) `watch/types.ts:89`: say "Puts each sub-ticket in the column of its piece."
