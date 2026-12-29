@@ -22,6 +22,8 @@ export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug',
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
 // A finished card stays in these, as only the user puts it there while its pull request is open.
 export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
+// A sub-ticket in one of these is to be built with its parent.
+export const TO_BE_BUILT = new Set<string>([COLUMN.ready, COLUMN.inProgress]);
 // A child in one of these has started, so its epic rolls up to In Progress.
 const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
 const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);

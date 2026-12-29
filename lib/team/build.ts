@@ -18,7 +18,11 @@ import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
 export type Ending =
-  { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; column: string } | { kind: 'pull-request-ended'; why: string };
+  | { kind: 'block'; needs: NeedsYou }
+  | { kind: 'leave'; column: string }
+  // The card stays in In Progress, and goes on at the next poll.
+  | { kind: 'go-on-afresh'; why: string }
+  | { kind: 'pull-request-ended'; why: string };
 export type Phase =
   | { kind: 'claiming' }
   // A finished card that broke, or a stopped card, before anything is done to it.
@@ -124,6 +128,12 @@ export function blocked(needs: NeedsYou): Advance {
 export function betweenSteps({ newCard }: Pick<Build, 'newCard'>, lastAtWork: string): Phase {
   if (newCard === null) return { kind: 'between', lastAtWork };
   return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
+}
+
+// Of the role that works, or that goes on once Claude can.
+export function roundAtWork(phase: Phase): Round | null {
+  const { kind } = phase;
+  return kind === 'running' || kind === 'waiting-for-claude' || kind === 'trying-again' ? phase.round : null;
 }
 
 export function worktreeOf({ worktree }: Pick<Build, 'worktree'>): CardWorktree {

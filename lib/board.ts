@@ -32,7 +32,7 @@ export type Comment = {
 };
 // One entry of a card's history; a move's eventData names the column slug it went to.
 export type Activity = {
-  type: string; userId?: string | null; eventData?: { newStatus?: string } | null; createdAt: string;
+  type: string; userId?: string | null; eventData?: { oldStatus?: string; newStatus?: string } | null; createdAt: string;
 };
 type Member = { id: string; userId: string; role: string; user?: { email?: string } };
 export type Project = {

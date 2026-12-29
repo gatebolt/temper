@@ -1,10 +1,9 @@
 import type { Board, Card } from '../board.ts';
-import { isPieceOf } from '../team/core/ticket/sub-ticket.ts';
-import { COLUMN, KEPT_BY_USER, separateSubTickets } from '../workflow.ts';
+import { isPieceOf, isTextOfSubTicket } from '../team/core/ticket/sub-ticket.ts';
+import { columnByUser, columnInBetween } from '../team/moved-on.ts';
+import { KEPT_BY_USER, separateSubTickets, TO_BE_BUILT } from '../workflow.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
-import type { Ctx, CycleOptions } from './types.ts';
-
-const NOT_FINISHED_IN: readonly string[] = [COLUMN.ready, COLUMN.inProgress];
+import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // The only way that the watcher reads a board, so that no sweep, claim or Block sees a sub-ticket.
 export async function cardsOn(board: Board): Promise<Pick<Ctx, 'cards' | 'subTickets'>> {
@@ -15,13 +14,25 @@ export async function refresh(ctx: Ctx): Promise<void> {
   Object.assign(ctx, await cardsOn(ctx.board));
 }
 
-// Those that are not finished go where the user put their parent. A build brings them back with it.
-export async function followParents(o: CycleOptions, ctx: Ctx): Promise<void> {
-  for (const subTicket of ctx.subTickets.filter(({ column }) => NOT_FINISHED_IN.includes(column))) {
-    const parent = ctx.cards.find((card) => isPieceOf(card, subTicket.description));
+// Its text says it. The link counts when the user changed that line, as they can link it under another card too.
+export function parentOf({ description, parentId }: Card, cards: readonly Card[]): Card | undefined {
+  return isTextOfSubTicket(description)
+    ? cards.find((card) => isPieceOf(card, description))
+    : cards.find(({ id }) => id === parentId);
+}
+
+// Those that temper left unfinished go where the user put their parent. A build brings them back with it.
+export async function followParents(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
+  for (const subTicket of ctx.subTickets.filter(({ column }) => TO_BE_BUILT.has(column))) {
+    const parent = parentOf(subTicket, ctx.cards);
     if (parent === undefined || !KEPT_BY_USER.has(parent.column)) continue;
+    const asItIs = `${subTicket.id} in ${subTicket.column}, below ${parent.column}`;
+    if (m.putThereByUser.has(asItIs)) continue;
     const why = `${parent.ticket} is in ${parent.column}, and this sub-ticket goes with it`;
-    await onSubTicket(o, subTicket, () => moveSubTicket(ctx, subTicket, parent.column, why));
+    await onSubTicket(o, subTicket, async () => {
+      if ((await columnByUser(o, ctx.board, subTicket.id)) === subTicket.column) m.putThereByUser.add(asItIs);
+      else await moveSubTicket(ctx, subTicket, parent.column, why);
+    });
   }
 }
 
@@ -34,5 +45,7 @@ export async function onSubTicket(o: CycleOptions, subTicket: Card, work: () => 
 export async function moveSubTicket({ board }: Ctx, subTicket: Card, to: string, why?: string): Promise<void> {
   if ((await board.columnOf(subTicket.id)) !== subTicket.column) return;
   await board.moveCard(subTicket.id, to, why);
-  subTicket.column = to;
+  const byUser = await columnInBetween(board, subTicket.id, { from: subTicket.column, to });
+  if (byUser !== null) await board.moveCard(subTicket.id, byUser, 'You moved it here in the same moment as temper');
+  subTicket.column = byUser ?? to;
 }

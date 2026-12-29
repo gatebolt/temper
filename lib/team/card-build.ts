@@ -26,6 +26,7 @@ import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { NOTHING_SEEN } from './full-memory.ts';
+import { heedMoves } from './heed-moves.ts';
 import { keepLog } from './local-files.ts';
 import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
@@ -192,6 +193,7 @@ async function backUpWhileBuilding(build: Build, { board }: Ctx): Promise<void> 
 async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
   if (build.phase.kind === 'finished') return 'finished';
   if (await finishIfCardIsGone(build, ctx)) return 'finished';
+  await heedMoves(build, ctx);
   if (build.ending !== null) await startEnding(build, ctx, build.ending);
   return goOn(build, ctx);
 }

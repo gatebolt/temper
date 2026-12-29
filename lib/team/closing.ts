@@ -196,6 +196,10 @@ async function endAs(ending: Ending, build: Build, ctx: Ctx, { lastPush, column 
       replyAfterMove(build, build.progress.events, ending.column);
       return hold(build.m, ctx, build, 'user-moved');
     }
+    case 'go-on-afresh':
+      build.steps.cardIs({ kind: 'left', column });
+      await leaveCard(build, ctx, { why: ending.why, prUrl, left: whatIsLeft(build, lastPush, 'ready') });
+      return hold(build.m, ctx, build, 'user-moved');
     case 'pull-request-ended':
       build.steps.cardIs({ kind: 'pull-request-ended', column });
       await leaveCard(build, ctx, { why: ending.why, prUrl, left: textsIn([whatIsNotOnGithub(lastPush)]) });

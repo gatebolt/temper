@@ -1,4 +1,4 @@
-import { sameColumn, type Activity, type Board, type Card, type Comment } from '../board.ts';
+import { columnName, sameColumn, type Activity, type Board, type Card, type Comment } from '../board.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { progressChangedAt } from './ticket-writer.ts';
@@ -19,13 +19,51 @@ export async function wasMovedOn(
   return lastMove.eventData?.newStatus === inProgress && Date.parse(lastMove.createdAt) > stoppedAt;
 }
 
-export async function wasLastMovedByTemper({ keys }: CycleOptions, board: Board, cardId: string): Promise<boolean> {
-  return (await lastMoveOf(board, cardId))?.userId === keys.botUser()!.id;
+// Where a person last put it, whatever temper did since then. Null when nobody has moved it.
+export async function columnByUser({ keys }: CycleOptions, board: Board, cardId: string): Promise<string | null> {
+  const botId = keys.botUser()!.id;
+  // A move that Kaneo made by itself names no user.
+  return columnOfLastMove(board, cardId, ({ userId }) => Boolean(userId) && userId !== botId);
+}
+
+// Where temper last put it, wherever a person has moved it since. Null when temper has not moved it.
+export async function columnByTemper({ keys }: CycleOptions, board: Board, cardId: string): Promise<string | null> {
+  const botId = keys.botUser()!.id;
+  return columnOfLastMove(board, cardId, ({ userId }) => userId === botId);
+}
+
+async function columnOfLastMove(
+  board: Board,
+  cardId: string,
+  isMover: (move: Activity) => boolean,
+): Promise<string | null> {
+  const slug = (await movesOf(board, cardId)).findLast(isMover)?.eventData?.newStatus;
+  return slug === undefined ? null : (await namesOfSlugs(board))(slug);
+}
+
+// The column that the card really came from, when that is not `from`: somebody moved it while temper did.
+export async function columnInBetween(
+  board: Board,
+  cardId: string,
+  { from, to }: { from: string; to: string },
+): Promise<string | null> {
+  const { oldStatus, newStatus } = (await lastMoveOf(board, cardId))?.eventData ?? {};
+  if (oldStatus === undefined || newStatus === undefined) return null;
+  const nameOf = await namesOfSlugs(board);
+  return nameOf(newStatus) === to && nameOf(oldStatus) !== from ? nameOf(oldStatus) : null;
+}
+
+async function namesOfSlugs(board: Board): Promise<(slug: string) => string> {
+  const columns = await board.columns();
+  return (slug) => columnName(columns.find((column) => column.slug === slug)?.name ?? slug);
 }
 
 async function lastMoveOf(board: Board, cardId: string): Promise<Activity | undefined> {
+  return (await movesOf(board, cardId)).at(-1);
+}
+
+async function movesOf(board: Board, cardId: string): Promise<Activity[]> {
   return (await board.history(cardId))
     .filter(({ type }) => type === 'status_changed')
-    .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-    .at(-1);
+    .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }

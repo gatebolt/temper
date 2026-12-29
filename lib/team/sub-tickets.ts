@@ -1,6 +1,6 @@
 import type { Board, Card } from '../board.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN, LABEL, TO_BE_BUILT } from '../workflow.ts';
 import type { Advance, Build, PhaseOf } from './build.ts';
 import { splitToMake, withSplitMade, type SplitToMake } from './core/decisions/pieces.ts';
 import { firstLineIn, firstLineOf, isPieceOf, splitInWords, subTicketText } from './core/ticket/sub-ticket.ts';
@@ -12,7 +12,6 @@ type SubTicket = Pick<Card, 'id' | 'ticket' | 'parentId'>;
 
 const TYPE = 'story';
 const SUBTASK = 'subtask';
-const TO_BE_BUILT: readonly string[] = [COLUMN.ready, COLUMN.inProgress];
 
 // One sub-ticket for each call. A call that failed is made again, and finds what is there.
 export async function makeSubTickets(
@@ -66,7 +65,7 @@ async function foundOrMade(board: Board, card: Card, split: SplitToMake, n: numb
 // Those of a split that was done again, or one that was made twice.
 async function putOlderOnesAway(o: CycleOptions, board: Board, card: Card, made: readonly string[]): Promise<void> {
   const isOlder = ({ ticket, column, description }: Card) =>
-    isPieceOf(card, description) && !made.includes(ticket) && TO_BE_BUILT.includes(column);
+    isPieceOf(card, description) && !made.includes(ticket) && TO_BE_BUILT.has(column);
   const why = `Not built: ${card.ticket} is now split into ${made.join(', ')}`;
   for (const older of (await board.listCards()).filter(isOlder)) {
     try {

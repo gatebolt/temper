@@ -75,3 +75,34 @@ test('a sub-ticket that the user links under another card goes on with the paren
   await poll(t);
   assert.equal(t.columnNow('piece'), 'Ready');
 });
+
+const historiesRead = () => fake.requests.filter(({ path, url }) => String(url ?? path).includes('/activity/')).length;
+
+test('one that the user takes out of Backlog beside its parent stays where they put it, and Kaneo is asked once', async () => {
+  const t = await setup({ cards: [story({ column: 'Backlog' })] });
+  addSubTicket(t, 'piece', 'In Progress');
+  await poll(t);
+  assert.equal(t.columnNow('piece'), 'Backlog');
+  await t.move('piece', 'Ready');
+  const before = historiesRead();
+  for (let polls = 0; polls < 3; polls += 1) await poll(t);
+  assert.deepEqual([t.columnNow('piece'), historiesRead() - before], ['Ready', 1]);
+});
+
+test('one that the user brought back too late stays in Ready when its parent goes to Done', async () => {
+  const t = await setup({ cards: [story({ column: 'In Review' })] });
+  addSubTicket(t, 'piece', 'Backlog');
+  await t.move('piece', 'Ready');
+  await t.move('s', 'Done');
+  for (let polls = 0; polls < 2; polls += 1) await poll(t);
+  assert.equal(t.columnNow('piece'), 'Ready');
+});
+
+test('one whose first line the user changed goes with the parent that it is linked to', async () => {
+  const t = await setup({ cards: [story({ column: 'Backlog' })] });
+  addSubTicket(t, 'piece', 'Ready');
+  const piece = fake.state.tasks.find(({ id }) => id === t.tasks.piece.id);
+  piece.description = piece.description.replace(/^.*\n/, 'My own words\n');
+  await poll(t);
+  assert.equal(t.columnNow('piece'), 'Backlog');
+});
