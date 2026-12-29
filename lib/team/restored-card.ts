@@ -12,15 +12,17 @@ import {
 import { block } from '../watch/block.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import { COLUMN, ROLE_LABEL } from '../workflow.ts';
-import { continueStory, savedStory, tryToUnlabel, writeStopped } from './card-ticket.ts';
+import { continueStory, savedStory, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
 import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
+import type { BranchReports } from './core/decisions/branch-texts.ts';
+import { asksForSubTicket } from './core/decisions/piece-steps.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
 import { leftToUser, notStarted } from './core/decisions/stops.ts';
-import { walkTheChain, type BranchReports, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
+import { walkTheChain, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { asksForAnswer } from './core/decisions/ways-on.ts';
 import { optionsIn, type NeedsYou } from './core/ticket/needs-you.ts';
 import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
@@ -31,6 +33,7 @@ import { failureForTheWatcher } from './failures.ts';
 import { wasMovedOn } from './moved-on.ts';
 import { opened, orCannot, provenBranch, type Cannot } from './proven-branch.ts';
 import { redactedComments } from './pull-request-replies.ts';
+import { tryToUnlabel } from './role-labels.ts';
 import { sessionFiles } from './session-files.ts';
 import { redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
@@ -291,13 +294,18 @@ export function waitsFor(
 ): Pick<StoppedCard, 'wayOn' | 'answersBefore'> {
   if (place !== null) {
     const older = place.now.kind === 'stopped' ? place.now.answersBefore : null;
-    if (older === null) return { wayOn: 'ready', answersBefore: null };
+    if (older === null) return { wayOn: isForSubTicket(o, comments) ? 'sub-ticket' : 'ready', answersBefore: null };
     const known = [...answersNow(comments, botId(o))].filter(([id]) => older.includes(id));
     return { wayOn: 'answer', answersBefore: new Map(known) };
   }
   const needsYou = standingNeedsYou(comments, botId(o));
   if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) return { wayOn: 'ready', answersBefore: null };
   return { wayOn: 'answer', answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+}
+
+function isForSubTicket(o: CycleOptions, comments: readonly Comment[]): boolean {
+  const needsYou = standingNeedsYou(comments, botId(o));
+  return needsYou !== null && asksForSubTicket(optionsIn(needsYou));
 }
 
 // For a card with no branch any more. Null when no step of the team was done on it, or its pull request has ended.

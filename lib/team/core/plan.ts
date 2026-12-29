@@ -13,7 +13,13 @@ export type PlanTask = {
   criteria: string[];
 };
 
-type PlanAgainst = { cardType: CardType; designFiles: string[] | null; criteria: string[] };
+// Tasks may name any of `criteria`, and together must cover those in `mustCover`.
+type PlanAgainst = {
+  cardType: CardType;
+  designFiles: string[] | null;
+  criteria: readonly string[];
+  mustCover: readonly string[];
+};
 type Section = { n: number; name: string; lines: string[] };
 type PathsKey = 'Files' | 'Tests';
 type FixedKey = 'Model' | PathsKey | 'Criteria';
@@ -46,7 +52,7 @@ export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | R
     noTestsProblem(tasks, against.cardType) ??
     designProblem(tasks, against.designFiles) ??
     unknownCriterionProblem(tasks, against.criteria) ??
-    coverageProblem(tasks, against.criteria);
+    coverageProblem(tasks, against.mustCover);
   return problem === null ? tasks : { refused: problem };
 }
 
@@ -68,6 +74,18 @@ export function readAcceptedPlan(markdown: string): PlanTask[] | Refusal {
 export function changedFinishedTask(finished: readonly PlanTask[], after: readonly PlanTask[]): string | null {
   const changed = finished.find((task) => JSON.stringify(task) !== JSON.stringify(taskNumbered(task.n, after)));
   return changed === undefined ? null : `task ${changed.n} is finished, so the plan must keep it as it is`;
+}
+
+export function changedDroppedTask(
+  dropped: ReadonlySet<number>,
+  before: readonly PlanTask[],
+  after: readonly PlanTask[],
+): string | null {
+  const kept = before.filter(({ n }) => dropped.has(n));
+  const changed = kept.find((task) => JSON.stringify(task) !== JSON.stringify(taskNumbered(task.n, after)));
+  return changed === undefined
+    ? null
+    : `task ${changed.n} was taken out and is not built, but the plan must keep it as it is`;
 }
 
 // Its rounds are counted by its number, so without it the findings that are still open would be lost.
@@ -95,6 +113,22 @@ export function addedTask(before: readonly PlanTask[], after: readonly PlanTask[
   return added === undefined
     ? null
     : `task ${added.n} is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer`;
+}
+
+export function splitTaskProblem(
+  before: readonly PlanTask[],
+  after: readonly PlanTask[],
+  { task, into }: { task: number; into: number },
+): string | null {
+  const added = into - 1;
+  const expected = before.length + added;
+  if (after.length !== expected) {
+    return `split-into is ${into}, so the plan must have ${expected} tasks, but it has ${after.length}`;
+  }
+  const lost = before.find(({ n, name }) => n > task && taskNumbered(n + added, after)?.name !== name);
+  return lost === undefined
+    ? null
+    : `task ${lost.n} comes after the split task, so the plan must have it as task ${lost.n + added}, under the same name: ${lost.name}`;
 }
 
 export function finishedTaskOutsideDesign(
@@ -227,8 +261,8 @@ function unknownCriterionProblem(tasks: readonly PlanTask[], onCard: readonly st
   return null;
 }
 
-function coverageProblem(tasks: readonly PlanTask[], onCard: readonly string[]): string | null {
+function coverageProblem(tasks: readonly PlanTask[], mustCover: readonly string[]): string | null {
   const covered = new Set(tasks.flatMap(({ criteria }) => criteria));
-  const uncovered = onCard.filter((id) => !covered.has(id));
+  const uncovered = mustCover.filter((id) => !covered.has(id));
   return uncovered.length === 0 ? null : `no task covers ${uncovered.join(', ')}`;
 }

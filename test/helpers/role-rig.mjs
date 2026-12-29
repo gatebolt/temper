@@ -75,7 +75,7 @@ export function rig({ files, repo } = {}) {
   const paths = statePaths(home);
   const keysDir = join(paths.state, 'keys');
   const options = {
-    home, env, paths, claude, pluginDir: ROOT, now: Date.now, limits: { killGraceMs: 300 }, kaneo: { url: kaneo.url },
+    home, env, paths, claude, pluginDir: ROOT, now: Date.now, limits: { killGraceMs: 300, contextTokens: 200_000 }, kaneo: { url: kaneo.url },
     secrets: () => secrets, post: (line) => posts.push(line),
   };
   // Through `options`, as in the watcher: when a test makes `options.post` throw, the keys' posts throw too.

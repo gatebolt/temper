@@ -3,8 +3,8 @@ import { findingLine, FINDINGS_KEY } from './findings.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, minutesInWords, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
-import { retryNoteText } from './retry-note.ts';
-import type { Finding, Note, Questions, RequestedChange, RetryNote } from './types.ts';
+import { fullMemoryLines, isOnSplitTask, pieceInWords, retryNoteText } from './retry-note.ts';
+import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext } from './types.ts';
 
 type UnlistedNote = Exclude<
   Note,
@@ -27,6 +27,8 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   question: 'Question:',
   'decision-needed': 'Decision needed:',
   'changes-requested': 'Changes requested:',
+  'memory-full': 'Memory full:',
+  'plan-piece': 'Plan the next piece:',
 };
 
 const FIX_ROUND_REASONS: readonly Note['reason'][] = [
@@ -42,6 +44,15 @@ const FIX_ROUND_REASONS: readonly Note['reason'][] = [
 
 export function isFixRound(note: Note | null): boolean {
   return note !== null && FIX_ROUND_REASONS.includes(note.reason);
+}
+
+// The Engineer's test or code can be on the branch from before the round.
+export function mayHaveOldTests({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return isFixRound(note) || isOnSplitTask(retryNotes);
+}
+
+export function isOnSplitCard({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return note?.reason === 'plan-piece' || retryNotes.some(({ reason }) => reason === 'card-split');
 }
 
 export function noteText(note: Note): string {
@@ -93,6 +104,10 @@ function namedValueLines(note: UnlistedNote): string[] {
       return quietSessionLines(note);
     case 'question':
       return questionLines(note.questions);
+    case 'memory-full':
+      return fullMemoryLines(note);
+    case 'plan-piece':
+      return [`piece: ${pieceInWords(note)}`];
     case 'qa-level':
     case 'root-cause':
       return [];

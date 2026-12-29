@@ -24,6 +24,7 @@ import {
   type Script,
 } from './helpers/follow-card.ts';
 import { reviewInput } from './helpers/review-input.ts';
+import { followSplit } from './helpers/split-card.ts';
 
 type Example = RoleSpec['examples'][number];
 
@@ -62,6 +63,7 @@ const EVERY_NOTE = [
   'tech-lead: changes-requested',
   'tech-lead: decision-needed',
   'tech-lead: no note',
+  'tech-lead: plan-piece',
   'tech-writer: docs-blocking',
   'tech-writer: no note',
   'tech-writer: qa-failed',
@@ -74,7 +76,7 @@ function situationOf({ role, note }: RoleStep): string {
   return `${role}: ${note.reason}${hasOwnFindings ? ', findings' : ''}`;
 }
 
-const cardSteps = CARDS.flatMap((card) => follow(oneTask, card).roleSteps);
+const cardSteps = [...CARDS.flatMap((card) => follow(oneTask, card).roleSteps), ...followSplit().roleSteps];
 const comment = { id: 'comment-1', author: 'ana', text: 'Why not JSON?', place: null };
 const commentSteps = follow(oneTask, {}, [...follow(oneTask).events, commented(comment)]).roleSteps;
 const steps = new Map([...cardSteps, ...commentSteps].map((step) => [situationOf(step), step]));

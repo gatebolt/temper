@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isLimit, LOWEST_LIMIT } from '../team/core/memory-limit.ts';
 import { UPLOAD_LIMIT } from '../transcripts.ts';
 import { parseWatchList } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -10,6 +11,7 @@ export const isAutoUpdate = (v: unknown): v is AutoUpdate => v === 'on' || v ===
 export type WatchSettings = {
   cardCostLimitUsd: number | null;
   stallMinutes: number | null;
+  contextTokens: number | null;
   uploadLimitBytes: number;
   watch: WatchList;
   autoUpdate: AutoUpdate;
@@ -17,6 +19,7 @@ export type WatchSettings = {
 const DEFAULT_SETTINGS: WatchSettings = {
   cardCostLimitUsd: null,
   stallMinutes: null,
+  contextTokens: null,
   uploadLimitBytes: UPLOAD_LIMIT,
   watch: null,
   autoUpdate: 'on',
@@ -36,6 +39,11 @@ const VALUE_RULES: { key: keyof WatchSettings; valid: (v: unknown) => boolean; r
     key: 'stallMinutes',
     valid: (v) => v === null || (positiveInt(v) && Number.isSafeInteger(v)),
     rule: 'must be a positive whole number of minutes',
+  },
+  {
+    key: 'contextTokens',
+    valid: (v) => v === null || isLimit(v),
+    rule: `must be a whole number of tokens, ${LOWEST_LIMIT.toLocaleString('en-US')} or more`,
   },
   { key: 'uploadLimitBytes', valid: (v) => typeof v === 'number' && v > 0, rule: 'must be a positive number of bytes' },
   { key: 'autoUpdate', valid: isAutoUpdate, rule: 'must be on or off' },

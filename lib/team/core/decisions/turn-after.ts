@@ -1,0 +1,42 @@
+import { endsAsAnswer, isAnswered } from '../roles/answer.ts';
+import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
+import type { Fields } from '../types.ts';
+import type { CardEvent, Progress } from './history.ts';
+import { isForUser, nextStep, type RoleStep, type Step, type StepForUser } from './next-step.ts';
+
+// What comes next when the step passes. Null after landing, when the user is asked, and after a Tech lead who has not
+// written the plan yet, as the plan names the next step.
+export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
+  if (step.kind === 'land' || isForUser(step)) return null;
+  if (step.kind === 'run' && isPlanUnwritten(plan, step)) return null;
+  return nextStep({ plan, events: [...events, passed(step)] });
+}
+
+function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): boolean {
+  return role === 'tech-lead' && (plan === null || note?.reason === 'plan-piece');
+}
+
+function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent {
+  switch (step.kind) {
+    case 'merge-base':
+      return { kind: 'base-merged' };
+    case 'clear-scratch':
+      return { kind: 'scratch-cleared' };
+    case 'drop-piece':
+      return { kind: 'piece-dropped', ticket: step.piece.ticket ?? '', tasks: step.tasks, undone: null };
+    case 'run': {
+      const { role, task, round, note } = step;
+      const report = { sessionId: '', summary: '', fields: passedFields(step), proof: [], findings: [], previous: [] };
+      const handoff = { ...report, kind: 'done', role, task, round } as const;
+      const kind = endsAsAnswer(note) ? 'answered' : 'round';
+      return { kind, handoff, startCommit: '', endCommit: '' };
+    }
+  }
+}
+
+function passedFields({ role, note }: RoleStep): Fields {
+  if (isAnswered(note)) return { answer: '', recommendation: '', research: '' };
+  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
+  const answers = note.comments.map(({ n }) => commentAnswerItem({ n, kind: 'change', words: 'it is changed' }));
+  return { [COMMENTS.key]: answers };
+}

@@ -2,7 +2,7 @@ import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
-import { findingIdsOf, isFixRound } from './note.ts';
+import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
@@ -18,8 +18,9 @@ import {
 } from './roles/engineer.ts';
 import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
+import { POINTS, SPLIT } from './roles/tech-lead.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
-import type { Invocation, KeyRule, Role } from './types.ts';
+import type { Invocation, KeyRule, Note, RetryNote, Role } from './types.ts';
 
 const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
@@ -79,14 +80,66 @@ function gotAnswerRule({ retryNotes }: Invocation): string {
   return retryNotes.some((note) => note.reason === 'answered' && !isCutOff(note)) ? ANSWERED_RULE : '';
 }
 
+const SPLIT_TASK_RULE = [
+  'The task in your note was too big for one session. Split it into two or more, each small enough for one session.',
+  'It keeps its number, and the new tasks come straight after it. No new task gets its old name. Later tasks keep their names and move up, and finished tasks stay as they are.',
+  'Everything in the commits of your note belongs to the task that you split, so describe that task as finishing that work. In a fix round, all that the Reviewer found stays with it too.',
+  'When it cannot be split, ask the user. If they say that it goes on as it is, leave the plan as it is and give split-into: 1.',
+].join(' ');
+
+const SPLIT_CARD_RULE = [
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them.',
+  'Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks.',
+  'A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria.',
+  'The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.',
+  'When they answer that it goes on as it is, plan the whole card and give 5.',
+].join(' ');
+const PIECES_RULE =
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
+const PLAN_PIECE_RULE =
+  'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
+const POINTS_OF_PIECE_RULE =
+  'Points are those of the piece that is built now. Over 5, give them without a plan: temper then asks the user. When they answer that it goes on as it is, plan it and give 5.';
+
+function canSplitCard(invocation: Invocation): boolean {
+  return hasKey(invocation, SPLIT) && !isQuestionAboutCard(invocation.note);
+}
+
+function splitCardRule(invocation: Invocation): string {
+  if (isAboutComments(invocation)) return '';
+  if (!isOnSplitCard(invocation)) return canSplitCard(invocation) ? SPLIT_CARD_RULE : '';
+  return [
+    PIECES_RULE,
+    ...(invocation.note?.reason === 'plan-piece' ? [PLAN_PIECE_RULE] : []),
+    ...(hasKey(invocation, POINTS) ? [POINTS_OF_PIECE_RULE] : []),
+  ].join(' ');
+}
+
+function criteriaRule(retryNotes: readonly RetryNote[]): string {
+  const cardSplit = retryNotes.find((note) => note.reason === 'card-split');
+  if (cardSplit === undefined) return '';
+  const counted = `The card was split, and these are all its criteria: ${cardSplit.criteria.join(', ')}. They count, whatever the card lists now.`;
+  const haveTickets = cardSplit.pieces.some(({ ticket }) => ticket !== null);
+  return haveTickets
+    ? `${counted} When the text of one is gone from the card, read it on the ticket of its piece.`
+    : counted;
+}
+
+function isAboutFullTask(note: Note | null): boolean {
+  return note?.reason === 'memory-full';
+}
+
 function planKept({ note }: Invocation): string {
   const kept = 'Keep a finished task as it is. Keep the number of a task that has been started';
   return isQuestionAboutCard(note) ? `${kept}.` : `${kept}, and add a new task at the end.`;
 }
 
-function noNewTaskRule({ note }: Invocation): string {
-  if (!isQuestionAboutCard(note)) return '';
-  return 'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+function noNewTaskRule(invocation: Invocation): string {
+  if (!isQuestionAboutCard(invocation.note)) return '';
+  const noTask =
+    'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+  if (!hasKey(invocation, SPLIT)) return noTask;
+  return `${noTask} Do not split the card for it either: when you change the plan, give 5 points at most, and leave ${SPLIT.key} out.`;
 }
 
 function paragraphs(...rules: string[]): string {
@@ -161,7 +214,8 @@ function testOrderRules(invocation: Invocation): string {
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
   const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
-  if (!isFixRound(note)) return `${named}, and that file has changed before the command runs. ${listedAgain}`;
+  if (!mayHaveOldTests(invocation))
+    return `${named}, and that file has changed before the command runs. ${listedAgain}`;
   const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
   const unless = hasKey(invocation, NOTHING_TO_FIX) ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
   return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
@@ -193,8 +247,12 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   'tech-lead': (invocation) =>
     paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
-      answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
+      isAboutFullTask(invocation.note)
+        ? SPLIT_TASK_RULE
+        : answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
       noNewTaskRule(invocation),
+      splitCardRule(invocation),
+      criteriaRule(invocation.retryNotes),
       changesForAnswerRule(invocation),
     ),
   engineer: (invocation) =>
@@ -210,18 +268,20 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   investigator: ({ note }) => (note?.reason === 'quiet-session' ? NAMED_LINES_RULE : ''),
   'tech-writer': (invocation) =>
     paragraphs(
+      criteriaRule(invocation.retryNotes),
       changesAskedForRule(invocation),
       movedWorkRule(invocation),
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
     ),
-  qa: ({ note, slug }) => {
+  qa: ({ note, retryNotes, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
-    return paragraphs(changesAskedForRule({ slug }), NOT_A_CRITERION_RULE, levelAndShots);
+    return paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug }), NOT_A_CRITERION_RULE, levelAndShots);
   },
   check: ({ gates, base, retryNotes, slug }) =>
     paragraphs(
+      criteriaRule(retryNotes),
       changesAskedForRule({ slug }),
       movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,

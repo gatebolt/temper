@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { changesToMake, commentsToRead, openComments } from '../lib/team/core/decisions/comment-round.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { nextStep, turnAfter, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
+import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import type { HandoffName, Party, PrComment } from '../lib/team/core/types.ts';
 import {
   accepted,
   answersComments,
+  answersTo,
   asksFor,
   blockingFinding,
   CI_FAILED,
@@ -138,7 +140,7 @@ test('the Tech lead asks the Architect, and goes on in the same round with the a
   assert.equal(architect.role, 'architect');
   const goesOn = roleAfter([...asked, answers(architect)]);
   assert.deepEqual(
-    goesOn.answers.map(({ from, answer }) => [from, answer]),
+    answersTo(goesOn).map(({ from, answer }) => [from, answer]),
     [['architect', 'Yes.']],
   );
   assert.deepEqual(goesOn, { ...before, answers: goesOn.answers, soFar: soFarOf(before) });

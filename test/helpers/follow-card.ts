@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import type { AcceptedRound, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
-import type { CommentAnswer, DoneHandoff, Fields, Finding, Model, PrComment, Role } from '../../lib/team/core/types.ts';
+import type {
+  Answered,
+  CommentAnswer,
+  DoneHandoff,
+  Fields,
+  Finding,
+  Model,
+  PrComment,
+  Role,
+} from '../../lib/team/core/types.ts';
 import { assertGoesOnTheSame } from './going-on.ts';
 
 export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
@@ -12,7 +21,7 @@ export type Script = {
   newPlans?: Record<string, PlanTask[]>;
 };
 export type AskUser = Extract<Step, { kind: 'ask-user' }>;
-type ForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' }>;
+type ForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'wait-for-sub-ticket' }>;
 export type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]; asked: AskUser | null };
 
 export function planned(n: number, model: Model): PlanTask {
@@ -70,10 +79,16 @@ export const answersComments = (...kinds: CommentAnswer['kind'][]): Outcome => (
   fields: { comments: kinds.map((kind, index) => `P${index + 1} — ${kind} — ${wordsAbout(index + 1)}`) },
 });
 
+// Without what temper itself told the role.
+export function answersTo({ answers }: RoleStep): Answered[] {
+  return answers.filter((told) => told.reason === 'answered');
+}
+
 export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 
 function fieldsOf({ role, note }: RoleStep): Fields {
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
+  if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
   if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
   return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
 }
@@ -99,6 +114,13 @@ export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   };
 }
 
+function dropped({ piece, tasks }: Extract<Step, { kind: 'drop-piece' }>): CardEvent {
+  const ticket = piece.ticket ?? '';
+  const undone =
+    tasks.length === 0 ? null : { from: `before engineer ${tasks[0]} r1`, to: `after the drop of ${ticket}` };
+  return { kind: 'piece-dropped', ticket, tasks, undone };
+}
+
 export function eventAfter(
   step: Exclude<Step, ForUser>,
   { rounds = {} }: Script,
@@ -111,6 +133,8 @@ export function eventAfter(
       return { kind: 'base-merged' };
     case 'clear-scratch':
       return { kind: 'scratch-cleared' };
+    case 'drop-piece':
+      return dropped(step);
     case 'land':
       return failure === undefined ? { kind: 'ready-to-merge' } : { kind: 'landing-failed', failure };
   }
@@ -130,6 +154,7 @@ export function follow(plan: PlanTask[], script: Script = {}, before: readonly C
     assertGoesOnTheSame(progress);
     walk.order.push(nameOf(step));
     if (step.kind === 'ask-user') return { ...walk, asked: step };
+    if (step.kind === 'wait-for-sub-ticket') return walk;
     assert.ok(step.kind !== 'ask-question', 'no role of a script asks a question');
     if (step.kind === 'run') walk.roleSteps.push(step);
     walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));

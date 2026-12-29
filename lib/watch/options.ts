@@ -9,6 +9,7 @@ import { TREE_LIMIT_BYTES } from '../agent-tree.ts';
 import { landCard } from '../land.ts';
 import { mirrorDir, statePaths } from '../paths.ts';
 import { quietMsFrom } from '../team/core/decisions/quiet-role.ts';
+import { limitInUse } from '../team/core/memory-limit.ts';
 import { KILL_GRACE_MS } from '../reap.ts';
 import { upkeepPr } from '../upkeep.ts';
 import { readVersion } from '../version.ts';
@@ -115,6 +116,7 @@ function settingsOrRefusal(home: string, m: Memo) {
 function limitsFrom(given: Partial<Limits> | undefined, settings: WatchSettings): Limits {
   const limits = { ...DEFAULT_LIMITS, ...given } as Limits;
   limits.quietMs ??= quietMsFrom(settings.stallMinutes);
+  limits.contextTokens ??= limitInUse(settings.contextTokens);
   limits.cardCostLimitUsd = given?.cardCostLimitUsd !== undefined ? given.cardCostLimitUsd : settings.cardCostLimitUsd;
   limits.uploadLimitBytes ??= settings.uploadLimitBytes;
   return limits;
@@ -181,6 +183,8 @@ export function memoOf(opts: WatchOptions): Memo {
       toldToWait: new Map(),
       claudeMissingSince: null,
       blockedCursor: new Map(),
+      putThereByUser: new Set(),
+      takenOutByUser: new Set(),
       settings: null,
       ctxs: null,
       isListingOld: false,

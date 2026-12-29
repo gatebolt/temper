@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { BranchReports } from '../../lib/team/core/decisions/branch-texts.ts';
 import {
   isDecision,
   type CardEvent,
+  type CommitRange,
   type LandingFailure,
   type Progress,
   type RoundSoFar,
 } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
-import { walkTheChain, type BranchReports, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
+import { piecesOf } from '../../lib/team/core/decisions/pieces.ts';
+import { walkTheChain, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
 import { FINDINGS_KEY, findingLine, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
 import { readAcceptedReport } from '../../lib/team/core/handoff.ts';
@@ -108,6 +111,10 @@ function realRound({ kind, handoff, startCommit, endCommit }: EndedRound, writte
   return { kind, handoff: asWritten(named, end, written), startCommit: commitOf(startCommit), endCommit: end };
 }
 
+function realRange({ from, to }: CommitRange): CommitRange {
+  return { from: commitOf(from), to: commitOf(to) };
+}
+
 function realFailure(failure: LandingFailure): LandingFailure {
   return failure.reason === 'ci-failed' ? { ...failure, commit: commitOf(failure.commit) } : failure;
 }
@@ -128,10 +135,14 @@ function realEvent(event: CardEvent, index: number, written: Written[]): CardEve
     }
     case 'stopped':
       return { kind: 'stopped', soFar: event.soFar === null ? null : realSoFar(event.soFar) };
+    case 'memory-full':
+      return { ...event, soFar: realSoFar(event.soFar), tip: commitOf(event.tip) };
     case 'user-answered':
       return { ...event, comments: event.comments.map((id) => `${id}-${index}`) };
     case 'others-committed':
-      return { kind: 'others-committed', from: commitOf(event.from), to: commitOf(event.to) };
+      return { kind: 'others-committed', ...realRange(event) };
+    case 'piece-dropped':
+      return { ...event, undone: event.undone === null ? null : realRange(event.undone) };
     case 'landing-failed':
       return { kind: 'landing-failed', failure: realFailure(event.failure) };
     default:
@@ -149,8 +160,12 @@ function commitsIn(event: CardEvent): string[] {
       return [event.soFar.startCommit, event.endCommit];
     case 'stopped':
       return event.soFar === null ? [] : [event.soFar.startCommit];
+    case 'memory-full':
+      return [event.soFar.startCommit, event.tip];
     case 'others-committed':
       return [event.from, event.to];
+    case 'piece-dropped':
+      return event.undone === null ? [] : [event.undone.from, event.undone.to];
     case 'landing-failed':
       return event.failure.reason === 'ci-failed' ? [event.failure.commit] : [];
     default:
@@ -233,4 +248,5 @@ export function assertGoesOnFrom({ progress, recorded, reports, elsewhere }: Car
   assert.equal(walk.unclear, null);
   const [before, after] = [progress, walk.progress].map(withoutCiLogs).map(nextStep).map(withoutReasons);
   assert.deepEqual(after, before);
+  assert.deepEqual(piecesOf(walk.progress), piecesOf(progress));
 }

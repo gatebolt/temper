@@ -17,6 +17,7 @@ import type {
   Note,
   Party,
   QuestionHandoff,
+  RetryNote,
   Role,
   SettledResult,
   TaskRef,
@@ -29,8 +30,9 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { questionForUser, failedTwice, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
 const BRANCH = 'feat/TEMPER-7-export';
+const PLAN = 'plan: .scratch/export-csv/plan.md';
 const DIED: SettledResult = { kind: 'died', isCrash: false };
 const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
 const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
@@ -67,6 +69,8 @@ function stepOf(role: Role): RoleStep {
     decision: null,
     reviewed: null,
     answers: [],
+    isFromSplit: false,
+    cardSplit: null,
     soFar: null,
   };
 }
@@ -154,30 +158,85 @@ for (const role of ['architect', 'tech-lead'] as const) {
   });
 }
 
-test('a decision that finds the card too big stops it, as a first plan does', () => {
-  const tooBig = decisionBy('tech-lead', 'points: 8', 'split:', '- 5 points — Export to CSV — C1');
-  assert.match(stopFor('tech-lead', tooBig)?.happened ?? '', /sized the card at 8 points/);
-});
+for (const [what, result] of [
+  ['a first plan that splits the card', example('tech-lead', 1)],
+  [
+    'a first plan that splits a card of 13 points',
+    example('tech-lead', 1, (text) => text.replace('points: 8', 'points: 13')),
+  ],
+  [
+    'a decision that splits the card',
+    decisionBy(
+      'tech-lead',
+      'points: 8',
+      PLAN,
+      'tasks: 1',
+      'split:',
+      '- 5 points — Export — C1',
+      '- 3 points — Import — C2',
+    ),
+  ],
+] satisfies [string, SettledResult][]) {
+  test(`the card goes on after ${what}`, () => {
+    assert.equal(stopFor('tech-lead', result), null);
+  });
+}
 
-const thirteenPoints = (text: string) => text.replace('points: 8', 'points: 13');
+const PLAN_PIECE: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 3 },
+  reason: 'plan-piece',
+  name: 'Import',
+  criteria: ['C2'],
+  ticket: null,
+};
+const QUESTION: Note = {
+  from: 'engineer',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'question',
+  questions: ['Which columns?'],
+};
+const CARD_SPLIT: RetryNote = {
+  reason: 'card-split',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 3 },
+  pieces: [
+    { name: 'Export', criteria: ['C1'], ticket: null, isLeftOut: false },
+    { name: 'Import', criteria: ['C2'], ticket: null, isLeftOut: false },
+  ],
+  criteria: ['C1', 'C2'],
+  droppedTasks: [],
+};
+
+for (const [what, note, start, answer, who] of [
+  ['the plan of a piece', PLAN_PIECE, { about: 'the whole card, round 3' }, [], ''],
+  [
+    'an answer',
+    QUESTION,
+    { to: 'engineer', about: 'engineer, task 2, round 1' },
+    ['answer: All of them.'],
+    ', who was answering the Engineer (task 2),',
+  ],
+] satisfies [string, Note, { to?: Party; about: string }, string[], string][]) {
+  for (const points of ['8', '13']) {
+    test(`on a split card, a piece of ${points} points in ${what} stops the card for the user`, () => {
+      const summary = 'The import needs a parser of its own.';
+      const lines = [...startLines('tech-lead', { ...start, summary }), ...answer, `points: ${points}`, 'done'];
+      const name = handoffName({ task: 'card', role: 'tech-lead', round: 3, sessionId: 's1' });
+      const facts = { ...ROLE_SPECS['tech-lead'].examples[0].facts, note, retryNotes: [CARD_SPLIT] };
+      const result = accepted(readHandoff(name, lines.join('\n'), facts));
+      assert.deepEqual(stopAfter({ ...stepOf('tech-lead'), round: 3, note }, result, '', BRANCH), {
+        happened: `The Tech lead (the whole card, round 3)${who} sized the piece that is built now at ${points} points, and temper builds 5 at most. The card is split already, and temper splits a card once:\n${fenced(summary)}\nYour answer can say how to make it smaller, or that it goes on as it is.`,
+        wayOn: 'answer',
+        options: answerOptions('the Tech lead', 'The Tech lead'),
+      });
+    });
+  }
+}
 
 for (const [what, role, result, happened, wayOn, options] of [
-  [
-    'a card of 8 points',
-    'tech-lead',
-    example('tech-lead', 1),
-    `The Tech lead (the whole card, round 1) sized the card at 8 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
-    'answer',
-    answerOptions('the Tech lead', 'The Tech lead'),
-  ],
-  [
-    'a card of 13 points',
-    'tech-lead',
-    example('tech-lead', 1, thirteenPoints),
-    `The Tech lead (the whole card, round 1) sized the card at 13 points, and temper builds 5 at most. It could be split like this:\n${fenced('5 points — Export to CSV — C1', '3 points — Import from CSV — C2')}`,
-    'answer',
-    answerOptions('the Tech lead', 'The Tech lead'),
-  ],
   [
     'a broken tool',
     'check',
@@ -248,6 +307,62 @@ for (const [what, [first, last], reasons, wayOn] of [
       happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced(...reasons)}`,
       wayOn,
       options: wayOn === 'answer' ? answerOptions('the Architect', 'The Architect') : readyOptions('the Architect'),
+    });
+  });
+}
+
+const ON_SPLIT_TASK: RoleStep = { ...stepOf('engineer'), task: 2, isFromSplit: true };
+const WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
+const FULL_BEFORE_SPLIT =
+  "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
+const NOTHING_NEW = 'Since the time before it has made no new commit and changed no file.';
+for (const [what, step, tokens, happened, who, atLineStart] of [
+  [
+    'an Engineer on a split task',
+    ON_SPLIT_TASK,
+    210_000,
+    `The Engineer (task 2, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'an Engineer on a new task of a split, for the first time',
+    { ...ON_SPLIT_TASK, task: 3 },
+    210_000,
+    `The Engineer (task 3, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'a Reviewer on a split task',
+    { ...stepOf('reviewer'), isFromSplit: true },
+    210_000,
+    `The Reviewer (task 1, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
+    'the Reviewer',
+    'The Reviewer',
+  ],
+  [
+    'an Engineer on the whole card',
+    { ...stepOf('engineer'), task: 'card' },
+    210_000,
+    `The Engineer (the whole card, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
+    'the Engineer',
+    'The Engineer',
+  ],
+  [
+    'QA, at a size that is not known',
+    stepOf('qa'),
+    null,
+    `QA (the whole card, round 1) filled its memory again, at an unknown size. ${NOTHING_NEW}`,
+    'QA',
+    'QA',
+  ],
+] satisfies [string, RoleStep, number | null, string, string, string][]) {
+  test(`the card stops for the user when the memory is full of ${what}`, () => {
+    assert.deepEqual(memoryFullAgain(step, tokens, BRANCH), {
+      happened: `${happened}\n${WITH_LESS}`,
+      wayOn: 'answer',
+      options: answerOptions(who, atLineStart),
     });
   });
 }
@@ -361,7 +476,7 @@ const WAYS_TO_ANSWER = [
 ];
 
 test('a question for the user is shown in full, with the ways to answer it', () => {
-  assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?'])), {
+  assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?']), null), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
     wayOn: 'answer',
     questions: ['Which separator?', 'Is a header needed?'],
@@ -369,8 +484,15 @@ test('a question for the user is shown in full, with the ways to answer it', () 
   });
 });
 
+test('a question about a sub-ticket names it, with its markup shown as written', () => {
+  assert.equal(
+    questionForUser(openQuestion(), 'KAN-3 (Import [*.csv])').happened,
+    `The Engineer (task 2), at work on KAN-3 (Import \\[\\*.csv\\]), asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}`,
+  );
+});
+
 test('only a question of a role has questions, also when others have pushed', () => {
-  const asked = questionForUser(openQuestion());
+  const asked = questionForUser(openQuestion(), null);
   assert.deepEqual(stops.keepBothFirst(asked, BRANCH, '/clone/wt').questions, asked.questions);
   const withQuestions = Object.entries(EVERY_STOP).filter(([, [, everyNeed]]) =>
     everyNeed.some((needs) => needs?.questions !== undefined),
@@ -387,11 +509,11 @@ test('a question that was for a colleague says why it came to the user, however 
   const redirected = openQuestion({ handoff: { ...handoff, to: 'architect' }, whyUser });
   const because = `This was for the Architect, but ${whyUser}.`;
   assert.equal(
-    questionForUser(redirected).happened,
+    questionForUser(redirected, null).happened,
     `The Engineer (task 2) asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}\n${because}`,
   );
   const long: QuestionHandoff = { ...handoff, to: 'architect', questions: ['a long question '.repeat(1_000)] };
-  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser })));
+  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser }), null));
   assert.ok(
     text.includes(`\n… cut to fit\n\`\`\`\n${because}\n**What you can do:**\n- A (recommended): comment`),
     text,
@@ -494,7 +616,7 @@ test('with no worktree, commits of others are kept in one that the user makes', 
 
 test('a stop that the user can answer keeps its options when others have pushed, after the commands', () => {
   for (const needs of [
-    questionForUser(openQuestion()),
+    questionForUser(openQuestion(), null),
     failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
     whatWasTried(ASKED, BRANCH),
   ]) {
@@ -542,6 +664,7 @@ test('files that are not committed are named, with what to do about them before 
   for (const [wayOn, text] of [
     ['ready', `Before you move the card to Ready, ${cleanUp}`],
     ['answer', `Before you answer or move the card to Ready, ${cleanUp}`],
+    ['sub-ticket', `Before you move a sub-ticket, ${cleanUp}`],
     ['none', 'These files in `/clone/wt` are not committed: a.ts, b.ts.'],
   ] satisfies [WayOn, string][]) {
     assert.equal(stops.filesNotCommitted(['a.ts', 'b.ts'], '/clone/wt', wayOn), text);
@@ -556,6 +679,7 @@ test('files that cannot be read are told, with what to do about them before the 
   for (const [wayOn, text] of [
     ['ready', `Before you move the card to Ready, ${cleanUp}${why}`],
     ['answer', `Before you answer or move the card to Ready, ${cleanUp}${why}`],
+    ['sub-ticket', `Before you move a sub-ticket, ${cleanUp}${why}`],
     ['none', 'temper could not read which files in `/clone/wt` are changed: it is gone.'],
   ] satisfies [WayOn, string][]) {
     assert.equal(stops.filesNotRead('it is gone', '/clone/wt', wayOn), text);
@@ -574,10 +698,11 @@ const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTe
 const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
 const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
-  questionForUser: ['answer', [questionForUser(openQuestion())]],
+  questionForUser: ['answer', [questionForUser(openQuestion(), null)]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
+  memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
@@ -591,7 +716,7 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
     'none',
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
   ],
-  keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion()), BRANCH, '/clone/wt')]],
+  keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: ['none', [stops.withoutKnownType(null)]],
@@ -638,7 +763,7 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
 }
 
 test('what has happened asks for no answer, though it quotes a question', () => {
-  const quoted = needsYouText(questionForUser(openQuestion()));
+  const quoted = needsYouText(questionForUser(openQuestion(), null));
   const needs = stops.leftToUser(`It said:\n${quoted}`, BRANCH);
   assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), false);
 });

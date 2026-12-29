@@ -1,9 +1,12 @@
 import type { Card, Comment } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
+import type { StoppedCard } from '../team/card-types.ts';
+import { asksForSubTicket } from '../team/core/decisions/piece-steps.ts';
 import { asksForAnswer } from '../team/core/decisions/ways-on.ts';
 import { optionsIn } from '../team/core/ticket/needs-you.ts';
 import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
+import { isFreedByMove } from '../team/piece-moves.ts';
 import { replyAfterMove } from '../team/pull-request-replies.ts';
 import {
   botId,
@@ -17,12 +20,13 @@ import {
   whyNothingIsLeft,
 } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
-import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou } from './answers.ts';
+import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, standingNeedsYou, type Answers } from './answers.ts';
 import { ticketBeingBuilt, USERS_PAUSE } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { isPausedByUser } from './pause.ts';
 import { isToTakeUp, isWithLandingOrUpkeep } from './status.ts';
+import { parentOf } from './sub-tickets.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // Only moves the cards: each goes on when it is claimed, and In Progress is claimed before Ready.
@@ -51,11 +55,8 @@ async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promi
   const isBlocked = card.column === COLUMN.blocked;
   const stopped = m.stoppedCards.get(card.id);
   const answersBefore = stopped?.answersBefore ?? null;
-  const isAnswered =
-    (isReady || isBlocked) &&
-    answersBefore !== null &&
-    answersIn(await ctx.board.comments(card), botId(o), answersBefore).length > 0;
-  if (isReady || isAnswered) {
+  const isAnswered = (isReady || isBlocked) && (await isAnsweredSince(o, ctx, card, answersBefore));
+  if (isReady || isAnswered || (await isFreed(o, m, ctx, card, stopped))) {
     await moveToInProgress(o, m, ctx, card, isAnswered);
     return;
   }
@@ -63,6 +64,20 @@ async function lookAtHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promi
   if (isBlocked && answersBefore === null && stopped?.wayOn !== 'user-moved') {
     await replyToIgnoredAnswer(o, ctx, card, await ctx.board.comments(card));
   }
+}
+
+async function isAnsweredSince(o: CycleOptions, ctx: Ctx, card: Card, before: Answers | null): Promise<boolean> {
+  return before !== null && answersIn(await ctx.board.comments(card), botId(o), before).length > 0;
+}
+
+async function isFreed(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  stopped: StoppedCard | undefined,
+): Promise<boolean> {
+  return stopped !== undefined && card.column === COLUMN.blocked && isFreedByMove(o, m, ctx, stopped);
 }
 
 // Landing and upkeep write their own STATUS.
@@ -125,18 +140,29 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
     if (!(await restoreAndBlock(o, m, ctx, card))) await sayNothingIsLeft(o, m, ctx, card, comments);
     return;
   }
-  const needsYou = standingNeedsYou(comments, botId(o));
-  if (needsYou === null || !asksForAnswer(optionsIn(needsYou))) {
+  const options = standingOptions(o, comments);
+  if (!asksForAnswer(options) && !asksForSubTicket(options)) {
     await replyToIgnoredAnswer(o, ctx, card, comments);
     return;
   }
+  // A parent is held at once, as a move of a sub-ticket can bring it on too.
+  const mayBeFreed = canSubTicketFree(ctx, card, options);
   const { answersBefore } = waitsFor(o, place, comments);
-  if (answersBefore === null || answersIn(comments, botId(o), answersBefore).length === 0) return;
+  if (!mayBeFreed && (answersBefore === null || answersIn(comments, botId(o), answersBefore).length === 0)) return;
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
   const branch = place?.branch ?? cardNames(card).branch;
   const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(branch);
   await holdOrBlock(o, m, ctx, card, { cannot });
+}
+
+function canSubTicketFree({ subTickets, cards }: Ctx, card: Card, options: string): boolean {
+  return asksForSubTicket(options) || subTickets.some((one) => parentOf(one, cards)?.id === card.id);
+}
+
+function standingOptions(o: CycleOptions, comments: readonly Comment[]): string {
+  const needsYou = standingNeedsYou(comments, botId(o));
+  return needsYou === null ? '' : optionsIn(needsYou);
 }
 
 // For a card that stopped and was never told why.

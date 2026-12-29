@@ -1,0 +1,66 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-43",
+    "slug": "greet-in-pieces",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-tech-lead-next-piece",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "watcher",
+      "to": "tech-lead",
+      "about": {
+        "role": null,
+        "task": "card",
+        "round": 2
+      },
+      "reason": "plan-piece",
+      "name": "Greet in other languages",
+      "criteria": ["C3", "C4"],
+      "ticket": "EVAL-45"
+    },
+    "retryNotes": [
+      {
+        "reason": "card-split",
+        "to": "tech-lead",
+        "about": {
+          "role": "tech-lead",
+          "task": "card",
+          "round": 2
+        },
+        "pieces": [
+          {
+            "name": "Shout the greeting",
+            "criteria": ["C1", "C2"],
+            "ticket": "EVAL-44",
+            "isLeftOut": false
+          },
+          {
+            "name": "Greet in other languages",
+            "criteria": ["C3", "C4"],
+            "ticket": "EVAL-45",
+            "isLeftOut": false
+          },
+          {
+            "name": "Greet several names",
+            "criteria": ["C5"],
+            "ticket": "EVAL-46",
+            "isLeftOut": false
+          }
+        ],
+        "criteria": ["C1", "C2", "C3", "C4", "C5"],
+        "droppedTasks": []
+      }
+    ],
+    "notePath": ".scratch/greet-in-pieces/notes/eval-tech-lead-next-piece.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3", "C4", "C5"],
+    "designFiles": ["src/greet.js", "src/languages.js", "src/cli.js", "test/greet.test.js", "test/languages.test.js"]
+  }
+}

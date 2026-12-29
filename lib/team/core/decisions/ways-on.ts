@@ -1,8 +1,8 @@
 import { COLUMN } from '../../../workflow.ts';
 import { atLineStart } from '../parties.ts';
 
-// What brings a stopped card on: the user's answer or a move to Ready, only that move, or nothing.
-export type WayOn = 'answer' | 'ready' | 'none';
+// What brings a stopped card on: the user's answer or a move to Ready, only that move, a move of a sub-ticket, or nothing.
+export type WayOn = 'answer' | 'ready' | 'sub-ticket' | 'none';
 
 export const WAY_ON = {
   question: 'answer',
@@ -10,6 +10,7 @@ export const WAY_ON = {
   refusedAtLast: 'answer',
   fixFailedAfterDecision: 'answer',
   tooManyPoints: 'answer',
+  memoryFull: 'answer',
   died: 'ready',
   brokeOffAtLast: 'ready',
   brokenTool: 'ready',
@@ -18,6 +19,7 @@ export const WAY_ON = {
   branchGone: 'ready',
   othersPushed: 'ready',
   pullRequest: 'ready',
+  subTicket: 'sub-ticket',
   notBuildable: 'none',
   notStarted: 'none',
   folderTaken: 'none',
@@ -51,6 +53,7 @@ export function wayOnOptions(
         `${beforeReady === null ? '' : `${beforeReady}, then `}move the card to ${COLUMN.ready}: ${who} ${GOES_ON}.`,
         FOR_LATER,
       ];
+    case 'sub-ticket':
     case 'none':
       return [];
   }

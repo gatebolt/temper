@@ -40,6 +40,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     safetyNet: { dir: o.paths.safetyNet, pkgDir: session.safetyNetDir },
     keyFile: keyFilePath(o.home),
     botFile: botFilePath(o.home),
+    contextTokens: o.limits.contextTokens,
     snapshots: session.snapshots,
     readOnlyDir: session.readOnlyDir,
   });

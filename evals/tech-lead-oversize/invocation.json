@@ -26,6 +26,7 @@
       "src/list.js",
       "src/greet.js",
       "src/cli.js",
+      "test/greet.test.js",
       "test/languages.test.js",
       "test/locale.test.js",
       "test/plural.test.js",

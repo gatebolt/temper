@@ -1,8 +1,16 @@
-import type { CardEvent, LandingFailure, PlacedTry, RoundSoFar } from '../decisions/history.ts';
+import type { CardEvent, LandingFailure, MemoryFull, PieceMoved, PlacedTry, RoundSoFar } from '../decisions/history.ts';
 import { SESSION_ID } from '../line-format.ts';
 import { MODELS } from '../plan.ts';
 import { ROLES, type FailedHow, type HandoffName, type Model, type Refusal, type Role } from '../types.ts';
-import { BETWEEN_STEPS, COMMIT_LENGTH, LINES_WITHOUT_FACTS, type EventWithoutFacts, type Now } from './progress.ts';
+import {
+  BETWEEN_STEPS,
+  COMMIT_LENGTH,
+  LINES_WITHOUT_FACTS,
+  MOVE_IN_WORDS,
+  WHILE_PLANNED,
+  type EventWithoutFacts,
+  type Now,
+} from './progress.ts';
 
 type RecordedFailure =
   // the CI log is not on the card
@@ -14,7 +22,20 @@ export type Recorded =
   | { kind: 'user-answered'; comments: readonly string[] } // ids on the card
   | { kind: 'commented'; comments: readonly string[] } // ids on the pull request
   | { kind: 'landing-failed'; failure: RecordedFailure }
-  | Extract<CardEvent, { kind: EventWithoutFacts['kind'] | 'stopped' | 'others-committed' | 'place-unclear' }>;
+  | Extract<
+      CardEvent,
+      {
+        kind:
+          | EventWithoutFacts['kind']
+          | 'stopped'
+          | 'memory-full'
+          | 'split-made'
+          | 'piece-moved'
+          | 'piece-dropped'
+          | 'others-committed'
+          | 'place-unclear';
+      }
+    >;
 export type RecordedPlace = { ticket: string; branch: string; events: Recorded[]; now: Now };
 
 type Found = { card?: string; branch?: string; done?: Recorded[]; now?: Now };
@@ -25,6 +46,7 @@ type Reader<T> = [pattern: RegExp, read: (groups: Groups) => T | null];
 const KEYS = ['card', 'branch', 'done', 'now'] as const;
 const KEYS_FOR_PEOPLE = ['because:', 'next:'];
 const KINDS_WITHOUT_FACTS = Object.keys(LINES_WITHOUT_FACTS) as EventWithoutFacts['kind'][];
+const MOVES = Object.keys(MOVE_IN_WORDS) as PieceMoved['to'][];
 const FAILED_HOWS: readonly FailedHow[] = ['refused', 'crashed', 'stuck', 'not-started'];
 const MODEL_REASON = 'it goes on with the model it had';
 const COMMIT = `[\\da-f]{${COMMIT_LENGTH}}`;
@@ -51,6 +73,18 @@ const EVENTS: readonly Reader<Recorded>[] = [
   ],
   [whole(`others: committed ${RANGE}`), ({ from, to }) => ({ kind: 'others-committed', from, to })],
   [whole(`temper: stopped(?: a round, ${ROUND_SO_FAR})?`), stopped],
+  [
+    whole(
+      `temper: memory full, ${WORKER}, at (?<tokens>\\d+|unknown) tokens, ${RANGE}, ${SESSIONS}, then (?<next>split|fresh)`,
+    ),
+    memoryFull,
+  ],
+  [whole(`temper: split into (?<ids>${IDS})`), ({ ids }) => ({ kind: 'split-made', tickets: ids.split(' ') })],
+  ...MOVES.map(pieceMoved),
+  [
+    whole(`temper: dropped (?:no task|task (?<tasks>\\d+(?: \\d+)*)) of (?<ticket>[^\\s,]+)(?:, ${RANGE})?`),
+    pieceDropped,
+  ],
   [whole('temper: could not tell where the card was: (?<json>.+)'), ({ json }) => placeUnclear(textIn(json))],
   [whole('temper: landing failed: (?<json>.+)'), ({ json }) => landingFailed(textIn(json))],
   [
@@ -151,6 +185,33 @@ function stopped(groups: Groups): Recorded | null {
   if (groups.from === undefined) return { kind: 'stopped', soFar: null };
   const soFar = soFarIn(groups);
   return soFar === null ? null : { kind: 'stopped', soFar };
+}
+
+function memoryFull(groups: Groups): Recorded | null {
+  const { to, tokens, next } = groups;
+  const soFar = soFarIn(groups);
+  if (soFar === null) return null;
+  return {
+    kind: 'memory-full',
+    worker: workerIn(groups),
+    soFar,
+    tip: to,
+    tokens: tokens === 'unknown' ? null : Number(tokens),
+    next: next as MemoryFull['next'],
+  };
+}
+
+function pieceMoved(to: PieceMoved['to']): Reader<Recorded> {
+  const [did, where] = MOVE_IN_WORDS[to];
+  return [
+    whole(`you: ${did} (?<ticket>[^\\s,]+) ${where}(?<planned>${WHILE_PLANNED})?`),
+    ({ ticket, planned }) => ({ kind: 'piece-moved', ticket, to, wasBeingPlanned: planned !== undefined }),
+  ];
+}
+
+function pieceDropped({ ticket, tasks, from, to }: Groups): Recorded {
+  const undone = from === undefined ? null : { from, to };
+  return { kind: 'piece-dropped', ticket, tasks: tasks === undefined ? [] : tasks.split(' ').map(Number), undone };
 }
 
 function placeUnclear(what: string | null): Recorded | null {

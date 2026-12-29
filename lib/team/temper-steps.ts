@@ -35,14 +35,14 @@ export function branchProblem(worktree: CardWorktree, lastAtWork: string): strin
 // The label comes last: from then on the card is landing's.
 export async function handToLanding(o: Options, m: Memo, ctx: Ctx, { card, ticket, prUrl, finished }: HandOver) {
   const { names, tipAtHandOver } = finished;
-  const { events } = finished.progress;
+  const { progress } = finished;
   const stage = runsTheGates();
   const place = placeOnCard(
     { o, card, branch: names.branch },
-    { events, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
+    { progress, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
   );
   await ticket.write({ ...stage, prUrl, ...place });
-  const record = inertOnGithub(redacted(reviewRecord(events), o));
+  const record = inertOnGithub(redacted(reviewRecord(progress), o));
   await ctx.board.rewriteDescription(card, (description) => withSection(description, 'Review record', record));
   // Before the label is made, as Kaneo may make it without an answer.
   m.finishedCards.set(card.id, finished);

@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import { MirrorRefusal } from '../lib/githost/github.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
+import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 
 const SECRET = 'hunter-2-secret';
 const BRANCH = 'feat/KAN-1-export-csv';
@@ -27,6 +30,7 @@ function buildWith(events) {
     phase: { kind: 'between', lastAtWork: 'the Reviewer (task 1)' },
     progress: { plan: PLAN, events },
     onTeam: { base: 'main' },
+    seenMemory: NOTHING_SEEN,
     worktree: { isOnBranch: () => true, changedFiles: () => [] },
     o: { secrets: () => [SECRET] },
   };
@@ -126,6 +130,23 @@ test('a card that must ask the user after red CI shows the checks and the error 
   for (const error of ['first', 'second', 'third']) assert.match(text, new RegExp(`\n${error} error\n`));
   assert.equal(text.match(/CI failed on commit c1: CI \/ test, ci\/ext\n/g)?.length, 3);
   assert.doesNotMatch(text, /hunter|secret/);
+});
+
+test('a card whose half built piece the user put on hold is Blocked until they move its sub-ticket', async () => {
+  const half = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+  const held = moved(half, 'KAN-3', 'held');
+  const { phase, changes } = await advance({ ...buildWith([]), progress: held }, {});
+  assert.deepEqual(phase, { kind: 'closing' });
+  assert.equal(changes.ending.needs.wayOn, 'sub-ticket');
+  assert.match(needsYouText(changes.ending.needs), /This card waits for KAN-3 \(Import\)/);
+  assert.equal(turnInWords(nextStep(held)), 'temper waits for a move of a sub-ticket');
+});
+
+test('what is dropped is named by its ticket alone, as the name of a piece can have a secret in it', () => {
+  const half = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+  const drops = nextStep(moved(half, 'KAN-3', 'left-out'));
+  const piece = { ...drops.piece, name: 'Import with hunter*2' };
+  assert.equal(turnInWords({ ...drops, piece }), 'temper drops what is not finished of KAN-3');
 });
 
 test('STATUS says that the user is asked next', () => {

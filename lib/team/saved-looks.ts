@@ -5,6 +5,7 @@ import type { Build } from './build.ts';
 import type { Attached } from './card-types.ts';
 import { noteFileText } from './core/note.ts';
 import { sessionEnding } from './core/ticket/comments.ts';
+import { subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import { lookEnded, type LookOnCard } from './core/ticket/story-changes.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { attempt, say, type Look, type SettledLook } from './quiet-look.ts';
@@ -33,7 +34,7 @@ async function putOnCard(build: Build, look: SettledLook, isLastChance: boolean)
   const { ticket, o } = build;
   try {
     const onCard = await lookOnCard(build, look, isLastChance);
-    await ticket.write(lookEnded(ticket.story(), onCard));
+    await ticket.write(whereRoleWorks(ticket.story(), (before) => lookEnded(before, onCard)));
     return 'on the card';
   } catch (err) {
     const isOutOfReach = failureForTheWatcher(err) !== null;
@@ -64,7 +65,7 @@ export function deleteFilesOfLooks(build: Build, looks: readonly SettledLook[]):
 async function lookOnCard(build: Build, look: SettledLook, isLastChance: boolean): Promise<LookOnCard> {
   const { o, m, card } = build;
   const { session, ...settled } = look;
-  const what = { ...settled, ticket: card.ticket };
+  const what = { ...settled, ticket: subTicketOfRole(build.ticket.story()) ?? card.ticket };
   if (session === null) return { ...what, session: null };
   const { order, ended, report } = session;
   const { sessionId, note, retryNotes } = order.invocation;

@@ -6,6 +6,8 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { SWAP_AFTER_MS } from '../lib/keys.ts';
 import { quietMsFrom } from '../lib/team/core/decisions/quiet-role.ts';
+import { NO_CONTEXT } from '../lib/team/core/context-size.ts';
+import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { lookBeside, lookOfEndedRole, NO_LOOK } from '../lib/team/quiet-look.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { alive } from './helpers/alive.mjs';
@@ -297,9 +299,10 @@ test('with a stall time of 1 minute, a role gets a look after 1 minute and the n
 });
 
 describe('what the role did during a look', () => {
-  const RUNS = { state: 'running', context: null, runningNow: null };
+  const RUNS = { state: 'running', context: NO_CONTEXT, runningNow: null };
   const CRASHED = {
-    state: 'ended', stoppedByWatcher: false, cause: { kind: 'crash' }, errorText: '', usage: null, startedAt: 0, endedAt: 0,
+    state: 'ended', stoppedByWatcher: false, cause: { kind: 'crash' }, errorText: '', usage: null, context: NO_CONTEXT,
+    startedAt: 0, endedAt: 0,
   };
 
   // The look has crashed, and `polls` is what the session of the role says, one after the other.
@@ -312,9 +315,9 @@ describe('what the role did during a look', () => {
     const worktree = { path: t.clone, refuseUnsafe() {}, read: () => null, remove() {} };
     const about = { role: 'architect', task: 'card' };
     const running = { at, about, quietMinutes: 15, running: null, worker: 'the Architect', session, worktree, tip: 'a' };
-    const build = { o: t.o, m: t.m, card, branch: BRANCH, look: { ...NO_LOOK, running } };
+    const build = { o: t.o, m: t.m, card, branch: BRANCH, look: { ...NO_LOOK, running }, seenMemory: NOTHING_SEEN };
     const said = polls.map((poll) => ({ ...poll, lastActivityAt: at + poll.after }));
-    const phase = { kind: 'running', session: { poll: () => (said.length > 1 ? said.shift() : said[0]) } };
+    const phase = { kind: 'running', full: null, session: { poll: () => (said.length > 1 ? said.shift() : said[0]) } };
     return { t, build, phase };
   }
 

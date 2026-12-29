@@ -219,6 +219,13 @@ test('next skips ready-to-land cards', async () => {
   assert.equal((await ok('next')).number, t2.number);
 });
 
+test('next passes over a sub-ticket, which is built with its parent', async () => {
+  await seedColumns();
+  seed('Ready', ['type:story', 'sub-ticket']);
+  const t2 = seed('Ready');
+  assert.equal((await ok('next')).number, t2.number);
+});
+
 test('next prefers an interrupted In Progress card', async () => {
   await seedColumns();
   seed('Ready');
@@ -1238,4 +1245,57 @@ test('columnOf reads the one card: its column, or null once it is not on this bo
   assert.equal(await board.columnOf(fake.state.addTask({ projectId: other.id, column: 'Done' }).id), null);
   fake.state.tasks = [];
   assert.equal(await board.columnOf(task.id), null);
+});
+
+async function boardOfProject() {
+  await boot();
+  const events = [];
+  const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1',
+    events: (line) => events.push(line) });
+  return { board, events };
+}
+
+test('the same link made again is no failure and makes no second one, and a link to a deleted card fails', async () => {
+  const { board } = await boardOfProject();
+  const [parent, child] = [1, 2].map(() => fake.state.addTask({ projectId: project.id, column: 'In Progress' }));
+  await board.link(parent.id, child.id, 'subtask');
+  await board.link(parent.id, child.id, 'subtask');
+  assert.equal(fake.state.relations.length, 1);
+  const client = createClient({ url: fake.url, token });
+  await client.request('DELETE', `/task/${child.id}`);
+  assert.deepEqual(fake.state.relations, []);
+  const again = { sourceTaskId: parent.id, targetTaskId: child.id, relationType: 'subtask' };
+  await assert.rejects(client.request('POST', '/task-relation', again), { status: 404 });
+  await assert.rejects(board.link(parent.id, child.id, 'subtask'), /no card matches/);
+});
+
+for (const [what, there, wanted] of [
+  ['the other way round', ['b', 'a', 'blocks'], ['a', 'b', 'blocks']],
+  ['from another card', ['c', 'b', 'subtask'], ['a', 'b', 'subtask']],
+  ['of another type', ['a', 'b', 'related'], ['a', 'b', 'blocks']],
+]) {
+  test(`a link that Kaneo refuses fails when the one that is there is ${what}`, async () => {
+    const { board, events } = await boardOfProject();
+    const ids = Object.fromEntries(['a', 'b', 'c'].map((key) =>
+      [key, fake.state.addTask({ projectId: project.id, column: 'In Progress' }).id]));
+    const linkBy = (to, [source, target, type]) => to.link(ids[source], ids[target], type);
+    await linkBy(board, there);
+    const refuses = async (url, init) => (init?.method === 'POST'
+      ? Response.json({ message: 'This relation already exists' }, { status: 409 }) : fetch(url, init));
+    const refusing = createBoard({ client: createClient({ url: fake.url, token, fetch: refuses }), projectId: project.id,
+      workspaceId: 'ws1', events: (line) => events.push(line) });
+    await assert.rejects(linkBy(refusing, wanted), { status: 409 });
+    assert.equal(events.length, 1);
+  });
+}
+
+test('createTask makes a card without a label in the column, and gives its ticket', async () => {
+  const { board, events } = await boardOfProject();
+  const made = await board.createTask({ title: 'Export', description: 'What it does.', column: 'In Progress' });
+  const [task] = fake.state.tasks;
+  assert.deepEqual(made, { id: task.id, ticket: 'KAN-1' });
+  assert.deepEqual([task.title, task.description, task.status], ['Export', 'What it does.', 'in-progress']);
+  assert.deepEqual([fake.state.taskLabels, events], [[], ['KAN-1 board: created — Export']]);
+  await assert.rejects(board.createTask({ title: 'Export', description: '', column: 'Nowhere' }), /no column named Nowhere/);
+  assert.equal(fake.state.tasks.length, 1);
 });

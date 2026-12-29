@@ -1,6 +1,8 @@
 import { DASH } from './line-format.ts';
 import type { Refusal, TextFormat } from './types.ts';
 
+export const MOST_POINTS = 5; // of a card or a piece
+
 export type SplitPiece = { points: number; name: string; criteria: string[] };
 
 const POINTS = '([1-9]\\d*) points?';

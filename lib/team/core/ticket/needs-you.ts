@@ -8,6 +8,8 @@ export type NeedsYou = {
   // What only the user can put right before the card goes on, where others can have pushed as well.
   toPutRight?: string;
   also?: readonly string[];
+  // What STATUS says once the user has this, and never before. It shows that they were asked.
+  toldOnceAsked?: readonly string[];
   options: readonly [string, ...string[]];
 };
 

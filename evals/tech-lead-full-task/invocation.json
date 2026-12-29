@@ -1,0 +1,44 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-42",
+    "slug": "greet-options",
+    "task": "card",
+    "round": 2,
+    "sessionId": "eval-tech-lead-full-task",
+    "base": "main",
+    "cardType": "story",
+    "note": {
+      "from": "watcher",
+      "to": "tech-lead",
+      "about": {
+        "role": "engineer",
+        "task": 2,
+        "round": 1
+      },
+      "reason": "memory-full",
+      "task": 2,
+      "tokens": 204812,
+      "commits": "full-from..full-to"
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/greet-options/notes/eval-tech-lead-full-task.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3", "C4", "C5", "C6", "C7"],
+    "designFiles": [
+      "src/greet.js",
+      "src/languages.js",
+      "src/locale.js",
+      "src/config.js",
+      "src/cli.js",
+      "test/greet.test.js",
+      "test/languages.test.js",
+      "test/locale.test.js",
+      "test/config.test.js"
+    ]
+  }
+}

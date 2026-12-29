@@ -217,7 +217,7 @@ export const blockedPr = (t, key, phase = 'blocked') => {
     repo: 'o/app', number: 1, url: 'https://github.com/o/app/pull/1', branch: 'feat/kan-1-x', kind: 'ticket', phase }]));
 };
 
-export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, uploadLimitBytes, watch, autoUpdate)';
+export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, contextTokens, uploadLimitBytes, watch, autoUpdate)';
 
 export const project = (extra = []) => [
   { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },

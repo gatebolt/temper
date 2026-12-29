@@ -11,6 +11,7 @@ import { designPath, planPath } from '../../lib/team/core/card-files.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
 import { blockIfCutOff } from '../../lib/watch/cut-off-cards.ts';
 import { memoOf } from '../../lib/watch/options.ts';
+import { cardsOn } from '../../lib/watch/sub-tickets.ts';
 import { IDENTITY } from './board-fixture.mjs';
 import { cardRepo, git, write } from './card-repo.mjs';
 import { fakeBin } from './fake-bin.mjs';
@@ -56,7 +57,7 @@ export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git c
 export const report = (example = 0, ...edits) => ({ report: example, edits });
 const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 
-const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}
+export const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}
 - Model: Sonnet — an ordinary change
 - Files: ${code}, ${test}
 - Tests: ${test}
@@ -65,9 +66,9 @@ const designOf = (...tasks) => ['## Files', '', ...tasks.flatMap(({ code, test }
   `- ${code} — new — turns rows into CSV`, `- ${test} — new — tests it`,
 ])].join('\n');
 
-const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
+export const architectOf = (...tasks) => [writeFile(designPath(SLUG), designOf(...tasks)), commit(designPath(SLUG)), report()];
 const techLeadOf = (...tasks) => [writeFile(planPath(SLUG), planOf(...tasks)), commit(planPath(SLUG)), report()];
-const engineerOf = ({ code, test }) => [
+export const engineerOf = ({ code, test }) => [
   writeFile(test, `import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toCsv } from '../${code}';
@@ -190,8 +191,8 @@ function watcherFor({ base }, fake, limits) {
   const o = {
     home, env, paths, claude, pluginDir: ROOT, now: () => Date.now() + clock.ahead, kaneo: { url: fake.url },
     limits: {
-      quietMs: 15 * 60_000, killGraceMs: 300, cardCostLimitUsd: null, uploadLimitBytes: 10 * 1024 * 1024,
-      treeLimitBytes: 10 * 1024 * 1024, ...limits,
+      quietMs: 15 * 60_000, contextTokens: 200_000, killGraceMs: 300, cardCostLimitUsd: null,
+      uploadLimitBytes: 10 * 1024 * 1024, treeLimitBytes: 10 * 1024 * 1024, ...limits,
     },
     secrets: () => m.secrets, post: (line) => posts.push(line), noteOnce: (line) => posts.push(line),
   };
@@ -224,7 +225,7 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
   watcher.script(teamScript('KAN-1', { work }));
   const board = createBoard({ client: o.client, projectId: project.id, workspaceId: 'ws1', events: o.post,
     fetch: (...args) => t.fetch(...args) });
-  const ctx = { ...repo.ctx, host: github.host, board, projectId: project.id, workspaceId: 'ws1', name: 'KAN', cards: [] };
+  const ctx = { ...repo.ctx, host: github.host, board, projectId: project.id, workspaceId: 'ws1', name: 'KAN', cards: [], subTickets: [] };
   const [task] = tasks;
   // As the watcher does before it claims.
   const isBlockedAsCutOff = async (card) => {
@@ -234,13 +235,13 @@ export async function buildRig({ card = {}, under, others = [], files = {}, work
   const t = {
     ...repo, ...watcher, fake, github, ctx, task, build: null, fetch: globalThis.fetch, usersBoard: kaneo.usersBoard,
     async claim() {
-      ctx.cards = await board.listCards();
+      Object.assign(ctx, await cardsOn(board));
       const card = ctx.cards.find(({ id }) => id === task.id);
       t.build = (await isBlockedAsCutOff(card)) ? null : await claimCard(o, m, ctx, card);
       return t.build;
     },
     async poll() {
-      ctx.cards = await board.listCards();
+      Object.assign(ctx, await cardsOn(board));
       await t.build.backUp();
       return t.build.tick(ctx);
     },

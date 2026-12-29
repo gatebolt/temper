@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
-import type { Finding, Invocation, Note, RetryNote } from '../lib/team/core/types.ts';
+import type { Finding, Invocation, MemoryFullNote, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
@@ -132,6 +132,34 @@ test('a case file takes a note that asks for a decision', () => {
   assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
 });
 
+for (const [what, facts] of [
+  ['its size and commits', { tokens: 210_000, commits: '4f1c2ab..9e8d7c6' }],
+  ['an unknown size and no commits', { tokens: null, commits: null }],
+] satisfies [string, Pick<MemoryFullNote, 'tokens' | 'commits'>][]) {
+  test(`a case file takes a full memory with ${what}, for the Tech lead and for the role itself`, () => {
+    const { from, to, about } = header;
+    const note: Note = { from, to, about, reason: 'memory-full', task: 2, ...facts };
+    const retryNotes: RetryNote[] = [
+      { reason: 'task-split', to, about },
+      { reason: 'memory-full', to, about, ...facts },
+    ];
+    const evalCase = { ...architectCase, invocation: { ...invocation, note, retryNotes, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
+for (const ticket of ['EVAL-2', null]) {
+  test(`a case file takes a split card, ${ticket === null ? 'without' : 'with'} the ticket of its piece`, () => {
+    const { from, to, about } = header;
+    const note: Note = { from, to, about, reason: 'plan-piece', name: 'Import', criteria: ['C2'], ticket };
+    const pieces = [{ name: 'Import', criteria: ['C2'], ticket, isLeftOut: ticket !== null }];
+    const droppedTasks = ticket === null ? [] : [2, 3];
+    const retryNotes: RetryNote[] = [{ reason: 'card-split', to, about, pieces, criteria: ['C1', 'C2'], droppedTasks }];
+    const evalCase = { ...architectCase, invocation: { ...invocation, note, retryNotes, notePath: 'n.md' } };
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  });
+}
+
 const comment = { n: 1, author: 'ana', text: 'Rename it', place: { file: 'lib/a.ts', line: 3 }, decided: null };
 
 test('a case file takes a note with comments on a pull request', () => {
@@ -164,6 +192,8 @@ for (const [what, note] of [
   ['about task 0', { ...questionNote, about: { role: null, task: 0, round: 1 } }],
   ['about a role that does not exist', { ...questionNote, about: { role: 'manager', task: 1, round: 1 } }],
   ['about round 0', { ...questionNote, about: { role: null, task: 1, round: 0 } }],
+  ['about a full memory on no task', { ...header, reason: 'memory-full', task: 'card', tokens: null, commits: null }],
+  ['about a piece with no criteria', { ...header, reason: 'plan-piece', name: 'Import', criteria: [], ticket: null }],
   ['quiet for no time', { ...quietNote, quietMinutes: 0 }],
 ] as const) {
   test(`a note ${what} is refused`, () => {

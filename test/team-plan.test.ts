@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addedTask,
+  changedDroppedTask,
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
@@ -9,6 +10,7 @@ import {
   readAcceptedPlan,
   readPlan,
   renumberedStartedTask,
+  splitTaskProblem,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
 
@@ -16,6 +18,7 @@ const AGAINST = {
   cardType: 'story',
   designFiles: ['lib/csv.ts', './lib/old.ts', 'test/csv.test.ts'],
   criteria: ['C1', 'C2'],
+  mustCover: ['C1', 'C2'],
 } as const satisfies Parameters<typeof readPlan>[1];
 const MODEL = '- Model: Sonnet — a new module';
 const FILES = '- Files: lib/csv.ts, test/csv.test.ts';
@@ -211,6 +214,13 @@ for (const [what, markdown, reason] of [
   });
 }
 
+test('readPlan: a criterion that a task may name need not be covered', () => {
+  const onlyFirst = task(1, MODEL, FILES, TESTS, '- Criteria: C1');
+  const read = readPlan(onlyFirst, { ...AGAINST, mustCover: ['C1'] });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.deepEqual(read[0].criteria, ['C1']);
+});
+
 test('readPlan: an unclosed code block is refused, not silently skipped', () => {
   assert.deepEqual(readPlan(`${WHOLE}\n\`\`\`\n### Task 2: hidden`, AGAINST), {
     refused: 'the code block opened on line 6 is never closed',
@@ -259,6 +269,19 @@ for (const [what, after, problem] of [
   });
 }
 
+const TASK_2_KEPT = 'task 2 was taken out and is not built, but the plan must keep it as it is';
+for (const [what, after, problem] of [
+  ['the same tasks', [planned(1), planned(2)], null],
+  ['another first task and a third', [planned(1, { name: 'Another' }), planned(2), planned(3)], null],
+  ['another name for it', [planned(1), planned(2, { name: 'Another' })], TASK_2_KEPT],
+  ['other files for it', [planned(1), planned(2, { files: ['lib/more.ts'] })], TASK_2_KEPT],
+  ['no second task', [planned(1)], TASK_2_KEPT],
+] satisfies [string, PlanTask[], string | null][]) {
+  test(`changedDroppedTask: with task 2 taken out, a plan with ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    assert.equal(changedDroppedTask(new Set([2]), [planned(1), planned(2)], after), problem);
+  });
+}
+
 test('droppedStartedTask: a started task may change, but its number stays', () => {
   const started = [planned(1), planned(2)];
   assert.equal(droppedStartedTask(started, [planned(1), planned(2, { name: 'Another' })]), null);
@@ -277,6 +300,45 @@ test('renumberedStartedTask: a started task may get another name, but not anothe
     'task 2 has been started, so it must keep its number: the plan now has it as task 3',
   );
 });
+
+const SPLIT_IN_TWO = [
+  planned(1),
+  planned(2, { name: 'Part 2, the reading' }),
+  planned(3, { name: 'Part 2, the writing' }),
+  planned(4, { name: 'Part 3' }),
+];
+for (const [what, after, into, problem] of [
+  ['two, with the later task one higher', SPLIT_IN_TWO, 2, null],
+  [
+    'two, under its old name',
+    [planned(1), planned(2), planned(3, { name: 'New' }), planned(4, { name: 'Part 3' })],
+    2,
+    null,
+  ],
+  ['three, with too few tasks', SPLIT_IN_TWO, 3, 'split-into is 3, so the plan must have 5 tasks, but it has 4'],
+  [
+    'two, with too many tasks',
+    [...SPLIT_IN_TWO, planned(5)],
+    2,
+    'split-into is 2, so the plan must have 4 tasks, but it has 5',
+  ],
+  [
+    'two, with the later task under another name',
+    SPLIT_IN_TWO.with(3, planned(4, { name: 'Another' })),
+    2,
+    'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Part 3',
+  ],
+  [
+    'two, with the later task at its old number',
+    [planned(1), planned(2), planned(3), planned(4, { name: 'Part 2, the writing' })],
+    2,
+    'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Part 3',
+  ],
+] satisfies [string, PlanTask[], number, string | null][]) {
+  test(`splitTaskProblem: task 2 of 3 split into ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    assert.equal(splitTaskProblem([planned(1), planned(2), planned(3)], after, { task: 2, into }), problem);
+  });
+}
 
 test('addedTask: names the first task that the plan did not have', () => {
   const before = [planned(1), planned(2)];

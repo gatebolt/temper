@@ -38,6 +38,7 @@ export type Party = (typeof PARTIES)[number];
 export type About = { role: Role | null; task: TaskRef; round: number };
 export type NoteHeader = { from: Party; to: Role; about: About };
 export type Questions = [string, ...string[]];
+export type Criteria = readonly [string, ...string[]];
 export type Note = NoteHeader &
   (
     | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
@@ -63,6 +64,10 @@ export type Note = NoteHeader &
     | { reason: 'question'; questions: Questions }
     | { reason: 'decision-needed'; why: string; mayMakeCard: boolean; open: [string, ...string[]] }
     | { reason: 'changes-requested'; comments: [RequestedChange, ...RequestedChange[]] }
+    // The Tech lead splits the task.
+    | { reason: 'memory-full'; task: number; tokens: number | null; commits: ReviewRange | null }
+    // The Tech lead plans the next piece of a split card.
+    | { reason: 'plan-piece'; name: string; criteria: Criteria; ticket: string | null }
   );
 export type PrComment = {
   id: string; // 'comment-12', 'review-12' or 'line-12': GitHub numbers each of its three lists by itself
@@ -148,7 +153,27 @@ export type FailedTryNote = {
   about: About;
   why: string;
 };
-export type RetryNote = FailedTryNote | Decision | Answered;
+// For the fresh session of a role that goes on after a full one.
+export type MemoryFullNote = {
+  reason: 'memory-full';
+  to: Role;
+  about: About;
+  tokens: number | null; // null: not known
+  commits: ReviewRange | null; // null: it committed nothing
+};
+export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
+export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
+export type PieceInNote = PieceOfCard & { isLeftOut: boolean };
+// `criteria` are all that count, whatever the card says since it was split.
+export type CardSplitNote = {
+  reason: 'card-split';
+  to: Role;
+  about: About;
+  pieces: readonly PieceInNote[];
+  criteria: readonly string[];
+  droppedTasks: readonly number[];
+};
+export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
 export type Answered = {
   reason: 'answered';
   from: Party;

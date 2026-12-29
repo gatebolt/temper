@@ -1,15 +1,15 @@
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runGit } from '../lib/safe-git.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../lib/team/core/handoff-name.ts';
 import type { Refusal } from '../lib/team/core/types.ts';
 import { handoffFacts, type CaseFiles, type EvalCase } from './eval-case.ts';
+import { EVAL_START, keptPlanProblem } from './kept-plans.ts';
 
 export type HandoffCheck = { lines: string[]; refused: boolean };
 type Verdict = { line: string; refused: boolean };
 
-export const EVAL_START = 'eval-start';
 const SCRATCH = '.scratch/';
 const HANDOFF_PATH = /(?:^|\/)\.scratch\/[^/]+\/handoffs\/[^/]+\.md$/;
 
@@ -34,9 +34,11 @@ function handoffVerdict(path: string, cases: readonly EvalCase[]): Verdict {
   const files = filesOf(repo, evalCase.invocation.reviewRange);
   if ('refused' in files) return { line: `${path}: ${files.refused}`, refused: true };
   const read = readHandoff(path, readFileSync(path, 'utf8'), handoffFacts(evalCase, files));
-  return 'refused' in read
-    ? { line: `${path}: ${read.refused}`, refused: true }
-    : { line: `ok ${path}`, refused: false };
+  if ('refused' in read) return { line: `${path}: ${read.refused}`, refused: true };
+  const planProblem = read.kind === 'done' ? keptPlanProblem(repo, read, evalCase) : null;
+  return planProblem === null
+    ? { line: `ok ${path}`, refused: false }
+    : { line: `${path}: ${planProblem}`, refused: true };
 }
 
 function filesOf(repo: string, reviewRange: string | null): CaseFiles | Refusal {
@@ -49,7 +51,7 @@ function filesOf(repo: string, reviewRange: string | null): CaseFiles | Refusal 
 
 function changedFiles(repo: string, range: string): { files: string[] } | Refusal {
   try {
-    const names = execFileSync('git', ['-C', repo, 'diff', '--name-only', range], { encoding: 'utf8', stdio: 'pipe' });
+    const names = runGit(['-C', repo, 'diff', '--name-only', range]);
     return { files: names.split('\n').filter((file) => file !== '' && !file.startsWith(SCRATCH)) };
   } catch (error) {
     return { refused: `git diff ${range} failed in ${repo}: ${String(error)}` };

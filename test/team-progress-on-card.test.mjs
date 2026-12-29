@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { withSplitMade } from '../lib/team/core/decisions/pieces.ts';
 import { progressLines } from '../lib/team/core/ticket/progress.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { placeOnCard } from '../lib/team/progress-on-card.ts';
@@ -13,6 +14,7 @@ import {
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
+import { eventsBefore, FIRST_PIECE, followSplit, splitInto } from './helpers/split-card.ts';
 import { waitFor } from './helpers/wait-for.mjs';
 
 before(openBuildRigs);
@@ -286,9 +288,32 @@ test('a secret in a landing failure is not in PROGRESS, also when the text is cu
   for (let before = 3_400; before <= 3_700; before += 1) {
     const failure = { reason: 'land-failed', detail: `${'x'.repeat(before)}${SECRET}${'y'.repeat(500)}` };
     const events = [{ kind: 'landing-failed', failure }];
-    const { progress } = placeOnCard(on, { events, now: { kind: 'temper' }, next: null });
+    const { progress } = placeOnCard(on, { progress: { plan: null, events }, now: { kind: 'temper' }, next: null });
     assert.doesNotMatch(progress.join('\n'), /xh|hunter/);
     lengths.add(/x+/.exec(lineIn(progress, '- temper'))[0].length);
   }
   assert.ok(lengths.has(3_600) && !lengths.has(3_601), 'some are cut before the secret, some inside it and some after it');
+});
+
+const ON_CARD = { o: { secrets: () => [SECRET] }, card: { ticket: 'KAN-1' }, branch: BRANCH };
+const piecesAfter = (events) =>
+  placeOnCard(ON_CARD, { progress: { plan: FIRST_PIECE, events }, now: { kind: 'temper' }, next: null }).pieces;
+
+test('the sub-tickets are on the card once they are made, and a card that is not split has none', () => {
+  const walk = followSplit();
+  assert.equal(piecesAfter(eventsBefore('tech-lead card r1', walk)), undefined);
+  const split = eventsBefore('engineer 1 r1', walk);
+  assert.equal(piecesAfter(split), undefined);
+  assert.deepEqual(piecesAfter(withSplitMade(split, ['KAN-2', 'KAN-3'])), [
+    { ticket: 'KAN-2', name: 'Export', state: 'being-built' },
+    { ticket: 'KAN-3', name: 'Import', state: 'waiting' },
+  ]);
+});
+
+test("a secret in a sub-ticket's name is not on the card", () => {
+  const fields = splitInto(`2 points — Export ${SECRET} — C1, C2`, '3 points — Import — C3');
+  const split = eventsBefore('engineer 1 r1', followSplit({ rounds: { 'tech-lead card r1': { fields } } }));
+  const [{ name }] = piecesAfter(withSplitMade(split, ['KAN-2', 'KAN-3']));
+  assert.match(name, /^Export ./);
+  assert.ok(!name.includes(SECRET), name);
 });

@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type RoleStep, type Step } from '../lib/team/core/decisions/next-step.ts';
-import {
-  walkOfRebased,
-  walkTheChain,
-  type BranchReports,
-  type Walk,
-} from '../lib/team/core/decisions/walk-the-chain.ts';
+import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
+import { walkOfRebased, walkTheChain, type Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
@@ -16,6 +13,7 @@ import {
   accepted,
   ANSWER,
   answersComments,
+  answersTo,
   blockingFinding,
   CI_FAILED,
   commented,
@@ -38,6 +36,15 @@ import {
   sessionOf,
   type CardOnBranch,
 } from './helpers/going-on.ts';
+import {
+  BOTH_PIECES,
+  FIRST_PIECE,
+  followSplit,
+  PLAN_OF_THREE,
+  roleAfter,
+  SPLIT_REST,
+  TASK_1_FINISHED,
+} from './helpers/split-card.ts';
 
 const BY_A_ROLE = 'words of a role';
 const ASKS = `from: x\nto: user\nabout: x\nsummary: ${BY_A_ROLE}\nquestion: ${BY_A_ROLE}?\ndone`;
@@ -79,7 +86,10 @@ function playedOn({ progress: { plan, events } }: Walk): string[] {
     const step = nextStep({ plan, events: played });
     order.push(nameOf(step));
     if (step.kind === 'land') return order;
-    assert.ok(step.kind !== 'ask-user' && step.kind !== 'ask-question', order.join(', '));
+    assert.ok(
+      step.kind !== 'ask-user' && step.kind !== 'ask-question' && step.kind !== 'wait-for-sub-ticket',
+      order.join(', '),
+    );
     played.push(isAsked(step) ? answerOf(step) : eventAfter(step, {}, undefined));
   }
 }
@@ -137,10 +147,32 @@ const asks = (asker: RoleStep, to: Party): CardEvent => ({
   endCommit: 'the question',
 });
 const ASKED = cardWith([...REVIEWED, asks(ENGINEER_2, 'user')]);
+const FULL = cardWith([
+  ...REVIEWED,
+  {
+    kind: 'memory-full',
+    worker: { role: 'engineer', task: 2, round: 1 },
+    soFar: soFarOf(ENGINEER_2, 'the start'),
+    tip: 'the saved work',
+    tokens: 210_000,
+    next: 'split',
+  },
+]);
 const ASKS_ARCHITECT = asks(ENGINEER_2, 'architect');
 const EXPERT = nextStep({ plan: twoTasks, events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
 const ANSWERED: CardEvent = { kind: 'answered', ...accepted(EXPERT, { fields: { answer: ANSWER } }) };
+const DROPPED = cardWith([
+  ...REVIEWED,
+  {
+    kind: 'piece-dropped',
+    ticket: 'KAN-42',
+    tasks: [2],
+    undone: { from: 'after reviewer 1 r1', to: 'the work taken out' },
+  },
+]);
+const takenOut = commitOf('the work taken out').slice(0, 12);
 const start = commitOf('the start').slice(0, 12);
+const savedWork = commitOf('the saved work').slice(0, 12);
 const engineerEnd = commitOf('after engineer 1 r1').slice(0, 12);
 const engineerStart = commitOf('before engineer 1 r1').slice(0, 12);
 
@@ -215,6 +247,27 @@ for (const [what, card, changed, kept, unclear] of [
     4,
     `The Engineer (task 2, round 1): its commit ${start} is not in the branch`,
   ],
+  [
+    'a full memory whose start is gone',
+    FULL,
+    withoutCommit(FULL, 'the start'),
+    4,
+    `The Engineer (task 2, round 1): its commit ${start} is not in the branch`,
+  ],
+  [
+    'a full memory whose saved work is gone',
+    FULL,
+    withoutCommit(FULL, 'the saved work'),
+    4,
+    `The Engineer (task 2, round 1): its commit ${savedWork} is not in the branch`,
+  ],
+  [
+    'a dropped piece whose undo is gone',
+    DROPPED,
+    withoutCommit(DROPPED, 'the work taken out'),
+    4,
+    `What was taken out of KAN-42: its commit ${takenOut} is not in the branch`,
+  ],
 ] satisfies [string, CardOnBranch, Partial<BranchReports>, number, string][]) {
   test(`the walk stops at the first step that is not proven: ${what}`, () => {
     const walk = walked(card, changed);
@@ -223,6 +276,17 @@ for (const [what, card, changed, kept, unclear] of [
     assert.equal(walk.checked.length, kept);
   });
 }
+
+test('a full memory is proven up to the work that was saved then', () => {
+  const { unclear, provenUpTo } = walked(FULL);
+  assert.deepEqual([unclear, provenUpTo], [null, commitOf('the saved work')]);
+});
+
+test('a dropped piece is proven up to the commit that took its work out', () => {
+  const { unclear, provenUpTo, progress } = walked(DROPPED);
+  assert.deepEqual([unclear, provenUpTo], [null, commitOf('the work taken out')]);
+  assert.deepEqual(progress.events, DROPPED.progress.events);
+});
 
 test('each step that is proven has a line of its own, and no text of a role', () => {
   const { checked, unclear, provenUpTo } = walked(ON_REVIEWED);
@@ -451,6 +515,55 @@ test('a plan and a design that a dropped answer changed are kept, so the task it
   ]);
 });
 
+test('a split whose answer is dropped is kept with its plan, so the second piece is still planned', () => {
+  const built = [
+    ...TASK_1_FINISHED,
+    eventAfter(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), {}, undefined),
+  ];
+  const reviewer = roleAfter({ plan: PLAN_OF_THREE, events: built });
+  const asked = [...built, asks(reviewer, 'tech-lead')];
+  const split = answerOf(roleAfter({ plan: PLAN_OF_THREE, events: asked }), SPLIT_REST);
+  const firstPiece = PLAN_OF_THREE.slice(0, 2);
+  const card = cardWith([...asked, split, { kind: 'round', ...accepted(reviewer) }], firstPiece);
+  const walk = walked(card, { ...withoutLastReport(card), ...CODE });
+  assert.deepEqual(kindsAndNames(walk).slice(-2), ['round engineer 2 r1', 'round tech-lead card r2']);
+  assert.deepEqual(
+    piecesOf(walk.progress)?.map(({ name, state }) => [name, state]),
+    [
+      ['Quoting', 'being-built'],
+      ['Import', 'waiting'],
+    ],
+  );
+  assert.deepEqual(playedOn(walk).slice(0, 2), ['reviewer 2 r1', 'tech-lead card r3']);
+});
+
+test('sub-tickets that are dropped with the newest code are to be made again for the same split', () => {
+  const built = [
+    ...TASK_1_FINISHED,
+    eventAfter(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), {}, undefined),
+  ];
+  const reviewer = roleAfter({ plan: PLAN_OF_THREE, events: built });
+  const asked = [...built, asks(reviewer, 'tech-lead')];
+  const split = answerOf(roleAfter({ plan: PLAN_OF_THREE, events: asked }), SPLIT_REST);
+  const made = withSplitMade([...asked, split], ['KAN-41', 'KAN-42']);
+  const card = cardWith([...made, { kind: 'round', ...accepted(reviewer) }], PLAN_OF_THREE.slice(0, 2));
+  assert.equal(splitToMake(card.progress.events), null);
+  const { events } = walked(card, { ...withoutLastReport(card), ...CODE }).progress;
+  assert.equal(splitToMake(events)?.session, sessionOf('tech-lead card r2'));
+});
+
+test('a dropped answer that only changed the plan is not kept as a piece of its own', () => {
+  const { order, events } = followSplit();
+  const built = events.slice(0, order.indexOf('reviewer 2 r1'));
+  const reviewer = roleAfter({ plan: FIRST_PIECE, events: built });
+  const asked = [...built, asks(reviewer, 'tech-lead')];
+  const answered = answerOf(roleAfter({ plan: FIRST_PIECE, events: asked }), { plan: 'plan.md' });
+  const card = cardWith([...asked, answered, { kind: 'round', ...accepted(reviewer) }], FIRST_PIECE);
+  const walk = walked(card, { ...withoutLastReport(card), ...CODE });
+  assert.equal(kindsAndNames(walk).at(-1), 'round engineer 2 r1');
+  assert.deepEqual(playedOn(walk).slice(0, 2), ['reviewer 2 r1', 'tech-lead card r2']);
+});
+
 test('without a step that gave a plan or a design there is no text of either', () => {
   const { planText: plan, designText: design } = walked(cardBefore('tech-lead card r1'));
   assert.equal(plan, null);
@@ -616,6 +729,24 @@ test('without PROGRESS: a whole card stops before its newest step', () => {
   });
 });
 
+test('without PROGRESS: a split card is found again from its reports', () => {
+  const card = cardWith(followSplit().events, BOTH_PIECES);
+  const splitAccepted = commitOf('after engineer 1 r1');
+  const walk = walkedWithoutProgress(card, {
+    plan: (at) => planText(at === splitAccepted ? FIRST_PIECE : BOTH_PIECES),
+  });
+  assert.deepEqual(kindsAndNames(walk).slice(5), [
+    'round reviewer 2 r1',
+    'round tech-lead card r2',
+    'round engineer 3 r1',
+    'round reviewer 3 r1',
+    'round tech-writer card r1',
+    'base-merged',
+    'round qa card r1',
+  ]);
+  assert.deepEqual(piecesOf(walk.progress), piecesOf(card.progress));
+});
+
 test('without PROGRESS: a question and its answer are found, and the round keeps its start', () => {
   const built: CardEvent = { kind: 'round', ...accepted(ENGINEER_2) };
   const reviewed: CardEvent = { kind: 'round', ...accepted({ ...ENGINEER_2, role: 'reviewer' }) };
@@ -740,7 +871,7 @@ test('a look that was answered stays in the list when a later step is not proven
   const card = cardWith([...LOOKING, looked, { kind: 'round', ...accepted(ENGINEER_2) }]);
   const walk = walked(card, withReport(card, 'engineer', 2, null));
   assert.deepEqual(kindsAndNames(walk).slice(-2), ['place-unclear', 'answered architect card r2']);
-  assert.equal(nextAfter(walk).answers[0].answer, 'Nothing is built.');
+  assert.equal(answersTo(nextAfter(walk))[0].answer, 'Nothing is built.');
 });
 
 const ASKED_ABOUT: Script = { rounds: { 'tech-lead card r2': answersComments('unclear') } };

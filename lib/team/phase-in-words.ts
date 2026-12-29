@@ -14,6 +14,8 @@ export function phaseInWords(phase: Phase): string {
       return 'the gates on main';
     case 'making-card':
       return 'making a new card';
+    case 'making-sub-tickets':
+      return 'making the sub-tickets';
     case 'between':
       return 'between two steps';
     case 'handing-over':
@@ -37,6 +39,8 @@ export function doingInWords(phase: Phase): string {
       return 'temper is running the gates on main';
     case 'making-card':
       return 'temper is making a new card';
+    case 'making-sub-tickets':
+      return 'temper is making the sub-tickets';
     case 'between':
       return 'temper is between two steps';
     case 'handing-over':
@@ -80,12 +84,14 @@ export function whatFailed(phase: Phase): string {
   }
   if (phase.kind === 'trying-again') return `temper could not give ${workerOf(phase.round)} a second try`;
   if (phase.kind === 'making-card') return 'temper could not make and link the new card';
+  if (phase.kind === 'making-sub-tickets') return 'temper could not make the sub-tickets';
   if (phase.kind !== 'saving') return 'temper could not go on with the card';
   return `temper could not put all of the history of ${workerOf(phase.role.round)} on the card`;
 }
 
 export function detailsOf(phase: Phase): string[] {
   if (phase.kind === 'making-card') return [`its title is "${phase.wanted.title}"`];
+  if (phase.kind === 'making-sub-tickets') return [`made so far: ${phase.made.join(', ') || 'none'}`];
   if (phase.kind !== 'saving') return [];
   const { log } = phase.role;
   return [log === null ? 'there is no copy of its log' : `its log is kept at ${log}`];

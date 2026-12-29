@@ -7,32 +7,22 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
-import type { CardEvent, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
-import { handoffName, parseHandoffName } from '../lib/team/core/handoff-name.ts';
-import { expectedAbout, headerLines, replyTo } from '../lib/team/core/parties.ts';
-import { readPlan, type PlanTask } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { ROLES, type HandoffFacts, type Role } from '../lib/team/core/types.ts';
+import { ROLES } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
+import {
+  expectedHandoff,
+  gradersFailedBy,
+  gradersOf,
+  patternOf,
+  reportOf,
+  type Grader,
+} from './helpers/eval-graders.ts';
+import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { tempDir } from './helpers/temp-dir.ts';
-
-type Grader = {
-  name: string;
-  type?: string;
-  tool?: string;
-  input_match?: string;
-  path?: string;
-  pattern?: string;
-  flags?: string;
-  match?: string;
-  before?: { tool: string };
-  after?: { tool: string };
-  target?: string | { source?: string; path?: string };
-};
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CASE_FILES = ['invocation.json', 'prompt.md', 'scaffold.sh', 'scaffold-case.sh', 'case.yaml'];
@@ -44,17 +34,6 @@ const cases = (): { dir: string; name: string; evalCase: EvalCase }[] =>
     name: basename(dir),
     evalCase: readEvalCase(join(dir, 'invocation.json')),
   }));
-
-function gradersOf(dir: string): Grader[] {
-  const graders = join(dir, 'graders');
-  if (!existsSync(graders)) return [];
-  return readdirSync(graders)
-    .filter((file) => file.endsWith('.md'))
-    .map((file) => {
-      const [, frontmatter] = readFileSync(join(graders, file), 'utf8').split(/^---$/m);
-      return { name: file, ...(yaml.load(frontmatter) as Omit<Grader, 'name'>) };
-    });
-}
 
 const toolResult = (content: string) =>
   JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content }] } });
@@ -116,11 +95,6 @@ test('no grader passes on a skill that was only asked for, failed to load or was
     }
   }
 });
-
-function expectedHandoff({ invocation }: EvalCase): string {
-  const { slug, task, role, round, sessionId } = invocation;
-  return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
-}
 
 test('no grader counts one file tool, as a role may read and change files with shell commands', () => {
   const FILE_TOOLS = ['Read', 'Edit', 'Write'];
@@ -186,7 +160,7 @@ test("the second-try case gives the reason that code gives for the first try's r
     testFiles: ['test/greet.test.js'],
     testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
-    isFixRound: true,
+    mayHaveOldTests: true,
     worktree: '/w',
     whyRunsWereLost: null,
     whySkillsWereLost: null,
@@ -257,11 +231,6 @@ for (const { file, clean, dirty } of QUICK_CHECKS)
   });
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
-
-function patternOf(dir: string, file: string): RegExp {
-  const { pattern, flags } = gradersOf(dir).find(({ name }) => name === file)!;
-  return new RegExp(pattern!, flags);
-}
 
 test('the grader of the sources key passes when the first source has the right shape', () => {
   for (const { dir, name, evalCase } of researcherCases()) {
@@ -348,6 +317,10 @@ test('every handoff a case scaffold writes has lines the parser reads', async ()
 
 const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
 const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
+const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
+const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
+const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
+const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
 const ANSWERED = join(EVALS_DIR, 'engineer-answered');
 const QUESTION = join(EVALS_DIR, 'architect-question');
@@ -357,102 +330,30 @@ const CANNOT_TELL = join(EVALS_DIR, 'architect-cannot-tell');
 const QUIET_WORKING = join(EVALS_DIR, 'investigator-quiet-working');
 const QUIET_STUCK = join(EVALS_DIR, 'investigator-quiet-stuck');
 const QUIET_CANNOT_TELL = join(EVALS_DIR, 'investigator-quiet-cannot-tell');
-const WHAT_IS_UNCLEAR: Record<string, string> = {
-  [UNCLEAR_PLACE]: 'The Engineer (task 1, round 1): its report is not in the branch',
-  [CANNOT_TELL]: 'QA (the whole card, round 1): its report is not in the branch',
-};
 
-function outputOf(workspace: string, command: string, args: string[]): string {
-  const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
-  assert.equal(status, 0, stderr);
-  return stdout;
-}
+const STARTED_CASES = [
+  RENAME_FIX,
+  OFF_PLAN,
+  DECISION,
+  ANSWERED,
+  QUESTION,
+  THREE_COMMENTS,
+  UNCLEAR_PLACE,
+  CANNOT_TELL,
+  OVERSIZE,
+  FULL_TASK,
+  NEXT_PIECE,
+  FULL_REVIEWER,
+];
 
-const EVENT_OF_OWN_STEP = { 'merge-base': 'base-merged', 'clear-scratch': 'scratch-cleared' } as const;
-
-// Adds the steps that temper itself takes before the role's.
-function runStep(plan: Progress['plan'], events: CardEvent[]): RoleStep {
-  let step = nextStep({ plan, events });
-  while (step.kind === 'merge-base' || step.kind === 'clear-scratch') {
-    events.push({ kind: EVENT_OF_OWN_STEP[step.kind] });
-    step = nextStep({ plan, events });
-  }
-  assert.ok(step.kind === 'run', step.kind);
-  return step;
-}
-
-// The comments of a note, as they came from the pull request.
-function commentsOf({ invocation }: EvalCase): CardEvent[] {
-  const { note } = invocation;
-  if (note?.reason !== 'changes-requested') return [];
-  const [first, ...others] = note.comments.map(({ n, author, text, place }) => ({
-    id: `comment-${n}`,
-    author,
-    text,
-    place,
-  }));
-  return [{ kind: 'ready-to-merge' }, { kind: 'commented', comments: [first, ...others] }];
-}
-
-// Plays the reports a scaffold wrote through the code that decides the next step, so the case starts where a real card
-// would.
-function stepAfterScaffold(dir: string): RoleStep {
-  const { invocation, facts } = readEvalCase(join(dir, 'invocation.json'));
-  const workspace = tempDir('history-');
-  outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
-  const scratch = `.scratch/${invocation.slug}`;
-  const oldestFirst = ['log', '--reverse', '--format=', '--name-only', '--', `${scratch}/handoffs`];
-  const plan = readPlan(readFileSync(join(workspace, scratch, 'plan.md'), 'utf8'), {
-    cardType: invocation.cardType,
-    ...facts,
-  });
-  assert.ok(!('refused' in plan), JSON.stringify(plan));
-  const filesChangedBy: Partial<Record<Role, string[]>> = {
-    engineer: facts.designFiles!,
-    'tech-writer': ['README.md'],
-  };
-  let known: PlanTask[] | null = null;
-  const events: CardEvent[] = [];
-  for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
-    const { role, task, round, note, model, reason } = runStep(known, events);
-    const name = parseHandoffName(file);
-    assert.ok(!('refused' in name), file);
-    assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
-    const text = readFileSync(join(workspace, file), 'utf8');
-    const reviewRange = (/^diff: (.*)$/m.exec(text)?.[1] ?? null) as HandoffFacts['reviewRange'];
-    const changedFiles =
-      reviewRange === null
-        ? (filesChangedBy[role] ?? [])
-        : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
-    const committedFiles = filesChangedBy[role] ?? [];
-    const evalCase = { invocation: { ...invocation, note, reviewRange }, facts } as EvalCase;
-    const handoff = readHandoff(file, text, handoffFacts(evalCase, { changedFiles, committedFiles }));
-    assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
-    if (handoff.kind === 'question') {
-      const soFar: RoundSoFar = { startCommit: '', sessions: ['s1'], failedTries: [], model, reason };
-      events.push({ kind: 'asked', handoff, soFar, endCommit: '' });
-    } else {
-      events.push({ kind: 'round', handoff, startCommit: '', endCommit: '' });
-    }
-    if (role === 'tech-lead') known = plan;
-  }
-  if (nextStep({ plan: known, events }).kind === 'ask-question') {
-    const [answered] = invocation.retryNotes;
-    assert.ok(answered.reason === 'answered' && answered.answer !== null, JSON.stringify(answered));
-    events.push({ kind: 'user-answered', answer: answered.answer, comments: ['m1'] });
-  }
-  events.push(...commentsOf(readEvalCase(join(dir, 'invocation.json'))));
-  const what = WHAT_IS_UNCLEAR[dir];
-  if (what !== undefined) events.push({ kind: 'place-unclear', what });
-  return runStep(known, events);
-}
-
-for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION, THREE_COMMENTS, UNCLEAR_PLACE, CANNOT_TELL])
+for (const dir of STARTED_CASES)
   test(`${basename(dir)} starts with the step and the notes that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
-    const { role, task, round, note, answers } = stepAfterScaffold(dir);
+    const { role, task, round, note, answers, cardSplit } = startAfterScaffold(dir).step;
+    const about = { role, task, round };
+    const splitNotes = cardSplit === null ? [] : [{ reason: 'card-split', to: role, about, ...cardSplit }];
     assert.deepEqual(
-      { role, task, round, note, retryNotes: answers },
+      { role, task, round, note, retryNotes: [...splitNotes, ...answers] },
       {
         role: invocation.role,
         task: invocation.task,
@@ -464,13 +365,6 @@ for (const dir of [RENAME_FIX, OFF_PLAN, DECISION, ANSWERED, QUESTION, THREE_COM
   });
 
 type ReportCase = { dir: string; changedFiles: string[]; reports: { is: string; lines: string[]; passes: boolean }[] };
-
-function passesItsReportGraders(dir: string, text: string): boolean {
-  const report = expectedHandoff(readEvalCase(join(dir, 'invocation.json')));
-  return gradersOf(dir)
-    .filter(({ type, target }) => type === 'regex' && typeof target === 'object' && target.path === report)
-    .every(({ pattern, flags, match }) => new RegExp(pattern!, flags).test(text) === (match !== 'not_contains'));
-}
 
 const PASSED_AFTER = ['test-passed-after-code:', `- ${GREET_TEST} — 3 pass`];
 const LOOKED_AT = ['cause: the command prints nothing', 'evidence:', '- cat src/greet.js — a loop'];
@@ -620,18 +514,11 @@ for (const { dir, changedFiles, reports } of REPORT_CASES)
   for (const { is, lines, passes } of reports)
     test(`${basename(dir)} ${passes ? 'passes' : 'fails'} a report that code accepts, with ${is}`, () => {
       const evalCase = readEvalCase(join(dir, 'invocation.json'));
-      const { invocation } = evalCase;
-      const { note, role } = invocation;
-      const header = headerLines({
-        from: role,
-        to: replyTo(role, invocation),
-        about: expectedAbout(invocation, note),
-      });
-      const text = [...header, 'summary: Done.', ...lines, 'done', ''].join('\n');
+      const text = reportOf(evalCase, lines);
       const files = { changedFiles, committedFiles: changedFiles };
       const read = readHandoff(basename(expectedHandoff(evalCase)), text, handoffFacts(evalCase, files));
       assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
-      assert.equal(passesItsReportGraders(dir, text), passes);
+      assert.equal(gradersFailedBy(dir, expectedHandoff(evalCase), text).length === 0, passes);
     });
 
 for (const dir of [QUIET_WORKING, QUIET_STUCK, QUIET_CANNOT_TELL])

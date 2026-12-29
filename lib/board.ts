@@ -1,6 +1,6 @@
 import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext } from './workflow.ts';
+import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext, separateSubTickets } from './workflow.ts';
 
 export type Card = {
   id: string;
@@ -32,7 +32,7 @@ export type Comment = {
 };
 // One entry of a card's history; a move's eventData names the column slug it went to.
 export type Activity = {
-  type: string; userId?: string | null; eventData?: { newStatus?: string } | null; createdAt: string;
+  type: string; userId?: string | null; eventData?: { oldStatus?: string; newStatus?: string } | null; createdAt: string;
 };
 type Member = { id: string; userId: string; role: string; user?: { email?: string } };
 export type Project = {
@@ -353,16 +353,28 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     await client.request('POST', '/label', { name, color: LABEL_COLOR, workspaceId, taskId: card.id });
   }
 
+  type NewTask = { title: string; description: string; column: string };
+
+  async function postTask({ title, description, column }: NewTask): Promise<Task> {
+    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
+    if (!slug) throw new Error(`no column named ${column}`);
+    return client.request('POST', `/task/${projectId}`, { title, description, priority: 'no-priority', status: slug });
+  }
+
+  // The card alone, without a label. Kaneo makes another one each time.
+  async function createTask(wanted: NewTask): Promise<Pick<Card, 'id' | 'ticket'>> {
+    const { id, number } = await target((await postTask(wanted)).id);
+    await log(number, `created — ${wanted.title}`);
+    return { id, ticket: await ticketOf(number) };
+  }
+
   async function createCard({ type, title, description = '', column = COLUMN.backlog, parent }: {
     type: string; title: string; description?: string; column?: string; parent?: string;
   }) {
     if (!TYPES.includes(type)) {
       throw new Error(`unknown card type ${JSON.stringify(type ?? '')}: use one of ${TYPES.join(', ')}`);
     }
-    const slug = (await columns()).find((c) => sameColumn(c.name, column))?.slug;
-    if (!slug) throw new Error(`no column named ${column}`);
-    const task = await client.request('POST', `/task/${projectId}`,
-      { title, description, priority: 'no-priority', status: slug });
+    const task = await postTask({ title, description, column });
     await attachLabel(task, `type:${type}`);
     if (parent) {
       const parentCard = await target(parent);
@@ -441,9 +453,19 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     if (copies.some((l: LabelRow) => l.name === name)) await log(card.number, `unlabelled — ${name}`);
   }
 
+  async function isLinked({ sourceTaskId, targetTaskId, relationType }: Relation): Promise<boolean> {
+    const relations: Relation[] = await client.request('GET', `/task-relation/project/${projectId}`);
+    return relations.some((there) => there.sourceTaskId === sourceTaskId && there.targetTaskId === targetTaskId
+      && there.relationType === relationType);
+  }
+
   async function link(sourceRef: string, targetRef: string, relationType: string) {
     const [source, dest] = [await target(sourceRef), await target(targetRef)];
-    await client.request('POST', '/task-relation', { sourceTaskId: source.id, targetTaskId: dest.id, relationType });
+    const wanted = { sourceTaskId: source.id, targetTaskId: dest.id, relationType };
+    await client.request('POST', '/task-relation', wanted).catch(async (err) => {
+      // The link can be there already, as when the answer to an earlier try was lost.
+      if (err.status !== 409 || !(await isLinked(wanted))) throw err;
+    });
     await log(source.number, `link — ${relationType} ${await ticketOf(dest.number)}`);
   }
 
@@ -491,7 +513,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   async function nextCard() {
-    return pickNext(await listCards());
+    return pickNext(separateSubTickets(await listCards()).cards);
   }
 
   // The Initiative moves last: a go cut short leaves it where it was, and running it again moves only what is left.
@@ -518,7 +540,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createTask, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }

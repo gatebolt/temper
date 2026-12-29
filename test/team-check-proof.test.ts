@@ -67,7 +67,7 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
     ...found,
     testFiles: [TEST_FILE],
     cardType: 'story',
-    isFixRound: false,
+    mayHaveOldTests: false,
     testFilesAtStart: [TEST_FILE],
     worktree: '/w',
     ...changes,
@@ -318,9 +318,9 @@ refuses(
 
 const EXISTING_RED_TEST = run('failed', { differsInCommit: [CODE_FILE] });
 accepts({
-  what: 'on a fix round, an existing test that failed before the code, its own file unchanged',
+  what: 'on a fix round or a split task, an existing test that failed before the code, its own file unchanged',
   runs: [EXISTING_RED_TEST, run('passed', { changedBeforeRun: [CODE_FILE] })],
-  given: { isFixRound: true },
+  given: { mayHaveOldTests: true },
 });
 refuses(
   `${FAILED_KEY}: ${TEST_FILE} had not changed when ${TEST} failed: write the test, run it with the code undone so that it fails, then put the code back`,
@@ -336,7 +336,7 @@ refuses(
     what: 'on a fix round, an unchanged test that failed only after the code changed',
     runs: [run('failed', { changedBeforeRun: [CODE_FILE] })],
     proof: [TEST_FAILED],
-    given: { isFixRound: true },
+    given: { mayHaveOldTests: true },
   },
 );
 
@@ -346,7 +346,7 @@ refuses(
     what: 'on a fix round, a run that failed because the test file was not there yet',
     runs: [run('failed'), run('passed', { changedBeforeRun: [CODE_FILE, TEST_FILE] })],
     proof: [TEST_FAILED],
-    given: { isFixRound: true, testFilesAtStart: [] },
+    given: { mayHaveOldTests: true, testFilesAtStart: [] },
   },
 );
 

@@ -1,21 +1,18 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
-import {
-  isFailing,
-  type CardEvent,
-  type LandingFailure,
-  type Progress,
-  type WorkForTeam,
-} from '../decisions/history.ts';
-import { turnAfter, type RoleStep, type Step } from '../decisions/next-step.ts';
+import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
+import type { RoleStep, Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
+import { turnAfter } from '../decisions/turn-after.ts';
 import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
-import { dateAndTime, keysLine } from './comments.ts';
+import { backInWords, whyBackToTeam } from './back-to-team.ts';
+import { keysLine } from './comments.ts';
+import { dateAndTime } from './date-and-time.ts';
 import { withInvestigation, type Investigation } from './investigations.ts';
 import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
@@ -29,7 +26,7 @@ type RoleStart = Attachments & {
   note: string | null;
   next: string;
 };
-type RoleEnd = Attachments & {
+export type RoleEnd = Attachments & {
   at: number;
   worker: string;
   sessionId: string;
@@ -63,11 +60,6 @@ const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
-const WHAT_BROKE: Record<LandingFailure['reason'], string> = {
-  'land-failed': 'the gates failed',
-  'ci-failed': 'CI failed on the pull request',
-  conflict: 'the pull request conflicts with the base branch',
-};
 const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
@@ -78,6 +70,10 @@ const WHY_AFTER: Record<EventInFixedWords, string> = {
   'scratch-cleared': 'temper took .scratch/ out of the branch',
   'ready-to-merge': 'the pull request is ready to merge',
   stopped: 'temper stopped',
+  'memory-full': 'the memory of a role was full',
+  'split-made': 'temper made the sub-tickets',
+  'piece-moved': 'you moved a sub-ticket',
+  'piece-dropped': 'temper dropped what was not finished of a sub-ticket',
   'place-unclear': 'temper could not tell where the card was',
 };
 
@@ -89,6 +85,10 @@ export function turnInWords(step: Step): string {
       return 'temper merges the base branch into the branch';
     case 'clear-scratch':
       return 'temper takes .scratch/ out of the branch';
+    case 'drop-piece':
+      return `temper drops what is not finished of ${step.piece.ticket ?? 'a sub-ticket'}`;
+    case 'wait-for-sub-ticket':
+      return 'temper waits for a move of a sub-ticket';
     case 'land':
       return 'temper runs the gates';
     case 'ask-user':
@@ -221,12 +221,8 @@ export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
 }
 
-export function whyBackToTeam(work: WorkForTeam): string {
-  return work.kind === 'commented' ? 'there are new comments on the pull request' : WHAT_BROKE[work.failure.reason];
-}
-
 export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, 'now' | 'next'> {
-  return { now: `${whyBackToTeam(work)}${promiseOf(work, next)}`, next: turnInWords(next) };
+  return { now: backInWords(work, next), next: turnInWords(next) };
 }
 
 // Why the card is where it is, from its last event. Never what a role or a person wrote.
@@ -252,11 +248,6 @@ function outcomeInWords(handoff: DoneHandoff): string {
   if (!isFailing(handoff)) return 'has finished';
   const ids = blockingIn(handoff.findings).map(({ id }) => id);
   return `found ${ids.join(', ') || 'something that fails'}`;
-}
-
-function promiseOf({ kind }: WorkForTeam, next: Step): string {
-  if (kind === 'commented') return ', and the team will read them';
-  return next.kind === 'ask-user' ? '' : ', and temper will fix it';
 }
 
 export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {
@@ -363,6 +354,11 @@ export function temperDid({ steps }: CardStory, at: number, text: string, next: 
 
 export function alsoTold({ steps }: CardStory, at: number, texts: readonly string[]): Pick<CardStory, 'steps'> {
   return { steps: [...steps, ...texts.map((text) => plainStep(at, text))] };
+}
+
+// STATUS remembers by itself what is told once, also after a new start.
+export function isTold({ steps }: CardStory, text: string): boolean {
+  return steps.some((step) => step.text === text);
 }
 
 // `missing` must be redacted already: escaping its markup can hide a secret.

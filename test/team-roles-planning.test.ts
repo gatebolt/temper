@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { commentAnswersIn } from '../lib/team/core/roles/comment-answers.ts';
-import type { HandoffFacts, Note, Role } from '../lib/team/core/types.ts';
+import type { Answered, HandoffFacts, Note, RetryNote, Role } from '../lib/team/core/types.ts';
+import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = { ...STORY_FACTS, designFiles: null, changedFiles: [], committedFiles: [] };
@@ -118,23 +120,40 @@ test('Tech lead: tasks 0 is refused', () => {
 });
 
 for (const points of ['8', '13']) {
-  test(`Tech lead: at ${points} points a split is the whole handoff, with no plan`, () => {
-    const read = techLead(`points: ${points}`, ...SPLIT);
-    assert.ok('fields' in read, JSON.stringify(read));
+  test(`Tech lead: at ${points} points a split comes with the plan of its first piece`, () => {
+    const read = techLead(`points: ${points}`, PLAN, 'tasks: 1', ...SPLIT);
+    assert.ok('kind' in read && read.kind === 'done', JSON.stringify(read));
     assert.equal(read.fields.points, points);
+    assert.deepEqual(piecesIn(read), [
+      { points: 5, name: 'Export to CSV', criteria: ['C1'] },
+      { points: 3, name: 'Import from CSV', criteria: ['C2'] },
+    ]);
   });
 }
 
+const AT_ANY_SIZE = 'when points is 1, 2, 3, 5, 8 or 13';
 const SPLIT_ITEMS = '"split:" then "- <points> points — <name> — C1, C2" lines';
 
 for (const [what, lines, reason] of [
-  ['8 points and no split', ['points: 8'], `split is missing, expected ${SPLIT_ITEMS}, when points is 8 or 13`],
+  [
+    '8 points and no split',
+    ['points: 8', PLAN, 'tasks: 1'],
+    `split is missing, expected ${SPLIT_ITEMS}, when points is 8 or 13`,
+  ],
   ['a split at 5 points', ['points: 5', PLAN, 'tasks: 2', ...SPLIT], 'split is given only when points is 8 or 13'],
-  ['a plan at 8 points', ['points: 8', PLAN, ...SPLIT], 'plan is given only when points is 1, 2, 3 or 5'],
-  ['tasks at 8 points', ['points: 8', 'tasks: 2', ...SPLIT], 'tasks is given only when points is 1, 2, 3 or 5'],
+  [
+    'a split without tasks',
+    ['points: 8', PLAN, ...SPLIT],
+    `tasks is missing, expected "tasks: ${COUNT_SHAPE}", ${AT_ANY_SIZE}`,
+  ],
+  [
+    'a split without a plan',
+    ['points: 8', 'tasks: 2', ...SPLIT],
+    `plan is missing, expected "plan: <value>", ${AT_ANY_SIZE}`,
+  ],
   [
     'a piece in another shape',
-    ['points: 8', 'split:', '- Export to CSV'],
+    ['points: 8', PLAN, 'tasks: 1', 'split:', '- Export to CSV'],
     'split: expected "split:" then "- <points> points — <name> — C1, C2" lines: Export to CSV',
   ],
 ] satisfies [string, string[], string][]) {
@@ -261,8 +280,168 @@ for (const [given, missing] of [
 
 test('Tech lead: an answer with a plan and no points is refused', () => {
   assert.deepEqual(reply('tech-lead', ANSWER, PLAN), {
-    refused: 'tech-lead handoff: plan is given only when points is 1, 2, 3 or 5',
+    refused: `tech-lead handoff: plan is given only ${AT_ANY_SIZE}`,
   });
+});
+
+test('Tech lead: an answer can split the card, with the plan of the first piece', () => {
+  const read = reply('tech-lead', ANSWER, 'points: 8', PLAN, 'tasks: 2', ...SPLIT);
+  assert.ok('fields' in read, JSON.stringify(read));
+});
+
+for (const [missing, lines] of [
+  ['plan', ['tasks: 2', ...SPLIT]],
+  ['tasks', [PLAN, ...SPLIT]],
+  ['split', [PLAN, 'tasks: 2']],
+] satisfies [string, string[]][]) {
+  test(`Tech lead: an answer with 8 points and no ${missing} is refused`, () => {
+    const read = reply('tech-lead', ANSWER, 'points: 8', ...lines);
+    assert.match('refused' in read ? read.refused : '', new RegExp(`^tech-lead handoff: ${missing} is missing, `));
+  });
+}
+
+const PLAN_PIECE: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 2 },
+  reason: 'plan-piece',
+  name: 'Import from CSV',
+  criteria: ['C2'],
+  ticket: null,
+};
+const CARD_SPLIT: RetryNote = {
+  reason: 'card-split',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 1 },
+  pieces: [
+    { name: 'Export to CSV', criteria: ['C1'], ticket: null, isLeftOut: false },
+    { name: 'Import from CSV', criteria: ['C2'], ticket: null, isLeftOut: false },
+  ],
+  criteria: ['C1', 'C2'],
+  droppedTasks: [],
+};
+
+for (const [when, split, start, answer, keys] of [
+  ['that plans the next piece', { note: PLAN_PIECE, retryNotes: [] }, {}, [], 'points, plan, tasks'],
+  [
+    'that answers on a split card',
+    { note: questionTo('tech-lead'), retryNotes: [CARD_SPLIT] },
+    { to: 'engineer', about: 'engineer, task 2, round 1' },
+    [ANSWER],
+    'answer, points, plan, tasks',
+  ],
+] satisfies [string, Pick<HandoffFacts, 'note' | 'retryNotes'>, Parameters<typeof startLines>[1], string[], string][]) {
+  const onSplitCard = (...lines: string[]) =>
+    readHandoff('card.tech-lead.r1.s1.md', handoff(...startLines('tech-lead', start), ...answer, ...lines), {
+      ...facts,
+      ...split,
+    });
+
+  test(`Tech lead ${when}: a piece of 5 points has a plan`, () => {
+    const read = onSplitCard('points: 5', PLAN, 'tasks: 2');
+    assert.ok('fields' in read, JSON.stringify(read));
+  });
+
+  test(`Tech lead ${when}: 8 points stand alone`, () => {
+    const read = onSplitCard('points: 8');
+    assert.ok('fields' in read, JSON.stringify(read));
+  });
+
+  test(`Tech lead ${when}: a plan at 8 points is refused`, () => {
+    assert.deepEqual(onSplitCard('points: 8', PLAN, 'tasks: 2'), {
+      refused: 'tech-lead handoff: plan is given only when points is 1, 2, 3 or 5',
+    });
+  });
+
+  test(`Tech lead ${when}: a second split is an unknown key`, () => {
+    assert.deepEqual(onSplitCard('points: 8', PLAN, 'tasks: 2', ...SPLIT), {
+      refused: `tech-lead handoff: unknown key split; the keys are ${keys}`,
+    });
+  });
+}
+
+const FULL_MEMORY: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: 'engineer', task: 2, round: 1 },
+  reason: 'memory-full',
+  task: 2,
+  tokens: 210_000,
+  commits: '4f1c2ab..9e8d7c6',
+};
+
+function splitOfTask(...lines: string[]): ReturnType<typeof readHandoff> {
+  return splitAfter([], ...lines);
+}
+
+function splitAfter(retryNotes: RetryNote[], ...lines: string[]): ReturnType<typeof readHandoff> {
+  const text = handoff(...startLines('tech-lead', { about: 'engineer, task 2, round 1' }), ...lines);
+  return readHandoff('card.tech-lead.r2.s1.md', text, { ...facts, note: FULL_MEMORY, retryNotes });
+}
+
+const SPLIT_TASK = ['answer: The reading is there, so finish that alone.', PLAN, 'tasks: 4'];
+
+test('Tech lead on a full memory: the report says which task became how many', () => {
+  const read = splitOfTask(...SPLIT_TASK, 'split-into: 2');
+  assert.ok('fields' in read, JSON.stringify(read));
+  assert.deepEqual(splitOf(FULL_MEMORY, read.fields), { task: 2, into: 2 });
+  assert.equal(splitOf(questionTo('tech-lead'), read.fields), null);
+});
+
+const SPLIT_INTO_SHAPE = 'split-into: <a whole number above 0>';
+const LEFT_AS_IT_IS = [...SPLIT_TASK, 'split-into: 1'];
+const ONLY_THE_USER = 'split-into: 1 leaves the task as it is, which only the user can decide: split it, or ask them';
+const SPLIT_KEYS = 'the keys are answer, plan, tasks, split-into';
+for (const [what, lines, reason] of [
+  ['no split-into', SPLIT_TASK, `split-into is missing, expected "${SPLIT_INTO_SHAPE}"`],
+  ['a split into 0', [...SPLIT_TASK, 'split-into: 0'], `split-into: expected "${SPLIT_INTO_SHAPE}": 0`],
+  ['a task left as it is without the word of the user', LEFT_AS_IT_IS, ONLY_THE_USER],
+  ['a split into 02', [...SPLIT_TASK, 'split-into: 02'], `split-into: expected "${SPLIT_INTO_SHAPE}": 02`],
+  ['a split of the card beside it', [...SPLIT_TASK, 'split-into: 2', ...SPLIT], `unknown key split; ${SPLIT_KEYS}`],
+  ['points beside it', [...SPLIT_TASK, 'split-into: 2', 'points: 3'], `unknown key points; ${SPLIT_KEYS}`],
+  ['an answer alone', [SPLIT_TASK[0]], 'plan is missing, expected "plan: <value>"'],
+] satisfies [string, string[], string][]) {
+  test(`Tech lead on a full memory: ${what} is refused`, () => {
+    assert.deepEqual(splitOfTask(...lines), { refused: `tech-lead handoff: ${reason}` });
+  });
+}
+
+const WORD_OF_USER: Answered = {
+  reason: 'answered',
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 2 },
+  questions: ['May task 2 go on as it is?'],
+  answer: 'Yes, go on as it is.',
+  notes: null,
+};
+
+for (const [what, word] of [
+  ['the user answered', WORD_OF_USER],
+  ['the user moved the card to Ready without an answer', { ...WORD_OF_USER, answer: null }],
+] satisfies [string, Answered][]) {
+  test(`Tech lead on a full memory: the task may stay as it is once ${what}`, () => {
+    const read = splitAfter([word], ...LEFT_AS_IT_IS);
+    assert.ok('fields' in read, JSON.stringify(read));
+    assert.deepEqual(splitOf(FULL_MEMORY, read.fields), { task: 2, into: 1 });
+  });
+}
+
+test('Tech lead on a full memory: an answer of the Architect does not let the task stay as it is', () => {
+  const read = splitAfter([{ ...WORD_OF_USER, from: 'architect' }], ...LEFT_AS_IT_IS);
+  assert.deepEqual(read, { refused: `tech-lead handoff: ${ONLY_THE_USER}` });
+});
+
+test('Tech lead: a split into tasks is taken up to any number', () => {
+  assert.ok('fields' in splitOfTask(...SPLIT_TASK, 'split-into: 10'));
+});
+
+test('Tech lead: without a full memory, split-into is an unknown key', () => {
+  assert.deepEqual(techLead('points: 3', PLAN, 'tasks: 2', 'split-into: 2'), {
+    refused: 'tech-lead handoff: unknown key split-into; the keys are points, plan, tasks, split',
+  });
+  const answer = reply('tech-lead', 'answer: Yes.', 'split-into: 2');
+  assert.match('refused' in answer ? answer.refused : '', /unknown key split-into/);
 });
 
 for (const [role, name, workKeys] of [

@@ -12,10 +12,13 @@ import {
 } from './build.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
+import { pieceOfWork } from './core/decisions/piece-of-work.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
+import { endsAsAnswer } from './core/roles/answer.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
+import { subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import {
   atWork,
   cannotLookYet,
@@ -28,7 +31,9 @@ import {
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
+import { asItEnded, lookAtMemory, nextAfter, NOTHING_SEEN, wasStoppedAsFull, type MemoryStep } from './full-memory.ts';
 import { questionToMain } from './main-question.ts';
+import { nearlyFull, tellGoesOn } from './memory-on-card.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
 import {
@@ -52,12 +57,13 @@ type AfterRole = { onCard: StepOnCard; advance: Advance };
 export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Promise<Advance> {
   const next = turnAfterInWords(build.progress, round.step);
   const place = placeOnCard(build, {
-    events: build.progress.events,
+    progress: build.progress,
     now: { kind: 'role', worker: round.step, soFar: soFarOf(round) },
     because: whyTriedAgain(round),
     next,
   });
-  const refused = await announceRole(build, round, { next, place });
+  const subTicket = pieceOfWork(build.progress, round.step)?.ticket ?? null;
+  const refused = await announceRole(build, round, { next, place, subTicket });
   return refused === null ? { phase: { kind: 'announced', round } } : blocked(refused);
 }
 
@@ -69,8 +75,8 @@ export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announce
     const session = await startRole(team, round.order);
     o.post(`${card.ticket} watch: role started — ${workerOf(round)}, on ${round.step.model}`);
     return {
-      phase: { kind: 'running', round, session },
-      changes: { atWork: session, openRound: round, look: NO_LOOK },
+      phase: { kind: 'running', round, session, full: null },
+      changes: { atWork: session, openRound: round, look: NO_LOOK, seenMemory: NOTHING_SEEN },
     };
   } catch (err) {
     if (!(err instanceof RoleNotStarted) || failureForTheWatcher(err) !== null) throw err;
@@ -89,7 +95,8 @@ export async function tellNotStarted({ ticket, ending }: Build, phase: PhaseOf<'
   const { round, tryAgain } = phase;
   const failed = ending === null ? tryAgain : undefined;
   const next = failed === undefined ? null : secondTryInWords(round.step);
-  await ticket.write(roleNotStarted(ticket.story(), { ...phase, worker: workerOf(round), next }));
+  const notStarted = { ...phase, worker: workerOf(round), next };
+  await ticket.write(whereRoleWorks(ticket.story(), (before) => roleNotStarted(before, notStarted)));
   return { phase: failed === undefined ? { kind: 'closing' } : { kind: 'trying-again', round, failed } };
 }
 
@@ -103,6 +110,8 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
     await stopLook(build.look);
     return endRole(build, ctx, phase);
   }
+  const memory = lookAtMemory(build, phase);
+  if (memory !== null) return actOnFullMemory(build, ctx, phase, memory);
   // Before anything is asked of Kaneo: a role that is stuck is stopped although Kaneo is down.
   const { look, ended } = await lookBeside(build, ctx, phase);
   const isTemperStopping = o.signal?.aborted === true;
@@ -112,8 +121,12 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   // No look lasts long enough for its key to be due.
   await o.keys.maybeSwapSessionKey(session.order.invocation.sessionId);
   // A start that had to wait took both of these off the ticket.
-  await ticket.showRole(round.step.role);
-  await ticket.tryToWrite({ ...roleInWords(build, workerOf(round)), prUrl });
+  await ticket.showRole(round.step.role, subTicketOfRole(ticket.story()));
+  const worker = workerOf(round);
+  const { sessionId } = round.order.invocation;
+  const inSession = { at: o.now(), worker, sessionId, context: now.context, limit: o.limits.contextTokens };
+  const warning = whereRoleWorks(ticket.story(), (before) => nearlyFull(before, inSession));
+  await ticket.tryToWrite({ ...roleInWords(build, worker), ...warning, prUrl });
   if (look.unsaved.length === 0) return { phase };
   return { phase, changes: { look: await saveOldestLook(build, ctx, { isLastChance: false }) } };
 }
@@ -124,6 +137,23 @@ function roleInWords(build: Build, worker: string): Pick<CardStory, 'now'> {
   const { trouble, errorText } = hindrance;
   if (trouble.kind === 'wait') return cannotLookYet(worker, trouble, errorText);
   return couldNotLookAt(worker, trouble.why, errorText);
+}
+
+async function actOnFullMemory(
+  build: Build,
+  ctx: Ctx,
+  phase: PhaseOf<'running'>,
+  { full, seen }: MemoryStep,
+): Promise<Advance> {
+  if (full.did === 'carry-on') {
+    await tellGoesOn(build, phase.round, full);
+    return { phase, changes: { seenMemory: seen } };
+  }
+  // First, as the ending after an error must still know why the role was stopped.
+  const stopping = { ...phase, full };
+  build.phase = stopping;
+  await Promise.all([phase.session.stop(), stopLook(build.look)]);
+  return endRole(build, ctx, stopping);
 }
 
 async function endStuckRole(
@@ -145,11 +175,13 @@ export function endRole(
   phase: PhaseOf<'running'>,
   stuckBecause: string | null = null,
 ): Advance {
-  const { round, session } = phase;
-  const ended = session.poll();
-  if (ended.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
-  const { onTeam: card, progress, waitsInARow } = build;
-  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow, stuckBecause };
+  const { round, session, full } = phase;
+  const end = session.poll();
+  if (end.state === 'running') throw new Error(`${workerOf(round)} is still at work`);
+  const { onTeam: card, progress, waitsInARow, seenMemory } = build;
+  const seen = { stuckBecause, full, compactionsSeen: seenMemory.compactions };
+  const team = { card, progress, worktree: worktreeOf(build), repo: ctx.host.repo, waitsInARow, ...seen };
+  const ended = full === null ? end : asItEnded(build.o, team, round, end);
   const role = settleEndedRole(build, team, round, ended);
   const ending: Ending | null = build.ending ?? (role.problem === null ? null : { kind: 'block', needs: role.problem });
   if (build.ending === null) holdOtherCards(build, ctx, role);
@@ -157,13 +189,26 @@ export function endRole(
   // The build itself gets these events only once this advance is entered.
   if (changes?.progress !== undefined) replyAfterRole(build, changes.progress.events);
   const waits = { waitsInARow: role.result.kind === 'unavailable' ? waitsInARow + 1 : 0 };
-  const lookAtEnd = lookOfEndedRole(build, ctx, phase);
-  const look = stuckBecause === null ? lookAtEnd : withWhatTemperDid(lookAtEnd, whatTemperDid(role));
+  const look = lookAfterRole(build, ctx, phase, role, stuckBecause);
   return { phase: { kind: 'ended', role }, changes: { ending, ...waits, ...changes, look } };
 }
 
-function whatTemperDid({ ended, tryAgain, round }: EndedRole): TemperDid {
+function lookAfterRole(
+  build: Build,
+  ctx: Ctx,
+  phase: PhaseOf<'running'>,
+  role: EndedRole,
+  stuckBecause: string | null,
+): Look {
+  const look = lookOfEndedRole(build, ctx, phase);
+  const wasLooking = build.look.running !== null;
+  if (stuckBecause === null && (phase.full === null || !wasLooking)) return look;
+  return withWhatTemperDid(look, whatTemperDid(role));
+}
+
+function whatTemperDid({ ended, tryAgain, round, full }: EndedRole): TemperDid {
   if (!ended.stoppedByWatcher) return 'role-had-ended';
+  if (wasStoppedAsFull(full)) return nextAfter(full) === null ? 'stopped-card' : 'memory-was-full';
   if (tryAgain !== null) return 'tries-again';
   return round.failedTries.length > 0 ? 'gives-up' : 'stopped-card';
 }
@@ -179,7 +224,7 @@ function holdOtherCards({ m, card }: Build, { projectId }: Ctx, { result }: Ende
 // Before the history is saved, so that whatever stops the card then, what the role reported still counts.
 function afterReport({ o, onTeam, progress }: Build, role: EndedRole): Advance['changes'] {
   const event = eventOf(role);
-  if (event === null) return {};
+  if (event === null) return role.isWorkSaved ? { isWorkSaved: true } : {};
   const wanted = role.accepted === null ? null : newCardIn(role.accepted.handoff);
   return {
     progress: { plan: role.plan ?? progress.plan, events: [...progress.events, event] },
@@ -191,11 +236,12 @@ function afterReport({ o, onTeam, progress }: Build, role: EndedRole): Advance['
 }
 
 // Null when temper did not accept the report, or could not read the worktree: the round goes on, or stops there.
-function eventOf({ round, result, accepted, asked }: EndedRole): CardEvent | null {
+function eventOf({ round, result, accepted, asked, filled }: EndedRole): CardEvent | null {
+  if (filled !== null) return filled;
   if (asked !== null) return { kind: 'asked', ...asked, soFar: soFarOf(round) };
   if (accepted === null) return null;
   if (failedGatesOf(result).length > 0) return { kind: 'gate-in-doubt', ...accepted };
-  return { kind: round.step.note?.reason === 'question' ? 'answered' : 'round', ...accepted };
+  return { kind: endsAsAnswer(round.step.note) ? 'answered' : 'round', ...accepted };
 }
 
 export async function sayRoleEnded(build: Build, { role }: PhaseOf<'ended'>): Promise<Advance> {
@@ -246,12 +292,13 @@ function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | nul
   const phase = phaseAfter(build, ctx, role);
   const isAskingMain = phase.kind === 'asking-main';
   const next = isAskingMain ? looksAtMain(build.onTeam.base).next : turnInWords(nextStep(build.progress));
-  const place = placeOnCard(build, { events: build.progress.events, now: { kind: 'temper' }, next });
+  const place = placeOnCard(build, { progress: build.progress, now: { kind: 'temper' }, next });
   return { onCard: { next, place }, advance: { phase } };
 }
 
-function phaseAfter(build: Build, ctx: Ctx, { round, result }: EndedRole): Phase {
+function phaseAfter(build: Build, ctx: Ctx, { round, result, filled }: EndedRole): Phase {
   const lastAtWork = workerOf(round);
+  if (filled?.next === 'fresh') return { kind: 'between', lastAtWork, mayHaveFiles: true };
   const { o, card, onTeam, newCard } = build;
   const failed = failedGatesOf(result);
   if (newCard !== null || failed.length === 0) return betweenSteps(build, lastAtWork);

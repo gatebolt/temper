@@ -78,6 +78,29 @@ const BECAUSE = {
   'scratch-cleared': [[{ kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch']],
   'ready-to-merge': [[{ kind: 'ready-to-merge' }, 'the pull request is ready to merge']],
   'place-unclear': [[{ kind: 'place-unclear', what: BY_A_ROLE }, 'temper could not tell where the card was']],
+  'memory-full': [
+    [
+      {
+        kind: 'memory-full',
+        worker: { role: 'engineer', task: 1, round: 1 },
+        soFar: SO_FAR,
+        tip: 'b',
+        tokens: null,
+        next: 'split',
+      },
+      'the memory of a role was full',
+    ],
+  ],
+  'split-made': [[{ kind: 'split-made', tickets: ['KAN-41', 'KAN-42'] }, 'temper made the sub-tickets']],
+  'piece-moved': [
+    [{ kind: 'piece-moved', ticket: 'KAN-42', to: 'held', wasBeingPlanned: false }, 'you moved a sub-ticket'],
+  ],
+  'piece-dropped': [
+    [
+      { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [2], undone: null },
+      'temper dropped what was not finished of a sub-ticket',
+    ],
+  ],
   stopped: [[{ kind: 'stopped', soFar: SO_FAR }, 'temper stopped']],
 } satisfies Record<CardEvent['kind'], [CardEvent, string][]>;
 

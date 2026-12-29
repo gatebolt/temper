@@ -238,6 +238,8 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
         if (!task) return [404, { message: 'not found', code: 'NOT_FOUND' }];
         if (!holds(currentUserId, state.projects.find((x) => x.id === task.projectId)?.workspaceId, 'task:delete')) return denied;
         state.tasks = state.tasks.filter((t) => t !== task);
+        state.relations = state.relations.filter((r) => r.sourceTaskId !== a && r.targetTaskId !== a);
+        state.comments = state.comments.filter((c) => c.taskId !== a);
         return [200, { success: true }];
       }
       case 'GET activity': return [200, state.activity.filter((x) => x.taskId === a)];
@@ -294,6 +296,11 @@ export async function startFakeKaneo({ token, bot = DEFAULT_BOT, keyRequestsPerM
         return [200, { success: true }];
       }
       case 'POST task-relation': {
+        const isThere = (id) => state.tasks.some((t) => t.id === id);
+        if (!isThere(body.sourceTaskId)) return [404, { message: 'Source task not found', code: 'NOT_FOUND' }];
+        if (!isThere(body.targetTaskId)) return [404, { message: 'Target task not found', code: 'NOT_FOUND' }];
+        const isSame = (r) => ['sourceTaskId', 'targetTaskId', 'relationType'].every((field) => r[field] === body[field]);
+        if (state.relations.some(isSame)) return [409, { message: 'This relation already exists', code: 'CONFLICT' }];
         state.addRelation(body.sourceTaskId, body.targetTaskId, body.relationType);
         return [200, state.relations.at(-1)];
       }

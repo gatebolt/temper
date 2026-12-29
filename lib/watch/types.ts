@@ -18,6 +18,7 @@ import type { StopSteps } from './stop-steps.ts';
 
 export type Limits = {
   quietMs: number;
+  contextTokens: number;
   killGraceMs: number;
   backoffMs: number;
   backoffMaxMs: number;
@@ -74,6 +75,8 @@ export type Ctx = {
   clone: string;
   main: string;
   cards: Card[];
+  // Each belongs to the parent that temper split, and is never in `cards`.
+  subTickets: Card[];
   dirty?: boolean;
   refused?: boolean;
 };
@@ -83,6 +86,8 @@ export type CardBuild = {
   readonly claimedOn: Ctx;
   backUp(): Promise<void>;
   tick(ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'>;
+  // Puts those of a split card in the columns of their pieces.
+  moveSubTickets(ctx: Ctx): Promise<void>;
   // `why`: the error that ends the watcher, if one does.
   stop(ctx: Ctx, why: string | null, steps: StopSteps): Promise<void>;
   // Stops like `stop`, for a card that goes elsewhere: it is not Blocked.
@@ -136,6 +141,11 @@ export type Memo = {
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;
+  // Sub-tickets of finished pieces that do not follow their parent to Backlog or Done, so that Kaneo is asked once.
+  putThereByUser: Set<string>;
+  // By card id: sub-tickets that the user took out, so that Kaneo is asked once. `followParents` forgets one that it
+  // moves.
+  takenOutByUser: Set<string>;
   settings: WatchSettings | null;
   ctxs: Ctx[] | null;
   // The card being built was looked at beside a landing, so it can be elsewhere than the cards in `ctxs` say.

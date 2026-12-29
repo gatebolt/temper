@@ -35,7 +35,7 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //   {lateLine: text, after: file}  a detached child that outlives the session and its reap, holding its stdout: the
 //                           text as an assistant message once `file` exists
 //   {exit: code}
-//   {onTerm: {file, ms}}    from now on a SIGTERM writes `file` ms later, then exits 143
+//   {onTerm: {file, ms, code}}  from now on a SIGTERM writes `file` ms later, then exits with `code`, or 143 without one
 //   {transcript: text}      the session's transcript is exactly this text, from now on; null leaves it with none
 //   {prompt: tokens}        an assistant message whose prompt held that many tokens
 //   {compact: tokens}       the context is compacted, from that many tokens; null leaves the size out
@@ -53,7 +53,6 @@ import { pathToFileURL } from 'node:url';
 const argv = process.argv.slice(2);
 const sessionId = argv[argv.indexOf('--session-id') + 1];
 const earlierCalls = existsSync(process.env.FAKE_CLAUDE_LOG) ? readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').split('\\n').filter(Boolean).map(JSON.parse) : [];
-appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const script = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_SCRIPT, 'utf8'));
 const workerOf = (call) => {
   const { task, role } = /\\/handoffs\\/(?<task>[^./]+)\\.(?<role>[^./]+)\\.r/.exec(call.argv[1])?.groups ?? {};
@@ -70,6 +69,7 @@ const transcript = join(transcriptDir, sessionId + '.jsonl');
 let transcriptGiven = false;
 mkdirSync(transcriptDir, { recursive: true });
 writeFileSync(transcript, '');
+appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ pid: process.pid, argv, cwd: process.cwd(), env: process.env }) + '\\n');
 const record = (event) => {
   if (!transcriptGiven) appendFileSync(transcript, JSON.stringify(event) + '\\n');
 };
@@ -197,7 +197,7 @@ for (const a of actions) {
     const code = 'const [,line,file]=process.argv;const t=setInterval(()=>{if(require("fs").existsSync(file)){console.log(line);clearInterval(t)}},20);setTimeout(()=>process.exit(),30000).unref()';
     spawn(process.execPath, ['-e', code, line, a.after], { detached: true, stdio: ['ignore', 'inherit', 'ignore'], env: {} }).unref();
   }
-  else if ('onTerm' in a) process.on('SIGTERM', () => setTimeout(() => { writeFileSync(a.onTerm.file, 'cleaned up'); process.exit(143); }, a.onTerm.ms));
+  else if ('onTerm' in a) process.on('SIGTERM', () => setTimeout(() => { writeFileSync(a.onTerm.file, 'cleaned up'); process.exit(a.onTerm.code ?? 143); }, a.onTerm.ms));
   else if ('exit' in a) process.exit(a.exit);
 }
 `);

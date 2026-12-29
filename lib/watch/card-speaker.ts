@@ -3,8 +3,9 @@ import { prStore } from '../prs.ts';
 import { continueStory, savedStory } from '../team/card-ticket.ts';
 import type { WorkForTeam } from '../team/core/decisions/history.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
+import { whyBackToTeam } from '../team/core/ticket/back-to-team.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
-import { goesBackToTeam, temperStopped, whyBackToTeam } from '../team/core/ticket/story-changes.ts';
+import { goesBackToTeam, temperStopped } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
 import {
   dropFix,

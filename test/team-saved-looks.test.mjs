@@ -3,7 +3,9 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
+import { roleWorksOn, storyOnParent, storyOnSubTicket } from '../lib/team/core/ticket/split-story.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
+import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { NO_LOOK } from '../lib/team/quiet-look.ts';
 import { saveOldestLook } from '../lib/team/saved-looks.ts';
 import { claimed, refuseEdits, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -83,12 +85,41 @@ test('a look that is refused takes no other look with it', async () => {
   const posts = [];
   const build = {
     ticket, card: { ticket: 'KAN-1' }, o: { post: (line) => posts.push(line), secrets: () => [] }, m: {},
-    look: { ...NO_LOOK, unsaved: [lookAt('the Architect'), lookAt('the Engineer')] },
+    look: { ...NO_LOOK, unsaved: [lookAt('the Architect'), lookAt('the Engineer')] }, seenMemory: NOTHING_SEEN,
   };
   while (build.look.unsaved.length > 0) build.look = await saveOldestLook(build, {}, { isLastChance: false });
   assert.deepEqual(story.steps.map(({ text }) => text), ['The Investigator looked at the Engineer, quiet for 15 minutes: failed, no disk']);
   assert.equal(story.investigations.length, 2, 'the card, and one look');
   assert.deepEqual(posts, ['KAN-1 watch: note — the look at the Architect is not on the card: too large']);
+});
+
+test('a look at a role that works on a sub-ticket is on that one, and only its cost is on the parent', async () => {
+  let story = { ...newStory(0), ...roleWorksOn(newStory(0), 'KAN-2') };
+  const ticket = { story: () => story, write: async (changes) => { story = { ...story, ...changes }; } };
+  const ended = {
+    exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '', versions: null, keys: [],
+    usage: { input_tokens: 1, output_tokens: 1, cost_usd: COST }, startedAt: 0, endedAt: 1,
+    context: { peakTokens: 0, windowTokens: null, compactions: [] },
+  };
+  const invocation = { sessionId: 'a-look', note: null, retryNotes: [] };
+  const look = {
+    at: 0, worker: 'the Engineer (task 1)', about: { role: 'engineer', task: 1 }, quietMinutes: 15, running: null,
+    verdict: { result: 'working', cause: 'a slow test', evidence: [] }, stopBecause: null, temperDid: 'left-alone',
+    metOutage: false, session: { order: { invocation }, startMessage: 'look', ended, report: 'it works', log: null },
+  };
+  const noFiles = async () => ({ links: [], missing: [] });
+  const build = {
+    ticket, card: { id: 'c1', ticket: 'KAN-1' }, o: { post() {}, secrets: () => [] }, m: { timeEntries: new Map() },
+    files: { attachStartMessage: noFiles, attachHistory: noFiles, deleteLocalCopies() {} },
+    look: { ...NO_LOOK, unsaved: [look] }, seenMemory: NOTHING_SEEN,
+  };
+  await saveOldestLook(build, { board: { timeEntry: async () => {} } }, { isLastChance: false });
+  const onSubTicket = storyOnSubTicket('KAN-1', story, 'KAN-2');
+  assert.equal(onSubTicket.investigations[0], 'card: KAN-2');
+  assert.deepEqual([onSubTicket.investigations.length, onSubTicket.notes.length, onSubTicket.reports.length], [2, 1, 1]);
+  const { steps, notes, reports, investigations } = storyOnParent('KAN-1', story);
+  assert.deepEqual([steps.map(({ cost }) => cost), notes, reports, investigations], [[COST], [], [], []]);
+  assert.match(steps[0].text, /^KAN-2: The Investigator looked at the Engineer \(task 1\)/);
 });
 
 test('a look that Kaneo refuses for good does not come back when the card is stopped right after it', async () => {

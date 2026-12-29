@@ -122,6 +122,8 @@ test('the new card is still to be made until a role has started', () => {
   assert.deepEqual(newCardToMake([round, stop, { kind: 'retried' }, stop], STOPPED), wanted);
   assert.equal(newCardToMake([round, { kind: 'stopped', soFar }], atWork(ENGINEER)), null);
   assert.equal(newCardToMake([round, { kind: 'stopped', soFar }, { kind: 'retried' }, stop], STOPPED), null);
+  const full: CardEvent = { kind: 'memory-full', worker: ENGINEER, soFar, tip: 'c2', tokens: null, next: 'split' };
+  assert.equal(newCardToMake([round, full, stop], BETWEEN), null, 'the Engineer was full after it was made');
   assert.equal(newCardToMake([round, ...TO_ENGINEER, stop], BETWEEN), null);
   assert.equal(newCardToMake([round, stop, { kind: 'place-unclear', what: 'x' }], BETWEEN), null);
 });

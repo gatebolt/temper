@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { inertOnGithub, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { DoneHandoff, Finding, Role, TaskRef } from '../lib/team/core/types.ts';
+import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
+import { taskFor } from './helpers/split-card.ts';
+
+const IMPORT_AND_PRINT = [...IMPORT_PLANNED['tech-lead card r2'], taskFor(4, 'C4')];
 
 function round(role: Role, task: TaskRef, summary: string, findings: Finding[] = []): CardEvent {
   return {
@@ -36,7 +40,7 @@ test('the review record lists what each task did, then the minor findings', () =
   const blocking: Finding = { id: 'C1', severity: 'blocking', location: 'lib/a.ts:8', text: 'loses a row' };
   const rounds = [...ROUNDS, round('reviewer', 2, 'one name', [minor]), round('check', 'card', 'no', [blocking])];
   assert.equal(
-    reviewRecord(rounds),
+    reviewRecord({ plan: null, events: rounds }),
     [
       'What each task did:',
       '- The Engineer (task 1, round 1): added the export button',
@@ -44,6 +48,24 @@ test('the review record lists what each task did, then the minor findings', () =
       '',
       'Minor findings:',
       '- The Reviewer (task 2, round 1): minor: R1 rename rows',
+    ].join('\n'),
+  );
+});
+
+test('the review record names what was taken out with its criteria, and has nothing of a dropped task', () => {
+  const half = stoppedAtWork(upTo('reviewer 2 r1', IN_THREE, IMPORT_PLANNED));
+  const progress = upTo('land', moved(half, 'KAN-3', 'left-out'), { 'tech-lead card r3': IMPORT_AND_PRINT });
+  assert.equal(
+    reviewRecord(progress),
+    [
+      'Taken out before it was finished, so its criteria were not checked:',
+      '- KAN-3 (Import): C2, C3',
+      '',
+      'What each task did:',
+      '- The Engineer (task 1, round 1): Did the job.',
+      '- The Engineer (task 4, round 1): Did the job.',
+      '',
+      'No minor findings.',
     ].join('\n'),
   );
 });
@@ -66,7 +88,8 @@ for (const [what, first, second, shown] of [
   ['that is open and was not listed again is still shown', NAME, secondReview('still', []), ['task 1, round 1']],
 ] satisfies [string, Finding, CardEvent, string[]][]) {
   test(`a finding ${what}`, () => {
-    const lines = reviewRecord([round('reviewer', 1, 'look', [first]), { kind: 'base-merged' }, second]).split('\n');
+    const events: CardEvent[] = [round('reviewer', 1, 'look', [first]), { kind: 'base-merged' }, second];
+    const lines = reviewRecord({ plan: null, events }).split('\n');
     assert.deepEqual(
       lines.filter((line) => line.includes('R2')),
       shown.map((where) => `- The Reviewer (${where}): minor: R2 rename rows`),
@@ -76,7 +99,7 @@ for (const [what, first, second, shown] of [
 
 test('two findings with the same id in separate reviews are both shown', () => {
   const later = round('reviewer', 1, 'another fix', [{ ...NAME, text: 'split the file' }]);
-  const record = reviewRecord([round('reviewer', 1, 'look', [NAME]), later]);
+  const record = reviewRecord({ plan: null, events: [round('reviewer', 1, 'look', [NAME]), later] });
   assert.match(record, /R2 rename rows/);
   assert.match(record, /R2 split the file/);
 });
@@ -103,5 +126,5 @@ test('text that GitHub does not act on stays as it is', () => {
 });
 
 test('the review record says when there are no minor findings', () => {
-  assert.ok(reviewRecord(ROUNDS).endsWith('\n\nNo minor findings.'));
+  assert.ok(reviewRecord({ plan: null, events: ROUNDS }).endsWith('\n\nNo minor findings.'));
 });

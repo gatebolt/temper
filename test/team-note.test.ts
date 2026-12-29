@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFindings } from '../lib/team/core/findings.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { findingIdsOf, isFixRound, noteFileText, noteText } from '../lib/team/core/note.ts';
-import { retryNoteText } from '../lib/team/core/retry-note.ts';
+import { findingIdsOf, isFixRound, mayHaveOldTests, noteFileText, noteText } from '../lib/team/core/note.ts';
+import { hasWordOfUser, retryNoteText } from '../lib/team/core/retry-note.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { Answered, Finding, HandoffFacts, Note, NoteHeader, RetryNote } from '../lib/team/core/types.ts';
+import type {
+  Answered,
+  CardSplitNote,
+  Finding,
+  HandoffFacts,
+  MemoryFullNote,
+  Note,
+  NoteHeader,
+  RetryNote,
+} from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const about = { role: null, task: 2, round: 1 } as const;
@@ -173,6 +182,16 @@ const texts: readonly [string, Note, string][] = [
     { ...header, reason: 'wip-saved', commit: '4f1c2ab' },
     `WIP saved:\n${headerText}\ncommit: 4f1c2ab`,
   ],
+  [
+    'a memory-full note',
+    { ...header, reason: 'memory-full', task: 2, tokens: 210_000, commits: '4f1c2ab..9e8d7c6' },
+    `Memory full:\n${headerText}\nsize: 210000 tokens\ncommits: 4f1c2ab..9e8d7c6`,
+  ],
+  [
+    'a memory-full note with an unknown size and no commits',
+    { ...header, reason: 'memory-full', task: 2, tokens: null, commits: null },
+    `Memory full:\n${headerText}\nsize: unknown\ncommits: none`,
+  ],
   ['a root-cause note', { ...header, reason: 'root-cause' }, `Root cause:\n${headerText}`],
   [
     'an investigate note',
@@ -227,6 +246,16 @@ const texts: readonly [string, Note, string][] = [
       lastLook: null,
     },
     `Quiet session:\n${headerText}\nquiet for: 1 minute\nrunning now: none\nlog: ~/.claude/projects/x/3f2a.jsonl\nworktree: /w/.claude/worktrees/kan-1-export-csv\nlast look: none`,
+  ],
+  [
+    'a note about the next piece without a ticket',
+    { ...header, reason: 'plan-piece', name: 'Import\nfrom CSV', criteria: ['C3', 'C4'], ticket: null },
+    `Plan the next piece:\n${headerText}\npiece: Import from CSV — C3, C4`,
+  ],
+  [
+    'a note about the next piece with its ticket',
+    { ...header, reason: 'plan-piece', name: 'Import from CSV', criteria: ['C3'], ticket: 'KAN-14' },
+    `Plan the next piece:\n${headerText}\npiece: Import from CSV (KAN-14) — C3`,
   ],
 ];
 
@@ -293,6 +322,119 @@ test('a try that could not be started is told, and that it left no work', () => 
     'what to do: your job as it was. The last session never ran, so it left no work.',
   ]);
 });
+
+for (const [what, facts, size, commits] of [
+  [
+    'its size and commits',
+    { tokens: 210_000, commits: '4f1c2ab..9e8d7c6' },
+    'size: 210000 tokens',
+    'commits: 4f1c2ab..9e8d7c6',
+  ],
+  ['an unknown size and no commits', { tokens: null, commits: null }, 'size: unknown', 'commits: none'],
+] satisfies [string, Pick<MemoryFullNote, 'tokens' | 'commits'>, string, string][]) {
+  test(`a role that goes on after a full memory is told so, with ${what}`, () => {
+    const { to, about } = refused;
+    assert.deepEqual(retryNoteText({ reason: 'memory-full', to, about, ...facts }).split('\n'), [
+      'Memory full:',
+      ...refusedLines.slice(1, 4),
+      size,
+      commits,
+      'why: the memory of the last session in this round was full',
+      'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each file with uncommitted changes that your role may not change. Run again each command that your report gives as proof.',
+    ]);
+  });
+}
+
+const taskSplit: RetryNote = { reason: 'task-split', to: refused.to, about: refused.about };
+
+test('a role on a split task is told that its test or code can be there from before', () => {
+  assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
+    'Split task:',
+    ...refusedLines.slice(1, 4),
+    "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.",
+  ]);
+});
+
+for (const [what, tickets, pieces] of [
+  ['without tickets', [null, null], ['- Export — C1, C2', '- Import — C3']],
+  ['with tickets', ['KAN-13', 'KAN-14'], ['- Export (KAN-13) — C1, C2', '- Import (KAN-14) — C3']],
+] as const) {
+  test(`a role on a split card is told its pieces and the criteria that count, ${what}`, () => {
+    const cardSplit: CardSplitNote = {
+      reason: 'card-split',
+      to: refused.to,
+      about: refused.about,
+      pieces: [
+        { name: 'Export', criteria: ['C1', 'C2'], ticket: tickets[0], isLeftOut: false },
+        { name: 'Import', criteria: ['C3'], ticket: tickets[1], isLeftOut: false },
+      ],
+      criteria: ['C1', 'C2', 'C3', 'C4'],
+      droppedTasks: [],
+    };
+    assert.deepEqual(retryNoteText(cardSplit).split('\n'), [
+      'Split card:',
+      ...refusedLines.slice(1, 4),
+      'why: the card was too big, so its pieces are built one after another on this branch',
+      'pieces:',
+      ...pieces,
+      'criteria: C1, C2, C3, C4',
+      'what to know: these criteria count, whatever the card lists since then.',
+    ]);
+  });
+}
+
+test('a role on a split card is told which piece the user took out, and which tasks nobody builds', () => {
+  const cardSplit: CardSplitNote = {
+    reason: 'card-split',
+    to: refused.to,
+    about: refused.about,
+    pieces: [
+      { name: 'Export', criteria: ['C1', 'C2'], ticket: 'KAN-13', isLeftOut: false },
+      { name: 'Import', criteria: ['C3'], ticket: 'KAN-14', isLeftOut: true },
+    ],
+    criteria: ['C1', 'C2'],
+    droppedTasks: [2, 3],
+  };
+  assert.deepEqual(retryNoteText(cardSplit).split('\n').slice(5), [
+    'pieces:',
+    '- Export (KAN-13) — C1, C2',
+    '- Import (KAN-14) — C3. The user took it out, so its criteria do not count',
+    'criteria: C1, C2',
+    'what to know: these criteria count, whatever the card lists since then.',
+    'dropped tasks: 2, 3 — nobody builds these, and the plan keeps them as they are. Criteria of theirs that still count need new tasks.',
+  ]);
+});
+
+test('old tests can be there in a fix round and on a split task, and in no other round', () => {
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [taskSplit, refused] }), true);
+  assert.equal(mayHaveOldTests({ note: reviewNote, retryNotes: [] }), true);
+});
+
+const wordOfUser: Answered = {
+  reason: 'answered',
+  from: 'user',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 2 },
+  questions: ['May task 2 go on as it is?'],
+  answer: 'Yes, go on as it is.',
+  notes: null,
+};
+
+for (const [what, retryNotes, expected] of [
+  ['an answer of the user', [wordOfUser], true],
+  ['a move to Ready without an answer', [{ ...wordOfUser, answer: null }], true],
+  ['an answer to a stop without a question', [{ ...wordOfUser, questions: null }], true],
+  ['an answer of the user before a refused report', [wordOfUser, refused], true],
+  ['a move to Ready after a stop without a question', [{ ...wordOfUser, questions: null, answer: null }], false],
+  ['an answer of the Architect', [{ ...wordOfUser, from: 'architect' }], false],
+  ['a refused report alone', [refused], false],
+  ['no note', [], false],
+] satisfies [string, RetryNote[], boolean][]) {
+  test(`${what} ${expected ? 'holds' : 'holds no'} word of the user`, () => {
+    assert.equal(hasWordOfUser(retryNotes), expected);
+  });
+}
 
 test('the newest reason stands on top of the older ones', () => {
   const older = { ...refused, why: 'the first reason' };

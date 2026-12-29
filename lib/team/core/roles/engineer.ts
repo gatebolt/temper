@@ -1,7 +1,7 @@
 import { fileOutsideDesign } from '../design.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
-import { findingIdsOf, isFixRound } from '../note.ts';
+import { findingIdsOf, isFixRound, mayHaveOldTests } from '../note.ts';
 import { proofUnder } from '../proof.ts';
 import { movedWorkToNewCard } from '../retry-note.ts';
 import type {
@@ -66,10 +66,11 @@ const REASON_FOR_ROUND: TextFormat = {
 // A chore changes no behaviour, so it has no test that could fail first.
 function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
   const isChore = cardType === 'chore';
-  if (!isFixRound(note)) return isChore ? [COMMIT, TEST_PASSED] : [COMMIT, TEST_FAILED, TEST_PASSED];
+  if (!mayHaveOldTests({ note, retryNotes })) return [COMMIT, ...(isChore ? [] : [TEST_FAILED]), TEST_PASSED];
   const testKeys = isChore ? [] : failedOrWhyNot(note);
-  // What people ask for on the pull request is work to do, with no failure to send up or to explain away.
-  if (note?.reason === 'changes-requested') return [COMMIT, ...testKeys, TEST_PASSED];
+  // A split task, and what people ask for on the pull request, are work to do, with no failure to send up or to explain
+  // away.
+  if (!isFixRound(note) || note?.reason === 'changes-requested') return [COMMIT, ...testKeys, TEST_PASSED];
   return fixRoundKeys(note, retryNotes, testKeys);
 }
 
@@ -108,8 +109,9 @@ function nothingToFixProblem({ fields }: DoneHandoff, { changedFiles }: HandoffF
 }
 
 // With a failing test listed, code cannot tell which finding it shows, so the Reviewer looks for the rest.
-function reasonsProblem({ fields, proof }: DoneHandoff, { cardType, note }: HandoffFacts): string | null {
-  if (cardType === 'chore' || !isFixRound(note) || fields[COMMIT.key] === undefined) return null;
+function reasonsProblem({ fields, proof }: DoneHandoff, facts: HandoffFacts): string | null {
+  const { cardType, note } = facts;
+  if (cardType === 'chore' || !mayHaveOldTests(facts) || fields[COMMIT.key] === undefined) return null;
   const ids = findingIdsOf(note);
   const subjects = ids.length > 0 ? ids : [WHOLE_ROUND];
   const explained = itemsOf(fields[WHY_NO_TEST.key]).map((item) => item.split(REASON_DASH)[0]);

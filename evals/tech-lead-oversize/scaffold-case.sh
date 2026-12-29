@@ -1,6 +1,6 @@
 write_base_repo
 start_branch
-commit_design 13 <<'TEXT'
+commit_design 14 <<'TEXT'
 # Design: greet for the world
 
 ## Files
@@ -13,6 +13,7 @@ commit_design 13 <<'TEXT'
 - src/list.js — new — prints the languages for --list-languages
 - src/greet.js — change — builds the greeting from the language, the plural rule and the names
 - src/cli.js — change — reads --lang, --list-languages, --serve and several names
+- test/greet.test.js — change — tests the greeting and the command line
 - test/languages.test.js — new — tests every language's greeting
 - test/locale.test.js — new — tests the language read from the environment
 - test/plural.test.js — new — tests the plural rules

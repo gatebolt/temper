@@ -8,7 +8,9 @@ import type { Wait } from './core/decisions/claude-trouble.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
+import type { PieceOnCard } from './core/ticket/story.ts';
 import type { TryAgain } from './core/types.ts';
+import type { FullSession, SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import type { Look } from './quiet-look.ts';
@@ -17,7 +19,12 @@ import type { EndedRole, RoleWork } from './role-steps.ts';
 import type { Round } from './round.ts';
 
 export type Ending =
-  { kind: 'block'; needs: NeedsYou } | { kind: 'leave'; column: string } | { kind: 'pull-request-ended'; why: string };
+  // `pieces`: as the user just moved them, which the card's progress gets only when it goes on.
+  | { kind: 'block'; needs: NeedsYou; pieces?: PieceOnCard[] }
+  | { kind: 'leave'; column: string }
+  // The card stays in In Progress, and goes on at the next poll.
+  | { kind: 'go-on-afresh'; why: string }
+  | { kind: 'pull-request-ended'; why: string };
 export type Phase =
   | { kind: 'claiming' }
   // A finished card that broke, or a stopped card, before anything is done to it.
@@ -26,7 +33,8 @@ export type Phase =
   // `isMainNewer`: the install failed before, and what the user put right can be on main.
   | { kind: 'checked-out'; isMainNewer: boolean }
   | { kind: 'installing'; install: Install }
-  | { kind: 'between'; lastAtWork: string }
+  // `mayHaveFiles`: a fresh session of the same role goes on with what the last one left uncommitted.
+  | { kind: 'between'; lastAtWork: string; mayHaveFiles?: true }
   | { kind: 'ordered'; round: Round }
   | { kind: 'announced'; round: Round }
   // `tryAgain`: the role gets its one more try.
@@ -38,13 +46,16 @@ export type Phase =
       at: number;
       tryAgain?: TryAgain;
     }
-  | { kind: 'running'; round: Round; session: RoleSession }
+  // `full`: temper stops the role, as its memory is full.
+  | { kind: 'running'; round: Round; session: RoleSession; full: FullSession | null }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
   // Gates failed in the Check, and temper asks main whether they fail there too.
   | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
   // The Architect found work that is not part of this card.
   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
+  // `made`: the sub-tickets of the split card so far. `then`: where the card goes on.
+  | { kind: 'making-sub-tickets'; made: readonly string[]; then: PhaseOf<'between'> }
   // `isSaved`: the unfinished files of the role are committed.
   | { kind: 'waiting-for-claude'; round: Round; wait: Wait; errorText: string; isSaved: boolean }
   | { kind: 'trying-again'; round: Round; failed: TryAgain }
@@ -103,6 +114,7 @@ type Changing = {
   atWork: { running(): boolean } | null;
   // Of the Investigator, at the role that runs now.
   look: Look;
+  seenMemory: SeenMemory;
 };
 export type Build = RoleWork & {
   names: CardNames;
@@ -118,6 +130,12 @@ export function blocked(needs: NeedsYou): Advance {
 export function betweenSteps({ newCard }: Pick<Build, 'newCard'>, lastAtWork: string): Phase {
   if (newCard === null) return { kind: 'between', lastAtWork };
   return { kind: 'making-card', wanted: newCard, made: null, isLinked: false, lastAtWork };
+}
+
+// Of the role that works, or that goes on once Claude can.
+export function roundAtWork(phase: Phase): Round | null {
+  const { kind } = phase;
+  return kind === 'running' || kind === 'waiting-for-claude' || kind === 'trying-again' ? phase.round : null;
 }
 
 export function worktreeOf({ worktree }: Pick<Build, 'worktree'>): CardWorktree {

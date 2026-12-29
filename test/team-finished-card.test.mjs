@@ -13,8 +13,12 @@ import { backup } from '../lib/team/backup.ts';
 import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { stopped, stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
+import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
+import { goesBackToTeam } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
-import { markReadyToMerge, markToGoOn, placeOfFinished, takenComments, workToGoOn } from '../lib/team/finished-cards.ts';
+import {
+  markReadyToMerge, markToGoOn, placeOfFinished, takenComments, whatStarts, workAtEnd, workToGoOn,
+} from '../lib/team/finished-cards.ts';
 import { claimed, count, refuseEdits, WHY } from './helpers/build-checks.mjs';
 import {
   bash, BRANCH, buildRig, cleanReview, closeBuildRigs, CODE, GATE, GOOD_WORK, HANG, openBuildRigs, report, rolesThatRan, SECRET, TEST,
@@ -22,6 +26,8 @@ import {
 import { commitFiles, git } from './helpers/card-repo.mjs';
 import { keepPullHeads } from './helpers/git-fixture.mjs';
 import { assertReadyToLand, decides, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import { cardOnBranch } from './helpers/going-on.ts';
+import { AT_LANDING, moved, moveOf } from './helpers/moved-pieces.ts';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -179,6 +185,28 @@ describe('what sends a finished card back to the team', () => {
       for (const detail of ['one', 'two']) markToGoOn(finished, failed(detail));
       assert.deepEqual(linesOf(finished).filter((line) => line.includes('landing failed')), ['- temper: landing failed: "two"']);
     });
+
+    test('and read back from there: a piece that came back is work, once, and one that was taken out is none', () => {
+      const BACK = moveOf('KAN-3', 'back');
+      const { progress } = cardOnBranch(AT_LANDING);
+      const finished = { progress, isToFix: false };
+      const eventsRead = () => readProgress(linesOf(finished)).events;
+      assert.equal(workAtEnd(eventsRead()), null);
+      for (let times = 0; times < 2; times += 1) markToGoOn(finished, BACK);
+      assert.deepEqual(finished.progress.events.slice(progress.events.length), [BACK]);
+      assert.deepEqual([workAtEnd(eventsRead()), workToGoOn(finished), whatStarts(finished)], [BACK, BACK, 'card']);
+      finished.progress = moved(finished.progress, 'KAN-3', 'left-out');
+      assert.deepEqual([eventsRead().at(-1), workAtEnd(eventsRead())], [moveOf('KAN-3', 'left-out'), null]);
+    });
+  });
+
+  test('is said on the card, with what the team does about it', () => {
+    const next = { kind: 'land' };
+    for (const [work, now] of [
+      [moveOf('KAN-3', 'back'), 'you brought KAN-3 back, and temper builds it with this card'],
+      [commented(FIRST), 'there are new comments on the pull request, and the team will read them'],
+      [failed('one'), 'the gates failed, and temper will fix it'],
+    ]) assert.equal(goesBackToTeam(work, next).now, now);
   });
 
   test('keeps the card from being ready to merge while its comments are unread', () => {

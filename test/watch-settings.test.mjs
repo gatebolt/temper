@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { memoOf, resolveOptions } from '../lib/watch/options.ts';
 import { readWatchSettings } from '../lib/watch/settings.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { SETTINGS_LIST } from './helpers/watch-setup.mjs';
@@ -26,12 +27,41 @@ test('watch.json: stallMinutes and cardCostLimitUsd are read, null is off, bad v
     assert.throws(() => readWatchSettings({ home: base }), /cardCostLimitUsd must be a positive number of US dollars/, bad);
   }
 });
+
 function watchJsonReader(text) {
   const base = tempDir('temper-watch-settings-');
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), text);
   return () => readWatchSettings({ home: base });
 }
+
+test('watch.json: contextTokens is read, and null means the default', () => {
+  assert.equal(watchJsonReader('{"contextTokens": 150000}')().contextTokens, 150_000);
+  assert.equal(watchJsonReader('{"contextTokens": 100000}')().contextTokens, 100_000);
+  assert.equal(watchJsonReader('{"contextTokens": null}')().contextTokens, null);
+});
+
+test('watch.json: a contextTokens that Claude Code would not use is refused by name', () => {
+  for (const bad of ['5', '99999', '150000.5', '"150000"', '1e20']) {
+    assert.throws(watchJsonReader(`{"contextTokens": ${bad}}`), {
+      message: '~/.config/temper/watch.json: contextTokens must be a whole number of tokens, 100,000 or more',
+    }, bad);
+  }
+});
+
+test('a new contextTokens counts from the next options, and a build keeps the limit it began with', () => {
+  const home = tempDir('temper-watch-settings-');
+  const file = join(home, '.config', 'temper', 'watch.json');
+  mkdirSync(join(home, '.config', 'temper'), { recursive: true });
+  writeFileSync(file, '{}');
+  const opts = { home, env: {} };
+  const memo = memoOf(opts);
+  const before = resolveOptions(opts, memo);
+  assert.equal(before.limits.contextTokens, 200_000);
+  writeFileSync(file, '{"contextTokens": 150000}');
+  assert.equal(resolveOptions(opts, memo).limits.contextTokens, 150_000);
+  assert.equal(before.limits.contextTokens, 200_000);
+});
 
 test('watch.json: a key temper does not know is refused, naming it and the file', () => {
   for (const key of ['sandbox', 'stallMinute']) {
@@ -50,18 +80,19 @@ test('watch.json: an unknown key is reported before a bad value', () => {
 });
 
 test('watch.json: every known key together loads', () => {
-  const given = { cardCostLimitUsd: 12.5, stallMinutes: 30, uploadLimitBytes: 1000, watch: ['o/app'], autoUpdate: 'off' };
+  const given = { cardCostLimitUsd: 12.5, stallMinutes: 30, contextTokens: 150_000, uploadLimitBytes: 1000,
+    watch: ['o/app'], autoUpdate: 'off' };
   assert.deepEqual(watchJsonReader(JSON.stringify(given))(), given);
 });
 
 test('watch.json: missing gives the defaults, bad values a clear error', async () => {
   const base = tempDir('temper-watch-settings-');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, watch: null,
-    autoUpdate: 'on' });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: null, stallMinutes: null, contextTokens: null,
+    uploadLimitBytes: 10 * 1024 * 1024, watch: null, autoUpdate: 'on' });
   mkdirSync(join(base, '.config', 'temper'), { recursive: true });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "cardCostLimitUsd": 3 }');
-  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, uploadLimitBytes: 10 * 1024 * 1024, watch: null,
-    autoUpdate: 'on' });
+  assert.deepEqual(readWatchSettings({ home: base }), { cardCostLimitUsd: 3, stallMinutes: null, contextTokens: null,
+    uploadLimitBytes: 10 * 1024 * 1024, watch: null, autoUpdate: 'on' });
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": ["GateBolt/*"] }');
   assert.deepEqual(readWatchSettings({ home: base }).watch, ['GateBolt/*']);
   writeFileSync(join(base, '.config', 'temper', 'watch.json'), '{ "watch": [] }');

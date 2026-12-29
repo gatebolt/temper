@@ -25,6 +25,8 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
+import { NOTHING_SEEN } from './full-memory.ts';
+import { heedMoves } from './heed-moves.ts';
 import { keepLog } from './local-files.ts';
 import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
 import { lookOfEndedRole, NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
@@ -37,6 +39,7 @@ import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
 import { stoppedInWords } from './stop-in-words.ts';
 import { deleteLocalFiles } from './stopped-cards.ts';
+import { moveSubTickets } from './sub-ticket-columns.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 import { whatItWaitsFor } from './waiting-for-claude.ts';
 
@@ -123,6 +126,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     waitsFor: () => whatItWaitsFor(build) ?? whatLooksWaitFor(build),
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
+    moveSubTickets: (newest) => moveSubTickets(build, newest),
     stop: (newest, why, steps) =>
       stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }, steps),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
@@ -167,6 +171,7 @@ function newBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, { names, crite
     prUrl: null,
     atWork: null,
     look: NO_LOOK,
+    seenMemory: NOTHING_SEEN,
   };
 }
 
@@ -188,6 +193,7 @@ async function backUpWhileBuilding(build: Build, { board }: Ctx): Promise<void> 
 async function tick(build: Build, ctx: Ctx): Promise<'working' | 'moved-on' | 'finished'> {
   if (build.phase.kind === 'finished') return 'finished';
   if (await finishIfCardIsGone(build, ctx)) return 'finished';
+  await heedMoves(build, ctx);
   if (build.ending !== null) await startEnding(build, ctx, build.ending);
   return goOn(build, ctx);
 }

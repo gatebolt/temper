@@ -4,13 +4,17 @@ import { sessionFigures } from '../../../time-cost.ts';
 import { oneLine } from '../../../watch/text.ts';
 import type { ContextSize } from '../context-size.ts';
 import { asPlainText } from '../markdown.ts';
+import { dateAndTime } from './date-and-time.ts';
+import { fullMemoryText } from './full-memory.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
+import { pieceLines } from './split-story.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
 
 export type TicketComment = { heading: string; text: string };
 export type EndedFacts = {
   exit: { code: number | string | null; signal: string | null };
   stoppedByWatcher: boolean;
+  stoppedAfterReport?: true;
   reportedError: boolean | null;
   errorText: string;
   usage: Usage | null;
@@ -38,8 +42,9 @@ const TIMES = 'Times are UTC; a time without a date is on the day the build star
 export function ticketComments(story: CardStory, room: number): TicketComment[] {
   const progress = story.progress.length === 0 ? [] : [progressSection(story)];
   const investigations = story.investigations.length === 0 ? [] : [investigationsSection(story)];
+  const fullMemory = story.fullMemory.length === 0 ? [] : [fullMemorySection(story)];
   const always = [statusSection(story), notesSection(story), reportsSection(story)];
-  return [...progress, ...always, ...investigations].flatMap((section) =>
+  return [...progress, ...always, ...investigations, ...fullMemory].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
 }
@@ -91,8 +96,9 @@ export function notAcceptedLine(why: string): string {
   return `report not accepted: ${oneLine(why)}`;
 }
 
-function exitText({ exit: { code, signal }, stoppedByWatcher }: EndedFacts): string {
+function exitText({ exit: { code, signal }, stoppedByWatcher, stoppedAfterReport }: EndedFacts): string {
   const how = signal === null ? `code ${code ?? UNKNOWN}` : `signal ${signal}`;
+  if (stoppedAfterReport) return `${how}, stopped by temper after its report, as its memory was full`;
   return stoppedByWatcher ? `${how}, stopped by temper` : how;
 }
 
@@ -141,11 +147,18 @@ function statusSection(story: CardStory): Section {
     title: STATUS_TITLE,
     explanation: `What is happening now, and what each step came to. ${TIMES}`,
     entries: [
+      ...pieceEntries(story),
       plainEntry(BLANK_LINE, 'Now', nowText(story)),
       ...stepEntries,
       plainEntry(BLANK_LINE, 'Cost', `**Cost so far:** ${totalCost(steps)}`),
     ],
   };
+}
+
+function pieceEntries(story: CardStory): Entry[] {
+  return pieceLines(story).map(({ text, steps }) =>
+    plainEntry('\n', 'The sub-tickets', `${text}, ${totalCost(steps)} so far`),
+  );
 }
 
 function nowText({ now, next, prUrl, isTooEarlyToMerge }: CardStory): string {
@@ -197,14 +210,24 @@ function investigationsSection({ investigations: [cardLine, ...looks] }: CardSto
     explanation: 'What the Investigator found at each look at a quiet role, and what temper did next. Times are UTC.',
     entries: [
       plainEntry(BLANK_LINE, 'The card', cardLine),
-      ...looks.map((look, index) => ({
-        separator: BLANK_LINE,
-        lead: null,
-        continued: continuedLine(`Investigation ${index + 1}`),
-        passages: [{ text: look, isFenced: true }],
-      })),
+      ...looks.map((look, index) => blockEntry(`Investigation ${index + 1}`, look)),
     ],
   };
+}
+
+function fullMemorySection({ fullMemory }: CardStory): Section {
+  return {
+    title: '🧠 **FULL MEMORY**',
+    explanation: "What happened each time a role's memory filled up, and what temper did next.",
+    entries: fullMemory.map((one, index) => {
+      const number = index + 1;
+      return blockEntry(`Full memory ${number}`, fullMemoryText(one, number, `${dateAndTime(one.at)} UTC`));
+    }),
+  };
+}
+
+function blockEntry(name: string, text: string): Entry {
+  return { separator: BLANK_LINE, lead: null, continued: continuedLine(name), passages: [{ text, isFenced: true }] };
 }
 
 function messageEntry(name: string, text: string | null, kind: 'note' | 'report', details: Passage[]): Entry {
@@ -250,8 +273,4 @@ function timeOf(at: number, startedAt: number): string {
   const [startDay] = dateAndTime(startedAt).split(' ');
   const [day, time] = dateAndTime(at).split(' ');
   return day === startDay ? time : `${day} ${time}`;
-}
-
-export function dateAndTime(at: number): string {
-  return new Date(at).toISOString().slice(0, 'YYYY-MM-DDTHH:MM'.length).replace('T', ' ');
 }

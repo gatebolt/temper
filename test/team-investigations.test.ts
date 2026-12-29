@@ -66,6 +66,7 @@ test('the block says what temper did, and what a look could not tell', () => {
     'role-had-ended': 'nothing, as the role had ended',
     'stopped-card': 'stopped it, as temper stopped work on this card',
     'tries-again': 'stopped it, to try once more in a new session that goes on from its work',
+    'memory-was-full': 'stopped it, as its memory was full',
     'gives-up': 'stopped it, to move the card to Blocked, as this was its second try',
   };
   for (const [temperDid, text] of Object.entries(said)) {

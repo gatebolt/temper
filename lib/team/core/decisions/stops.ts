@@ -1,7 +1,9 @@
 import { COLUMN } from '../../../workflow.ts';
-import { itemsOf } from '../handoff-lines.ts';
-import { fencedText } from '../markdown.ts';
+import { sizeInWords } from '../context-size.ts';
+import { asPlainText, fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
+import { SPLIT } from '../roles/tech-lead.ts';
+import { MOST_POINTS } from '../split.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
 import type { RoleStep, Step } from './next-step.ts';
@@ -9,7 +11,6 @@ import type { OpenQuestion } from './questions.ts';
 import type { Tried } from './step-notes.ts';
 import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './ways-on.ts';
 
-const MOST_POINTS = 5;
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
 // The reason of a refused report says by itself what was wrong.
@@ -33,6 +34,10 @@ const LATER_TYPES = new Map([
   ['improvement', 'an Improvement'],
   ['spike', 'a Spike'],
 ]);
+const FULL_BEFORE_SPLIT =
+  "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
+const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
+const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
 const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
 // The clone's hooks are off, as a role can write them.
 const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
@@ -81,11 +86,22 @@ export function failedTwice(step: RoleStep, tries: readonly FailedTry[], branch:
   return goesOn(stop, happened, partyInWords(step.role), branch);
 }
 
-// The question is cut to size here, so it must be redacted already.
-export function questionForUser({ handoff, whyUser }: OpenQuestion): NeedsYou {
+export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: string): NeedsYou {
+  const size = sizeInWords(tokens);
+  const filled =
+    step.role === 'engineer' && step.isFromSplit
+      ? `filled its memory, at ${size}. ${FULL_BEFORE_SPLIT}`
+      : `filled its memory again, at ${size}. Since the time before it has made no new commit and changed no file.`;
+  const happened = `${whoStopped(step)} ${filled}\n${GO_ON_WITH_LESS}`;
+  return goesOn('memoryFull', happened, partyInWords(step.role), branch);
+}
+
+// Both are changed to fit the card here, so they must be redacted already. `piece` is null for the whole card.
+export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: string | null): NeedsYou {
   const { role, task, to, questions } = handoff;
   const asker = partyInWords(role);
-  const asked = withDetails(`${atLineStart(workerInWords({ role, task }))} asks you`, [
+  const about = piece === null ? '' : `, at work on ${asPlainText(piece)},`;
+  const asked = withDetails(`${atLineStart(workerInWords({ role, task }))}${about} asks you`, [
     cutTo(LONGEST_QUESTION, questions.join('\n')),
   ]);
   const [first, ...others] = wayOnOptions(WAY_ON.question, asker, {
@@ -199,10 +215,15 @@ export function filesNotRead(why: string, worktree: string, wayOn: WayOn): strin
   return `${cleanUpFirst('any changed files', worktree, wayOn)} temper could not read which files are changed: ${why}.`;
 }
 
-function cleanUpFirst(files: string, worktree: string, wayOn: 'answer' | 'ready'): string {
-  const before = wayOn === 'answer' ? 'answer or move the card' : 'move the card';
+const BRINGS_IT_ON: Record<Exclude<WayOn, 'none'>, string> = {
+  answer: `answer or move the card to ${COLUMN.ready}`,
+  ready: `move the card to ${COLUMN.ready}`,
+  'sub-ticket': 'move a sub-ticket',
+};
+
+function cleanUpFirst(files: string, worktree: string, wayOn: Exclude<WayOn, 'none'>): string {
   return (
-    `Before you ${before} to ${COLUMN.ready}, commit ${files} in \`${worktree}\` or move them out of there, ` +
+    `Before you ${BRINGS_IT_ON[wayOn]}, commit ${files} in \`${worktree}\` or move them out of there, ` +
     `as temper goes on only from a clean worktree. Commit with \`${GIT_WITHOUT_HOOKS} commit\`, ` +
     `${ROLES_CAN_WRITE_HOOKS}.`
   );
@@ -347,11 +368,12 @@ function problemReported(who: string, handoff: Handoff): WentWrong | null {
   }
 }
 
-function tooManyPoints(who: string, { role, fields }: DoneHandoff): WentWrong | null {
+function tooManyPoints(who: string, { role, fields, summary }: DoneHandoff): WentWrong | null {
   if (role !== 'tech-lead' || fields.points === undefined || Number(fields.points) <= MOST_POINTS) return null;
-  const sized = `sized the card at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
-  const happened = withDetails(`${who} ${sized}. It could be split like this`, itemsOf(fields.split));
-  return { stop: 'tooManyPoints', happened };
+  if (fields[SPLIT.key] !== undefined) return null;
+  const sized = `sized the piece that is built now at ${String(fields.points)} points, and temper builds ${MOST_POINTS} at most`;
+  const why = withDetails(`${who} ${sized}. The card is split already, and temper splits a card once`, [summary]);
+  return { stop: 'tooManyPoints', happened: `${why}\n${MAKE_IT_SMALLER}` };
 }
 
 export function withDetails(what: string, details: readonly string[]): string {

@@ -2,8 +2,13 @@ import type { KeyRule, Note } from '../types.ts';
 
 export const ANSWER: KeyRule = { key: 'answer', shape: 'value', required: true };
 
+// The report ends the round as an answer, and not as a step or a decision of its own.
+export function endsAsAnswer(note: Note | null): boolean {
+  return note?.reason === 'question' || note?.reason === 'memory-full';
+}
+
 export function isAnswered(note: Note | null): boolean {
-  return note?.reason === 'question' || note?.reason === 'decision-needed';
+  return endsAsAnswer(note) || note?.reason === 'decision-needed';
 }
 
 export function isQuestionAboutCard(note: Note | null): boolean {

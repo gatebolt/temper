@@ -13,6 +13,7 @@ import type {
   HandoffName,
   Note,
   NoteHeader,
+  PieceOfCard,
   PrComment,
   QaLevel,
   Role,
@@ -59,6 +60,11 @@ export function commentsNote(comments: readonly PrComment[], round: number): Not
 export function changesNote({ changes }: PlacedChanges, round: number): Note {
   const header: NoteHeader = { from: 'tech-lead', to: 'engineer', about: workOf('card', round) };
   return { ...header, reason: 'changes-requested', comments: changes };
+}
+
+export function planPieceNote({ name, criteria, ticket }: PieceOfCard, round: number): Note {
+  const header: NoteHeader = { from: 'watcher', to: 'tech-lead', about: workOf('card', round) };
+  return { ...header, reason: 'plan-piece', name, criteria: atLeastOne(criteria), ticket };
 }
 
 export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {

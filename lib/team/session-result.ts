@@ -11,7 +11,7 @@ import type { CommitRange } from './core/decisions/history.ts';
 import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
-import { isFixRound } from './core/note.ts';
+import { mayHaveOldTests } from './core/note.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type {
   CommandProof,
@@ -178,7 +178,7 @@ function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session):
     testFiles: round.testFiles,
     testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
-    isFixRound: isFixRound(invocation.note),
+    mayHaveOldTests: mayHaveOldTests(invocation),
     worktree,
     whyRunsWereLost: firstReason(earlierTries.map(({ whyRunsWereLost }) => whyRunsWereLost)),
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),

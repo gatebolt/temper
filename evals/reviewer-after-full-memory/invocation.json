@@ -1,0 +1,34 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-47",
+    "slug": "cut-names",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-reviewer-after-full-memory",
+    "base": "main",
+    "cardType": "story",
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "memory-full",
+        "to": "reviewer",
+        "about": {
+          "role": "reviewer",
+          "task": 1,
+          "round": 1
+        },
+        "tokens": 203377,
+        "commits": null
+      }
+    ],
+    "notePath": ".scratch/cut-names/notes/eval-reviewer-after-full-memory.md",
+    "reviewRange": "review-from..review-to",
+    "engineerHandoff": ".scratch/cut-names/handoffs/1.engineer.r1.scaffold.md",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": ["src/greet.js", "test/greet.test.js"]
+  }
+}

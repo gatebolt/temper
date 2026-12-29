@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { LandingFailure, Progress } from '../lib/team/core/decisions/history.ts';
-import { nextStep, turnAfter, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import type { CardEvent, LandingFailure, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, noteFileText } from '../lib/team/core/note.ts';
@@ -10,6 +11,7 @@ import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { Model, Role, TaskRef } from '../lib/team/core/types.ts';
 import {
+  accepted,
   ANSWER,
   asksFor,
   blockingFinding,
@@ -34,7 +36,19 @@ import {
   twoTasks,
   type Walk,
 } from './helpers/follow-card.ts';
+import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { startLines } from './helpers/handoff-text.ts';
+import {
+  answers,
+  asks,
+  eventsBefore,
+  EXPORT,
+  FIRST_PIECE,
+  followSplit,
+  IMPORT,
+  roleAfter,
+  SPLIT_IN_ANSWER,
+} from './helpers/split-card.ts';
 
 const NOTHING_DONE: Progress = { plan: null, events: [] };
 
@@ -70,6 +84,78 @@ test('a card with one task has one Engineer and one Reviewer', () => {
     'reviewer 1 r1',
     'tech-writer card r1',
   ]);
+});
+
+test('a card that is split goes through its pieces, and then through the docs, QA and the Check once', () => {
+  assert.deepEqual(followSplit().order, [
+    'architect card r1',
+    'tech-lead card r1',
+    'engineer 1 r1',
+    'reviewer 1 r1',
+    'engineer 2 r1',
+    'reviewer 2 r1',
+    'tech-lead card r2',
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r1',
+    'merge-base',
+    'qa card r1',
+    'clear-scratch',
+    'check card r1',
+    'land',
+  ]);
+});
+
+test('the Tech lead that plans the next piece is told which one it is', () => {
+  const { note, model } = stepNamed('tech-lead card r2', followSplit());
+  assert.equal(model, 'Opus');
+  assert.deepEqual(note, {
+    from: 'watcher',
+    to: 'tech-lead',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'plan-piece',
+    name: 'Import',
+    criteria: ['C3'],
+    ticket: null,
+  });
+});
+
+test('each role after the split knows the pieces and the criteria that count', () => {
+  const cardSplit = {
+    pieces: [EXPORT, IMPORT].map(({ name, criteria }) => ({ name, criteria, ticket: null, isLeftOut: false })),
+    criteria: ['C1', 'C2', 'C3'],
+    droppedTasks: [],
+  };
+  const [architect, techLead, ...afterSplit] = followSplit().roleSteps;
+  assert.deepEqual([architect.cardSplit, techLead.cardSplit], [null, null]);
+  for (const step of afterSplit) assert.deepEqual(step.cardSplit, cardSplit, nameOf(step));
+  for (const step of follow(twoTasks).roleSteps) assert.equal(step.cardSplit, null, nameOf(step));
+});
+
+test('after an answer that splits the card, the Engineer that asked goes on in its round', () => {
+  assertGoesOnTheSame(SPLIT_IN_ANSWER);
+  const engineer = roleAfter(SPLIT_IN_ANSWER);
+  assert.deepEqual([nameOf(engineer), engineer.soFar?.startCommit], ['engineer 2 r1', 'before engineer 2 r1']);
+  assert.equal(engineer.answers.length, 1);
+});
+
+test('what follows the last task of a piece is the Tech lead, and what follows that Tech lead is not known', () => {
+  const before = (name: string): Progress => ({ plan: FIRST_PIECE, events: eventsBefore(name, followSplit()) });
+  const during = before('reviewer 2 r1');
+  const after = turnAfter(during, nextStep(during));
+  assert.equal(after !== null && nameOf(after), 'tech-lead card r2');
+  const planning = before('tech-lead card r2');
+  assert.equal(turnAfter(planning, nextStep(planning)), null);
+});
+
+test('a Tech lead that asks while it plans the next piece goes on planning it', () => {
+  const events = eventsBefore('tech-lead card r2', followSplit());
+  const techLead = roleAfter({ plan: FIRST_PIECE, events });
+  const asked = [...events, asks(techLead, 'architect')];
+  const answered = [...asked, answers(roleAfter({ plan: FIRST_PIECE, events: asked }))];
+  assertGoesOnTheSame({ plan: FIRST_PIECE, events: answered });
+  const goesOn = roleAfter({ plan: FIRST_PIECE, events: answered });
+  assert.deepEqual([nameOf(goesOn), goesOn.note], ['tech-lead card r2', techLead.note]);
 });
 
 const FROM_THE_FIX_TO_LANDING = [
@@ -229,6 +315,60 @@ test('the review of a card fix starts at that fix, not at an older one that was 
   });
 });
 
+test('the review of a split task starts where its Engineer began, before the split', () => {
+  const before = follow(oneTask);
+  const events: CardEvent[] = before.events.slice(0, before.order.indexOf('engineer 1 r1'));
+  const run = (): RoleStep => {
+    const step = nextStep({ plan: twoTasks, events });
+    assert.ok(step.kind === 'run', step.kind);
+    return step;
+  };
+  const engineer = run();
+  const soFar: RoundSoFar = {
+    startCommit: 'the first start',
+    sessions: ['s1'],
+    failedTries: [],
+    model: engineer.model,
+    reason: engineer.reason,
+  };
+  const worker = { role: 'engineer', task: 1, round: 1 } as const;
+  events.push({ kind: 'memory-full', worker, soFar, tip: 'saved', tokens: null, next: 'split' });
+  events.push({ kind: 'answered', ...accepted(run(), { fields: { answer: ANSWER, 'split-into': '2' } }) });
+  const goesOn = run();
+  assert.deepEqual([nameOf(goesOn), goesOn.isFromSplit], ['engineer 1 r1', true]);
+  assert.ok(goesOn.soFar !== null);
+  events.push({ kind: 'round', ...accepted(goesOn), startCommit: goesOn.soFar.startCommit });
+  const reviewer = run();
+  assert.deepEqual([nameOf(reviewer), reviewer.isFromSplit], ['reviewer 1 r1', true]);
+  assert.deepEqual(rangeOf(reviewer), ['the first start', 'after engineer 1 r1']);
+});
+
+test('the tasks of a split are known as such, and the one after them is not', () => {
+  const planOfFour = [1, 2, 3, 4].map((n) => planned(n, 'Haiku'));
+  const { events } = follow(twoTasks);
+  const [design, plan] = events;
+  const worker = { role: 'engineer', task: 2, round: 1 } as const;
+  const soFar: RoundSoFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'x' };
+  const beforeSplit = [design, plan, ...events.slice(2, 4)];
+  const full: CardEvent = { kind: 'memory-full', worker, soFar, tip: 'b', tokens: null, next: 'split' };
+  const techLead = nextStep({ plan: twoTasks, events: [...beforeSplit, full] });
+  assert.ok(techLead.kind === 'run');
+  const split: CardEvent = {
+    kind: 'answered',
+    ...accepted(techLead, { fields: { answer: ANSWER, plan: 'plan.md', 'split-into': '2' } }),
+  };
+  const { roleSteps } = follow(planOfFour, {}, [...beforeSplit, full, split]);
+  assert.deepEqual(roleSteps.map((step) => [nameOf(step), step.isFromSplit]).slice(0, 7), [
+    ['engineer 2 r1', true],
+    ['reviewer 2 r1', true],
+    ['engineer 3 r1', true],
+    ['reviewer 3 r1', true],
+    ['engineer 4 r1', false],
+    ['reviewer 4 r1', false],
+    ['tech-writer card r1', false],
+  ]);
+});
+
 test('a round with nothing to fix is not part of the fix that is reviewed later', () => {
   const walk = follow(twoTasks, {
     rounds: { 'engineer card r1': NOTHING_TO_FIX },
@@ -358,7 +498,7 @@ for (const [what, answer, findings, shown] of [
     const report = readHandoff(name, lines.join('\n'), { ...STORY_FACTS, changedFiles: [], committedFiles: [], note });
     assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
     const rounds = { ...DOCS_FAILED_AFTER_MINOR_FINDING, 'tech-writer card r2': report };
-    const record = reviewRecord(follow(twoTasks, { rounds }).events).split('\n');
+    const record = reviewRecord({ plan: twoTasks, events: follow(twoTasks, { rounds }).events }).split('\n');
     assert.deepEqual(
       record.filter((line) => line.includes('W1')),
       shown,

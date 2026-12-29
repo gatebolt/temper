@@ -277,6 +277,7 @@ describe('what is offered', { concurrency: 4 }, () => {
         clone,
         projectId: 'p1',
         kaneoUrl: 'https://kaneo.test',
+        contextTokens: 200_000,
         stateDir: statePaths(t.home).state,
       },
       ...{ mirrorsDir: join(t.home, 'mirrors'), keyFile: join(t.home, 'key') },

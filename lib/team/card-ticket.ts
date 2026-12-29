@@ -3,15 +3,16 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
-import { ROLE_LABEL } from '../workflow.ts';
+import { subTicketsBehind } from './core/ticket/split-story.ts';
 import { runsTheGates } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory } from './core/ticket/story.ts';
-import type { Role } from './core/types.ts';
+import { cardTickets } from './card-tickets.ts';
 import { failureForTheWatcher } from './failures.ts';
+import { roleLabels, type RoleLabels } from './role-labels.ts';
 import { reasonOf } from './session-result.ts';
-import { redactedStory, ticketWriter } from './ticket-writer.ts';
+import { redactedStory } from './ticket-writer.ts';
 
-export type CardTicket = {
+export type CardTicket = RoleLabels & {
   story(): CardStory;
   write(changes: Partial<CardStory>): Promise<void>;
   // For a write that is not made again: the next one also makes its changes.
@@ -22,21 +23,16 @@ export type CardTicket = {
   tryToWrite(changes: Partial<CardStory>): Promise<boolean>;
   // Leaves the story as it is: a failed write may still have to put its changes on the ticket.
   sayMeanwhile(now: string): Promise<void>;
-  showRole(role: Role): Promise<void>;
-  hideRole(): Promise<void>;
 };
 
 export const storyFile = ({ paths }: Pick<Options, 'paths'>, ticket: string): string =>
   path.join(paths.cards, `${ticket}.story.json`);
 
 export function cardTicket(options: CycleOptions, board: Board, card: Card, begun: CardStory): CardTicket {
-  const writer = ticketWriter(board, card.id, options.secrets);
+  const tickets = cardTickets(options, board, card);
   let story = begun;
   let lastTried = begun;
   let isOnTicket = false;
-  const labelsToRemove = new Set<string>();
-  let shownRole: Role | null = null;
-
   // What a write starts from. PROGRESS never goes back to an older step, as a failed write may have put it on the ticket.
   const storyToChange = (): CardStory => ({ ...story, progress: lastTried.progress });
 
@@ -48,9 +44,11 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
     lastTried = changed;
     // Before the ticket: after a crash, writing an older story would take away what the ticket has.
     saveStory(options, card.ticket, changed);
-    await writer.write(changed);
-    isOnTicket = true;
-    story = changed;
+    const written = await tickets.write(changed);
+    if (written !== changed) saveStory(options, card.ticket, written);
+    isOnTicket = subTicketsBehind(written).length === 0;
+    story = written;
+    lastTried = written;
   }
 
   return {
@@ -70,22 +68,9 @@ export function cardTicket(options: CycleOptions, board: Board, card: Card, begu
       isOnTicket = false;
       // After a crash, the claim corrects the ticket from this file.
       saveStory(options, card.ticket, lastTried);
-      await writer.write({ ...storyToChange(), now });
+      await tickets.write({ ...storyToChange(), now });
     },
-    async showRole(role) {
-      if (shownRole === role) return;
-      const label = `${ROLE_LABEL}${role}`;
-      // Before the label is made, as Kaneo may make it without an answer.
-      labelsToRemove.add(label);
-      await board.label(card.id, label);
-      shownRole = role;
-    },
-    async hideRole() {
-      shownRole = null;
-      for (const label of labelsToRemove) {
-        if (await tryToUnlabel(options, board, card, label)) labelsToRemove.delete(label);
-      }
-    },
+    ...roleLabels(options, board, card, tickets),
   };
 }
 
@@ -102,20 +87,10 @@ async function whyRefused(options: CycleOptions, card: Card, write: () => Promis
   }
 }
 
-// Kaneo refusing it for good is a note. Gives whether the label is off.
-export async function tryToUnlabel(options: CycleOptions, board: Board, card: Card, label: string): Promise<boolean> {
-  try {
-    await board.unlabel(card.id, label);
-    return true;
-  } catch (err) {
-    if (failureForTheWatcher(err) !== null) throw err;
-    options.noteOnce(`${card.ticket} watch: note — the label ${label} is still on the card: ${reasonOf(err, options)}`);
-    return false;
-  }
-}
-
+// A story from before temper had one of its parts has nothing in that part.
 export function savedStory(options: Options, ticket: string): CardStory | null {
-  return readJson<CardStory | null>(options, storyFile(options, ticket), null);
+  const saved = readJson<Partial<CardStory> | null>(options, storyFile(options, ticket), null);
+  return saved === null ? null : { ...newStory(options.now()), ...saved };
 }
 
 // Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.
@@ -142,7 +117,9 @@ export async function writeStopped(
   changes: Partial<CardStory>,
 ): Promise<string | null> {
   const story = { ...(savedStory(options, card.ticket) ?? newStory(options.now())), ...changes };
-  const refused = await whyRefused(options, card, () => ticketWriter(board, card.id, options.secrets).write(story));
+  const refused = await whyRefused(options, card, async () => {
+    await cardTickets(options, board, card).write(story);
+  });
   saveStory(options, card.ticket, story);
   return refused;
 }

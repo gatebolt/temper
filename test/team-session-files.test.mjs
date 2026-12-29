@@ -9,6 +9,7 @@ import { UploadRefused } from '../lib/board.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { statePaths } from '../lib/paths.ts';
 import { screenshotsDir, sourceCopiesDir } from '../lib/team/core/card-files.ts';
+import { NO_CONTEXT } from '../lib/team/core/context-size.ts';
 import { attachedSessions } from '../lib/team/core/ticket/attached-sessions.ts';
 import { ticketComments } from '../lib/team/core/ticket/comments.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
@@ -49,7 +50,7 @@ async function setUp({ role = 'engineer', log = LOG, stderr = '', sources = {}, 
   const paths = statePaths(home);
   const options = {
     home, env: { HOME: home }, paths, now: Date.now, secrets: () => [SECRET], post: (line) => posts.push(line),
-    limits: { uploadLimitBytes: 10 * 1024 * 1024, treeLimitBytes: 10 * 1024 * 1024, ...limits },
+    limits: { uploadLimitBytes: 10 * 1024 * 1024, treeLimitBytes: 10 * 1024 * 1024, contextTokens: 200_000, ...limits },
   };
   const committed = Object.entries(sources).map(([name, content]) => [`${SOURCES}${name}`, content]);
   const worktree = makeRepo(join(base, 'clone'), { files: { 'README.md': 'x\n', ...Object.fromEntries(committed) } });
@@ -468,14 +469,19 @@ async function saveRoleOf({ options, card, files, order }, result, { earlierSess
     o: options, m: { version: null, timeEntries: new Map() }, card, branch: 'b', files,
     ticket: { story: () => newStory(0), write: async () => {} },
   };
-  const round = { step: { role: order.invocation.role, task: 1 }, order, failedTries: [], earlierSessions };
+  const step = { role: order.invocation.role, task: 1, round: 1, note: null };
+  const round = { step, order, startCommit: 'a', failedTries: [], earlierSessions };
   const ended = {
-    exit: { code: 0, signal: null }, stoppedByWatcher: false, reportedError: false, errorText: '', usage: null, versions: null,
-    context: { peakTokens: 0, windowTokens: null, compactions: [] }, keys: [], startedAt: 0, endedAt: 1,
+    state: 'ended', exit: { code: 0, signal: null }, stoppedByWatcher: false, cause: null, reportedError: false, errorText: '',
+    usage: null, versions: null, context: NO_CONTEXT, keys: [], startedAt: 0, endedAt: 1,
   };
   const ctx = { board: { timeEntry: async () => {} } };
   const accepted = result.handoff?.kind === 'done' ? { handoff: result.handoff, startCommit: 'a', endCommit: 'b' } : null;
-  await saveRole(work, ctx, { round, ended, result, accepted, report: null, log: null }, { next: null, isLastChance: false });
+  const asked = result.handoff?.kind === 'question' ? { handoff: result.handoff, endCommit: 'b' } : null;
+  const memory = { full: null, filled: null, savedAt: null, isWorkSaved: false };
+  const verdict = { problem: null, tryAgain: null, wasStuck: false, trouble: null };
+  const role = { round, ended, result, accepted, asked, report: null, log: null, estimates: null, ...memory, ...verdict };
+  await saveRole(work, ctx, role, { next: null, place: {}, isLastChance: false });
 }
 
 describe('the local files of a round', () => {

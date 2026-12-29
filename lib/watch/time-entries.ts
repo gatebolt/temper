@@ -2,6 +2,7 @@ import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
 import { timeAndCostTable, withTimeAndCost } from '../time-cost.ts';
 import { topOf, treeOf } from '../workflow.ts';
+import { cardsOn } from './sub-tickets.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, Memo, Options } from './types.ts';
 
@@ -30,7 +31,7 @@ export async function refreshTimeAndCost(o: Options, m: Memo, ctx: Ctx, card: { 
   const top = known && topOf(known, ctx.cards);
   if (top?.type !== 'initiative') return;
   try {
-    const cards = await ctx.board.listCards();
+    const { cards } = await cardsOn(ctx.board);
     const initiative = cards.find((c) => c.id === top.id);
     if (!initiative) return;
     for (const { id } of treeOf(initiative, cards)) {

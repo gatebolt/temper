@@ -7,10 +7,12 @@ import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
+import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
+import { dropPiece } from './drop-piece.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
@@ -20,8 +22,9 @@ import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
+import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
-import { handToLanding, worktreeProblem } from './temper-steps.ts';
+import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
 import { waitForClaude } from './waiting-for-claude.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -64,6 +67,7 @@ type RolePhase = PhaseOf<
   | 'ended'
   | 'saving'
   | 'making-card'
+  | 'making-sub-tickets'
 >;
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
@@ -86,6 +90,8 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
       return save(build, ctx, phase, { isLastChance });
     case 'making-card':
       return makeNewCard(build, ctx, phase);
+    case 'making-sub-tickets':
+      return makeSubTickets(build, ctx, phase);
   }
 }
 
@@ -137,7 +143,7 @@ async function install(build: Build): Promise<Advance> {
   const { o, card, ticket, installCommand, progress } = build;
   const now = installCommand === null ? 'temper is getting the card ready' : 'temper is installing the packages';
   const next = turnInWords(nextStep(progress));
-  const place = placeOnCard(build, { events: progress.events, now: { kind: 'temper' }, next });
+  const place = placeOnCard(build, { progress, now: { kind: 'temper' }, next });
   await ticket.write({ now, next, ...place });
   if (installCommand === null) {
     return { phase: betweenSteps(build, 'the checkout'), changes: { isInstalled: true } };
@@ -156,10 +162,15 @@ async function lookAtInstall(build: Build, phase: PhaseOf<'installing'>): Promis
   return { phase: betweenSteps(build, 'the install'), changes: { isInstalled: true } };
 }
 
-async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'between'>): Promise<Advance> {
+async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): Promise<Advance> {
+  const { lastAtWork, mayHaveFiles } = phase;
   const { branch, progress } = build;
+  // Before any role starts, so that its notes name the sub-tickets.
+  if (splitToMake(progress.events) !== null) {
+    return { phase: { kind: 'making-sub-tickets', made: [], then: phase } };
+  }
   const worktree = worktreeOf(build);
-  const problem = worktreeProblem(worktree, lastAtWork);
+  const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
   const step = nextStep(progress);
   switch (step.kind) {
@@ -170,12 +181,20 @@ async function takeNextStep(build: Build, ctx: Ctx, { lastAtWork }: PhaseOf<'bet
     case 'clear-scratch':
       worktree.clearScratch();
       return finishOwnStep(build, { kind: 'scratch-cleared' }, 'temper took .scratch/ out of the branch');
+    case 'drop-piece':
+      return dropFromBranch(build, step);
     case 'land':
       return { phase: { kind: 'handing-over' } };
     case 'ask-user':
     case 'ask-question':
+    case 'wait-for-sub-ticket':
       return blocked(askUser(step, build));
   }
+}
+
+async function dropFromBranch(build: Build, step: PieceToDrop): Promise<Advance> {
+  const dropped = dropPiece(build, step);
+  return 'happened' in dropped ? blocked(dropped) : finishOwnStep(build, dropped.event, dropped.did);
 }
 
 async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {

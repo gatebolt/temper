@@ -89,6 +89,20 @@ describe('a role session', { concurrency: 4 }, () => {
     await Promise.all([look.stop(), other.stop()]);
   });
 
+  test('a role and a look at it get the context limit in use, over the one in the environment of the watcher', async () => {
+    const t = rig();
+    t.options.limits.contextTokens = 150_000;
+    t.options.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '400000';
+    const engineer = await t.start([HANG]);
+    const look = await t.start([HANG], { ...t.orderFor({ role: 'investigator' }), looksAt: t.worktree });
+    for (const session of [engineer, look]) {
+      const { argv } = await t.callOf(session);
+      const { env } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
+      assert.equal(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '150000', session.order.invocation.role);
+    }
+    await Promise.all([engineer.stop(), look.stop()]);
+  });
+
   test('the start does not wait for the session, and poll says it runs', async () => {
     const t = rig();
     t.options.now = () => 1000;

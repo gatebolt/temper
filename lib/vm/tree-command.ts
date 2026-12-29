@@ -13,8 +13,9 @@ const REDRAW_MS = 2000;
 // Never throws: limits that can't be read are left out.
 function limitsText(vm: Vm) {
   try {
-    const { stallMinutes, cardCostLimitUsd } = readWatchSettings({ home: vm.home });
-    return ` · stall ${said('stall', stallMinutes)} · cost ${said('cost', cardCostLimitUsd)}`;
+    const { stallMinutes, cardCostLimitUsd, contextTokens } = readWatchSettings({ home: vm.home });
+    const budgets = `stall ${said('stall', stallMinutes)} · cost ${said('cost', cardCostLimitUsd)}`;
+    return ` · ${budgets} · context ${said('context', contextTokens)}`;
   } catch {
     return '';
   }

@@ -101,11 +101,11 @@ test('no running build says so', async () => {
 
 test('one running card build is drawn with the limits on the top line', async () => {
   const t = vm({ screen: false });
-  settings(t.home, '{"stallMinutes": 30, "cardCostLimitUsd": 40}');
+  settings(t.home, '{"stallMinutes": 30, "cardCostLimitUsd": 40, "contextTokens": 150000}');
   t.card('running', 'TEMPER-7', { current: true });
   assert.equal(await t.tree(), 0, t.output());
   const [first, ...rest] = t.stdout().split('\n');
-  assert.equal(first, 'TEMPER-7 · 11 min · 6 agents · stall 30 min · cost $40.00');
+  assert.equal(first, 'TEMPER-7 · 11 min · 6 agents · stall 30 min · cost $40.00 · context 150,000 tokens');
   assert.ok(
     rest.some((line) => line.startsWith('⏳ Quality review')),
     t.stdout(),
@@ -143,7 +143,7 @@ test("ticket shows that card's finished build", async () => {
   t.card('running', 'TEMPER-7', { current: true });
   assert.equal(await t.tree('TEMPER-3'), 0, t.output());
   const lines = t.stdout().split('\n');
-  assert.equal(lines[0], 'TEMPER-3 · 20 min · 5 agents · stall 15 min · cost off');
+  assert.equal(lines[0], 'TEMPER-3 · 20 min · 5 agents · stall 15 min · cost off · context 200,000 tokens');
   assert.ok(!t.stdout().includes('⏳'));
   assert.ok(!t.stdout().includes('<clear>'), 'a finished build is drawn once, without clearing');
   assert.ok(
@@ -329,7 +329,7 @@ test('a terminal redraws every 2 s until the build finishes', async () => {
   const out = t.stdout();
   assert.equal(count(out, '<clear>'), 2);
   const last = out.slice(out.lastIndexOf('<clear>')).split('\n').slice(1);
-  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min · cost off');
+  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min · cost off · context 200,000 tokens');
   assert.ok(
     last.some((line) => line.startsWith('✓ Quality review')),
     out,
@@ -426,7 +426,7 @@ test('a live view survives a meta caught mid-rewrite', async () => {
   const out = t.stdout();
   assert.equal(count(out, '<clear>'), 2, 'the failed read leaves the last frame up');
   const last = out.slice(out.lastIndexOf('<clear>')).split('\n').slice(1);
-  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min · cost off');
+  assert.equal(last[0], 'TEMPER-7 · 11 min · 6 agents · stall 15 min · cost off · context 200,000 tokens');
   assert.ok(!last.some((line) => line.includes('⏳')), out);
 });
 

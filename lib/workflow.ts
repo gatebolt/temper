@@ -1,5 +1,6 @@
 // The board's workflow rules, on plain card arrays; board.ts only talks to Kaneo.
 import type { Card } from './board.ts';
+import { isTextOfSubTicket } from './team/core/ticket/sub-ticket.ts';
 
 export const COLUMN = Object.freeze({
   grilling: 'Grilling', backlog: 'Backlog', ready: 'Ready', inProgress: 'In Progress', testing: 'Testing',
@@ -8,7 +9,9 @@ export const COLUMN = Object.freeze({
 type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
 // In the board's order.
 export const COLUMNS = Object.values(COLUMN);
-export const LABEL = Object.freeze({ readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused' });
+export const LABEL = Object.freeze({
+  readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket',
+});
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
@@ -19,11 +22,28 @@ export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug',
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
 // A finished card stays in these, as only the user puts it there while its pull request is open.
 export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
+// A sub-ticket in one of these is to be built with its parent.
+export const TO_BE_BUILT = new Set<string>([COLUMN.ready, COLUMN.inProgress]);
 // A child in one of these has started, so its epic rolls up to In Progress.
 const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
 const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);
 
 const doneIds = (cards: Card[]) => new Set(cards.filter((c) => c.column === COLUMN.done).map((c) => c.id));
+
+// A sub-ticket is its parent's to build, so no rule below may see one. A card that waits for one is free once that is
+// Done.
+export function separateSubTickets(all: Card[]): { cards: Card[]; subTickets: Card[] } {
+  const subTickets = all.filter(isSubTicket);
+  const done = doneIds(subTickets);
+  const cards = all
+    .filter((card) => !isSubTicket(card))
+    .map((card) => ({ ...card, blockedBy: card.blockedBy.filter((id) => !done.has(id)) }));
+  return { cards, subTickets };
+}
+
+// Without a type, temper has made it and not labelled it yet.
+const isSubTicket = ({ labels, type, description }: Card) =>
+  labels.includes(LABEL.subTicket) || (type === null && isTextOfSubTicket(description));
 
 export function topOf(card: Card, cards: Card[]) {
   const byId = new Map(cards.map((c) => [c.id, c]));

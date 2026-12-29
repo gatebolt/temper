@@ -7,6 +7,8 @@ import { memoOf } from '../lib/watch/options.ts';
 import { stopped } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { writePause } from '../lib/vm/pause.ts';
+import { heldCard } from './helpers/finished-card.mjs';
+import { rolesThatRan } from './helpers/team-watcher.mjs';
 import { blockedPr, fake, git, ID, landingCard, MIN, setup, story } from './helpers/watch-setup.mjs';
 
 test('an upkeep that throws is noted and the cycle goes on', async () => {
@@ -75,7 +77,8 @@ async function pollFor20Minutes(t, build = null) {
 }
 const buildOf = (t, over = {}) => ({
   card: { id: t.tasks.s.id, ticket: 'KAN-1' }, claimedOn: { projectId: t.tasks.s.projectId }, letGo: async () => {},
-  backUp: async () => {}, tick: async () => 'working', isRunning: () => true, isFinished: () => false, isOver: () => false,
+  backUp: async () => {}, tick: async () => 'working', moveSubTickets: async () => {},
+  isRunning: () => true, isFinished: () => false, isOver: () => false,
   current: () => null, waitsFor: () => null, ...over,
 });
 
@@ -315,6 +318,38 @@ describe('a finished card that temper holds', () => {
     await t.poll();
     await assertSentToFix(t, 'ci-failed');
     assert.equal(t.comments('s').length, said);
+  });
+
+  // `fullMemory` and `investigations` came later than the first pull requests of the team.
+  function withoutNewerParts(t) {
+    const { fullMemory, investigations, ...older } = newStory(0);
+    writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify(older));
+  }
+  const notUpToDate = /its comments are not up to date/;
+
+  test('from before its story had all of its parts says that its pull request is merged', async () => {
+    const t = await finished();
+    withoutNewerParts(t);
+    t.setPr({ state: 'MERGED' });
+    await t.poll();
+    assert.equal(t.said()[0], 'the pull request is merged');
+    assert.doesNotMatch(t.events(), notUpToDate);
+  });
+
+  test('from before its story had all of its parts goes back to the team on red CI', async () => {
+    const t = await finished({ checks: ['fail'] });
+    withoutNewerParts(t);
+    await t.poll();
+    await assertSentToFix(t, 'ci-failed');
+    assert.doesNotMatch(t.events(), notUpToDate);
+  });
+
+  test('from before its story had all of its parts gets its fix', async () => {
+    const { t, pollUntil } = await heldCard();
+    withoutNewerParts(t);
+    t.setGh({ prs: t.ghState().prs.map((pr) => ({ ...pr, checks: ['fail'] })) });
+    await pollUntil(() => rolesThatRan(t).includes('engineer card') || t.needsYou('s').length > 0, 'the fix to start');
+    assert.deepEqual(t.needsYou('s'), []);
   });
 
   test('goes back to In Progress on a conflict with main', async () => {

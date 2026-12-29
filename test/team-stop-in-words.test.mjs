@@ -6,7 +6,7 @@ const NO_LOOK = { running: null };
 const sessionThat = (end) => ({ poll: () => ({ state: 'ended', ...end }) });
 const STOPPED = sessionThat({ stoppedByWatcher: true });
 const ENDED_BEFORE = sessionThat({ stoppedByWatcher: false });
-const running = (session) => ({ kind: 'running', round: { step: { role: 'engineer', task: 2 } }, session });
+const running = (session) => ({ kind: 'running', round: { step: { role: 'engineer', task: 2 } }, session, full: null });
 
 describe('what was stopped', () => {
   for (const [what, phase, look, lines] of [

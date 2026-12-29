@@ -3,24 +3,25 @@ import type {
   About,
   Answered,
   DoneHandoff,
-  HandoffName,
+  MemoryFullNote,
   Note,
   Party,
   QuestionHandoff,
   Questions,
+  ReviewRange,
   Role,
   TaskRef,
 } from '../types.ts';
-import type { CardEvent, RoundSoFar } from './history.ts';
+import type { CardEvent, MemoryFull, RoundSoFar, Worker } from './history.ts';
 
 const EXPERTS = ['architect', 'tech-lead', 'researcher'] as const;
 const MOST_HOPS = 2;
 const MOST_QUESTIONS = 3;
 
 export type Expert = (typeof EXPERTS)[number];
-type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 // Who hears it is known only from the next step, as a card can stop between two roles.
-type Reply = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
+type Said = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
+type Reply = Said | Pick<MemoryFullNote, 'reason' | 'tokens' | 'commits'>;
 type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 // `isCutOff`: its last session stopped before its report was accepted.
@@ -30,17 +31,30 @@ type RoundAtWork = {
   soFar: RoundSoFar | null;
   isCutOff: boolean;
 };
-type Waiting = { question: OpenQuestion | PlaceQuestion; asking: RoundAtWork };
+type Waiting = { question: Open; asking: RoundAtWork };
 type WorkEvent = Exclude<
   CardEvent,
-  { kind: 'asked' | 'answered' | 'user-answered' | 'retried' | 'claude-back' | 'place-unclear' }
+  {
+    kind:
+      | 'asked'
+      | 'answered'
+      | 'memory-full'
+      | 'user-answered'
+      | 'retried'
+      | 'claude-back'
+      | 'place-unclear'
+      | 'piece-dropped';
+  }
 >;
 type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
 
 export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user'; whyUser: string | null };
 // temper's own, when it lost its place on the card.
 export type PlaceQuestion = { handoff: null; askedOf: 'architect'; questions: Questions };
-export type Talk = RoundAtWork & { open: OpenQuestion | PlaceQuestion | null };
+// temper's own, for the Engineer whose memory was full.
+export type TaskToSplit = { full: MemoryFull; task: number; askedOf: 'tech-lead' };
+export type Open = OpenQuestion | PlaceQuestion | TaskToSplit;
+export type Talk = RoundAtWork & { open: Open | null };
 
 const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null, isCutOff: false };
 
@@ -49,13 +63,25 @@ export function talkIn(events: readonly CardEvent[]): Talk {
   return { ...goingOn, open: waiting.at(-1)?.question ?? null };
 }
 
-// Without temper's own question, which no role asked.
+export function isLookOpen({ open }: Talk): boolean {
+  return open !== null && 'handoff' in open && open.handoff === null;
+}
+
 export function rolesThatWait(events: readonly CardEvent[]): Role[] {
-  return stateIn(events).waiting.flatMap(({ question }) => question.handoff?.role ?? []);
+  return waitingRoles(stateIn(events));
+}
+
+function waitingRoles({ waiting }: State): Role[] {
+  return waiting.flatMap(({ question }) => askerOf(question) ?? []);
+}
+
+// Null when temper asks where the card is, as no role waits for that.
+function askerOf(question: Open): Role | null {
+  return 'full' in question ? question.full.worker.role : (question.handoff?.role ?? null);
 }
 
 export function withoutOpenLook(events: readonly CardEvent[]): readonly CardEvent[] {
-  const isLooking = stateIn(events).waiting.some(({ question }) => question.handoff === null);
+  const isLooking = stateIn(events).waiting.some(({ question }) => 'handoff' in question && question.handoff === null);
   if (!isLooking) return events;
   const lostAt = events.findLastIndex(({ kind }) => kind === 'place-unclear');
   return events.slice(0, lostAt);
@@ -66,7 +92,11 @@ function stateIn(events: readonly CardEvent[]): State {
 }
 
 // `round` is that of the expert.
-export function questionNote(question: OpenQuestion | PlaceQuestion, expert: Expert, round: number): Note {
+export function questionNote(question: Open, expert: Expert, round: number): Note {
+  if ('full' in question) {
+    const { full, task, askedOf } = question;
+    return { from: 'watcher', to: askedOf, about: full.worker, ...factsOf(full), task };
+  }
   if (question.handoff === null) {
     const about: About = { role: null, task: 'card', round };
     return { from: 'watcher', to: expert, about, reason: 'question', questions: question.questions };
@@ -76,18 +106,26 @@ export function questionNote(question: OpenQuestion | PlaceQuestion, expert: Exp
   return { from: role, to: expert, about, reason: 'question', questions: atLeastOne(questions) };
 }
 
+function factsOf({ soFar: { startCommit }, tip, tokens }: MemoryFull) {
+  const commits: ReviewRange | null = startCommit === tip ? null : `${startCommit}..${tip}`;
+  return { reason: 'memory-full', tokens, commits } as const;
+}
+
 export function wordOfUser(answers: readonly { id: string; text: string }[]): CardEvent {
   if (answers.length === 0) return { kind: 'retried' };
   const answer = answers.map(({ text }) => text).join('\n\n');
   return { kind: 'user-answered', answer, comments: answers.map(({ id }) => id) };
 }
 
-export function answersFor(next: Worker, { asker, replies }: Talk): Answered[] {
+export function answersFor(next: Worker, { asker, replies }: Talk): (Answered | MemoryFullNote)[] {
   const { role, task, round } = next;
   if (asker !== null && !(asker.role === role && asker.task === task && asker.round === round)) {
     throw new Error(`${roleAtWork(asker)} got an answer, but the next step is for another: ${roleAtWork(next)}`);
   }
-  return replies.map((reply) => ({ reason: 'answered', ...reply, to: role, about: { role, task, round } }));
+  const header = { to: role, about: { role, task, round } };
+  return replies.map((reply) =>
+    'reason' in reply ? { ...reply, ...header } : { reason: 'answered', ...reply, ...header },
+  );
 }
 
 function stateAfter(state: State, event: CardEvent): State {
@@ -96,6 +134,8 @@ function stateAfter(state: State, event: CardEvent): State {
       return afterQuestion(state, event);
     case 'answered':
       return afterExpert(state, event.handoff);
+    case 'memory-full':
+      return afterFullMemory(state, event);
     case 'user-answered':
       return { ...afterUser(state, event.answer), askedAbout: [] };
     case 'retried':
@@ -104,6 +144,9 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...state, goingOn: withWordOfUser(state.goingOn, null) };
     case 'place-unclear':
       return afterLostPlace(state, event.what);
+    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with.
+    case 'piece-dropped':
+      return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
     default:
       return afterWork(state, event);
   }
@@ -113,10 +156,12 @@ function afterWork(state: State, event: WorkEvent): State {
   switch (event.kind) {
     case 'stopped':
       return { ...state, goingOn: afterStop(state.goingOn, event.soFar) };
-    // temper's own steps end no role's round: the Check gets its answer after the clear-out.
+    // temper's own steps and the user's moves end no role's round: the Check gets its answer after the clear-out.
     case 'base-merged':
     case 'scratch-cleared':
     case 'others-committed':
+    case 'split-made':
+    case 'piece-moved':
       return state;
     case 'round':
     case 'gate-in-doubt':
@@ -138,10 +183,7 @@ function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWo
 function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { kind: 'asked' }>): State {
   const { waiting, goingOn, askedAbout } = state;
   const { role, task, round } = handoff;
-  const expected = waiting.at(-1)?.question.askedOf ?? role;
-  if (expected !== role) {
-    throw new Error(`the role ${role} asked a question, but temper was waiting for: ${expected}`);
-  }
+  mustBeAtWork(state, role, 'asked a question');
   const whyUser = whyNoExpert(state, handoff);
   const askedOf = whyUser === null ? whoAnswers(handoff) : 'user';
   const asking = { asker: { role, task, round }, replies: goingOn.replies, soFar, isCutOff: false };
@@ -150,6 +192,25 @@ function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { ki
     goingOn: NEW_ROUND,
     askedAbout: [...askedAbout, task],
   };
+}
+
+function mustBeAtWork({ waiting }: State, role: Role, did: string): void {
+  const expected = waiting.at(-1)?.question.askedOf ?? role;
+  if (expected !== role) throw new Error(`the role ${role} ${did}, but temper was waiting for: ${expected}`);
+}
+
+function afterFullMemory(state: State, full: MemoryFull): State {
+  const { waiting, goingOn } = state;
+  const { worker, soFar, next } = full;
+  mustBeAtWork(state, worker.role, 'filled its memory');
+  if (next === 'fresh') {
+    return { ...state, goingOn: { ...goingOn, soFar, isCutOff: false, replies: [...goingOn.replies, factsOf(full)] } };
+  }
+  if (worker.task === 'card')
+    throw new Error(`${roleAtWork(worker)} is on no task of the plan, so there is none to split`);
+  const question: TaskToSplit = { full, task: worker.task, askedOf: 'tech-lead' };
+  const asking = { asker: worker, replies: goingOn.replies, soFar, isCutOff: false };
+  return { ...state, waiting: [...waiting, { question, asking }], goingOn: NEW_ROUND };
 }
 
 // The look can take the Architect's next round number, so no round that waits is held to the number it asked in.
@@ -164,12 +225,12 @@ function afterLostPlace({ waiting, goingOn, askedAbout }: State, what: string): 
   };
 }
 
-function whyNoExpert({ waiting, askedAbout }: State, { role, task, to }: QuestionHandoff): string | null {
+function whyNoExpert(state: State, { role, task, to }: QuestionHandoff): string | null {
   if (to === 'user') return null;
-  const waitingRoles: Party[] = waiting.flatMap(({ question }) => question.handoff?.role ?? []);
-  if (waitingRoles.length >= MOST_HOPS) return `${waitingRoles.length} roles are already waiting for an answer`;
-  if ([...waitingRoles, role].includes(to)) return `${partyInWords(to)} is itself waiting for an answer`;
-  const asked = askedAbout.filter((about) => about === task).length;
+  const roles: Party[] = waitingRoles(state);
+  if (roles.length >= MOST_HOPS) return `${roles.length} roles are already waiting for an answer`;
+  if ([...roles, role].includes(to)) return `${partyInWords(to)} is itself waiting for an answer`;
+  const asked = state.askedAbout.filter((about) => about === task).length;
   return asked >= MOST_QUESTIONS ? `${asked} questions about ${taskText(task)} were already asked` : null;
 }
 
@@ -211,8 +272,8 @@ function withWordOfUser(atWork: RoundAtWork, answer: string | null): RoundAtWork
   return { ...atWork, replies: [...atWork.replies, reply] };
 }
 
-function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Reply, 'questions'>): State {
-  const reply: Reply = { ...said, questions: questionsOf(question) };
+function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Said, 'questions'>): State {
+  const reply: Said = { ...said, questions: questionsOf(question) };
   return {
     ...state,
     waiting: state.waiting.slice(0, -1),
@@ -229,7 +290,8 @@ export function answerIn({ role, fields }: DoneHandoff): ExpertAnswer {
   throw new Error(`the role ${role} was asked a question, but its report has no answer`);
 }
 
-function questionsOf(question: OpenQuestion | PlaceQuestion): Questions {
+function questionsOf(question: Open): Questions | null {
+  if ('full' in question) return null;
   return question.handoff === null ? question.questions : atLeastOne(question.handoff.questions);
 }
 

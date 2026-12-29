@@ -9,6 +9,7 @@ const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
 const ROOM = 9_900;
 const LOG = { name: 'full log', url: 'https://kaneo.test/log' };
 const START_MESSAGE = { name: 'start message', url: 'https://kaneo.test/start' };
+const NO_DETAILS = { steps: [], notes: [], reports: [], investigations: [], fullMemory: [] };
 const FENCED_BODY = /^(`{3,})text\n([\s\S]*?)\n\1$/gm;
 
 type Report = CardStory['reports'][number];
@@ -74,6 +75,17 @@ test('PROGRESS comes first, and there is none while it is empty', () => {
   assert.deepEqual(others, ticketComments(newStory(STARTED_AT), ROOM));
 });
 
+test('FULL MEMORY comes last, and there is none until a memory was full', () => {
+  const full = { at: at(10, 9), role: 'qa', task: 'card', tokens: null, limit: 200_000, saved: null } as const;
+  const story = storyWith({
+    investigations: ['card: KAN-1', 'investigation: 1'],
+    fullMemory: [{ ...full, did: 'carry-on', result: null }],
+  });
+  const titlesOf = (of: CardStory) => ticketComments(of, ROOM).map(({ heading }) => /\*\*(.*)\*\*/.exec(heading)?.[1]);
+  assert.deepEqual(titlesOf(story), ['STATUS', 'NOTES', 'REPORTS', 'INVESTIGATIONS', 'FULL MEMORY']);
+  assert.ok(!titlesOf(newStory(STARTED_AT)).includes('FULL MEMORY'));
+});
+
 test('STATUS says who works now, what is next, what each step came to and the cost', () => {
   const story = storyWith({
     now: 'the Reviewer is checking task 1',
@@ -95,6 +107,42 @@ test('STATUS says who works now, what is next, what each step came to and the co
     '- 10:10 Reviewer started task 1',
     '',
     '**Cost so far:** $0.85',
+  ]);
+});
+
+test('STATUS starts with a line for each sub-ticket, with its state and what it cost', () => {
+  const details = { ...NO_DETAILS, isBehind: false, isOnParent: false };
+  const step = (cost: number | 'unknown') => ({ at: at(10, 3), text: 'The Engineer: done.', cost });
+  const story = storyWith({
+    now: 'the Reviewer',
+    next: 'QA',
+    steps: [step(9)],
+    pieces: [
+      { ticket: 'KAN-2', name: 'Export', state: 'done' },
+      { ticket: 'KAN-3', name: 'Import [draft]', state: 'being-built' },
+      { ticket: 'KAN-4', name: 'Print', state: 'waiting' },
+      { ticket: 'KAN-5', name: 'Mail', state: 'held' },
+      { ticket: 'KAN-6', name: 'Fax', state: 'left-out' },
+    ],
+    subTickets: {
+      roleOn: 'KAN-3',
+      details: {
+        'KAN-2': { ...details, steps: [step(0.5), step(0.25)] },
+        'KAN-3': { ...details, steps: [step(0.4), step('unknown')] },
+        'KAN-6': { ...details, steps: [step(0.1)], isOnParent: true },
+      },
+    },
+  });
+  const lines = onlyText('STATUS', story).split('\n');
+  assert.deepEqual(lines.slice(2, 10), [
+    '',
+    '- KAN-2 (Export): built, $0.75 so far',
+    '- KAN-3 (Import \\[draft\\]): being built, at least $0.40 so far',
+    '- KAN-4 (Print): not built yet, $0.00 so far',
+    '- KAN-5 (Mail): on hold, as you moved it, $0.00 so far',
+    '- KAN-6 (Fax): taken out by you, with its details on this card, $0.10 so far',
+    '',
+    '**Now:** the Reviewer. **Next:** QA.',
   ]);
 });
 
@@ -399,6 +447,14 @@ test('what a killed session never said is unknown, not zero', () => {
     'versions: temper unknown, Claude Code unknown, superpowers unknown, mattpocock-skills unknown',
     'keys: none',
   ]);
+});
+
+test('a session that temper stopped after its report is not taken for one that was killed from outside', () => {
+  const exit = { code: null, signal: 'SIGTERM' };
+  assert.equal(
+    sessionEnding({ ...ENDED, exit, stoppedAfterReport: true })[0],
+    'exit: signal SIGTERM, stopped by temper after its report, as its memory was full',
+  );
 });
 
 for (const [reportedError, expected] of [

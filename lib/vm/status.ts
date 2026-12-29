@@ -80,15 +80,20 @@ export function autoUpdateLine(vm: Vm, setting: AutoUpdate | null, outcome: Upda
   return `Auto-update: on — ${last}${next ? `; next run ${nextTime(vm, next)}` : ''}`;
 }
 
-type LimitSettings = { stallMinutes: number | null; cardCostLimitUsd: number | null };
+type LimitSettings = {
+  stallMinutes: number | null;
+  cardCostLimitUsd: number | null;
+  contextTokens: number | null;
+};
 
 // `settings` is null when watch.json can't be read.
 export function limitsLine(settings: LimitSettings | null): string {
   if (settings === null) return `Limits: unknown — ${WATCH_SHOWN} can't be read`;
-  const { stallMinutes, cardCostLimitUsd } = settings;
+  const { stallMinutes, cardCostLimitUsd, contextTokens } = settings;
   const stall = said('stall', stallMinutes);
   const cost = said('cost', cardCostLimitUsd);
-  return `Limits: stall ${stall}, cost ${cost} — temper limits changes them`;
+  const context = said('context', contextTokens);
+  return `Limits: stall ${stall}, cost ${cost}, context ${context} — temper limits changes them`;
 }
 
 // Null when watch.json can't be read.

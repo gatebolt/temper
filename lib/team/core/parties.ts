@@ -27,6 +27,7 @@ const REASONS_ANSWERED_ABOUT_THE_NOTE: readonly Note['reason'][] = [
   'investigate',
   'quiet-session',
   'decision-needed',
+  'memory-full',
 ];
 
 export function startingLine(key: StartingKey, value: string): string {

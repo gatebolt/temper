@@ -13,6 +13,7 @@ import type {
   TaskRef,
 } from '../types.ts';
 
+export type Worker = Pick<HandoffName, 'role' | 'task' | 'round'>;
 export type AcceptedRound = { handoff: DoneHandoff; startCommit: string; endCommit: string };
 export type LandingFailure =
   | { reason: 'land-failed'; detail: string }
@@ -33,6 +34,29 @@ export type RoundSoFar = {
   model: Model;
   reason: string;
 };
+export type MemoryFull = {
+  kind: 'memory-full';
+  worker: Worker;
+  soFar: RoundSoFar;
+  tip: string; // once its unfinished files were saved
+  tokens: number | null; // null: not known
+  next: 'split' | 'fresh'; // the Tech lead splits the task, or a fresh session of the role goes on
+};
+// The user moved the sub-ticket of a piece. `wasBeingPlanned`: the Tech lead was planning that piece.
+export type PieceMoved = {
+  kind: 'piece-moved';
+  ticket: string;
+  to: 'left-out' | 'held' | 'back';
+  wasBeingPlanned: boolean;
+};
+// temper let go of the unfinished tasks of a piece. `undone` goes from the start of that work to the commit that took it
+// out, and is null when there was none.
+export type PieceDropped = {
+  kind: 'piece-dropped';
+  ticket: string;
+  tasks: readonly number[];
+  undone: CommitRange | null;
+};
 export type CardEvent =
   | RoundEvent
   | GateInDoubt
@@ -46,14 +70,20 @@ export type CardEvent =
   // An expert's answer, never a decision.
   | ({ kind: 'answered' } & AcceptedRound)
   | { kind: 'stopped'; soFar: RoundSoFar | null }
+  | MemoryFull
+  // The sub-tickets of a split card, in the order of its pieces.
+  | { kind: 'split-made'; tickets: readonly string[] }
+  | PieceMoved
+  | PieceDropped
   | { kind: 'user-answered'; answer: string; comments: readonly string[] } // the ids of the comments
   | { kind: 'retried' }
   | { kind: 'claude-back' } // after a limit or an outage that temper waited out
   | { kind: 'place-unclear'; what: string } // temper asks the Architect to look
   // Code that others committed while the card was stopped.
   | ({ kind: 'others-committed' } & CommitRange);
+export type PieceBack = PieceMoved & { to: 'back' };
 // What sends a finished card back to the team.
-export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }>;
+export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }> | PieceBack;
 export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
@@ -131,7 +161,7 @@ export function roundsUntilNextFailure(events: readonly CardEvent[], failedAt: n
 // The commit of the newest answer that changed the design or the plan since that role asked in that round.
 export function lastExpertChange(
   events: readonly CardEvent[],
-  { role, task, round }: Pick<HandoffName, 'role' | 'task' | 'round'>,
+  { role, task, round }: Worker,
   changed: 'design' | 'plan',
 ): string | null {
   const askedAt = events.findIndex(
@@ -154,18 +184,38 @@ export function commitsOfOthers(events: readonly CardEvent[], startCommit: strin
   return events.slice(pausedAt).filter((event) => event.kind === 'others-committed');
 }
 
-function pausedRound(event: CardEvent): RoundSoFar | null {
-  return event.kind === 'asked' || event.kind === 'stopped' ? event.soFar : null;
+export function pausedRound(event: CardEvent): RoundSoFar | null {
+  switch (event.kind) {
+    case 'asked':
+    case 'stopped':
+    case 'memory-full':
+      return event.soFar;
+    default:
+      return null;
+  }
+}
+
+// The role that the event names. A stop names none.
+export function workerIn(event: CardEvent): Worker | null {
+  if ('handoff' in event) return event.handoff;
+  return event.kind === 'memory-full' ? event.worker : null;
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => lastRound(events, 'engineer', n) !== null || hasEngineerAsked(events, n));
+  return (plan ?? []).filter(({ n }) => isStarted(events, n));
 }
 
-function hasEngineerAsked(events: readonly CardEvent[], task: TaskRef): boolean {
-  return events.some(
-    (event) => event.kind === 'asked' && event.handoff.role === 'engineer' && event.handoff.task === task,
-  );
+export function isStarted(events: readonly CardEvent[], task: number): boolean {
+  return lastRound(events, 'engineer', task) !== null || hasEngineerPaused(events, task);
+}
+
+function hasEngineerPaused(events: readonly CardEvent[], task: TaskRef): boolean {
+  return events.map(workerThatPaused).some((worker) => worker?.role === 'engineer' && worker.task === task);
+}
+
+function workerThatPaused(event: CardEvent): Worker | null {
+  if (event.kind === 'memory-full') return event.worker;
+  return event.kind === 'asked' ? event.handoff : null;
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {
@@ -173,6 +223,11 @@ export function finishedTasks({ plan, events }: Progress): PlanTask[] {
     const reviewed = lastRound(events, 'reviewer', n);
     return reviewed !== null && !isFailing(reviewed.round.handoff);
   });
+}
+
+// Nobody builds these any more, and the plan keeps them, so that no number is used twice.
+export function droppedTasks(events: readonly CardEvent[]): ReadonlySet<number> {
+  return new Set(events.flatMap((event) => (event.kind === 'piece-dropped' ? event.tasks : [])));
 }
 
 export function changedNothing({ handoff }: AcceptedRound): boolean {
