@@ -2367,6 +2367,312 @@ The seconds are from my throwaway runs on the Mac or estimated from them. All st
 - Task 9: a sub-ticket that is gone is told by the line in STATUS, or by `columnOf` with an id from `ctx.subTickets`.
 
 
+## Task 8: corrections after the attack on its design and a second check of it
+
+They win over the text of task 8 in plan.md. Task 8 is built in two parts, 8a and 8b.
+
+### Part 8a: build a split card without a piece
+
+#### 2. Serious findings that this part corrects
+
+**S1. Counting by place gives a plan to the wrong piece.** KAN-3 (piece 2) is left out while piece 1 is built. The next plan is for piece 3, but it would count as the plan of piece 2. Correction: a fold over the events (`tracksIn`). Each plan belongs to the first piece that was to be planned at that moment.
+
+**S2. A piece that comes back with its old tasks goes on with rounds of code that is gone.** Correction: the unfinished tasks of a piece that is taken out are dropped for good and keep their numbers in the plan. A piece that comes back is planned again.
+
+**S2b. The Tech lead can't know that.** KAN-2 is back, and the plan still has task 1 for its criterion. Nothing tells the Tech lead that nobody builds task 1, so they can report the plan as it is, are refused twice ("no task of the piece covers C1"), and the card stops for nothing. Correction: the note of a split card names the dropped tasks.
+
+**S3. The move alone doesn't close the talk.** The Engineer of the piece was paused, had an open question or had a full memory. The next role would inherit that round, or `mustBeAtWork` throws. Correction: a second event, `piece-dropped`, written once the code is out. It empties the talk.
+
+**S5. The undo misses a task of which only a failing test is committed.** No event names that task. Correction: `startOfTasks` takes the start commit of the round that goes on.
+
+**S6. Files that hold other work too.** Blocking each time would Block for ever. "The user moved the card to Ready after the move" is no proof that they were asked: temper is killed, or git fails, between the event and the undo, the card is Blocked as cut off, the user moves it to Ready, and half-done code would go into the pull request without a word. Correction: the line in STATUS that names the files is the proof. With no such line the card is Blocked and the line is written. With it, those files are left as they are and the rest is undone.
+
+**S6b. The undo may take accepted work out.** After PROGRESS is damaged or a pull request is rebased, the walk finds the rounds again in the branch but not that task 1 was dropped long ago. The undo then goes from the start of task 1 to the newest commit, over the reviewed work of other pieces and fixes of the whole card. Correction: `commitsToKeep` has every accepted round on anything else, beside the commits of others. Such files are not undone, and those with both are asked about.
+
+**S7. Names and coverage are one list.** Without the criteria of a left-out piece, the next plan is refused, because finished tasks still name them. Correction: `criteriaOfPlan` says what a task may name, and `criteriaThatCount` what QA and the Check go by.
+
+**S8. No criterion is left.** The user takes out every piece. QA must report on at least one criterion, so it can never pass. Correction: the parent waits for a move of a sub-ticket.
+
+**S14. A draft stays on the branch.** A Tech lead that is stopped while it plans KAN-3 can have committed a draft. Correction: when a piece is dropped, plan and design go back to the last accepted text.
+
+**S17. This part must typecheck by itself.** `COLUMN_OF` in `sub-ticket-columns.ts` is a `Record` of all states, so the new states `held` and `left-out` break it. Correction: they have no column, and `moveSubTickets` passes over them. This is in 8a, not in 8b.
+
+#### 3. The corrected design
+
+**What a move means, for both parts** (8b makes the events from it)
+
+| The piece is | The user puts its sub-ticket in | Then |
+|---|---|---|
+| waiting | Backlog or Done | left out: the card is built without it |
+| waiting | Grilling, Blocked, In Review, Testing | held: other pieces go on. When only held ones are left, the parent is Blocked and waits |
+| being built or planned | Backlog or Done | the role stops, unfinished code comes out, the piece is left out |
+| being built | another column temper doesn't build from | the role stops, the parent is Blocked and waits |
+| being planned | another column temper doesn't build from | the planning is dropped, other pieces go on |
+| being built | Ready | the role stops and starts again, and the sub-ticket goes to In Progress |
+| waiting or being built | In Progress | nothing |
+| held | Ready or In Progress | back |
+| held | Backlog or Done | left out |
+| left out | Ready or In Progress | back, and planned again |
+| left out, and the docs of the parent have begun | Ready or In Progress | it stays there, the parent's STATUS says once that it is too late, and temper goes on without it |
+| left out | anything else | nothing |
+| finished | anything | nothing, and it stays there |
+
+**Rulings**
+
+- `Ruling:` a piece that comes back after its code was taken out is planned again. Costs one more session of the Tech lead.
+- `Ruling:` tasks of a left-out piece that were already reviewed stay in the branch. Only unfinished ones come out. The pull request says which piece was taken out before it was finished.
+- `Ruling:` dropped tasks stay in the plan with their numbers, and nobody builds them.
+- `Ruling:` Ready on a sub-ticket does not answer a question that is open on the parent. Taking the piece out does end that question.
+- `Ruling:` when no criterion is left, the parent waits for the user and is not finished with nothing.
+- `Ruling:` (coordinator) a sub-ticket that comes back after the docs have begun stays where the user put it. The parent's STATUS says once that it is too late. temper moves it nowhere.
+- `Ruling:` files that hold other work too are asked about once. After Ready they stay as the user left them.
+- `Ruling:` a finished sub-ticket stays where the user puts it, also when the parent later goes to Backlog or Done.
+- `Ruling:` of the unfinished ones, only those that temper itself put where they are follow the parent to Backlog or Done. One that the user put there stays. This replaces task 7's ruling "one that the user drags out goes back".
+- `Ruling:` a deleted sub-ticket holds nothing up: its piece is built.
+- `Ruling:` a new `WayOn`, `'sub-ticket'`.
+
+**Files**
+
+| File | Holds |
+|---|---|
+| `core/decisions/history.ts` | `PieceMoved`, `PieceDropped`, `workerIn`, `droppedTasks` |
+| `core/decisions/pieces.ts` | the fold (`tracksIn`), the states `held` and `left-out`, `pieceToDrop`, `piecesInTheWay`, both lists of criteria |
+| `core/decisions/piece-steps.ts` (new) | which step a move brings first, and its NEEDS YOU |
+| `core/decisions/unfinished-tasks.ts` (new) | where the undo starts, and which commits it must keep |
+| `drop-piece.ts` (new) | takes the unfinished work out of the branch, and gives the event |
+| `own-changes.ts` | `changesToUndo`: files with only that work, and files with other work too |
+| `card-worktree.ts` | `undoFiles`, in one commit |
+| `core/ticket/story-changes.ts` | `isTold`: whether STATUS has a line already |
+| `core/retry-note.ts`, `core/types.ts` | the note says what was taken out, and which tasks are dropped |
+| the others | read and write the two events, and leave out dropped tasks |
+
+**PROGRESS lines, read back exactly**
+```
+- you: took KAN-3 out
+- you: took KAN-3 out, while it was being planned
+- you: put KAN-3 on hold
+- you: brought KAN-3 back
+- temper: dropped no task of KAN-3
+- temper: dropped task 2 3 of KAN-3, <commit>..<commit>
+```
+
+**The undo.** Files: what changed between the start of the first unfinished task and HEAD, without `.scratch/`, main's changes and `commitsToKeep`. Each goes back to that start commit. Finished tasks came before it, so their work in a shared file stays. A rename is one deleted and one added file, and both are put right. Order: ask if needed → one undo commit → plan and design back → the event. Killed anywhere in it, the next go does the rest, and a second undo finds nothing to do. Never `git revert`.
+
+**Which step comes first** (`nextStep`): the Architect's look at a lost place, then `drop-piece`, then `wait-for-sub-ticket`, then everything as before.
+
+The code, as a diff on 21117c30 (code of 8a64cd0e):
+
+(The code is in the branch.)
+
+#### 4. Order of steps
+
+1. `history.ts`, `progress.ts`, `read-progress.ts`, `walk-the-chain.ts`: the events, written, read and walked. The test helpers `going-on.ts` and `follow-card.ts`.
+2. `pieces.ts`, `split-checks.ts`, `plan.ts`, `round.ts`, and `sub-ticket-columns.ts`: states, criteria, plan checks, no column for the new states.
+3. `piece-steps.ts`, `next-step.ts`, `questions.ts`, `ways-on.ts` and the small switches.
+4. The note, the review record, the estimates.
+5. `story-changes.ts` (`isTold`), `unfinished-tasks.ts`, `own-changes.ts`, `card-worktree.ts`, `drop-piece.ts`, `build-phases.ts`.
+6. Each changed test file once in full, then the commit.
+
+#### 5. Tests, each seen failing
+
+"Breaks with" names one change to the code that the test must catch.
+
+`test/team-pieces.test.ts`, pure, three pieces:
+- Piece 2 left out while piece 1 is built: the next plan is piece 3's. Breaks with: counting by place.
+- Piece 2 held and back after piece 3: planned last, and each task belongs to its piece. Breaks with: counting by place.
+- Piece 2 half built, out, dropped and back: planned again with new numbers, and the old task is not built. Breaks with: no `isToPlan` after a drop.
+- Left out and not dropped yet, then back: it goes on with its old round. Breaks with: `isToDrop` left on.
+- Out or held while it is planned, and back later. Breaks with: `wasBeingPlanned` ignored.
+- Held half built: `wait-for-sub-ticket` with that piece. Held while waiting: the others go on. Only held ones left: `wait-for-sub-ticket` with all. Breaks with: every held piece in the way.
+- All out: `wait-for-sub-ticket`, never QA. Breaks with: no `isNothingLeft`.
+- One built and the others out: goes to the Tech writer, and only its criteria count.
+- Left out with an open question, a paused round and a full memory: the next role starts a new round. Breaks with: `piece-dropped` that leaves the talk.
+- An open look of the Architect goes before the drop. Breaks with: no `isLookOpen`.
+
+Other pure tests:
+- `team-walk-the-chain.test.ts`: the same next step after each case above. A `piece-dropped` with a commit that is gone is refused with its name.
+- `team-progress.test.ts`: each of the six lines, there and back. Breaks with: "no task" or the range missing.
+- `team-split-checks.test.ts`, `team-plan.test.ts`: a plan may keep the criteria of a left-out piece's finished task. A changed or missing dropped task is refused. A piece that is back needs a task that is not dropped.
+- `team-review-record.test.ts`: the left-out piece is named with its criteria, and rounds of dropped tasks are not there (story 38c).
+- `team-note.test.ts`: the note says that the piece was taken out, and names the dropped tasks. Without any there is no such line.
+- `team-unfinished-tasks.test.ts` (new): the start with an Engineer's round, a full memory, and only a stop. `commitsToKeep`: others, a round on another task, on the whole card; never those of the unfinished tasks. Breaks with: only the commits of others.
+- `team-stops.test.ts`: files that are not committed, with the way on `sub-ticket`.
+
+`test/team-sub-ticket-columns.test.mjs`: a held and a left-out sub-ticket are moved nowhere, with no request. A left-out one that is gone from the board is not said.
+
+`test/team-drop-piece.test.mjs` (new), on a real git repo, with the events put in by hand:
+- Only a failing test is committed: it is gone. Breaks with: `isStarted`.
+- A rename, a deleted file, and a name with brackets and spaces are as before. Breaks with: no `--literal-pathspecs`.
+- A file that a finished task changed too, before, keeps that task's work. Breaks with: an undo from the piece's first task.
+- A task that was split after a full memory: everything since its first session comes out.
+- Another task was finished after the unfinished one began: its files stay. Breaks with: `commitsToKeep` with only the commits of others.
+- A user's commit on the same file: Blocked with the file named, and the line in STATUS. After Ready the file stays, the rest is undone, and nobody is asked again, also after a new start.
+- The same, but `retried` comes between the move and the undo without that line: it is still asked. Breaks with: any Ready counts as the answer.
+- Main merged in between: main's changes stay.
+- Done twice: no second commit.
+- A draft of the plan is put back to the accepted text.
+
+Part 8a needs no whole-watcher test: nothing makes the events yet.
+
+#### 6. What part 8b gets
+
+- The events `piece-moved` and `piece-dropped`, the states `held` and `left-out`, and the steps `drop-piece` and `wait-for-sub-ticket`.
+- `asksForSubTicket(options)` recognises this NEEDS YOU on a card. `pieceName`, `subTicketNeeded` through `askUser`, `isTold`.
+- The way on `'sub-ticket'`. In 8a only Ready on the parent brings such a card on.
+- `wasLastMovedByTemper` stays in use until 8b replaces it.
+
+
+### Part 8b: the user's moves
+
+#### 2. Serious findings that this part corrects
+
+**S4. The event in front of the stop.** When the move is recorded while its own role runs, `stopped` comes after it and opens the round again. Correction: the role is stopped first, and the event is written at the next `between`. Moves of other pieces are recorded at once and stop nobody.
+
+**S9. "Back" at the wrong moment.** KAN-3 comes back while the Tech lead plans KAN-4, and takes over that plan. Correction: during planning, "back" waits until the plan is there. Or it comes back once the docs have begun, and they would never cover it. Then it stays where the user put it, and the parent's STATUS says once that it is too late and that temper goes on without it. No event is written.
+
+**S9b. The same after the build.** The user reads the pull request and drags KAN-3 to Ready. No build is there to say anything. Correction: `sayTooLateForFinished` looks at each poll in temper's own files, writes the line once and asks Kaneo nothing.
+
+**S9c. The merge would move it.** The parent goes to Done, and `followParents` takes KAN-3 from Ready to Done with it, as if it were built. That is a user's move taken back. Correction: only a sub-ticket that temper itself put where it is follows its parent.
+
+**S10. "Ready while it is built" stops the role at every poll.** Correction: temper moves the sub-ticket to In Progress first, and stops the role only when that worked.
+
+**S11. A parent that is brought on from every Blocked state loops.** It is Blocked for a failed gate, a move of a sub-ticket brings it on, and it Blocks again with a new NEEDS YOU. Correction: only a parent that waits for a sub-ticket, or for an answer about the piece that is now taken out. The same pure `nextStep` that would Block it decides whether it is free. A user who moves the parent at that moment wins through the checks that exist (`canStillMove`, `isWhereTemperPutIt`).
+
+**S12. "The newest move is the user's" loses the user's wish.** When temper has put a sub-ticket back, the newest move is the bot's. Correction: ask where a *person* last put it.
+
+**S13. Two ways to stay Blocked for ever.** The user deletes the held sub-ticket. Or temper starts again, and nothing holds the parent any more. Correction: missing from two listings counts as back. The look at Blocked cards recognises this NEEDS YOU and holds the parent again.
+
+**S15. A finished sub-ticket is put back in Done.** The user drags KAN-2 from Done to Ready, and the next poll moves it back. "Left where the user put it" can't simply mean "the user moved it last": a piece that the user brought back by dragging it to In Progress would then never get to Done. Correction: **temper puts a sub-ticket in Done once.** When its own newest move was already to Done, it moves it no more.
+
+**S16. The same fault in `followParents`.** The parent is in Backlog and temper took KAN-3 along. The user puts KAN-3 in Ready, and it is moved away again at every poll. Correction: the rule of S9c. Kaneo is asked once, and the answer is kept in memory, as such a parent can be in Done for ever.
+
+**Known and accepted, don't build more for them**
+- Two moves between two polls: only the last place counts. A move just before the role's report: the report counts.
+- Killed, or no answer from Kaneo, between temper's own move and its look at the history, with a move of the user in between: that move is lost.
+- Killed after the role was stopped for a move and before the parent is claimed again: the parent is Blocked as cut off. Ready brings it on, and the move then counts (tried).
+- If temper's move to In Progress failed, and the user had once dragged that sub-ticket to Ready, the role is started again once for nothing.
+- The user drags an unfinished sub-ticket to In Progress by hand while its parent is in Done or Backlog: it can stay in In Progress after its piece is finished.
+- The Tech writer could not start, so "too late" was said, and then the piece is accepted after all: it is built, and STATUS says that too.
+
+#### 3. The corrected design
+
+**What a move means**
+
+| The piece is | The user puts its sub-ticket in | Then |
+|---|---|---|
+| waiting | Backlog or Done | left out: the card is built without it |
+| waiting | Grilling, Blocked, In Review, Testing | held: other pieces go on. When only held ones are left, the parent is Blocked and waits |
+| being built or planned | Backlog or Done | the role stops, unfinished code comes out, the piece is left out |
+| being built | another column temper doesn't build from | the role stops, the parent is Blocked and waits |
+| being planned | another column temper doesn't build from | the planning is dropped, other pieces go on |
+| being built | Ready | the role stops and starts again, and the sub-ticket goes to In Progress |
+| waiting or being built | In Progress | nothing |
+| held | Ready or In Progress | back |
+| held | Backlog or Done | left out |
+| left out | Ready or In Progress | back, and planned again |
+| left out, and the docs of the parent have begun | Ready or In Progress | it stays there, the parent's STATUS says once that it is too late, and temper goes on without it |
+| left out | anything else | nothing |
+| finished | anything | nothing, and it stays there |
+
+**Rulings**
+
+- `Ruling:` a piece that comes back after its code was taken out is planned again. Costs one more session of the Tech lead.
+- `Ruling:` tasks of a left-out piece that were already reviewed stay in the branch. Only unfinished ones come out. The pull request says which piece was taken out before it was finished.
+- `Ruling:` dropped tasks stay in the plan with their numbers, and nobody builds them.
+- `Ruling:` Ready on a sub-ticket does not answer a question that is open on the parent. Taking the piece out does end that question.
+- `Ruling:` when no criterion is left, the parent waits for the user and is not finished with nothing.
+- `Ruling:` (coordinator) a sub-ticket that comes back after the docs have begun stays where the user put it. The parent's STATUS says once that it is too late. temper moves it nowhere.
+- `Ruling:` files that hold other work too are asked about once. After Ready they stay as the user left them.
+- `Ruling:` a finished sub-ticket stays where the user puts it, also when the parent later goes to Backlog or Done.
+- `Ruling:` of the unfinished ones, only those that temper itself put where they are follow the parent to Backlog or Done. One that the user put there stays. This replaces task 7's ruling "one that the user drags out goes back".
+- `Ruling:` a deleted sub-ticket holds nothing up: its piece is built.
+- `Ruling:` a new `WayOn`, `'sub-ticket'`.
+
+**Files**
+
+| File | Holds |
+|---|---|
+| `piece-moves.ts` (new) | `newMoves`: what the user did since the last event. `isFreedByMove`: whether a Blocked parent goes on. `isTooLate` |
+| `heed-moves.ts` (new) | `heedMoves`, called at the start of `tick`: records the moves, or stops the role |
+| `build.ts`, `closing.ts` | the ending `go-on-afresh`: the parent stays in In Progress and is claimed again. `roundAtWork` |
+| `moved-on.ts` | `columnByUser`, `columnByTemper`, `columnInBetween`. `wasLastMovedByTemper` goes |
+| `sub-ticket-columns.ts` | Done only once; says once what came back too late |
+| `watch/late-sub-tickets.ts` (new) | says the same for a parent that waits for its pull request |
+| `watch/sub-tickets.ts` | `parentOf`, who follows the parent, the move in the same moment |
+| `watch/user-moves.ts`, `restored-card.ts` | bring a parent on from Blocked, also after a new start |
+| `workflow.ts` | `TO_BE_BUILT`, for the four places that need it |
+
+**Kaneo requests**
+
+| When | Requests |
+|---|---|
+| nothing moved | 0 |
+| a piece left out long ago, or held | 0 |
+| a sub-ticket that came back too late | the one write of STATUS, then 0, also after a new start |
+| a sub-ticket newly in Backlog or Done | 3, until it is recorded at the same poll or the next |
+| after each move by temper | 3 more, and 3 before the one to Done |
+| a finished one that the user dragged to Ready, In Progress or Backlog | 3 a poll while the parent is built |
+| an unfinished one beside a parent in Backlog or Done | 3 once |
+| the parent is Blocked | 0, unless a move would really bring it on |
+| an unfinished sub-ticket is missing from the list while the parent is Blocked for one | one more listing a poll |
+
+The code, as a diff on part 8a. If 8a was built with other lines, put the same changes in by hand:
+
+(The code is in the branch.)
+
+#### 4. Order of steps
+
+1. `board.ts`, `workflow.ts`, `moved-on.ts`, `watch/sub-tickets.ts` with `Memo` and `cycle.ts`, and `mayMove`: the user's move stands (S9c, S12, S15, S16).
+2. `piece-moves.ts`, with the table "What a move means" as its test.
+3. `build.ts`, `closing.ts`, `heed-moves.ts`, `card-build.ts`.
+4. "Too late": `core/ticket/sub-ticket.ts`, `sub-ticket-columns.ts`, `watch/late-sub-tickets.ts`.
+5. `restored-card.ts`, `user-moves.ts`: the Blocked parent.
+6. The whole-watcher tests. Each changed test file once in full, then the commit.
+
+#### 5. Tests, each seen failing
+
+"Breaks with" names one change to the code that the test must catch.
+
+`test/team-piece-moves.test.mjs` (new), with the fake board, a few seconds:
+- The table "What a move means", state by column, moved by the user and by the bot. Breaks with: no look at who moved it.
+- The number of requests for each row of that table. Breaks with: the history read for every piece.
+- Back while another piece is planned waits, and counts once the plan is there. Breaks with: no `planned === null`.
+- Kaneo answers 500 or 400: one note, no stop, and the move counts at the next poll.
+- A held sub-ticket missing from one listing stays held, and missing from two is back.
+
+`test/team-sub-ticket-columns.test.mjs`:
+- A finished one that is dragged to Ready, In Progress and Backlog stays. Breaks with: the forward move of task 7.
+- A piece that was brought back by a drag from Done to In Progress still gets to Done. Breaks with: "the user moved it last".
+- The user's move in the same moment as temper's (the fake makes it just before temper's own `PUT`): the sub-ticket ends where the user put it. Breaks with: no `columnInBetween`.
+- Too late, in Ready and in In Progress, with the docs begun: it stays, one line in STATUS, and a second call, a new `cardTicket` from the saved story, and a refused write (400) make no further request. Before the docs: no line. Breaks with: any move by temper; `isTold` or `keepUnwritten` left out.
+
+`test/watch-late-sub-tickets.test.mjs` (new), a few seconds, with a story file made by hand:
+- The parent is In Review, `now: done`, and KAN-3 was taken out: one line, once, also after a new start. A finished sub-ticket in Ready: no line. The parent in Done or Backlog, or being built: no line. Breaks with: any missing condition.
+
+`test/watch-sub-tickets-with-parent.test.mjs`:
+- One that the user takes out of Backlog beside its parent stays, and Kaneo is asked once. Breaks with: the rule of task 7.
+- A left-out one in Ready stays there when the parent goes to Done. Breaks with: the same.
+- With an edited first line it still follows the linked parent. With a text that names another card it doesn't follow the linked one. Breaks with: only the text, or only the link.
+
+Whole watcher, in new files of their own, each under 3 minutes. Each `setup` needs its own `test`:
+- `test/watch-piece-left-out.test.mjs`: left out while waiting, so QA and the Check go by the other criteria, also after a new start (story 38a). The pull request and STATUS say what was left out, and none of its half-done files are in the pull request (38c). Left out with an open question on the parent, so the card goes on.
+- `test/watch-piece-held.test.mjs`: held half built, so the parent is Blocked and another card is built (38b). Back brings it on, also after a new start. Held while waiting, so the others are built. The only one left is held: Blocked. Deleted while held.
+- `test/watch-piece-back.test.mjs`: brought back after the undo, built and reviewed. All out, then one back. Ready while it is built starts the role again exactly once.
+- `test/watch-piece-too-late.test.mjs`: too late while QA works: it stays, the line is there once after four polls, after a kill and a new start, and after the parent goes to Done. No request about it at later polls. Breaks with: a move to Backlog, `followParents` of task 7.
+- `test/watch-piece-killed.test.mjs`: killed right after the move is recorded with a shared file (it is still asked), before the undo commit, between commit and event, after the event, and after the role was stopped. Each time nothing half done is in the pull request, and there is one undo commit.
+
+Report the seconds of each file: the controller shares the CI jobs out again after this part.
+
+**The throwaway tests that passed on the copy.** A start for the files above, not to be committed as it is: names, helpers and asserts are to be made readable. 10 to 27 seconds each.
+
+(The code is in the branch.)
+
+#### 6. What tasks 9 and 10 get, and what is not built here
+
+- Task 9 gets `piecesOf` with `held` and `left-out`, `pieceName`, and the lines "You took KAN-3 (…) out, …" on STATUS. The overview of sub-tickets on the parent and the details on each sub-ticket are its own.
+- Task 10 gets the README text and the evals. The table "What a move means" is what the README has to say.
+
+
 ## Task 9: what task 4 leaves for it
 
 - All blocks are `CardStory.fullMemory`. `withFullMemory` and `withResults` are pure, and the numbers in `see full: <n>` are those of one ticket's story.
