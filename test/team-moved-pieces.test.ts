@@ -213,7 +213,7 @@ test('the docs after a piece that is back right after QA failed on them have wha
 });
 
 for (const [what, plan, events] of [
-  ['is split', IN_THREE.plan ?? [], IN_THREE.events],
+  ['is split', [...(IN_THREE.plan ?? [])], IN_THREE.events],
   ['is not split', oneTask, []],
 ] satisfies [string, PlanTask[], readonly CardEvent[]][]) {
   test(`the docs of a card that ${what} are written once when no piece is planned after them`, () => {
