@@ -111,13 +111,14 @@ describe('an Engineer whose memory is full', { concurrency: 1 }, () => {
     assert.deepEqual(t.needsYou('s'), []);
   });
 
-  test('the user lets a task go on as it is, and the Tech lead leaves it whole', async () => {
+  test('the user lets a task go on as it is: the Tech lead leaves it whole, and its next full memory asks nobody', async () => {
     const leavesIt = session(report(SPLIT_REPORT, ['tasks: 4', 'tasks: 1'], ['split-into: 2', 'split-into: 1']));
-    const t = await building(splitCard([[HANG]], [session(asksUser('tech-lead', 'Can task 1 go on as it is?')), leavesIt]));
+    const t = await building(splitCard([FILLS_UP], [session(asksUser('tech-lead', 'Can task 1 go on as it is?')), leavesIt]));
     await untilBlocked(t);
     assert.match(t.needsYou('s')[0], /The Tech lead asks you:[^]*Can task 1 go on as it is\?/);
     await t.say('s', 'Answer: Go on as it is.');
-    await untilRole(t, 'engineer 1', 2);
+    await untilFull(t, 2);
+    assert.deepEqual(whatTemperDid(t).map((said) => said.split(': ')[1]), ['split', 'carry-on']);
     assert.deepEqual(rolesThatRan(t), [...PLANNED, 'engineer 1', 'tech-lead card', 'tech-lead card', 'engineer 1']);
     assert.deepEqual(roundsOf(t, 'engineer 1'), ['1', '1']);
     assert.equal(count(notesOf(t), 'Split task:'), 1);

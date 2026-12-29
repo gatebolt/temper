@@ -62,6 +62,8 @@ const STOPPED: CardEvent = { kind: 'stopped', soFar };
 const ANSWER_OF_USER: CardEvent = { kind: 'user-answered', answer: 'Go on as it is.', comments: ['comment-1'] };
 const AFTER_ANSWER = [...SPLIT, STOPPED, ANSWER_OF_USER];
 const AFTER_READY = [...SPLIT, STOPPED, { kind: 'retried' } satisfies CardEvent];
+// The Tech lead asked the user, who let the task go on as it is.
+const LEFT_WHOLE = [full(engineerOn(2), 'split'), ANSWER_OF_USER, splitInto(1)];
 const onSplitTask = (what: string) => `an Engineer on a split task after ${what}`;
 
 for (const [what, events, worker, found, expected] of [
@@ -109,6 +111,15 @@ for (const [what, events, worker, found, expected] of [
     'ask-user',
   ],
   [onSplitTask("the user's answer and then a stop"), [...AFTER_ANSWER, STOPPED], engineerOn(2), FIRST_TIME, 'carry-on'],
+  [onSplitTask('the user left it whole'), LEFT_WHOLE, engineerOn(2), FIRST_TIME, 'carry-on'],
+  [onSplitTask('the user left it whole, later, with nothing new'), LEFT_WHOLE, engineerOn(2), LATER, 'ask-user'],
+  [
+    onSplitTask("the user's answer and then a split"),
+    [full(engineerOn(2), 'split'), ANSWER_OF_USER, splitInto(2)],
+    engineerOn(2),
+    FIRST_TIME,
+    'ask-user',
+  ],
   ['an Engineer on the whole card', SPLIT, WHOLE_CARD, FIRST_TIME, 'fresh'],
   ['a Reviewer on a task', [], REVIEWER, FIRST_TIME, 'fresh'],
   ['a Reviewer on a split task', SPLIT, REVIEWER, FIRST_TIME, 'fresh'],

@@ -23,7 +23,12 @@ export function whenFull(events: readonly CardEvent[], filled: Filled): WhenFull
 // Since a role last ended.
 function hasUserSpokenLast(events: readonly CardEvent[]): boolean {
   const spokenAt = events.findLastIndex(({ kind }) => kind === 'user-answered' || kind === 'retried');
-  return spokenAt > events.findLastIndex((event) => 'handoff' in event || event.kind === 'memory-full');
+  return spokenAt > events.findLastIndex(endsWordOfUser);
+}
+
+// A Tech lead who leaves the task whole only passes the user's word on.
+function endsWordOfUser(event: CardEvent): boolean {
+  return event.kind === 'memory-full' || ('handoff' in event && tasksMadeBy(event) !== 1);
 }
 
 export function lastFull(events: readonly CardEvent[], { role, task, round }: Worker): MemoryFull | null {
