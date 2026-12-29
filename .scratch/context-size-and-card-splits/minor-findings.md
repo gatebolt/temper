@@ -51,3 +51,6 @@
 50. (Task 8b) `watch/sub-tickets.ts:49`: the user's move in the same moment as temper's is lost when Kaneo also refuses the put-back with a 500, and the piece is built. Kaneo's history still has the move.
 51. (Task 8b) With two sub-tickets on hold and one of them taken out, the parent goes on waiting for the other, and STATUS names the move only once the parent goes on.
 52. (Task 8b) `heed-moves.ts:32`, `piece-moves.ts:40`: when Kaneo fails once on the history right after the parent was freed, the old question is asked once more before the right one.
+53. (Task 10a) `test/helpers/eval-history.ts`, `fullMemoryOf`: `next` comes from the note in the case, so the replay does not prove that temper would choose it. Both are right today. Calling `whenFull` would keep them so.
+54. (Task 10a) `evals/tech-lead-full-task/graders/saved-work-stays.md:7` is stricter than temper: it wants both files of the saved work under Task 2, also when only one still changes. Look at it first if that eval goes red.
+55. (Task 10a) `about-the-full-task` and `key-answer` have no wrong answer in the tests.

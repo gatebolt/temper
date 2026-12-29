@@ -61,6 +61,8 @@ Each session starts fresh with `/temper:work build`. Its controller reads this p
 
 **The final session, in this order:** 1. `git fetch`, merge main when it moved, never force-push. 2. Whole-branch review by a fresh helper on the most capable model, which also decides every line of `minor-findings.md`. 3. One wave of fixes, at most two rounds, then `temper:check`'s panel and its fixes, at most two rounds. 4. Side by side, once the code stands still: CI on the final push (the one run of all gates), the evals on the Mac, and the live test by a helper of its own. 5. `gh pr edit` with the short text, `gh pr ready`; rulings and the test record on TEMPER-127. 6. A CI job over 240 seconds: raise the splits in `ci.yml`. The user merges.
 
+**The evals in the final session:** run `pnpm evals 'tech-lead-*' --keep-temp 2>&1 | tee "$TMPDIR/evals.log"` for the Tech lead's, as only temper's own code can compare a split with its plan: `sed -n 's/^.*kept temp: //p' "$TMPDIR/evals.log" | while read -r kept; do node scripts/eval-handoffs.ts "$kept" || echo "LOOK AT: $kept"; done`. When that prints nothing, take the folders from the log by hand. The other evals need no kept folders.
+
 ## Global Constraints
 
 - Checks inside a task: single tests by name; each file with new or changed tests once in full before the commit; never other test files, a gate command or the full suite.
