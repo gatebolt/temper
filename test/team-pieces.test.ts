@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
-import { nextStep } from '../lib/team/core/decisions/next-step.ts';
-import { subTicketOfWork } from '../lib/team/core/decisions/piece-steps.ts';
-import { pieceAskedAbout } from '../lib/team/core/decisions/piece-asked-about.ts';
+import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { pieceOfAsker, pieceOfWork } from '../lib/team/core/decisions/piece-of-work.ts';
 import {
   cardSplitIn,
   criteriaThatCount,
@@ -420,7 +419,7 @@ test('the role that asked goes on in its round after an answer that split the ca
   assert.deepEqual([step.answers, step.soFar], [unmade.answers, unmade.soFar]);
 });
 
-const ticketOf = (progress: Progress) => subTicketOfWork(progress, roleAfter(progress));
+const ticketOf = (progress: Progress) => pieceOfWork(progress, roleAfter(progress))?.ticket ?? null;
 const ticketBefore = (name: string, plan: PlanTask[], walk: Walk = WALK) =>
   ticketOf(withTickets(before(name, plan, walk)));
 
@@ -438,12 +437,13 @@ for (const [name, plan, ticket] of [
   });
 }
 
+const TASK_FAILED_TWICE = followSplit({
+  rounds: { ...reviewFailsTwice(2), 'tech-lead card r2': { fields: { answer: ANSWER } } },
+  newPlans: { 'tech-lead card r3': BOTH_PIECES },
+});
+
 test('who decides, answers or splits something about a task works on the sub-ticket of that task', () => {
-  const decides = followSplit({
-    rounds: { ...reviewFailsTwice(2), 'tech-lead card r2': { fields: { answer: ANSWER } } },
-    newPlans: { 'tech-lead card r3': BOTH_PIECES },
-  });
-  assert.equal(ticketBefore('tech-lead card r2', FIRST_PIECE, decides), 'KAN-41');
+  assert.equal(ticketBefore('tech-lead card r2', FIRST_PIECE, TASK_FAILED_TWICE), 'KAN-41');
   const { events } = withTickets(before('engineer 3 r1'));
   const engineer = roleAfter({ plan: BOTH_PIECES, events });
   const asked = { plan: BOTH_PIECES, events: [...events, asks(engineer, 'tech-lead')] };
@@ -481,31 +481,74 @@ test('a fix of the whole card, and a task that is added after the pieces, are on
   assert.equal(ticketBefore(fix, BOTH_PIECES, walk), null);
 });
 
-function askedAt(name: string, plan: PlanTask[], walk: Walk = WALK, askedFirst?: 'architect' | 'tech-lead'): Progress {
-  const progress = withTickets(before(name, plan, walk));
-  const askedOf = ({ events }: Progress, to: 'architect' | 'tech-lead' | 'user'): Progress => ({
-    plan,
-    events: [...events, asks(roleAfter({ plan, events }), to)],
-  });
-  return askedOf(askedFirst === undefined ? progress : askedOf(progress, askedFirst), 'user');
+type Asked = 'architect' | 'tech-lead' | 'researcher' | 'user';
+const afterQuestion = ({ plan, events }: Progress, to: Asked): Progress => ({
+  plan,
+  events: [...events, asks(roleAfter({ plan, events }), to)],
+});
+
+function askerOfUser(progress: Progress) {
+  const step = nextStep(progress);
+  assert.ok(step.kind === 'ask-question', step.kind);
+  return step.question.handoff;
 }
 
-for (const [who, asked, ticket] of [
-  ['the Engineer on a task', askedAt('engineer 3 r1', BOTH_PIECES), 'KAN-42'],
-  ['the Tech lead who plans a piece', askedAt('tech-lead card r2', FIRST_PIECE), 'KAN-42'],
-  ['the Architect whom the Engineer asked', askedAt('engineer 1 r1', FIRST_PIECE, WALK, 'architect'), 'KAN-41'],
-  ['the Tech lead whom the Engineer asked', askedAt('engineer 1 r1', FIRST_PIECE, WALK, 'tech-lead'), 'KAN-41'],
-  ['QA', askedAt('qa card r1', BOTH_PIECES), null],
+for (const [name, plan, walk, passedOnTo, ticket] of [
+  ['engineer 3 r1', BOTH_PIECES, WALK, [], 'KAN-42'],
+  ['tech-lead card r2', FIRST_PIECE, WALK, [], 'KAN-42'],
+  ['engineer 1 r1', FIRST_PIECE, WALK, ['architect'], 'KAN-41'],
+  ['engineer 1 r1', FIRST_PIECE, WALK, ['tech-lead', 'architect'], 'KAN-41'],
+  ['engineer 1 r1', FIRST_PIECE, WALK, ['tech-lead', 'researcher'], 'KAN-41'],
+  ['tech-lead card r2', FIRST_PIECE, WALK, ['architect'], 'KAN-42'],
+  ['tech-lead card r2', FIRST_PIECE, WALK, ['architect', 'researcher'], 'KAN-42'],
+  ['tech-lead card r2', FIRST_PIECE, TASK_FAILED_TWICE, ['architect'], 'KAN-41'],
+  ['qa card r1', BOTH_PIECES, WALK, [], null],
+  ['qa card r1', BOTH_PIECES, WALK, ['architect', 'researcher'], null],
+  ['check card r1', BOTH_PIECES, WALK, ['tech-lead', 'architect'], null],
 ] as const) {
-  test(`a question of ${who} is about ${ticket ?? 'the whole card'}`, () => {
-    assert.equal(pieceAskedAbout(asked)?.ticket ?? null, ticket);
+  const asker = walk === TASK_FAILED_TWICE ? `${name}, who decides about task 2,` : name;
+  const route = [asker, ...passedOnTo].join(' to ');
+  test(`a question from ${route} is about ${ticket ?? 'the whole card'}, and so is the work on it`, () => {
+    const working = passedOnTo.reduce(afterQuestion, withTickets(before(name, [...plan], walk)));
+    assert.equal(ticketOf(working), ticket);
+    const asked = afterQuestion(working, 'user');
+    assert.equal(pieceOfAsker(asked, askerOfUser(asked))?.ticket ?? null, ticket);
   });
 }
+
+test('a role that asks again after an answer is still on the piece of whoever asked it first', () => {
+  const engineer = withTickets(before('engineer 1 r1', FIRST_PIECE));
+  const techLead = afterQuestion(engineer, 'tech-lead');
+  const architect = afterQuestion(techLead, 'architect');
+  const answered = { ...architect, events: [...architect.events, answers(roleAfter(architect))] };
+  assert.equal(ticketOf(afterQuestion(answered, 'architect')), 'KAN-41');
+});
 
 test('a question names its piece after a stop too, and none on a card that is not split', () => {
-  const { plan, events } = askedAt('engineer 3 r1', BOTH_PIECES);
-  assert.equal(pieceAskedAbout({ plan, events: [...events, { kind: 'stopped', soFar: null }] })?.name, 'Import');
-  const engineer = eventsBefore('engineer 1 r1', follow(oneTask));
-  const asked = [...engineer, asks(roleAfter({ plan: oneTask, events: engineer }), 'user')];
-  assert.equal(pieceAskedAbout({ plan: oneTask, events: asked }), null);
+  const { plan, events } = afterQuestion(withTickets(before('engineer 3 r1')), 'user');
+  const stopped: Progress = { plan, events: [...events, { kind: 'stopped', soFar: null }] };
+  assert.equal(pieceOfAsker(stopped, askerOfUser(stopped))?.name, 'Import');
+  const unsplit = { plan: oneTask, events: eventsBefore('engineer 1 r1', follow(oneTask)) };
+  const asked = afterQuestion(unsplit, 'user');
+  assert.equal(pieceOfAsker(asked, askerOfUser(asked)), null);
+});
+
+test('going back along the questions ends, whatever the events say', () => {
+  const techLead = roleAfter(withTickets(before('tech-lead card r2', FIRST_PIECE)));
+  const question = asks(techLead, 'architect');
+  const { role, task, round } = techLead;
+  const passedOn: RoleStep = {
+    ...techLead,
+    role: 'architect',
+    note: {
+      from: role,
+      to: 'architect',
+      about: { role, task, round },
+      reason: 'question',
+      questions: ['Which?'],
+    },
+  };
+  for (const events of [[], [question], [question, question, question]]) {
+    assert.equal(pieceOfWork({ plan: null, events }, passedOn), null);
+  }
 });

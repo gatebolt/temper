@@ -9,7 +9,7 @@ import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
-import { pieceAskedAbout } from './core/decisions/piece-asked-about.ts';
+import { pieceOfAsker } from './core/decisions/piece-of-work.ts';
 import { pieceName, subTicketNeeded } from './core/decisions/piece-steps.ts';
 import {
   filesNotCommitted,
@@ -101,7 +101,7 @@ export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'branch' | '
   const { o, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
-  const piece = pieceAskedAbout(progress);
+  const piece = pieceOfAsker(progress, step.question.handoff);
   return questionForUser(redactedAll(step.question, o), piece === null ? null : redacted(pieceName(piece), o));
 }
 

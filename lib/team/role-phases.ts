@@ -12,7 +12,7 @@ import {
 } from './build.ts';
 import type { CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
-import { subTicketOfWork } from './core/decisions/piece-steps.ts';
+import { pieceOfWork } from './core/decisions/piece-of-work.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { endsAsAnswer } from './core/roles/answer.ts';
 import { newCardIn, type NewCard } from './core/roles/architect.ts';
@@ -62,7 +62,7 @@ export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Pro
     because: whyTriedAgain(round),
     next,
   });
-  const subTicket = subTicketOfWork(build.progress, round.step);
+  const subTicket = pieceOfWork(build.progress, round.step)?.ticket ?? null;
   const refused = await announceRole(build, round, { next, place, subTicket });
   return refused === null ? { phase: { kind: 'announced', round } } : blocked(refused);
 }

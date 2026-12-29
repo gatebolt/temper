@@ -862,6 +862,8 @@ total cost and a line for each sub-ticket. Write your answers and comments there
 read comments on a sub-ticket. A sub-ticket has the details of its own part, for when you want to
 look something up: the steps and cost in its STATUS, the notes, the reports, the investigations
 and the full memory. Attached files are kept on the parent and linked from the sub-ticket.
+While the parent waits in Blocked, its list of sub-tickets stays as it was, and follows your moves
+once the card goes on.
 
 **You can move a sub-ticket**, and your move wins:
 

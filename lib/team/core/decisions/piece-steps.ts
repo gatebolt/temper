@@ -1,16 +1,7 @@
 import { COLUMN } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import type { Note, TaskRef } from '../types.ts';
 import type { Progress } from './history.ts';
-import {
-  criteriaThatCount,
-  pieceOfTask,
-  pieceToDrop,
-  piecesInTheWay,
-  piecesOf,
-  type Piece,
-  type PieceToDrop,
-} from './pieces.ts';
+import { criteriaThatCount, pieceToDrop, piecesInTheWay, piecesOf, type Piece, type PieceToDrop } from './pieces.ts';
 import { WAY_ON } from './ways-on.ts';
 
 export type PieceStep =
@@ -53,17 +44,6 @@ export function subTicketNeeded(held: readonly Piece[]): NeedsYou {
       leaveForLater,
     ],
   };
-}
-
-// Where the notes and reports of this step go. Null: to the card itself. Whoever decides or answers something about a
-// task works on the piece of that task.
-export function subTicketOfWork(
-  progress: Progress,
-  { task, note }: { task: TaskRef; note: Note | null },
-): string | null {
-  if (note?.reason === 'plan-piece') return note.ticket;
-  const about = task === 'card' && note !== null ? note.about.task : task;
-  return pieceOfTask(progress, about)?.ticket ?? null;
 }
 
 export function asksForSubTicket(options: string): boolean {
