@@ -765,3 +765,332 @@ The order of a role with a secret in the evidence, beside the existing test for 
 | `MAY_ASK` gone | the three test files in question 5 |
 
 Also change: `team-stops.test.ts:795` and `904` and `team-claim.test.mjs:33` have a Bug as a card that can't be built, and so does task 2's `team-restored-card.test.mjs` (`type:bug` gives `cannot`): use `type:spike` there. `team-stops.test.ts:917`, a Bug inside an Epic, stays.
+
+## Task 4: a docs-only Chore is built by the Tech writer
+
+### Serious findings
+
+**S1. The user's answer to "failed twice" changes nothing, and the card asks the same again for ever.**
+The Check blocks twice. A route that asks the user where `whatNow` says `'decide'` works the first time. The user answers. `streakOf` resets only when its own rule says `'ask-user'`, and that still says `'decide'`. So the count stays 2 and the card asks again at once. A move to Ready does the same. If `'decide'` is passed on instead, `whomTheCheckAsks` throws, as the report has no `ask`.
+*Correction:* the streak knows whether anyone decides: `hasDecider`, false on a docs-only chore. `whatNowWithoutUser` then says `'ask-user'`. All rules for answer and Ready follow by themselves.
+
+**S2. A Tech writer who finds in round 1 that code is needed can't write any valid report.**
+`docs` is required. `docs: none` is refused in round 1 by the plan, and a list needs a changed file. So the blocking finding, which is what asks the user about code, is refused twice, and the card stops as "had two tries".
+*Correction:* `docs: none` is allowed beside a blocking finding.
+
+**S3. "Refused in the first round" lets an empty pull request through in round 2 (Review Focus 5).**
+Round 1 has a blocking finding and no text. The user answers "keep it docs-only". Round 2 says `docs: none`, which is allowed. The branch has no change, and the Check and landing follow. A rule by the reason of the note is wrong too: when round 1 did write the readme, `docs: none` after "leave the help text" is right.
+*Correction:* refuse while no accepted round of the Tech writer has written a doc. That is a new fact, `mustChangeDocs`, worked out from the events.
+
+**S4. The Tech writer's fix after a blocking Check is refused twice.**
+The note lists `K1`. temper then requires `previous:` with K1. "K1 still" must also stand under findings, where only `W` ids are allowed. With "K1 fixed" it passes, but a Tech writer who can't fix it has no honest report. An Engineer never met this, as it has no findings.
+*Correction:* a role answers only the findings with its own prefix. The Check answers K1 in its own next round, as today.
+
+**S5. After PROGRESS is lost, or a finished pull request is rebased, a docs-only card can't go on at all.**
+Reports: Tech writer, clean Check, Tech writer after red CI. The third isn't "next", as a landing isn't in the branch. `withNewestCodeReviewed` looks for an Engineer, finds none, and says "no step that built any of it can be proven". The card is left to the user, though a Story goes on here. The same happens after a rebase and a comment, which task 5 needs.
+*Correction:* it looks for the newest round of whoever builds the card: `builderIn(events)`.
+
+**S6. The Check may ask the Tech lead, and the Tech writer the Architect.**
+A Tech lead who answers may write a plan, and an Architect a design. The card then has a plan that nobody builds, or design files. Story 16 says that these two roles work alone.
+*Correction:* on a docs-only chore `mayAsk` leaves out both. The Architect's look at a lost place stays, as that is temper's own question.
+
+**S7. The pull request's review record is empty.**
+`review-record.ts:18` lists only Engineers under "What each task did:". For a docs-only chore the heading stands there with nothing below it, on the card and in the pull request.
+*Correction:* the same `builderIn(events)`.
+
+**S8. The Check and the Tech writer are told to do things that can't be done.**
+The Check's brief says to judge the design and the plan, and to name who decides. An `ask:` is then refused as an unknown key, and "The plan is at …" names a file that isn't there. It could well block for the missing plan. The Tech writer reads that its findings go to an Engineer, and that it must ask when over 40% of a page changes.
+*Correction:* rules of their own on this route (section 4).
+
+**S9. The choices as planned break two tests of the list of stops.**
+"Remove the label" matches `/remov/`, and no choice has a move to Ready.
+*Correction:* the two assertions change, not the user's wording (section 4).
+
+### Minor findings
+
+- A conflict in a code file can only happen when somebody else pushed code to the branch. Whatever the Tech writer commits there is refused. A rule tells it to take the merge back and give a blocking finding, so the user is asked. No step of its own is needed.
+- A conflict and then a failed gate count as two failures of `landing` in a row, so the user is asked. The rule is the same as for a Story.
+- After red CI and `docs: none`, main is merged and the Check runs once more. That costs one session, and it takes up a repair on main. Leave it.
+- When the Tech writer answers a blocking Check with a finding of its own, the round after the user's answer has W1 in its note, and not K1. The Check still has K1 in its next note.
+- A draft pull request with only temper's notes can be open while the Tech writer's first question waits, as for every role that asks first. It is never marked ready.
+- STATUS would say "the code is finished, and the docs only describe it" and "every task has already been reviewed" as reasons for the model. Corrected below.
+- `bestExample` would compare the Check's keys with examples that have `ask`. In a repo without gates it then shows an example with gates. Corrected below.
+- The test "a commit that touches `package.json` is refused" can't be seen failing: the rule and a test exist (`team-roles-build.test.ts:510`). Drop it.
+- `examples/` counts as docs, so a code file there may change. That is today's rule.
+- Until task 5, choice A doesn't bring in the team when the label is off, and a comment on a finished docs-only pull request is not read. Until task 6, the title says `refactor`, and a repo without a QA file is refused. All of it is in the same pull request.
+
+### The corrected design
+
+#### The questions of the brief
+
+**1. A round of the Tech writer after something failed**
+
+| What failed | Note for the Tech writer | Judge |
+|---|---|---|
+| the Check blocks | `check-blocking`, from the Check, with its findings | `check` |
+| landing's gates | `land-failed` | `landing` |
+| red CI | `ci-failed`, with checks and log | `landing` |
+| main conflicts, before the Check or later | `conflict`, with the files | `landing` |
+| its own blocking finding, once the user has spoken | `docs-blocking`, with W1 | none: the user is asked at once |
+
+The round number goes on counting.
+
+**2. The second failure in a row of the same judge**
+
+| Events | Next |
+|---|---|
+| fails | the Tech writer |
+| fails, fix, fails | the user |
+| … then Ready without an answer | the Tech writer, once |
+| … and it fails again | the user, with all three failures |
+| … then `Answer:` instead | the Tech writer; the count starts at 1 |
+| … fails after that answer | the Tech writer |
+| … and fails once more | the user |
+| the Check blocks, fix, the Check passes, a landing fails, fix, the Check blocks | the Tech writer |
+| failure 1, the Tech writer asks and gets an answer, failure 2 | the Tech writer: every answer starts the count again, as on a Story |
+
+After its own blocking finding, both an answer and a move to Ready start the Tech writer once more. If it finds the same again, the user is asked again.
+
+**3. `docs: none`** needs no commit but its report, which is always a commit. So the branch moves on, and CI runs again after the next push. Then: merge main, clear, the Check, landing. If CI is red again, that is the second failure, and the user is asked.
+
+**4. A conflict in a code file:** see the first minor finding and the rule below.
+
+**5. Quiet, full, limits:** as in section 1. Nothing to build but `docsOnly` on the look's invocation.
+
+**6. temper ends at each step**
+
+| temper ends while | After the restart |
+|---|---|
+| the Tech writer works, any round | Blocked. Ready: the same round goes on |
+| main is merged or `.scratch/` cleared, before PROGRESS has it | the step is done again; both are safe to repeat |
+| the Check works | Blocked. Ready: the same round of the Check |
+| the card is Blocked with either question | `wayOnIn` finds `ANSWER_STEP`; an answer and Ready both work |
+| it lands, or waits for CI | as on a Story; the failure is an event in PROGRESS |
+| PROGRESS is lost, label still on | `eventsAtStart` gives the route, then the reports. With S5, the newest round of the Tech writer counts, then main and the Check |
+| PROGRESS is lost, label off | the reports don't fit a team's route, so the card is left to the user. Task 5 may improve that |
+
+#### `core/types.ts`
+
+- `HandoffFacts` gets `docsOnly: boolean;` beside `cardType`, and `mustChangeDocs: boolean; // a docs-only chore on which no doc has changed yet`.
+- `RoleContext` and `Invocation` take `'docsOnly'` into their `Pick`.
+
+#### `core/decisions/built-as.ts`
+
+```ts
+export type Route = 'team' | 'bug' | 'docs-only';
+export function routeIn(events: readonly CardEvent[]): Route; // docsOnly first, then the bug
+// Whose work the pull request shows.
+export function builderIn(events: readonly CardEvent[]): 'engineer' | 'tech-writer';
+```
+
+#### `core/decisions/docs-only-steps.ts` (new)
+
+```ts
+export function mustChangeDocs(events: readonly CardEvent[]): boolean;
+// Null: the Tech writer is done, and temper's own steps, the Check and landing come next.
+export function docsOnlyStep(events: readonly CardEvent[]): RoleStep | AskUser | null;
+```
+
+- `mustChangeDocs`: the route is `docs-only`, and no round of the Tech writer on the card has a list under `docs` (`Array.isArray(fields.docs)`).
+- `docsOnlyStep`, in this order:
+  1. No round of the Tech writer: `cardStep(events, 'tech-writer', NO_NOTE)`.
+  2. `lastFailureToFix(events, 'card')` is later than that round: with `judge = judgeOf(failure.event)`, `whatNow` gives `'ask-user'`: `{ kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak), needsCode: false }`. Else the Tech writer with `fixNote(failure.event, 'tech-writer', round)`.
+  3. The round itself has a blocking finding. Since it, there is a `user-answered` or a `retried`: the Tech writer with `ownFindingsNote(last, round)`. Else `{ kind: 'ask-user', what: 'The Tech writer needs a change in code, and this card is docs-only', tried: whatWasTriedIn(streakOf(events, 'tech-writer', 'card')), needsCode: true }`.
+  4. Null.
+
+`Ruling:` it gives null and not the last steps itself, unlike the contract in the plan (`: Step`). `checkStep` and `landStep` then stay where they are, and no file imports in a circle.
+
+#### `core/decisions/step-notes.ts`
+
+- `export type AskUser = { kind: 'ask-user'; what: string; tried: readonly [Tried, ...Tried[]]; needsCode: boolean };` It stands here, beside `Tried`, so that both files can import it.
+- `engineerNote(failed, round)` becomes `fixNote(failed: FailedWork, to: 'engineer' | 'tech-writer', round: number): Note`; `landingNote` gets `to` as well.
+- `whatFailedAgain`: ", the last time after a decision" only when `streak.decision !== null`.
+
+#### `core/decisions/history.ts`
+
+`lastFailureForEngineer` becomes `lastFailureToFix`, and `isFailureForEngineer` becomes `isFailureToFix`. No change in what they do.
+
+#### `core/decisions/loops.ts`
+
+- `Streak` gets `hasDecider: boolean; // false on a docs-only chore, where the user is asked instead`. `streakOf` sets it from `routeIn(events) !== 'docs-only'`.
+- The last line of `whatNowWithoutUser`: with too many failures, `streak.hasDecider ? 'decide' : 'ask-user'`.
+- `hasSince` is exported.
+
+#### `core/decisions/next-step.ts`
+
+- `Step` has `AskUser` in place of its own `ask-user` line. The one that `stepAfterFailure` makes gets `needsCode: false`.
+- The first line of `stepWithoutQuestion`: `if (routeIn(events) === 'docs-only') return stepOfDocsOnly(events);`
+
+```ts
+const WHY_ONLY_TEXT = 'the card changes only text';
+
+function stepOfDocsOnly(events: Events): Step {
+  const step = docsOnlyStep(events) ?? mergeStep(events) ?? checkStep(events) ?? landStep(events);
+  return step.kind === 'run' ? { ...step, reason: WHY_ONLY_TEXT } : step;
+}
+// mergeStep: null when isBaseMergedAfter(events, lastChangeAt(events)), else { kind: 'merge-base' }
+```
+
+#### `core/decisions/walk-the-chain.ts` and `core/ticket/review-record.ts`
+
+Both use `builderIn(events)` where they have `'engineer'` now (lines 241 and 19).
+
+#### `core/decisions/choices.ts` and `stops.ts`
+
+```ts
+export const CODE_NEEDED_CHOICES: Choices;
+```
+
+| | want | steps | then |
+|---|---|---|---|
+| A | `Let the whole team build it` | 1. ``Remove the label `docs-only` `` 2. `ANSWER_STEP` | `the whole team builds the card with your answer, starting with the Architect.` |
+| B | `Keep it docs-only, and say what the text should say` | `ANSWER_STEP` | `the Tech writer goes on with your answer.` |
+| C | `FOR_LATER` | | |
+
+- `whatWasTried({ what, tried, needsCode }, branch)`: with `needsCode`, `{ happened, wayOn: WAY_ON.fixFailedAfterDecision, choices: CODE_NEEDED_CHOICES }`. Else as today.
+- `typeProblem` loses its line about `docsOnly`.
+
+`Ruling:` a move to Ready also starts the Tech writer, and isn't listed, as with the root cause of a Bug.
+`Ruling:` "failed twice" keeps the usual choices, with "Answer" first. Its text already says what was tried.
+
+#### `core/note.ts`, `core/done-handoff.ts`, `core/rules.ts`
+
+```ts
+// A role answers only its own findings: a Tech writer who fixes what the Check found answers none.
+export function idsToAnswer(note: Note | null, prefix: RoleSpec['findingPrefix']): string[];
+```
+
+It keeps the ids that start with the prefix, and gives none for a prefix of null. It takes the place of `findingIdsOf` in `readDoneHandoff`, `handoffKeyRules` and `findingsSection`. The Engineer keeps `findingIdsOf`.
+
+In `bestExample`, an example's keys are compared as if in this session: `handoffKeyRules(spec, { ...facts, docsOnly: invocation.docsOnly })`.
+
+#### `core/may-ask.ts`, `core/handoff-header.ts`, `core/rules.ts`
+
+```ts
+export function mayAsk(role: Role, { note, docsOnly }: Pick<RoleContext, 'note' | 'docsOnly'>): readonly Party[];
+```
+
+With `docsOnly`, the Architect and the Tech lead are left out. Tech writer: Researcher and user. Check: Researcher. Callers pass `facts` and `invocation`.
+
+#### `core/card-files.ts`
+
+`cardFilesSection({ role, slug, docsOnly }: Pick<Invocation, 'role' | 'slug' | 'docsOnly'>)`: with `docsOnly` nothing to read is named. What a role writes stays, as a Researcher needs its path.
+
+#### `core/roles/tech-writer.ts`
+
+- `validate` also takes `findings` and `mustChangeDocs`. `docs: none` without a blocking finding, while `mustChangeDocs`, is refused: `docs: this card asks for a change in the docs, and none is made yet. Make it, or ask the user`. This check comes before the others on `none`.
+- One new example, last, so that the numbers the tests use stay: `cardType: 'chore'`, `docsOnly: true`, `mustChangeDocs: true`, `designFiles: null`, changed and committed `README.md`, round 1, no findings: `summary: Corrected the install steps in the README.`
+
+#### `core/roles/check.ts`
+
+`keysFor({ gates, docsOnly })` leaves out `askWhen(…)` with `docsOnly`.
+
+#### `core/rules-beyond-keys.ts` (328 lines now)
+
+**Tech writer, with `docsOnly`,** these paragraphs in place of `changesAskedForRule` and "With nothing to change":
+1. `This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.`
+2. `Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.`
+3. `While this card has changed no doc, "docs: none — <why>" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.` (built with `NO_DOCS.shape`)
+4. Only when the note is a conflict: the sentence on `git merge origin/<base>` that the Engineer has, then `When a file that is not a doc conflicts, take the merge back with git merge --abort, and give a blocking finding that names the file.` (command in backticks). Take that first sentence out of `conflictRule` as `mergeRule(base)`, so that both use it. The Engineer's text stays the same.
+
+**Check, with `docsOnly`,** first, and without `changesAskedForRule`:
+`This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.`
+
+No rule may hold a note's first words followed by a colon, such as "CI failed … :" (`team-briefs.test.ts`).
+
+`Ruling:` the briefs stay as they are. The Check's has no room, and the rules show only on this route. The plan puts it in the brief.
+`Ruling:` task 5 gives the Tech writer and the Check their own rule on comments. The one they have names the Tech lead.
+
+#### `round.ts`, `round-result.ts`, `session-result.ts`, `quiet-look.ts`
+
+- `invocationFor`: `docsOnly: step.builtAs.docsOnly`. The look's invocation copies it from the watched one.
+- `RoundFacts` gets `mustChangeDocs: boolean`. `factsOf`: `mustChangeDocs(events)`. `resultOfLook`: `false`.
+
+#### `scripts/eval-case.ts` and the evals
+
+- `INVOCATION_CHECKS.docsOnly`: `true` or `false`. `handoffFacts` passes it on, with `mustChangeDocs: docsOnly && round === 1`.
+- `"docsOnly": false` after `cardType` in all 44 `evals/*/invocation.json`.
+- `node scripts/eval-prompts.ts` must be run. It writes `prompt.md` and `scaffold.sh` of each case. **No generated file may change:** all cases have `docsOnly` false, and no brief changes. A difference means that a text for a Story changed, which is a mistake. Then `test/evals-layout.test.ts`.
+
+#### Order of work
+
+1. `types.ts`, `built-as.ts`, `round.ts`, `quiet-look.ts`, `example-facts.ts`, `eval-case.ts`, the 44 JSON files, the hand-built invocations in tests. No change in behaviour.
+2. `history.ts` (names), `step-notes.ts`, `loops.ts`, `docs-only-steps.ts`, `next-step.ts`.
+3. `walk-the-chain.ts`, `review-record.ts`.
+4. `note.ts`, `done-handoff.ts`, `may-ask.ts`, `handoff-header.ts`, `card-files.ts`, `roles/tech-writer.ts`, `roles/check.ts`, `rules.ts`, `rules-beyond-keys.ts`, `round-result.ts`, `session-result.ts`. Then `eval-prompts.ts`.
+5. `choices.ts`, `stops.ts` (buildable), the watcher tests.
+
+#### Tests
+
+`test/helpers/follow-card.ts`: `export const DOCS_ONLY: BuiltAsEvent`. `follow` checks a restart after every step by itself, and needs no plan here.
+
+`test/team-docs-only-steps.test.ts` (new):
+- the order: `tech-writer card r1`, `merge-base`, `clear-scratch`, `check card r1`, `land`; both roles have the reason `the card changes only text`;
+- the Check blocks once: the Tech writer r2 with the note `check-blocking` and K1, then main, clearing and the Check r2 with its own note;
+- red CI, failed gates and a conflict each start the Tech writer, with a note addressed to it;
+- the table in question 2, a case for each row (S1), for the Check and for landing;
+- the text after two failures doesn't speak of a decision;
+- a blocking finding of the Tech writer asks at once, with `needsCode: true`; after an answer and after Ready it goes on with W1; the same finding again asks again;
+- the Tech writer asks the user in round 1, and goes on in round 1 with the answer;
+- a full memory and Claude's limit in round 2 go on in round 2;
+- a lost place: the Architect looks, then the Tech writer goes on;
+- others commit while the card is stopped after the Check: main and the Check again;
+- `mustChangeDocs`: true at the start and after a round with only a finding; false after a round with a list, and on a Story.
+
+`test/team-built-as.test.ts`: `routeIn` for a docs-only chore; the newest of two events counts; `builderIn` for both.
+`test/team-loops.test.ts`: no new cases. The existing ones hold a Story.
+`test/team-walk-the-chain.test.ts` (S5):
+- without PROGRESS, a docs-only card with a Tech writer's round after red CI goes on with main and the Check;
+- the same for a rebased one.
+
+`test/team-review-record.test.ts`: a docs-only chore lists the Tech writer's rounds; a Story doesn't.
+`test/team-roles-build.test.ts`:
+- `docs: none` is refused with that text while `mustChangeDocs`, and accepted beside a blocking finding, and once a doc has changed;
+- after a Check's note, a report without `previous` is accepted, and one with K1 is refused as an unknown key (S4);
+- after its own note, W1 must still be answered.
+
+`test/team-roles-verify.test.ts`: on a docs-only chore a blocking Check without `ask` is accepted and one with it is refused; on a Story it is still required.
+`test/team-handoff-header.test.ts`: `mayAsk` for the Tech writer, the Check and a quiet look with `docsOnly`; the table for a Story stays.
+`test/team-start-message.test.ts`:
+- the Tech writer and the Check on a docs-only chore have the new rules, no path of a design or a plan, and only the colleagues above;
+- the conflict rule shows only with that note;
+- a Story's texts for both have none of it;
+- the Check in a repo without gates sees the example without gates.
+
+`test/team-note-examples.test.ts`: a docs-only card joins `CARDS`' steps. `EVERY_NOTE` gets the Tech writer with `check-blocking`, `ci-failed`, `conflict` and `land-failed`.
+`test/team-round.test.mjs`: the order has `docsOnly`, also in a second try; a Story's has false.
+`test/eval-scripts.test.ts`: a case without `docsOnly` is refused.
+`test/team-stops.test.ts`: see below, and the three choices word for word.
+
+`test/watch-docs-only.test.mjs` (new). `cardOfType(type, work, labels = [])` in `typed-cards.mjs` passes the labels on. The Tech writer's session: write `README.md`, commit it, `report(3)`.
+- from Ready to In Review with only `tech-writer card` and `check card`; PROGRESS has `builds it as a docs-only chore`; only `README.md` differs from main;
+- the Check blocks once: Tech writer, Check, Tech writer, Check, In Review;
+- the Check blocks twice: Blocked; temper restarts; `Answer:`; the Tech writer goes on, once;
+- the Tech writer needs code: Blocked with choices A to C;
+- temper is killed while the Check works: Blocked, Ready, and the Check goes on without a new round of the Tech writer.
+
+Not in the watcher: `docs: none`, as `team-roles-build` proves it, and landing, as its way back to the team is the same for every route.
+
+#### Existing tests that change
+
+| Test | Change |
+|---|---|
+| `team-stops.test.ts:826`, `typeProblem` | the row with `docs-only` goes; the Epic, the Spike and no type stay |
+| `team-stops.test.ts:952-956`, "a Chore with docs-only cannot be built yet" | goes. It joins the list "in Ready that stands alone can be built", which then takes labels |
+| `team-stops.test.ts:973`, inside an Epic | stays |
+| `team-claim.test.mjs:34-35` | the row goes; the Spike above it is the card that can't be built |
+| `team-stops.test.ts:417`, `ASKED`; `team-needs-you.test.ts:108` | `needsCode: false` |
+| `team-next-step.test.ts:935`, `1021` | `needsCode: false` in the expected step |
+| `EVERY_STOP.whatWasTried` | a second one, `{ ...ASKED, needsCode: true }`; `questionForUser` gets the root cause's too |
+| `EVERY_STOP`, the test on the way on | `ready` needs a choice with a move to Ready; `answer` needs one with `ANSWER_STEP`; the other two have neither |
+| "no NEEDS YOU advises deleting anything" | the pattern leaves out "Remove the label": `remov(?!e the label)` |
+| `team-handoff-header.test.ts:232,260,267`, `team-handoff.test.ts:75,123`, `team-questions.test.ts:1048` | the new second parameter of `mayAsk` |
+| `team-briefs.test.ts:42-56,69` | `docsOnly` in the invocation; the finding's id gets the role's own prefix in place of `X` |
+| `team-round.test.mjs:244` | `docsOnly: false` |
+| By hand, for the type: `eval-scripts.test.ts:17`, `team-note-examples.test.ts:85`, `team-question-and-answer.test.ts:33`, `team-start-message.test.ts:33`, `helpers/role-rig.mjs:87` | `docsOnly`, and `mustChangeDocs` in the rig's facts where they are written out |
+
+#### For tasks 5 and 6
+
+- Task 5: `mustChangeDocs`, `builderIn` and `hasDecider` all follow the newest `built-as`, so they change by themselves when the label comes off. `docsOnlyStep` gets the step on comments before its point 2. Then `builderIn` says `engineer` while only the Tech writer has built, so `withNewestCodeReviewed` has to be settled there.
+- Task 6: `CODE_NEEDED_CHOICES` and the clash of labels both say "Remove the label `docs-only`"; the test's pattern allows both.
+
