@@ -2679,6 +2679,207 @@ Report the seconds of each file: the controller shares the CI jobs out again aft
 - `memoryAtEnd` closes the block of a split from the Tech lead's own step, which is on the whole card. The block is on the ticket of the task that was split: call `withResults` with that ticket's story.
 - `tellGoesOn` and `nearlyFull` write to `build.ticket`, and `estimatesFor` lists every unfinished task of the newest plan.
 
+## Task 9: corrections after the attack on its design
+
+Built in two parts, 9a and 9b. The code is in the commits.
+
+### 2. Serious findings
+
+**S1. Two stories in two files lose or double something.** Start notes have no `sessionId`, and a role that could not start has none in its report either, so "skipped when its story has that `sessionId`" can't tell a repeat. Killed after the sub-ticket's file and before the parent's, the cost is on one ticket only, and the next start knows no such step for the parent. Correction: one story, one file. The parent's lines and total are worked out from it at each write.
+
+**S2. A sub-ticket that fails stops its parent.** `write` throws, so `advance` does the same phase again at each poll. The Engineer has finished, Kaneo gives 500 on KAN-2 only, and the card stands still for as long as that lasts. Correction: a failure on a sub-ticket never throws. It is marked as behind (`isBehind`), the parent goes on, and each later write tries it again.
+
+**S3. The wrong sub-ticket for the Tech lead.** The Tech lead has planned KAN-3. At the save, `ticketsFor(build, 'card')` finds no piece to plan any more, so the start note is on KAN-3 and the report on the parent. After a kill it can't be known at all. Correction: the ticket is worked out once, at the announcement, and kept in the story (`roleOn`). Everything about that role reads it there.
+
+**S4. Files on the sub-ticket.** An upload that fails with 500 throws, so S2 comes back through `attachHistory`. A deleted sub-ticket may take its files with it (I did not check the real Kaneo). Correction: files stay on the parent, and only their links are on the sub-ticket. `session-files.ts` does not change.
+
+**S5. A split never closes its block.** The Engineer on task 1 (KAN-2) is full, and the Tech lead splits the task. That step is on `card`, so `withResults` runs on the parent's blocks and KAN-2 says "not known yet" for ever. Correction: whoever decides or answers something about a task works on the ticket of that task. The note names it (`about.task`). The special case then goes.
+
+**S6. A label that stays for ever.** temper is killed while the Engineer works on KAN-2. `endLastBuild` looks at the parent's labels only. And a label that Kaneo does not take off at the end of a role throws in `sayRoleEnded`, and stops the parent. Correction: such a failure is a note, and each poll takes old `role:` labels off sub-tickets whose parent is not being built.
+
+**S7. Numbers are wrong when details move.** `see full: 2` is stored text. When KAN-2 is deleted and its blocks go to the parent, that number names another block there. The same goes for `investigation: 1`. Correction: the full-memory text says "see the next block of the same role and task", and looks get their number again on the parent.
+
+**S8. A deleted sub-ticket need not answer 404 to a new comment.** Only `columnOf` is known to give null. With a 500, its details would never get to the parent. Correction: after any failure temper asks `columnOf` once, and null counts as gone.
+
+**S9. "Is at work" would need cleaning in five places.** Correction: a sub-ticket never says who is at work. Its STATUS says that the parent tells it.
+
+### 3. Minor findings
+
+- `card: KAN-1` would be the first line of INVESTIGATIONS on KAN-2. It must be `card: KAN-2`.
+- `nearlyFull` gives the same `steps` back when there is nothing to tell. That must not mark the sub-ticket as behind, or it is written at every poll: compare by reference.
+- When a sub-ticket is still behind at the last write of the parent, it stays so. The report is in the story file.
+- A split card that is gone on with on another computer starts its details anew, as every card does.
+- `tryToUnlabel` moves to `role-labels.ts`, as `cardTicket` would be over 60 lines.
+- Minor findings 16 to 22 and 38 to 52 stand. None is made worse, and none is needed here.
+
+### 4. The corrected design
+
+Build it in two parts. **9a** puts the details on the sub-tickets. **9b** adds the list of sub-tickets to the parent's STATUS, and names the sub-ticket in a question. After 9a alone everything is right, only without those two.
+
+#### What goes from the plan's text
+
+- `ticketsFor(build, task)` with two `CardTicket`s and its own `SessionFiles`. There is one `CardTicket` for the card.
+- "Two phases, skipped when its story has that `sessionId`", and "the start note goes the same way".
+- "A stop, a cut-off and a restart clean 'is at work' on the sub-ticket": it is never there.
+- Changes in `card-build.ts` and `story-changes.ts` (but for one `export`).
+
+#### How it works
+
+- `CardStory` gets `subTickets`, only on a split card: `roleOn` (the sub-ticket of the last role that started, or null) and `details` for each sub-ticket. An unsplit card has no such key, so its story, its file and its comments stay as they are. A story from before the update has none either.
+- `whereRoleWorks(story, change)` makes a change on the details of `roleOn`, and the rest of that change (now, next) on the card.
+- `cardTickets(...).write(story)` writes first each sub-ticket that is behind, then the parent. It gives the story back with what it learned: `isBehind: false`, or `isOnParent: true`.
+- The parent's STATUS has its own steps and each step of a sub-ticket that has a cost, in the order of time, with `KAN-2: ` in front. So the total is the sum, and each step is stored once.
+
+| Kaneo on the sub-ticket | Then |
+|---|---|
+| takes it | not behind any more |
+| down for a while (500, no answer, 403, 429) | a note once. The parent goes on. The next write of any kind tries again |
+| refuses for good, is deleted, or is not in two listings | `isOnParent`: all its details, old and new, are on the parent from now on |
+| refuses the text itself for good | the parent refuses it as well, and it goes as on an unsplit card: a look is left out, a report Blocks the card. The move to the parent is then not kept |
+
+| The piece is | Its details |
+|---|---|
+| held, left out or brought back | on the same sub-ticket, in whatever column |
+| deleted while its role works | on the parent, with the start note |
+| finished | stay. Later work on the whole card, upkeep and landing write to the parent only |
+
+#### Rulings
+
+- `Ruling:` files are kept on the parent, and the sub-ticket has the links.
+- `Ruling:` a decision, an answer or a split about a task of a piece is a detail of that piece, whoever gives it. The plan has only its Engineer, its Reviewer and the Tech lead who plans it.
+- `Ruling:` the report that splits the card and plans the first piece is on the parent.
+- `Ruling:` a sub-ticket says: "KAN-1 says what happens now. Answer and comment there, as temper reads nothing that you write here". A user's comment on a sub-ticket has no effect, now as before. That is right by decision 5, as the parent is the only place where temper asks, and now the ticket says so.
+- `Ruling:` time entries and the budget stay on the parent, as one total.
+- `Ruling:` the text `see full: <n>` becomes `see the next block of the same role and task`, on every card.
+- `Ruling:` a sub-ticket that Kaneo fails on to the very end stays behind, with a note in the log. Nothing polls for it.
+- `Ruling:` the `role:` label is on the sub-ticket only, not on the parent too.
+
+#### Order of steps, 9a
+
+1. Tests for `split-story.ts`, seen failing, then `story.ts`, `investigations.ts`, `full-memory.ts`, `split-story.ts`.
+2. `subTicketOfWork` in `piece-steps.ts`, with its tests.
+3. `role-labels.ts`, `card-tickets.ts`, `card-ticket.ts`, `restored-card.ts`, with the tests of `team-card-tickets`.
+4. The callers: `role-steps.ts`, `role-phases.ts`, `memory-on-card.ts`, `saved-looks.ts`, `cut-off-card.ts`.
+5. `takeOldRolesOff` in `watch/sub-tickets.ts` and `cycle.ts`.
+6. The whole-watcher tests. Each changed test file once in full. Commit `feat(TEMPER-127): keep each part's details on its sub-ticket`.
+
+#### Order of steps, 9b
+
+1. `pieces` in `story.ts`, `pieceLines`, and `pieceEntries` in `comments.ts`, with their tests.
+2. `placeOnCard` takes `progress` in place of `events`, and all its callers.
+3. `pieceAskedAbout`, `questionForUser`, `askUser`.
+4. The whole-watcher tests. Commit `feat(TEMPER-127): list the sub-tickets on their parent`.
+
+#### Tests, 9a, each seen failing
+
+**`test/team-split-story.test.ts` (new, pure)**
+
+| Test | Breaks with |
+|---|---|
+| an unsplit card's story gets no new key, and `storyOnParent` gives the same object | `roleWorksOn` that always gives `subTickets` |
+| a change goes to the sub-ticket of the role, and now and next to the card | the whole change on one of them |
+| a change that adds nothing marks no sub-ticket as behind (`nearlyFull` below 60%) | `isBehind: true` always |
+| the parent has each step with a cost once, in the order of time, and its total is the sum, with an unknown cost too | steps without `inOrder`, or all steps |
+| a sub-ticket on its parent brings all its steps, notes, reports and blocks | the filter on cost without `isOnParent` |
+| looks of a sub-ticket on its parent are numbered on after the parent's own, also when the parent has none | `withLooksOf` without the new number |
+| no text of a full memory has the number of another block | `see full: ` put back |
+
+**`test/team-pieces.test.ts` (added):** `subTicketOfWork` gives the piece's ticket for its Engineer, its Reviewer, the Tech lead who plans it, a decision about its task and the split of its task. It gives null for the Architect, QA, a fix of the whole card, a task added after the pieces, and a card that is not split. Breaks with: only `task` looked at.
+
+**`test/team-card-tickets.test.mjs` (new, a fake board)**
+
+| Test | Breaks with |
+|---|---|
+| the sub-ticket is written first, then the parent | the other order |
+| 500 on the sub-ticket: `write` does not throw, the parent is written, and the next write brings the sub-ticket up to date, also when the story is the same | `isOnTicket = true` always |
+| a comment of which the answer is lost is on the sub-ticket once | a new writer at each write |
+| 400 on the sub-ticket, or 500 with `columnOf` null: its details are on the parent, and nothing more is asked of the sub-ticket | no look at `columnOf`, or `isOnParent` not kept |
+| a sub-ticket that is missing from one listing only is written | one listing |
+| the parent fails after the sub-ticket was written: the repeat adds nothing to either | steps added from a changed story |
+| a label that Kaneo refuses to set or take off on a sub-ticket throws nothing, and is tried again | `showRole` without `unlessKaneoFails` |
+| the saved file of an unsplit card has the keys of `newStory` and no others | an empty `subTickets` in `newStory` |
+| a saved story without the new part is written as before (Review Focus 5) | reading `details` without a default |
+
+**`test/watch-split-card.test.mjs` (new, whole watcher, at most 4 tests a file as they are slow; use a second file)**
+
+| Test | Breaks with |
+|---|---|
+| a card of 8 points from claim to pull request: each role's note and report is on its ticket and on no other, the cost on the parent is the sum, no `role:` label is left on any | `roleOn` not set, or not back to null for the docs |
+| Kaneo fails on KAN-2 for ten polls: the parent goes on to `engineer 2`, has one line and one cost for the Engineer, and one good poll later KAN-2 has both reports once | `throw` in `writeSubTicket` |
+| KAN-2 is deleted while its Engineer works: note and report are on the parent, once | S8, or `isOnParent` not kept |
+| temper is killed once the report is on KAN-2: after the start the parent has the line once, KAN-2 has the report once, and nothing says "was cut off" | the file saved after Kaneo |
+| temper is killed while the Engineer works: no `role:` label is left on KAN-2, and it has the log once | no `takeOldRolesOff`, or `story.reports` in `attachLogOfCutOffRole` |
+| the memory of the Engineer on KAN-2 is full: its block there gets "task 1 became tasks 1 and 2", and the parent has no FULL MEMORY | `subTicketOfWork` without `about.task` |
+| the user takes KAN-2 out while its Engineer works: the report is on KAN-2 in Backlog, and `engineer 2` starts | a ticket worked out anew at the end |
+
+For the ten polls, answer 500 in `t.fetch` to each `/comment/` request whose path ends in the id of KAN-2 or of one of its comments. For the kill, use `killedWhen`. For the full memory: `'architect card': session(...architectOf(...TWO_TASKS, QUOTES))`, `'engineer 1': [FILLS_UP, [HANG]]`, `'tech-lead card': [splits(), splitsInto(2, TWO_TASKS[0], { ...QUOTES, criteria: 'C1' })]`.
+
+**`test/team-saved-looks.test.mjs` (added):** a look at a role on a piece is on the sub-ticket with `card: KAN-2` first, and its cost is once on the parent. Breaks with: `ticket: card.ticket`.
+
+**Existing tests that change:** the text `see full: <n>` in `team-full-memory-part.test.ts:148` and `watch-full-memory-on-card.test.mjs:98` and `:121`.
+
+#### Tests, 9b, each seen failing
+
+| File | Test | Breaks with |
+|---|---|---|
+| `team-ticket-comments.test.ts` | STATUS starts with a line for each sub-ticket, before "Now", with each of the five states, its cost, and "at least" for an unknown one; without `pieces` it is as before | lines after "Now" |
+| `team-progress-on-card.test.mjs` | `placeOnCard` gives no `pieces` for an unsplit card, nor before the sub-tickets are made; a secret in a piece's name is not in `pieces` | `redactedAll` left out |
+| `team-pieces.test.ts` | `pieceAskedAbout`: the Engineer on a task, the Tech lead who plans a piece, and null for QA and the Architect | |
+| `team-stops.test.ts` | a question names its piece, with its markup shown as written; without a piece the text is as before | |
+| `watch-split-card.test.mjs` | a question on KAN-3 Blocks the parent and names KAN-3, KAN-3 has no NEEDS YOU, and an `Answer:` on the parent brings the Engineer on | a question without `progress` |
+| the same, in the test of the whole card | at the pull request both lines say `built`, with their costs | `pieces` missing in `handToLanding` |
+
+**Existing tests that change:** `events` becomes `progress: { plan: null, events }` in `team-progress-on-card.test.mjs:289` and `watch-late-sub-tickets.test.mjs:26`.
+
+### 5. Estimate
+
+Counted from the code above, lines in `lib` added and taken out. None in `scripts`.
+
+**Part 9a**
+
+| File | Added | Out |
+|---|---|---|
+| `lib/team/card-ticket.ts` | 16 | 41 |
+| `lib/team/card-tickets.ts` | 68 | 0 |
+| `lib/team/core/decisions/piece-steps.ts` | 21 | 1 |
+| `lib/team/core/ticket/full-memory.ts` | 3 | 2 |
+| `lib/team/core/ticket/investigations.ts` | 12 | 1 |
+| `lib/team/core/ticket/split-story.ts` | 102 | 0 |
+| `lib/team/core/ticket/story-changes.ts` | 1 | 1 |
+| `lib/team/core/ticket/story.ts` | 7 | 0 |
+| `lib/team/cut-off-card.ts` | 14 | 9 |
+| `lib/team/memory-on-card.ts` | 8 | 5 |
+| `lib/team/restored-card.ts` | 2 | 1 |
+| `lib/team/role-labels.ts` | 80 | 0 |
+| `lib/team/role-phases.ts` | 9 | 4 |
+| `lib/team/role-steps.ts` | 16 | 10 |
+| `lib/team/saved-looks.ts` | 3 | 2 |
+| `lib/watch/cycle.ts` | 2 | 1 |
+| `lib/watch/sub-tickets.ts` | 14 | 1 |
+| **Total** | **378** | **79** |
+
+**Part 9b**
+
+| File | Added | Out |
+|---|---|---|
+| `lib/team/build-phases.ts` | 1 | 1 |
+| `lib/team/closing.ts` | 9 | 8 |
+| `lib/team/core/decisions/piece-steps.ts` | 8 | 1 |
+| `lib/team/core/decisions/stops.ts` | 5 | 3 |
+| `lib/team/core/ticket/comments.ts` | 8 | 0 |
+| `lib/team/core/ticket/split-story.ts` | 18 | 0 |
+| `lib/team/core/ticket/story.ts` | 3 | 0 |
+| `lib/team/finished-cards.ts` | 2 | 2 |
+| `lib/team/heed-moves.ts` | 1 | 1 |
+| `lib/team/progress-on-card.ts` | 16 | 7 |
+| `lib/team/role-phases.ts` | 2 | 2 |
+| `lib/team/role-steps.ts` | 1 | 1 |
+| `lib/team/temper-steps.ts` | 1 | 1 |
+| `lib/team/waiting-for-claude.ts` | 1 | 1 |
+| **Total** | **76** | **28** |
+
+About 45 of the lines of 9a only move from `card-ticket.ts` to `role-labels.ts`. No file gets over 400 lines: `role-phases.ts` has 315, `closing.ts` 287, `comments.ts` 279, `role-steps.ts` 276.
+
 ## Tasks 6 and 8: what the real Kaneo does (checked on the practice board, 2026-12-29)
 
 Three cards were made for this on RIGTS and deleted again.
