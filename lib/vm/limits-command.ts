@@ -1,7 +1,7 @@
 import { UsageError } from '../cli.ts';
 import { appendEvent } from '../events.ts';
 import { quietMsFrom } from '../team/core/decisions/quiet-role.ts';
-import { DEFAULT_LIMIT, limitInUse, LOWEST_LIMIT } from '../team/core/memory-limit.ts';
+import { DEFAULT_LIMIT, isLimit, limitInUse, LOWEST_LIMIT } from '../team/core/memory-limit.ts';
 import { readWatchSettings } from '../watch/settings.ts';
 import type { Vm } from './context.ts';
 import { isLink } from './disk.ts';
@@ -19,7 +19,7 @@ const SHAPE = { stall: /^\d+$/, cost: /^\d+(\.\d{1,2})?$/, context: /^\d+$/ } as
 const FITS: Record<Which, (value: number) => boolean> = {
   stall: Number.isSafeInteger,
   cost: (value) => Number.isFinite(value) && value < MAX_DOLLARS,
-  context: (value) => Number.isSafeInteger(value) && value >= LOWEST_LIMIT,
+  context: isLimit,
 };
 const BAD = {
   stall: 'stall must be a positive whole number of minutes, or off',

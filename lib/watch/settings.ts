@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LOWEST_LIMIT } from '../team/core/memory-limit.ts';
+import { isLimit, LOWEST_LIMIT } from '../team/core/memory-limit.ts';
 import { UPLOAD_LIMIT } from '../transcripts.ts';
 import { parseWatchList } from '../watch-list.ts';
 import type { WatchList } from '../watch-list.ts';
@@ -42,7 +42,7 @@ const VALUE_RULES: { key: keyof WatchSettings; valid: (v: unknown) => boolean; r
   },
   {
     key: 'contextTokens',
-    valid: (v) => v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= LOWEST_LIMIT),
+    valid: (v) => v === null || isLimit(v),
     rule: `must be a whole number of tokens, ${LOWEST_LIMIT.toLocaleString('en-US')} or more`,
   },
   { key: 'uploadLimitBytes', valid: (v) => typeof v === 'number' && v > 0, rule: 'must be a positive number of bytes' },

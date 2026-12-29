@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { limitInUse, percentOf, warnsAt } from '../lib/team/core/memory-limit.ts';
+import { isLimit, limitInUse, percentOf, warnsAt } from '../lib/team/core/memory-limit.ts';
 
 test('the limit in use is the setting, or 200,000 without one', () => {
   assert.equal(limitInUse(null), 200_000);
   assert.equal(limitInUse(150_000), 150_000);
+});
+
+test('a limit is a whole number of tokens from 100,000', () => {
+  assert.deepEqual([100_000, 150_000].map(isLimit), [true, true]);
+  assert.deepEqual([99_999, 100_000.5, 2 ** 53, '150000', null].map(isLimit), [false, false, false, false, false]);
 });
 
 test('the warning comes at 60% of the limit, in whole tokens', () => {
