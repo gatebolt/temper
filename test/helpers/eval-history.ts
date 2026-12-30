@@ -87,6 +87,7 @@ function planIn(workspace: string, evalCase: EvalCase): Plan | null {
     cardType: invocation.cardType,
     ...facts,
     mustCover: splitNoteOf(evalCase) === undefined ? facts.criteria : [],
+    note: null,
   });
   assert.ok(!('refused' in plan), JSON.stringify(plan));
   return plan;

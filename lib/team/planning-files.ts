@@ -145,12 +145,12 @@ function readCardPlan(
   const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
   const cardType = builtAsIn(progress.events).type;
-  const checkedPieces = ofSplit.length > 0 ? null : pieces;
+  const isSplitWrong = ofSplit.length > 0;
   const problems = [
-    ...planProblems(plan, { cardType, designFiles: card.designFiles, criteria, mustCover }),
+    ...planProblems(plan, { cardType, designFiles: card.designFiles, criteria, mustCover, note }),
     ...changedPlanProblems(plan.tasks, note, handoff, progress),
-    ...docsOwnerProblems(plan, { known: criteria, note, pieces: checkedPieces, progress }),
-    ...(checkedPieces === null ? [] : pieceTasksProblems(plan, checkedPieces)),
+    ...docsOwnerProblems(plan, { known: criteria, note, pieces, isSplitWrong, progress }),
+    ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(plan, pieces, note)),
   ];
   return ofSplit.length + problems.length === 0 ? plan : refusedPlan(file, ofSplit, problems);
 }

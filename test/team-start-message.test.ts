@@ -428,7 +428,7 @@ test('the Tech lead is given the plan lines that code reads', () => {
 });
 
 const DOCS_RULE = [
-  'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file:',
+  'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file. Write it without the fence, and nothing else in the section:',
   '',
   '```text',
   '## For the Tech writer',
@@ -446,7 +446,7 @@ test('the Tech lead is told right after the task lines how to give a criterion t
 
 test('the section for the Tech writer that the Tech lead is shown is one that code reads', () => {
   const [, shown] = /```text\n(## For the Tech writer\n[^`]*)```/.exec(rulesBlock(invocation('tech-lead'))) ?? [];
-  const criteria = { criteria: ['C1', 'C3'], mustCover: ['C1', 'C3'] };
+  const criteria = { criteria: ['C1', 'C3'], mustCover: ['C1', 'C3'], note: null };
   const task = '### Task 1: x\n- Model: Haiku — x\n- Files: a.ts\n- Tests: a.test.ts\n- Criteria: C1';
   const read = readPlan(`${shown}\n${task}`, { cardType: 'story', designFiles: null, ...criteria });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
@@ -877,9 +877,9 @@ test('a Tech lead with a full memory in its note is told to split that task, and
 });
 
 const SPLIT_CARD_RULE =
-  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. A later piece gets no line for the Tech writer yet either. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
 const ON_SPLIT_CARD =
-  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task and no line for the Tech writer until your note asks you to plan it.';
 const PLAN_PIECE_NOW =
   'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
 const POINTS_OF_PIECE =

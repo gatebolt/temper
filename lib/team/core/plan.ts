@@ -1,9 +1,10 @@
 import { fileOutsideDesign } from './design.ts';
-import { DOCS_SECTION, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
+import { DOCS_SECTION, fencedSectionProblems, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
 import { DASH, repoPath } from './line-format.ts';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { isQuestionAboutCard } from './roles/answer.ts';
 import { isMeantAsTaskHeading, TASK_HEADING } from './task-heading.ts';
-import type { CardType, DocsCriterion, Model, Refusal, TaskRef } from './types.ts';
+import type { CardType, DocsCriterion, Model, Note, Refusal, TaskRef } from './types.ts';
 
 export type PlanTask = {
   n: number;
@@ -23,6 +24,7 @@ type PlanAgainst = {
   designFiles: string[] | null;
   criteria: readonly string[];
   mustCover: readonly string[];
+  note: Note | null;
 };
 type Section = { n: number; name: string; lines: string[] };
 type ListKey = 'Files' | 'Tests' | 'Criteria';
@@ -40,6 +42,8 @@ export const PLAN_TASK_LINES: readonly string[] = [
   '- Tests: <test file>, <test file>',
   '- Criteria: C1, C2',
 ];
+export const LEAVE_PLAN =
+  'the question is about the whole card: leave the plan as it is, and put the work in your answer';
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
 const MARKUP = /[`*]/g;
@@ -71,7 +75,7 @@ export function planProblems({ tasks, docsCriteria }: Plan, against: PlanAgainst
     ...designProblems(tasks, against.designFiles),
     ...unknownCriterionProblems(tasks, against.criteria),
     ...unknownDocsCriterionProblems(docsCriteria, against.criteria),
-    ...coverageProblems([...tasks.flatMap(({ criteria }) => criteria), ...idsOf(docsCriteria)], against.mustCover),
+    ...coverageProblems([...tasks.flatMap(({ criteria }) => criteria), ...idsOf(docsCriteria)], against),
   ];
 }
 
@@ -169,10 +173,13 @@ function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | un
 }
 
 function readParts(markdown: string): PlanParts {
-  const kept = withoutFencedBlocksOrComments(markdown.split('\n'));
+  const written = markdown.split('\n');
+  const kept = withoutFencedBlocksOrComments(written);
   if ('refused' in kept) return { tasks: [], docs: { docsCriteria: [], problems: [] }, unreadable: [kept.refused] };
   const lines = kept.map((line) => line.trimEnd());
-  return { ...readTasks(lines), docs: readDocsSection(lines) };
+  const { docsCriteria, problems } = readDocsSection(lines);
+  const fenced = lines.includes(DOCS_SECTION) ? [] : fencedSectionProblems(written);
+  return { ...readTasks(lines), docs: { docsCriteria, problems: [...problems, ...fenced] } };
 }
 
 function readTasks(lines: readonly string[]): Omit<PlanParts, 'docs'> {
@@ -305,11 +312,13 @@ function unknownDocsCriterionProblems(docsCriteria: readonly DocsCriterion[], on
     .map((id) => `for the Tech writer: ${id} is not a criterion on the card`);
 }
 
-function coverageProblems(covered: readonly string[], mustCover: readonly string[]): string[] {
+function coverageProblems(covered: readonly string[], { mustCover, note }: PlanAgainst): string[] {
   const uncovered = mustCover.filter((id) => !covered.includes(id));
-  return uncovered.length === 0 ? [] : [nobodyCovers(uncovered.join(', '))];
+  return uncovered.length === 0 ? [] : [nobodyCovers(uncovered.join(', '), note)];
 }
 
-export function nobodyCovers(what: string): string {
+// An answer about the whole card adds nothing to the plan.
+export function nobodyCovers(what: string, note: Note | null): string {
+  if (isQuestionAboutCard(note)) return `nobody covers ${what}, but ${LEAVE_PLAN}`;
   return `nobody covers ${what}: name it in a task, or under "${DOCS_SECTION}" when only docs are needed`;
 }

@@ -268,7 +268,13 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
   const pieces = piecesPlannedBy(handoff, invocation.note, progress);
   const criteria = criteriaOfPlan(progress, facts.criteria);
   const mustCover = pieces === null ? criteria : [];
-  const read = readPlan(plan, { cardType: 'story', designFiles: facts.designFiles, criteria, mustCover });
+  const read = readPlan(plan, {
+    cardType: 'story',
+    designFiles: facts.designFiles,
+    criteria,
+    mustCover,
+    note: invocation.note,
+  });
   if ('refused' in read) return read.refused;
   const { tasks } = read;
   const split = splitOf(invocation.note, handoff.fields);
@@ -276,7 +282,7 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
     (split === null ? null : refusalOf(splitTaskProblems(progress.plan?.tasks ?? [], tasks, split))?.refused) ??
-    (pieces === null ? null : refusalOf(pieceTasksProblems(read, pieces))?.refused) ??
+    (pieces === null ? null : refusalOf(pieceTasksProblems(read, pieces, invocation.note))?.refused) ??
     null
   );
 }

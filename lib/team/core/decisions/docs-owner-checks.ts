@@ -1,13 +1,20 @@
 import { DOCS_SECTION, idsOf } from '../docs-criteria.ts';
-import type { Plan, PlanTask } from '../plan.ts';
+import { LEAVE_PLAN, type Plan, type PlanTask } from '../plan.ts';
 import { isQuestionAboutCard } from '../roles/answer.ts';
 import type { DocsCriterion, Note } from '../types.ts';
-import { droppedTasks, finishedTasks, type Progress } from './history.ts';
-import { isAddedForUnplannedPiece, type PlannedPieces } from './split-checks.ts';
+import { finishedTasks, type Progress } from './history.ts';
+import { tasksThatOwn, type PlannedPieces } from './pieces.ts';
+import { isAddedForUnplannedPiece } from './split-checks.ts';
 
 // `known` are the criteria that the plan may name, and `progress` is from before the plan. Without `pieces` the card is
-// not split.
-type Against = { known: readonly string[]; note: Note | null; pieces: PlannedPieces | null; progress: Progress };
+// not split. A split that is wrong does not show which pieces are planned.
+type Against = {
+  known: readonly string[];
+  note: Note | null;
+  pieces: PlannedPieces | null;
+  isSplitWrong: boolean;
+  progress: Progress;
+};
 
 // One problem at most for each criterion: the one that also settles the others once it is put right.
 export function docsOwnerProblems(after: Plan, against: Against): string[] {
@@ -16,33 +23,31 @@ export function docsOwnerProblems(after: Plan, against: Against): string[] {
     .flatMap((id) => ownerProblem(id, after, against) ?? []);
 }
 
-function ownerProblem(id: string, after: Plan, { note, pieces, progress }: Against): string | null {
+function ownerProblem(id: string, after: Plan, { note, pieces, isSplitWrong, progress }: Against): string | null {
   const before = progress.plan?.docsCriteria ?? [];
   // The Tech writer would be next, and the role that asked would never get its answer.
   if (isQuestionAboutCard(note) && !idsOf(before).includes(id)) {
-    return `${id} is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer`;
+    return `${id} is new for the Tech writer, but ${LEAVE_PLAN}`;
   }
-  if (pieces !== null && isAddedForUnplannedPiece(linesOf(id, after.docsCriteria), before, pieces)) {
+  if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(linesOf(id, after.docsCriteria), before, pieces)) {
     return `for the Tech writer: ${id} is of a piece that is not planned yet`;
   }
-  return taskOwnerProblem(id, after.tasks, progress);
+  // As they were before the plan, since it must keep them so.
+  const finished = finishedTasks(progress);
+  const others = after.tasks.filter(({ n }) => !finished.some((task) => task.n === n));
+  return taskOwnerProblem(id, tasksThatOwn(finished, pieces), tasksThatOwn(others, pieces));
 }
 
 function linesOf(id: string, docsCriteria: readonly DocsCriterion[]): DocsCriterion[] {
   return docsCriteria.filter((criterion) => criterion.id === id);
 }
 
-function taskOwnerProblem(id: string, after: readonly PlanTask[], progress: Progress): string | null {
+function taskOwnerProblem(id: string, finished: readonly PlanTask[], others: readonly PlanTask[]): string | null {
   const namesIt = ({ criteria }: PlanTask) => criteria.includes(id);
-  // As they were before the plan, since it must keep them so.
-  const finished = finishedTasks(progress);
   const finishedOwner = finished.find(namesIt);
   if (finishedOwner !== undefined) {
     return `${id} is in task ${finishedOwner.n}, which is finished, so take it out of "${DOCS_SECTION}"`;
   }
-  // Nobody builds a dropped task, and the plan must keep it as it is.
-  const settled = new Set([...finished.map(({ n }) => n), ...droppedTasks(progress.events)]);
-  const owners = after.filter((task) => !settled.has(task.n) && namesIt(task));
-  if (owners.length === 0) return null;
-  return `${id} is given to ${owners.map(({ n }) => `task ${n}`).join(' and ')} and to the Tech writer: keep one`;
+  const owners = others.filter(namesIt).map(({ n }) => `task ${n}`);
+  return owners.length === 0 ? null : `${id} is given to ${owners.join(' and ')} and to the Tech writer: keep one`;
 }

@@ -17,7 +17,7 @@ const COMMENT_CLOSE = '-->';
 const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
-type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
+type Reading = { kept: string[]; inBlocks: string[]; fence: Fence | null; inComment: boolean };
 
 // On one line and with no markup, so that a link or a line in it is not taken for one of temper's own.
 export function asPlainText(text: string): string {
@@ -36,17 +36,30 @@ export function fenceLongerThanAnyIn(body: string): string {
 }
 
 export function withoutFencedBlocksOrComments(lines: readonly string[]): string[] | Refusal {
-  const reading: Reading = { kept: [], fence: null, inComment: false };
-  for (const [index, line] of lines.entries()) {
-    if (reading.fence?.quoted && !QUOTE_MARKER.test(line)) reading.fence = null;
-    if (reading.fence === null) readLine(reading, line, () => closesLater(lines, index), index + 1);
-    else if (closes(line, reading.fence)) reading.fence = null;
-  }
-  const { kept, fence } = reading;
+  const { kept, fence } = readLines(lines);
   // A quoted fence ends with its quote, so it is never left unclosed.
   return fence === null || fence.quoted
     ? kept
     : { refused: `the code block opened on line ${fence.line} is never closed` };
+}
+
+export function linesInFencedBlocks(lines: readonly string[]): string[] {
+  return readLines(lines).inBlocks;
+}
+
+export function isFencedBlock(keptLine: string): boolean {
+  return keptLine.replace(QUOTE_MARKER, '').replace(LIST_MARKER, '').trim() === FENCE_PLACEHOLDER;
+}
+
+function readLines(lines: readonly string[]): Reading {
+  const reading: Reading = { kept: [], inBlocks: [], fence: null, inComment: false };
+  for (const [index, line] of lines.entries()) {
+    if (reading.fence?.quoted && !QUOTE_MARKER.test(line)) reading.fence = null;
+    if (reading.fence === null) readLine(reading, line, () => closesLater(lines, index), index + 1);
+    else if (closes(line, reading.fence)) reading.fence = null;
+    else reading.inBlocks.push(line);
+  }
+  return reading;
 }
 
 export function sectionsUnder(heading: string, markdown: string): string[][] | Refusal {

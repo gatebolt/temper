@@ -11,6 +11,7 @@ const AGAINST = {
   designFiles: null,
   criteria: ['C1', 'C2'],
   mustCover: ['C1', 'C2'],
+  note: null,
 } as const satisfies Parameters<typeof readPlan>[1];
 const TASK_LINES = ['- Model: Sonnet — a new module', '- Files: lib/csv.ts', '- Tests: test/csv.test.ts'];
 const TASK_1 = ['### Task 1: write it', ...TASK_LINES, '- Criteria: C1'].join('\n');
@@ -38,7 +39,17 @@ for (const [what, lines, expected] of [
     [LINE, '- C2 — CHANGELOG.md — name the export'],
     [EXPLAINED, { id: 'C2', file: 'CHANGELOG.md', what: 'name the export' }],
   ],
-  ['free text beside the line', ['These need no code.', '', LINE, 'That is all.'], [EXPLAINED]],
+  [
+    'indented lines that go on with it',
+    ['- C2 — README.md —', '  explain', '\t- the export'],
+    [{ ...EXPLAINED, what: 'explain - the export' }],
+  ],
+  [
+    'blank lines around it',
+    ['', LINE, '', '', '- C2 — docs/__intro__.md — x'],
+    [EXPLAINED, { id: 'C2', file: 'docs/__intro__.md', what: 'x' }],
+  ],
+  ['a file name with brackets', ['- C2 — docs/[slug].md — x'], [{ id: 'C2', file: 'docs/[slug].md', what: 'x' }]],
   ['an en dash', ['- C2 – README.md – explain the export'], [EXPLAINED]],
   [
     'a dash in what to write',
@@ -55,16 +66,21 @@ test('a plan without the section gives the Tech writer no criteria', () => {
   assert.deepEqual(docsCriteriaOf(TASK_1.replace('C1', 'C1, C2')), []);
 });
 
-test('the section ends at the next heading, so a list under that one is not read', () => {
-  assert.deepEqual(docsCriteriaOf(planOf(section(LINE), '#### Notes', '- keep it short', TASK_1)), [EXPLAINED]);
+test('the section ends at the next heading of its own level or above', () => {
+  for (const heading of ['# Plan', '## Notes'])
+    assert.deepEqual(docsCriteriaOf(planOf(section(LINE), heading, '- keep it short', TASK_1)), [EXPLAINED]);
 });
 
-test('a section in a code block or a comment is not read', () => {
-  const hidden = ['```', section('- C2'), '```', '<!--', section('- C2'), '-->'];
-  assert.deepEqual(docsCriteriaOf(planOf(...hidden, TASK_1.replace('C1', 'C1, C2'))), []);
+test('a section in a comment, or in a code block below a task, is not read', () => {
+  const covered = TASK_1.replace('C1', 'C1, C2');
+  assert.deepEqual(docsCriteriaOf(planOf('<!--', section('- C2'), '-->', covered)), []);
+  assert.deepEqual(docsCriteriaOf(planOf(covered, '```', section('- C2'), '```')), []);
 });
 
 const SHAPE = 'a line for the Tech writer is "- <criterion> — <doc file> — <what>"';
+const FENCED = `lines in a code block are not read: write "${HEADING}" and its lines without the fence`;
+const ONE_PATH = 'takes one path without spaces, and a line of its own for each file';
+const FROM_ROOT = 'takes a path from the root of the repo, such as docs/export.md';
 const NOT_A_DOC = 'is not a doc, which is *.md or under docs/ or examples/';
 const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
 const RIGHT_HEADING = `the heading for the Tech writer's criteria is "${HEADING}"`;
@@ -76,7 +92,72 @@ for (const [what, markdown, refused, kept] of [
   [
     'two files on one line',
     planOf(section('- C2 — README.md, CHANGELOG.md — x'), TASK_1),
-    `${SHAPE}: - C2 — README.md, CHANGELOG.md — x`,
+    `for the Tech writer: C2 ${ONE_PATH}: README.md, CHANGELOG.md`,
+    [],
+  ],
+  ...[
+    ['README.md;CHANGELOG.md', ONE_PATH],
+    ['README.md and CHANGELOG.md', ONE_PATH],
+    ['docs/my guide.md', ONE_PATH],
+    ['docs/../src/a.ts', FROM_ROOT],
+    ['../README.md', FROM_ROOT],
+    ['/README.md', FROM_ROOT],
+    ['docs/', 'takes a file, not a folder'],
+    ['docs', 'takes a file, not a folder'],
+    ['[README.md](README.md)', 'takes a plain path, not markup'],
+    ['[the readme](README.md)', 'takes a plain path, not markup'],
+    ['__README.md__', 'takes a plain path, not markup'],
+    ['**README.md**', 'takes a plain path, not markup'],
+  ].map(
+    ([path, why]) =>
+      [
+        `the file ${path}`,
+        planOf(section(`- C2 — ${path} — x`), TASK_1),
+        `for the Tech writer: C2 ${why}: ${path}`,
+        [],
+      ] as [string, string, string, DocsCriterion[]],
+  ),
+  ...[
+    'These need no code.',
+    'C3 — README.md — x',
+    '-C3 — README.md — x',
+    '• C3 — README.md — x',
+    '> C3 — README.md — x',
+    '| C3 | README.md | x |',
+    '### Notes',
+    '---',
+  ].map(
+    (line) =>
+      [
+        `the other line ${line}`,
+        planOf(section('- C2 — README.md — x', '', line), TASK_1),
+        `${SHAPE}: ${line}`,
+        [X],
+      ] as [string, string, string, DocsCriterion[]],
+  ),
+  [
+    'an indented line for another criterion under an item',
+    planOf(section('- C2 — README.md — x', ' - C1 — README.md — x'), TASK_1),
+    `${SHAPE}:  - C1 — README.md — x`,
+    [X],
+  ],
+  [
+    'an indented line under no item',
+    planOf(section('- C2 — README.md — x', '', '  and more'), TASK_1),
+    `${SHAPE}:   and more`,
+    [X],
+  ],
+  ['its lines in a code block', planOf(section('```text', '- C2 — README.md — x', '```'), TASK_1), FENCED, []],
+  [
+    'its lines in two code blocks, one of them under an item',
+    planOf(section('- C2 — README.md — x', '  ```', '  - C2 — a.md — x', '  ```', '', '```', 'x', '```'), TASK_1),
+    FENCED,
+    [X],
+  ],
+  [
+    'the whole section in a code block, as the rules show it',
+    planOf('```text', section('- C2 — README.md — x'), '```', TASK_1.replace('C1', 'C1, C2')),
+    FENCED,
     [],
   ],
   ['a line that names no criterion', planOf(section('- docs — a.md — x'), TASK_1), `${SHAPE}: - docs — a.md — x`, []],
@@ -113,7 +194,7 @@ for (const [what, markdown, refused, kept] of [
   ],
   [
     'the section with no line',
-    planOf(section('Nothing.'), TASK_1),
+    planOf(section(), TASK_1),
     `"${HEADING}" has no line: write one, or leave the section out`,
     [],
   ],
@@ -163,11 +244,18 @@ const docsFor = (...ids: string[]) => ids.map((id) => ({ ...X, id }));
 const KNOWN = ['C1', 'C2', 'C3', 'C4'];
 const NOTHING_BUILT = { plan: null, events: [] };
 const FIRST_FINISHED = { plan: planWith(PLAN_OF_THREE), events: TASK_1_FINISHED };
+const ABOUT_CARD: Note = {
+  from: 'check',
+  to: 'tech-lead',
+  about: { role: 'check', task: 'card', round: 1 },
+  reason: 'question',
+  questions: ['And C4?'],
+};
 const ownerProblems = (
   after: Plan,
   progress: Parameters<typeof docsOwnerProblems>[1]['progress'],
   note: Note | null = null,
-) => docsOwnerProblems(after, { known: KNOWN, note, pieces: null, progress });
+) => docsOwnerProblems(after, { known: KNOWN, note, pieces: null, isSplitWrong: false, progress });
 
 for (const [what, after, progress, problems] of [
   ['of its own is fine', planWith([taskFor(1, 'C1')], docsFor('C2')), NOTHING_BUILT, []],
@@ -208,13 +296,18 @@ for (const [what, after, progress, problems] of [
 }
 
 test('an answer about the whole card gives the Tech writer no criterion that the plan before did not', () => {
-  const about = { role: 'check', task: 'card', round: 1 } as const;
-  const note: Note = { from: 'check', to: 'tech-lead', about, reason: 'question', questions: ['And C4?'] };
   const progress = { ...FIRST_FINISHED, plan: planWith(PLAN_OF_THREE.slice(0, 2), docsFor('C3')) };
   const after = planWith(PLAN_OF_THREE.slice(0, 2), docsFor('C1', 'C3', 'C4'));
   const isNew =
     'is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer';
-  assert.deepEqual(ownerProblems(after, progress, note), [`C1 ${isNew}`, `C4 ${isNew}`]);
-  const aboutTask: Note = { ...note, about: { ...about, task: 2 } };
+  assert.deepEqual(ownerProblems(after, progress, ABOUT_CARD), [`C1 ${isNew}`, `C4 ${isNew}`]);
+  const aboutTask: Note = { ...ABOUT_CARD, about: { ...ABOUT_CARD.about, task: 2 } };
   assert.deepEqual(ownerProblems(planWith(after.tasks, docsFor('C3', 'C4')), progress, aboutTask), []);
+});
+
+test('an answer about the whole card with a criterion that nobody covers is not told to cover it in the plan', () => {
+  assert.deepEqual(readPlan(TASK_1, { ...AGAINST, note: ABOUT_CARD }), {
+    refused:
+      'nobody covers C2, but the question is about the whole card: leave the plan as it is, and put the work in your answer',
+  });
 });

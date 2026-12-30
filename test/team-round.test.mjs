@@ -1928,6 +1928,14 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       assert.equal(plan, undefined);
     });
 
+    test('about the whole card is not told to cover a criterion in the plan', async () => {
+      const { result } = await planAnswer([...BUILT, askedAbout('card')], ONLY_C1);
+      assert.deepEqual(result, {
+        kind: 'refused',
+        refused: `${PLAN_FILE}: nobody covers C2, but the question is about the whole card: leave the plan as it is, and put the work in your answer`,
+      });
+    });
+
     test('about the whole card may not add a task', async () => {
       const { result, plan } = await planAnswer([...FIRST_DONE, askedAbout('card')], [...TASKS, FOURTH_TASK]);
       assert.deepEqual(result, {

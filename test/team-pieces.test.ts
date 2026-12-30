@@ -603,3 +603,16 @@ test('a later piece that is all docs is done once it is planned, and the card go
   ]);
   assert.deepEqual(statesIn({ plan, events: eventsBefore('tech-writer card r1', walk) }), ['done', 'done']);
 });
+
+test('the Tech writer has what a planned piece still had open, though a task from before the split names it', () => {
+  const shared = [taskFor(1, 'C1', 'C2'), taskFor(2, 'C3'), taskFor(3, 'C2')];
+  const events = eventsBefore('engineer 2 r1', follow(shared));
+  const split = splitInto('3 points — Import — C3', '2 points — Quoting — C2');
+  const plan = planWith(shared.slice(0, 2), docsFor('C1', 'C2'));
+  const asked = [...events, asks(roleAfter({ plan: planWith(shared), events }), 'tech-lead')];
+  const answered = [...asked, answers(roleAfter({ plan: planWith(shared), events: asked }), split)];
+  assert.deepEqual(docsIdsIn({ plan, events: answered }), [], 'Quoting is not planned yet');
+  const walk = follow(plan, {}, answered);
+  const planned = walk.events.slice(0, answered.length + walk.order.indexOf('tech-writer card r1'));
+  assert.deepEqual(docsIdsIn({ plan, events: planned }), ['C2']);
+});

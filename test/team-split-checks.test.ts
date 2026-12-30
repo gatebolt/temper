@@ -276,7 +276,10 @@ function problemsWithDocs(after: Plan, handoff: DoneHandoff, note: Note | null, 
   const pieces = piecesPlannedBy(handoff, note, progress);
   assert.ok(pieces !== null);
   const known = criteriaOfSplit(progress, pieces.split);
-  return [...docsOwnerProblems(after, { known, note, pieces, progress }), ...pieceTasksProblems(after, pieces)];
+  return [
+    ...docsOwnerProblems(after, { known, note, pieces, isSplitWrong: false, progress }),
+    ...pieceTasksProblems(after, pieces, note),
+  ];
 }
 
 const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
@@ -467,4 +470,30 @@ test('a docs line that the plan had before is not refused for a piece that was t
 test('a piece that is back may give the Tech writer what its dropped task covered', () => {
   const back = moved(IMPORT_OUT, 'KAN-3', 'back');
   assert.deepEqual(problemsWithDocs(planWith(WITH_IMPORT, [docsFor('C3')]), PLAN_REPORT, PLAN_PIECE, back), []);
+});
+
+test('what a later piece still has open may go to the Tech writer, though a task from before the split has it', () => {
+  const quotingFirst = reportWith(splitInto('2 points — Quoting — C2', '3 points — Import — C3'));
+  const plan = planWith(SHARED_PLAN.slice(0, 1), [docsFor('C2')]);
+  assert.deepEqual(problemsWithDocs(plan, quotingFirst, null, SHARED), []);
+  const withFinished = planWith(SHARED_PLAN.slice(0, 1), [docsFor('C1'), docsFor('C2')]);
+  assert.deepEqual(problemsWithDocs(withFinished, quotingFirst, null, SHARED), [
+    'C1 is in task 1, which is finished, so take it out of "## For the Tech writer"',
+  ]);
+});
+
+test('a split that breaks a rule does not say which pieces are planned, so no docs line is refused for its piece', () => {
+  const report = reportWith(SPLIT_IN_TWO);
+  const pieces = piecesPlannedBy(report, null, UNPLANNED);
+  const against = { known: ON_CARD, note: null, pieces, isSplitWrong: true, progress: UNPLANNED };
+  assert.deepEqual(docsOwnerProblems(planWith([taskFor(1, 'C1', 'C2')], [docsFor('C2'), docsFor('C3')]), against), [
+    'C2 is given to task 1 and to the Tech writer: keep one',
+  ]);
+});
+
+test('an answer about the whole card that leaves a piece uncovered is not told to cover it in the plan', () => {
+  const note: Note = { ...QUESTION, about: { role: 'check', task: 'card', round: 1 } };
+  assert.deepEqual(problemsOf(FIRST_PIECE, ANSWER_REPORT, note, SECOND_PLANNED), [
+    'nobody covers C3 of the piece Import, but the question is about the whole card: leave the plan as it is, and put the work in your answer',
+  ]);
 });

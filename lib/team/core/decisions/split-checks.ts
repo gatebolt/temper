@@ -10,13 +10,14 @@ import {
   piecesIn,
   plannedPieces,
   splitIn,
+  tasksThatOwn,
   type CardSplit,
+  type PlannedPieces,
 } from './pieces.ts';
 
 const TOO_FEW_PIECES = 'split: a card is split into two pieces or more';
 
 type Before = { criteria: readonly string[]; progress: Progress };
-export type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
 
 // `criteria` are those on the card, and `progress` is from before the split.
 export function splitProblems(pieces: readonly SplitPiece[], before: Before): string[] {
@@ -87,16 +88,18 @@ export function refusedPlan(file: string, ofSplit: readonly string[], problems: 
 }
 
 // A criterion that nobody knows is a problem of the plan already, so a task is judged by its other ones.
-export function pieceTasksProblems({ tasks, docsCriteria }: Plan, pieces: PlannedPieces): string[] {
+export function pieceTasksProblems({ tasks, docsCriteria }: Plan, pieces: PlannedPieces, note: Note | null): string[] {
   const dropped = droppedTasks(pieces.progress.events);
   const known = criteriaOfSplit(pieces.progress, pieces.split);
   const after = tasks
     .filter(({ n }) => !dropped.has(n))
     .map((task) => ({ ...task, criteria: task.criteria.filter((id) => known.includes(id)) }));
   const mixed = mixedTasks(after, pieces);
+  const owners = tasksThatOwn(after, pieces);
+  const elsewhere = [...mixed.flatMap(criteriaOfTask), ...idsOf(docsCriteria)];
   return [
     ...mixed.map(mixedTaskProblem),
-    ...uncoveredPieceProblems(after, [...mixed.flatMap(criteriaOfTask), ...idsOf(docsCriteria)], pieces),
+    ...pieces.planned.flatMap((piece) => uncoveredPieceProblem(piece, owners, elsewhere, note) ?? []),
   ];
 }
 
@@ -113,20 +116,15 @@ function mixedTaskProblem({ n, criteria }: PlanTask): string {
 }
 
 // `elsewhere` are those of the Tech writer and those of a mixed task, which is a problem already.
-function uncoveredPieceProblems(
-  after: readonly PlanTask[],
+function uncoveredPieceProblem(
+  piece: SplitPiece,
+  owners: readonly PlanTask[],
   elsewhere: readonly string[],
-  { split, planned, progress }: PlannedPieces,
-): string[] {
-  const { plan, events } = progress;
-  const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
-  return planned.flatMap((piece) => {
-    const covered = after
-      .filter((task) => !before.has(task.n) && isWithin(task.criteria, piece))
-      .flatMap(criteriaOfTask);
-    const left = piece.criteria.filter((id) => !covered.includes(id) && !elsewhere.includes(id));
-    return left.length === 0 ? [] : [nobodyCovers(`${left.join(', ')} of the piece ${piece.name}`)];
-  });
+  note: Note | null,
+): string | null {
+  const covered = owners.filter(({ criteria }) => isWithin(criteria, piece)).flatMap(criteriaOfTask);
+  const left = piece.criteria.filter((id) => !covered.includes(id) && !elsewhere.includes(id));
+  return left.length === 0 ? null : nobodyCovers(`${left.join(', ')} of the piece ${piece.name}`, note);
 }
 
 // The lines are of one criterion. One that the plan had before may stay, also when its piece was taken out since.

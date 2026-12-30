@@ -138,7 +138,12 @@ for (const { is, tasks, failed } of PLANS)
   test(`tech-lead-setup-task ${failed.length === 0 ? 'passes' : 'fails'} a plan that code accepts, with ${is}`, () => {
     const { invocation, facts } = caseIn(TECH_LEAD);
     const plan = tasks.join('\n');
-    const read = readPlan(plan, { cardType: invocation.cardType, ...facts, mustCover: facts.criteria });
+    const read = readPlan(plan, {
+      cardType: invocation.cardType,
+      ...facts,
+      mustCover: facts.criteria,
+      note: invocation.note,
+    });
     assert.ok(!('refused' in read), JSON.stringify(read));
     assert.deepEqual(gradersFailedBy(TECH_LEAD, planPath(invocation.slug), plan).sort(), failed);
   });

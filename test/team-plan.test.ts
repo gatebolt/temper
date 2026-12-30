@@ -21,6 +21,7 @@ const AGAINST = {
   designFiles: ['lib/csv.ts', './lib/old.ts', 'test/csv.test.ts'],
   criteria: ['C1', 'C2'],
   mustCover: ['C1', 'C2'],
+  note: null,
 } as const satisfies Parameters<typeof readPlan>[1];
 const MODEL = '- Model: Sonnet — a new module';
 const FILES = '- Files: lib/csv.ts, test/csv.test.ts';
