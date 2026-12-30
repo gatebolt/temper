@@ -16,7 +16,7 @@ export const LABEL = Object.freeze({
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
-  'type:improvement', LABEL.paused, LABEL.docsOnly];
+  'type:improvement', 'type:qa', LABEL.paused, LABEL.docsOnly];
 
 // Testing is the epic's: its stories are Done and the epic's own flow is proved there. In Review means a PR is open,
 // waiting on the human; only temper moves a card there.
@@ -28,7 +28,7 @@ export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
 // A sub-ticket in one of these is to be built with its parent.
 export const TO_BE_BUILT = new Set<string>([COLUMN.ready, COLUMN.inProgress]);
 // A child in one of these has started, so its epic rolls up to In Progress.
-const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
+export const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
 const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);
 
 export const doneIds = (cards: Card[]) => new Set(cards.filter((c) => c.column === COLUMN.done).map((c) => c.id));
@@ -65,13 +65,14 @@ export const isProjectBranch = (branch: string) => /^project\/./.test(branch);
 
 export type PlaceInTree = 'alone' | 'in-project' | 'epic-without-initiative' | 'epic-in-epic' | 'under-another-card';
 
-const HOLDS_CARDS = new Set<string | null>(['epic', 'initiative']);
+// Cards go under one of these, and it is never built itself.
+export const holdsCards = ({ type }: Pick<Card, 'type'>): boolean => type === 'epic' || type === 'initiative';
 
 // Of a card that is no Epic or Initiative itself. One that temper split has only sub-tickets under it, and may be built.
 export function placeInTree(card: Card, cards: Card[], subTickets: Card[]): PlaceInTree {
   const above = cardsAbove(card, [...cards, ...subTickets]);
   const hasChild = cards.some(({ parentId }) => parentId === card.id);
-  if (hasChild || above.some(({ type }) => !HOLDS_CARDS.has(type))) return 'under-another-card';
+  if (hasChild || above.some((parent) => !holdsCards(parent))) return 'under-another-card';
   const epics = above.filter(({ type }) => type === 'epic').length;
   if (epics > 1) return 'epic-in-epic';
   if (above.at(-1)?.type === 'initiative') return 'in-project';

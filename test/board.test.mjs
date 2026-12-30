@@ -86,7 +86,7 @@ test('card-create refuses an unknown or missing type, names the valid ones, and 
     const r = await run('card-create', { type, title: 'T' });
     assert.equal(r.code, 1);
     assert.match(r.stderr,
-      /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement$/m);
+      /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement, qa$/m);
   }
   assert.deepEqual(fake.requests.slice(sent), []);
   assert.equal(fake.state.tasks.length, 0);
@@ -600,10 +600,10 @@ test('project-link renames To Do to Backlog, adds temper\'s columns and orders t
 
   const wsLabels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
   for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
-    'type:improvement', 'Paused', 'docs-only']) {
+    'type:improvement', 'type:qa', 'Paused', 'docs-only']) {
     assert.ok(wsLabels.includes(name), name);
   }
-  assert.deepEqual(out.addedLabels.length, 9);
+  assert.deepEqual(out.addedLabels.length, 10);
   assert.equal(wsLabels.filter((n) => n === 'ui').length, 1);
   assert.deepEqual(fake.state.taskLabels.map((l) => l.name), ['ui']);
 });
