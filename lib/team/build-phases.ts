@@ -6,7 +6,7 @@ import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { routeIn } from './core/decisions/built-as.ts';
-import { blamedOnCard, type CardEvent, type CommitRange, type Progress } from './core/decisions/history.ts';
+import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
@@ -135,8 +135,7 @@ function takeMainForInstall(build: Build): Advance {
   return { phase: { kind: 'checked-out', isMainNewer: false } };
 }
 
-// Before the install and each merge of main, so that the team works with the gates that main has now, and only with gates
-// that it may run.
+// So that the team works only with gates that main has now and that it may run.
 function settingsOnMain(build: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
   const { branch, onTeam, progress } = build;
   const needsQa = routeIn(progress.events) !== 'docs-only';
@@ -236,13 +235,11 @@ function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnsw
 
 async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): Promise<Advance> {
   const { base } = build.onTeam;
-  ctx.host.fetch();
-  const settings = settingsOnMain(build, ctx);
-  if ('happened' in settings) return blocked(settings);
-  const from = worktree.head();
   const [conflict, ...others] = worktree.mergeBase().conflicts;
   if (conflict === undefined) {
-    const event = mergeOfMain(build.progress, { from, to: worktree.head() });
+    const settings = settingsOnMain(build, ctx);
+    if ('happened' in settings) return blocked(settings);
+    const event = mergeOfMain(build.progress, worktree);
     const { phase, changes } = await finishOwnStep(build, event, `temper merged ${base} into the branch`);
     return { phase, changes: { ...changes, ...settings } };
   }
@@ -251,9 +248,13 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
 }
 
-function mergeOfMain({ events }: Progress, { from, to }: CommitRange): CardEvent {
-  const isIntoRound = talkIn(events).soFar !== null && from !== to;
-  return isIntoRound ? { kind: 'base-merged', intoRound: { from, to } } : { kind: 'base-merged' };
+// Asked of the branch, as the merge can have been made before temper could write it down.
+function mergeOfMain({ events }: Progress, worktree: CardWorktree): CardEvent {
+  const { soFar } = talkIn(events);
+  if (soFar === null) return { kind: 'base-merged' };
+  const known = commitsOfOthers(events, soFar.startCommit).at(-1)?.to ?? soFar.startCommit;
+  const intoRound = worktree.broughtByMain(known);
+  return intoRound === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound };
 }
 
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {

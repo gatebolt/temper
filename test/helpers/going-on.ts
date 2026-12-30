@@ -139,6 +139,8 @@ function realEvent(event: CardEvent, index: number, written: Written[]): CardEve
       return { ...event, soFar: realSoFar(event.soFar), tip: commitOf(event.tip) };
     case 'user-answered':
       return { ...event, comments: event.comments.map((id) => `${id}-${index}`) };
+    case 'base-merged':
+      return event.intoRound === undefined ? event : { ...event, intoRound: realRange(event.intoRound) };
     case 'others-committed':
       return { kind: 'others-committed', ...realRange(event) };
     case 'piece-dropped':
@@ -162,6 +164,8 @@ function commitsIn(event: CardEvent): string[] {
       return event.soFar === null ? [] : [event.soFar.startCommit];
     case 'memory-full':
       return [event.soFar.startCommit, event.tip];
+    case 'base-merged':
+      return event.intoRound === undefined ? [] : [event.intoRound.from, event.intoRound.to];
     case 'others-committed':
       return [event.from, event.to];
     case 'piece-dropped':

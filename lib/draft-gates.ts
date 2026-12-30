@@ -30,10 +30,10 @@ function gatesIn(draft: string): string[] {
 // The guards answer for a card's worktree, where they allow more than in the main checkout.
 function inWorktreeOf<T>(clone: string, work: (worktree: string) => T): T {
   const worktree = path.join(clone, '.claude', 'worktrees', 'gate-check');
+  // Forced twice, as git keeps one locked when it was killed while making it.
   const remove = () => {
-    if (existsSync(worktree)) safeGit(clone, ['worktree', 'remove', '--force', worktree]);
+    if (existsSync(worktree)) safeGit(clone, ['worktree', 'remove', '--force', '--force', worktree]);
   };
-  // One that a killed check left.
   remove();
   try {
     safeGit(clone, ['worktree', 'add', '-q', '--force', '--detach', worktree]);

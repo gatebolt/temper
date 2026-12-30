@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
 import { isForUser, nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
+import type { QuestionHandoff } from '../lib/team/core/types.ts';
 import {
   accepted,
   asksFor,
@@ -193,4 +195,17 @@ test('an answer that the Check has not heard waits for it while a conflict is pu
   });
   const again = roleAfter([...events, CONFLICTS]);
   assert.deepEqual(again.answers, []);
+});
+
+test('answers that two conflicts held back are all heard, each by the judge that asked', () => {
+  const said = (answer: string): CardEvent => ({ kind: 'user-answered', answer, comments: ['9'] });
+  const twice = [...BEFORE_CHECK, STOPPED[0], said('A'), CONFLICTS, STOPPED[0], said('B'), CONFLICTS];
+  assert.deepEqual(
+    talkIn(twice).kept?.answers.map(({ answer }) => answer),
+    ['A', 'B'],
+  );
+  const qa = roleAfter(eventsBefore('qa card r1'));
+  const question = { ...accepted(qa).handoff, kind: 'question', to: 'user', questions: ['Which one?'] };
+  const asked: CardEvent = { kind: 'asked', handoff: question as QuestionHandoff, soFar: SO_FAR, endCommit: 'c2' };
+  assert.equal(talkIn([...eventsBefore('qa card r1'), asked, said('A'), CONFLICTS]).kept?.judge, 'qa');
 });

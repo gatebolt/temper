@@ -249,7 +249,7 @@ test('gates that are none are OK, and a draft without a Gates line is refused', 
 
 test('a check of the gates that was killed is cleared by the next one', () => {
   const { repo, gates } = repoToSetUp();
-  hermeticGit(['-C', repo, 'worktree', 'add', '-q', '--detach', join(repo, '.claude', 'worktrees', 'gate-check')]);
+  hermeticGit(['-C', repo, 'worktree', 'add', '-q', '--detach', '--lock', join(repo, '.claude', 'worktrees', 'gate-check')]);
   assert.equal(gates(SETTINGS('pnpm test')).stdout, 'OK\n');
   assert.equal(hermeticGit(['-C', repo, 'worktree', 'list']).toString().trim().split('\n').length, 1);
 });

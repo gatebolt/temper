@@ -148,7 +148,6 @@ type OwnEvent = Exclude<
   }
 >;
 
-// What temper itself did or met.
 function provenOwnEvent(recorded: OwnEvent, reports: BranchReports): CardEvent | Refusal {
   switch (recorded.kind) {
     case 'memory-full':

@@ -212,7 +212,9 @@ function afterWork(state: State, event: WorkEvent): State {
 // last word.
 function keptThrough({ goingOn, kept }: State): KeptAnswers | null {
   const answers = answersIn(goingOn).filter(({ answer }) => answer !== null);
-  return answers.length === 0 ? kept : { judge: goingOn.asker?.role ?? 'check', answers };
+  if (answers.length === 0) return kept;
+  const judge = goingOn.asker?.role ?? 'check';
+  return { judge, answers: kept?.judge === judge ? [...kept.answers, ...answers] : answers };
 }
 
 function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWork {

@@ -22,23 +22,39 @@ const goesOn = async (t) => {
   assert.notEqual(await t.claim(), null);
 };
 
-test('a Check that goes on is not blamed for what main changed in a file of the card', async () => {
-  const writesDocs = session(bash("sed -i.bak 's/^top$/top by the card/' README.md && rm README.md.bak"), commit('README.md'), report(3));
-  const stuck = session(bash(RED),
-    report(0, edit('check', /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `command: ${RED}\nstuck: this gate may not run here`)));
-  const t = await claimed({
-    files: { '.claude/temper.md': temperMd(GATE), 'README.md': readme('top', 'end'), 'red.mjs': 'process.exitCode = 1;\n' },
-    work: { 'tech-writer card': writesDocs, 'check card': [stuck, cleanCheck] },
+// Kaneo refuses the comment that says that main was merged, once.
+function failToRecordTheMerge(t) {
+  const { host } = t.ctx;
+  const fetchInto = host.fetchInto.bind(host);
+  host.fetchInto = (clone, commits) => {
+    fetchInto(clone, commits);
+    if (commits === undefined) return;
+    t.fake.state.failOnce.push('PUT comment');
+    host.fetchInto = fetchInto;
+  };
+}
+
+for (const [when, prepare] of [['', () => {}], [', though Kaneo was down right after the merge', failToRecordTheMerge]]) {
+  test(`a Check that goes on is not blamed for what main changed in a file of the card${when}`, async () => {
+    const writesDocs = session(bash("sed -i.bak 's/^top$/top by the card/' README.md && rm README.md.bak"), commit('README.md'), report(3));
+    const stuck = session(bash(RED),
+      report(0, edit('check', /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, `command: ${RED}\nstuck: this gate may not run here`)));
+    const t = await claimed({
+      files: { '.claude/temper.md': temperMd(GATE), 'README.md': readme('top', 'end'), 'red.mjs': 'process.exitCode = 1;\n' },
+      work: { 'tech-writer card': writesDocs, 'check card': [stuck, cleanCheck] },
+    });
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    t.pushFiles({ 'README.md': readme('top', 'end by main') });
+    prepare(t);
+    await goesOn(t);
+    await t.pollUntil((said) => said === 'finished', 'the build to finish', { retryOutages: true });
+    assert.equal(t.needsYou().length, 1);
+    assert.deepEqual(t.fake.state.failOnce, []);
+    assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+    assert.match(t.comment('PROGRESS'), /temper: merged the base branch into a round, [\da-f]{12}\.\.[\da-f]{12}\n/);
   });
-  await t.finish();
-  assert.equal(await t.column(), 'Blocked');
-  t.pushFiles({ 'README.md': readme('top', 'end by main') });
-  await goesOn(t);
-  await t.finish();
-  assert.equal(t.needsYou().length, 1);
-  assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
-  assert.match(t.comment('PROGRESS'), /temper: merged the base branch into a round, [\da-f]{12}\.\.[\da-f]{12}\n/);
-});
+}
 
 test('a Check that waited for Claude goes on by itself', async () => {
   const overloaded = [{
