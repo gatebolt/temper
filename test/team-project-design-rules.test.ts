@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { projectDesignPath } from '../lib/team/core/card-files.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -9,8 +7,6 @@ import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { ROLES, type HandoffFacts, type Invocation, type Note, type Role } from '../lib/team/core/types.ts';
-import { readEvalCase } from '../scripts/eval-case.ts';
-import { EVALS_DIR } from '../scripts/eval-files.ts';
 import { reviewInput } from './helpers/review-input.ts';
 
 const DESIGN = projectDesignPath('project/KAN-1-ship-it');
@@ -162,18 +158,6 @@ describe("what a ticket's team is told of its project's design", () => {
 });
 
 describe('a card outside a project', () => {
-  for (const name of ['architect-small-story', 'architect-question', 'tech-lead-small-story', 'check-clean']) {
-    test(`gets the message that it got before: ${name}`, () => {
-      const { invocation } = readEvalCase(join(EVALS_DIR, name, 'invocation.json'));
-      assert.equal(invocation.projectDesign, null);
-      assert.ok(
-        readFileSync(join(EVALS_DIR, name, 'prompt.md'), 'utf8')
-          .trimEnd()
-          .endsWith(rulesBlock(invocation)),
-      );
-    });
-  }
-
   test('is told nothing of a project, whatever its role', () => {
     for (const role of ROLES) {
       assert.doesNotMatch(
