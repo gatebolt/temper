@@ -9,7 +9,7 @@ export const COLUMN = Object.freeze({
 // In the board's order.
 export const COLUMNS = Object.values(COLUMN);
 export const LABEL = Object.freeze({
-  readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket',
+  readyToLand: 'ready-to-land', paused: 'Paused', subTicket: 'sub-ticket',
   docsOnly: 'docs-only', designed: 'designed',
 });
 export const ROLE_LABEL = 'role:';

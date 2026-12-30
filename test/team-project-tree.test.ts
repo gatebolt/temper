@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import type { Card } from '../lib/board.ts';
 import { JOURNEYS_EXAMPLE } from '../lib/team/core/project/journeys.ts';
 import { epicRollUp, firstStarted } from '../lib/team/core/project/roll-up.ts';
 import { questionAbout } from '../lib/team/core/project/tree-questions.ts';
-import { lacksQaCard, qaCardOf, treeProblems, type Mistake } from '../lib/team/core/project/tree.ts';
+import { isProjectOver, lacksQaCard, qaCardOf, treeProblems, type Mistake } from '../lib/team/core/project/tree.ts';
 import { needsYouText, type Choice } from '../lib/team/core/ticket/needs-you.ts';
 
 function card(number: number, type: string | null, over: Partial<Card> = {}): Card {
@@ -114,6 +114,49 @@ test('a project with nothing left to build has no problems, and one with a QA ca
   const allDone = { 3: { column: 'Done' }, 4: { column: 'In Review' } };
   assert.deepEqual(treeProblems(without(project(allDone), 5, 6)), []);
   assert.deepEqual(treeProblems(without(project(allDone), 6)), [NO_LAST]);
+});
+
+describe('a project that temper designed, with nothing left to build', () => {
+  const LAST_DONE = { ...ALL_DONE, 2: { column: 'Done' }, 6: { column: 'Done' } };
+  const DESIGNED = { 1: { column: 'In Progress', labels: ['designed'] } };
+
+  test('is asked about when its last QA card is gone, as it would never end', () => {
+    assert.deepEqual(treeProblems(without(project({ ...LAST_DONE, ...DESIGNED }), 6)), [NO_LAST]);
+    assert.deepEqual(treeProblems(without(project(LAST_DONE), 6)), []);
+  });
+
+  test('is asked about when it has two last QA cards', () => {
+    const cards = [...project({ ...LAST_DONE, ...DESIGNED }), card(7, 'qa', { parentId: 'id-1', column: 'Done' })];
+    const mistake: Mistake = { kind: 'several-qa-cards', parentId: 'id-1', cardIds: ['id-6', 'id-7'] };
+    assert.deepEqual(treeProblems(cards), [problem('id-1', 'id-1', mistake)]);
+  });
+
+  test('has no problem with its one last QA card, or without any ticket', () => {
+    assert.deepEqual(treeProblems(project({ ...LAST_DONE, ...DESIGNED })), []);
+    assert.deepEqual(treeProblems([card(1, 'initiative', DESIGNED[1])]), []);
+  });
+});
+
+describe('a project is over', () => {
+  const EVERY_CARD_DONE = { ...ALL_DONE, 2: { column: 'Done' }, 6: { column: 'Done' } };
+  const isOver = (cards: Card[]) => isProjectOver(cards[0], cards);
+
+  test('once every card below it is Done', () => {
+    assert.equal(isOver(project(EVERY_CARD_DONE)), true);
+  });
+
+  for (const [what, cards] of [
+    ['a ticket is Blocked', project({ ...EVERY_CARD_DONE, 4: { column: 'Blocked' } })],
+    ['an Epic is not Done', project({ ...EVERY_CARD_DONE, 2: { column: 'In Progress' } })],
+    ['the last QA card is not Done', project({ ...EVERY_CARD_DONE, 6: { column: 'Ready' } })],
+    ['the last QA card is gone', without(project(EVERY_CARD_DONE), 6)],
+    ['a card without a type is not Done', [...project(EVERY_CARD_DONE), card(7, null, { parentId: 'id-1' })]],
+    ['there are two last QA cards', [...project(EVERY_CARD_DONE), card(7, 'qa', { parentId: 'id-1', column: 'Done' })]],
+  ] as const) {
+    test(`not while ${what}`, () => {
+      assert.equal(isOver([...cards]), false);
+    });
+  }
 });
 
 test('an Epic or a QA card that is Done is not checked', () => {

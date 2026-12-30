@@ -9,6 +9,9 @@ import type { DoneHandoff, Finding } from '../types.ts';
 // GitHub notifies whoever is named, and closes or links the issue that is named by number or by address.
 const NOTIFIES_OR_LINKS = /@(?=\w)|#(?=\d)|\bGH-(?=\d)|\/(?:issues|pull)\/(?=\d)/gi;
 const LEFT_OUT = 'Taken out before it was finished, so its criteria were not checked:';
+const TASKS_DONE = 'What each task did:';
+const MINOR_FINDINGS = 'Minor findings:';
+const LIST_ITEM = '- ';
 const INVISIBLE_SPACE = '\u200B';
 
 export function reviewRecord(progress: Progress): string {
@@ -32,11 +35,29 @@ export function reviewRecord(progress: Progress): string {
     .map((piece) => `- ${pieceName(piece)}: ${piece.criteria.join(', ')}`);
   return [
     ...(leftOut.length === 0 ? [] : [LEFT_OUT, ...leftOut, '']),
-    'What each task did:',
+    TASKS_DONE,
     ...tasksDone,
     '',
-    ...(minorFindings.length === 0 ? ['No minor findings.'] : ['Minor findings:', ...minorFindings]),
+    ...(minorFindings.length === 0 ? ['No minor findings.'] : [MINOR_FINDINGS, ...minorFindings]),
   ].join('\n');
+}
+
+// An empty section, as a card can have from the start, is none.
+export function isTeamsRecord(record: string): boolean {
+  return record.split('\n').includes(TASKS_DONE);
+}
+
+export function leftOpenIn(record: string): string[] {
+  const lines = record.split('\n');
+  return [LEFT_OUT, MINOR_FINDINGS].flatMap((heading) => listUnder(heading, lines));
+}
+
+function listUnder(heading: string, lines: readonly string[]): string[] {
+  const start = lines.indexOf(heading);
+  if (start === -1) return [];
+  const below = lines.slice(start + 1);
+  const end = below.findIndex((line) => !line.startsWith(LIST_ITEM));
+  return below.slice(0, end === -1 ? below.length : end).map((line) => line.slice(LIST_ITEM.length));
 }
 
 // Settled when the role's next report says it is fixed, or lists it again itself. An id alone does not tell, as a

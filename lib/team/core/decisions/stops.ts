@@ -19,8 +19,10 @@ import {
   finishYourself,
   fixOnBranch,
   FOLLOW_AGAIN,
+  FOR_LATER,
   FROM_NEW_CARD,
   GIT_WITHOUT_HOOKS,
+  goOnWithProject,
   keepBothChoices,
   keepBothSteps,
   putRightOn,
@@ -262,6 +264,14 @@ export function pullRequestNotFollowed(happened: string): NeedsYou {
     happened,
     wayOn: WAY_ON.pullRequest,
     choices: [FOLLOW_AGAIN],
+  };
+}
+
+export function projectCannotGoOn(happened: string, toPutRight: string): NeedsYou {
+  return {
+    happened,
+    wayOn: WAY_ON.pullRequest,
+    choices: [goOnWithProject(toPutRight), FOR_LATER],
   };
 }
 

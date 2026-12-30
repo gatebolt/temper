@@ -39,9 +39,11 @@ export function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
   return found[0] ?? null;
 }
 
+export const nameOfProjectBranch = ({ ticket, title }: Card): string => `project/${ticket}-${slugOf(title, 'project')}`;
+
 // Made from GitHub's <main> and pushed when the project's first card starts.
 function makeProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card): string {
-  const branch = `project/${initiative.ticket}-${slugOf(initiative.title, 'project')}`;
+  const branch = nameOfProjectBranch(initiative);
   ctx.host.createBranch(ctx.main, branch);
   ctx.host.fetch();
   // A card session may have put a command in the clone's config since openClone checked it.

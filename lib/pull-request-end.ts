@@ -12,6 +12,10 @@ type Ended = Pick<CardSpeaker, 'tell'> & {
 };
 type HowItEnded = 'merged' | 'closed';
 
+// On the card it also shows a new computer that temper has dealt with the end.
+export const endedNote = (how: HowItEnded, url: string): string =>
+  how === 'merged' ? `Merged: ${url}` : `PR closed without merging: ${url}`;
+
 // The card goes to where its pull request has brought it, and temper follows the pull request no more.
 export async function endPullRequest(on: Ended, card: Card, how: HowItEnded): Promise<'done' | 'backlog'> {
   const { board, tell } = on;
@@ -27,9 +31,8 @@ export async function endPullRequest(on: Ended, card: Card, how: HowItEnded): Pr
 }
 
 function noteOfEnd({ rec, whoWaits }: Ended, card: Card, how: HowItEnded): string {
-  if (how === 'merged') return `Merged: ${rec.url}`;
-  const waiting = rec.kind === 'project-ticket' ? whoWaits(card) : '';
-  return [`PR closed without merging: ${rec.url}`, waiting].filter(Boolean).join('\n\n');
+  const waiting = how === 'closed' && rec.kind === 'project-ticket' ? whoWaits(card) : '';
+  return [endedNote(how, rec.url), waiting].filter(Boolean).join('\n\n');
 }
 
 export function forgetPullRequest({ rec, host, clone, prs, left, say }: Ended, how: HowItEnded): void {

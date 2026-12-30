@@ -20,6 +20,7 @@ import { onBase, type ClonedRepo, type OnBase } from './on-base.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { reasonOf, redacted } from './session-result.ts';
 
+const SCRATCH = '.scratch';
 const onGithub = (branch: string): string => `refs/remotes/origin/${branch}`;
 
 function designOnGithub({ mirror }: GitHost, projectBranch: string): string | null {
@@ -42,25 +43,49 @@ export function keepDesign(on: OnBase, text: string, message: string): 'kept' | 
   const { host, base } = on;
   host.fetch();
   if (designOnGithub(host, base) === text) return 'kept';
+  const commit = commitOnBase(on, message, (git) => {
+    const blob = git(['hash-object', '-w', '--stdin'], text);
+    git(['update-index', '--add', '--cacheinfo', `100644,${blob},${projectDesignPath(base)}`]);
+  });
+  return isPushed(on, commit) ? 'kept' : 'moved';
+}
+
+// Puts `.scratch/` back as it was where the project left main, so that main gets none of temper's notes.
+// 'moved': as in `keepDesign`.
+export function takeScratchOut(on: OnBase, main: string, message: string): 'out' | 'moved' {
+  const { host, base } = on;
+  host.fetch();
+  const inMirror = (...args: string[]) => runGit(['--git-dir', host.mirror, ...args], { maxBuffer: Infinity });
+  const leftAt = inMirror('merge-base', onGithub(main), onGithub(base)).trim();
+  if (inMirror('diff', '--name-only', leftAt, onGithub(base), '--', SCRATCH) === '') return 'out';
+  const commit = commitOnBase(on, message, (git) => {
+    git(['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', SCRATCH]);
+    git(['update-index', '-z', '--index-info'], inMirror('ls-tree', '-r', '-z', leftAt, '--', SCRATCH));
+  });
+  return isPushed(on, commit) ? 'out' : 'moved';
+}
+
+// False when somebody else pushed first.
+function isPushed({ host, base }: OnBase, commit: string): boolean {
   try {
-    host.push(commitOfDesign(on, text, message), base);
-    return 'kept';
+    host.push(commit, base);
+    return true;
   } catch (err) {
-    if (err instanceof HostError && err.kind === 'rejected') return 'moved';
+    if (err instanceof HostError && err.kind === 'rejected') return false;
     throw err;
   }
 }
 
-// On top of the project branch, in an index of its own: nothing else in the branch changes.
-function commitOfDesign({ host, clone, base }: OnBase, text: string, message: string): string {
-  const folder = mkdtempSync(path.join(tmpdir(), 'temper-design-'));
+type GitOnIndex = (args: readonly string[], input?: string) => string;
+
+// On top of the project branch, in an index of its own: nothing but `change` is new in the branch.
+function commitOnBase({ host, clone, base }: OnBase, message: string, change: (git: GitOnIndex) => void): string {
+  const folder = mkdtempSync(path.join(tmpdir(), 'temper-index-'));
   const env = { ...safeGitEnv(), GIT_INDEX_FILE: path.join(folder, 'index') };
-  const git = (args: readonly string[], input?: string) =>
-    runGit(['--git-dir', host.mirror, ...args], { env, input }).trim();
+  const git: GitOnIndex = (args, input) => runGit(['--git-dir', host.mirror, ...args], { env, input }).trim();
   try {
-    const blob = git(['hash-object', '-w', '--stdin'], text);
     git(['read-tree', onGithub(base)]);
-    git(['update-index', '--add', '--cacheinfo', `100644,${blob},${projectDesignPath(base)}`]);
+    change(git);
     const tree = git(['write-tree']);
     return git([...userIdentity(clone), 'commit-tree', tree, '-p', onGithub(base), '-m', message]);
   } finally {

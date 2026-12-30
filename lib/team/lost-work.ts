@@ -1,5 +1,5 @@
 import type { Card, Comment } from '../board.ts';
-import { baseOf } from '../watch/project-branch.ts';
+import { baseOnGithub } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { isOneRoleCard } from './core/decisions/built-as.ts';
 import { leftToUser, notStarted, runStartsAgain } from './core/decisions/stops.ts';
@@ -62,7 +62,8 @@ async function workIsGone(o: CycleOptions, ctx: Ctx, card: Card, place: Recorded
 }
 
 async function projectBranchOfTicket(o: CycleOptions, ctx: Ctx, card: Card): Promise<string | null> {
-  return projectBranchIn(onBase(ctx, await baseOf(o, ctx, card)));
+  const base = await baseOnGithub(o, ctx, card);
+  return base === null ? null : projectBranchIn(onBase(ctx, base));
 }
 
 const hasStepDone = ({ events }: RecordedPlace): boolean => events.some((event) => 'name' in event);

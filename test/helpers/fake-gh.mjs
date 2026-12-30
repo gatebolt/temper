@@ -52,12 +52,22 @@ else if (a === 'pr' && b === 'list') {
       + 'Draft pull requests are not supported in this repository. (createPullRequest)\\n');
     process.exit(1);
   }
+  // state.openSays: GitHub's answer in place of a new pull request.
+  if (state.openSays) {
+    process.stderr.write('pull request create failed: GraphQL: ' + state.openSays + ' (createPullRequest)\\n');
+    process.exit(1);
+  }
   const body = fs.readFileSync(0, 'utf8');
   const number = state.prs.reduce((n, p) => Math.max(n, p.number), 0) + 1;
   const url = 'https://github.com/' + opt('--repo') + '/pull/' + number;
   state.prs.push({ number, head: opt('--head'), base: opt('--base'), url, state: 'OPEN', checks: [],
     title: opt('--title'), body, draft });
   save();
+  // state.openAnswerLost: GitHub has opened it, but gh never hears so.
+  if (state.openAnswerLost) {
+    process.stderr.write('Post "https://api.github.com/graphql": unexpected EOF\\n');
+    process.exit(1);
+  }
   if (!state.answerLost) out(url + '\\n');
 } else if (a === 'pr' && b === 'ready') {
   if (pr().state !== 'OPEN') {

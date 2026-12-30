@@ -1,6 +1,6 @@
 // What the tree of a project lacks before temper can build and test it.
 import type { Card } from '../../../board.ts';
-import { COLUMN, holdsCards, ON_HOLD, STARTED, TO_BE_BUILT, topOf, treeOf } from '../../../workflow.ts';
+import { COLUMN, holdsCards, LABEL, ON_HOLD, STARTED, TO_BE_BUILT, topOf, treeOf } from '../../../workflow.ts';
 import { journeysOf, mayHaveJourneys } from './journeys.ts';
 
 export type Mistake =
@@ -17,7 +17,9 @@ type Tested = { mustWaitFor: Card[]; mayName: Card[]; hasStarted: boolean };
 
 // No condition here may depend on a column that temper's own question changes, or the question comes again and again.
 export function treeProblems(cards: Card[]): TreeProblem[] {
-  const projects = cards.filter((card) => card.type === 'initiative' && isInGo(card) && hasWork(card, cards));
+  const projects = cards.filter(
+    (card) => card.type === 'initiative' && isInGo(card) && (hasWork(card, cards) || endsWithoutQaCard(card, cards)),
+  );
   const epics = cards.filter((card) => card.type === 'epic' && hasWork(card, cards));
   return [
     ...projects.flatMap((initiative) => projectProblems(initiative, cards)),
@@ -28,6 +30,11 @@ export function treeProblems(cards: Card[]): TreeProblem[] {
 export function qaCardOf(parent: Card, cards: Card[]): Card | null {
   const [qaCard, ...others] = qaCardsOf(parent, cards);
   return qaCard === undefined || others.length > 0 ? null : qaCard;
+}
+
+// Once temper may open its pull request into main.
+export function isProjectOver(initiative: Card, cards: Card[]): boolean {
+  return qaCardOf(initiative, cards) !== null && !cardsBelow(initiative, cards).some(isNotDone);
 }
 
 export function lacksQaCard(epic: Card, cards: Card[]): boolean {
@@ -112,6 +119,12 @@ function hasWork(top: Card, cards: Card[]): boolean {
   return cardsBelow(top, cards).some((card) =>
     isQaCard(card) ? isNotDone(card) : isTicket(card) && TO_BE_BUILT.has(card.column),
   );
+}
+
+// It would never be over, and nobody would hear of it.
+function endsWithoutQaCard(initiative: Card, cards: Card[]): boolean {
+  const isDesigned = initiative.labels.includes(LABEL.designed);
+  return isDesigned && ticketsBelow(initiative, cards).length > 0 && qaCardOf(initiative, cards) === null;
 }
 
 const hasStarted = (top: Card, cards: Card[]): boolean =>

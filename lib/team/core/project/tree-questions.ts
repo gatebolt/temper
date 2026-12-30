@@ -123,7 +123,7 @@ function inWords(mistake: Mistake, { linkById, tested }: Wording): InWords {
   }
 }
 
-function doneSoFar(card: Card, cards: Card[]): string {
+export function doneSoFar(card: Card, cards: Card[]): string {
   const top = topOf(card, cards);
   const isProject = top.type === 'initiative';
   const tickets = ticketsBelow(isProject ? top : card, cards);

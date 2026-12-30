@@ -140,7 +140,7 @@ export function userIdentity(clone: string) {
     .filter(([, v]) => v).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
-function sectionText(description: string, heading: string) {
+export function sectionText(description: string, heading: string) {
   const { lines, start, end } = sectionOf(description, heading);
   return start < 0 ? '' : lines.slice(start + 1, end).join('\n').trim();
 }
@@ -546,23 +546,4 @@ export async function landCard({
     return leaveToUser(land, refusal, branch, sent?.whyNot ?? null);
   }
   return finishTicket(land, branch as string, pushed as Pushed);
-}
-
-// The project's one PR, from its branch to main, with the Initiative's wrap-up as its body: the open one, or a new
-// one. Returns { number, url }.
-export async function openProjectPr({ initiative, board, host, branch, prs, projectId, sessions = [], version }: {
-  initiative: Card; board: Board; host: GitHost; branch: string; prs: PrStore; projectId: string;
-  sessions?: string[]; version: string | null;
-}): Promise<Pr> {
-  const found = host.findPr(branch);
-  const pr = found?.state === 'OPEN' ? { number: found.number, url: found.url } : host.openPr({
-    head: branch, base: host.defaultBranch(), title: prTitle(initiative),
-    body: withTrailers(sectionText(initiative.description, 'Wrap-up') || 'No wrap-up on the Initiative.',
-      { card: initiative.ticket, sessions }),
-  });
-  await recordPr(board, initiative, pr.url, version);
-  // A PR reopened under a new number replaces the old record.
-  prs.track({ cardId: initiative.id, projectId, repo: host.repo, number: pr.number, url: pr.url, branch,
-    kind: 'project' });
-  return pr;
 }

@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
-import { readVersion } from '../lib/version.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { BRANCH, CODE, COST, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
-import { MIN, ROOT, count, entriesOf, fake, git, landingCard, lastQaCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { MIN, count, entriesOf, fake, git, landingCard, lastQaCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import {
   filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
 } from './helpers/team-watcher.mjs';
@@ -434,26 +433,6 @@ test('a card of an Initiative that waits to land goes to its project branch, whi
   assert.equal(await runCycle(t.opts), 'idle');
   assert.deepEqual(targets, ['project/KAN-1-ship-it']);
   assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'));
-});
-
-test('an Initiative labelled wrapped gets one project pull request, with no session', async () => {
-  const t = await setup({ gates: GATE, cards: [
-    { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['wrapped'],
-      description: '## Wrap-up\n\nShipped it all.' },
-    { key: 'epic', type: 'epic', column: 'Done', parent: 'init' },
-  ] });
-  git(['-C', t.repos['o/app'].seed, 'push', '-q', 'origin', 'main:refs/heads/project/kan-1-ship-it']);
-  mkdirSync(join(t.state, 'cards'), { recursive: true });
-  writeFileSync(join(t.state, 'cards', 'KAN-1.json'), JSON.stringify({ sessions: ['s1'] }));
-  await runCycle(t.opts);
-  await runCycle(t.opts);
-  assert.deepEqual(t.ghState().prs.map(({ head, base, title }) => [head, base, title]),
-    [['project/kan-1-ship-it', 'main', 'feat(KAN-1): ship it']]);
-  assert.equal(t.ghState().prs[0].body, 'Shipped it all.\n\nTemper-Card: KAN-1\nTemper-Sessions: s1\n');
-  assert.ok(t.comments('init').includes(`🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper ${readVersion(ROOT)}`),
-    t.comments('init').join('\n'));
-  assert.match((await t.card('init')).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1/);
-  assert.deepEqual(t.calls(), []);
 });
 
 test('landing leaves a card alone while its build is held', async () => {

@@ -52,7 +52,7 @@ async function freeUnlessWrong(o: CycleOptions, ctx: Ctx, card: Card): Promise<v
   if (cardById(cards, card.id) === undefined || problemOn(card.id, treeProblems(cards)) !== undefined) return;
   const column = await columnBeforeTemper(o, ctx.board, card.id);
   if (column !== null) {
-    await ctx.board.moveCard(card.id, column, 'Put right: temper goes on with this project');
+    await ctx.board.moveCard(card.id, column, 'Nothing holds this project up any more: temper goes on with it');
     card.column = column;
   }
   forgetBlocked(o, ctx, card.id);

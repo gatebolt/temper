@@ -7,7 +7,7 @@ import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { redactedCardLink } from './card-link.ts';
-import { baseOf, isInPausedProject } from './project-branch.ts';
+import { baseOnGithub, isInPausedProject } from './project-branch.ts';
 import { followBase } from './pull-request-base.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
@@ -94,7 +94,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     events: o.post,
     secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
-    followBase: async (card) => followBase({ m, ctx, prs }, card, await baseOf(o, ctx, card)),
+    followBase: async (card) => followBase({ m, ctx, prs }, card, await baseStillThere(o, ctx, card, rec)),
     isPaused: (card) => isInPausedProject(ctx, card),
     whoWaits: (card) => whoWaits(o, ctx, card),
     now: o.now,
@@ -118,6 +118,13 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+}
+
+// Never makes the project branch again, as the user can have deleted it.
+async function baseStillThere(o: CycleOptions, ctx: Ctx, card: Card, rec: PrRecord): Promise<string> {
+  const base = await baseOnGithub(o, ctx, card);
+  if (base === null) throw new Error(`the project branch ${baseOfPr(rec, ctx.main)} is not on GitHub any more`);
+  return base;
 }
 
 function whoWaits(o: CycleOptions, ctx: Ctx, { id }: Card): string {

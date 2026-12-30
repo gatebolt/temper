@@ -43,7 +43,7 @@ export async function pullRequestsAgain(o: CycleOptions, m: Memo, ctx: Ctx): Pro
   }
 }
 
-// By what is there already, as this is asked at every poll.
+// By what is there already, as this is asked at every poll. A project's own pull request is looked for by `projectPrs`.
 function cardsToLookAt(o: CycleOptions, m: Memo, ctx: Ctx): Card[] {
   const recorded = new Set(
     prStore(o.paths.prs)
@@ -56,7 +56,11 @@ function cardsToLookAt(o: CycleOptions, m: Memo, ctx: Ctx): Card[] {
   };
   const unknown = ctx.cards.filter(
     (card) =>
-      LOOKED_IN.includes(card.column) && !recorded.has(card.id) && !isLookedAt(card) && m.build?.card.id !== card.id,
+      card.type !== 'initiative' &&
+      LOOKED_IN.includes(card.column) &&
+      !recorded.has(card.id) &&
+      !isLookedAt(card) &&
+      m.build?.card.id !== card.id,
   );
   if (unknown.length === 0) return [];
   const branches = branchesOnGithub(ctx);

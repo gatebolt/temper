@@ -225,7 +225,7 @@ test('time and cost that cannot be read is a note, and the card goes on', async 
 
 test("a move by PR upkeep shows in the section's statuses", async () => {
   const t = await setup({
-    cards: [{ key: 'init', type: 'initiative', column: 'In Review', labels: ['wrapped'], description: 'PR: u' }],
+    cards: [{ key: 'init', type: 'initiative', column: 'In Review', description: 'PR: u' }],
     upkeep: async ({ rec, board, prs }) => {
       await board.moveCard(rec.cardId, 'Done');
       prs.drop(rec.cardId);

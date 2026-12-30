@@ -73,7 +73,7 @@ describe('a project without a QA card in its Epic', () => {
     addQaCard(t);
     await polls(t, 1);
     assert.deepEqual([t.columnNow('init'), isTakenUp(t, 'a')], ['In Progress', true]);
-    const freed = `${MOVE_MARKER} Moved to In Progress\n\nPut right: temper goes on with this project`;
+    const freed = `${MOVE_MARKER} Moved to In Progress\n\nNothing holds this project up any more: temper goes on with it`;
     assert.equal(t.comments('init').at(-1), freed);
   });
 

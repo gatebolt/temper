@@ -40,6 +40,15 @@ export function isAheadOfBase(on: OnBase, commit: string, folder?: string): bool
   return hasCommitsBeyond(on, commit, `refs/remotes/origin/${on.base}`, folder);
 }
 
+// Whether a merge of the branch would change no file of `into`, as both are on GitHub now.
+export function addsNothingTo(repo: ClonedRepo, into: string, branch: string): boolean {
+  repo.host.fetch();
+  const [target, tip] = [into, branch].map((name) => `refs/remotes/origin/${name}`);
+  const filesAt = (commit: string) => inMirror(repo, 'rev-parse', '--verify', `${commit}^{tree}`).trim();
+  const leftAt = inMirror(repo, 'merge-base', target, tip).trim();
+  return [target, leftAt].map(filesAt).includes(filesAt(tip));
+}
+
 export function makeBranchFromGithub(repo: ClonedRepo, branch: string): void {
   repo.host.fetchInto(repo.clone, [`refs/remotes/origin/${branch}:refs/heads/${branch}`]);
 }

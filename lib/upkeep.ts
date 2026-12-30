@@ -22,6 +22,9 @@ import { COLUMN, FOLLOWED_IN, KEPT_BY_USER, LABEL } from './workflow.ts';
 
 // GitHub may take this long to start the checks of a new commit.
 const CHECKS_START_WITHIN_MS = 60_000;
+const COMMENTS_ARE_NOT_READ =
+  'temper does not read comments on this pull request yet: ' +
+  `for a change, make a card in ${COLUMN.ready} under this Initiative`;
 
 // 'cardless': the card is not on the board any more, so there is nothing to move or tell.
 // 'fixing': its card is on its way back to the team.
@@ -156,7 +159,8 @@ async function giveToUser(
   if (card.column !== COLUMN.inReview) {
     const column = await board.columnOf(card.id);
     if (column !== null && KEPT_BY_USER.has(column)) return 'skipped';
-    await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${why}`);
+    const note = rec.kind === 'project' ? `${why}. ${COMMENTS_ARE_NOT_READ}` : why;
+    await board.moveCard(card.id, COLUMN.inReview, `PR: ${rec.url} — ${note}`);
     await handBack(card);
   }
   await tell(card, story);

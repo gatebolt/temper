@@ -22,6 +22,7 @@ const TEAM_BUILDS_IT = 'the whole team builds it.';
 const STARTS_ON_CARD = 'temper starts on the card.';
 const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
+const GOES_ON_WITH_PROJECT = 'temper goes on with the project.';
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
 export const FOR_LATER: Choice = {
@@ -84,7 +85,7 @@ export const QA_CHOICES: Choices = [
       'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
       `When they pass, move this card to ${COLUMN.done}`,
     ],
-    then: 'temper goes on with the project.',
+    then: GOES_ON_WITH_PROJECT,
   },
   { ...waitUntil('the second part of TEMPER-110 is done'), want: 'Wait until temper can run it' },
 ];
@@ -119,6 +120,10 @@ export const FOLLOW_AGAIN: Choice = {
   steps: ['Put that right', READY],
   then: FOLLOWED_AGAIN,
 };
+
+export function goOnWithProject(first: string): Choice {
+  return { want: 'Go on with the project', steps: [first, READY], then: GOES_ON_WITH_PROJECT };
+}
 
 export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choice, ...Choice[]] {
   return [

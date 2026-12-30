@@ -900,6 +900,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   ],
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
+  projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
     'none',
@@ -1206,4 +1207,15 @@ test('what is to be put right before temper starts, or follows the pull request,
       },
       stopThisChange,
     ]);
+});
+
+test('a project that cannot go on gives the step that puts it right, and leaves it for later as the other choice', () => {
+  assert.deepEqual(stops.projectCannotGoOn('No.', 'Put that right on GitHub').choices, [
+    {
+      want: 'Go on with the project',
+      steps: ['Put that right on GitHub', READY],
+      then: 'temper goes on with the project.',
+    },
+    FOR_LATER,
+  ]);
 });

@@ -30,6 +30,11 @@ export function waitsForChecks(
   return { now, next: whoMergesInto(base), prUrl, isTooEarlyToMerge: false };
 }
 
+export function projectNotFinished(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl' | 'isTooEarlyToMerge'> {
+  const now = 'the pull request is a draft, as cards of this project are not Done';
+  return { now, next: 'temper goes on with them', prUrl, isTooEarlyToMerge: true };
+}
+
 export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
   return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
 }

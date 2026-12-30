@@ -15,7 +15,7 @@ import { githubHost } from '../lib/githost/github.ts';
 import { HostError } from '../lib/githost/host-error.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { prStore } from '../lib/prs.ts';
-import { landCard, openProjectPr } from '../lib/land.ts';
+import { landCard } from '../lib/land.ts';
 import { upkeepPr } from '../lib/upkeep.ts';
 import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
@@ -56,7 +56,7 @@ async function setup({ gates = 'true', kind = 'ticket', column = 'In Progress' }
   if (kind === 'ticket') {
     card = add('Add thing', column, ['type:story', 'ready-to-land'], REVIEW);
   } else {
-    initiative = add('Ship it', 'In Progress', ['type:initiative'], '## Wrap-up\n\nShipped it all.\n');
+    initiative = add('Ship it', 'In Progress', ['type:initiative']);
     epic = add('The epic', 'In Progress', ['type:epic']);
     fake.state.addRelation(initiative.id, epic.id, 'subtask');
     card = add('Add thing', column, ['type:story', 'ready-to-land'], REVIEW);
@@ -182,14 +182,6 @@ test('the PR comment says which temper opened it, and the description only the l
     assert.doesNotMatch((await t.getCard()).description, /Opened by/);
     await fake.close();
   }
-});
-
-test('the project PR\'s comment says which temper opened it', async () => {
-  const t = await setup({ kind: 'project' });
-  await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board, host: t.host,
-    branch: PROJECT, prs: t.prs, projectId: t.project.id, version: '0.17.0' });
-  assert.ok(t.comments(t.initiative.id)
-    .includes('🔧 temper: PR: https://github.com/o/app/pull/1\nOpened by temper 0.17.0'));
 });
 
 // The draft that the team's backup opened and tracked.
@@ -659,25 +651,6 @@ test('a card that is moved away while its gates run is not pushed', async () => 
   assert.equal(t.told.at(-1), 'temper has stopped, as the card was moved to Backlog');
 });
 
-test('openProjectPr opens one PR from the project branch to main', async () => {
-  const t = await setup({ kind: 'project' });
-  const initiative = await t.board.getCard(t.initiative.id);
-  const opened = await openProjectPr({ initiative, board: t.board, host: t.host, branch: PROJECT, prs: t.prs,
-    projectId: t.project.id, sessions: ['i1'] });
-  assert.deepEqual(opened, { number: 1, url: 'https://github.com/o/app/pull/1' });
-  const [pr] = t.ghState().prs;
-  assert.deepEqual([pr.head, pr.base, pr.title], [PROJECT, 'main', 'feat(KAN-1): ship it']);
-  assert.equal(pr.body, 'Shipped it all.\n\nTemper-Card: KAN-1\nTemper-Sessions: i1\n');
-  assert.match((await t.board.getCard(t.initiative.id)).description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1$/m);
-  assert.deepEqual(t.prs.get(t.initiative.id), { cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app',
-    number: 1, url: 'https://github.com/o/app/pull/1', branch: PROJECT, kind: 'project', phase: 'ci' });
-
-  const again = await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board,
-    host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
-  assert.equal(again.number, 1);
-  assert.equal(t.prCreates().length, 1, 'one PR');
-});
-
 describe("a project's ticket", () => {
   const NOT_THEIRS = 'test ! -f theirs.txt';
   async function landedOnce(options) {
@@ -827,22 +800,6 @@ test('a gate that commits onto the branch is refused, and nothing it made reache
   assert.equal((await t.getCard()).column, 'Blocked');
   assert.equal(git(['--git-dir', t.remote, 'for-each-ref']), before);
   assert.deepEqual(t.pushes(), []);
-});
-
-test('openProjectPr replaces a closed PR\'s record with the new one, which waits on ci', async () => {
-  const t = await setup({ kind: 'project' });
-  const state = t.ghState();
-  state.prs.push({ number: 4, head: PROJECT, base: 'main', url: 'https://github.com/o/app/pull/4', state: 'CLOSED',
-    checks: [], title: 'feat(KAN-1): ship it', body: 'old' });
-  writeFileSync(t.stateFile, JSON.stringify(state));
-  t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 4,
-    url: 'https://github.com/o/app/pull/4', branch: PROJECT, kind: 'project' });
-  t.prs.update(t.initiative.id, { phase: 'review' });
-  const opened = await openProjectPr({ initiative: await t.board.getCard(t.initiative.id), board: t.board,
-    host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
-  assert.equal(opened.number, 5);
-  const rec = t.prs.get(t.initiative.id);
-  assert.deepEqual([rec.number, rec.url, rec.phase], [5, 'https://github.com/o/app/pull/5', 'ci']);
 });
 
 test('a gh failure while landing leaves the card labelled for the next land, which opens the PR', async () => {
