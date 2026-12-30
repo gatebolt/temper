@@ -22,7 +22,7 @@ const EXAMPLE: DocsCriterion = {
 export const PLAN_DOCS_RULE = [
   'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file. Write it without the fence, and nothing else in the section:',
   fencedText(`${DOCS_SECTION}\n\n${ITEM_START}${docsCriterionLine(EXAMPLE)}`),
-  'A criterion that needs any code goes to a task. Never give one to both. Leave the section out when there is no such criterion.',
+  `A doc here is ${DOC_FILES}, written as one plain path without spaces. A criterion that needs any code or other file goes to a task, also when that file is only text. Never give one to both. Leave the section out when there is no such criterion.`,
 ].join('\n\n');
 export const NO_NEW_DOCS_CRITERION_RULE =
   'Give the Tech writer no new criterion or file either: leave the plan as it is, and put the work in your answer.';

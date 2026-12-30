@@ -456,7 +456,7 @@ test('the tech lead is told how to write a task that only adds tests', () => {
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),
-    /Tasks are for code and tests, so no task is only docs\. The Tech writer runs after the tasks\./,
+    /No task is only docs, and your rules say which files are docs\. The Tech writer runs after the tasks\./,
   );
 });
 

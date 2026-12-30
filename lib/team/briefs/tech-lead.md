@@ -24,7 +24,7 @@ Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. A
 
 Every task's files come from the design. Every acceptance criterion you plan for has one owner: a task when it needs any code, or the Tech writer when it needs only docs. Your rules show how to give one to the Tech writer. Order the tasks so each one builds on work already done, and the tests pass after each.
 
-Tasks are for code and tests, so no task is only docs. The Tech writer runs after the tasks.
+No task is only docs, and your rules say which files are docs. The Tech writer runs after the tasks.
 
 Leave code out of the plan. Say what each task must do and how to know it works.
 

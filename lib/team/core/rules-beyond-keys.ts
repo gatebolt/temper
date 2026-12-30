@@ -95,7 +95,7 @@ const SPLIT_TASK_RULE = [
 const SPLIT_CARD_RULE = [
   'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them.',
   'Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code.',
-  'A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria.',
+  'A criterion is finished once every task that covers it is, and goes in no piece. One given to the Tech writer is not finished, so it goes in a piece. A task that has been started belongs to the first piece with all its criteria.',
   'The plan then has the finished tasks as they are, and new tasks for the first piece only. A later piece gets no line for the Tech writer yet either. When the card cannot be split like this, ask the user.',
   'When they answer that it goes on as it is, plan the whole card and give 5.',
 ].join(' ');
