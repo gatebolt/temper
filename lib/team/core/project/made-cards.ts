@@ -5,10 +5,12 @@ import { asPlainText, fencedText } from '../markdown.ts';
 
 export type WhyApart = { kind: 'conflict'; files: readonly string[] } | { kind: 'gate'; gate: string };
 type MainCard = { initiative: string; main: string; branch: string; mainCommit: string; why: WhyApart };
+type RedChecks = { number: number; url: string; commit: string; checks: readonly [string, ...string[]]; log: string };
 type CardText = { title: string; description: string };
 type Described = Pick<Card, 'description'>;
 
-const MOST_FILES = 50;
+const MOST_NAMES = 50;
+const LONGEST_CHECK_IN_TITLE = 100;
 // Landing puts it above everything else.
 const PR_LINE = 'PR: ';
 
@@ -56,15 +58,62 @@ function whatIsLeft({ kind }: WhyApart, main: string): string {
 
 function whatIsApart(why: WhyApart): string[] {
   if (why.kind === 'gate') return ['## The gate that fails', '', fencedText(why.gate)];
-  const more = why.files.length - MOST_FILES;
-  const names = why.files.slice(0, MOST_FILES).map((file) => `- ${fileName(file)}`);
-  return ['## Files in conflict', '', ...names, ...(more > 0 ? [`- and ${more} more`] : [])];
+  return ['## Files in conflict', '', ...listOfNames(why.files)];
 }
 
-const fileName = (file: string): string => (file.includes('`') ? asPlainText(file) : `\`${oneLine(file)}\``);
+function listOfNames(names: readonly string[]): string[] {
+  const more = names.length - MOST_NAMES;
+  const shown = names.slice(0, MOST_NAMES).map((name) => `- ${asCode(name)}`);
+  return [...shown, ...(more > 0 ? [`- and ${more} more`] : [])];
+}
+
+const asCode = (name: string): string => (name.includes('`') ? asPlainText(name) : `\`${oneLine(name)}\``);
 
 function firstCriterion({ kind }: WhyApart, main: string): string {
   return kind === 'gate'
     ? `the gate above passes with ${main} and the project together`
     : `what ${main} changed and what the project changed both work, in every file in conflict`;
+}
+
+const startOfRedChecksMarker = (pullRequest: number): string => `Red checks on pull request ${pullRequest}, at `;
+
+export const redChecksMarker = (pullRequest: number, commit: string): string =>
+  `${startOfRedChecksMarker(pullRequest)}${shortCommit(commit)}`;
+
+export const isRedChecksOn = (pullRequest: number, { description }: Described): boolean =>
+  markerIn(description).startsWith(startOfRedChecksMarker(pullRequest));
+
+const RED_CHECKS_MARKER = /^Red checks on pull request \d+, at [0-9a-f]+$/;
+
+// Those that the last pull request lists as found and fixed on the way.
+export const isBugMadeByTemper = ({ description }: Described): boolean => RED_CHECKS_MARKER.test(markerIn(description));
+
+export function redChecksText({ number, url, commit, checks, log }: RedChecks): CardText {
+  const description = [
+    redChecksMarker(number, commit),
+    '',
+    '## Steps to reproduce',
+    '',
+    `Look at the checks of ${url} at commit ${commit}.`,
+    '',
+    '## Expected',
+    '',
+    'Every check passes.',
+    '',
+    '## What happened',
+    '',
+    'These checks failed:',
+    '',
+    ...listOfNames(checks),
+    '',
+    'The end of the first log:',
+    '',
+    fencedText(log.trimEnd()),
+    '',
+    '## Acceptance criteria',
+    '',
+    '- [ ] C1: what the log above shows does not happen any more',
+  ].join('\n');
+  const firstCheck = [...oneLine(checks[0])].slice(0, LONGEST_CHECK_IN_TITLE).join('');
+  return { title: `Red checks on the project's pull request: ${firstCheck}`, description };
 }

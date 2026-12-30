@@ -12,7 +12,7 @@ import { choresOf, claimAgain, claimNothing, fileOn, hasAllOfMain, parentsOf } f
 import { pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
 import { pollUntil } from './helpers/typed-cards.mjs';
 import { atEachWrite } from './helpers/each-write.mjs';
-import { BOT_PASSWORD, fake, git, leaveToLanding, sessionTickets } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake, git, leaveOut, leaveToLanding, sessionTickets } from './helpers/watch-setup.mjs';
 
 const BRANCH = 'feat/KAN-4-bring-main-into-the-project';
 const SLUG = 'kan-4-bring-main-into-the-project';
@@ -77,6 +77,15 @@ describe('main and the project conflict', () => {
     await polls(t, 2);
     assert.equal((await choresOf(t)).length, 1);
     assert.deepEqual([pullRequests(t).length, pullRequests(t)[0].draft], [1, true]);
+  });
+
+  test('main moves on, and one list lacks the Chore: no second one', async () => {
+    const t = await withChore(finishedProject());
+    conflictWithMain(t, 'the shortest link\n');
+    await t.move('lastQa', 'Done');
+    leaveOut(t, 'chore', 3);
+    await poll(t);
+    assert.equal((await choresOf(t)).length, 1);
   });
 
   for (const [how, instead] of [

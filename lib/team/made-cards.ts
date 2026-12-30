@@ -14,6 +14,10 @@ export type WantedCard = {
   column: string;
 };
 
+// Kaneo may have failed while the card was made. One that the user put in Backlog looks the same, and stays there.
+export const mayBeHalfMade = ({ type, parentId, column }: Card): boolean =>
+  type === null || parentId === null || column === COLUMN.backlog;
+
 // Each step looks before it writes, so that after a failure or a lost answer the next call does only the rest.
 export async function makeCardOnce(board: Board, wanted: WantedCard): Promise<Card> {
   const { labels = [], type, parent, blocks, column } = wanted;

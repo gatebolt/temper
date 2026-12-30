@@ -16,9 +16,12 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { sessionsOf } from './card-state.ts';
 import { forbidden, isForbidden } from './forbidden.ts';
 import { handBack } from './assignment.ts';
+import type { WorkForTeam } from '../team/core/decisions/history.ts';
+import { isProjectOver } from '../team/core/project/tree.ts';
 import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
 import { waitsForChecks } from '../team/core/ticket/pull-request-story.ts';
-import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
+import { cardSpeaker, isFollowed, type CardSpeaker, type Sent } from './card-speaker.ts';
+import { makeBugOfRedChecks } from './red-checks-card.ts';
 import { postReplies, prComments } from './pr-comments.ts';
 import { answerSeenComments } from './seen-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
@@ -90,7 +93,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
     followBase: async (card) => followBase({ m, ctx, prs }, card, await baseStillThere(o, ctx, card, rec)),
-    isPaused: (card) => isInPausedProject(ctx, card),
+    isOnHold: async (card) => isUnfinishedProject(ctx, card, rec) || isInPausedProject(ctx, card),
     whoWaits: (card) => whoWaits(o, ctx, card),
     now: o.now,
     async stopBuild(why) {
@@ -102,6 +105,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     },
     ...speaker,
     ...prComments(o, m, ctx, speaker),
+    sendToTeam: (card, work) => sendToTeam({ o, ctx, speaker }, rec, card, work),
   });
   await keepOrLetGo(o, m, ctx, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
@@ -113,6 +117,24 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+}
+
+// `projectPrs` makes its pull request a draft, whose checks say nothing yet. Before a look at them, as red ones would
+// Block the Initiative again that the user moved back for a new ticket.
+const isUnfinishedProject = ({ cards }: Ctx, card: Card, { kind }: PrRecord): boolean =>
+  kind === 'project' && !isProjectOver(card, cards);
+
+// No team holds an Initiative, so a new card of its project does the work.
+async function sendToTeam(
+  { o, ctx, speaker }: { o: CycleOptions; ctx: Ctx; speaker: CardSpeaker },
+  rec: PrRecord,
+  card: Card,
+  work: WorkForTeam,
+): Promise<Sent> {
+  if (rec.kind === 'project' && work.kind === 'landing-failed' && work.failure.reason === 'ci-failed') {
+    return makeBugOfRedChecks({ o, ctx }, card, rec, work.failure);
+  }
+  return speaker.sendToTeam(card, work);
 }
 
 // Never makes the project branch again, as the user can have deleted it.

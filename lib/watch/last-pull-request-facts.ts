@@ -3,6 +3,7 @@ import { prTitle, withTrailers } from '../conventional.ts';
 import { redact } from '../events.ts';
 import { numberInPrLine, sectionText } from '../land.ts';
 import { lastPullRequestText, whatYouGetIn, type ProjectTicket } from '../team/core/project/last-pull-request.ts';
+import { isBugMadeByTemper } from '../team/core/project/made-cards.ts';
 import { qaCardOf, ticketsBelow } from '../team/core/project/tree.ts';
 import { isTeamsRecord, leftOpenIn } from '../team/core/ticket/review-record.ts';
 import { withJsonForms } from '../transcripts.ts';
@@ -27,7 +28,7 @@ export function lastPullRequest(o: CycleOptions, ctx: Ctx, initiative: Card): { 
     whatYouGet: whatYouGetIn(redacted(initiative.description)),
     tickets: tickets.map(asTicket),
     wholeApp: `not by temper: ${lastQaCard} was moved to Done by hand`,
-    bugsFixed: [],
+    bugsFixed: tickets.filter(isBugMadeByTemper).map((card) => redactedCardLink(o, ctx, card)),
     leftOpen: tickets.flatMap((card) => remarksOn(card).map((remark) => redacted(`${card.ticket}: ${remark}`))),
   });
   const { id, ticket } = initiative;

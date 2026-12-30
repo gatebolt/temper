@@ -25,6 +25,7 @@ import { lastPullRequest } from './last-pull-request-facts.ts';
 import { failedAgain, isLasting } from './lasting-failure.ts';
 import { nameOfProjectBranch, projectBranchOf } from './project-branch.ts';
 import { bringMainIn, isProjectToFollow, pushRefused } from './project-upkeep.ts';
+import { finishBugOfRedChecks } from './red-checks-card.ts';
 import { refresh } from './sub-tickets.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -79,7 +80,10 @@ async function lookAtProject(on: OnProject): Promise<void> {
     return;
   }
   // First, as main can fail to come in at every poll.
-  if (!isOver && rec !== null) await holdBack(on, rec);
+  if (!isOver && rec !== null) {
+    await holdBack(on, rec);
+    await finishBugOfRedChecks(ctx, initiative, rec);
+  }
   if ((await isMainSettled(on, branch, isOver)) && isOver) await giveToUser(on, branch, rec);
 }
 

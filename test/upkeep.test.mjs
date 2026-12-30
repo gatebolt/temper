@@ -109,7 +109,7 @@ process.exit(r.status ?? 1);
     takeMoreComments: async () => {},
     hasOpenComments: () => false,
     followBase: async () => false,
-    isPaused: async () => false,
+    isOnHold: async () => false,
     whoWaits: () => '',
     now: Date.now,
   };

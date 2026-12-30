@@ -36,14 +36,15 @@ export type UpkeepResult =
 // moved, and fetches into a scratch clone only when it has.
 // `left` gets the branch when GitHub could not say whether it can go.
 // `followBase(card)` gives whether the pull request goes into another branch from now on, as its project is over.
-// `isPaused(card)` gives whether the card's Epic or Initiative is Paused: only the user's merge or close is followed then.
+// `isOnHold(card)` gives whether the card's Epic or Initiative is Paused, or the project of a last pull request is not
+// over: only the user's merge or close is followed then.
 // `main` is the default branch, as the watcher knows it.
 // `whoWaits(card)` names the cards that wait for this one, or is empty.
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 type Needed = CardSpeaker & PrComments & {
   rec: PrRecord; board: Board; host: GitHost; clone: string; main: string; prs: PrStore;
   left: Pick<LeftBranches, 'add'>; secrets: () => string[];
-  followBase: (card: Card) => Promise<boolean>; isPaused: (card: Card) => Promise<boolean>;
+  followBase: (card: Card) => Promise<boolean>; isOnHold: (card: Card) => Promise<boolean>;
   whoWaits: (card: Card) => string; now: () => number;
 };
 type WithDefault = {
@@ -73,8 +74,8 @@ export async function upkeepPr({
   return (await giveToTeam(on, card)) ?? followOpen(on, card);
 }
 
-async function isLeftAlone({ rec, isPaused, takeMoreComments, tell, prs, say }: Upkeep, card: Card): Promise<boolean> {
-  if (card.column === COLUMN.done || await isPaused(card)) return true;
+async function isLeftAlone({ rec, isOnHold, takeMoreComments, tell, prs, say }: Upkeep, card: Card): Promise<boolean> {
+  if (card.column === COLUMN.done || await isOnHold(card)) return true;
 
   if (rec.phase === 'building') await takeMoreComments(card, rec);
   // A draft being built, a PR left to the user, or a land waiting: the land puts the PR on CI.

@@ -7,7 +7,7 @@ import { Aborted } from '../scratch-gates.ts';
 import { withDetails } from '../team/core/decisions/stops.ts';
 import { isMainCardOf, mainCardText, mainMarker, markerIn, type WhyApart } from '../team/core/project/made-cards.ts';
 import { qaCardOf } from '../team/core/project/tree.ts';
-import { makeCardOnce, type WantedCard } from '../team/made-cards.ts';
+import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
 import { mergeCommits } from '../team/mirror-git.ts';
 import { redactedAll } from '../team/session-result.ts';
 import { COLUMN, isInPausedTree } from '../workflow.ts';
@@ -138,10 +138,8 @@ async function makeChore(on: OnBranch, mainCommit: string, why: WhyApart): Promi
   return { kind: 'has-ticket' };
 }
 
-// Kaneo may have failed while it was made.
 async function finishChore(on: OnBranch, chore: Card): Promise<MainIn> {
-  const isFinished = chore.type !== null && chore.parentId !== null && chore.column !== COLUMN.backlog;
-  if (!isFinished) {
+  if (mayBeHalfMade(chore)) {
     await makeCardOnce(on.ctx.board, wantedChore(on, { ...chore, isIt: ({ id }) => id === chore.id }));
     on.ctx.dirty = true;
   }

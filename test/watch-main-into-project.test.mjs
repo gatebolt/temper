@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -76,6 +77,9 @@ test('main and the project merge in git but fail a gate together: nothing is pus
   assert.deepEqual([others, chore.type, chore.column], [[], 'chore', 'Ready']);
   assert.match(chore.description, /## The gate that fails\n\n```text\nsh gate\.sh: error: not together\n/);
   assert.equal(t.gatesRan(), 2, 'once on the two together, and once on main');
+  push(t, { 'more.txt': 'more\n' }, 'main');
+  await polls(t, 2);
+  assert.deepEqual([t.gatesRan(), (await choresOf(t)).length], [2, 1], 'the open Chore settles this too');
 });
 
 describe('a gate that fails on main too', () => {
@@ -101,6 +105,15 @@ describe('a gate that fails on main too', () => {
     await t.move('init', 'Ready');
     await poll(t);
     assert.deepEqual([hasAllOfMain(t), pullRequests(t).length, t.columnNow('init')], [true, 1, 'In Progress']);
+  });
+
+  test('gates that leave the commit prove nothing', async () => {
+    const t = await overProject({ gates: 'git checkout -q --detach origin/main' });
+    const tip = tipOf(t);
+    push(t, { 'main.txt': 'main\n' }, 'main');
+    await poll(t);
+    assert.match(t.needsYou('init')[0], /as the gates could not run:\n```text\nthe gates moved HEAD/);
+    assert.equal(tipOf(t), tip);
   });
 
   test('main without a Gates: line says so', async () => {
@@ -163,6 +176,7 @@ describe('while the gates run', () => {
     };
     await runCycle({ ...t.opts, signal: stopping.signal });
     assert.deepEqual([stopping.signal.aborted, hasAllOfMain(t)], [true, false]);
+    assert.doesNotMatch(t.events(), /KAN-1 watch: note/);
     host.fetchInto = fetchInto;
     restart(t);
     await poll(t);
@@ -173,11 +187,15 @@ describe('while the gates run', () => {
 test('GitHub refuses the push: noted while the project is built, and asked at its end, without running the gates again', async () => {
   const t = await runningProject();
   push(t, { 'main.txt': 'main\n' }, 'main');
-  fakeBin(join(t.repos['o/app'].remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "GH013: no pushes here" >&2\nexit 1\n');
+  const rule = fakeBin(join(t.repos['o/app'].remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "GH013: no pushes here" >&2\nexit 1\n');
   await polls(t, 3);
   assert.deepEqual([t.gatesRan(), t.needsYou('init')], [1, []]);
   await t.move('lastQa', 'Done');
   await poll(t);
   assert.deepEqual([t.gatesRan(), t.columnNow('init')], [1, 'Blocked']);
   assert.match(t.needsYou('init')[0], /GitHub refused a push to project\/KAN-1-ship-it:\n```text\n[^]*GH013: no pushes here/);
+  rmSync(rule);
+  await t.move('init', 'Ready');
+  await poll(t);
+  assert.deepEqual([hasAllOfMain(t), pullRequests(t).length], [true, 1]);
 });
