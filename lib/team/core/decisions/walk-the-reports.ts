@@ -20,7 +20,6 @@ type StepWithOwn = { ownSteps: CardEvent[]; step: RoleStep };
 
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 
-// `start` is what stood before the first report.
 export function walkReports(reports: BranchReports, whyByReports: string, start: readonly BuiltAsEvent[]): Proven {
   const written = stepsIn(reports.all());
   const events: CardEvent[] = [...start];

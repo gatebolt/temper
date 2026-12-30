@@ -70,7 +70,7 @@ export function walkWithoutProgress(reports: BranchReports, start: readonly Buil
 // the branch. The comments of people are only in PROGRESS, so all of them are read once more.
 export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
   const commentedLater = commentedIn(events, elsewhere);
-  // A second one shows in the reports.
+  // Only the first: the reports show whether the user took `docs-only` off later.
   const builtAs = events.filter((event) => event.kind === 'built-as').slice(0, 1);
   return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, builtAs), commentedLater }, reports);
 }

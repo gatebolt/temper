@@ -84,7 +84,7 @@ async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promis
   if (!builtAsIn(progress.events).docsOnly) {
     return (await ctx.board.columnOf(card.id)) === COLUMN.inProgress ? progress : null;
   }
-  // Read after their answers, as the user takes the label off before they answer.
+  // The labels are read after the user's answers, as the user takes the label off before they answer.
   const now = await ctx.board.findCard(card.id);
   return now?.column === COLUMN.inProgress ? takenOffDocsOnly(progress, now.labels) : null;
 }

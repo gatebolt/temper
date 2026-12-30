@@ -38,7 +38,6 @@ const FLAG: PrComment = { id: 'line-2', author: 'junayed', text: 'Add a flag', p
 const docsEvents = (script: Script = {}): CardEvent[] => follow([], script, [DOCS_ONLY]).events;
 const goOn = (before: readonly CardEvent[], script: Script = {}) => follow(twoTasks, script, before);
 
-// The last thing that happened is the trouble itself.
 function untilTrouble(script: Script, trouble: (event: CardEvent) => boolean): CardEvent[] {
   const events = docsEvents(script);
   return events.slice(0, events.findIndex(trouble) + 1);
@@ -256,7 +255,9 @@ function roundsSaidToChange(events: readonly CardEvent[]): string[] {
   return events.flatMap((event, index) => {
     if (event.kind !== 'round') return [];
     const reply = replyOfRound(o, events.slice(0, index + 1));
-    return reply?.mark.includes('changed-c0ffee1') ? [`${event.handoff.role} ${event.handoff.task} r${event.handoff.round}`] : [];
+    return reply?.mark.includes('changed-c0ffee1')
+      ? [`${event.handoff.role} ${event.handoff.task} r${event.handoff.round}`]
+      : [];
   });
 }
 

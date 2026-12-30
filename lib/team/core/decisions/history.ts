@@ -60,7 +60,7 @@ export type PieceDropped = {
 };
 // What temper builds a card as, from its type and its `docs-only` label when the build began.
 export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
-// A Story has none.
+// A card without this event is a Story.
 export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
 export type CardEvent =
   | BuiltAsEvent

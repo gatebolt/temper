@@ -152,7 +152,7 @@ function skillsSection({ skills }: RoleSpec): string {
 }
 
 // Keys and their formats come first: an example written for others would teach what this session may not write.
-// Every card shares the examples, so their keys are those that they have on a card like this one.
+// All cards share the examples, so each one's keys are worked out as for this card, docs-only or not.
 function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly KeyRule[]): Example {
   const { cardType, docsOnly } = invocation;
   const shapes = keyShapes(rules);

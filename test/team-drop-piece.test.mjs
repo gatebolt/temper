@@ -119,7 +119,7 @@ async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
       await t.close(stopped(withDetails(whatFailed(BETWEEN), [reasonOf(err, o)]), NAMES.branch));
       return fake.state.comments.findLast(({ content }) => content.includes('NEEDS YOU')).content;
     },
-    askedOnCard: () => fake.state.comments.filter(({ content }) => content.includes('You took KAN-3 out')).length,
+    askedOnCard: () => fake.state.comments.filter(({ content }) => content.includes('You took KAN-3 (Import) out')).length,
     steps: () => build.ticket.story().steps.map(({ text }) => text),
   };
   t.startAgain();
@@ -319,10 +319,10 @@ describe('a file that has other work in it too', () => {
     const { needs } = await t.drop();
     await t.close(needs);
     assert.equal(needs.wayOn, 'ready');
-    assert.match(needs.happened, /You took KAN-3 out while a task of it was half done\.[^]*lib\/a\.ts/);
+    assert.match(needs.happened, /You took KAN-3 \(Import\) out while a task of it was half done\.[^]*lib\/a\.ts/);
     assert.doesNotMatch(needs.happened, /import\.test/);
     assert.deepEqual(needs.choices[0].steps, [
-      'Take out of these files what belongs to KAN-3', 'Commit that on the branch and push it', 'Move the card to Ready',
+      'Take out of these files what belongs to KAN-3 (Import)', 'Commit that on the branch and push it', 'Move the card to Ready',
     ]);
     assert.deepEqual([t.head(), t.askedOnCard(), saidAbout('lib/a.ts', t).length], [before, 1, 1]);
 

@@ -103,7 +103,7 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: strin
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
     questions,
     wayOn: WAY_ON.question,
-    // Only an Investigator who looks for a root cause has its question on the card.
+    // An Investigator may ask the user only while it looks for the root cause.
     choices: role === 'investigator' ? rootCauseChoices(asker) : answerChoices(asker, 'decides itself, or asks again'),
   };
 }

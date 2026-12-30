@@ -6,7 +6,7 @@ import {
   buildFromReady,
   clashChoices,
   SPIKE_CHOICES,
-  waitUntilDone,
+  waitUntil,
   type ClashingType,
 } from './choices.ts';
 import { WAY_ON } from './ways-on.ts';
@@ -17,6 +17,7 @@ const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
   ['initiative', 'an Initiative'],
 ]);
+const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
 const TYPES_TO_CHOOSE = '`type:story`, `type:improvement`, `type:bug` or `type:chore`';
 const MEANS: Record<ClashingType, string> = {
   bug: 'type:bug means the code must be fixed.',
@@ -33,13 +34,13 @@ const SPIKE: NeedsYou = {
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
   const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
-  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative', 'TEMPER-110') : typeProblem(card);
+  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative') : typeProblem(card);
   return problem ?? clashProblem(card) ?? columnProblem(card.column);
 }
 
 export function typeProblem(card: Labelled): NeedsYou | null {
   const treeType = TREE_TYPES.get(card.type ?? '');
-  if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
+  if (treeType !== undefined) return notYet(treeType);
   if (card.type === 'spike') return SPIKE;
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
@@ -81,14 +82,10 @@ function columnProblem(column: string): NeedsYou | null {
   };
 }
 
-function onTempersBoard(ticket: string): string {
-  return `${ticket} is done (a card on temper's own board)`;
-}
-
-function notYet(what: string, ticket: string): NeedsYou {
+function notYet(what: string): NeedsYou {
   return {
-    happened: `This card is ${what}, and temper cannot build that until ${onTempersBoard(ticket)}.`,
+    happened: `This card is ${what}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
     wayOn: WAY_ON.notBuildable,
-    choices: [BUILD_IT_YOURSELF, waitUntilDone(ticket)],
+    choices: [BUILD_IT_YOURSELF, waitUntil(TREES_ARE_BUILT)],
   };
 }

@@ -408,7 +408,7 @@ describe('what is offered to the team', () => {
       story({ parent: 'epic' }),
     ] });
     for (let i = 0; i < 4; i++) await runCycle(t.opts);
-    assert.match(t.needsYou('s')[0], /part of an Epic or an Initiative, .* until TEMPER-110 is done/);
+    assert.match(t.needsYou('s')[0], /part of an Epic or an Initiative, .* until TEMPER-110, building Epics and Initiatives, is done/);
     assert.deepEqual([...t.needsYou('epic'), ...t.needsYou('init')], []);
     assert.equal(t.columnNow('epic'), 'In Progress');
     assert.equal(t.columnNow('init'), 'Blocked');

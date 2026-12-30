@@ -72,7 +72,7 @@ export const SPIKE_CHOICES: Choices = [
     steps: ['Ask Claude in a normal session', `Move this card to ${COLUMN.done}`],
     then: BUILDS_NOTHING,
   },
-  { ...waitUntilDone('TEMPER-154'), want: 'Wait until temper can research it' },
+  { ...waitUntil('TEMPER-154 is done'), want: 'Wait until temper can research it' },
 ];
 
 const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
@@ -132,10 +132,10 @@ export function buildFromReady(first: readonly string[]): Choice {
   return afterSteps(first, { want: 'Build it with temper', steps: [READY], then: STARTS_ON_CARD });
 }
 
-export function waitUntilDone(ticket: string): Choice {
+export function waitUntil(whatIsDone: string): Choice {
   return {
     want: 'Wait until temper can build it',
-    steps: [`Leave the card in ${COLUMN.blocked} until ${ticket} is done`, READY],
+    steps: [`Leave the card in ${COLUMN.blocked} until ${whatIsDone}`, READY],
     then: STARTS_ON_CARD,
   };
 }

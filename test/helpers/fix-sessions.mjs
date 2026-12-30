@@ -36,7 +36,6 @@ export const fix = (version, ...edits) => session(
 export const cleanCheckOf = (...gates) => session(...gates.map(bash), report(1,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 44 pass', gates.map((gate) => `- ${gate} — it ran`).join('\n')]));
 
-// The Investigator's work.
 export const REPRODUCE = 'node missing.js';
 const EVIDENCE = 'git log --oneline -1';
 export const FINDS_CAUSE = session(bash(REPRODUCE), bash(EVIDENCE), report(0,

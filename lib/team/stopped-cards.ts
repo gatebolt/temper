@@ -41,7 +41,6 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
   });
 }
 
-// From then on the whole team builds the card.
 export function takenOffDocsOnly(progress: Progress, labels: readonly string[]): Progress {
   const { plan, events } = progress;
   if (!builtAsIn(events).docsOnly || labels.includes(LABEL.docsOnly)) return progress;

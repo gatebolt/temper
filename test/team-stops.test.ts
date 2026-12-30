@@ -982,11 +982,12 @@ for (const [what, type, ...labels] of [
   });
 }
 
-const buildLater = (ticket: string): Choice[] => [
+const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
+const BUILD_LATER: Choice[] = [
   BUILD_IT_YOURSELF,
   {
     want: 'Wait until temper can build it',
-    steps: [`Leave the card in Blocked until ${ticket} is done`, READY],
+    steps: [`Leave the card in Blocked until ${TREES_ARE_BUILT}`, READY],
     then: 'temper starts on the card.',
   },
 ];
@@ -996,45 +997,28 @@ const BUILD_WITH_TEMPER: Choice = {
   then: 'temper starts on the card.',
 };
 
-for (const [what, card, reason, ticket] of [
-  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
-  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],
-  [
-    'a Story inside an Epic',
-    { type: 'story', isAlone: false },
-    'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
-  ],
-  [
-    'a Bug inside an Epic',
-    { type: 'bug', isAlone: false },
-    'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
-  ],
-  [
-    'an Epic with docs-only',
-    { type: 'epic', labels: ['docs-only'], isAlone: true },
-    'This card is an Epic',
-    'TEMPER-110',
-  ],
+for (const [what, card, reason] of [
+  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic'],
+  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative'],
+  ['a Story inside an Epic', { type: 'story', isAlone: false }, 'This card is part of an Epic or an Initiative'],
+  ['a Bug inside an Epic', { type: 'bug', isAlone: false }, 'This card is part of an Epic or an Initiative'],
+  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'], isAlone: true }, 'This card is an Epic'],
   [
     'a Bug with docs-only inside an Epic',
     { type: 'bug', labels: ['docs-only'], isAlone: false },
     'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
   ],
   [
     'a Chore with docs-only inside an Epic',
     { type: 'chore', labels: ['docs-only'], isAlone: false },
     'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
   ],
-] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string, string][]) {
-  test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
+] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string][]) {
+  test(`${what} cannot be built yet, and the reason names the card that must be done first`, () => {
     assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
-      happened: `${reason}, and temper cannot build that until ${ticket} is done (a card on temper's own board).`,
+      happened: `${reason}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
       wayOn: 'none',
-      choices: buildLater(ticket),
+      choices: BUILD_LATER,
     });
   });
 }

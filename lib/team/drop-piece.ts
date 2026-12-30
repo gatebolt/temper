@@ -25,13 +25,14 @@ export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
   const { piece, tasks } = redactedAll(step, o);
   const { ticket } = piece;
   if (ticket === null) throw new Error(`the piece ${piece.name} has no sub-ticket, so nobody can have moved it`);
+  const shownPiece = asPlainText(pieceName(piece));
   const from = startOfTasks(events, tasks);
   if (from !== null) {
     const { own, shared } = filesToUndo(worktree, { from, to: worktree.head() }, commitsToKeep(events, tasks, from));
     const inStatus = (file: string) => leftToUser(redacted(file, o), `${ticket} since ${from.slice(0, COMMIT_LENGTH)}`);
     const notAskedYet = shared.filter((file) => !isTold(build.ticket.story(), inStatus(file)));
     if (notAskedYet.length > 0) {
-      return { ...sharedFiles(ticket, notAskedYet, branch), toldOnceAsked: notAskedYet.map(inStatus) };
+      return { ...sharedFiles(shownPiece, notAskedYet, branch), toldOnceAsked: notAskedYet.map(inStatus) };
     }
     worktree.undoFiles(own, from, `take the unfinished work of ${ticket} out`);
   }
@@ -40,7 +41,7 @@ export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
   const what = tasks.length === 0 ? 'It had no unfinished task' : `Not built any more: task ${tasks.join(', ')}`;
   return {
     event: { kind: 'piece-dropped', ticket, tasks, undone },
-    did: `temper stopped work on ${asPlainText(pieceName(piece))}. ${what}`,
+    did: `temper stopped work on ${shownPiece}. ${what}`,
   };
 }
 
@@ -56,12 +57,12 @@ function leftToUser(file: string, work: string): string {
   return `temper leaves ${asPlainText(file)} to you, as it has other work in it than that on ${work}`;
 }
 
-function sharedFiles(ticket: string, files: readonly string[], branch: string): NeedsYou {
+function sharedFiles(shownPiece: string, files: readonly string[], branch: string): NeedsYou {
   const what =
-    `You took ${ticket} out while a task of it was half done. temper takes that work out of the branch, but these ` +
+    `You took ${shownPiece} out while a task of it was half done. temper takes that work out of the branch, but these ` +
     'files have other work in them too';
   return stopped(withDetails(what, files), branch, [
-    `Take out of these files what belongs to ${ticket}`,
+    `Take out of these files what belongs to ${shownPiece}`,
     'Commit that on the branch and push it',
   ]);
 }
