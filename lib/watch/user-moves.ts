@@ -3,6 +3,7 @@ import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
 import type { StoppedCard } from '../team/card-types.ts';
 import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
+import { noWorkOfTeam, whyNothingIsLeft } from '../team/lost-work.ts';
 import { isFreedByMove } from '../team/piece-moves.ts';
 import { replyAfterMove } from '../team/pull-request-replies.ts';
 import {
@@ -10,12 +11,10 @@ import {
   endLastBuild,
   holdOrBlock,
   isStopUntold,
-  noWorkOfTeam,
   placeOf,
   restoreCard,
   standingWayOn,
   waitsFor,
-  whyNothingIsLeft,
 } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, type Answers } from './answers.ts';

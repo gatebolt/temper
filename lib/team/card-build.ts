@@ -1,5 +1,4 @@
 import type { Card } from '../board.ts';
-import { removeCardComposeProject } from '../docker-cleanup.ts';
 import { prStore } from '../prs.ts';
 import { NO_STEPS } from '../watch/stop-steps.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
@@ -17,7 +16,6 @@ import {
   needsWhenCutOff,
   pushCommits,
   readColumn,
-  whatIsNotOnGithub,
 } from './closing.ts';
 import { eventsAtStart } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
@@ -25,22 +23,19 @@ import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { newStory } from './core/ticket/story.ts';
+import { finishDeletedCard } from './deleted-card.ts';
 import { failureForTheWatcher, waitingInWords } from './failures.ts';
 import { progressToGoOn, whatStarts, type FinishedCard } from './finished-cards.ts';
 import { NOTHING_SEEN } from './full-memory.ts';
 import { heedMoves } from './heed-moves.ts';
-import { keepLog } from './local-files.ts';
 import { detailsOf, doingInWords, phaseInWords, whatFailed } from './phase-in-words.ts';
-import { lookOfEndedRole, NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
+import { NO_LOOK, stopLook, whatLooksWaitFor } from './quiet-look.ts';
 import type { RepoSettings } from './repo-settings.ts';
 import { endRole } from './role-phases.ts';
 import { workerOf } from './round.ts';
-import { deleteFilesOfLooks } from './saved-looks.ts';
-import { accountFor } from './session-accounts.ts';
 import { sessionFiles } from './session-files.ts';
 import { reasonOf } from './session-result.ts';
 import { stoppedInWords } from './stop-in-words.ts';
-import { deleteLocalFiles } from './stopped-cards.ts';
 import { moveSubTickets } from './sub-ticket-columns.ts';
 import { isHandedOver, sayHandedOver } from './temper-steps.ts';
 import { whatItWaitsFor } from './waiting-for-claude.ts';
@@ -240,7 +235,8 @@ async function finishIfCardIsGone(build: Build, ctx: Ctx, columnNow = columnOnBo
   // A listing comes in pages, and a card can fall between two of them.
   const column = listed?.column ?? (await columnNow(build, ctx));
   if (column === null) {
-    await finishDeletedCard(build, ctx);
+    await stopWhoeverIsAtWork(build);
+    finishDeletedCard(build, ctx);
     return true;
   }
   if (listed !== undefined) build.lastKnownColumn = listed.column;
@@ -352,31 +348,4 @@ async function stopWhoeverIsAtWork({ phase, look }: Build): Promise<void> {
   if (phase.kind === 'installing') await phase.install.stop();
   if (phase.kind === 'asking-main') await phase.question.stop();
   if (phase.kind === 'running') await Promise.all([phase.session.stop(), stopLook(look)]);
-}
-
-// Nothing more can go on a card that was deleted.
-async function finishDeletedCard(build: Build, ctx: Ctx): Promise<void> {
-  const { phase, o, card } = build;
-  await stopWhoeverIsAtWork(build);
-  if (phase.kind === 'running') {
-    keepLog(o, phase.round.order.invocation);
-    accountForDeletedCard(build, ctx, phase);
-    build.look = lookOfEndedRole(build, ctx, phase);
-    deleteFilesOfLooks(build, build.look.unsaved);
-  }
-  const lastPush = pushCommits(build);
-  build.phase = { kind: 'finished' };
-  const said = [`deleted from the board; what its last role did is in ${o.paths.state}.`, whatIsNotOnGithub(lastPush)];
-  o.post(`${card.ticket} watch: note — ${said.filter((text) => text !== null).join(' ')}`);
-  deleteLocalFiles(build);
-  build.steps.cardIs({ kind: 'deleted' });
-}
-
-function accountForDeletedCard({ o, m, card }: Build, ctx: Ctx, { round, session }: PhaseOf<'running'>): void {
-  removeCardComposeProject(card.ticket, o.env);
-  const ended = session.poll();
-  if (ended.state === 'running') return;
-  const { sessionId } = round.order.invocation;
-  const outcome = `${workerOf(round)}: its card was deleted`;
-  accountFor(o, card, { sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended });
 }

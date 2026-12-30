@@ -16,8 +16,9 @@ import { whyNotBuildable } from './core/decisions/type-stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
+import { lostBranch } from './lost-work.ts';
 import { readRepoSettings } from './repo-settings.ts';
-import { endLastBuild, holdOrBlock, lostBranch, restoreCard } from './restored-card.ts';
+import { endLastBuild, holdOrBlock, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
 import { goOnWith, takenOffDocsOnly } from './stopped-cards.ts';
 

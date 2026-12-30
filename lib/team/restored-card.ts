@@ -21,7 +21,6 @@ import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
 import { eventsAtStart } from './core/decisions/built-as.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
-import { leftToUser, notStarted } from './core/decisions/stops.ts';
 import { clashProblem, typeProblem } from './core/decisions/type-stops.ts';
 import { walkTheChain, walkWithoutProgress, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { CANNOT_TELL } from './core/ticket/built-so-far.ts';
@@ -214,7 +213,7 @@ export function pullRequestOf({ o, ctx, card }: OnCard, branch: string): PullReq
   return pullRequestOnGithub(ctx, branch);
 }
 
-function pullRequestOnGithub(ctx: Ctx, branch: string): PullRequest | null {
+export function pullRequestOnGithub(ctx: Ctx, branch: string): PullRequest | null {
   const found = ctx.host.findPr(branch);
   return found === null ? null : { number: found.number, isOpen: found.state === 'OPEN' };
 }
@@ -321,40 +320,5 @@ export function standingWayOn(o: CycleOptions, comments: readonly Comment[]): Re
   const needsYou = standingNeedsYou(comments, botId(o));
   return needsYou === null ? 'other' : wayOnIn(needsYou);
 }
-
-// For a card with no branch any more. Null when no step of the team was done on it, or its pull request has ended.
-export function lostBranch(o: CycleOptions, ctx: Ctx, card: Card, comments: readonly Comment[]): NeedsYou | null {
-  const place = placeOf(o, card, comments);
-  if (place === null || !hasStepDone(place)) return null;
-  if (pullRequestOf({ o, ctx, card }, place.branch)?.isOpen === false) return null;
-  return workIsGone(place);
-}
-
-// For a card that says where it stopped, when it can't be restored. Null when it doesn't say so, or when its pull request
-// has ended.
-export function whyNothingIsLeft(o: CycleOptions, ctx: Ctx, card: Card, comments: readonly Comment[]): NeedsYou | null {
-  const place = placeOf(o, card, comments);
-  if (place === null) return null;
-  const { branch } = place;
-  const found = orCannot(o, { branch }, () => {
-    // GitHub deletes the branch at a merge, and temper's record can still say that the pull request is open.
-    if (pullRequestOnGithub(ctx, branch)?.isOpen === false) return null;
-    const isThere = branchesOfCard(ctx, card.ticket).some(({ names }) => names.branch === branch);
-    return { cannot: isThere ? noWorkOfTeam(branch) : workIsGone(place) };
-  });
-  return found?.cannot ?? null;
-}
-
-export function noWorkOfTeam(branch: string): NeedsYou {
-  return leftToUser('temper has no work of the team to go on from.', branch);
-}
-
-function workIsGone(place: RecordedPlace): NeedsYou {
-  const { branch } = place;
-  if (hasStepDone(place)) return leftToUser(`The branch ${branch} is gone, and the team's work with it.`, branch);
-  return notStarted(`temper stopped before the team's first step was done, and the branch ${branch} is gone.`);
-}
-
-const hasStepDone = ({ events }: RecordedPlace): boolean => events.some((event) => 'name' in event);
 
 export const botId = ({ keys }: CycleOptions): string => keys.botUser()!.id;
