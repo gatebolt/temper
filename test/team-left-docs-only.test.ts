@@ -4,7 +4,7 @@ import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts'
 import { leftOpenIn } from '../lib/team/core/decisions/left-docs-only.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
-import type { PrComment } from '../lib/team/core/types.ts';
+import type { Party, PrComment } from '../lib/team/core/types.ts';
 import {
   A_BUG,
   accepted,
@@ -25,7 +25,7 @@ import {
   type Outcome,
   type Script,
 } from './helpers/follow-card.ts';
-import { asks } from './helpers/split-card.ts';
+import { answers, asks } from './helpers/split-card.ts';
 
 const NEEDS_CODE: Outcome = { fields: { docs: 'none — it is code' }, ...found(blockingFinding('W1')) };
 const K1 = found(blockingFinding('K1'));
@@ -116,6 +116,81 @@ test('only a card that was docs-only first has something left from then', () => 
   for (const events of [follow(oneTask).events, [LEFT], [A_BUG], FINISHED, CHECK_BLOCKED]) {
     assert.equal(leftOpenIn(events), null);
   }
+});
+
+const userSays = (answer: string): CardEvent => ({ kind: 'user-answered', answer, comments: ['m1'] });
+const STOPPED: CardEvent = { kind: 'stopped', soFar: null };
+const LOST: CardEvent = { kind: 'place-unclear', what: 'its report is gone' };
+const RETRIED: CardEvent = { kind: 'retried' };
+
+function asked(before: readonly CardEvent[], to: Party, ...questions: string[]): CardEvent[] {
+  const question = asks(roleAfter(before), to);
+  assert.ok(question.kind === 'asked');
+  return [...before, { ...question, handoff: { ...question.handoff, questions } }];
+}
+
+const ANSWERED_ONCE = [...asked([DOCS_ONLY], 'user', 'Which Node?'), userSays('NODE 26')];
+const NODE_LINE = 'The Tech writer asked: Which Node? Answer: NODE 26';
+const ASKED_COLLEAGUE = asked([DOCS_ONLY], 'architect', 'Which file holds the steps');
+const BY_ARCHITECT = [...ASKED_COLLEAGUE, answers(roleAfter(ASKED_COLLEAGUE), { answer: 'README.md' })];
+const ASKED_RESEARCHER = asked([DOCS_ONLY], 'researcher', 'Is pnpm 12 out?');
+const RESEARCHED = { recommendation: 'Yes, use it.', research: '.scratch/kan-1/research/pnpm.md' };
+const BY_RESEARCHER: CardEvent[] = [
+  ...ASKED_RESEARCHER,
+  { kind: 'answered', ...accepted(roleAfter(ASKED_RESEARCHER), { fields: RESEARCHED }) },
+];
+
+for (const [what, before, open] of [
+  [
+    'a second question in the round',
+    asked(ANSWERED_ONCE, 'user', 'Which pnpm?'),
+    [NODE_LINE, 'The Tech writer asked: Which pnpm?'],
+  ],
+  ['a round that was cut off after the answer', [...ANSWERED_ONCE, STOPPED], [NODE_LINE]],
+  ['a look at a lost place that was stopped', [...ASKED, STOPPED, LOST, STOPPED], ['The Tech writer asked: Which?']],
+  ['a look that was stopped after an answer', [...ANSWERED_ONCE, STOPPED, LOST, STOPPED], [NODE_LINE]],
+  [
+    'an answer of the Architect',
+    BY_ARCHITECT,
+    ['The Tech writer asked: Which file holds the steps. The Architect answered: README.md'],
+  ],
+  [
+    'an answer of the Researcher, with its notes',
+    BY_RESEARCHER,
+    [
+      'The Tech writer asked: Is pnpm 12 out? The Researcher answered: Yes, use it. Notes: .scratch/kan-1/research/pnpm.md',
+    ],
+  ],
+  [
+    'two questions with one answer',
+    [...asked([DOCS_ONLY], 'user', 'Which Node?', 'Which pnpm?'), userSays('26 and 12')],
+    ['The Tech writer asked: Which Node? Which pnpm? Answer: 26 and 12'],
+  ],
+  [
+    'a question that the user left without an answer',
+    [...asked([DOCS_ONLY], 'user', 'Which Node?'), RETRIED],
+    ['The Tech writer asked: Which Node? Answer: none'],
+  ],
+  [
+    'what the user said about a failure, in the round that was to put it right',
+    [...CHECK_BLOCKED, STOPPED, userSays('Leave it out'), STOPPED],
+    ['The user said: Leave it out', 'The Check (the whole card, round 1):\nblocking: K1 lib/a.ts:3 K1 is wrong'],
+  ],
+  ['a round that ended, whose answer is in its report', follow([], {}, ANSWERED_ONCE).events, []],
+] satisfies [string, CardEvent[], string[]][]) {
+  test(`what the round that never ended leaves to the team: ${what}`, () => {
+    assert.deepEqual(leftOpenIn([...before, LEFT]), open);
+  });
+}
+
+test('the Architect gets the answer to the first question, and that to the second as the word of the user', () => {
+  const step = roleAfter([...asked(ANSWERED_ONCE, 'user', 'Which pnpm?'), LEFT, userSays('SECOND')]);
+  assert.equal(step.role, 'architect');
+  assert.equal(step.leftOpen?.[0], NODE_LINE);
+  assert.deepEqual(
+    step.answers.map((told) => told.reason === 'answered' && told.answer),
+    ['SECOND'],
+  );
 });
 
 for (const [what, before, open] of [

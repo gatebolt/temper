@@ -26,7 +26,7 @@ export type RoleStep = {
   cardSplit: ToldOfSplit | null; // null: the card is not split
   builtAs: BuiltAs;
   rootCause: RootCause | null; // null: not a bug, or not found yet
-  // What stood open when the user took `docs-only` off. Null: they never did.
+  // What docs-only time left to the team when the user took the label off. Null: they never did.
   leftOpen: readonly string[] | null;
   soFar: RoundSoFar | null; // null: the round starts with this step
 };

@@ -21,7 +21,9 @@ const MOST_QUESTIONS = 3;
 export type Expert = (typeof EXPERTS)[number];
 // Who hears it is known only from the next step, as a card can stop between two roles.
 type Said = Pick<Answered, 'from' | 'questions' | 'answer' | 'notes'>;
-type Reply = Said | Pick<MemoryFullNote, 'reason' | 'tokens' | 'commits'>;
+// `askedBy` is null for the word of the user to no question, and for temper's own question.
+export type Answer = Said & { askedBy: Role | null };
+type Reply = Answer | Pick<MemoryFullNote, 'reason' | 'tokens' | 'commits'>;
 type ExpertAnswer = { answer: string; notes: string | null };
 // What the role that goes on brings with it. `asker` is null when that role has asked nothing in its round.
 // `isCutOff`: its last session stopped before its report was accepted.
@@ -62,6 +64,21 @@ const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null, isCutOff
 export function talkIn(events: readonly CardEvent[]): Talk {
   const { waiting, goingOn } = stateIn(events);
   return { ...goingOn, open: waiting.at(-1)?.question ?? null };
+}
+
+// Oldest first, each with the question that it waits for.
+export function unfinishedRounds(
+  events: readonly CardEvent[],
+): { answers: readonly Answer[]; question: Open | null }[] {
+  const { waiting, goingOn } = stateIn(events);
+  return [
+    ...waiting.map(({ question, asking }) => ({ answers: answersIn(asking), question })),
+    { answers: answersIn(goingOn), question: null },
+  ];
+}
+
+function answersIn({ replies }: RoundAtWork): Answer[] {
+  return replies.flatMap((reply) => ('reason' in reply ? [] : [reply]));
 }
 
 export function isLookOpen({ open }: Talk): boolean {
@@ -124,9 +141,11 @@ export function answersFor(next: Worker, { asker, replies }: Talk): (Answered | 
     throw new Error(`${roleAtWork(asker)} got an answer, but the next step is for another: ${roleAtWork(next)}`);
   }
   const header = { to: role, about: { role, task, round } };
-  return replies.map((reply) =>
-    'reason' in reply ? { ...reply, ...header } : { reason: 'answered', ...reply, ...header },
-  );
+  return replies.map((reply) => {
+    if ('reason' in reply) return { ...reply, ...header };
+    const { from, questions, answer, notes } = reply;
+    return { reason: 'answered', from, questions, answer, notes, ...header };
+  });
 }
 
 function stateAfter(state: State, event: CardEvent): State {
@@ -271,12 +290,12 @@ function afterUser(state: State, answer: string | null): State {
 // Without an answer it only tells the role that it was cut off, if it was.
 function withWordOfUser(atWork: RoundAtWork, answer: string | null): RoundAtWork {
   if (answer === null && !atWork.isCutOff) return atWork;
-  const reply: Reply = { from: 'user', questions: null, answer, notes: null };
+  const reply: Reply = { from: 'user', askedBy: null, questions: null, answer, notes: null };
   return { ...atWork, replies: [...atWork.replies, reply] };
 }
 
 function closeNewest(state: State, { question, asking }: Waiting, said: Omit<Said, 'questions'>): State {
-  const reply: Said = { ...said, questions: questionsOf(question) };
+  const reply: Answer = { ...said, askedBy: askerOf(question), questions: questionsOf(question) };
   return {
     ...state,
     waiting: state.waiting.slice(0, -1),

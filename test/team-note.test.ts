@@ -448,29 +448,30 @@ const leftDocsOnly: LeftDocsOnlyNote = {
   reason: 'left-docs-only',
   to: 'architect',
   about: { role: 'architect', task: 'card', round: 1 },
-  open: ['The Tech writer asked: Which Node\nversion?', 'ana on the pull request: Why pnpm?'],
+  open: ['The Tech writer asked: Which Node\nversion? Answer: 26', 'ana on the pull request: Why pnpm?'],
 };
 const LEFT_DOCS_ONLY_TEXT = [
   'No longer docs-only:',
   'from: watcher',
   'to: architect',
   'about: architect, the whole card, round 1',
-  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. What is open here is part of the card, and an answer of the user in this note is about it. Design and plan what is still missing, and no work that is done.',
+  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. When your job is a design or a plan: Design and plan what is still missing, and no work that is done.',
 ];
 
-test('a card that is no longer docs-only is told with what stood open then, a line for each', () => {
+test('a card that is no longer docs-only is told with what is left from then, a line for each', () => {
   assert.equal(
     retryNoteText(leftDocsOnly),
     [
       ...LEFT_DOCS_ONLY_TEXT,
-      'open:',
-      '- The Tech writer asked: Which Node version?',
+      'about the list: it has what was open then, and what was answered in a round that never ended. All of it is part of the card. An answer of the user that names no question can be about it.',
+      'left from then:',
+      '- The Tech writer asked: Which Node version? Answer: 26',
       '- ana on the pull request: Why pnpm?',
     ].join('\n'),
   );
 });
 
-test('without anything open, the note says only that the card is no longer docs-only', () => {
+test('with nothing left from then, the note says only that the card is no longer docs-only', () => {
   assert.equal(retryNoteText({ ...leftDocsOnly, open: [] }), LEFT_DOCS_ONLY_TEXT.join('\n'));
 });
 

@@ -61,6 +61,21 @@ describe('the whole team starts once the user takes docs-only off', { concurrenc
     assert.match(progressOf(t), /^- temper: builds it as a docs-only chore\n[^]*^- temper: builds it as a chore$/m);
   });
 
+  test('and answers its second question: the Architect gets the first one with its answer too', async () => {
+    const FIRST = 'Which package manager do we name?';
+    const t = await docsOnlyChore([session(asksUser('tech-writer', FIRST)), session(asksUser('tech-writer', QUESTION))]);
+    await untilStopped(t);
+    await t.say('s', 'Answer: pnpm 12');
+    await pollUntil(t, () => t.needsYou('s').length === 2, 'the second question');
+    await untilStopped(t);
+    await takeDocsOnlyOff(t);
+    await answer(t);
+    const notes = await assertArchitectStarts(t, WRITER, WRITER);
+    const forArchitect = notes.slice(notes.indexOf('to: architect'));
+    assert.ok(forArchitect.includes(`The Tech writer asked: ${FIRST} Answer: pnpm 12`), notes);
+    assertHasQuestionAndAnswer(forArchitect);
+  });
+
   test('also when they do both after the poll has read the board', async () => {
     const t = await askedByWriter();
     let isDone = false;

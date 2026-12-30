@@ -1,4 +1,5 @@
 import type { CommentReader } from '../decisions/comment-round.ts';
+import { asSentence } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { cutTo } from '../ticket/needs-you.ts';
 import { inertOnGithub } from '../ticket/review-record.ts';
@@ -24,7 +25,6 @@ const BACKTICKS = /`/g;
 const RETURN = /\r\n?/g;
 // A character reference can stand for @ or #, and tildes can open a code block.
 const STILL_MARKUP = /&(?=#?\w+;)|~/g;
-const ENDS_SENTENCE = /[.?!]$/;
 
 export function readReply(comments: Comments, answers: readonly CommentAnswer[], reader: CommentReader): PrReply {
   const answered = comments.map(
@@ -124,8 +124,7 @@ function placeText({ file, line }: NonNullable<PrComment['place']>): string {
 }
 
 function sentence(words: string): string {
-  const text = inertWords(words);
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
+  return asSentence(inertWords(words));
 }
 
 function inertWords(words: string): string {
