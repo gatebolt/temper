@@ -50,7 +50,10 @@ export async function building(work, { card = {} } = {}) {
   return t;
 }
 
-export const inReview = (t) => pollUntil(t, () => t.columnNow('s') === 'In Review', 'the card to be in review');
+// Every role runs within this one wait, so on a busy computer it needs far longer than a wait for one role.
+const WHOLE_CARD = { tries: 4 * TRIES.tries };
+export const inReview = (t) =>
+  waitFor(async () => (await poll(t), t.columnNow('s') === 'In Review'), 'the card to be in review', WHOLE_CARD);
 export const promptOf = (t, worker) => t.prompts()[rolesThatRan(t).lastIndexOf(worker)];
 export const temperStartsAgain = (t) => { t.opts = { ...t.opts }; };
 
