@@ -24,7 +24,13 @@ import type {
   StuckHandoff,
   UnacceptedReport,
 } from './core/types.ts';
-import { changedByCardAndMain, mainChangesNotTaken, ownChanges, type MainInBranch } from './own-changes.ts';
+import {
+  changedByCardAndMain,
+  mainChangesNotTaken,
+  ownChanges,
+  withMergesOfMain,
+  type MainInBranch,
+} from './own-changes.ts';
 import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
@@ -239,7 +245,8 @@ function runOf(
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {
   const { startCommit, main, byOthers } = round;
-  const sinceStart = ownChanges(worktree, { from: startCommit, to: tree }, main, byOthers);
+  const notByRole = withMergesOfMain(worktree, startCommit, main.now, byOthers);
+  const sinceStart = ownChanges(worktree, { from: startCommit, to: tree }, main, notByRole);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

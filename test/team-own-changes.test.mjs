@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { changedByCardAndMain, mainChangesNotTaken, ownChanges } from '../lib/team/own-changes.ts';
+import { changedByCardAndMain, mainChangesNotTaken, ownChanges, withMergesOfMain } from '../lib/team/own-changes.ts';
 import { changesBetween } from '../lib/team/worktree-snapshots.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
@@ -168,6 +168,34 @@ test('main that others merged in while the round was paused is not its own', () 
   pushToMain({ 'b.ts': 'from main\n' });
   role('merge', '-q', '--no-edit', 'origin/main');
   assert.deepEqual(own('HEAD', [{ from, to: worktree.head() }]), [{ file: 'before.ts', status: 'A' }]);
+});
+
+test('its own merges of main are told apart from its own commits, before, between and after them', () => {
+  const { worktree, from, pushToMain, role, own } = roundAtWork({ earlierWork: { 'a.ts': textWith({ one: 'mine' }) } });
+  const mergeMain = (file, text) => {
+    const before = worktree.head();
+    pushToMain({ [file]: text });
+    role('merge', '-q', '--no-edit', 'origin/main');
+    return { from: before, to: worktree.head() };
+  };
+  commitFiles(worktree.path, { 'before.ts': 'by the role\n' });
+  const first = mergeMain('a.ts', textWith({ five: 'theirs' }));
+  const byUser = { from: first.to, to: commitFiles(worktree.path, { 'user.ts': 'by the user\n' }) };
+  commitFiles(worktree.path, { 'between.ts': 'by the role\n' });
+  const second = mergeMain('b.ts', 'from main\n');
+  commitFiles(worktree.path, { 'after.ts': 'by the role\n' });
+  const notByRole = withMergesOfMain(worktree.path, from, worktree.baseInBranch(), [byUser]);
+  assert.deepEqual(notByRole, [first, byUser, second]);
+  assert.deepEqual(own('HEAD', notByRole).map(({ file }) => file), ['after.ts', 'before.ts', 'between.ts']);
+});
+
+test('a merge of main by temper, while the round was paused, is counted once', () => {
+  const { worktree, from, pushToMain, role } = roundAtWork();
+  const before = commitFiles(worktree.path, { 'before.ts': 'by the role\n' });
+  pushToMain({ 'b.ts': 'from main\n' });
+  role('merge', '-q', '--no-edit', 'origin/main');
+  const byTemper = { from: before, to: worktree.head() };
+  assert.deepEqual(withMergesOfMain(worktree.path, from, worktree.baseInBranch(), [byTemper]), [byTemper]);
 });
 
 test('a run from before others committed has only changes of the role behind it', () => {

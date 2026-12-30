@@ -18,10 +18,39 @@ export function ownChanges(
   const unlikeMainNow = filesChanged(worktree, main.now, to);
   const notFromMain = changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
   if (byOthers.length === 0) return notFromMain;
-  const starts = [from, ...byOthers.map((range) => range.to)];
-  const ends = [...byOthers.map((range) => range.from), to];
-  const byRole = new Set(starts.flatMap((start, i) => [...filesChanged(worktree, start, ends[i])]));
+  const byRole = new Set(
+    rangesBetween({ from, to }, byOthers).flatMap((range) => [...filesChanged(worktree, range.from, range.to)]),
+  );
   return notFromMain.filter(({ file }) => byRole.has(file));
+}
+
+function rangesBetween({ from, to }: CommitRange, byOthers: readonly CommitRange[]): CommitRange[] {
+  const ends = [...byOthers.map((range) => range.from), to];
+  return [from, ...byOthers.map((range) => range.to)].map((start, i) => ({ from: start, to: ends[i] }));
+}
+
+// `byOthers` with the merges of main that the role made itself, up to its last commit. A file that the card had changed
+// before is like neither side after such a merge, so only this tells that the role changed nothing in it.
+export function withMergesOfMain(
+  worktree: string,
+  from: string,
+  main: string,
+  byOthers: readonly CommitRange[],
+): CommitRange[] {
+  return rangesBetween({ from, to: 'HEAD' }, byOthers).flatMap((range, i) => [
+    ...mergesOfMain(worktree, range, main),
+    ...byOthers.slice(i, i + 1),
+  ]);
+}
+
+function mergesOfMain(worktree: string, { from, to }: CommitRange, main: string): CommitRange[] {
+  const args = ['--first-parent', '--merges', '--parents', '--reverse', to, `^${from}`];
+  return runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split(' '))
+    .filter(([, , merged]) => isIn(worktree, merged, main))
+    .map(([merge, before]) => ({ from: before, to: merge }));
 }
 
 type ToUndo = { own: string[]; shared: string[] };
