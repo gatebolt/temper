@@ -15,19 +15,20 @@ const NAMES = cardNames({ ticket: 'KAN-3', title: 'Export csv' });
 const OWN_DESIGN = '.scratch/kan-3-export-csv/design.md';
 const OWN_TEXT = '## Files\n\n- README.md — change — says how\n';
 
+function update({ host, clone }) {
+  host.fetch();
+  host.fetchInto(clone);
+}
+
 function ticketOn(base, { onProject = {}, names = NAMES } = {}) {
-  const { ctx, host, clone, pushFiles } = cardRepo();
+  const { ctx, pushFiles } = cardRepo();
   pushFiles({ 'project.txt': 'of the project\n', ...onProject }, PROJECT);
-  const update = () => {
-    host.fetch();
-    host.fetchInto(clone);
-  };
-  update();
   const on = onBase(ctx, base);
+  update(on);
   const worktree = makeWorktree(on, names);
   const pushToProject = (files) => {
     pushFiles(files, PROJECT);
-    update();
+    update(on);
   };
   return { on, worktree, pushToProject };
 }
@@ -66,13 +67,29 @@ describe("a ticket's project has a design", () => {
   });
 });
 
-describe("the Architect of a ticket and the project's design", () => {
-  const PUT_BACK = {
-    refused: `${DESIGN}: it changed, but a ticket leaves the project's design as it is: put it back, and commit that`,
-  };
+const CRLF = { '.gitattributes': '* text eol=crlf\n' };
 
-  function designedTicket(base = PROJECT) {
-    const t = ticketOn(base, withDesign);
+// Two people each change another line, from the same commit, and one merges the other's work.
+function mergeTwoEdits({ on }, lines) {
+  const folder = join(on.clone, '..', 'two-edits');
+  git(on.clone, 'worktree', 'add', '-q', '--detach', folder, `origin/${PROJECT}`);
+  const start = git(folder, 'rev-parse', 'HEAD');
+  const first = commitFiles(folder, { [DESIGN]: ['FIRST', ...lines.slice(1)].join('\n') });
+  git(folder, 'checkout', '-q', start);
+  commitFiles(folder, { [DESIGN]: [...lines.slice(0, 5), 'LAST', ''].join('\n') });
+  git(folder, 'merge', '-q', '-m', 'merge the other edit', first);
+  git(folder, 'push', '-q', on.host.remote, `HEAD:${PROJECT}`);
+  update(on);
+}
+
+describe("the Architect of a ticket and the project's design", () => {
+  const putBack = ({ worktree }) => ({
+    refused: `${DESIGN}: it changed, but a ticket leaves the project's design as it is: ` +
+      `put back the text it has at commit ${worktree.baseInBranch().slice(0, 12)}, and commit that`,
+  });
+
+  function designedTicket(base = PROJECT, onProject = {}) {
+    const t = ticketOn(base, { onProject: { ...withDesign.onProject, ...onProject } });
     const mainAtStart = t.worktree.baseInBranch();
     commitFiles(t.worktree.path, { [OWN_DESIGN]: OWN_TEXT });
     const card = { slug: NAMES.slug, projectDesign: projectDesignFor(t.on, t.worktree) };
@@ -95,12 +112,43 @@ describe("the Architect of a ticket and the project's design", () => {
     ['deleted it on disk alone', (folder) => rmSync(join(folder, DESIGN))],
   ]) {
     test(`a report of one who ${what} is refused`, () => {
-      const { read, worktree } = designedTicket();
-      change(worktree.path);
-      assert.deepEqual(read(), PUT_BACK);
-      assert.deepEqual(read({ answer: 'Yes.' }), PUT_BACK, 'an answer alone too');
+      const t = designedTicket();
+      change(t.worktree.path);
+      assert.deepEqual(t.read(), putBack(t));
+      assert.deepEqual(t.read({ answer: 'Yes.' }), putBack(t), 'an answer alone too');
+    });
+
+    test(`and is refused where a checkout changes the ends of lines: ${what}`, () => {
+      const t = designedTicket(PROJECT, CRLF);
+      change(t.worktree.path);
+      assert.deepEqual(t.read(), putBack(t));
     });
   }
+
+  test('a checkout that changes the ends of lines is no change', () => {
+    const { read, worktree } = designedTicket(PROJECT, CRLF);
+    assert.equal(worktree.readOnDisk(DESIGN), DESIGN_TEXT.replace('\n', '\r\n'));
+    assert.deepEqual(read(), { designFiles: ['README.md'] });
+  });
+
+  test('two edits of the design that git merged on the project branch are no change', () => {
+    const lines = ['first', '2', '3', '4', '5', 'last', ''];
+    const t = designedTicket(PROJECT, { [DESIGN]: lines.join('\n') });
+    mergeTwoEdits(t, lines);
+    t.worktree.mergeBase();
+    assert.equal(t.worktree.read(DESIGN), ['FIRST', ...lines.slice(1, 5), 'LAST', ''].join('\n'));
+    assert.deepEqual(t.read(), { designFiles: ['README.md'] });
+  });
+
+  test('the text that the refusal names puts it right, also once the project has a newer design', () => {
+    const { read, worktree, pushToProject } = designedTicket();
+    commitFiles(worktree.path, { [DESIGN]: 'mine\n' });
+    pushToProject({ [DESIGN]: 'A newer design.\n' });
+    const [, commit] = /at commit ([0-9a-f]+)/.exec(read().refused);
+    git(worktree.path, 'checkout', '-q', commit, '--', DESIGN);
+    git(worktree.path, 'commit', '-q', '-m', 'put it back');
+    assert.deepEqual(read(), { designFiles: ['README.md'] });
+  });
 
   test('a change that came in from the project branch in the round is no change of the Architect', () => {
     const { read, worktree, pushToProject } = designedTicket();

@@ -1,4 +1,4 @@
-import { runGit } from '../safe-git.ts';
+import { IGNORE_NESTED_CHANGES, runGit } from '../safe-git.ts';
 import { isPathInRepo } from './core/paths.ts';
 
 const BLOB_ENTRY = /^\d+ blob /;
@@ -10,6 +10,13 @@ export function committedFile(worktree: string, commit: string, file: string): s
   if (!isPathInRepo(file)) return null;
   const entry = git(worktree, ['ls-tree', '-z', commit, '--', file]);
   return BLOB_ENTRY.test(entry) ? git(worktree, ['cat-file', 'blob', `${commit}:${file}`]) : null;
+}
+
+// In the branch or on disk. git compares the file on disk, as a checkout can change the ends of its lines.
+export function isChangedSince(worktree: string, commit: string, file: string): boolean {
+  const inBranch = git(worktree, ['diff-tree', '-r', '--name-only', commit, 'HEAD', '--', file]);
+  const onDisk = git(worktree, ['status', '--porcelain', '--untracked-files=all', IGNORE_NESTED_CHANGES, '--', file]);
+  return inBranch !== '' || onDisk !== '';
 }
 
 export function committedFilesIn(worktree: string, commit: string, folder: string): { path: string; bytes: Buffer }[] {

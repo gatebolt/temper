@@ -1,3 +1,4 @@
+import { isChangedSince } from './card-branch.ts';
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { builtAsIn } from './core/decisions/built-as.ts';
@@ -25,6 +26,7 @@ import {
 } from './core/plan.ts';
 import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
 import { splitOf } from './core/roles/tech-lead.ts';
+import { COMMIT_LENGTH } from './core/ticket/progress.ts';
 import { ROLE_NAMES, type DoneHandoff, type Note, type Refusal, type Role } from './core/types.ts';
 import type { Round } from './round.ts';
 
@@ -115,9 +117,10 @@ export function readPlanning(
 // Compared with the base that the branch has now, as that can have a newer design than when the round began.
 function changedProjectDesign({ projectDesign: file }: CardOnTeam, worktree: CardWorktree): string | null {
   if (file === null) return null;
-  const ofProject = worktree.lastText(file, worktree.baseInBranch());
-  if (worktree.read(file) === ofProject && worktree.readOnDisk(file) === ofProject) return null;
-  return `${file}: it changed, but a ticket leaves the project's design as it is: put it back, and commit that`;
+  const base = worktree.baseInBranch();
+  if (!isChangedSince(worktree.path, base, file)) return null;
+  const putBack = `put back the text it has at commit ${base.slice(0, COMMIT_LENGTH)}, and commit that`;
+  return `${file}: it changed, but a ticket leaves the project's design as it is: ${putBack}`;
 }
 
 function readCardDesign(
