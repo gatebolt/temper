@@ -18,6 +18,9 @@ function shownTreeIn(text: string): string {
   return tree.replaceAll(new RegExp(`^${indent}`, 'gm'), '');
 }
 
+const toldAbout = (key: string): string =>
+  new RegExp(`^- \`${key}\`[\\s\\S]*?(?=^- |^$)`, 'm').exec(PROJECT_COMMAND)?.[0] ?? assert.fail(`nothing on ${key}`);
+
 const idOf = (ticket: string): string => ticket.replace('KAN-', 'id-');
 
 function describedAs(number: number, type: string): string {
@@ -84,6 +87,12 @@ describe('a mistake with the QA cards is named on its card, with what puts it ri
     assert.match(problems[0].putRight[0], /directly under this Initiative/);
   });
 
+  test('the card to make goes in Backlog before the go, though the words for a running project say Ready', () => {
+    const { problems } = check(without(planned(), 10));
+    assert.match(problems[0].putRight[0], /in Ready/);
+    assert.match(toldAbout('problems'), /in Backlog/);
+  });
+
   test('an Epic of two tickets without one, and so no tests in the whole project', () => {
     const { problems } = check(without(planned(), 8));
     assert.deepEqual(
@@ -119,6 +128,49 @@ describe('cards that would wait for ever are named', () => {
       assert.deepEqual(ticketsIn(neverStart), ['KAN-9', 'KAN-10', 'KAN-6', 'KAN-7', 'KAN-8']);
     });
   }
+});
+
+describe('what else holds cards up is named, and the command tells of that cause', () => {
+  const noType = { type: null, blockedBy: [], id: 'id-20', number: 20, ticket: 'KAN-20' };
+  const besideQaCard = planned()
+    .map((card) => ({ ...card, ...noType }))
+    .filter(({ title }) => title === 'Add a link');
+  const causes: [string, Card[], string[], RegExp][] = [
+    ['Paused on the Initiative', planned({ 1: { labels: ['Paused'] } }), IN_ORDER, /`Paused`/],
+    ['Paused on a ticket', planned({ 7: { labels: ['Paused'] } }), ['KAN-7', 'KAN-8', 'KAN-9', 'KAN-10'], /`Paused`/],
+    ['a card without a type', [...planned(), ...besideQaCard], ['KAN-8', 'KAN-9', 'KAN-10'], /without a type/],
+    ['a ticket in Grilling', planned({ 7: { column: 'Grilling' } }), ['KAN-7', 'KAN-8', 'KAN-9', 'KAN-10'], /Grilling/],
+    [
+      'a ticket in In Review',
+      planned({ 7: { column: 'In Review' } }),
+      ['KAN-7', 'KAN-8', 'KAN-9', 'KAN-10'],
+      /In Review/,
+    ],
+  ];
+  for (const [what, cards, held, told] of causes) {
+    test(what, () => {
+      const { problems, neverStart } = check(cards);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(ticketsIn(neverStart).sort(), [...held].sort());
+      assert.match(toldAbout('neverStart'), told);
+    });
+  }
+});
+
+test('a Docker Story that blocks the gates Story, both before every Epic, is built first', () => {
+  const [initiative, ...cards] = planned({
+    3: { blockedBy: ['id-2', 'id-20', 'id-21'] },
+    5: { blockedBy: ['id-2', 'id-3', 'id-20', 'id-21'] },
+    9: { blockedBy: ['id-2', 'id-3', 'id-5', 'id-20', 'id-21'] },
+    10: { blockedBy: ['id-2', 'id-3', 'id-5', 'id-9', 'id-20', 'id-21'] },
+  });
+  const story = { ...cards[0], type: 'story', labels: [] };
+  const gates = { ...story, id: 'id-20', number: 20, position: 20, ticket: 'KAN-20', blockedBy: ['id-2', 'id-21'] };
+  const docker = { ...story, id: 'id-21', number: 21, position: 21, ticket: 'KAN-21', blockedBy: ['id-2'] };
+  const { problems, order, neverStart } = checkTree([initiative, ...cards, gates, docker], initiative);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(neverStart, []);
+  assert.deepEqual(ticketsIn(order), ['KAN-2', 'KAN-21', 'KAN-20', ...IN_ORDER.slice(1)]);
 });
 
 describe('what a card says is read as it will be when its turn comes', () => {

@@ -905,12 +905,13 @@ that file, so you merge one near the start. A change of `.claude/temper.md` does
 lists each ticket with its small pull request, the bugs fixed on the way and what the reviews left
 open.
 
-- The Initiative moves to In Review once GitHub's checks are green. Merge the pull request, and it
-  moves to Done. Close it, and it moves to Backlog.
+- The Initiative moves to In Review once GitHub's checks are green, or once two looks have found
+  none. Merge the pull request, and it moves to Done. Close it, and it moves to Backlog.
 - temper doesn't read comments on it yet. For a change, make a card in Ready under the Initiative.
-- While a card of the project is not Done, the pull request is a draft and the Initiative is in In
-  Progress. So it is after a new card of yours, a conflict with main, or red checks. For red checks
-  temper makes a Bug card. After it, the last QA card has its turn again.
+- While a card of the project is not Done, the pull request is a draft, where your GitHub plan has
+  drafts, and the Initiative is in In Progress. So it is after a new card of yours, a conflict with
+  main, or red checks. For red checks temper makes a Bug card. After it, the last QA card has its
+  turn again.
 
 #### Docs-only Chores
 
@@ -1432,7 +1433,8 @@ go on, unless no step was done yet: then it is built from the start.
   moves it to Blocked instead, with the end of the failed log in a comment of its own. While
   that check still runs on main, temper waits for it. With no CI at all, the card moves to
   In Review once two checks have found none. A card that you moved to Backlog or Done stays
-  there.
+  there. A project's ticket doesn't wait in In Review: temper merges it into the project branch
+  then, unless it [is left to you](#how-a-project-is-built).
 - **Upkeep that keeps failing.** When following a PR fails the same way five
   times in a row over at least 15 minutes (a token missing a permission, say), its
   card goes to Blocked with a NEEDS YOU comment naming the error, and the error

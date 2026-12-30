@@ -161,13 +161,12 @@ said so.
       says what to change: revise the design, show it again and ask again.
    3. On yes, the tree's last ticket is a Chore titled `Record the architecture`,
       with the Initiative as its `parent` and the label `docs-only`
-      (`card-label --json '{"ref":"#9","name":"docs-only"}'`). Every Epic, and
-      every other ticket directly under the Initiative, blocks it. Its body says to
-      write `docs/architecture.md` from the code as it was built, and an ADR for
-      each decision under `## Design` in the format of
+      (`card-label --json '{"ref":"#9","name":"docs-only"}'`). Make it after the
+      other tickets: every Epic, and every other ticket directly under the
+      Initiative, blocks it. Its body says to write `docs/architecture.md` from
+      the code as it was built, and an ADR for each decision under `## Design` in
+      the format of
       `mattpocock-skills:domain-modeling`. Copy those decisions into its body.
-      Never make such a card first: until the project is built, its design is the
-      only one.
 
    Done when the user has said yes to the design, or the kind doesn't need one.
 5. After each round, update the Initiative's grill record
@@ -179,12 +178,14 @@ said so.
      `## What you get` is a list with one plain line for each thing that the user
      can do or notice afterwards. temper copies it into the last pull request.
    - **Epic:** goal, scope, Constraints.
-   - **Story:** user-story line, acceptance criteria, Out of scope, Constraints, task
-     checklist, blocked by / blocks, Decisions, activity log, branch name, and review record.
+   - **Story** and **Improvement:** user-story line, acceptance criteria, Out of
+     scope, Constraints, task checklist, blocked by / blocks, Decisions, activity log,
+     branch name, and review record.
    - **Spike:** question, investigation, decision, affected cards.
-   - **Bug:** repro, expected vs actual, Out of scope, Constraints, root cause,
-     regression-test link.
-   - **Chore:** scope, Out of scope, Constraints, task checklist, Decisions, review record.
+   - **Bug:** repro, expected vs actual, acceptance criteria, Out of scope,
+     Constraints, root cause, regression-test link.
+   - **Chore:** scope, acceptance criteria, Out of scope, Constraints, task checklist,
+     Decisions, review record.
 
    Constraints are the grill decisions that bind the card, each with its reason,
    copied word for word from the Initiative's grill record. Out of scope says what
@@ -193,7 +194,7 @@ said so.
    its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
    `type:spike`, `type:chore`, `type:improvement` or `type:qa`.
    Acceptance criteria are checkboxes under `## Acceptance criteria`, numbered
-   in order from C1, on every card that has them. On the card the heading starts
+   in order from C1, on every ticket but a Spike. On the card the heading starts
    the line:
 
    ```markdown
@@ -258,7 +259,8 @@ said so.
    short of the standard (a `- Gates: none` line always does), and a Docker Story,
    only when the app runs a service or needs one and there is no compose file. Each
    has the Initiative as its `parent`, the Story contents of step 5 and type
-   `story`, and blocks every Epic.
+   `story`, and blocks every Epic. With both, the Docker Story blocks the gates Story,
+   whose `Gates:` line needs the compose file.
 
    temper builds no ticket but a docs-only Chore in a repo without
    `.claude/skills/qa/SKILL.md`, which says how to start the app and try it. Look on
@@ -284,9 +286,10 @@ said so.
    ```
 
    The ticket that first makes the app start then has a criterion that `## Run it`
-   in `README.md` says how to start, reach and stop it. In an existing repo whose
-   README doesn't say that yet, this Chore writes the section too, and the grill
-   settles what it says.
+   in `README.md` says how to start, reach and stop it. In an existing repo
+   with an app to start, whose README has no `## Run it` that says so, this Chore
+   writes that section too, with a second criterion for it, and the grill settles
+   what it says.
 
    The grill can rule out any other temper standard the same way, as a Constraint
    with its reason. Test-first and the 90% changed-line coverage are never ruled out.
@@ -299,7 +302,8 @@ said so.
      Epic blocks it. An Epic with one ticket gets none.
    - **The project** always gets one last one, titled
      `QA: e2e test of the whole project`, with the Initiative as its `parent`. Every
-     Epic, and every ticket directly under the Initiative, blocks it. Its body says
+     Epic, and every ticket directly under the Initiative, blocks it. When an
+     Epic has a QA card, the body of this last one says
      *Runs the tests of every Epic's QA card again, once everything else is Done.*
      Give it tests of its own when a user's path goes through more than one Epic,
      and always when no Epic has a QA card. Without such tests, it has no
@@ -348,10 +352,19 @@ Run `tree-check --json '{"initiative":"#1"}'`. It changes nothing, and looks at 
 tree with the code that will build it:
 
 - `problems`: put each right on its card, and run it again until there are none.
-- `neverStart`, once there are no problems: these cards wait for each other for
-  ever. Correct their `blocks` links with the user, who removes a wrong one in
-  Kaneo, and run it again.
-- `order`: the order in which temper builds the cards.
+  Make a missing card in Backlog, also where it says Ready.
+- `neverStart`, once there are no problems: these cards can't start as the tree is
+  now. Find the cause, put it right with the user, and run it again:
+  - `blocks` links that make a card wait for itself: the user removes the wrong one
+    in Kaneo;
+  - the label `Paused` on the card or above it;
+  - a card without a type beside a QA card: move it to Done or out of the project;
+  - a card in Grilling, or in a column that isn't temper's;
+  - a card in In Review, Testing or Blocked, in a project that already runs: it may
+    stay in the list, with what waits for it.
+- `order`: the order in which temper builds the cards. Show it with the tree. With
+  `Record the architecture` anywhere but right before the last QA card, its links
+  are missing.
 
 Then show the user:
 

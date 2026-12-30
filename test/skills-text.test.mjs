@@ -28,16 +28,21 @@ test('check keeps the full panel as its default and offers a light one', () => {
 
 const project = () => command('project').replace(/\n\s*/g, ' ');
 
-test('the grill writes Constraints and Out of scope on every story, bug and chore', () => {
-  const a = project();
-  for (const type of ['Story', 'Bug', 'Chore']) {
-    const start = a.indexOf(`**${type}:**`);
-    assert.ok(start >= 0, type);
-    const ends = [a.indexOf('- **', start + 4), a.indexOf('. Constraints are', start)].filter((i) => i > 0);
-    const entry = a.slice(start, Math.min(...ends));
-    assert.match(entry, /Out of scope/, type);
-    assert.match(entry, /Constraints/, type);
+function contentsOf(type) {
+  const text = project();
+  const lists = text.slice(text.indexOf("Fill each card's contents"), text.indexOf('Constraints are the grill decisions'));
+  const entry = lists.split(/ - (?=\*\*)/).find((item) => item.split(':**')[0].includes(`**${type}`));
+  return entry ?? assert.fail(`no contents for ${type}`);
+}
+
+test('the grill writes acceptance criteria, Constraints and Out of scope on every ticket but a Spike', () => {
+  for (const type of ['Story', 'Improvement', 'Bug', 'Chore']) {
+    assert.match(contentsOf(type), /acceptance criteria/, type);
+    assert.match(contentsOf(type), /Out of scope/, type);
+    assert.match(contentsOf(type), /Constraints/, type);
   }
+  const a = project();
+  assert.match(a, /under `## Acceptance criteria`[^.]* on every ticket but a Spike\./);
   assert.match(a, /Constraints[^.]*copied word for word from the Initiative's grill record/);
 });
 
@@ -57,9 +62,7 @@ test('the grill can rule out a standard, but never test-first or coverage', () =
 
 test('the Epic card carries Constraints, and the service decision is settled for every ask', () => {
   const a = project();
-  const start = a.indexOf('**Epic:**');
-  const entry = a.slice(start, a.indexOf('- **Story:**', start));
-  assert.match(entry, /Constraints/);
+  assert.match(contentsOf('Epic'), /Constraints/);
   assert.match(a, /For every ask, a new app or an existing repo, the grill settles and records one decision first/);
   assert.match(a, /For a new app, the first epic is Foundations/);
 });
@@ -1091,6 +1094,17 @@ test('the test on a QA card that project shows is the one that temper reads', ()
 
 test('the QA file that project writes is a skill that Claude Code can load', () => {
   assert.match(exampleWith(command('project'), 'name: qa'), /^---\nname: qa\ndescription: \S.*\n---\n/);
+});
+
+test('the README section that the QA file points to is written in a repo that lacks it', () => {
+  const [section] = exampleWith(command('project'), 'name: qa').match(/`## [^`]+`(?= in `README\.md`)/);
+  const existingRepo = project().match(/In an existing repo[^.]*whose README[^.]*\./)[0];
+  assert.ok(existingRepo.includes(`has no ${section}`), existingRepo);
+  assert.match(existingRepo, /a second criterion/);
+});
+
+test('project says which goes first of the Docker Story and the gates Story', () => {
+  assert.match(project(), /the Docker Story blocks the gates Story/);
 });
 
 test('project asks about every vague word in a test, and checks the tree before the go', () => {
