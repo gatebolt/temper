@@ -3,7 +3,7 @@ import { readAcceptedReport } from '../handoff.ts';
 import { roleAtWork } from '../parties.ts';
 import { readAcceptedPlan } from '../plan.ts';
 import type { DoneHandoff, HandoffName, QuestionHandoff, Refusal } from '../types.ts';
-import type { CardEvent, CommitRange, Progress, Worker } from './history.ts';
+import type { CardEvent, CommitRange, LandingFailure, Progress, Worker } from './history.ts';
 
 export type BranchReports = {
   base: string; // the newest main commit in the branch
@@ -81,9 +81,11 @@ export function newestCommit(events: Events, { base, fullCommit }: BranchReports
   return [...new Set([base, ...inBranch])].at(-1) ?? base;
 }
 
-function endsOf(range: CommitRange | null): string[] {
-  return range === null ? [] : [range.from, range.to];
+function endsOf(range: CommitRange | null | undefined): string[] {
+  return range == null ? [] : [range.from, range.to];
 }
+
+const failedAt = (failure: LandingFailure) => (failure.reason === 'ci-failed' ? [failure.commit] : []);
 
 function commitsOf(event: CardEvent): string[] {
   switch (event.kind) {
@@ -99,10 +101,12 @@ function commitsOf(event: CardEvent): string[] {
       return [event.soFar.startCommit, event.tip];
     case 'piece-dropped':
       return endsOf(event.undone);
+    case 'base-merged':
+      return endsOf(event.intoRound);
     case 'others-committed':
       return [event.from, event.to];
     case 'landing-failed':
-      return event.failure.reason === 'ci-failed' ? [event.failure.commit] : [];
+      return failedAt(event.failure);
     default:
       return [];
   }

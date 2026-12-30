@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { startFakeKaneo } from './fake-kaneo.mjs';
 import { makeRepo } from './git-fixture.mjs';
 import { hermeticEnv, hermeticGit, sealProcessEnv } from './hermetic.mjs';
 import { ENGINEER_HANDOFF_PATH } from './review-input.ts';
+import { fakeSafetyNet } from './safety-net.mjs';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
 
@@ -44,13 +45,6 @@ export async function closeRoleRigs() {
   // Settled, so that a stop that rejects still leaves the fake Kaneo closed.
   await Promise.allSettled([...started].map((session) => session.stop()));
   await kaneo.close();
-}
-
-function fakeSafetyNet(base) {
-  const bin = join(base, 'safety-net', 'node_modules', 'cc-safety-net', 'dist', 'bin');
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'cc-safety-net.js'), '');
-  return join(base, 'safety-net');
 }
 
 function repoWithWorktree(base, files) {

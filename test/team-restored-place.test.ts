@@ -54,6 +54,12 @@ test('a clear place is as it was', () => {
   assert.equal(eventsToGoOnFrom(walkOf(events), STOPPED), events);
 });
 
+test('a Check at work keeps its place, though main is merged first', () => {
+  const toCheck = before('check card r1');
+  const events: CardEvent[] = [...toCheck, { kind: 'stopped', soFar }];
+  assert.equal(eventsToGoOnFrom(walkOf(events), atWork(stepAfter(toCheck))), events);
+});
+
 test('an unclear place starts the round of the next role where the proof ends', () => {
   const { model, reason } = ENGINEER;
   const events = eventsToGoOnFrom(walkOf(TO_ENGINEER, { unclear: 'its report is gone' }), BETWEEN);

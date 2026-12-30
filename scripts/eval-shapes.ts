@@ -108,6 +108,7 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   },
   'memory-full': { tokens: isSizeOrNull, commits: isTextOrNull },
   'task-split': {},
+  'no-tests-planned': {},
   'card-split': {
     pieces: (value) => Array.isArray(value) && value.every((piece) => hasFields(piece, PIECE_FIELDS)),
     criteria: isFilledTextList,

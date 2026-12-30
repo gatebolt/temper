@@ -176,3 +176,26 @@ test('a run from before others committed has only changes of the role behind it'
   const to = commitFiles(worktree.path, { 'user.ts': 'by the user\n' });
   assert.deepEqual(own(from, [{ from, to }]), [{ file: 'before.ts', status: 'A' }]);
 });
+
+test('what the newest merges of main brought goes back to the first commit that is no merge of main', () => {
+  const { worktree, from, pushToMain, role } = roundAtWork();
+  const brought = () => worktree.broughtByMain(from);
+  const mergeMain = (text) => {
+    pushToMain({ 'b.ts': text });
+    assert.deepEqual(worktree.mergeBase().conflicts, []);
+  };
+  assert.equal(brought(), null);
+  commitFiles(worktree.path, { 'a.ts': textWith({ five: 'mine' }) });
+  const before = worktree.head();
+  assert.equal(brought(), null);
+  mergeMain('from main\n');
+  mergeMain('more from main\n');
+  const newest = worktree.head();
+  assert.deepEqual(brought(), { from: before, to: newest });
+  assert.equal(worktree.broughtByMain(newest), null);
+  role('checkout', '-q', '-b', 'side');
+  commitFiles(worktree.path, { 'c.ts': 'aside\n' });
+  role('checkout', '-q', '-');
+  role('merge', '-q', '--no-ff', '--no-edit', 'side');
+  assert.equal(brought(), null);
+});

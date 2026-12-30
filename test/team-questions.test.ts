@@ -89,6 +89,8 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
   return { kind: 'answered', ...accepted(expert, { fields }) };
 }
 
+const MAIN_MERGED: CardEvent = { kind: 'base-merged' };
+
 function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
   const step = nextStep({ plan, events });
   assertGoesOnTheSame({ plan, events });
@@ -757,9 +759,10 @@ test('main is merged again before QA when others commit between that merge and Q
   assert.equal(stepAfter([...merged, ...STOPPED_BETWEEN_ROUNDS, BY_USER]).kind, 'merge-base');
 });
 
-for (const [judge, afterwards] of [
-  ['qa card r1', ['merge-base', 'qa card r2', 'clear-scratch', 'check card r1', 'land']],
-  ['check card r1', TESTED_AND_CHECKED],
+// Main is merged before a stopped card goes on with its Check.
+for (const [judge, merges, afterwards] of [
+  ['qa card r1', [], ['merge-base', 'qa card r2', 'clear-scratch', 'check card r1', 'land']],
+  ['check card r1', [MAIN_MERGED], TESTED_AND_CHECKED],
 ] as const) {
   test(`${judge}, stopped while others commit code, ends its own round, and then QA and the Check look at that code`, () => {
     const before = during(judge, follow(twoTasks));
@@ -770,9 +773,9 @@ for (const [judge, afterwards] of [
       { kind: 'user-answered', answer: REPLY, comments: ['m1'] },
       BY_USER,
     ];
-    const step = roleAfter(goesOn);
+    const step = roleAfter([...goesOn, ...merges]);
     assert.deepEqual([nameOf(step), answersTo(step)[0].answer, step.soFar], [judge, REPLY, withNewTries(soFar)]);
-    assert.deepEqual(orderUntilLanding(goesOn), [judge, ...afterwards]);
+    assert.deepEqual(orderUntilLanding(goesOn), [...merges.map(() => 'merge-base'), judge, ...afterwards]);
   });
 
   test(`${judge} that asked the user gets the answer first, though others committed code meanwhile`, () => {
@@ -781,7 +784,7 @@ for (const [judge, afterwards] of [
     const goesOn: CardEvent[] = [...asked, { kind: 'user-answered', answer: REPLY, comments: ['m1'] }, BY_USER];
     const order = orderUntilLanding(goesOn);
     assert.deepEqual(order.slice(-1 - afterwards.length), [judge, ...afterwards]);
-    const asker = roleAfter(judge.startsWith('check') ? [...goesOn, { kind: 'scratch-cleared' }] : goesOn);
+    const asker = roleAfter(judge.startsWith('check') ? [...goesOn, ...merges, { kind: 'scratch-cleared' }] : goesOn);
     assert.deepEqual([nameOf(asker), answersTo(asker)[0].answer], [judge, REPLY]);
   });
 }
@@ -792,6 +795,7 @@ test('an expert that stopped while it answered the Check goes on, then the Check
   const stop: CardEvent = { kind: 'stopped', soFar: soFarOf(roleAfter(asked)) };
   assert.deepEqual(orderUntilLanding([...asked, stop, { kind: 'retried' }, BY_USER]), [
     'architect card r2',
+    'merge-base',
     'clear-scratch',
     'check card r1',
     ...TESTED_AND_CHECKED,
@@ -1094,6 +1098,10 @@ function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | nul
   events.push({ kind: 'stopped', soFar }, saidByUser(chance));
   const isInRound = (soFar ?? step.soFar) !== null;
   if (isInRound && chance.happens(0.5)) events.push(BY_USER);
+  if (step.role === 'check') {
+    assert.equal(nextStep({ plan, events }).kind, 'merge-base');
+    events.push(MAIN_MERGED);
+  }
   const next = nextStep({ plan, events });
   assert.ok(next.kind === 'run', next.kind);
   assert.deepEqual([nameOf(next), next.note], [nameOf(step), step.note]);

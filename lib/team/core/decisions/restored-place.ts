@@ -33,8 +33,11 @@ function withLook(events: Events, walk: Walk, what: string): Events {
   return [...events, stopAtProof(walk, events), { kind: 'place-unclear', what }];
 }
 
+// The merge of main that a stopped Check waits for comes before the Check itself.
 function isNext({ role, task, round }: Extract<Now, { kind: 'role' }>['worker'], { progress }: Walk): boolean {
-  const step = nextStep(progress);
+  const first = nextStep(progress);
+  const merged: Events = [...progress.events, { kind: 'base-merged' }];
+  const step = first.kind === 'merge-base' ? nextStep({ ...progress, events: merged }) : first;
   return step.kind === 'run' && step.role === role && step.task === task && step.round === round;
 }
 

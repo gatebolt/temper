@@ -23,6 +23,7 @@ import {
   newestOfBranch,
   nulSeparated,
 } from './mirror-git.ts';
+import { broughtByMain } from './own-changes.ts';
 import { commitOfUndo } from './undo-commit.ts';
 import {
   deleteInside,
@@ -173,6 +174,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafeClone(ctx);
       return safeGit(ctx.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
     },
+    broughtByMain: (since) => broughtByMain(worktree.path, since, fetchedMain(ctx)),
     isCodeChanged(from, to) {
       refuseUnsafe();
       return changesBetween(worktree.path, from, to).length > 0;

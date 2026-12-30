@@ -1,5 +1,5 @@
 import { taskText } from '../parties.ts';
-import type { PlanTask } from '../plan.ts';
+import { isPlannedWithoutTests, type PlanTask } from '../plan.ts';
 import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Model, TaskRef } from '../types.ts';
@@ -98,6 +98,7 @@ export function nextStep({ plan, events }: Progress): Step {
     reason,
     answers,
     isFromSplit: isFromSplit(events, step.task),
+    isWithoutTests: isPlannedWithoutTests(plan, step.task),
     cardSplit,
     builtAs: builtAsIn(events),
     rootCause: rootCauseIn(events),
@@ -129,13 +130,12 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
     cardFixStep(plan, events) ??
     docsStep(events) ??
     qaStep(events) ??
-    checkStep(events) ??
-    landStep(events)
+    checkStep(events) ?? { kind: 'land' }
   );
 }
 
 function stepOfDocsOnly(events: Events): Step {
-  const step = docsOnlyStep(events) ?? mergeStep(events) ?? checkStep(events) ?? landStep(events);
+  const step = docsOnlyStep(events) ?? mergeStep(events) ?? checkStep(events) ?? { kind: 'land' };
   return step.kind === 'run' ? { ...step, reason: WHY_ONLY_TEXT } : step;
 }
 
@@ -280,10 +280,10 @@ function mergeStep(events: Events): Step | null {
 }
 
 function checkStep(events: Events): Step | null {
-  const doubt = ofThisRoute(events, openDoubt(events));
-  // What the user put right on main has to reach the branch.
-  if (doubt !== null && !isBaseMergedAfter(events, doubt.at)) return { kind: 'merge-base' };
+  // What the user put right on main has to reach the branch, its gates included.
+  if (hasStoppedSinceMerge(events)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
+  const doubt = ofThisRoute(events, openDoubt(events));
   const checked = ofThisRoute(events, lastRound(events, 'check', 'card'));
   if (doubt === null && hasPassedSinceLastChange(events, checked)) return null;
   const last = (doubt ?? checked)?.round.handoff;
@@ -296,11 +296,9 @@ function hasPassedSinceLastChange(events: Events, checked: PlacedRound | null): 
   return checked !== null && checked.at > lastChangeAt(events) && !isFailing(checked.round.handoff);
 }
 
-// What stopped the card after the Check can have been put right on main.
-function landStep(events: Events): Step {
-  const stop = { at: lastStopAt(events) };
-  const hasStopped = isLater(stop, lastRound(events, 'check', 'card'));
-  return { kind: hasStopped && !isBaseMergedAfter(events, stop.at) ? 'merge-base' : 'land' };
+function hasStoppedSinceMerge(events: Events): boolean {
+  const stoppedAt = lastStopAt(events);
+  return stoppedAt !== -1 && !isBaseMergedAfter(events, stoppedAt);
 }
 
 function engineerStep(

@@ -7,7 +7,12 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkClaude, checkGh, checkNode, checkPlatform, PLATFORM_REFUSAL } from '../lib/preflight.cjs';
+import { SAFETY_NET_VERSION } from '../lib/safety-net.ts';
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { startFakeKaneo } from './helpers/fake-kaneo.mjs';
+import { makeRepo } from './helpers/git-fixture.mjs';
+import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
+import { REFUSES_ENV_FILES } from './helpers/safety-net.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'temper-preflight');
@@ -189,4 +194,62 @@ test('creds goes through HTTP_PROXY when one is set', async () => {
     await new Promise((resolve) => proxy.close(resolve));
     await fake.close();
   }
+});
+
+const SETTINGS = (gates) => `# temper\n\n- Install: none\n- Gates: ${gates}\n`;
+
+function repoToSetUp() {
+  const base = tempDir('temper-preflight-gates-');
+  const repo = makeRepo(join(base, 'repo'));
+  const draft = join(base, 'draft.md');
+  const script = join(base, 'script.js');
+  writeFileSync(script, REFUSES_ENV_FILES);
+  // The fake npm leaves what an install of the pinned version leaves.
+  fakeBin(join(base, 'bin'), 'npm', `#!/bin/sh
+pkg="$3/node_modules/cc-safety-net"
+mkdir -p "$pkg/dist/bin"
+printf '{ "version": "${SAFETY_NET_VERSION}" }' > "$pkg/package.json"
+cp '${script}' "$pkg/dist/bin/cc-safety-net.js"
+`);
+  const env = hermeticEnv(base, { PATH: `${join(base, 'bin')}:${process.env.PATH}`, HOME: join(base, 'home') });
+  const gates = (text) => {
+    writeFileSync(draft, text);
+    return spawnSync(process.execPath, [BIN, 'gates', draft], { cwd: repo, env, encoding: 'utf8' });
+  };
+  return { repo, gates };
+}
+
+test('gates says OK when both guards let every gate through, and leaves the repo as it was', () => {
+  const { repo, gates } = repoToSetUp();
+  const r = gates(SETTINGS('pnpm lint; pnpm test'));
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'OK\n', '']);
+  assert.equal(hermeticGit(['-C', repo, 'worktree', 'list']).toString().trim().split('\n').length, 1);
+  assert.equal(hermeticGit(['-C', repo, 'status', '--porcelain']).toString(), '');
+});
+
+test('gates names each gate that a guard refuses, which guard, and why', () => {
+  const { gates } = repoToSetUp();
+  const r = gates(SETTINGS('[ -f .env ] || cp .env.example .env; temper status; pnpm test'));
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, [
+    '[ -f .env ] || cp .env.example .env',
+    'refused by CC Safety Net: Access to a sensitive path is not allowed. (rule secret.basename.env)',
+    'temper status',
+    "refused by temper's own guard: temper is the watcher's, never a card session's",
+    '',
+  ].join('\n'));
+});
+
+test('gates that are none are OK, and a draft without a Gates line is refused', () => {
+  const { gates } = repoToSetUp();
+  assert.deepEqual([gates(SETTINGS('none')).status, gates('# temper\n').status], [0, 1]);
+  assert.match(gates('# temper\n').stderr, /no "- Gates:" line/);
+  assert.match(gates(SETTINGS(';')).stderr, /names no command/);
+});
+
+test('a check of the gates that was killed is cleared by the next one', () => {
+  const { repo, gates } = repoToSetUp();
+  hermeticGit(['-C', repo, 'worktree', 'add', '-q', '--detach', '--lock', join(repo, '.claude', 'worktrees', 'gate-check')]);
+  assert.equal(gates(SETTINGS('pnpm test')).stdout, 'OK\n');
+  assert.equal(hermeticGit(['-C', repo, 'worktree', 'list']).toString().trim().split('\n').length, 1);
 });

@@ -3,7 +3,13 @@ import { test } from 'node:test';
 import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
 import { builtAsIn } from '../lib/team/core/decisions/built-as.ts';
 import { mustChangeDocs } from '../lib/team/core/decisions/docs-only-steps.ts';
-import type { BuiltAsEvent, CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
+import type {
+  BuiltAsEvent,
+  CardEvent,
+  CommitRange,
+  LandingFailure,
+  RoundSoFar,
+} from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
@@ -347,6 +353,21 @@ for (const [gone, from, to] of [
     assert.equal(unclear, null);
     assert.deepEqual(progress.events.at(-1), { kind: 'others-committed', from: commitOf(from), to: commitOf(to) });
     assert.equal(provenUpTo, commitOf(to));
+  });
+}
+
+const BROUGHT = { from: 'before the merge', to: 'after the merge' };
+for (const [what, gone, intoRound, provenUpTo] of [
+  ['is kept', [], { from: commitOf(BROUGHT.from), to: commitOf(BROUGHT.to) }, BROUGHT.to],
+  ['is left out when a commit of it is gone', [BROUGHT.to], undefined, 'after reviewer 1 r1'],
+] as [string, string[], CommitRange | undefined, string][]) {
+  test(`what needs no proof: what main brought into a round ${what}`, () => {
+    const card = cardWith([...REVIEWED, { kind: 'base-merged', intoRound: BROUGHT }]);
+    const walk = walked(card, withoutCommit(card, ...gone));
+    assert.equal(walk.unclear, null);
+    const merged = intoRound === undefined ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound };
+    assert.deepEqual(walk.progress.events.at(-1), merged);
+    assert.equal(walk.provenUpTo, commitOf(provenUpTo));
   });
 }
 

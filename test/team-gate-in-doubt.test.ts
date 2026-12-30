@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blamedOnCard, type CardEvent } from '../lib/team/core/decisions/history.ts';
+import { blamedOnCard, commitsOfOthers, type CardEvent, type RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
-import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { isForUser, nextStep } from '../lib/team/core/decisions/next-step.ts';
+import { talkIn } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
+import type { QuestionHandoff } from '../lib/team/core/types.ts';
 import {
   accepted,
   asksFor,
@@ -30,6 +32,8 @@ function eventsBefore(name: string, script: Script = {}): CardEvent[] {
   assert.ok(order.includes(name), `${name} is not in ${order.join(', ')}`);
   return events.slice(0, order.indexOf(name));
 }
+
+const stepAfter = (events: readonly CardEvent[]) => nextStep({ plan: twoTasks, events });
 
 function roleAfter(events: readonly CardEvent[]): RoleStep {
   const step = nextStep({ plan: twoTasks, events });
@@ -105,7 +109,7 @@ test('code that others commit during a Check that ends with a gate in doubt is t
   const { model, reason } = roleAfter(before);
   const soFar = { startCommit: 'c0', sessions: ['s1'] as const, failedTries: [], model, reason };
   const byOthers: CardEvent = { kind: 'others-committed', from: 'c1', to: 'c2' };
-  const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers]);
+  const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers, MERGED]);
   const order = ['merge-base', 'qa card r2', 'clear-scratch', 'check card r2', 'land'];
   assert.deepEqual(orderUntilLanding([...doubted, ...STOPPED]), order);
 });
@@ -129,7 +133,79 @@ test('main that conflicts before the landing gets a fix', () => {
   assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r2', 'land']);
 });
 
-test('a card that stopped before its last Check lands without another merge', () => {
-  const before = eventsBefore('check card r1');
-  assert.deepEqual(orderUntilLanding([...before, ...STOPPED]), ['check card r1', 'land']);
+const BEFORE_CHECK = eventsBefore('check card r1');
+
+test('a card that stopped at its Check merges main once before the Check goes on', () => {
+  assert.deepEqual(orderUntilLanding(BEFORE_CHECK), ['check card r1', 'land']);
+  assert.deepEqual(orderUntilLanding([...BEFORE_CHECK, ...STOPPED]), ['merge-base', 'check card r1', 'land']);
+  assert.deepEqual(orderUntilLanding([...BEFORE_CHECK, ...STOPPED, MERGED]), ['check card r1', 'land']);
+});
+
+test('a card that stopped before QA merges main once, and not again for the Check', () => {
+  const before = eventsBefore('qa card r1').slice(0, -1);
+  const order = ['merge-base', 'qa card r1', 'clear-scratch', 'check card r1', 'land'];
+  assert.deepEqual(orderUntilLanding([...before, ...STOPPED]), order);
+});
+
+test('main that conflicts before the Check of a stopped card gets a fix', () => {
+  const order = orderUntilLanding([...BEFORE_CHECK, ...STOPPED, CONFLICTS]);
+  assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r1', 'land']);
+});
+
+const SO_FAR: RoundSoFar = { startCommit: 'c1', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'r' };
+
+test('a wait for Claude is no stop: the Check goes on without a merge', () => {
+  const waited: CardEvent[] = [...BEFORE_CHECK, { kind: 'stopped', soFar: SO_FAR }, { kind: 'claude-back' }];
+  assert.deepEqual(roleAfter(waited).soFar, SO_FAR);
+  assert.equal(nextStep({ plan: twoTasks, events: [...waited, ...STOPPED] }).kind, 'merge-base');
+});
+
+test('what main brought into an open round is not the work of that round', () => {
+  const brought = { from: 'c2', to: 'c3' };
+  const events: CardEvent[] = [
+    ...BEFORE_CHECK,
+    { kind: 'stopped', soFar: SO_FAR },
+    { kind: 'base-merged', intoRound: brought },
+  ];
+  assert.deepEqual(commitsOfOthers(events, 'c1'), [brought]);
+  assert.deepEqual(commitsOfOthers([...events.slice(0, -1), MERGED], 'c1'), []);
+});
+
+test('an answer that the Check has not heard waits for it while a conflict is put right', () => {
+  const answered: CardEvent[] = [
+    ...BEFORE_CHECK,
+    { kind: 'stopped', soFar: SO_FAR },
+    { kind: 'user-answered', answer: 'Leave that gate out.', comments: ['9'] },
+  ];
+  const events = [...answered, CONFLICTS];
+  const heard: Record<string, (string | null)[]> = {};
+  for (let step = stepAfter(events); step.kind !== 'land'; step = stepAfter(events)) {
+    assert.ok(!isForUser(step), step.kind);
+    if (step.kind === 'run') {
+      heard[nameOf(step)] = step.answers.map((said) => ('answer' in said ? said.answer : null));
+      assert.equal(step.soFar, null);
+    }
+    events.push(eventAfter(step, {}, undefined));
+  }
+  assert.deepEqual(heard, {
+    'engineer card r1': [],
+    'reviewer card r1': [],
+    'qa card r2': [],
+    'check card r1': ['Leave that gate out.'],
+  });
+  const again = roleAfter([...events, CONFLICTS]);
+  assert.deepEqual(again.answers, []);
+});
+
+test('answers that two conflicts held back are all heard, each by the judge that asked', () => {
+  const said = (answer: string): CardEvent => ({ kind: 'user-answered', answer, comments: ['9'] });
+  const twice = [...BEFORE_CHECK, STOPPED[0], said('A'), CONFLICTS, STOPPED[0], said('B'), CONFLICTS];
+  assert.deepEqual(
+    talkIn(twice).kept?.answers.map(({ answer }) => answer),
+    ['A', 'B'],
+  );
+  const qa = roleAfter(eventsBefore('qa card r1'));
+  const question = { ...accepted(qa).handoff, kind: 'question', to: 'user', questions: ['Which one?'] };
+  const asked: CardEvent = { kind: 'asked', handoff: question as QuestionHandoff, soFar: SO_FAR, endCommit: 'c2' };
+  assert.equal(talkIn([...eventsBefore('qa card r1'), asked, said('A'), CONFLICTS]).kept?.judge, 'qa');
 });

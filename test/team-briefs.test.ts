@@ -10,6 +10,7 @@ import { OWN_RESULT_WORDING, showsOwnResult } from '../lib/team/core/own-result.
 import { HEADER_KEYS } from '../lib/team/core/parties.ts';
 import { PROOF_ITEM_SHAPE, readProofItem } from '../lib/team/core/proof.ts';
 import { proseProblems } from '../lib/team/core/prose.ts';
+import { retryNoteText } from '../lib/team/core/retry-note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
@@ -19,6 +20,7 @@ import {
   type Invocation,
   type KeyRule,
   type Note,
+  type NoteFile,
   type Role,
   type RoleContext,
   type RoleSpec,
@@ -39,8 +41,15 @@ function wordCount(text: string): number {
 type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
-  const { cardType, docsOnly, note, reviewRange, gates } = facts;
-  const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
+  const { cardType, docsOnly, note, retryNotes, reviewRange, gates } = facts;
+  const notePath = '.scratch/export-csv/notes/1.md';
+  const newest = retryNotes.at(-1);
+  const noteFile: NoteFile =
+    newest !== undefined
+      ? { note, retryNotes: [...retryNotes.slice(0, -1), newest], notePath }
+      : note === null
+        ? { note, retryNotes: [], notePath: null }
+        : { note, retryNotes: [], notePath };
   return {
     ...reviewInput(role, reviewRange),
     ticket: 'KAN-12',
@@ -52,7 +61,6 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     cardType,
     docsOnly,
     ...noteFile,
-    retryNotes: [],
     gates,
   };
 }
@@ -78,8 +86,9 @@ function contextsOf(role: Role): HandoffFacts[] {
   return [...fromExamples, ...fixRound];
 }
 
-function situationOf({ cardType, note }: HandoffFacts): string {
-  return `${cardType} ${note?.reason ?? 'no note'}`;
+function situationOf({ cardType, note, retryNotes }: HandoffFacts): string {
+  const reasons = [...(note === null ? [] : [note]), ...retryNotes].map(({ reason }) => reason);
+  return `${cardType} ${reasons.join(', ') || 'no note'}`;
 }
 
 function keyShapesOf(role: Role, context: RoleContext): string {
@@ -229,7 +238,7 @@ test('the Engineer brief leaves the branch to merge and the tests that count to 
   assert.doesNotMatch(text, /merge the base|your task's `- Tests:`/);
 });
 
-test('the Engineer is told what proves a chore whose task has no tests', () => {
+test('the Engineer is told what proves a task that has no tests', () => {
   assert.match(brief('engineer'), /`- Tests: none`, list one command that shows the repo works/);
 });
 
@@ -247,8 +256,9 @@ test('a start message names only keys its role may write', () => {
 test('a start message names only real note prefixes', () => {
   for (const role of ROLES) {
     for (const context of contextsOf(role)) {
+      const standing = context.retryNotes.map((note) => retryNoteText(note).split('\n')[0]);
       const unknown = typedPrefixes(messageFor(role, context)).filter(
-        (text) => !REAL_PREFIX_HEADS.some((head) => head.test(text)),
+        (text) => !standing.includes(text) && !REAL_PREFIX_HEADS.some((head) => head.test(text)),
       );
       assert.deepEqual(unknown, [], `${role} names a note prefix that does not exist`);
     }
@@ -430,8 +440,9 @@ test('the check tells a refused handoff by the first line of its note, and takes
   );
 });
 
-test('the tech lead is told that only a chore may have no tests', () => {
-  assert.match(brief('tech-lead'), /Only a chore may write `- Tests: none`; every other task names a test file\./);
+test('the tech lead is told which tasks may have no tests', () => {
+  assert.match(brief('tech-lead'), /Write `- Tests: none` when no test can fail, as for setup\./);
+  assert.match(brief('tech-lead'), /Except on a chore, another task has tests\./);
 });
 
 test("the tech lead is told that a test file is one of the task's files", () => {

@@ -131,7 +131,7 @@ const EVENTS = {
     { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [4], undone: null },
     { kind: 'piece-dropped', ticket: 'KAN-42', tasks: [2, 13], undone: { from: START, to: END } },
   ],
-  'base-merged': [{ kind: 'base-merged' }],
+  'base-merged': [{ kind: 'base-merged' }, { kind: 'base-merged', intoRound: { from: START, to: END } }],
   'scratch-cleared': [{ kind: 'scratch-cleared' }],
   'ready-to-merge': [{ kind: 'ready-to-merge' }],
   'place-unclear': [{ kind: 'place-unclear', what: 'The Engineer (task 2, round 3): "no" report' }],
@@ -170,6 +170,11 @@ function recordedOf(event: CardEvent): Recorded {
       return { kind: 'stopped', soFar: event.soFar === null ? null : recordedSoFar(event.soFar) };
     case 'memory-full':
       return { ...event, soFar: recordedSoFar(event.soFar), tip: short(event.tip) };
+    case 'base-merged': {
+      const { intoRound } = event;
+      if (intoRound === undefined) return event;
+      return { kind: 'base-merged', intoRound: { from: short(intoRound.from), to: short(intoRound.to) } };
+    }
     case 'others-committed':
       return { kind: 'others-committed', from: short(event.from), to: short(event.to) };
     case 'piece-dropped':
@@ -261,6 +266,7 @@ test('the lines are those of the agreed format', () => {
     '- temper: dropped task 4 of KAN-42',
     `- temper: dropped task 2 13 of KAN-42, ${from}..${to}`,
     '- temper: merged the base branch',
+    `- temper: merged the base branch into a round, ${from}..${to}`,
     '- temper: took .scratch/ out of the branch',
     '- temper: the pull request is ready to merge',
     '- temper: could not tell where the card was: "The Engineer (task 2, round 3): \\"no\\" report"',
