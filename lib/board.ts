@@ -1,6 +1,7 @@
 import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext, separateSubTickets } from './workflow.ts';
+import { nextCard as pickNext } from './build-queue.ts';
+import { COLUMN, COLUMNS, LABELS, goMoves, separateSubTickets } from './workflow.ts';
 
 export type Card = {
   id: string;

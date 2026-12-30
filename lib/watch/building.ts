@@ -1,4 +1,5 @@
 import type { Card } from '../board.ts';
+import { pickAcross } from '../build-queue.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
@@ -9,7 +10,7 @@ import { reasonOf } from '../team/session-result.ts';
 import { isKaneoFailure, refusedForGood } from '../team/ticket-writer.ts';
 import { mayStartRole } from '../team/waiting-for-claude.ts';
 import { readPause } from '../vm/pause.ts';
-import { COLUMN, pickAcross } from '../workflow.ts';
+import { COLUMN } from '../workflow.ts';
 import { onBoard, onCard } from './forbidden.ts';
 import { isPausedByUser } from './pause.ts';
 import { asPicked, writeStatus } from './status.ts';

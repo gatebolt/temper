@@ -1,11 +1,12 @@
 import type { Card } from '../board.ts';
+import { buildQueue } from '../build-queue.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { goesOnSoon } from '../team/core/ticket/story-changes.ts';
 import { blockCutOffCard } from '../team/cut-off-card.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
 import { wasMovedOn } from '../team/moved-on.ts';
 import { holdOrBlock, isToldOfStop, placeOf, restoreCard } from '../team/restored-card.ts';
-import { buildQueue, COLUMN } from '../workflow.ts';
+import { COLUMN } from '../workflow.ts';
 import { SAID_BEFORE_START, showOnInitiative, ticketBeingBuilt, whatComesFor } from './building.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
