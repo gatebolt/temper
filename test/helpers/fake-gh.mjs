@@ -31,12 +31,15 @@ if (state.remote) {
     if (tip !== null) inRemote(['update-ref', 'refs/pull/' + p.number + '/head', tip]);
   }
 }
-// As GitHub squashes: one commit on the base, with the given title and message.
-const squashInto = (p, { commit_title: title, commit_message: message }) => {
+// As GitHub does it: one commit on the base with the given title and message, and the head as its second parent unless
+// it squashes.
+const mergeInto = (p, { commit_title: title, commit_message: message, merge_method: how }) => {
   const base = 'refs/heads/' + p.base;
-  const tree = inRemote(['merge-tree', '--write-tree', base, 'refs/pull/' + p.number + '/head']);
-  const squashed = inRemote(['commit-tree', tree, '-p', base, '-F', '-'], { input: title + '\\n\\n' + message });
-  inRemote(['update-ref', base, squashed]);
+  const head = 'refs/pull/' + p.number + '/head';
+  const tree = inRemote(['merge-tree', '--write-tree', base, head]);
+  const parents = ['-p', base, ...(how === 'merge' ? ['-p', head] : [])];
+  const merged = inRemote(['commit-tree', tree, ...parents, '-F', '-'], { input: title + '\\n\\n' + message });
+  inRemote(['update-ref', base, merged]);
 };
 if (a === 'repo' && b === 'view') out(state.defaultBranch + '\\n');
 else if (a === 'pr' && b === 'list') {
@@ -145,9 +148,10 @@ else if (a === 'api') {
     if (state.mergeSays) refuse(state.mergeSays.message, state.mergeSays.status);
     if (p.state !== 'OPEN' || p.draft) refuse('Pull Request is not mergeable', 405);
     if (wanted.sha !== shaOf(p)) refuse('Head branch was modified. Review and try the merge again.', 409);
-    if (wanted.merge_method !== 'squash') refuse('the fake only squashes', 422);
-    if (state.remote) squashInto(p, wanted);
+    if (!['squash', 'merge'].includes(wanted.merge_method)) refuse('the fake has no ' + wanted.merge_method, 422);
+    if (state.remote) mergeInto(p, wanted);
     p.state = 'MERGED';
+    p.how = wanted.merge_method;
     save();
     // state.mergeAnswerLost: GitHub has merged it, but gh never hears so.
     if (state.mergeAnswerLost) {

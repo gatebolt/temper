@@ -37,10 +37,11 @@ export type UpkeepResult =
 // `left` gets the branch when GitHub could not say whether it can go.
 // `followBase(card)` gives whether the pull request goes into another branch from now on, as its project is over.
 // `isPaused(card)` gives whether the card's Epic or Initiative is Paused: only the user's merge or close is followed then.
+// `main` is the default branch, as the watcher knows it.
 // `whoWaits(card)` names the cards that wait for this one, or is empty.
 // `handBack(card)` gives the card back to a person once it waits on one: In Review or Blocked.
 type Needed = CardSpeaker & PrComments & {
-  rec: PrRecord; board: Board; host: GitHost; clone: string; prs: PrStore;
+  rec: PrRecord; board: Board; host: GitHost; clone: string; main: string; prs: PrStore;
   left: Pick<LeftBranches, 'add'>; secrets: () => string[];
   followBase: (card: Card) => Promise<boolean>; isPaused: (card: Card) => Promise<boolean>;
   whoWaits: (card: Card) => string; now: () => number;
@@ -96,10 +97,11 @@ async function giveToTeam({ rec, finishSending, takeNewComments }: Upkeep, card:
 }
 
 async function followOpen(on: Upkeep, card: Card): Promise<UpkeepResult> {
-  const { rec, host, followBase } = on;
+  const { rec, host, main, followBase } = on;
   if (rec.kind === 'project-ticket' && await followBase(card)) return 'updated';
-  const base = baseOfPr(rec, host.defaultBranch());
-  if (!isInBranch(host.mirror, base, rec.branch)) {
+  const base = baseOfPr(rec, main);
+  // A project branch gets main from `bringMainIn`, once the gates pass on the two together.
+  if (rec.kind !== 'project' && !isInBranch(host.mirror, base, rec.branch)) {
     const updated = await bringBaseIn(on, card, base);
     if (updated !== null) return updated;
   }
@@ -169,11 +171,11 @@ async function giveToUser(
 }
 
 async function mergeIntoProject(on: Upkeep, card: Card, rec: ProjectTicketPr, head: string): Promise<UpkeepResult> {
-  const { board, host, sessions, secrets, hasOpenComments } = on;
+  const { board, host, main, sessions, secrets, hasOpenComments } = on;
   const column = await board.columnOf(card.id);
   if (column === null || !FOLLOWED_IN.has(column)) return 'skipped';
   const text = prText(card, sessions);
-  const merged = mergeTicket({ rec, head, text, host, hasOpenComments: () => hasOpenComments(card, rec) });
+  const merged = mergeTicket({ rec, head, main, text, host, hasOpenComments: () => hasOpenComments(card, rec) });
   switch (merged.kind) {
     case 'merged': return endPullRequest(on, card, 'merged');
     case 'not-now': return 'waiting';

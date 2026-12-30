@@ -3,7 +3,8 @@ import { defaultBranchOf, type GhCalls } from './gh.ts';
 import { HostError, stderrOf } from './host-error.ts';
 import { prBase } from './pull-requests.ts';
 
-export type MergeWanted = { base: string; headSha: string; title: string; body: string };
+// `how`: a squash forgets what the branch merged, so one that brings main in is merged with a merge commit.
+export type MergeWanted = { base: string; headSha: string; title: string; body: string; how: 'squash' | 'merge' };
 // 'not-now': the head or the base has moved, and the next poll looks at it again.
 export type MergeAnswer = 'merged' | 'not-now' | { refused: string };
 
@@ -22,11 +23,11 @@ export function mergePr(gh: GhCalls, repo: string, number: number, wanted: Merge
   const refused = mergeRefusal(base, defaultBranch);
   if (refused !== null) return { refused };
   if (base !== wanted.base) return { refused: `the pull request goes into ${base} now, not into ${wanted.base}` };
-  return squash(gh, repo, number, wanted);
+  return merge(gh, repo, number, wanted);
 }
 
-function squash(gh: GhCalls, repo: string, number: number, { headSha, title, body }: MergeWanted): MergeAnswer {
-  const request = { sha: headSha, commit_title: title, commit_message: body, merge_method: 'squash' };
+function merge(gh: GhCalls, repo: string, number: number, { headSha, title, body, how }: MergeWanted): MergeAnswer {
+  const request = { sha: headSha, commit_title: title, commit_message: body, merge_method: how };
   try {
     gh.write(['api', `repos/${repo}/pulls/${number}/merge`, '--method', 'PUT', '--silent', '--input', '-'],
       JSON.stringify(request));

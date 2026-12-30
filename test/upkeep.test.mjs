@@ -120,7 +120,7 @@ process.exit(r.status ?? 1);
       host.fetch();
       const start = hostGit().length;
       try {
-        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, left, home, events: (l) => lines.push(l),
+        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, main: 'main', prs, left, home, events: (l) => lines.push(l),
           secrets: () => [], ...onTheCard, ...over });
       } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
@@ -992,7 +992,9 @@ test('the project PR\'s top card follows the same rules', async () => {
   assert.equal(await t.upkeep(), 'review');
   assert.equal((await t.getCard()).column, 'In Review');
   moveMain(t);
-  assert.equal(await t.upkeep(), 'updated');
+  const tip = t.onRemote(`refs/heads/${PROJECT}`);
+  assert.equal(await t.upkeep(), 'waiting');
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), tip, 'main comes in elsewhere, once the gates have passed');
   t.setPr({ state: 'MERGED' });
   assert.equal(await t.upkeep(), 'done');
   assert.equal((await t.getCard()).column, 'Done');

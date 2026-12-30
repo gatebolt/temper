@@ -14,6 +14,7 @@ import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
 import type { Failure } from './lasting-failure.ts';
+import type { CannotGoOn } from './project-upkeep.ts';
 import type { WatchSettings } from './settings.ts';
 import type { StopSteps } from './stop-steps.ts';
 
@@ -144,6 +145,8 @@ export type Memo = {
   treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>;
   // By card id of an Initiative: the failure of its last looks, which keeps it from its pull request into main.
   projectFailures: Map<string, Failure>;
+  // By card id of an Initiative: why main does not go into its branch, as long as the two commits stay the same.
+  mainNotIn: Map<string, { commits: string; why: CannotGoOn }>;
   // The ids of blockers that were deleted or archived, so that Kaneo is asked once.
   goneBlockers: Set<string>;
   claudeMissingSince: number | null;

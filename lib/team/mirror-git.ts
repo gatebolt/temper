@@ -1,6 +1,8 @@
 import type { Card } from '../board.ts';
+import { withTrailers } from '../conventional.ts';
 import { userIdentity } from '../land.ts';
 import { isTicketBranch, runGit, ticketBranches } from '../safe-git.ts';
+import { oneLine } from '../watch/text.ts';
 import { isRunBranch } from '../workflow.ts';
 import type { NotTaken } from './card-types.ts';
 import { isOneRoleCard } from './core/decisions/built-as.ts';
@@ -103,24 +105,55 @@ export function mergeNewestBase(on: OnBase, branch: string, message: string): Me
   const newest = fetchNewestBase(on);
   const mine = on.host.take(on.clone, branch);
   if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return { commit: mine };
-  const merged = mergedTree(on, mine, newest);
-  if ('conflicts' in merged) return merged;
-  const commit = ['commit-tree', merged.tree, '-p', mine, '-p', newest, '-m', message];
-  const sha = inMirror(on, ...userIdentity(on.clone), ...commit).trim();
-  on.host.fetchInto(on.clone, [sha]);
-  return { commit: sha };
+  const merge = mergeCommits(on, { mine, newest }, message);
+  if ('commit' in merge) on.host.fetchInto(on.clone, [merge.commit]);
+  return merge;
 }
 
-function mergedTree(repo: ClonedRepo, mine: string, newest: string): { tree: string } | { conflicts: string[] } {
+type Sides = { mine: string; newest: string };
+
+// The commit is only in the mirror.
+export function mergeCommits(repo: ClonedRepo, sides: Sides, message: string): Merge {
+  const { tree, conflicts } = mergedTree(repo, sides);
+  return conflicts.length > 0 ? { conflicts } : { commit: commitOfMerge(repo, sides, tree, message) };
+}
+
+// A commit on top of the base that has all of main, in the clone too. Where the two conflict it keeps the base's side,
+// and its message names the files. The base's own commit when main is in there already.
+export function mainMergedIn(on: OnBase, main: string, ticket: string): string {
+  const mine = fetchNewestBase(on);
+  const newest = inMirror(on, 'rev-parse', '--verify', `refs/remotes/origin/${main}^{commit}`).trim();
+  if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return mine;
+  const sides = { mine, newest };
+  const { conflicts } = mergedTree(on, sides);
+  const { tree } = mergedTree(on, sides, '-X', 'ours');
+  const kept = [`Kept as on ${on.base}, where ${main} conflicts:`, ...conflicts.map((file) => `- ${oneLine(file)}`)];
+  const what = [`chore(${ticket}): merge ${main}`, ...(conflicts.length > 0 ? ['', ...kept] : [])].join('\n');
+  const commit = commitOfMerge(on, sides, tree, withTrailers(what, { card: ticket, sessions: [] }));
+  on.host.fetchInto(on.clone, [commit]);
+  return commit;
+}
+
+function commitOfMerge(repo: ClonedRepo, { mine, newest }: Sides, tree: string, message: string): string {
+  const commit = ['commit-tree', tree, '-p', mine, '-p', newest, '-m', message];
+  return inMirror(repo, ...userIdentity(repo.clone), ...commit).trim();
+}
+
+function mergedTree(
+  repo: ClonedRepo,
+  { mine, newest }: Sides,
+  ...options: string[]
+): { tree: string; conflicts: string[] } {
   // The .gitattributes of the base on GitHub say how a file merges: a role could say its own always merge.
-  const mergeTree = [`--attr-source=${newest}`, 'merge-tree', '--write-tree', '-z', '--name-only'];
+  const mergeTree = [`--attr-source=${newest}`, 'merge-tree', '--write-tree', '-z', '--name-only', ...options];
   try {
     const [tree] = nulSeparated(inMirror(repo, ...mergeTree, mine, newest));
-    return { tree };
+    return { tree, conflicts: [] };
   } catch (err) {
     const { status, stdout } = err as { status: unknown; stdout: unknown };
     if (status !== CONFLICTED) throw err;
-    return { conflicts: conflictsIn(String(stdout)) };
+    const [tree] = String(stdout).split('\0');
+    return { tree, conflicts: conflictsIn(String(stdout)) };
   }
 }
 

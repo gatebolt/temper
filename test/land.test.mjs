@@ -116,7 +116,7 @@ process.exit(r.status ?? 1);
     secrets: () => [], ...onTheCard, ...over }));
   const upkeep = () => {
     host.fetch();
-    return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
+    return upkeepPr({ rec: prs.get(card.id), board, host, clone, main: 'main', prs, home, events: (l) => lines.push(l),
       secrets: () => [], ...onTheCard, hasOpenComments: () => false, followBase: async () => false, isPaused: async () => false,
       whoWaits: () => '',
       now: Date.now });

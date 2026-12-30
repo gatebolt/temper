@@ -6,6 +6,7 @@ import { changesClaudeLoads } from '../lib/githost/claude-files.ts';
 import { githubHost } from '../lib/githost/github.ts';
 import { HostError } from '../lib/githost/host-error.ts';
 import { mergeRefusal } from '../lib/githost/merging.ts';
+import { bringsIn, hasTwoParents } from '../lib/githost/mirror.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, git } from './helpers/card-repo.mjs';
 // @ts-expect-error plain JavaScript
@@ -19,7 +20,8 @@ const WANTED = {
   headSha: HEAD,
   title: 'feat(KAN-3): add thing',
   body: 'Adds it.\n\nTemper-Card: KAN-3\n',
-};
+  how: 'squash',
+} as const;
 
 test('it refuses every base but a project branch', () => {
   assert.equal(mergeRefusal(PROJECT, 'main'), null);
@@ -47,6 +49,7 @@ function pullRequest(state: Record<string, unknown> = {}, pr: Record<string, unk
     host,
     calls,
     merges: () => calls().filter((argv) => argv.includes('PUT')).length,
+    merged: () => JSON.parse(readFileSync(stateFile, 'utf8')).prs[0],
     isMerged: () => JSON.parse(readFileSync(stateFile, 'utf8')).prs[0].state === 'MERGED',
   };
 }
@@ -96,6 +99,14 @@ test('a head that moved since the checks were read is not merged now', () => {
   assert.equal(t.isMerged(), false);
 });
 
+test('it is squashed, or merged with a merge commit, as is asked', () => {
+  for (const how of ['squash', 'merge'] as const) {
+    const t = pullRequest();
+    assert.equal(t.host.mergePr(7, { ...WANTED, how }), 'merged');
+    assert.equal(t.merged().how, how);
+  }
+});
+
 test('a base that moved while GitHub merged is not merged now', () => {
   const message = 'Base branch was modified. Review and try the merge again.';
   assert.equal(pullRequest({ mergeSays: { status: 405, message } }).host.mergePr(7, WANTED), 'not-now');
@@ -134,7 +145,7 @@ describe('what Claude Code loads', () => {
     git(clone, 'commit', '-q', '-m', 'work');
     git(clone, 'push', '-q', 'origin', 'feat/KAN-3-x');
     host.fetch();
-    return changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x');
+    return changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x', 'main');
   }
   const put = (seed: string, file: string, text = '{}\n') => {
     mkdirSync(dirname(join(seed, file)), { recursive: true });
@@ -183,6 +194,60 @@ describe('what Claude Code loads', () => {
     git(clone, 'merge', '-q', '--no-edit', PROJECT);
     git(clone, 'push', '-q', 'origin', PROJECT, 'feat/KAN-3-x');
     host.fetch();
-    assert.equal(changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x'), null);
+    assert.equal(changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x', 'main'), null);
+  });
+
+  // The project left main before main changed its settings, and the ticket brings main in.
+  function mainBroughtIn(change: (clone: string) => void, onMain: (clone: string) => void) {
+    const { host, clone } = cardRepo({ files: { 'README.md': '# a repo\n', '.claude/old.json': '{}\n' } });
+    const commitAll = (branch: string, message: string) => {
+      git(clone, 'add', '-A', '-f');
+      git(clone, 'commit', '-q', '--allow-empty', '-m', message);
+      git(clone, 'push', '-q', 'origin', branch);
+    };
+    git(clone, 'checkout', '-q', '-b', PROJECT);
+    commitAll(PROJECT, 'of the project');
+    git(clone, 'checkout', '-q', 'main');
+    onMain(clone);
+    commitAll('main', 'of main');
+    git(clone, 'checkout', '-q', '-b', 'feat/KAN-3-x', PROJECT);
+    git(clone, 'merge', '-q', '--no-edit', 'main');
+    change(clone);
+    commitAll('feat/KAN-3-x', 'work');
+    host.fetch();
+    return host;
+  }
+
+  test("main's own files, one that main deleted too, are not the ticket's", () => {
+    const onMain = (clone: string) => {
+      put(clone, '.claude/settings.json');
+      rmSync(join(clone, '.claude/old.json'));
+    };
+    const host = mainBroughtIn(() => {}, onMain);
+    assert.equal(changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x', 'main'), null);
+    const changed = mainBroughtIn((clone) => put(clone, '.claude/settings.json', '{"a":1}\n'), onMain);
+    assert.equal(changesClaudeLoads(changed, PROJECT, 'feat/KAN-3-x', 'main'), '.claude/settings.json');
+  });
+
+  test('so many files unlike main that git is cut off: every file counts', () => {
+    const many = (clone: string, text: string) => {
+      for (let i = 0; i < 1000; i += 1) put(clone, `.claude/${'long-name-'.repeat(8)}${i}.json`, text);
+    };
+    const host = mainBroughtIn(
+      (clone) => many(clone, 'other\n'),
+      (clone) => many(clone, 'main\n'),
+    );
+    assert.match(changesClaudeLoads(host, PROJECT, 'feat/KAN-3-x', 'main')!, /^\.claude/);
+  });
+
+  test('a branch brings main in only while its base lacks what it has of main', () => {
+    const { mirror } = mainBroughtIn(
+      () => {},
+      (clone) => put(clone, 'main.txt'),
+    );
+    assert.equal(bringsIn(mirror, 'main', 'feat/KAN-3-x', PROJECT), true);
+    assert.equal(bringsIn(mirror, 'main', PROJECT, 'feat/KAN-3-x'), false);
+    assert.equal(bringsIn(mirror, 'main', PROJECT, PROJECT), false);
+    assert.deepEqual([hasTwoParents(mirror, 'feat/KAN-3-x'), hasTwoParents(mirror, PROJECT)], [false, false]);
   });
 });

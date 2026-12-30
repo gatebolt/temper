@@ -309,10 +309,12 @@ export const uploadedText = ({ contentType, bytes }) =>
   (contentType === 'application/gzip' ? gunzipSync(bytes) : bytes).toString('utf8');
 export const sessionTickets = (t) => t.calls().map(({ env }) => env.TEMPER_CARD);
 
-export function leaveBranch(t, branch, repo = 'o/app', files = { 'built.txt': `${branch}\n` }) {
+// `merge`: a branch that is merged into it first, where a conflict keeps the side of `from`.
+export function leaveBranch(t, branch, repo = 'o/app', files = { 'built.txt': `${branch}\n` }, { from = 'main', merge } = {}) {
   const clone = t.clone(repo);
   const worktree = join(t.base, 'left-branch');
-  git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, 'origin/main']);
+  git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, `origin/${from}`]);
+  if (merge) git([...ID, '-C', worktree, 'merge', '-q', '-X', 'ours', '-m', `chore: merge ${merge}`, `origin/${merge}`]);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(worktree, name)), { recursive: true });
     writeFileSync(join(worktree, name), text);
@@ -323,8 +325,8 @@ export function leaveBranch(t, branch, repo = 'o/app', files = { 'built.txt': `$
 }
 
 // As the team leaves a card that it has finished.
-export async function leaveToLanding(t, key, branch, files) {
-  leaveBranch(t, branch, 'o/app', files);
+export async function leaveToLanding(t, key, branch, files, start) {
+  leaveBranch(t, branch, 'o/app', files, start);
   await t.move(key, 'In Progress');
   await t.kan.board.assign(t.tasks[key].id, 'u_bot');
   await t.kan.board.label(t.tasks[key].id, 'ready-to-land');

@@ -46,17 +46,23 @@ export function fillFromGithub(scratch: string, host: GitHost) {
   host.fetchInto(scratch);
 }
 
+type FoundGates = { gates: string } | { problem: string };
+
 // The Gates: value from the default branch on the host, never the card branch's own: a card can't weaken its gates.
-export function gatesOnMain(scratch: string, main: string | null): { gates: string } | { problem: string } {
+export const gatesOnMain = (scratch: string, main: string | null): FoundGates =>
+  gatesAt(scratch, `refs/remotes/origin/${main}`, `${main}`);
+
+// `where`: the commit in words, for the problem.
+export function gatesAt(scratch: string, commit: string, where: string): FoundGates {
   let text;
   try {
-    text = scratchGit(scratch, ['cat-file', 'blob', `refs/remotes/origin/${main}:.claude/temper.md`]);
+    text = scratchGit(scratch, ['cat-file', 'blob', `${commit}:.claude/temper.md`]);
   } catch {
-    return { problem: `no .claude/temper.md on ${main}` };
+    return { problem: `no .claude/temper.md on ${where}` };
   }
   const gates = gatesValue(text);
-  if (gates === null) return { problem: `no Gates: line on ${main}` };
-  if (gateCommands(gates) === null) return { problem: `the Gates: line on ${main} ${NAMES_NO_COMMAND}` };
+  if (gates === null) return { problem: `no Gates: line on ${where}` };
+  if (gateCommands(gates) === null) return { problem: `the Gates: line on ${where} ${NAMES_NO_COMMAND}` };
   return { gates };
 }
 

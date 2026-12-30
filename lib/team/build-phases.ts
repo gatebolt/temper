@@ -1,6 +1,7 @@
+import type { Card } from '../board.ts';
 import { assignBot } from '../watch/assignment.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, topOf } from '../workflow.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
@@ -11,6 +12,7 @@ import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtMain } from './core/ticket/pull-request-story.ts';
 import { turnInWords } from './core/ticket/story-changes.ts';
@@ -18,6 +20,7 @@ import { dropPiece } from './drop-piece.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
+import { mainMergedIn } from './mirror-git.ts';
 import { makeNewCard } from './new-card.ts';
 import { onBase } from './on-base.ts';
 import { endRun } from './one-role-runs.ts';
@@ -131,12 +134,21 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
   const on = onBase(ctx, build.onTeam.base);
-  const worktree = makeWorktree(on, build.names);
+  const { card, names } = build;
+  const worktree = bringsMainIn(card, ctx)
+    ? makeWorktree(on, names, mainMergedIn(on, ctx.main, card.ticket))
+    : makeWorktree(on, names);
   const onTeam = { ...build.onTeam, projectDesign: projectDesignFor(on, worktree) };
   return {
     phase: { kind: 'checked-out', isBaseNewer: false },
     changes: { worktree, onTeam, backup: build.startBackup(worktree, false) },
   };
+}
+
+// The Chore that temper made as main and its project don't go together.
+function bringsMainIn(card: Card, { cards }: Ctx): boolean {
+  const top = topOf(card, cards);
+  return top.type === 'initiative' && isMainCardOf(top.ticket, card);
 }
 
 async function prepareWorktree(build: Build, ctx: Ctx, { isBaseNewer }: PhaseOf<'checked-out'>): Promise<Advance> {

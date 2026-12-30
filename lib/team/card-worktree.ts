@@ -106,11 +106,11 @@ export function folderInTheWay(repo: ClonedRepo, names: CardNames): string | nul
   return lstatSync(folder, { throwIfNoEntry: false }) ? folder : null;
 }
 
-export function makeWorktree(on: OnBase, names: CardNames): CardWorktree {
+export function makeWorktree(on: OnBase, names: CardNames, start?: string): CardWorktree {
   const taken = folderInTheWay(on, names);
   if (taken !== null) throw new Error(`${taken} is already there`);
   const folder = worktreeFolder(on, names);
-  safeGit(on.clone, ['branch', names.branch, fetchNewestBase(on)]);
+  safeGit(on.clone, ['branch', names.branch, start ?? fetchNewestBase(on)]);
   try {
     safeGit(on.clone, ['worktree', 'add', '-q', folder, names.branch]);
   } catch (err) {

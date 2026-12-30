@@ -60,6 +60,18 @@ export function isInBranch(mirror: string, base: string, branch: string) {
   } catch { return false; }
 }
 
+// Whether a merge of the branch into its base would bring in commits of main, all as the mirror last fetched them.
+export function bringsIn(mirror: string, main: string, branch: string, base: string): boolean {
+  const [ofMain, ofBranch, ofBase] = [main, branch, base].map((name) => `refs/remotes/origin/${name}`);
+  const shared = runGit(['--git-dir', mirror, 'merge-base', '--all', ofMain, ofBranch]).trim().split('\n');
+  return runGit(['--git-dir', mirror, 'rev-list', '--max-count=1', ...shared, `^${ofBase}`]) !== '';
+}
+
+export function hasTwoParents(mirror: string, branch: string): boolean {
+  const parents = ['log', '-1', '--format=%P', `refs/remotes/origin/${branch}`];
+  return runGit(['--git-dir', mirror, ...parents]).trim().includes(' ');
+}
+
 // The branch's commit as the mirror last fetched it from GitHub.
 export const commitOf = (mirror: string, branch: string) =>
   runGit(['--git-dir', mirror, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`]).trim();

@@ -10,21 +10,21 @@ import { continueStory } from '../team/card-ticket.ts';
 import { projectCannotGoOn, withDetails } from '../team/core/decisions/stops.ts';
 import { doneSoFar } from '../team/core/project/tree-questions.ts';
 import { isProjectOver } from '../team/core/project/tree.ts';
-import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
+import { inOneLine, type NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { projectNotFinished, waitsForChecks } from '../team/core/ticket/pull-request-story.ts';
 import { temperStopped } from '../team/core/ticket/story-changes.ts';
 import { addsNothingTo } from '../team/mirror-git.ts';
 import { onBase } from '../team/on-base.ts';
 import { takeScratchOut } from '../team/project-design.ts';
 import { botId } from '../team/restored-card.ts';
-import { COLUMN, isInPausedTree, treeOf } from '../workflow.ts';
+import { COLUMN, treeOf } from '../workflow.ts';
 import { block } from './block.ts';
 import { redactedCardLink } from './card-link.ts';
-import { isFollowed } from './card-speaker.ts';
 import { isForbidden, onCard, unlessItFails } from './forbidden.ts';
 import { lastPullRequest } from './last-pull-request-facts.ts';
 import { failedAgain, isLasting } from './lasting-failure.ts';
 import { nameOfProjectBranch, projectBranchOf } from './project-branch.ts';
+import { bringMainIn, isProjectToFollow, pushRefused } from './project-upkeep.ts';
 import { refresh } from './sub-tickets.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -39,7 +39,7 @@ const ALREADY_OPEN = /already exists/;
 // follows it, and only the user merges it.
 export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   const prs = prStore(o.paths.prs);
-  for (const initiative of ctx.cards.filter((card) => isToLookAt(card, ctx.cards))) {
+  for (const initiative of ctx.cards.filter((card) => isProjectToFollow(card, ctx.cards))) {
     if (o.signal?.aborted) return;
     await onCard(o, initiative.ticket, () =>
       unlessItFails(o, initiative, () => askIfItLasts({ o, m, ctx, prs, initiative }, lookAtProject)),
@@ -67,9 +67,6 @@ async function askIfItLasts(on: OnProject, look: (on: OnProject) => Promise<void
 const needsPullRequest = ({ ctx, prs, initiative }: OnProject): boolean =>
   isProjectOver(initiative, ctx.cards) || prs.get(initiative.id) !== null || hasPrLine(initiative);
 
-const isToLookAt = (card: Card, cards: Card[]): boolean =>
-  card.type === 'initiative' && isFollowed(card) && !isInPausedTree(card, cards);
-
 async function lookAtProject(on: OnProject): Promise<void> {
   const { o, ctx, prs, initiative } = on;
   const isOver = isProjectOver(initiative, ctx.cards);
@@ -79,10 +76,41 @@ async function lookAtProject(on: OnProject): Promise<void> {
   const branch = projectBranchOf(o, ctx, initiative);
   if (branch === null) {
     if (isOver && rec === null) await askForBranch(on);
-  } else if (isOver) {
-    await giveToUser(on, branch, rec);
-  } else if (rec !== null) {
-    await holdBack(on, rec);
+    return;
+  }
+  // First, as main can fail to come in at every poll.
+  if (!isOver && rec !== null) await holdBack(on, rec);
+  if ((await isMainSettled(on, branch, isOver)) && isOver) await giveToUser(on, branch, rec);
+}
+
+// False when an open Chore or the next poll settles it, or the user was asked.
+async function isMainSettled(on: OnProject, branch: string, isOver: boolean): Promise<boolean> {
+  const { o, m, ctx, prs, initiative } = on;
+  const mainIn = await bringMainIn({ ...on, branch }, isOver);
+  const rec = prs.get(initiative.id);
+  const isFollowed = rec !== null && isNoLongerTeamsDraft(rec);
+  switch (mainIn.kind) {
+    case 'in':
+      return true;
+    case 'brought-in':
+      if (!isFollowed) return true;
+      prs.update(initiative.id, { phase: 'ci', noneSeen: 0 });
+      await continueStory(o, ctx.board, initiative, waitsForChecks(rec.url, ctx.main));
+      return true;
+    case 'next-poll':
+      return false;
+    case 'has-ticket':
+      if (rec !== null) await holdBack(on, rec);
+      return false;
+    case 'cannot':
+      if (isOver && !isFollowed) {
+        // So that it is tried again once the user moves the card back.
+        m.mainNotIn.delete(initiative.id);
+        await ask(on, projectCannotGoOn(mainIn.happened, mainIn.toPutRight));
+        return false;
+      }
+      o.noteOnce(`${initiative.ticket} watch: note — ${inOneLine(mainIn.happened)}`);
+      return true;
   }
 }
 
@@ -91,7 +119,7 @@ async function listedAgain(on: OnProject): Promise<{ again: OnProject; isOver: b
   const { ctx } = on;
   await refresh(ctx);
   const initiative = ctx.cards.find(({ id }) => id === on.initiative.id);
-  if (initiative === undefined || !isToLookAt(initiative, ctx.cards)) return null;
+  if (initiative === undefined || !isProjectToFollow(initiative, ctx.cards)) return null;
   return { again: { ...on, initiative }, isOver: isProjectOver(initiative, ctx.cards) };
 }
 
@@ -187,8 +215,8 @@ async function isScratchOut(on: OnProject, branch: string): Promise<boolean> {
     return takeScratchOut(onBase(ctx, branch), ctx.main, message) === 'out';
   } catch (err) {
     if (!(err instanceof HostError) || err.kind !== 'declined') throw err;
-    const happened = withDetails(`GitHub refused a push to ${branch}`, [err.message]);
-    await ask(on, projectCannotGoOn(happened, `Allow temper's token to push to \`${branch}\` on GitHub`));
+    const { happened, toPutRight } = pushRefused(branch, err);
+    await ask(on, projectCannotGoOn(happened, toPutRight));
     return false;
   }
 }
