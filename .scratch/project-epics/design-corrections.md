@@ -462,3 +462,339 @@ The end of a pull request becomes one local function for both ways to get there.
 
 **Unchanged, and must stay green:** the single-card cases of `upkeep.test.mjs` and `land.test.mjs`, above all "commits that somebody pushed to the branch Block the land" (987), and `watch-projects.test.mjs:213`.
 
+## Task 3: what a project needs before it starts, and what waits for what
+
+F2: `core/decisions/choices.ts` reads `COLUMN` while it loads, so `workflow.ts` must not import anything that imports it. F3: a card can be missing from one paged list. F5: `moveCard` to the column where the card already is posts the note. F6: `block()` saves the board state itself. F11: `moved-on.ts` reads who made a move.
+
+### Serious findings
+
+**S1. A question for ever, again and again.** `treeProblems` is planned "for every Initiative that is In Progress". temper asks and moves the Initiative to Blocked. Now it isn't In Progress, so it has no problem, so temper frees it; at the next poll it asks again.
+*Correction:* it covers every Initiative that isn't in Grilling, Backlog or Done, Blocked included. No condition of a problem may depend on a column that temper's own question changes.
+
+**S2. The design can't load.** `workflow.ts` is to hold cards up by `treeProblems`, whose texts need `choices.ts`: F2.
+*Correction:* the queue moves out into `lib/build-queue.ts`, which imports `workflow.ts` and `tree.ts`. `workflow.ts` imports neither.
+
+**S3. The question can't name a card.** `treeProblems(cards)` returns a finished `NeedsYou`, but a card is shown as number, title and link, and the link needs the board's address and redaction, which the pure core doesn't have.
+*Correction:* `treeProblems` gives the mistakes as data. A second pure function writes the text and gets `linkTo` from the caller.
+
+**S4. An Epic is Done too early.** The list lacks an Epic's one unfinished ticket for one poll. All listed cards are Done, so the Epic goes to Done. Nothing opens it again, and the next Epic starts without that work. Until now the Epic's turn in Testing hid this.
+*Correction:* before an Epic goes to Done, the board is listed once more, and both lists must say so.
+
+**S5. A missing QA card is overtaken.** Two tickets of an Epic without a QA card are Done. `epicRollUp` moves the Epic to Done, a Done Epic isn't checked, and the question disappears: the Epic was never tested.
+*Correction:* an Epic of an Initiative that lacks its QA card doesn't roll up to Done.
+
+**S6. The user is asked while they type, or because of a gap in the list.** They have written half a Journeys table when temper looks: the card jumps to Blocked. A QA card between two pages does the same to the whole project.
+*Correction:* the cards are held at once, but temper asks only when it has seen the same mistake for a minute.
+
+**S7. The second mistake is never told.** `journeysOf` names one line. The user puts it right and the next line is wrong too. The card is Blocked already, so nothing is said, and the project waits for ever behind an outdated question.
+*Correction:* when the mistakes on a Blocked card differ from what was asked, temper asks again on the same card (F5), after the same minute.
+
+**S8. Kaneo moves the card and fails on the comment.** The card is in Blocked with no reason, and the plan sees "already Blocked".
+*Correction:* "asked" is what the card's standing NEEDS YOU says, not that it is in Blocked. This also covers a restart and a lost reply.
+
+**S9. A deleted ticket stops its Epic.** KAN-12 is deleted in the middle. The table still says `Cards: KAN-11, KAN-12`, so "a card outside the Epic" holds the Epic. Review Focus 2 says that the project goes on. A ticket moved into another Epic does the same there through the missing link.
+*Correction:* names and links are checked only until the first ticket of that Epic has started. So that no ticket escapes its test afterwards, the queue lets a QA card wait for every other card beside it, linked or not.
+
+**S10. A gap frees a card that waits.** The plan's "a deleted blocker holds nothing up", done in the pure code, means: a blocker that isn't listed doesn't count. With a gap (F3), KAN-12 is built without the work of KAN-11. An archived blocker does hold its card for ever today.
+*Correction:* the pure code holds the card. The watcher asks Kaneo for each unlisted blocker and drops the link only when the card is gone.
+
+**S11. A Paused or Blocked project builds all the same.** The Initiative falls between two pages. The ticket then has no top, so nothing holds it, and `claimCard` finds the Initiative afterwards but asks no more whether it is Paused. This is so today.
+*Correction:* after `listMissingParents`, the claim asks once more whether the card is held.
+
+**S12. Paused doesn't stop the merges.** Story 23: "stop everything in that project". Today temper still merges, brings the base in and sends fixes to the team.
+*Correction:* section 4, "Paused".
+
+**S13. An Epic in Ready is told that its type is unknown.** `/temper:work` made `feat/KAN-2-…` for it, which today's NEEDS YOU advises. Without `notYet`, F10 gives "temper does not know the type label type:epic".
+*Correction:* `takeUpStoppedCards` doesn't restore an Epic or an Initiative.
+
+**S14. temper frees a card that the user Blocked.** Between two polls the user moves the card out of Blocked and back in. Also, `blockedByRule` forgets a card that one list lacks, and then that card is never freed.
+*Correction:* temper frees a card only when temper made its last move (F11). An id is forgotten only when the card is listed outside Blocked, or is gone.
+
+**S15. "Waiting for you" doesn't name these cards** (F8), though now only the user can bring them on.
+*Correction:* the filter goes.
+
+**S16. An empty Epic is never Done.** The user deletes or moves away all its tickets. The last QA card waits for it for ever, and nobody is told.
+*Correction:* one more mistake, "this Epic has no cards".
+
+### Minor findings
+
+- M1. A QA card Blocked by a question counts as "started", so its Epic says "Rolled up: #14 has started". Roll-up leaves out QA cards in Blocked.
+- M2. `LABEL.designed` has no user in this task. It comes with task 4.
+- M3. The label `wrapped` is the only way to a last pull request until task 5. Taking it out now leaves `openProjectPr` without a caller and deletes tests that task 5 needs. It stays until then.
+- M4. An Initiative that was worked by hand and has nothing left to build must not be asked for QA cards. Only a tree with something to build is checked.
+- M5. The plan has no rule for two QA cards under one parent. Decision 1 says one. They are asked about.
+- M6. An answer on a Blocked Initiative gets no reply (`user-moves.ts:124` leaves Initiatives out). That exception goes.
+- M7. `listMissingParents` can throw a plain `Error`; at the claim that must not end the poll. This also settles minor finding 2 of task 1.
+- M8. A ticket that waits for its own Epic's QA card is a circle: both wait for ever, silently. As today for any circle. Not built.
+- M9. A ticket added to an Epic that is Done is built, but the Epic stays Done and its QA card doesn't run again. Task 5 must open the last pull request only when every ticket is Done too.
+- M10. On a new computer `blockedByRule` is empty: a card that temper Blocked needs a move to Ready by the user.
+- M11. STATUS of a ticket whose merge is held by Paused still says that it waits for its checks.
+- M12. Paused is read at the start of a poll, so a merge in that same poll can still happen.
+- M13. An HTML comment inside a cell is dropped from the step.
+- M14. I could not check how Kaneo's editor saves a table and two lines under each other (`Cards:`, `Start:`). The live test must edit a table in the browser.
+- M15. The comment above `LANDABLE` still says that Testing is the Epic's. The set stays, the comment changes.
+- M16. The README ("A Blocked card pauses its project") and `commands/project.md` are wrong from here on. Task 6 changes them; nothing is released before.
+
+### The corrected design
+
+#### What holds a card up
+
+| Situation | Held |
+|---|---|
+| the card, its Epic or its Initiative has the label Paused | the card, in any column |
+| its Epic or its Initiative is in Blocked, whoever put it there | the card, in any column |
+| its Initiative is in Grilling or Backlog | the card, in any column |
+| its own blocker, or one of its Epic, isn't Done | the card, as today |
+| it is a QA card, and a card beside it that is no QA card isn't Done | the QA card |
+| a mistake in the tree | the cards in **Ready** below the place that the mistake holds |
+
+- `Ruling:` a ticket in Ready is held while its Initiative is in Grilling or Backlog. `go` moves the Initiative last, so without this temper starts in the middle of a go. An Epic in Backlog holds nothing, as today.
+- `Ruling:` a mistake in an Epic's tests holds only what hasn't started. A card in In Progress goes on. A mistake that Blocks the Initiative holds everything, as the Initiative is then in Blocked.
+- `Ruling:` a Blocked ticket holds only what waits for it. The Initiative stays where it is.
+
+#### Commit 1, no change of behaviour
+
+`refactor(TEMPER-110): move the build queue to a file of its own`
+
+`lib/build-queue.ts` gets `stalledTops`, `tiersOf`, `buildQueue`, `nextCard` and `pickAcross`. `workflow.ts` exports `cardsAbove` and `doneIds` for it. Importers: `board.ts`, `watch/status.ts`, `watch/cut-off-cards.ts`, `watch/building.ts`. Their tests move from `workflow.test.mjs` to `test/build-queue.test.mjs`.
+
+#### Commit 2, the pure part, with no caller yet
+
+`feat(TEMPER-110): read the tests on a qa card and find what a project lacks`
+
+**`lib/workflow.ts`**: `LABELS` gains `'type:qa'`. New: `export const holdsCards = ({ type }: Pick<Card, 'type'>): boolean` (an Epic or an Initiative); `export const STARTED`.
+
+**`lib/team/core/project/journeys.ts`**
+```ts
+export type Step = { id: string; do: string; expect: string };
+export type Journey = { id: string; title: string; cards: string[]; start: string; steps: Step[] };
+export const JOURNEYS_HEADING = '## Journeys';
+export const JOURNEYS_EXAMPLE: string;          // J1 of decision 2, as text
+export function journeysOf(description: string): Journey[] | Refusal;
+```
+- `sectionsUnder`, then `.flat()`. Text before the first `###` line is allowed. A `\` or spaces at the end of a line are taken off.
+- Under a test, only these lines are allowed: empty, `Cards:`, `Start:`, the header row, the separator row, a step, a row whose cells are all empty (skipped).
+- A row is split at each `|` without a `\` before it; `\|` becomes `|`. Ticket names are upper-cased.
+
+`Ruling:` any other line under a test is refused, or a step written as a sentence would never be tested.
+
+| Mistake | `refused` |
+|---|---|
+| no section | `the card has no "## Journeys" section` |
+| no test | `the "## Journeys" section has no "### J1: <title>" line` |
+| J1 then J3, two J1, a title missing, another `###` line | `the tests are numbered in order from J1: expected "### J2: <title>", got "<line>"` |
+| no Cards | `J1 has no "Cards: <ticket>, <ticket>" line` |
+| Cards not readable | `a "Cards:" line names tickets with commas between them, such as "Cards: KAN-11, KAN-12": got "<line>"` |
+| no Start | `J1 has no "Start: <what is there before step 1>" line` |
+| no header row | `J1 has no table that starts with "\| Step \| Do \| Expect \|"` (without the backslashes) |
+| no step | `J1 has no steps in its table` |
+| not three cells | `a step has three cells, and a "\|" inside a cell is written "\\|": got "<line>"` (shown as `|` and `\|`) |
+| steps out of order | `the steps under J1 are numbered in order from 1: expected step 2, got "<line>"` |
+| an empty cell | `step 2 under J1 has nothing under "Expect": "<line>"` |
+| a code block | `J1 has a code block, and a test has only its lines and its table` |
+| any other line | `J1 has a line that is not part of a test: "<line>"` |
+
+**`lib/team/core/project/tree.ts`** (imports `workflow.ts`, `journeys.ts`; `Card` as a type)
+```ts
+export type Mistake =
+  | { kind: 'no-qa-card'; epicId: string }
+  | { kind: 'no-last-qa-card' }
+  | { kind: 'several-qa-cards'; parentId: string; cardIds: string[] }
+  | { kind: 'wrong-tests'; why: string }
+  | { kind: 'not-linked'; cardIds: string[] }
+  | { kind: 'names-from-elsewhere'; names: string[] }
+  | { kind: 'empty-epic' | 'epic-in-epic' | 'epic-without-initiative' };
+// `cardId`: where the user is asked. `holdsId`: that card and all below it wait.
+export type TreeProblem = { cardId: string; holdsId: string; mistakes: [Mistake, ...Mistake[]] };
+export function treeProblems(cards: Card[]): TreeProblem[];           // at most one for each card
+export function qaCardOf(parent: Card, cards: Card[]): Card | null;   // null too when there are several
+export function lacksQaCard(epic: Card, cards: Card[]): boolean;      // an Epic of an Initiative, over one ticket, no QA card
+```
+*Ticket* here: a card with a type that is no QA card, Epic or Initiative. *Has work*: below it is a ticket in Ready or In Progress, or a QA card that isn't Done. *Has started*: below it is a ticket in a `STARTED` column.
+
+1. For each Initiative that isn't in Grilling, Backlog or Done, and has work:
+   - on the **Initiative**, holding it: `no-qa-card` and `several-qa-cards` for each Epic directly below that isn't Done; `no-last-qa-card` or `several-qa-cards` for itself;
+   - on each such **Epic** without any card below it: `empty-epic`, holding the Epic;
+   - on the one **QA card of an Epic**, unless it is Done, holding the Epic: `wrong-tests`; and only until the Epic has started, `not-linked` (tickets of the Epic that aren't Done and don't block it) and `names-from-elsewhere`;
+   - on the **last QA card**, unless it is Done, holding only itself: `wrong-tests` when it has the section, or when no Epic has a QA card; and only until the project has started, `not-linked` (Epics and tickets directly under the Initiative) and `names-from-elsewhere` (against all tickets of the project).
+2. For each Epic with work whose top isn't an Initiative in Grilling or Backlog: its parent is an Epic → `epic-in-epic`; its parent isn't an Initiative, or there is none → `epic-without-initiative`. Each holds that Epic.
+
+`Ruling:` the last QA card is always needed, also for a project of one ticket: task 5 opens the last pull request by it.
+`Ruling:` a mistake on the last QA card is asked at the start, but doesn't hold the tickets.
+
+**`lib/team/core/project/roll-up.ts`**: `epicRollUp(epic, cards): string | null` and `firstStarted(children)`, moved from `workflow.ts`.
+- Open columns: Backlog, Ready, In Progress, Testing.
+- To Done when it has cards, all are Done, and `lacksQaCard` is false. Never to Testing.
+- To In Progress when it isn't there and a child has started; a QA card in Blocked doesn't count.
+
+**`lib/team/core/project/tree-questions.ts`**
+```ts
+export const PROJECT_GOES_ON = 'temper goes on with this project by itself.';
+export function questionAbout(problem: TreeProblem, cards: Card[], linkTo: (card: Card) => string): NeedsYou;
+```
+`wayOn: WAY_ON.wrongTree` (new in `ways-on.ts`, `'none'`). `happened` is one paragraph for each mistake, choice A has one step for each.
+
+| Mistake | What happened | Step of A |
+|---|---|---|
+| `no-qa-card` | The Epic ‹link› has more than one ticket and no QA card, and temper builds a project only when its Epics are tested. | Make a card with the label \`type:qa\` under ‹link›, with its tests under \`## Journeys\`, and link each ticket of the Epic to it as a blocker |
+| `no-last-qa-card` | This project has no last QA card, which tests the whole app once all Epics are Done. | Make a card with the label \`type:qa\` directly under this Initiative, and link each Epic, and each ticket directly under the Initiative, to it as a blocker. It needs tests of its own only when no Epic has a QA card |
+| `several-qa-cards` | ‹link of the parent› has more than one QA card: ‹links›. It can have only one. | Put the tests of these cards on one of them, and delete the others: ‹links› |
+| `wrong-tests` | `withDetails('temper cannot read the tests on this QA card', [why])` | On this card, put right what the lines above name |
+| `not-linked` | This QA card doesn't wait for all the cards that it tests. | Link these cards to this one as blockers: ‹links› |
+| `names-from-elsewhere` | A test on this card names cards that are not tickets of this Epic (*for the last one:* of this project): KAN-99. | Put the right tickets in the \`Cards:\` lines, in place of KAN-99 |
+| `empty-epic` | This Epic has no cards, so there is nothing to build in it, and it can never be Done by itself. | Put a ticket under this Epic |
+| `epic-in-epic` | This Epic is inside another Epic, and temper builds an Epic only directly under an Initiative. | Move this Epic out of the other Epic, to directly under the Initiative |
+| `epic-without-initiative` | This Epic is in no Initiative, and temper builds an Epic only as part of one. | Put this Epic under an Initiative |
+
+Choices, in full:
+- **A (recommended): Put it right.** The steps above. Then: temper goes on with this project by itself.
+- On an Initiative also **B: Leave the project for later.** 1. Move this card to Backlog. Then: temper builds nothing in this project until you move this card to Ready.
+- On an empty Epic also **B: Go on without this Epic.** 1. Move this card to Done. Then: temper goes on with the rest of the project.
+- On an Epic without an Initiative also **B: Build its cards one by one.** 1. Take the cards out of this Epic. Then: temper builds each card on its own, with its own pull request.
+- On a QA card and an Epic in an Epic only A.
+
+`also`, for `no-qa-card`, `no-last-qa-card` and `wrong-tests`: `A test looks like this:` and `JOURNEYS_EXAMPLE` in a code block. `built`: `<done> of <all> tickets of this project are Done.`, or `of this Epic` for an Epic without an Initiative. `KAN-99` stands alone, as there is no card to link to.
+
+#### Commit 3, the watcher
+
+`feat(TEMPER-110): check a project before it starts, and hold up only what waits`
+
+**`lib/build-queue.ts`**: `stalledTops` goes.
+```ts
+export function holdsUp(cards: Card[]): (card: Card) => boolean;  // the table above, but for the blockers; reads the problems once
+```
+Two tiers: In Progress, then Ready. Built is every card with a type for which `holdsCards` is false. Task 4 changes only this line to let an Initiative through; `holdsUp` already looks at the card itself. `pickAcross` loses its third tier.
+
+**`lib/workflow.ts`**: `placeInTree` and `PlaceInTree` become `isUnderAnotherCard(card, cards, subTickets): boolean` (the first rule of today). `epicRollUp`, `firstStarted`, `projectBlockMove` and `EPIC_OPEN` go. New:
+```ts
+export const isInPausedTree = (card: Card, cards: Card[]): boolean; // an Epic or an Initiative, the card itself included, is Paused
+```
+
+**`lib/team/core/decisions/type-stops.ts`**: `BoardCard = Labelled & { isUnderAnotherCard: boolean; column: string }`. `TREE_TYPES`, `TREES_ARE_BUILT`, `notYet` and both Epic texts go; only the text about another card stays. `typeProblem` gives for `qa`:
+
+> **What happened:** This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, testing a project, on temper's own board.
+> **A (recommended): Run its tests yourself**
+> 1. Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic
+> 2. When they pass, move this card to Done
+> Then: temper goes on with the project.
+> **B: Wait until temper can run it**
+> 1. Leave the card in Blocked until the second part of TEMPER-110 is done
+> 2. Move the card to Ready
+> Then: temper starts on the card.
+
+The choices are `QA_CHOICES` in `choices.ts`, built as `SPIKE_CHOICES` is. A QA card with a mistake is held in Ready, so this refusal and a question about the tree never come together.
+
+**`lib/watch/project-tree.ts`** (new)
+```ts
+export async function askAboutTrees(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void>;
+```
+`Memo` gains `treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>`, by card id (`types.ts`, `options.ts`). `blockedByRule: string[]` keeps its shape, so an Initiative that the released version Blocked is freed as well. Each card runs in `onCard` with `unlessItFails` inside. The state is loaded again before each save (F6).
+
+*Free first*, for each id in `blockedByRule`:
+1. Not listed: `columnOf`; null → forget, else keep.
+2. Listed outside Blocked → forget. That is the user's move.
+3. It still has a problem → keep.
+4. List the board once more (`cardsOn`). The card is missing there, or has a problem → keep.
+5. `columnBeforeTemper(o, board, id)`; null → forget, the user Blocked it. Else move it back there with the note `Put right: temper goes on with this project`, change `card.column`, then forget.
+
+*Then ask*, for each problem:
+1. The card is in Grilling or Backlog: `o.noteOnce` with the ticket and the first mistake, and no question. That is the user's hold.
+2. It is in Blocked and not in `blockedByRule` → nothing. The user Blocked it, or a refusal did.
+3. `isInPausedTree` → nothing.
+4. The mistakes (as JSON) are new, or were asked and the card has left Blocked: remember them with `since: now`, and stop.
+5. Asked already, or seen for less than 60 seconds → nothing.
+6. It is in Blocked: read its comments. The standing NEEDS YOU has this `happened`, redacted → asked, and stop.
+7. `columnOf` differs from the list → nothing.
+8. Add the id to `blockedByRule` and save, then `block(...)`, `card.column = Blocked`, `isAsked = true`.
+
+Killed after 8's save: the card isn't in Blocked, so the id is forgotten and it asks again. Killed after the move: step 6 decides. Entries of problems that are gone are dropped from the map.
+
+`linkTo` is `cardLink` with a redacted title, as `whoWaits` in `pr-upkeep.ts` does. That helper moves to `card-link.ts` as `redactedCardLink(o, ctx, card)`, for both.
+
+**The others**
+
+| File | Change |
+|---|---|
+| `team/moved-on.ts` | `columnBeforeTemper(o, board, cardId): Promise<string \| null>`: the old column of the card's last move, null when the bot didn't make it |
+| `watch/initiatives.ts` | keeps `resumeInitiatives`; `projectBlocks` becomes `forgetWaysOn(o, ctx)` |
+| `watch/cycle.ts` | `resumeInitiatives`, `askAboutTrees`, `forgetWaysOn` in that order; in `getReadyToClaim`, before `blockCutOffCards`, `dropGoneBlockers` for each board |
+| `watch/gone-blockers.ts` (new) | `dropGoneBlockers(o, m, ctx)`: for each id in `blockedBy` of a card in Ready or In Progress that is neither in `cards` nor in `subTickets`: `findCard`; null → out of `blockedBy`, and into `Memo.goneBlockers` so that Kaneo is asked once. Listed after all → nothing, the next poll sees it |
+| `watch/building.ts` | `claim`: first `listMissingParents` in `unlessItFails`, then `holdsUp(ctx.cards)(card)`. Held or failed → false, and the next card is picked |
+| `team/claim.ts` | its own `listMissingParents` goes; `isUnderAnotherCard` |
+| `watch/roll-ups.ts` | uses `core/project/roll-up.ts`. Before Done: `cardsOn` once more, and the same answer. The note is `Every card in it is Done` |
+| `watch/status.ts` | the filter by `blockedByRule` goes |
+| `watch/user-moves.ts` | `isUnknownInReady` leaves out `holdsCards`; `lookAtOneNotHeld` no longer leaves out Initiatives |
+
+#### Paused
+
+- `lib/upkeep.ts`: `Needed` gains `isPaused: (card: Card) => Promise<boolean>`. In `isLeftAlone`, just after the line for Done: paused → true. So the user's own merge or close is still followed, and nothing else happens: no merge, no base brought in, no fix, no comment taken.
+- `watch/pr-upkeep.ts` gives it: `listMissingParents`, then `isInPausedTree`. `watch/landing.ts` asks the same before `landOne`; the label stays, and the card lands once the label Paused is off.
+- `Ruling:` a card that is being built when Paused is set is finished, as with `temper pause`. A Paused card on its own keeps today's behaviour.
+- `Ruling:` only Paused holds merges. An Initiative in Blocked holds new work, but finished tickets still go in.
+
+#### Who rolls up what, until task 5
+
+- Epic: only `watch/roll-ups.ts`. An Epic that is still in Testing goes to Done or back to In Progress there.
+- Initiative: Ready → In Progress by `resumeInitiatives`. Nothing moves it to Done. When all is Done it stays in In Progress until task 5 opens the last pull request, or the user sets `wrapped`.
+- A QA card moved to Done by hand counts like any other: the Epic goes to Done in the same poll, and what waits for it starts.
+
+#### For later tasks
+
+- **Task 4:** add `LABEL.designed`. `askAboutTrees` must leave a card alone that is being built (`m.build?.card.id`).
+- **Task 5:** the trigger is "the last QA card is Done and every ticket is Done" (M9); Paused holds the last pull request too; `wrapped` goes there. A project whose last QA card was deleted after all tickets were Done is no longer checked here: say so there.
+- **Live test:** M14, and a real delete and archive of a blocker (F4).
+
+#### Tests
+
+**`test/team-journeys.test.ts`**: the plan's. One for each row of the table of refusals, compared as a whole string. `\|` in a cell; a last row that is empty; a section inside a code block isn't one; `JOURNEYS_EXAMPLE` is read.
+
+**`test/team-project-tree.test.ts`**
+1. the plan's seven
+2. the same problems when the Initiative or the QA card is in Blocked. *Fails with the plan's rule (S1).*
+3. an Initiative in Backlog, Grilling or Done, and one with nothing left to build, has none
+4. a deleted ticket that the table still names, after the Epic has started: none; before: `names-from-elsewhere`
+5. a new ticket without a link after the start: none
+6. the last QA card: needs tests only when no Epic has a QA card; its mistake holds only itself
+7. an Epic without an Initiative, an empty Epic, two QA cards
+8. two mistakes on one card are one problem
+9. roll-up: Done with its QA card, not without one, from Testing too; a QA card in Blocked starts nothing
+10. `questionAbout`: each mistake as a whole text; the text goes through `needsYouText` and is not cut
+
+**`test/build-queue.test.mjs`**: the moved ones; the plan's four of `workflow.test.mjs`, with "a blocker that isn't listed holds its card" in place of "a deleted blocker"; each row of the table "What holds a card up"; a QA card waits for a ticket beside it that has no link; a card in In Progress isn't held by a mistake; an Epic is never picked, in any column.
+
+**`test/watch-project-tree.test.mjs`** (the clock is moved with `t.clockFile`)
+1. a missing QA card: nothing starts, no question within a minute, one after it, and none in the next three polls
+2. the user puts it right: the Initiative goes back to In Progress and the ticket starts
+3. the first line is put right and the second is wrong: one new question, which names the second
+4. temper restarts while the card is Blocked: no second question, and it is freed once right
+5. the user moves it out of Blocked and back in, by hand: it stays Blocked when right
+6. Kaneo moves the card and refuses the comment: the question comes at the next poll. Kaneo posts it and loses the reply: there is one
+7. the list lacks the QA card in one poll: no question. It lacks a Blocked card in one poll: that is freed later all the same
+8. a QA card comes from Ready and goes back to Ready
+9. an Initiative in Ready goes to In Progress; an Epic in Ready waits for its first ticket
+10. a ticket is Blocked: the one that waits for it isn't started, the other Epic is, and the Initiative stays in In Progress
+11. a QA card whose tickets are Done is refused with "can't run a QA card yet"; moved to Done by hand: the Epic is Done and the next Epic's ticket starts
+12. the list lacks the last unfinished ticket when the Epic would go to Done: it doesn't
+13. a Paused Initiative that the list lacks: its ticket isn't started
+14. an archived blocker holds nothing up, and Kaneo is asked about it once
+15. an Epic in Ready with a branch of its own is left alone
+16. `temper status` names the Blocked Initiative under what waits for the user
+
+**`test/watch-merges-ticket.test.mjs`**, new: Paused with green checks: no `PUT`; label off: merged. Paused and merged by the user: Done. Paused with `ready-to-land`: not landed until the label is off.
+
+**Changed**
+
+| File | Change |
+|---|---|
+| `helpers/watch-setup.mjs` | `project()` gets `qa` and `lastQa` at its end, with links and `JOURNEYS_EXAMPLE`-like tests; new `lastQaCard(blockedBy)` for an Initiative with loose tickets. Numbers after them move by two |
+| `helpers/finished-card.mjs`, `watch-project-ticket`, `watch-merges-ticket`, `watch-finished-new-computer:415`, `watch-team:403,430`, `watch-assignment:96,109`, `watch-time-cost:112,165,200,210`, `watch-one-card-fails:157` | the last QA card. `watch-time-cost:200` also gets its Initiative In Progress |
+| `watch-projects.test.mjs` | 151 becomes test 10 above; 163 and 176 go (4 to 6 above); 208: the Epic goes to Done |
+| `watch-one-card-fails.test.mjs` | 141: Done. "an Initiative to be Blocked" by a missing QA card |
+| `watch-waits-for-user.test.mjs:76` | goes (16 above) |
+| `watch-time-cost.test.mjs:112` | the Initiative stays in In Progress |
+| `team-stops.test.ts` | the Epic and Initiative cases and two places go; the QA card's text |
+| `workflow.test.mjs` | `isUnderAnotherCard`; the Epic places go; `projectBlockMove` goes |
+| `board.test.mjs` | 236 goes; 266 says "never picks an Epic"; 603 gains `type:qa` |
+| `upkeep.test.mjs` | `isPaused` in its helper |
+
+"A Paused initiative's tree is skipped" (`watch-projects:140`) and all single-card tests must stay green as they are.
