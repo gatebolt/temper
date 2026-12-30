@@ -19,3 +19,8 @@
 | 15 | 3 | `roles/engineer.ts:50` | The key list still explains `outside-design` as "files the fix needs that the design does not name", also on a Bug without a design. Goes with 12 | |
 | 16 | 4 | `ticket/story.ts:49` | A new docs-only card's STATUS says "next: the Architect" until the first role starts. Older than this work, and already wrong for a Bug. `turnInWords(nextStep(...))` of the events at the start would be right | |
 | 17 | 4 | `team-docs-only-steps.test.ts` | No case has a gate in doubt on the docs-only route. A probe showed that it works | |
+| 18 | 5 | `docs-only-steps.ts`, `docsOnlyStep` | Red CI, then a comment; the CI round finds that code is needed; Ready without an answer: the next note has only the comment, and the CI finding is gone until CI is red again. Its own finding first when the newest round wasn't about comments | |
+| 19 | 5 | `lib/watch/pr-comments.ts:130`, `sayReady` | After a restart, when the card can't be read back, the last reply names the Tech lead on a docs-only pull request. By reading, not probed | |
+| 20 | 5 | `rules-beyond-keys.ts:268`, `:270` | On a round about comments, "When you find nothing to change, ask the user" stands beside "Say no change when nothing must change". The first is only meant while no doc has changed | |
+| 21 | 5 | `roles/tech-writer.ts`, `commentsProblem` | A blocking finding beside a changed doc is accepted, though the rule says to change nothing. Nothing is lost | |
+| 22 | 5 | `walk-the-reports.ts` | PROGRESS lost, and `docs-only` put on a plain Chore after its build began: the team goes on, but the Architect and the Tech lead read that the Tech writer built it alone. A design as the first report could mean "not docs-only" | |
