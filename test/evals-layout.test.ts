@@ -290,9 +290,12 @@ test('every case runs under its own session id', () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test('the prompts and notes are what the invocations generate', () => {
-  const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'eval-prompts.ts'), '--check'], { encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+test('git holds no generated eval file, and ignores them', () => {
+  const generated = ['scaffold.sh', 'prompt.md', 'case.yaml'];
+  const tracked = outputOf(ROOT, 'git', ['ls-files', ...generated.map((file) => `evals/*/${file}`)]);
+  assert.equal(tracked, '');
+  const paths = generated.map((file) => `evals/engineer-build/${file}`);
+  assert.equal(outputOf(ROOT, 'git', ['check-ignore', ...paths]), `${paths.join('\n')}\n`);
 });
 
 const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
 import type { Finding, Invocation, MemoryFullNote, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
-import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
+import { writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { startLines } from './helpers/handoff-text.ts';
@@ -353,20 +353,6 @@ test('a case file names its case and the scaffold to run', () => {
   writeCaseFiles(evals);
   const lines = ["schema_version: '1.1'", 'name: architect-one', 'context:', '  scaffold_script: scaffold.sh', ''];
   assert.equal(readFileSync(join(dir, 'case.yaml'), 'utf8'), lines.join('\n'));
-});
-
-test('a case is stale until its files are written', () => {
-  const { evals, dir } = evalsWith(architectCase);
-  assert.deepEqual(staleFiles(evals), [join(dir, 'case.yaml'), join(dir, 'prompt.md'), join(dir, 'scaffold.sh')]);
-  writeCaseFiles(evals);
-  assert.deepEqual(staleFiles(evals), []);
-});
-
-test('a changed scaffold part makes the scaffold stale', () => {
-  const { evals, dir } = evalsWith(architectCase);
-  writeCaseFiles(evals);
-  writeFileSync(join(dir, CASE_PART), 'true\n');
-  assert.deepEqual(staleFiles(evals), [join(dir, 'scaffold.sh')]);
 });
 
 test('the scaffold writes the note at its path and tags where the run starts', () => {
