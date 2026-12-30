@@ -169,10 +169,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
      stays `to-do`, and any cards in it become Backlog cards), adds the temper
      columns the project lacks, re-flags temper's columns so Done is their only
      final one (never a column of the project's own), and orders every column by
-     flow, temper's first and the project's own after. It adds the type labels and
-     `Paused` the workspace lacks. It never touches a card. It writes the
-     `GitHub: <owner>/<repo>` line into the project's description, in place of
-     any old `Repo:`, `Origin:` or `Loop:` line, and keeps the rest. Report
+     flow, temper's first and the project's own after. It adds the type labels,
+     `Paused` and `docs-only` where the workspace lacks them. It never touches a
+     card. It writes the `GitHub: <owner>/<repo>` line into the project's
+     description, in place of any old `Repo:`, `Origin:` or `Loop:` line, and keeps
+     the rest. Report
      `renamedColumns`, `addedColumns`, `reordered` and `addedLabels`, saying so
      when none changed. Then follow the column notes below. If it refuses because
      the project is linked to another repo,
@@ -229,10 +230,10 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
    branch there.
 
    When the default branch on GitHub has no `.claude/skills/qa/SKILL.md`, say
-   that every card goes to Blocked until it is there. The file says how to start
-   and reach the product: temper's QA role follows it for that. The user writes
-   it; setup doesn't. Point them to the example under "Set up a repo" in temper's
-   README.
+   that every card goes to Blocked until it is there, except a Chore with the
+   label `docs-only`. The file says how to start and reach the product: temper's
+   QA role follows it for that. The user writes it; setup doesn't. Point them to
+   the example under "Set up a repo" in temper's README.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
    installed there once: `npm install -g @gatebolt/temper`, then `temper install`,
    which checks the VM and asks for what it needs. It finds every linked board

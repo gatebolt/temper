@@ -8,6 +8,7 @@
     "sessionId": "eval-engineer-build",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

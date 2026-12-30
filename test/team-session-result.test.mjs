@@ -88,7 +88,8 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 function roundOf(startCommit, facts = {}) {
   return {
     startCommit, main: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
-    criteria: ['C1'], designFiles: null, testFiles: [TEST], ...facts,
+    criteria: ['C1'], designFiles: null, testFiles: [TEST], mustChangeDocs: false, isAfterCodeFinding: false,
+    ...facts,
   };
 }
 
@@ -835,8 +836,8 @@ describe("every role's example handoff is accepted, with a log that matches it",
         t.options.env.PATH = `${PASSING_PNPM}:${t.options.env.PATH}`;
         const reviewRange = facts.reviewRange === null ? null : commitReviewedWork(t, facts);
         const [, slug] = /\.scratch\/([^/]+)\//.exec(text) ?? [];
-        const { cardType, gates, note, criteria, designFiles } = facts;
-        const order = t.orderFor({ slug, role, task, round, cardType, gates, note, reviewRange });
+        const { cardType, docsOnly, gates, note, criteria, designFiles } = facts;
+        const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, gates, note, reviewRange });
         const result = await resultOf(t, order, [
           ...loadSkills(role), ...workFor(example, facts, sources),
           ...handOver(order, reviewRange === null ? text : text.replace(facts.reviewRange, reviewRange)),

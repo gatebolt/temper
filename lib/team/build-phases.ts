@@ -5,6 +5,7 @@ import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type Phase
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
+import { routeIn } from './core/decisions/built-as.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
 import { nextStep } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
@@ -131,8 +132,12 @@ function takeMainForInstall(build: Build, ctx: Ctx): Advance {
 }
 
 // For each merge of main, so that the team works with the gates that its branch then has.
-function settingsOnMain({ branch, onTeam }: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
-  const settings = readRepoSettings(ctx.host, ctx.main);
+function settingsOnMain(
+  { branch, onTeam, progress }: Build,
+  ctx: Ctx,
+): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
+  const needsQa = routeIn(progress.events) !== 'docs-only';
+  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa });
   if ('refused' in settings) {
     return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }

@@ -1,8 +1,10 @@
 import { endsAsAnswer } from '../roles/answer.ts';
 import type { HandoffName, Refusal } from '../types.ts';
-import { aboutStep, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
-import type { CardEvent, Worker } from './history.ts';
-import { nextStep, type RoleStep, type Step } from './next-step.ts';
+import { aboutStep, givesDesign, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
+import { LEFT_DOCS_ONLY, routeIn } from './built-as.ts';
+import type { BuiltAsEvent, CardEvent, Worker } from './history.ts';
+import { nextStep, type Step } from './next-step.ts';
+import type { RoleStep } from './role-step.ts';
 
 type Events = readonly CardEvent[];
 export type Commented = Extract<CardEvent, { kind: 'commented' }>;
@@ -14,12 +16,13 @@ export type Proven = {
 };
 // Tries of one role in one round, whose last report counts.
 type WrittenStep = { name: HandoffName; firstCommit: string; commit: string };
+type StepWithOwn = { ownSteps: CardEvent[]; step: RoleStep };
 
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 
-export function walkReports(reports: BranchReports, whyByReports: string): Proven {
+export function walkReports(reports: BranchReports, whyByReports: string, start: readonly BuiltAsEvent[]): Proven {
   const written = stepsIn(reports.all());
-  const events: CardEvent[] = [];
+  const events: CardEvent[] = [...start];
   const commentedLater: Commented[] = []; // the branch doesn't show them
   let provenUpTo = reports.base;
   for (const [index, step] of written.entries()) {
@@ -55,10 +58,9 @@ function foundStep(
   reports: BranchReports,
 ): CardEvent[] | Refusal {
   if (later === undefined) return { refused: NOT_ACCEPTED };
-  const { ownSteps, step } = afterOwnSteps(events, reports);
-  if (step.kind !== 'run' || !isSameRound(step, name)) {
-    return { refused: 'its report is not the one that comes next' };
-  }
+  const next = stepsUpTo(name, events, reports);
+  if (next === null) return { refused: 'its report is not the one that comes next' };
+  const { ownSteps, step } = next;
   const endCommit = later.firstCommit;
   const handoff = reportAt(name, endCommit, reports);
   if ('refused' in handoff) return handoff;
@@ -79,9 +81,27 @@ function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundRe
 
 // temper had not accepted the report before a look, so the look is not the step that comes next.
 function isLook(name: HandoffName, before: Events, reports: BranchReports): boolean {
-  if (name.role !== 'architect' || name.task !== 'card') return false;
-  const { step } = afterOwnSteps(before, reports);
-  return step.kind !== 'run' || !isSameRound(step, name);
+  return name.role === 'architect' && name.task === 'card' && stepsUpTo(name, before, reports) === null;
+}
+
+// temper's own steps up to the one of this report, and that one. Null: it is not the report that comes next.
+function stepsUpTo(name: HandoffName, events: Events, reports: BranchReports): StepWithOwn | null {
+  const next = afterOwnSteps(events, reports);
+  if (isStepOf(name, next)) return next;
+  // Only the design shows that the user took the label off: a look at a lost place has none.
+  if (routeIn(events) !== 'docs-only' || !hasDesign(name, reports)) return null;
+  const { ownSteps, step } = afterOwnSteps([...events, LEFT_DOCS_ONLY], reports);
+  const left = { ownSteps: [LEFT_DOCS_ONLY, ...ownSteps], step };
+  return isStepOf(name, left) ? left : null;
+}
+
+function isStepOf(name: HandoffName, next: { ownSteps: CardEvent[]; step: Step }): next is StepWithOwn {
+  return next.step.kind === 'run' && isSameRound(next.step, name);
+}
+
+function hasDesign(name: HandoffName, reports: BranchReports): boolean {
+  const report = reportAt(name, reports.tip, reports);
+  return !('refused' in report) && report.kind === 'done' && givesDesign(report);
 }
 
 function afterOwnSteps(events: Events, reports: BranchReports): { ownSteps: CardEvent[]; step: Step } {
@@ -90,6 +110,8 @@ function afterOwnSteps(events: Events, reports: BranchReports): { ownSteps: Card
     const step = nextStep(progressOf([...events, ...ownSteps], reports));
     if (step.kind === 'merge-base') ownSteps.push({ kind: 'base-merged' });
     else if (step.kind === 'clear-scratch') ownSteps.push({ kind: 'scratch-cleared' });
+    // A later report shows that the user has spoken, though the branch doesn't have what they said.
+    else if (step.kind === 'ask-user' && routeIn(events) === 'docs-only') ownSteps.push({ kind: 'retried' });
     else return { ownSteps, step };
   }
 }

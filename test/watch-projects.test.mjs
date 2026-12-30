@@ -218,6 +218,6 @@ test('an epic whose children are all Done is rolled up to Testing, and then Bloc
   assert.equal(await runCycle(t.opts), 'ran');
   assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)));
   assert.equal(await t.column('epic'), 'Blocked');
-  assert.match(t.needsYou('epic')[0], /until TEMPER-110 is done/);
+  assert.match(t.needsYou('epic')[0], /until TEMPER-110, building Epics and Initiatives, is done/);
   assert.deepEqual(t.calls(), []);
 });

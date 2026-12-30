@@ -4,7 +4,7 @@ import { QUESTION } from './handoff-lines.ts';
 import { listLines, minutesInWords, valueOrListLines } from './line-format.ts';
 import { headerLines, taskText } from './parties.ts';
 import { fullMemoryLines, isOnSplitTask, pieceInWords, retryNoteText } from './retry-note.ts';
-import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext } from './types.ts';
+import type { Finding, Note, Questions, RequestedChange, RetryNote, RoleContext, RoleSpec } from './types.ts';
 
 type UnlistedNote = Exclude<
   Note,
@@ -130,4 +130,9 @@ function questionLines(questions: Questions): string[] {
 
 export function findingIdsOf(note: Note | null): string[] {
   return note !== null && 'findings' in note ? note.findings.map(({ id }) => id) : [];
+}
+
+// A role answers only its own findings: a Tech writer who fixes what the Check found answers none.
+export function idsToAnswer(note: Note | null, prefix: RoleSpec['findingPrefix']): string[] {
+  return prefix === null ? [] : findingIdsOf(note).filter((id) => id.startsWith(prefix));
 }

@@ -8,9 +8,20 @@
     "sessionId": "eval-architect-bug-structure",
     "base": "main",
     "cardType": "bug",
+    "docsOnly": false,
     "note": null,
-    "retryNotes": [],
-    "notePath": null,
+    "retryNotes": [
+      {
+        "reason": "root-cause-found",
+        "to": "architect",
+        "about": { "role": "architect", "task": "card", "round": 1 },
+        "cause": "src/cli.js takes its first argument as the name and reads no flags, so --help is greeted",
+        "reproduce": "node -e \"require('node:assert').match(require('node:child_process').execFileSync('node', ['src/cli.js', '--help'], {encoding: 'utf8'}), /usage/i)\" — 1 error, it printed Hello, --help!",
+        "evidence": ["src/cli.js:4 — the first argument is the name, with no check for flags"],
+        "structure": "yes"
+      }
+    ],
+    "notePath": ".scratch/help-flag/notes/card.architect.r1.eval-architect-bug-structure.md",
     "reviewRange": null,
     "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]

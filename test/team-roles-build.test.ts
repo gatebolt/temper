@@ -186,6 +186,11 @@ const UNTOUCHED_REVIEW = { ...UNTOUCHED, note: TWO_FINDINGS };
 const ON_SPLIT_TASK: Partial<HandoffFacts> = {
   retryNotes: [{ reason: 'task-split', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } }],
 };
+test('Engineer: without a design, a file that a fix needs can be sent up', () => {
+  const read = engineer(SENT_UP, { ...UNTOUCHED_REVIEW, cardType: 'bug', designFiles: null });
+  assert.ok('kind' in read, JSON.stringify(read));
+});
+
 const COMMENT_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code';
 const FIX_KEYS = 'commit, test-failed-before-code, no-failing-test, test-passed-after-code, outside-design';
 
@@ -474,9 +479,18 @@ test('Reviewer: previous missing an id from the note is refused', () => {
 
 const NOTHING = 'docs: none — nothing user-facing changed';
 
-function writer(lines: string[], changedFiles: string[]): ReturnType<typeof readHandoff> {
+function writer(
+  lines: string[],
+  changedFiles: string[],
+  changes: Partial<HandoffFacts> = {},
+): ReturnType<typeof readHandoff> {
   const text = handoff(...startLines('tech-writer'), ...lines);
-  return readHandoff('card.tech-writer.r1.s1.md', text, { ...facts, changedFiles, committedFiles: changedFiles });
+  return readHandoff('card.tech-writer.r1.s1.md', text, {
+    ...facts,
+    changedFiles,
+    committedFiles: changedFiles,
+    ...changes,
+  });
 }
 
 function assertWriterRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -543,3 +557,160 @@ for (const docs of ['README.md', 'none', 'none - nothing changed']) {
     assertWriterRefused(read, `docs: expected "docs: none — <why>" or "docs:" then "- <path>" lines: ${docs}`);
   });
 }
+
+const DOCS_ONLY: Partial<HandoffFacts> = { cardType: 'chore', docsOnly: true, designFiles: null };
+const NO_DOC_YET: Partial<HandoffFacts> = { ...DOCS_ONLY, mustChangeDocs: true };
+const README_CHANGED = [COMMIT, 'docs:', '- README.md'];
+const CODE_IS_WRONG = ['findings:', '- blocking: W1 lib/cli.ts:40 the --help text names no flag'];
+
+test('Tech writer: on a docs-only Chore that has changed no doc, docs none is refused', () => {
+  const refusal = 'docs: this card asks for a change in the docs, and none is made yet. Make it, or ask the user';
+  assertWriterRefused(writer([NOTHING], [], NO_DOC_YET), refusal);
+  assertWriterRefused(writer([NOTHING, 'findings:', '- minor: W1 a typo'], [], NO_DOC_YET), refusal);
+  assertWriterRefused(writer([COMMIT, NOTHING], ['README.md'], NO_DOC_YET), refusal);
+});
+
+test('Tech writer: on a docs-only Chore, docs none is accepted beside a blocking finding, and once a doc has changed', () => {
+  assert.equal('kind' in writer([NOTHING, ...CODE_IS_WRONG], [], NO_DOC_YET), true);
+  assert.equal('kind' in writer([NOTHING], [], DOCS_ONLY), true);
+  assert.equal('kind' in writer(README_CHANGED, ['README.md'], NO_DOC_YET), true);
+});
+
+const toWriter = { to: 'tech-writer', about: { role: null, task: 'card', round: 2 } } as const;
+const foundIn = { severity: 'blocking', location: 'README.md:3', text: 'the step fails' } as const;
+
+test("Tech writer: what the Check found is not the Tech writer's to answer", () => {
+  const note: Note = { ...toWriter, from: 'check', reason: 'check-blocking', findings: [{ id: 'K1', ...foundIn }] };
+  assert.equal('kind' in writer(README_CHANGED, ['README.md'], { ...DOCS_ONLY, note }), true);
+  assertWriterRefused(
+    writer([...README_CHANGED, 'previous:', '- K1 fixed'], ['README.md'], { ...DOCS_ONLY, note }),
+    'unknown key previous; the keys are commit, docs, findings',
+  );
+});
+
+test('Tech writer: its own finding must be answered', () => {
+  const findings = [{ id: 'W1', ...foundIn }] as const;
+  const note: Note = { ...toWriter, from: 'tech-writer', reason: 'docs-blocking', findings: [...findings] };
+  const inNextRound = { ...DOCS_ONLY, note };
+  assert.equal('kind' in writer([...README_CHANGED, 'previous:', '- W1 fixed'], ['README.md'], inNextRound), true);
+  assertWriterRefused(
+    writer(README_CHANGED, ['README.md'], inNextRound),
+    'previous is missing, expected "previous:" then "- <item>" lines',
+  );
+});
+
+const TWO_COMMENTS: Note = {
+  ...toWriter,
+  from: 'user',
+  reason: 'changes-requested',
+  comments: [
+    { n: 1, author: 'ana', text: 'Name the version', place: null, decided: null },
+    { n: 2, author: 'ana', text: 'Why pnpm?', place: null, decided: null },
+  ],
+};
+const ON_COMMENTS = { ...DOCS_ONLY, note: TWO_COMMENTS };
+const onComments = (lines: string[], changedFiles: string[] = []) => writer(lines, changedFiles, ON_COMMENTS);
+const answersTwo = (first: string, second = 'no change — the repo uses it') => [
+  'comments:',
+  `- P1 — ${first}`,
+  `- P2 — ${second}`,
+];
+
+test('Tech writer: on a docs-only Chore it answers the comments of its note', () => {
+  const read = onComments([...answersTwo('change — the version is named'), ...README_CHANGED], ['README.md']);
+  assert.equal('kind' in read, true, JSON.stringify(read));
+  for (const kind of ['no change', 'unclear']) {
+    assert.equal('kind' in onComments([...answersTwo(`${kind} — it is there`), NOTHING]), true, kind);
+  }
+});
+
+test('Tech writer: comments that need code are left out beside a blocking finding', () => {
+  assert.equal('kind' in onComments([NOTHING, ...CODE_IS_WRONG]), true);
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is code'), NOTHING, ...CODE_IS_WRONG]),
+    'comments: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again',
+  );
+});
+
+test('Tech writer: comments without an answer are refused, also beside a minor finding', () => {
+  const missing =
+    'comments is missing, expected "comments:" then "- <id> — change|no change|unclear — <one sentence>" lines';
+  for (const findings of [['findings: none'], ['findings:', '- minor: W1 a typo']]) {
+    assertWriterRefused(onComments([NOTHING, ...findings]), missing);
+  }
+  assertWriterRefused(onComments([NOTHING]), `${missing}, unless you give findings`);
+  assertWriterRefused(onComments(['comments:', '- P1 — unclear — which one?', NOTHING]), 'comments: P2 has no answer');
+});
+
+test('Tech writer: a comment answered with change needs a changed doc', () => {
+  assertWriterRefused(
+    onComments([...answersTwo('change — it is named'), NOTHING]),
+    'comments: P1 says change, but docs says that nothing changed',
+  );
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is named', 'change — it is gone'), NOTHING]),
+    'comments: P2 says change, but docs says that nothing changed',
+  );
+});
+
+const ON_ONE_COMMENT: Partial<HandoffFacts> = {
+  ...DOCS_ONLY,
+  note: {
+    ...toWriter,
+    from: 'user',
+    reason: 'changes-requested',
+    comments: [
+      { n: 1, author: 'junayed711', text: 'Please add an example with two words', place: null, decided: null },
+    ],
+  },
+};
+const EXAMPLE_COMMITTED = ['commit: fcfa666', 'docs:', '- README.md'];
+const ALREADY_THERE =
+  'comments: docs says that README.md changed in this round, so say change for the comment that it answers';
+
+test('Tech writer: a doc changed in the round needs a comment answered with change', () => {
+  const onComment = (answer: string) =>
+    writer(['comments:', `- P1 — ${answer}`, ...EXAMPLE_COMMITTED], ['README.md'], ON_ONE_COMMENT);
+  const itIsThere = 'the README usage block already has `npx greet "Ada Lovelace"` with quotes';
+  assertWriterRefused(onComment(`no change — ${itIsThere}`), ALREADY_THERE);
+  assertWriterRefused(onComment('unclear — which block do you mean?'), ALREADY_THERE);
+  const corrected = onComment('change — the README usage block now has `npx greet "Ada Lovelace"`');
+  assert.equal('kind' in corrected, true, JSON.stringify(corrected));
+});
+
+test('Tech writer: a doc that did not change is refused as such, also when no comment says change', () => {
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is named'), ...README_CHANGED]),
+    'docs: README.md is not among the changed files',
+  );
+});
+
+test('Tech writer: a doc may change for the card or after a code finding, though no comment asks for it', () => {
+  for (const otherReason of [{ mustChangeDocs: true }, { isAfterCodeFinding: true }]) {
+    const lines = [...answersTwo('no change — it is named'), ...README_CHANGED];
+    const read = writer(lines, ['README.md'], { ...ON_COMMENTS, ...otherReason });
+    assert.equal('kind' in read, true, JSON.stringify(read));
+  }
+});
+
+test('Tech writer: an answer of the user to its refused reports lets no false "no change" through', () => {
+  const answered: RetryNote = {
+    ...toWriter,
+    about: { role: 'tech-writer', task: 'card', round: 2 },
+    reason: 'answered',
+    from: 'user',
+    questions: null,
+    answer: 'Go on, and keep to what the card asks for.',
+    notes: null,
+  };
+  const lines = ['comments:', '- P1 — no change — the example is there', ...EXAMPLE_COMMITTED];
+  assertWriterRefused(writer(lines, ['README.md'], { ...ON_ONE_COMMENT, retryNotes: [answered] }), ALREADY_THERE);
+});
+
+test('Tech writer: without comments in its note, the key comments is unknown', () => {
+  const lines = [...answersTwo('change — it is named'), ...README_CHANGED];
+  assertWriterRefused(
+    writer(lines, ['README.md'], DOCS_ONLY),
+    'unknown key comments; the keys are commit, docs, findings',
+  );
+});

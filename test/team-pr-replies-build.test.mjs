@@ -454,7 +454,7 @@ describe('which reply is owed', () => {
     const on = { o: { home: '/home/temper', secrets: () => secrets, now: () => 1_766_750_400_000 }, m, card: { id: 'c1', ticket: 'KAN-1' } };
     return { on, waiting: () => m.prReplies.get('c1') ?? [] };
   }
-  const needs = (wayOn, happened = 'QA failed.') => ({ wayOn, happened, options: ['run git -C /home/temper/worktree push'] });
+  const needs = (wayOn, happened = 'QA failed.') => ({ wayOn, happened, choices: [{ want: 'Push', steps: ['run git -C /home/temper/worktree push'], then: 'done' }] });
 
   for (const [wayOn, needed] of [
     ['answer', 'a comment there that starts with "Answer:", as its NEEDS YOU says'],

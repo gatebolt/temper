@@ -10,6 +10,7 @@ import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import {
   ROLES,
   type Answered,
+  type Finding,
   type Invocation,
   type Note,
   type NoteFile,
@@ -31,6 +32,7 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     sessionId: 's7',
     base: 'main',
     cardType: 'story',
+    docsOnly: false,
     note: null,
     notePath: null,
     retryNotes: [],
@@ -445,6 +447,25 @@ test('a Reviewer of a fix is told that the commit before it may have tests, and 
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
 });
 
+const REVIEW_OF_A_CHORE =
+  'This card is a Chore: its behaviour stays the same. So its tasks and fixes have no failing test and no reason for that, and neither is a finding, whatever your brief says about failing tests. The listed tests passed before the first change and after the last.';
+const SECOND_ROUND = '.scratch/export-csv/handoffs/2.engineer.r2.s6.md';
+
+test('a Reviewer of a Chore is told in every round that a missing failing test is no finding', () => {
+  const fix = rulesBlock(reviewOf(SECOND_ROUND, { round: 2, cardType: 'chore' }));
+  for (const block of [rulesBlock(invocation('reviewer', { cardType: 'chore' })), fix])
+    assert.ok(block.includes(REVIEW_OF_A_CHORE), block);
+  assert.match(fix, /notes\/2\.engineer\.r2\.s6\.md`\. Each thing it lists must be put right\./);
+  assert.doesNotMatch(fix, /needs a failing test|see the tests of this fix fail|has only reasons/);
+});
+
+test('a Reviewer of a fix on a Story is still told to look for a failing test or a reason', () => {
+  const block = rulesBlock(reviewOf(SECOND_ROUND, { round: 2 }));
+  assert.match(block, /notes\/2\.engineer\.r2\.s6\.md`\. Each thing it lists needs a failing test or a reason\.\n\n/);
+  assert.match(block, /see the tests of this fix fail\. A fix that has only reasons has none to see fail\./);
+  assert.doesNotMatch(block, /Chore/);
+});
+
 test('the Engineer and the Reviewer of the whole card are told what stands in for their task', () => {
   const engineer = rulesBlock(invocation('engineer', { task: 'card' }));
   assert.match(
@@ -565,6 +586,36 @@ test("a look at a quiet session is shown the note's first line, its work and the
   assert.doesNotMatch(rulesBlock(invocation('investigator')), opensLines, 'temper opens no line of another job');
 });
 
+const LOOKS_FOR_CAUSE: Note = { ...noteTo('investigator'), reason: 'root-cause' };
+const FOR_ROOT_CAUSE = [
+  'The Engineer runs your reproduce command after your session has ended. So it names no file that you added and none in `$TMPDIR`, which is deleted when you end. When no test in the repo shows the bug, give a short assertion that runs in one line. Leave no file of yours in the worktree.',
+  "Ask the user in two cases: you can't make the bug happen, or the docs or the tests show that the behaviour is intended. Give one item for each thing you tried, with what it showed. Then ask one question as the last item, and say what would help.",
+];
+
+test('an Investigator who looks for a root cause is told what its command may name, and when to ask the user', () => {
+  const block = rulesBlock(invocation('investigator', { cardType: 'bug', note: LOOKS_FOR_CAUSE, notePath: 'n.md' }));
+  for (const rule of FOR_ROOT_CAUSE) assert.ok(block.split('\n').includes(rule), block);
+  assert.match(block, /`to: architect`, `to: researcher`, `to: user`\./);
+});
+
+test('an Investigator on another job reads neither, nor that it may ask the user', () => {
+  const quiet: Note = {
+    ...noteTo('investigator'),
+    reason: 'quiet-session',
+    quietMinutes: 15,
+    runningNow: null,
+    log: 'session.jsonl',
+    worktree: '/w',
+    lastLook: null,
+  };
+  const investigate: Note = { ...noteTo('investigator'), reason: 'investigate', problem: 'a gate is red' };
+  for (const note of [quiet, investigate]) {
+    const block = rulesBlock(invocation('investigator', { cardType: 'bug', note, notePath: 'n.md' }));
+    for (const rule of FOR_ROOT_CAUSE) assert.ok(!block.includes(rule), block);
+    assert.doesNotMatch(block, /`to: user`/);
+  }
+});
+
 test('the stuck ending shows its own starting lines', () => {
   const [, stuck] = shownStarts(rulesBlock(invocation('researcher', { cardType: 'spike' })));
   assert.deepEqual(stuck, ['from: researcher', 'to: watcher', 'about: task 2, round 1', SUMMARY_LINE]);
@@ -580,9 +631,9 @@ test('the rules list whom the role may ask', () => {
 test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
   for (const role of ROLES) {
     for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
-      const { cardType, note, gates } = facts;
+      const { cardType, docsOnly, note, gates } = facts;
       const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
-      const run = invocation(role, { task, round, cardType, gates, ...noteFile });
+      const run = invocation(role, { task, round, cardType, docsOnly, gates, ...noteFile });
       const [start] = shownStarts(rulesBlock(run));
       const keys = text.split('\n').slice(start.length);
       const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');
@@ -891,6 +942,25 @@ test('an Engineer who solves a conflict is told, and shown, that this alone need
   assert.doesNotMatch(example, /test-failed-before-code/);
 });
 
+const OLD_WORK_ON_A_CHORE =
+  'This card is a Chore, so its work needs no failing test and no reason for that, whatever your brief says. test-failed-before-code and no-failing-test are no keys on this card, also when the example or your note shows them.';
+
+test('an Engineer who fixes a Chore is told that it gives no failing test and no reason', () => {
+  const findings: Note = { ...reviewNote, to: 'engineer' };
+  for (const note of [conflictNote, findings]) {
+    const block = rulesBlock(invocation('engineer', { ...withConflict, note, cardType: 'chore' }));
+    assert.ok(block.includes(OLD_WORK_ON_A_CHORE), block);
+    assert.doesNotMatch(block, /give a no-failing-test line|run its failing test/);
+    assert.ok(!rulesBlock(invocation('engineer', { ...withConflict, note })).includes('Chore'));
+  }
+  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(OLD_WORK_ON_A_CHORE));
+});
+
+test('an Engineer on a split task of a Chore is told that the reason its note offers is no key', () => {
+  assert.ok(rulesBlock({ ...onSplitTask('engineer'), cardType: 'chore' }).includes(OLD_WORK_ON_A_CHORE));
+  assert.doesNotMatch(rulesBlock(onSplitTask('engineer')), /Chore/);
+});
+
 test('no other note tells the Engineer to merge', () => {
   const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
   for (const changes of [{}, { ...withConflict, note: landFailed }]) {
@@ -934,6 +1004,65 @@ test('an Architect who decides is told what to do about a file outside the desig
   assert.doesNotMatch(rulesBlock(invocation('architect')), /outside the design:/);
 });
 
+const NO_DESIGN = 'This card has no design, and needs none for your answer.';
+const rootCauseFor = (to: Role, structure: 'yes' | 'no'): RetryNote => ({
+  reason: 'root-cause-found',
+  to,
+  about: { role: to, task: 'card', round: 1 },
+  cause: 'toCsv never quotes',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — it joins'],
+  structure,
+});
+function onBug(role: Role, note: Note, structure: 'yes' | 'no', ...told: RetryNote[]): string {
+  const retryNotes = [rootCauseFor(role, structure), ...told];
+  return rulesBlock(invocation(role, { cardType: 'bug', note, retryNotes, notePath: 'n.md' }));
+}
+
+test('an Architect who answers or decides on a bug without a design does so in words', () => {
+  for (const note of [decisionNeeded, questionNote('architect')]) {
+    const block = onBug('architect', note, 'no');
+    assert.ok(block.split('\n').includes(`${NO_DESIGN} Answer in words, and name each file that may change.`), block);
+    assert.doesNotMatch(block, /## Files|add it to the design|Give answer alone|^- (design|files)\b/m);
+  }
+  const decides = onBug('architect', decisionNeeded, 'no').split('\n');
+  const rule =
+    'A line of the note that starts with `outside the design:` names a file that the Engineer needs for the fix. Say in your answer whether this card may change it, and what may change in it. When you cannot decide, ask the user.';
+  assert.ok(decides.includes(rule), decides.join('\n'));
+});
+
+const OUTSIDE_WITHOUT_DESIGN =
+  'This card has no design, so a file counts as outside it when no task of the plan names it and no decision or answer in your note allows it. When the fix needs such a file, do not ask a question,';
+
+test('an Engineer on a bug without a design is told what counts as outside it', () => {
+  const landFailed: Note = { ...noteTo('engineer'), reason: 'land-failed', detail: 'a gate is red' };
+  assert.ok(onBug('engineer', landFailed, 'no').includes(OUTSIDE_WITHOUT_DESIGN));
+  assert.doesNotMatch(onBug('engineer', landFailed, 'yes'), /This card has no design/);
+});
+
+test('an Engineer with a decision on a bug without a design is told that it allows the file', () => {
+  const decision: RetryNote = {
+    reason: 'decision',
+    from: 'architect',
+    to: 'engineer',
+    about: { role: 'engineer', task: 2, round: 2 },
+    why: 'the Engineer (task 2) needs a file outside the design',
+    answer: 'This card may change README.md.',
+    newCard: null,
+  };
+  const block = onBug('engineer', { ...reviewNote, to: 'engineer' }, 'no', decision);
+  assert.match(block, /Its first line is `Decided:`\./);
+  assert.ok(block.includes(OUTSIDE_WITHOUT_DESIGN), block);
+  assert.doesNotMatch(block, /a file that (no task of the plan names counts|the design does not name, do not ask)/);
+});
+
+test('with a design, the Architect of a bug reads what the Architect of a Story reads', () => {
+  const rulesFrom = (block: string) => block.slice(block.indexOf('In the design, list the files'));
+  const story = rulesBlock(invocation('architect', { note: decisionNeeded, notePath: 'n.md' }));
+  assert.equal(rulesFrom(onBug('architect', decisionNeeded, 'yes')), rulesFrom(story));
+  assert.doesNotMatch(story, /has no design/);
+});
+
 test('an Architect may make a new card only when the note allows it', () => {
   const may = (mayMakeCard: boolean) =>
     rulesBlock(invocation('architect', { note: { ...decisionNeeded, mayMakeCard }, notePath: 'n.md' }));
@@ -973,7 +1102,7 @@ test('an Engineer who fixes the whole card may prove it with the tests of any ta
   assert.ok(!taskFix.includes(ofAnyTask), taskFix);
 });
 
-function withComments(role: 'tech-lead' | 'engineer') {
+function withComments(role: 'tech-lead' | 'tech-writer' | 'engineer') {
   const isDecided = role === 'engineer';
   const note: Note = {
     ...noteTo(role),
@@ -1059,4 +1188,110 @@ test("QA is told that a comment on the pull request is none of the card's criter
       .split('\n')
       .includes(rule),
   );
+});
+
+const DOCS_ONLY = { task: 'card', cardType: 'chore', docsOnly: true } as const;
+const DOCS_ONLY_WRITER = [
+  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.',
+  'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.',
+  'While this card has changed no doc, "docs: none — <why>" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.',
+];
+const DOCS_ONLY_CHECK =
+  'This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.';
+const ABOUT_CHANGES_ON_PR = 'People can ask for changes on the pull request once the card is built.';
+
+const DOCS_CHANGES_ON_PR =
+  'People can ask for changes on the pull request once the card is built. A report of the Tech writer in `.scratch/export-csv/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card, it wins, and a newer report wins over an older one.';
+
+function assertNoPlanning(block: string): void {
+  assert.doesNotMatch(block, /design\.md|plan\.md|the Tech lead/);
+}
+
+test('the Tech writer of a docs-only Chore is told that it builds the card alone, and whom it may ask', () => {
+  const block = rulesBlock(invocation('tech-writer', DOCS_ONLY));
+  for (const rule of DOCS_ONLY_WRITER) assert.ok(block.split('\n').includes(rule), rule);
+  assert.match(block, /naming the one person you ask: `to: researcher`, `to: user`\./);
+  assert.doesNotMatch(block, /With nothing to change/);
+  assert.ok(block.split('\n').includes(DOCS_CHANGES_ON_PR), block);
+  assertNoPlanning(block);
+});
+
+test('the Check of a docs-only Chore is told what to judge, and to name nobody', () => {
+  const block = rulesBlock(invocation('check', DOCS_ONLY));
+  assert.ok(block.split('\n').includes(DOCS_ONLY_CHECK), block);
+  assert.match(block, /naming the one person you ask: `to: researcher`\./);
+  assert.doesNotMatch(block, /^- ask\b/m);
+  assert.ok(block.split('\n').includes(DOCS_CHANGES_ON_PR), block);
+  assertNoPlanning(block);
+});
+
+test('the Tech writer and the Check of any other card are told nothing of a docs-only Chore', () => {
+  for (const cardType of ['story', 'chore'] as const) {
+    for (const role of ['tech-writer', 'check'] as const) {
+      const block = rulesBlock(invocation(role, { task: 'card', cardType }));
+      assert.doesNotMatch(block, /docs-only|the limit of 40%|name nobody/, role);
+      assert.ok(block.includes(`${ABOUT_CHANGES_ON_PR} A report of the Tech lead in`), role);
+    }
+  }
+});
+
+test('only a conflict tells the Tech writer of a docs-only Chore to merge, and what to do about a file of code', () => {
+  const conflict: Note = { ...conflictNote, to: 'tech-writer' };
+  const landFailed: Note = { ...noteTo('tech-writer'), reason: 'land-failed', detail: 'a gate is red' };
+  const blockWith = (note: Note) =>
+    rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, note, notePath: 'n.md', base: 'develop' }));
+  const rule =
+    'Run `git merge origin/develop`, solve the conflict and commit the merge. The local `develop` may be old, so do not merge that one. When a file that is not a doc conflicts, take the merge back with `git merge --abort`, and give a blocking finding that names the file.';
+  assert.ok(blockWith(conflict).split('\n').includes(rule), blockWith(conflict));
+  assert.doesNotMatch(blockWith(landFailed), /git merge/);
+});
+
+test("the Tech writer is not asked to answer the Check's findings, and is asked to answer its own", () => {
+  const findings = (id: string): [Finding] => [{ id, severity: 'blocking', location: 'README.md:3', text: 'wrong' }];
+  const blockWith = (note: Note) => rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, note, notePath: 'n.md' }));
+  const fromCheck = blockWith({ ...noteTo('tech-writer'), reason: 'check-blocking', findings: findings('K1') });
+  assert.doesNotMatch(fromCheck, /previous|K1/);
+  const own = blockWith({ ...noteTo('tech-writer'), reason: 'docs-blocking', findings: findings('W1') });
+  assert.match(own, /The note lists W1: answer each one under previous/);
+});
+
+test('the Check of a docs-only Chore in a repo without gates sees an example without gates', () => {
+  const block = rulesBlock(invocation('check', { ...DOCS_ONLY, gates: [] }));
+  assert.equal(examplesIn(block), 1);
+  assert.match(block, /The repo has no gates\./);
+  assert.doesNotMatch(block, /^gates:$/m);
+});
+
+test('only the Tech writer of a docs-only Chore sees the example of one', () => {
+  const example = 'summary: Corrected the install steps in the README.';
+  assert.ok(rulesBlock(invocation('tech-writer', DOCS_ONLY)).includes(example));
+  for (const cardType of ['story', 'chore'] as const) {
+    assert.ok(!rulesBlock(invocation('tech-writer', { task: 'card', cardType })).includes(example), cardType);
+  }
+});
+
+const ANSWERS_AS_WRITER =
+  "Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when a doc must change: make that change now, and say what the result is. Say no change when nothing must change or when it is on the branch already, and give the reason. A change that an earlier session of this round has committed counts as made now, so say change for it. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a comment needs a change in code, change nothing, leave comments out, and give one blocking finding for each such comment: temper asks the user, and you then get all the comments again. When your note also has an answer of the user, it is about the findings in your last report.";
+
+test('the Tech writer of a docs-only Chore with comments is told how to answer them, and where its earlier questions are', () => {
+  const block = rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, ...withComments('tech-writer') }));
+  const lines = block.split('\n');
+  for (const rule of [...DOCS_ONLY_WRITER, ANSWERS_AS_WRITER]) assert.ok(lines.includes(rule), rule);
+  assert.match(block, /^- comments, required unless you give findings: "comments:" then "- <id> — change\|/m);
+  assert.match(block, /Your earlier reports are named `card\.tech-writer\.r<round>\.<session>\.md`/);
+  assert.match(block, /^- P1 — change — .*\n- P2 — no change — /m);
+  assert.equal(examplesIn(block), 1);
+  assert.ok(!block.includes(ABOUT_CHANGES_ON_PR));
+  assertNoPlanning(block);
+});
+
+test('nobody else is told how the Tech writer answers comments', () => {
+  const asWriter = 'make that change now, and say what the result is';
+  const others = [
+    invocation('tech-writer', DOCS_ONLY),
+    invocation('tech-writer', { task: 'card' }),
+    invocation('tech-lead', withComments('tech-lead')),
+    invocation('check', DOCS_ONLY),
+  ];
+  for (const run of others) assert.ok(!rulesBlock(run).includes(asWriter), run.role);
 });

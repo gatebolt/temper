@@ -1,6 +1,7 @@
 export const DASH = '[—–]';
 
 const LEADING_DOT_SLASH = /^\.\//;
+const ENDS_SENTENCE = /[.?!]$/;
 
 export function repoPath(path: string): string {
   return path.replace(LEADING_DOT_SLASH, '');
@@ -34,4 +35,8 @@ export function valueOrListLines(key: string, values: readonly string[]): string
 
 export function minutesInWords(minutes: number): string {
   return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
+
+export function asSentence(text: string): string {
+  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
 }

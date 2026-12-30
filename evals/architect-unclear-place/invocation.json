@@ -8,6 +8,7 @@
     "sessionId": "eval-architect-unclear-place",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "reason": "question",
       "from": "watcher",

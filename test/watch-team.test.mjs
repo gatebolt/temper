@@ -52,6 +52,7 @@ test('a Story goes from Ready to In Review, with its pull request ready to merge
   await waitFor(() => now(t) === 'the pull request is ready to merge', 'STATUS to say so');
   assertBuiltOnce(t);
   assert.equal(t.cardState('KAN-1').costUsd, cardCostLimitUsd);
+  assert.doesNotMatch(t.comment('s', 'PROGRESS'), /builds it as/);
   const [pr, ...others] = pullRequests(t);
   assert.deepEqual(others, []);
   assert.equal(pr.draft, false);
@@ -232,7 +233,7 @@ describe('a watcher told to stop while a role works', () => {
     await inColumn(t, 'Blocked');
     await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
     assert.match(t.needsYou('s')[0], /temper could not follow the pull request .*HTTP 502/s);
-    assert.match(t.needsYou('s')[0], /move the card to Ready: temper goes on where it stopped/);
+    assert.match(t.needsYou('s')[0], /Move the card to Ready\n\nThen: temper goes on where it stopped\./);
     assert.doesNotMatch(t.needsYou('s')[0], /follows the pull request again/);
     assert.match(t.needsYou('s')[0], /temper's clone may hold newer commits than GitHub/);
     t.setGh({ fail: {} });
@@ -407,7 +408,7 @@ describe('what is offered to the team', () => {
       story({ parent: 'epic' }),
     ] });
     for (let i = 0; i < 4; i++) await runCycle(t.opts);
-    assert.match(t.needsYou('s')[0], /part of an Epic or an Initiative, .* until TEMPER-110 is done/);
+    assert.match(t.needsYou('s')[0], /part of an Epic or an Initiative, .* until TEMPER-110, building Epics and Initiatives, is done/);
     assert.deepEqual([...t.needsYou('epic'), ...t.needsYou('init')], []);
     assert.equal(t.columnNow('epic'), 'In Progress');
     assert.equal(t.columnNow('init'), 'Blocked');

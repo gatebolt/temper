@@ -31,7 +31,7 @@ export function promisedComments(all: readonly PrComment[]): Promised | null {
   };
 }
 
-// The comments whose newest answer by the Tech lead is a question.
+// The comments whose newest answer by the team is a question.
 export function openQuestions(all: readonly PrComment[]): PrComment[] {
   const reads = marksOfReplies(all).filter(({ moment }) => moment === 'read');
   return all.filter(({ id }) => reads.findLast(({ ids }) => ids.includes(id))?.unclear.includes(id));

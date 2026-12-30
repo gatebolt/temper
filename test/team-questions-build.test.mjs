@@ -215,10 +215,24 @@ test('a question for the user stops the card with the question and how to answer
   assert.deepEqual(t.needsYou().map((text) => text.slice(text.indexOf('**What happened:**')).trimEnd()), [[
     '**What happened:** The Engineer (task 1) asks you:',
     '```text', QUESTION, '```',
+    '**Built so far:** the design and the plan.',
+    '',
     '**What you can do:**',
-    '- A (recommended): comment `Answer: ...` on this card with your answer. The Engineer goes on with it.',
-    '- B: move the card to Ready without an answer: the Engineer decides itself, or asks again.',
-    '- C: move the card to Backlog to leave it for later.',
+    '',
+    '**A (recommended): Answer**',
+    '1. Comment `Answer: …` on this card, with your answer in place of the dots',
+    '',
+    'Then: the Engineer goes on with your answer.',
+    '',
+    '**B: Go on without an answer**',
+    '1. Move the card to Ready',
+    '',
+    'Then: the Engineer decides itself, or asks again.',
+    '',
+    '**C: Leave it for later**',
+    '1. Move this card to Backlog',
+    '',
+    'Then: temper does nothing with this card until you move it to Ready.',
   ].join('\n')]);
   stepWith(t, `The Engineer (task 1) asked you: ${QUESTION}`);
   assert.deepEqual(rolesThatRan(t), ['architect card', 'tech-lead card', 'engineer 1']);

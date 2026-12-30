@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from '../lib/team/core/decisions/restored-place.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import type { Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
 import type { Now } from '../lib/team/core/ticket/progress.ts';
 import { accepted, follow, MAKES_CARD, twoTasks } from './helpers/follow-card.ts';

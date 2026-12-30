@@ -1,12 +1,15 @@
+import { builtAs, type Labelled } from './team/core/decisions/built-as.ts';
+
 export const TYPES = ['feat', 'fix', 'refactor', 'chore', 'docs', 'test', 'perf', 'build', 'ci', 'style', 'revert'];
 
 // A squash merge makes the PR title main's history: an Improvement changes behaviour, so it is feat, and only a Chore,
-// which changes none, is refactor.
+// which changes none, is refactor. A docs-only Chore is docs.
 const CARD_TYPES: Record<string, string> = {
   story: 'feat', improvement: 'feat', epic: 'feat', initiative: 'feat', bug: 'fix', chore: 'refactor', spike: 'chore',
 };
 
-export const cardType = (card: { type?: string | null } | null | undefined) => CARD_TYPES[card?.type as string] ?? 'chore';
+export const cardType = (card: Labelled) =>
+  builtAs(card)?.docsOnly ? 'docs' : CARD_TYPES[card.type ?? ''] ?? 'chore';
 
 // Rewrites the title's scope to the card's ticket.
 export function scopeTitle(title: string, ticket: string): { ok: true; title: string } | { ok: false; reason: string } {
@@ -47,7 +50,7 @@ function endsInTrailers(lines: string[]) {
 }
 
 // `<type>(<ticket>): <title>`, the title's first letter lowered unless it opens an acronym.
-export function prTitle(card: { type?: string | null; title: string; ticket: string }) {
+export function prTitle(card: Labelled & { title: string; ticket: string }) {
   const t = String(card.title).trim();
   const first = /^[A-Z]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
   return `${cardType(card)}(${card.ticket}): ${first}`;

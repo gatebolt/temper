@@ -8,6 +8,7 @@
     "sessionId": "eval-tech-lead-three-comments",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "user",
       "to": "tech-lead",

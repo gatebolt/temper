@@ -8,6 +8,7 @@
     "sessionId": "eval-tech-lead-dropped-question",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "user",
       "to": "tech-lead",

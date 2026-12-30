@@ -1,8 +1,8 @@
 import { designPath } from '../card-files.ts';
 import { DASH } from '../line-format.ts';
-import { NEW_CARD } from '../retry-note.ts';
+import { hasNoDesign, NEW_CARD } from '../retry-note.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
-import { ANSWER, isAboutPlace, withAnswer } from './answer.ts';
+import { ANSWER, isAboutPlace, isAnswered, withAnswer } from './answer.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -27,9 +27,10 @@ export function newCardIn({ role, fields }: Pick<DoneHandoff, 'role' | 'fields'>
   return match === null ? null : { title: match[1], work: match[2] };
 }
 
-function keys({ note }: RoleContext): readonly KeyRule[] {
+function keys(context: RoleContext): readonly KeyRule[] {
+  const { note } = context;
   if (isAboutPlace(note)) return [ANSWER];
-  const answerKeys = withAnswer(KEYS, note);
+  const answerKeys = isAnswered(note) && hasNoDesign(context) ? [ANSWER] : withAnswer(KEYS, note);
   return note?.reason === 'decision-needed' && note.mayMakeCard ? [...answerKeys, NEW_CARD_KEY] : answerKeys;
 }
 
@@ -126,6 +127,41 @@ const newCardHandoff = [
   '',
 ].join('\n');
 
+const bugFacts: HandoffFacts = { ...designFacts, cardType: 'bug' };
+
+const questionOnBug: Note = {
+  from: 'tech-lead',
+  to: 'architect',
+  about: { role: 'tech-lead', task: 'card', round: 1 },
+  reason: 'question',
+  questions: ['May the fix change how lib/export/rows.ts passes a field on?'],
+};
+
+const answerOnBugHandoff = [
+  'from: architect',
+  'to: tech-lead',
+  'about: tech-lead, the whole card, round 1',
+  'summary: Answered which files the fix for the split columns may change.',
+  'answer: No, keep lib/export/rows.ts as it is. Change lib/export/csv.ts and test/export-csv.test.ts only.',
+  'done',
+  '',
+].join('\n');
+
+const fileNeededOnBug: Note = {
+  ...fileNeeded,
+  open: ['outside the design: docs/export.md — it shows the wrong output', 'blocking: R1 docs/export.md:8 old output'],
+};
+
+const decisionOnBugHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: engineer, task 2, round 3',
+  'summary: Decided that this card may change the page about the export.',
+  'answer: This card may change docs/export.md: put quotes around the field with a comma in the example on line 8.',
+  'done',
+  '',
+].join('\n');
+
 const placeQuestion: Note = {
   from: 'watcher',
   to: 'architect',
@@ -159,5 +195,7 @@ export const architect: RoleSpec = {
     { text: changedDesignHandoff, facts: { ...designFacts, note: decisionNeeded }, task: 'card', round: 2 },
     { text: newCardHandoff, facts: { ...designFacts, note: fileNeeded }, task: 'card', round: 2 },
     { text: placeHandoff, facts: { ...designFacts, note: placeQuestion }, task: 'card', round: 3 },
+    { text: answerOnBugHandoff, facts: { ...bugFacts, note: questionOnBug }, task: 'card', round: 1 },
+    { text: decisionOnBugHandoff, facts: { ...bugFacts, note: fileNeededOnBug }, task: 'card', round: 2 },
   ],
 };

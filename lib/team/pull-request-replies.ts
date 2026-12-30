@@ -42,12 +42,12 @@ export function replyOfRound(o: CycleOptions, events: Events): PrReply | null {
 }
 
 function replyTo(comments: readonly PrComment[], handoff: DoneHandoff, o: CycleOptions): PrReply | null {
-  const { role, summary, fields } = handoff;
+  const { role, task, summary, fields } = handoff;
   if (fields[COMMENTS.key] !== undefined) {
     const answers = commentAnswersIn(handoff).map((answer) => ({ ...answer, words: publicWords(answer.words, o) }));
-    return readReply(comments, answers);
+    return readReply(comments, answers, role === 'tech-writer' ? role : 'tech-lead');
   }
-  const commit = role === 'engineer' ? itemsOf(fields[COMMIT.key]).at(-1) : undefined;
+  const commit = role === 'engineer' && task === 'card' ? itemsOf(fields[COMMIT.key]).at(-1) : undefined;
   return commit === undefined ? null : changedReply(comments, { summary: publicWords(summary, o), commit });
 }
 

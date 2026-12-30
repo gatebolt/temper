@@ -161,7 +161,7 @@ describe('the second try', { concurrency: 4 }, () => {
     const t = await claimed(architects(REFUSED, [asks, DONE], GOOD));
     await t.finish();
     assert.equal(await t.column(), 'Blocked');
-    assert.match(t.needsYou()[0], /The Architect asks you:\n```text\nWhich columns\?\n```\n\*\*What you can do/);
+    assert.match(t.needsYou()[0], /The Architect asks you:\n```text\nWhich columns\?\n```\n\*\*Built so far:\*\* Nothing yet\.\n\n\*\*What you can do/);
     assert.match(t.comment('STATUS'), /The Architect \(try 2 of 2\) asked you: Which columns\?/);
     assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
   });

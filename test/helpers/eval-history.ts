@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { eventsAtStart } from '../../lib/team/core/decisions/built-as.ts';
 import type { CardEvent, Progress, RoundSoFar } from '../../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../../lib/team/core/decisions/next-step.ts';
 import { splitToMake } from '../../lib/team/core/decisions/pieces.ts';
+import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
 import { readPlan, type PlanTask } from '../../lib/team/core/plan.ts';
 import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
+import { LABEL } from '../../lib/workflow.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../../scripts/eval-case.ts';
 import { tempDir } from './temp-dir.ts';
 
@@ -103,7 +106,8 @@ export function startAfterScaffold(dir: string): CaseStart {
     'tech-writer': ['README.md'],
   };
   let known: PlanTask[] | null = null;
-  const events: CardEvent[] = [];
+  const labels = invocation.docsOnly ? [LABEL.docsOnly] : [];
+  const events: CardEvent[] = eventsAtStart({ type: invocation.cardType, labels });
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
     const { role, task, round, note, answers, model, reason } = runStep(known, events);
     const name = parseHandoffName(file);

@@ -11,13 +11,14 @@ import { git } from './helpers/card-repo.mjs';
 import { noteFileOf, session } from './helpers/fix-sessions.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
+import { goOnText } from './helpers/needs-you-choices.mjs';
 
 const crash = (error) => [{ stderr: error }, { exit: 3 }];
 const NO_REPORT = [DONE];
 const REFUSED = [...SKILLS, ...GOOD_WORK['architect card'].slice(0, 2), report(0, ['files: 4', 'files: 4\ncolour: red']), DONE];
 const TWO_ARCHITECTS = ['architect card', 'architect card'];
 const TWO_TRIES = 'had two tries, and neither gave a report that temper can accept:\n```text\n';
-const READY_FIRST = /- A \(recommended\): put the cause right, .*then move the card to Ready: the Architect goes on where it stopped/;
+const READY_FIRST = goOnText('the Architect');
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -84,7 +85,7 @@ describe('a role that crashes once', { concurrency: 3 }, () => {
 test('a role that crashes twice is Blocked with both reasons, and Ready starts it again', async () => {
   const t = await claimed(architects(crash('no memory'), crash('no disk'), [HANG]));
   await assertStopped(t, new RegExp(`${TWO_TRIES}try 1: it crashed: no memory\ntry 2: it crashed: no disk\n\`\`\``));
-  assert.match(t.needsYou()[0], READY_FIRST);
+  assert.ok(t.needsYou()[0].includes(READY_FIRST), t.needsYou()[0]);
   assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
   await movedToReady(t);
   await untilSessions(t, 3);
@@ -95,14 +96,14 @@ describe('a refused report and a crash make two tries', { concurrency: 2 }, () =
   test('the refused report first', async () => {
     const t = await claimed(architects(REFUSED, crash('no memory'), [HANG]));
     await assertStopped(t, new RegExp(`${TWO_TRIES}try 1: .*colour.*\ntry 2: it crashed: no memory`));
-    assert.match(t.needsYou()[0], READY_FIRST);
+    assert.ok(t.needsYou()[0].includes(READY_FIRST), t.needsYou()[0]);
     assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
   });
 
   test('the crash first', async () => {
     const t = await claimed(architects(crash('no memory'), REFUSED, [HANG]));
     await assertStopped(t, new RegExp(`${TWO_TRIES}try 1: it crashed: no memory\ntry 2: .*colour`));
-    assert.match(t.needsYou()[0], /- A \(recommended\): comment `Answer: \.\.\.`/);
+    assert.match(t.needsYou()[0], /\*\*A \(recommended\): Answer\*\*\n1\. Comment `Answer: …` on this card/);
     assert.deepEqual(rolesThatRan(t), TWO_ARCHITECTS);
   });
 });

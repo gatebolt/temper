@@ -103,6 +103,9 @@ export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
   slug: string;
   cardType: CardType;
+  docsOnly: boolean;
+  mustChangeDocs: boolean; // a docs-only chore on which no doc has changed yet
+  isAfterCodeFinding: boolean; // the Tech writer's last accepted report has a blocking finding
   criteria: string[];
   note: Note | null;
   retryNotes: readonly RetryNote[]; // oldest first
@@ -114,7 +117,7 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'retryNotes' | 'gates'>;
+export type RoleContext = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'note' | 'retryNotes' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyAbsence = { unlessGiven: readonly string[] };
@@ -173,7 +176,20 @@ export type CardSplitNote = {
   criteria: readonly string[];
   droppedTasks: readonly number[];
 };
-export type RetryNote = FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote;
+export type RootCause = { cause: string; reproduce: string; evidence: readonly string[]; structure: 'yes' | 'no' };
+// Stands on every round that plans, builds or reviews a bug.
+export type RootCauseNote = { reason: 'root-cause-found'; to: Role; about: About } & RootCause;
+// Stands on every round of the Architect and the Tech lead once the user took `docs-only` off.
+export type LeftDocsOnlyNote = { reason: 'left-docs-only'; to: Role; about: About; open: readonly string[] };
+export type RetryNote =
+  | FailedTryNote
+  | Decision
+  | Answered
+  | MemoryFullNote
+  | TaskSplitNote
+  | CardSplitNote
+  | RootCauseNote
+  | LeftDocsOnlyNote;
 export type Answered = {
   reason: 'answered';
   from: Party;
@@ -190,7 +206,7 @@ export type NoteFile =
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'gates'> &
   NoteFile &
   ReviewInput & {
     ticket: string;

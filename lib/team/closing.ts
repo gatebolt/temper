@@ -22,6 +22,7 @@ import {
   whatWasTried,
 } from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
+import { builtSoFar } from './core/ticket/built-so-far.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
@@ -230,7 +231,11 @@ async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: 
   sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
   build.isMoveTried = true;
-  await block(o, ctx, card, { ...needs, also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)] });
+  await block(o, ctx, card, {
+    ...needs,
+    built: builtSoFar(build.progress),
+    also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)],
+  });
   if (stop.toldOnceAsked !== undefined) {
     await ticket.tryToWrite({ ...waitsForUser, ...alsoTold(ticket.story(), o.now(), stop.toldOnceAsked) });
   }

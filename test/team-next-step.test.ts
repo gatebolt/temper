@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, LandingFailure, Progress, RoundSoFar } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -939,6 +940,7 @@ test('a finding after the decision asks the user, with each round and the decisi
       { text: `The Tech lead (the whole card, round 2) decided:\n${ANSWER}`, log: null },
       { text: 'The Reviewer (task 1, round 3):\nblocking: R3 lib/a.ts:3 R3 is wrong', log: null },
     ],
+    needsCode: false,
   });
 });
 
@@ -1027,6 +1029,7 @@ test('a file sent up again right after the decision asks the user, with what was
         log: null,
       },
     ],
+    needsCode: false,
   });
 });
 

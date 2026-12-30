@@ -1,10 +1,12 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
+import { hasLeftDocsOnly } from '../decisions/built-as.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
-import type { RoleStep, Step } from '../decisions/next-step.ts';
+import type { Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
-import { turnAfter } from '../decisions/turn-after.ts';
+import type { RoleStep } from '../decisions/role-step.ts';
+import { looksForRootCause, turnAfter } from '../decisions/turn-after.ts';
 import { minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
@@ -16,6 +18,8 @@ import { dateAndTime } from './date-and-time.ts';
 import { withInvestigation, type Investigation } from './investigations.ts';
 import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
+
+const AFTER_ROOT_CAUSE = 'the Tech lead, or the Architect first when the structure must change';
 
 type Missing = { name: string; reason: string; keptAt: string | null };
 type Attachments = { links: Link[]; missing: readonly Missing[] };
@@ -54,12 +58,16 @@ export type LookOnCard = Investigation & {
     | null; // null: not started
 };
 
-type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
+type EventInFixedWords = Exclude<
+  CardEvent['kind'],
+  'built-as' | 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'
+>;
 
 const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
+const CLAIMED = 'temper has claimed the card';
 const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
@@ -99,6 +107,7 @@ export function turnInWords(step: Step): string {
 }
 
 export function turnAfterInWords(progress: Progress, step: Step): string {
+  if (step.kind === 'run' && looksForRootCause(step)) return AFTER_ROOT_CAUSE;
   const after = turnAfter(progress, step);
   return after === null ? 'the first task of the plan' : turnInWords(after);
 }
@@ -228,7 +237,7 @@ export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, '
 // Why the card is where it is, from its last event. Never what a role or a person wrote.
 export function becauseOf(events: readonly CardEvent[]): string {
   const last = events.at(-1);
-  if (last === undefined) return 'temper has claimed the card';
+  if (last === undefined) return CLAIMED;
   switch (last.kind) {
     case 'round':
       return `${workerInWords(last.handoff)} ${outcomeInWords(last.handoff)}`;
@@ -239,6 +248,8 @@ export function becauseOf(events: readonly CardEvent[]): string {
     case 'landing-failed':
     case 'commented':
       return whyBackToTeam(last);
+    case 'built-as':
+      return hasLeftDocsOnly(events) ? 'you took the label docs-only off' : CLAIMED;
     default:
       return WHY_AFTER[last.kind];
   }

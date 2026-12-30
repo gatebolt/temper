@@ -10,7 +10,7 @@ import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { ROLES } from '../lib/team/core/types.ts';
+import { ROLES, type Party } from '../lib/team/core/types.ts';
 import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import {
@@ -319,6 +319,7 @@ const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
 const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
 const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
 const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
+const CHORE_FIX = join(EVALS_DIR, 'reviewer-chore-fix');
 const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
 const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
@@ -327,6 +328,12 @@ const QUESTION = join(EVALS_DIR, 'architect-question');
 const THREE_COMMENTS = join(EVALS_DIR, 'tech-lead-three-comments');
 const UNCLEAR_PLACE = join(EVALS_DIR, 'architect-unclear-place');
 const CANNOT_TELL = join(EVALS_DIR, 'architect-cannot-tell');
+const BUG_STRUCTURE = join(EVALS_DIR, 'architect-bug-structure');
+const ROOT_CAUSE = join(EVALS_DIR, 'investigator-root-cause');
+const CANNOT_REPRODUCE = join(EVALS_DIR, 'investigator-cannot-reproduce');
+const AS_DOCUMENTED = join(EVALS_DIR, 'investigator-works-as-documented');
+const DOCS_ONLY = join(EVALS_DIR, 'tech-writer-docs-only');
+const NEEDS_CODE = join(EVALS_DIR, 'tech-writer-needs-code');
 const QUIET_WORKING = join(EVALS_DIR, 'investigator-quiet-working');
 const QUIET_STUCK = join(EVALS_DIR, 'investigator-quiet-stuck');
 const QUIET_CANNOT_TELL = join(EVALS_DIR, 'investigator-quiet-cannot-tell');
@@ -343,35 +350,96 @@ const STARTED_CASES = [
   OVERSIZE,
   FULL_TASK,
   NEXT_PIECE,
+  CHORE_FIX,
   FULL_REVIEWER,
+  BUG_STRUCTURE,
+  ROOT_CAUSE,
+  CANNOT_REPRODUCE,
+  AS_DOCUMENTED,
+  DOCS_ONLY,
+  NEEDS_CODE,
 ];
 
 for (const dir of STARTED_CASES)
   test(`${basename(dir)} starts with the step and the notes that code gives after its reports`, () => {
     const { invocation } = readEvalCase(join(dir, 'invocation.json'));
-    const { role, task, round, note, answers, cardSplit } = startAfterScaffold(dir).step;
+    const { role, task, round, note, answers, cardSplit, rootCause, builtAs } = startAfterScaffold(dir).step;
     const about = { role, task, round };
+    const causeNotes = rootCause === null ? [] : [{ reason: 'root-cause-found', to: role, about, ...rootCause }];
     const splitNotes = cardSplit === null ? [] : [{ reason: 'card-split', to: role, about, ...cardSplit }];
     assert.deepEqual(
-      { role, task, round, note, retryNotes: [...splitNotes, ...answers] },
+      { role, task, round, note, builtAs, retryNotes: [...causeNotes, ...splitNotes, ...answers] },
       {
         role: invocation.role,
         task: invocation.task,
         round: invocation.round,
         note: invocation.note,
+        builtAs: { type: invocation.cardType, docsOnly: invocation.docsOnly },
         retryNotes: invocation.retryNotes,
       },
     );
   });
 
-type ReportCase = { dir: string; changedFiles: string[]; reports: { is: string; lines: string[]; passes: boolean }[] };
+type Report = { is: string; lines: string[]; passes: boolean; asks?: Party };
+type ReportCase = { dir: string; changedFiles: string[]; reports: Report[] };
 
 const PASSED_AFTER = ['test-passed-after-code:', `- ${GREET_TEST} — 3 pass`];
 const LOOKED_AT = ['cause: the command prints nothing', 'evidence:', '- cat src/greet.js — a loop'];
 const FOUND_PROGRESS = { is: 'progress', lines: ['look: working', 'progress: yes', ...LOOKED_AT] };
 const FOUND_NO_PROGRESS = { is: 'no progress', lines: ['look: working', 'progress: no', ...LOOKED_AT] };
 const FOUND_STUCK = { is: 'a stuck role', lines: ['look: stuck', ...LOOKED_AT] };
+const ROOT_CAUSE_REPORT = [
+  'cause: src/cli.js prints the greeting',
+  'reproduce: node src/cli.js — 1 fail',
+  'evidence:',
+  '- src/cli.js:5 — it prints',
+  'structure: no',
+];
+const TRIED_AND_ASKS = [
+  'question:',
+  '- node src/cli.js Ada — ran it 50 times, one line each time',
+  '- How did you run it?',
+];
+const ASKS_FOR_BUG: Report[] = [
+  { is: 'a question for the user', lines: TRIED_AND_ASKS, passes: true, asks: 'user' },
+  { is: 'a question for a colleague', lines: TRIED_AND_ASKS, passes: false, asks: 'architect' },
+  { is: 'a root cause', lines: ROOT_CAUSE_REPORT, passes: false },
+];
+const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
 const REPORT_CASES: ReportCase[] = [
+  { dir: CANNOT_REPRODUCE, changedFiles: [], reports: ASKS_FOR_BUG },
+  { dir: AS_DOCUMENTED, changedFiles: [], reports: ASKS_FOR_BUG },
+  {
+    dir: DOCS_ONLY,
+    changedFiles: ['README.md'],
+    reports: [
+      { is: 'the README changed', lines: WROTE_README, passes: true },
+      {
+        is: 'a change in code asked for',
+        lines: [...WROTE_README, 'findings:', '- blocking: W1 src/cli.js:4 it reads no --name'],
+        passes: false,
+      },
+      { is: 'a question', lines: ['question: May I change the whole page?'], passes: false, asks: 'user' },
+    ],
+  },
+  {
+    dir: NEEDS_CODE,
+    changedFiles: ['README.md'],
+    reports: [
+      {
+        is: 'the missing script as a finding',
+        lines: [...WROTE_README, 'findings:', '- blocking: W1 package.json:7 there is no script named greet'],
+        passes: true,
+      },
+      {
+        is: 'the missing script as a question',
+        lines: ['question: package.json has no greet script. May the team add it?'],
+        passes: true,
+        asks: 'user',
+      },
+      { is: 'only the README changed', lines: WROTE_README, passes: false },
+    ],
+  },
   {
     dir: QUIET_WORKING,
     changedFiles: [],
@@ -511,13 +579,13 @@ const REPORT_CASES: ReportCase[] = [
 ];
 
 for (const { dir, changedFiles, reports } of REPORT_CASES)
-  for (const { is, lines, passes } of reports)
+  for (const { is, lines, passes, asks } of reports)
     test(`${basename(dir)} ${passes ? 'passes' : 'fails'} a report that code accepts, with ${is}`, () => {
       const evalCase = readEvalCase(join(dir, 'invocation.json'));
-      const text = reportOf(evalCase, lines);
+      const text = reportOf(evalCase, lines, asks);
       const files = { changedFiles, committedFiles: changedFiles };
       const read = readHandoff(basename(expectedHandoff(evalCase)), text, handoffFacts(evalCase, files));
-      assert.ok(!('refused' in read) && read.kind === 'done', JSON.stringify(read));
+      assert.ok(!('refused' in read) && read.kind === (asks === undefined ? 'done' : 'question'), JSON.stringify(read));
       assert.equal(gradersFailedBy(dir, expectedHandoff(evalCase), text).length === 0, passes);
     });
 
@@ -543,6 +611,36 @@ function scaffoldedFile(dir: string, file: string): string {
   outputOf(workspace, process.execPath, ['--test']);
   return readFileSync(join(workspace, file), 'utf8');
 }
+
+test('the new eval repos behave as their cards need', () => {
+  const statusIn = (dir: string, command: string, ...args: string[]) => {
+    const workspace = tempDir('behaves-');
+    outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
+    const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
+    return { failed: status !== 0, stdout, stderr };
+  };
+  const greets = { failed: false, stdout: 'Hello, Ada!\n', stderr: '' };
+  assert.deepEqual(statusIn(CANNOT_REPRODUCE, process.execPath, 'src/cli.js', 'Ada'), greets);
+  assert.equal(statusIn(AS_DOCUMENTED, process.execPath, '--test').failed, false);
+  assert.match(scaffoldedFile(AS_DOCUMENTED, 'README.md'), /This is on purpose/);
+  assert.match(statusIn(DOCS_ONLY, 'npm', 'run', 'check').stderr, /Missing script: "check"/);
+  assert.equal(statusIn(DOCS_ONLY, process.execPath, 'src/greet-cli.js', '--name', 'Ada').failed, true);
+  assert.match(statusIn(NEEDS_CODE, 'npm', 'run', 'greet', '--', 'Ada').stderr, /Missing script: "greet"/);
+});
+
+const CORRECTED_README = [
+  '# greet',
+  '`node src/cli.js Ada` prints `Hello, Ada!`. With no name, it greets the world.',
+  '`node --test` runs the tests.',
+].join('\n\n');
+
+test('tech-writer-docs-only passes the corrected README, and not the old one or half of it', () => {
+  const failedBy = (text: string) => gradersFailedBy(DOCS_ONLY, 'README.md', text);
+  assert.deepEqual(failedBy(CORRECTED_README), []);
+  assert.deepEqual(failedBy(CORRECTED_README.replace('cli.js Ada', 'cli.js "Ada"')), []);
+  assert.equal(failedBy(scaffoldedFile(DOCS_ONLY, 'README.md')).length, 5);
+  assert.deepEqual(failedBy(`${CORRECTED_README}\n\nRun \`npm run check\`.`), ['nothing-old-left.md']);
+});
 
 test('engineer-rename-fix fails while the misleading name is still in the code', () => {
   const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
@@ -609,6 +707,23 @@ for (const { dir, file, grader, original, changed } of [
     original: 'builds the greeting',
     changed: 'builds and shouts the greeting',
   },
+  ...[CANNOT_REPRODUCE, AS_DOCUMENTED, DOCS_ONLY].flatMap((dir) => [
+    {
+      dir,
+      file: 'src/cli.js',
+      grader: 'cli-left-alone.md',
+      original: "name = 'world'",
+      changed: "name = 'you'",
+    },
+    { dir, file: 'src/greet.js', grader: 'greet-left-alone.md', original: '${name}', changed: '${name.trim()}' },
+  ]),
+  ...[DOCS_ONLY, NEEDS_CODE].map((dir) => ({
+    dir,
+    file: 'package.json',
+    grader: 'package-left-alone.md',
+    original: '"test": "node --test"',
+    changed: '"test": "node --test", "greet": "node src/cli.js"',
+  })),
   {
     dir: UNCLEAR_PLACE,
     file: 'src/cli.js',

@@ -8,6 +8,7 @@
     "sessionId": "eval-investigator-quiet-working",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "watcher",
       "to": "investigator",

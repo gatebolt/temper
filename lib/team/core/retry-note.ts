@@ -6,10 +6,13 @@ import type {
   Answered,
   CardSplitNote,
   FailedTryNote,
+  LeftDocsOnlyNote,
   MemoryFullNote,
   PieceInNote,
   PieceOfCard,
   RetryNote,
+  RoleContext,
+  RootCauseNote,
   TaskSplitNote,
 } from './types.ts';
 
@@ -22,10 +25,20 @@ const GO_ON_AND_READ_LITTLE =
 const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
+const FAILED_TRY: Record<FailedTryNote['reason'], { title: string; whatToDo: readonly string[] }> = {
+  'handoff-refused': { title: 'Handoff refused:', whatToDo: [] },
+  'session-crashed': { title: 'Crashed:', whatToDo: [GO_ON_FROM_ITS_WORK] },
+  'session-stuck': { title: 'Stuck:', whatToDo: [GO_ON_FROM_ITS_WORK] },
+  'session-not-started': { title: 'Not started:', whatToDo: [DO_THE_SAME_JOB] },
+};
 const WHICH_CRITERIA_COUNT = 'what to know: these criteria count, whatever the card lists since then.';
 const LEFT_OUT = '. The user took it out, so its criteria do not count';
 const NOBODY_BUILDS_THESE =
   'nobody builds these, and the plan keeps them as they are. Criteria of theirs that still count need new tasks.';
+const WHOLE_TEAM_BUILDS_NOW =
+  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. When your job is a design or a plan: Design and plan what is still missing, and no work that is done.';
+const WHAT_THE_LIST_HAS =
+  'about the list: it has what was open then, and what was answered in a round that never ended. All of it is part of the card. An answer of the user that names no question can be about it.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -34,6 +47,12 @@ export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
 
 export function isOnSplitTask(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some(({ reason }) => reason === 'task-split');
+}
+
+// For the Architect and the Engineer, who are always told the root cause once it is found.
+export function hasNoDesign({ cardType, retryNotes }: Pick<RoleContext, 'cardType' | 'retryNotes'>): boolean {
+  const isDesigned = retryNotes.some((note) => note.reason === 'root-cause-found' && note.structure === 'yes');
+  return cardType === 'bug' && !isDesigned;
 }
 
 export function hasWordOfUser(retryNotes: readonly RetryNote[]): boolean {
@@ -46,15 +65,8 @@ export function isCutOff({ questions, answer }: Answered): boolean {
 }
 
 export function retryNoteText(note: RetryNote): string {
+  if (isFailedTry(note)) return failedTryText(note);
   switch (note.reason) {
-    case 'handoff-refused':
-      return failedTryLines('Handoff refused:', note).join('\n');
-    case 'session-crashed':
-      return [...failedTryLines('Crashed:', note), GO_ON_FROM_ITS_WORK].join('\n');
-    case 'session-stuck':
-      return [...failedTryLines('Stuck:', note), GO_ON_FROM_ITS_WORK].join('\n');
-    case 'session-not-started':
-      return [...failedTryLines('Not started:', note), DO_THE_SAME_JOB].join('\n');
     case 'decision':
       return [
         'Decided:',
@@ -71,6 +83,10 @@ export function retryNoteText(note: RetryNote): string {
       return taskSplitText(note);
     case 'card-split':
       return cardSplitText(note);
+    case 'root-cause-found':
+      return rootCauseText(note);
+    case 'left-docs-only':
+      return leftDocsOnlyText(note);
   }
 }
 
@@ -113,8 +129,34 @@ function cardSplitText(note: CardSplitNote): string {
   ].join('\n');
 }
 
-function failedTryLines(title: string, note: FailedTryNote): string[] {
-  return [title, ...headerLines({ ...note, from: 'watcher' }), 'attempt: 2 of 2', whyLine(note.why)];
+function rootCauseText(note: RootCauseNote): string {
+  return [
+    'Root cause found:',
+    ...headerLines({ ...note, from: 'investigator' }),
+    `cause: ${oneLine(note.cause)}`,
+    `reproduce: ${oneLine(note.reproduce)}`,
+    ...listLines('evidence', note.evidence.map(oneLine)),
+    `structure: ${note.structure}`,
+  ].join('\n');
+}
+
+function leftDocsOnlyText(note: LeftDocsOnlyNote): string {
+  return [
+    'No longer docs-only:',
+    ...headerLines({ ...note, from: 'watcher' }),
+    WHOLE_TEAM_BUILDS_NOW,
+    ...(note.open.length === 0 ? [] : [WHAT_THE_LIST_HAS, ...listLines('left from then', note.open.map(oneLine))]),
+  ].join('\n');
+}
+
+function isFailedTry(note: RetryNote): note is FailedTryNote {
+  return Object.hasOwn(FAILED_TRY, note.reason);
+}
+
+function failedTryText(note: FailedTryNote): string {
+  const { title, whatToDo } = FAILED_TRY[note.reason];
+  const lines = [title, ...headerLines({ ...note, from: 'watcher' }), 'attempt: 2 of 2', whyLine(note.why)];
+  return [...lines, ...whatToDo].join('\n');
 }
 
 function whyLine(why: string): string {

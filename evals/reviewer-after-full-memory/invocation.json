@@ -8,6 +8,7 @@
     "sessionId": "eval-reviewer-after-full-memory",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [
       {

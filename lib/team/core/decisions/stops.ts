@@ -4,12 +4,35 @@ import { asPlainText, fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { MOST_POINTS } from '../split.ts';
+import { CANNOT_TELL } from '../ticket/built-so-far.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
-import type { RoleStep, Step } from './next-step.ts';
+import {
+  afterSteps,
+  answerChoices,
+  BUILD_IT_YOURSELF,
+  buildFromReady,
+  CLOSE_PULL_REQUEST,
+  CODE_NEEDED_CHOICES,
+  finishFrom,
+  finishYourself,
+  fixOnBranch,
+  FOLLOW_AGAIN,
+  FROM_NEW_CARD,
+  GIT_WITHOUT_HOOKS,
+  keepBothChoices,
+  keepBothSteps,
+  PUT_RIGHT_ON_MAIN,
+  readyChoices,
+  rootCauseChoices,
+  ROLES_CAN_WRITE_HOOKS,
+  START_AGAIN,
+  withBothKept,
+} from './choices.ts';
 import type { OpenQuestion } from './questions.ts';
-import type { Tried } from './step-notes.ts';
-import { WAY_ON, wayOnOptions, type Stop, type WayOn, type Wording } from './ways-on.ts';
+import type { RoleStep } from './role-step.ts';
+import type { AskUser, Tried } from './step-notes.ts';
+import { WAY_ON, type Stop, type WayOn } from './ways-on.ts';
 
 // Two of these fit in what NEEDS YOU says has happened.
 const LONGEST_REASON = 3_000;
@@ -24,37 +47,12 @@ const HOW_IT_FAILED: Record<FailedHow, string> = {
 const LONGEST_TRIES = 6_250;
 const USUAL_TRIES = 5;
 const LONGEST_QUESTION = 6_000;
-const TREE_TYPES = new Map([
-  ['epic', 'an Epic'],
-  ['initiative', 'an Initiative'],
-]);
-const LATER_TYPES = new Map([
-  ['bug', 'a Bug'],
-  ['chore', 'a Chore'],
-  ['improvement', 'an Improvement'],
-  ['spike', 'a Spike'],
-]);
 const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
-const BUILD_IT_YOURSELF = 'build it yourself with /temper:work';
-// The clone's hooks are off, as a role can write them.
-const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
-const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth git-credential'`;
-const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
-// On GitHub, HEAD is the main branch, whatever its name. From the merge base, so that what main has changed in
-// .scratch/ since then does not conflict.
-const SCRATCH_AS_ON_MAIN =
-  'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
-// A new card gets a branch and a folder of its own, so what this one has is left alone.
-const NEW_CARD = `make a new card with the same type and description, and move that one to ${COLUMN.ready}`;
-const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
-const FOLLOWED_AGAIN = `move the card to ${COLUMN.ready}: temper follows the pull request again`;
-const CLOSE_PULL_REQUEST = `close the pull request, and temper moves the card to ${COLUMN.backlog}`;
 
 type WentWrong = { stop: Stop; happened: string };
-type BoardCard = { type: string | null; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
   const wrong = whatWentWrong(whoStopped(step), result, errorText);
@@ -63,14 +61,11 @@ export function stopAfter(step: RoleStep, result: SettledResult, errorText: stri
   return goesOn(stop, happened, partyInWords(step.role), branch);
 }
 
-function goesOn(stop: Stop, happened: string, who: string, branch: string, wording?: Wording): NeedsYou {
+// `first`: what the user does before the card goes on from Ready.
+function goesOn(stop: Stop, happened: string, who: string, branch: string, first?: readonly string[]): NeedsYou {
   const wayOn = WAY_ON[stop];
-  return { happened, wayOn, options: endingWith(finishYourself(branch), wayOnOptions(wayOn, who, wording)) };
-}
-
-function endingWith(last: string, options: string[]): NeedsYou['options'] {
-  const [first, ...rest] = [...options, last];
-  return [first, ...rest];
+  const choices = wayOn === 'answer' ? answerChoices(who) : readyChoices(who, first);
+  return { happened, wayOn, choices: [...choices, finishYourself(branch), START_AGAIN] };
 }
 
 // The last try decides what brings the card on: an answer can help a role whose report was refused.
@@ -104,21 +99,20 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: strin
   const asked = withDetails(`${atLineStart(workerInWords({ role, task }))}${about} asks you`, [
     cutTo(LONGEST_QUESTION, questions.join('\n')),
   ]);
-  const [first, ...others] = wayOnOptions(WAY_ON.question, asker, {
-    withoutAnswer: 'decides itself, or asks again',
-  });
   return {
     happened: whyUser === null ? asked : `${asked}\nThis was for ${partyInWords(to)}, but ${whyUser}.`,
     questions,
     wayOn: WAY_ON.question,
-    options: [first, ...others],
+    // An Investigator may ask the user only while it looks for the root cause.
+    choices: role === 'investigator' ? rootCauseChoices(asker) : answerChoices(asker, 'decides itself, or asks again'),
   };
 }
 
 // `tried` is cut to size here, so it must be redacted already.
-export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
+export function whatWasTried({ what, tried, needsCode }: AskUser, branch: string): NeedsYou {
   const longest = Math.floor(LONGEST_TRIES / Math.max(tried.length, USUAL_TRIES));
   const happened = withDetails(what, [tried.map((one) => tryInShort(one, longest)).join('\n\n')]);
+  if (needsCode) return { happened, wayOn: WAY_ON.fixFailedAfterDecision, choices: CODE_NEEDED_CHOICES };
   return goesOn('fixFailedAfterDecision', happened, 'the team', branch);
 }
 
@@ -128,34 +122,34 @@ function tryInShort({ text, log }: Tried, longest: number): string {
   return `${what}\n${cutToEnd(longest - what.length, log)}`;
 }
 
-export function stopped(happened: string, branch: string, wording?: Wording): NeedsYou {
-  return goesOn('toPutRight', happened, 'temper', branch, wording);
+export function stopped(happened: string, branch: string, first?: readonly string[]): NeedsYou {
+  return goesOn('toPutRight', happened, 'temper', branch, first);
 }
 
 // For a card whose place temper has not kept, or will not keep.
 export function leftToUser(happened: string, branch: string): NeedsYou {
-  return { happened, wayOn: WAY_ON.placeLost, options: [finishFrom(`the branch ${branch}`), START_AGAIN] };
+  return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices: [finishFrom(branch), START_AGAIN] };
 }
 
 export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
-  return goesOn('redOnMain', happened, 'temper', branch, { beforeReady: 'put the gate right on main first' });
+  return goesOn('redOnMain', happened, 'temper', branch, ['Put the gate right on main']);
 }
 
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
-  const beforeReady = `restore the branch ${branch} on GitHub first, with the button on its pull request`;
-  return goesOn('branchGone', happened, 'temper', branch, { beforeReady });
+  const restoreIt = `Restore the branch ${branch} on GitHub, with the button on its pull request`;
+  return goesOn('branchGone', happened, 'temper', branch, [restoreIt]);
 }
 
 export function notAllOnGithub(tip: string, branch: string): NeedsYou {
   const happened = `temper could not land the card: the team's last commit ${tip} is not in the branch ${branch} on GitHub.`;
-  return stopped(happened, branch, { beforeReady: 'push that commit, if you still have it' });
+  return stopped(happened, branch, ['Push that commit, if you still have it']);
 }
 
 export function notStarted(happened: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.notStarted,
-    options: [`put that right, then move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF],
+    choices: [buildFromReady(['Put that right']), BUILD_IT_YOURSELF],
   };
 }
 
@@ -163,7 +157,7 @@ export function worktreeFolderTaken(folder: string): NeedsYou {
   return {
     happened: `temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
     wayOn: WAY_ON.folderTaken,
-    options: [`${NEW_CARD}: it gets a folder of its own`, BUILD_IT_YOURSELF],
+    choices: [FROM_NEW_CARD, BUILD_IT_YOURSELF],
   };
 }
 
@@ -171,7 +165,7 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.pullRequest,
-    options: [`fix it on the branch ${branch} and push it, then ${FOLLOWED_AGAIN}`, CLOSE_PULL_REQUEST],
+    choices: [fixOnBranch(branch), CLOSE_PULL_REQUEST],
   };
 }
 
@@ -179,28 +173,18 @@ export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.pullRequest,
-    options: [
-      `put it right on main first, then move the card to ${COLUMN.ready}: temper merges main into the branch and follows the pull request again`,
-      CLOSE_PULL_REQUEST,
-    ],
+    choices: [PUT_RIGHT_ON_MAIN, CLOSE_PULL_REQUEST],
   };
 }
 
 export function othersPushed(happened: string, branch: string, worktree: string | null, toPutRight?: string): NeedsYou {
-  const keepBoth = keepEverybodysCommits(branch, worktree);
-  const beforeReady = toPutRight === undefined ? keepBoth : `${toPutRight}. Then ${keepBoth}`;
-  const finish = `keep both in the same way, then ${finishYourself(branch)}`;
-  return {
-    happened,
-    wayOn: WAY_ON.othersPushed,
-    options: endingWith(finish, wayOnOptions(WAY_ON.othersPushed, 'temper', { beforeReady })),
-  };
+  const first = toPutRight === undefined ? [] : [atLineStart(toPutRight)];
+  return { happened, wayOn: WAY_ON.othersPushed, choices: keepBothChoices(branch, worktree, first) };
 }
 
 // For a stop that the user can answer, when others have pushed as well.
 export function keepBothFirst(needs: NeedsYou, branch: string, worktree: string | null): NeedsYou {
-  const first = `first, whatever you then choose, ${keepEverybodysCommits(branch, worktree)}`;
-  return { ...needs, options: [first, ...needs.options] };
+  return { ...needs, choices: withBothKept(needs.choices, branch, worktree) };
 }
 
 // The files come last, as a long text is cut at its end.
@@ -233,7 +217,7 @@ export function othersPushedAndLeftToUser(happened: string, branch: string, work
   return {
     happened,
     wayOn: WAY_ON.placeLost,
-    options: [`${keepEverybodysCommits(branch, worktree)}, then ${finishFrom(`the branch ${branch}`)}`],
+    choices: [afterSteps(keepBothSteps(branch, worktree), finishFrom(branch))],
   };
 }
 
@@ -242,87 +226,16 @@ export function halfBuiltNotFollowed(happened: string, branch: string): NeedsYou
 }
 
 export function pullRequestNotFollowed(happened: string): NeedsYou {
-  return { happened, wayOn: WAY_ON.pullRequest, options: [`put that right, then ${FOLLOWED_AGAIN}`] };
+  return {
+    happened,
+    wayOn: WAY_ON.pullRequest,
+    choices: [FOLLOW_AGAIN],
+  };
 }
 
 // `whyNot`: why temper could not go on with a card that the team built. Null when there is nothing to add.
 export function notGivenToTeam(happened: string, whyNot: string | null): string {
   return whyNot === null ? happened : `${happened}\ntemper could not give it to the team: ${whyNot}`;
-}
-
-export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  return typeProblem(card) ?? columnProblem(card.column);
-}
-
-function typeProblem({ type, isAlone }: BoardCard): NeedsYou | null {
-  const treeType = TREE_TYPES.get(type ?? '');
-  if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
-  if (!isAlone) return notYet('part of an Epic or an Initiative', 'TEMPER-110');
-  if (type === 'story') return null;
-  const laterType = LATER_TYPES.get(type ?? '');
-  return laterType === undefined ? withoutKnownType(type) : notYet(laterType, 'TEMPER-129');
-}
-
-export function withoutKnownType(type: string | null): NeedsYou {
-  return {
-    happened: type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`,
-    wayOn: WAY_ON.notBuildable,
-    options: [
-      `give the card the label type:story, if it is a Story, then move it to ${COLUMN.ready}`,
-      BUILD_IT_YOURSELF,
-    ],
-  };
-}
-
-function columnProblem(column: string): NeedsYou | null {
-  if (column === COLUMN.ready) return null;
-  return {
-    happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
-    wayOn: WAY_ON.notBuildable,
-    options: [`move the card to ${COLUMN.ready}`, BUILD_IT_YOURSELF],
-  };
-}
-
-function keepEverybodysCommits(branch: string, worktree: string | null): string {
-  const folder =
-    worktree === null
-      ? `a worktree of ${branch} that you make in temper's clone`
-      : `the card's worktree \`${worktree}\``;
-  return (
-    `keep both: on the watcher's machine, as the watcher's user, in ${folder}, ` +
-    `run \`${GIT_WITH_GH_LOGIN} pull --no-rebase origin ${branch}\`, ` +
-    `then \`${GIT_WITH_GH_LOGIN} push origin ${branch}\` ` +
-    `(if the pull conflicts, first commit the merge with \`${GIT_WITHOUT_HOOKS} commit\`)`
-  );
-}
-
-function finishYourself(branch: string): string {
-  return `finish it yourself from the branch ${branch} in your own clone, or ${NEW_CARD}. temper's README says how.`;
-}
-
-function finishFrom(branch: string): string {
-  return [
-    `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
-    `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
-    `If the pull request is a draft, mark it ready. Then merge it`,
-    `Leave the card in ${COLUMN.blocked}: it moves to ${COLUMN.done} when you merge`,
-    `If there is no open pull request, open one, and move the card to ${COLUMN.done} once it is merged`,
-  ].join('. ');
-}
-
-function onTempersBoard(ticket: string): string {
-  return `${ticket} is done (a card on temper's own board)`;
-}
-
-function notYet(what: string, ticket: string): NeedsYou {
-  return {
-    happened: `This card is ${what}, and temper cannot build that until ${onTempersBoard(ticket)}.`,
-    wayOn: WAY_ON.notBuildable,
-    options: [
-      BUILD_IT_YOURSELF,
-      `leave it in ${COLUMN.blocked} until ${ticket} is done, then move it to ${COLUMN.ready}`,
-    ],
-  };
 }
 
 function whoStopped(step: RoleStep): string {

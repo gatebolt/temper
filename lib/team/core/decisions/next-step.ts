@@ -2,8 +2,11 @@ import { taskText } from '../parties.ts';
 import type { PlanTask } from '../plan.ts';
 import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
-import type { Answered, Decision, MemoryFullNote, Model, Note, Role, TaskRef } from '../types.ts';
+import type { Model, TaskRef } from '../types.ts';
+import { bugStep, rootCauseIn } from './bug-steps.ts';
+import { builtAsIn, ofThisRoute, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
+import { docsOnlyStep } from './docs-only-steps.ts';
 import {
   changedNothing,
   droppedTasks,
@@ -14,32 +17,23 @@ import {
   isSentUp,
   isScratchClearedForCheck,
   lastChangeAt,
-  lastFailureForEngineer,
+  lastFailureToFix,
   lastRound,
   lastStopAt,
   newestDecisionAfter,
   nextRoundNumber,
   openDoubt,
   roundsToReview,
-  type AcceptedRound,
   type CardEvent,
   type PlacedFailure,
   type PlacedRound,
   type Progress,
-  type RoundSoFar,
 } from './history.ts';
+import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
-import {
-  cardEngineer,
-  reviewerModel,
-  roleModel,
-  strongerThan,
-  taskEngineer,
-  type CardRole,
-  type ModelChoice,
-} from './models.ts';
+import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
-import { cardSplitIn, isPiecePlannedAfter, pieceToPlan, type ToldOfSplit } from './pieces.ts';
+import { cardSplitIn, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
   answersFor,
   isLookOpen,
@@ -55,59 +49,33 @@ import {
   decisionFor,
   decisionNeededNote,
   docsFailedNote,
-  engineerNote,
+  fixNote,
   ownFindingsNote,
   planPieceNote,
   qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
-  type Tried,
+  type AskUser,
 } from './step-notes.ts';
+import { cardStep, designStep, FIRST_SESSION, NO_NOTE, type NoteForRound, type RoleStep } from './role-step.ts';
 import { isFromSplit } from './when-full.ts';
 
-export type RoleStep = {
-  kind: 'run';
-  role: Role;
-  task: TaskRef;
-  round: number;
-  model: Model;
-  reason: string;
-  note: Note | null;
-  decision: Decision | null;
-  reviewed: AcceptedRound | null;
-  answers: readonly (Answered | MemoryFullNote)[]; // oldest first
-  isFromSplit: boolean; // of a task that was split as a memory was full
-  cardSplit: ToldOfSplit | null; // null: the card is not split
-  soFar: RoundSoFar | null; // null: the round starts with this step
-};
 export type Step =
   | RoleStep
   | PieceStep
   | { kind: 'merge-base' }
   | { kind: 'clear-scratch' }
   | { kind: 'land' }
-  | { kind: 'ask-user'; what: string; tried: readonly [Tried, ...Tried[]] }
+  | AskUser
   | { kind: 'ask-question'; question: OpenQuestion };
 
 type Events = readonly CardEvent[];
 export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'wait-for-sub-ticket' }>;
-type NoteForRound = (round: number) => Note | null;
-
-const MODEL_REASONS: Record<CardRole, string> = {
-  researcher: 'it looks up facts, and the role that asked decides',
-  architect: 'every later step builds on the design',
-  'tech-lead': 'every task is built from the plan',
-  'tech-writer': 'the code is finished, and the docs only describe it',
-  qa: 'the criteria on the card say what to try',
-  check: 'every task has already been reviewed',
-};
 
 const WHY_DECIDE = 'a fix did not help, so someone senior decides';
 const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect decides';
 const WHY_ANSWER = 'the answers say what the Engineer changes';
-
-const NO_NOTE: NoteForRound = () => null;
-const FIRST_SESSION = { decision: null, reviewed: null, answers: [], isFromSplit: false, cardSplit: null, soFar: null };
+const WHY_ONLY_TEXT = 'the card changes only text';
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -124,16 +92,34 @@ export function nextStep({ plan, events }: Progress): Step {
   const { model, reason } = soFar ?? step;
   const answers = answersFor(step, talk);
   const cardSplit = cardSplitIn({ plan, events });
-  return { ...step, model, reason, answers, isFromSplit: isFromSplit(events, step.task), cardSplit, soFar };
+  return {
+    ...step,
+    model,
+    reason,
+    answers,
+    isFromSplit: isFromSplit(events, step.task),
+    cardSplit,
+    builtAs: builtAsIn(events),
+    rootCause: rootCauseIn(events),
+    leftOpen: leftOpenIn(events),
+    soFar,
+  };
 }
 
 function expertStep(events: Events, question: Open, expert: Expert): RoleStep {
   return cardStep(events, expert, (round) => questionNote(question, expert, round));
 }
 
+function planningStep(events: Events): RoleStep | null {
+  const beforePlan = routeIn(events) === 'bug' ? bugStep(events) : designStep(events);
+  if (beforePlan !== null) return beforePlan;
+  return hasDoneCardStep(events, 'tech-lead') ? null : cardStep(events, 'tech-lead', NO_NOTE);
+}
+
 function stepWithoutQuestion({ plan, events }: Progress): Step {
-  if (!hasDoneCardStep(events, 'architect')) return cardStep(events, 'architect', NO_NOTE);
-  if (!hasDoneCardStep(events, 'tech-lead')) return cardStep(events, 'tech-lead', NO_NOTE);
+  if (routeIn(events) === 'docs-only') return stepOfDocsOnly(events);
+  const planning = planningStep(events);
+  if (planning !== null) return planning;
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
   return (
     commentsStep(events) ??
@@ -146,6 +132,11 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
     checkStep(events) ??
     landStep(events)
   );
+}
+
+function stepOfDocsOnly(events: Events): Step {
+  const step = docsOnlyStep(events) ?? mergeStep(events) ?? checkStep(events) ?? landStep(events);
+  return step.kind === 'run' ? { ...step, reason: WHY_ONLY_TEXT } : step;
 }
 
 // Null when it cannot be worked out: that stops the card when it goes on, and must not break a stop.
@@ -169,7 +160,10 @@ export function isForUser(step: Step): step is StepForUser {
 function commentsStep(events: Events): Step | null {
   const comments = commentsToRead(events);
   if (comments === null) return null;
-  return { ...cardStep(events, 'tech-lead', (round) => commentsNote(comments, round)), reason: WHY_ANSWER };
+  return {
+    ...cardStep(events, 'tech-lead', (round) => commentsNote(comments, 'tech-lead', round)),
+    reason: WHY_ANSWER,
+  };
 }
 
 function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
@@ -201,9 +195,9 @@ function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
 
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const built = lastRound(events, 'engineer', task);
-  const failure = lastFailureForEngineer(events, task);
+  const failure = ofThisRoute(events, lastFailureToFix(events, task));
   if (failure !== null && isFixOwed(failure, built)) {
-    const fix = engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
+    const fix = engineerStep(events, task, choose, (round) => fixNote(failure.event, 'engineer', round));
     return stepAfterFailure(events, judgeOf(failure.event), fix);
   }
   if (built === null || isLater(lastRound(events, 'reviewer', task), built)) return null;
@@ -244,7 +238,7 @@ function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
     case 'decide':
       return decisionStep(events, streak, fix);
     case 'ask-user':
-      return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak) };
+      return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak), needsCode: false };
   }
 }
 
@@ -256,7 +250,7 @@ function decisionStep(events: Events, streak: Streak, fix: RoleStep): RoleStep {
 }
 
 function docsStep(events: Events): Step | null {
-  const written = lastRound(events, 'tech-writer', 'card');
+  const written = ofThisRoute(events, lastRound(events, 'tech-writer', 'card'));
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
   const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
@@ -275,20 +269,22 @@ function docsStep(events: Events): Step | null {
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
   if (tested === null || tested.at <= lastChangeAt(events)) {
-    return isBaseMergedAfter(events, lastChangeAt(events))
-      ? cardStep(events, 'qa', qaLevelNote)
-      : { kind: 'merge-base' };
+    return mergeStep(events) ?? cardStep(events, 'qa', qaLevelNote);
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
   return null;
 }
 
+function mergeStep(events: Events): Step | null {
+  return isBaseMergedAfter(events, lastChangeAt(events)) ? null : { kind: 'merge-base' };
+}
+
 function checkStep(events: Events): Step | null {
-  const doubt = openDoubt(events);
+  const doubt = ofThisRoute(events, openDoubt(events));
   // What the user put right on main has to reach the branch.
   if (doubt !== null && !isBaseMergedAfter(events, doubt.at)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
-  const checked = lastRound(events, 'check', 'card');
+  const checked = ofThisRoute(events, lastRound(events, 'check', 'card'));
   if (doubt === null && hasPassedSinceLastChange(events, checked)) return null;
   const last = (doubt ?? checked)?.round.handoff;
   const step = cardStep(events, 'check', (round) => (last === undefined ? null : ownFindingsNote(last, round)));
@@ -305,12 +301,6 @@ function landStep(events: Events): Step {
   const stop = { at: lastStopAt(events) };
   const hasStopped = isLater(stop, lastRound(events, 'check', 'card'));
   return { kind: hasStopped && !isBaseMergedAfter(events, stop.at) ? 'merge-base' : 'land' };
-}
-
-function cardStep(events: Events, role: CardRole, noteFor: NoteForRound): RoleStep {
-  const round = nextRoundNumber(events, role, 'card');
-  const choice = { model: roleModel(role), reason: MODEL_REASONS[role] };
-  return { kind: 'run', role, task: 'card', round, ...choice, note: noteFor(round), ...FIRST_SESSION };
 }
 
 function engineerStep(

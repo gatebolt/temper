@@ -93,6 +93,8 @@ The fixes are stuck. Read what is still open, the diff and the last handoffs, an
 
 You are the Architect on card EVAL-6, the whole card, round 1. The card's branch lands on `main`.
 
+Read the note at `.scratch/help-flag/notes/card.architect.r1.eval-architect-bug-structure.md` before anything else. Its first line is `Root cause found:`.
+
 When you write a design, write it at `.scratch/help-flag/design.md`. Research notes, if any, are in `.scratch/help-flag/research/`.
 
 Write your handoff at `.scratch/help-flag/handoffs/card.architect.r1.eval-architect-bug-structure.md`. It starts with these lines:

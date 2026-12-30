@@ -141,8 +141,13 @@ const CLEAN = ['verdict: clean'];
 const BLOCKING = ['verdict: blocking', 'ask: architect'];
 const A_BLOCKING_FINDING = ['findings:', '- blocking: K1 lib/csv.ts:3 pnpm lint fails'];
 
-function check(gates: readonly string[], verdict = CLEAN, findings = ['findings: none']): Read {
-  return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
+function check(
+  gates: readonly string[],
+  verdict = CLEAN,
+  findings = ['findings: none'],
+  changes: Partial<HandoffFacts> = {},
+): Read {
+  return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings], changes);
 }
 
 test('Check: the gates become commands that must pass, in any order', () => {
@@ -231,6 +236,14 @@ for (const [what, verdict, reason] of [
   });
 }
 
+test('Check: on a docs-only Chore a blocking verdict names nobody to decide', () => {
+  const docsOnly: Partial<HandoffFacts> = { cardType: 'chore', docsOnly: true };
+  const named = check(GATES, BLOCKING, A_BLOCKING_FINDING, docsOnly);
+  assertRefused(named, 'check', 'unknown key ask; the keys are verdict, gates, findings');
+  const blocked = check(GATES, ['verdict: blocking'], A_BLOCKING_FINDING, docsOnly);
+  assert.equal('fields' in blocked && blocked.fields.verdict, 'blocking');
+});
+
 const investigatorHeader = { ...header, to: 'investigator' } as const;
 const ROOT_CAUSE: Note = { ...investigatorHeader, reason: 'root-cause' };
 const INVESTIGATE: Note = { ...investigatorHeader, reason: 'investigate', problem: 'the watcher stops' };
@@ -268,6 +281,53 @@ test('Investigator: an evidence command that hides its result is refused, naming
   const reason =
     'evidence: a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): git log | head (or <file>:<line> — <what>)';
   assertRefused(evidence('git log | head — one commit'), 'investigator', reason);
+});
+
+const HIDES_RESULT =
+  'a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
+const BAD_REPRODUCE = String.raw`node -e "const r=require('node:child_process').spawnSync('npx',['greet','\u200b'],{encoding:'utf8'});require('node:assert/strict').equal(r.status,1)"`;
+const BAD_EVIDENCE = String.raw`node --input-type=module -e "import assert from 'node:assert/strict'; assert.equal('\u200b'.trim(), '')"`;
+const GOOD_REPRODUCE = String.raw`node -e "require('node:assert/strict').equal(require('node:child_process').spawnSync('npx',['greet','\u200b']).status,1)"`;
+
+function rootCause(reproduce: string, evidenceItems: readonly string[]): Read {
+  const items = evidenceItems.map((item) => `- ${item}`);
+  const lines = ['cause: trim() keeps it', `reproduce: ${reproduce} — 0 !== 1`, 'evidence:', ...items, 'structure: no'];
+  return investigator(lines, ROOT_CAUSE);
+}
+
+test('Investigator: one refusal names every bad proof item with its key, and says a shared rule once', () => {
+  const inBoth = rootCause(BAD_REPRODUCE, ['src/cli.ts:19 — the only cleaning step', `${BAD_EVIDENCE} — fails`]);
+  assertRefused(
+    inBoth,
+    'investigator',
+    `reproduce: ${HIDES_RESULT}: ${BAD_REPRODUCE} — and evidence: the same is wrong with ${BAD_EVIDENCE} (or <file>:<line> — <what>)`,
+  );
+});
+
+test('Investigator: bad proof items that break different rules are each refused with their own', () => {
+  const read = rootCause(GOOD_REPRODUCE, ['src/cli.ts:19-20 — the check', `${BAD_EVIDENCE} — fails`]);
+  assertRefused(
+    read,
+    'investigator',
+    `evidence: a location is <file>:<line> — <what>: src/cli.ts:19-20 — the check — and evidence: ${HIDES_RESULT}: ${BAD_EVIDENCE} (or <file>:<line> — <what>)`,
+  );
+});
+
+test('Investigator: a rule is said again when an item that breaks another one stands in between', () => {
+  const read = rootCause(BAD_REPRODUCE, ['src/cli.ts:19-20 — the check', `${BAD_EVIDENCE} — fails`]);
+  assertRefused(
+    read,
+    'investigator',
+    `reproduce: ${HIDES_RESULT}: ${BAD_REPRODUCE} — and evidence: a location is <file>:<line> — <what>: src/cli.ts:19-20 — the check — and evidence: ${HIDES_RESULT}: ${BAD_EVIDENCE} (or <file>:<line> — <what>)`,
+  );
+});
+
+test('Investigator: with one bad proof item, only that one is named', () => {
+  assertRefused(
+    rootCause(GOOD_REPRODUCE, [`${BAD_EVIDENCE} — fails`]),
+    'investigator',
+    `evidence: ${HIDES_RESULT}: ${BAD_EVIDENCE} (or <file>:<line> — <what>)`,
+  );
 });
 
 for (const item of ['lib/a.ts:3-9 — x', 'lib/a.ts:3:4 — x', 'lib/a.ts:3 - x', 'lib/a.ts:3']) {

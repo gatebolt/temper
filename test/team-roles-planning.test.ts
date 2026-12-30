@@ -238,6 +238,43 @@ function reply(role: Role, ...lines: string[]): ReturnType<typeof readHandoff> {
 }
 
 const ANSWER = 'answer: In lib/export/csv.ts, inside quoteField.';
+const DESIGN_KEYS = ['design: .scratch/csv/design.md', 'files: 4'];
+
+function decisionOnBug(retryNotes: readonly RetryNote[]): ReturnType<typeof readHandoff> {
+  const note: Note = {
+    from: 'watcher',
+    to: 'architect',
+    about: { role: 'engineer', task: 2, round: 1 },
+    reason: 'decision-needed',
+    mayMakeCard: true,
+    why: 'a file is needed',
+    open: ['outside the design: README.md — it names the flag'],
+  };
+  const start = startLines('architect', { to: 'watcher', about: 'engineer, task 2, round 1' });
+  const text = handoff(...start, ANSWER, ...DESIGN_KEYS);
+  return readHandoff('card.architect.r1.s1.md', text, { ...facts, cardType: 'bug', note, retryNotes });
+}
+
+const rootCauseWith = (structure: 'yes' | 'no'): RetryNote => ({
+  reason: 'root-cause-found',
+  to: 'architect',
+  about: { role: 'architect', task: 'card', round: 1 },
+  cause: 'toCsv never quotes',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — it joins'],
+  structure,
+});
+
+test('Architect: on a bug without a design, an answer or a decision cannot bring one', () => {
+  const refused = 'architect handoff: unknown keys design, files; the keys are answer, new-card';
+  assert.deepEqual(decisionOnBug([rootCauseWith('no')]), { refused });
+  assert.deepEqual(decisionOnBug([]), { refused });
+});
+
+test('Architect: on a bug whose structure changes, a decision may change the design', () => {
+  const read = decisionOnBug([rootCauseWith('yes')]);
+  assert.ok('fields' in read, JSON.stringify(read));
+});
 
 for (const [role, normalKeys] of [
   ['architect', ['design: .scratch/csv/design.md', 'files: 4']],

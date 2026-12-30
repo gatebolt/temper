@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { cutOff, stepsSoFar } from '../lib/team/core/decisions/cut-off.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { stepForUser } from '../lib/team/core/decisions/next-step.ts';
-import { optionsIn, needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { needsYouText, wayOnIn } from '../lib/team/core/ticket/needs-you.ts';
 
 const BRANCH = 'feat/TEMPER-7-export';
 const finished = (role: 'architect' | 'tech-lead', round = 1): CardEvent => ({
@@ -42,8 +42,13 @@ test('a card cut off while a role was at work says who, what is safe, what is no
       `Not finished: the Tech lead (the whole card, round 1). What temper could save of it is on the branch ${BRANCH}.`,
     ].join('\n'),
   );
-  assert.equal(needs.options[0], 'move the card to Ready: temper goes on where it stopped.');
-  assert.doesNotMatch(optionsIn(needsYouText(needs)), /Answer:|In Progress/);
+  assert.deepEqual(needs.choices[0], {
+    want: 'Go on with the card',
+    steps: ['Move the card to Ready'],
+    then: 'temper goes on where it stopped.',
+  });
+  assert.doesNotMatch(JSON.stringify(needs.choices), /In Progress/);
+  assert.equal(wayOnIn(needsYouText(needs, { card: 'KAN-1: Export', builtSoFar: 'the design.' })), 'other');
 });
 
 test('a card cut off between two steps with nothing done yet says so', () => {
@@ -61,10 +66,13 @@ test('a card cut off between two steps with nothing done yet says so', () => {
 });
 
 test('the error that stopped temper stands under the first line, and is to be put right first', () => {
-  const { happened, options } = cutOff({ atWork: null, done: [], notDone: null, branch: BRANCH, why: 'no claude' });
+  const { happened, choices } = cutOff({ atWork: null, done: [], notDone: null, branch: BRANCH, why: 'no claude' });
   assert.match(happened, /^temper stopped between two steps:\n```text\nno claude\n```\nDone and safe: /);
   assert.match(happened, /Not finished: temper cannot tell, so the Architect looks first\.$/);
-  assert.match(options[0], /^put the cause right, .*, then move the card to Ready: /);
+  assert.deepEqual(choices[0].steps, [
+    'Put the cause right, if there is something to put right',
+    'Move the card to Ready',
+  ]);
 });
 
 test('stepsSoFar: the rounds that ended, and the step that comes next', () => {

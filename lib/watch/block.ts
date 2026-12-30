@@ -1,5 +1,6 @@
 import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
+import { NOTHING_YET } from '../team/core/ticket/built-so-far.ts';
 import { inOneLine, needsYouText, type NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { reasonOf } from '../team/session-result.ts';
 import { withJsonForms } from '../transcripts.ts';
@@ -7,13 +8,16 @@ import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
 import { keepWayOn, markBlocked } from './card-state.ts';
 import { handBack } from './assignment.ts';
+import { cardLink } from './card-link.ts';
 
 export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
-  // Redacted before it is cut to size: half a secret would not be recognised.
+  // Redacted before it is cut to size or escaped: a secret would not be recognised after that.
   const forms = withJsonForms(o.secrets());
   const happened = redact(needs.happened, forms);
   const also = needs.also?.map((text) => redact(text, forms));
-  await ctx.board.moveCard(card.id, COLUMN.blocked, redact(needsYouText({ ...needs, happened, also }), forms));
+  const link = cardLink({ ...card, title: redact(card.title, forms) }, { ...ctx, url: o.kaneo.url });
+  const text = needsYouText({ ...needs, happened, also }, { card: link, builtSoFar: needs.built ?? NOTHING_YET });
+  await ctx.board.moveCard(card.id, COLUMN.blocked, redact(text, forms));
   o.post(`${card.ticket} watch: blocked — ${inOneLine(happened)}`);
   await noteFailure(o, card, async () => {
     keepWayOn(o, ctx, card, needs.wayOn);

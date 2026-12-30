@@ -600,10 +600,10 @@ test('project-link renames To Do to Backlog, adds temper\'s columns and orders t
 
   const wsLabels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
   for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
-    'type:improvement', 'Paused']) {
+    'type:improvement', 'Paused', 'docs-only']) {
     assert.ok(wsLabels.includes(name), name);
   }
-  assert.deepEqual(out.addedLabels.length, 8);
+  assert.deepEqual(out.addedLabels.length, 9);
   assert.equal(wsLabels.filter((n) => n === 'ui').length, 1);
   assert.deepEqual(fake.state.taskLabels.map((l) => l.name), ['ui']);
 });

@@ -8,6 +8,7 @@
     "sessionId": "eval-investigator-broken-tool",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "watcher",
       "to": "investigator",

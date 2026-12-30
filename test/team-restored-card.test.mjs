@@ -6,13 +6,15 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
+import { finishedAgain } from '../lib/team/finished-again.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { restoreCard, whyNothingIsLeft } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
 import { reapLeftovers } from '../lib/watch/leftovers.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  BRANCH, buildRig, closeBuildRigs, CODE, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan, teamScript,
+  BRANCH, buildRig, closeBuildRigs, CODE, commit, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan,
+  teamScript, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
@@ -413,6 +415,62 @@ test('a question that was asked on another computer still reads back once the ca
   assert.deepEqual(asked.soFar.sessions, [asker]);
 });
 
+describe('a card with a branch that is not used yet, and no PROGRESS,', { concurrency: 4 }, () => {
+  // As when temper ended right after it made the branch.
+  const withUnusedBranch = async (...labels) => {
+    const t = await buildRig({ card: { labels, column: 'In Progress' } });
+    git(t.clone, 'branch', BRANCH, 'origin/main');
+    return t;
+  };
+
+  test('goes on as the Chore that it is', async () => {
+    const { stopped } = await restored(await withUnusedBranch('type:chore'));
+    assert.deepEqual(kindsOf(stopped), ['built-as', 'stopped']);
+    assert.deepEqual(nextStep(stopped.progress).builtAs, { type: 'chore', docsOnly: false });
+  });
+
+  test('goes on as the Story that it is', async () => {
+    const { stopped } = await restored(await withUnusedBranch('type:story'));
+    assert.deepEqual(kindsOf(stopped), ['stopped']);
+  });
+
+  for (const [what, labels, reason] of [
+    ['a Spike', ['type:spike'], /^This card is a Spike: .* That comes with TEMPER-154, research cards/],
+    ['a Story with docs-only', ['type:story', 'docs-only'], /^This card has two labels that don't go together\. type:story means/],
+    ['a card without a type', [], /^This card has no type label\.$/],
+  ]) {
+    test(`is not taken for a Story when it is ${what}, and nothing is written on it`, async () => {
+      const t = await withUnusedBranch(...labels);
+      const { cannot } = await restore(t);
+      assert.match(cannot?.happened ?? 'it was restored', reason);
+      assert.deepEqual(t.comments(), []);
+    });
+  }
+});
+
+test('a started Story that got docs-only since goes on as a Story from its reports, without PROGRESS', async () => {
+  const t = await stoppedCard(ENGINEER_DIES);
+  editOnCard(t, 'PROGRESS', (text) => text.replace('card: KAN-1', 'card: KAN-2'));
+  rmSync(t.storyFile);
+  await t.usersBoard.label(t.task.id, 'docs-only');
+  const { stopped } = await restored(t);
+  assert.deepEqual(nextStep(stopped.progress).builtAs, { type: 'story', docsOnly: false });
+});
+
+test('a finished docs-only card in a repo without a QA file is held again', async () => {
+  const writes = session(writeFile('README.md', '# a repo\n\nInstall it.'), commit('README.md'), report(3));
+  const t = await claimed({
+    card: { labels: ['type:chore', 'docs-only'] }, files: { '.claude/skills/qa/SKILL.md': undefined },
+    work: { 'tech-writer card': writes },
+  });
+  await t.finish();
+  t.ctx.host.fetch();
+  const [card] = await t.ctx.board.listCards();
+  const { finished, cannot } = await finishedAgain(t.o, t.ctx, card);
+  assert.equal(cannot, undefined);
+  assert.deepEqual(kindsOf(finished).slice(0, 1), ['built-as']);
+});
+
 test('a card with no branch of the team is not restored, and nothing is written on it', async () => {
   const t = await buildRig();
   assert.equal(await restore(t), null);
@@ -436,9 +494,10 @@ describe('why nothing is left of a card that the team has worked on', { concurre
 
   test('a branch without any work of the team is not called gone', async () => {
     const t = await stoppedCard(ENGINEER_DIES);
-    const { happened, options } = await whyNothing(t);
+    const { happened, choices } = await whyNothing(t);
     assert.equal(happened, 'temper has no work of the team to go on from.');
-    assert.match(options[0], new RegExp(`from the branch ${BRANCH}`));
+    assert.equal(choices[0].want, 'Finish it yourself');
+    assert.match(choices[0].steps[0], new RegExp(`^Take the branch ${BRANCH} in your own clone`));
   });
 
   test('nothing is said when its pull request has ended', async () => {

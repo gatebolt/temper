@@ -241,9 +241,67 @@ test('an order says what the card and the step say', () => {
   assert.equal(order.model, 'Sonnet');
   assert.equal(order.worktree, t.worktree.path);
   assert.deepEqual(invocation, {
-    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', gates: GATES,
+    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', docsOnly: false, gates: GATES,
     role: 'engineer', task: 1, round: 1, note: null, notePath: null, retryNotes: [], reviewRange: null, engineerHandoff: null,
   });
+});
+
+const A_CHORE = { kind: 'built-as', type: 'chore', docsOnly: false };
+const AN_IMPROVEMENT = { ...A_CHORE, type: 'improvement' };
+
+test('an order says that the card is a Chore, also in a second try', () => {
+  const t = cardAtWork();
+  const round = orderRound(t.card, nextStep({ ...PLANNED, events: [A_CHORE, ...READY_TO_BUILD] }), t.worktree);
+  assert.equal(round.order.invocation.cardType, 'chore');
+  assert.equal(secondTry(round, asRefused('no proof'), t.worktree).order.invocation.cardType, 'chore');
+});
+
+const DOCS_ONLY = { ...A_CHORE, docsOnly: true };
+
+test('an order says that the card is a docs-only Chore, also in a second try', () => {
+  const t = cardAtWork();
+  const round = orderRound(t.card, nextStep({ ...NOTHING_DONE, events: [DOCS_ONLY] }), t.worktree);
+  assert.equal(round.order.invocation.docsOnly, true);
+  assert.equal(secondTry(round, asRefused('docs is missing'), t.worktree).order.invocation.docsOnly, true);
+});
+
+test('a docs-only Chore on which no doc has changed cannot end with docs: none, and can once one has', async () => {
+  const saysNone = (order) => exampleFor(order, 1).replace('round 1', `round ${order.invocation.round}`);
+  const actionsFor = (order) => [...loadSkills('tech-writer'), ...handOver(order, saysNone(order))];
+  const resultAfter = async (...events) => (await play(cardAtWork(), nextStep({ ...NOTHING_DONE, events }), { events, actionsFor })).result;
+  assert.deepEqual(await resultAfter(DOCS_ONLY), {
+    kind: 'refused',
+    refused: 'tech-writer handoff: docs: this card asks for a change in the docs, and none is made yet. Make it, or ask the user',
+  });
+  const wrote = roundBy('tech-writer');
+  wrote.handoff.fields.docs = ['README.md'];
+  const redCi = { kind: 'landing-failed', failure: { reason: 'ci-failed', commit: 'c1', checks: ['CI / test'], log: 'no space left' } };
+  const later = await resultAfter(DOCS_ONLY, wrote, redCi);
+  assert.equal(later.kind, 'accepted', JSON.stringify(later));
+});
+
+test('a docs-only Chore may change a doc for no comment, once the user has spoken about a code finding', async () => {
+  const wrote = roundBy('tech-writer');
+  wrote.handoff.fields.docs = ['README.md'];
+  const comments = [1, 2].map((n) => ({ id: `comment-${n}`, author: 'ana', text: 'Which version?', place: null }));
+  const needsCode = roundBy('tech-writer');
+  needsCode.handoff.round = 2;
+  needsCode.handoff.findings = [{ id: 'W1', severity: 'blocking', location: 'lib/cli.ts:1', text: 'no such flag' }];
+  const answered = { kind: 'user-answered', answer: 'Describe it as it is.', comments: ['m1'] };
+  const events = [DOCS_ONLY, wrote, { kind: 'commented', comments }, needsCode, answered];
+  const commentsExample = 4;
+  const actionsFor = sessionWith((order) => exampleFor(order, commentsExample)
+    .replace('round 2', 'round 3').replace('P1 — change', 'P1 — no change'));
+  const { result } = await play(cardAtWork(), nextStep({ ...NOTHING_DONE, events }), { events, actionsFor });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+});
+
+test('a Chore whose test did not pass before the first change is refused', async () => {
+  const events = [A_CHORE, ...READY_TO_BUILD];
+  const actionsFor = (order) => [...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, exampleFor(order, 1))];
+  const { result } = await play(cardAtWork(), nextStep({ ...PLANNED, events }), { plan: [TASK], events, actionsFor });
+  assert.equal(result.kind, 'refused', JSON.stringify(result));
+  assert.match(result.refused, /node --test test\/export-csv\.test\.ts did not pass before lib\/export\/csv\.ts changed: undo your changes/);
 });
 
 test("the order of a fix round has the step's round in its paths and its note", () => {
@@ -256,6 +314,66 @@ test("the order of a fix round has the step's round in its paths and its note", 
   assert.equal(round, 2);
   assert.match(notePath, /\/1\.engineer\.r2\./);
   assert.equal(t.worktree.read(notePath), noteText(note));
+});
+
+const A_BUG = { ...A_CHORE, type: 'bug' };
+const ROOT_CAUSE = {
+  cause: 'toCsv never quotes', reproduce: `node --test ${TEST} — 1 fail`, evidence: [`${CODE}:1 — it joins`], structure: 'no',
+};
+const INVESTIGATED = roundBy('investigator');
+Object.assign(INVESTIGATED.handoff.fields, ROOT_CAUSE);
+const PLANS_FIX = nextStep({ ...NOTHING_DONE, events: [A_BUG, INVESTIGATED] });
+
+test('the root cause of a bug is told to those who plan, build or review, and to no other role', () => {
+  const t = cardAtWork();
+  const reviewed = REVIEWER.reviewed;
+  const toldIn = (role) => orderRound(t.card, { ...PLANS_FIX, role, reviewed }, t.worktree)
+    .order.invocation.retryNotes.filter(({ reason }) => reason === 'root-cause-found');
+  const told = Object.keys(ROLE_SPECS).filter((role) => toldIn(role).length === 1);
+  assert.deepEqual(told.toSorted(), ['architect', 'engineer', 'reviewer', 'tech-lead']);
+  assert.deepEqual(toldIn('tech-lead'), [{
+    reason: 'root-cause-found', to: 'tech-lead', about: { role: 'tech-lead', task: 'card', round: 1 }, ...ROOT_CAUSE,
+  }]);
+});
+
+test('the root cause comes before the split of the card, a decision and a refusal', () => {
+  const t = cardAtWork();
+  const cardSplit = { pieces: [], criteria: ['C1'], droppedTasks: [] };
+  const first = orderRound(t.card, { ...PLANS_FIX, cardSplit, decision: DECISION }, t.worktree);
+  const again = secondTry(first, asRefused('tasks is missing'), t.worktree);
+  assert.deepEqual(again.order.invocation.retryNotes.map(({ reason }) => reason),
+    ['root-cause-found', 'card-split', 'decision', 'handoff-refused']);
+});
+
+const LEFT_OPEN = ['The Tech writer asked: Which Node version?'];
+
+test('what stood open when docs-only came off is told to the Architect and the Tech lead, and to no other role', () => {
+  const t = cardAtWork();
+  const toldIn = (role, leftOpen) =>
+    orderRound(t.card, { ...PLANS_FIX, role, leftOpen, reviewed: REVIEWER.reviewed }, t.worktree)
+      .order.invocation.retryNotes.filter(({ reason }) => reason === 'left-docs-only');
+  const told = Object.keys(ROLE_SPECS).filter((role) => toldIn(role, LEFT_OPEN).length === 1);
+  assert.deepEqual(told.toSorted(), ['architect', 'tech-lead']);
+  const about = { role: 'architect', task: 'card', round: 1 };
+  for (const open of [LEFT_OPEN, []]) {
+    assert.deepEqual(toldIn('architect', open), [{ reason: 'left-docs-only', to: 'architect', about, open }]);
+  }
+  assert.deepEqual(toldIn('architect', null), []);
+});
+
+test('what stood open when docs-only came off comes after the root cause and before the split of the card', () => {
+  const cardSplit = { pieces: [], criteria: ['C1'], droppedTasks: [] };
+  const step = { ...PLANS_FIX, leftOpen: LEFT_OPEN, cardSplit };
+  const t = cardAtWork();
+  const { retryNotes } = orderRound(t.card, step, t.worktree).order.invocation;
+  assert.deepEqual(retryNotes.map(({ reason }) => reason), ['root-cause-found', 'left-docs-only', 'card-split']);
+});
+
+test('the plan of a bug without a design may name any file', async () => {
+  const events = [A_BUG, INVESTIGATED];
+  const { result, plan } = await play(cardAtWork(), PLANS_FIX, { events });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+  assert.deepEqual(plan, [TASK]);
 });
 
 const DECISION = {
@@ -376,10 +494,11 @@ describe("the Architect's design", { concurrency: 4 }, () => {
 });
 
 describe("the Tech lead's plan", { concurrency: 4 }, () => {
-  const playPlan = (t, plan) => {
+  const playPlan = (t, plan, builtAs = []) => {
     const file = planPath(t.card.slug);
     const actionsFor = (order) => [writeFile(file, plan), commitOnly(file), ...handOver(order, exampleFor(order))];
-    return play(t, TECH_LEAD, { card: { ...t.card, designFiles: [CODE, TEST] }, actionsFor });
+    const events = [...builtAs, ...DESIGNED];
+    return play(t, nextStep({ plan: null, events }), { card: { ...t.card, designFiles: [CODE, TEST] }, events, actionsFor });
   };
 
   for (const [what, plan, problem] of [
@@ -397,6 +516,17 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
     });
   }
 
+  test('may have a task without tests on a Chore', async () => {
+    const { result, plan } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [A_CHORE]);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, [{ ...TASK, tests: [] }]);
+  });
+
+  test('may not have a task without tests on an Improvement', async () => {
+    const { result } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [AN_IMPROVEMENT]);
+    assert.equal(result.kind, 'refused', JSON.stringify(result));
+    assert.match(result.refused, /only a chore's task may have "- Tests: none"/);
+  });
 });
 
 test("the Engineer's failed test must be one that the plan names", async () => {

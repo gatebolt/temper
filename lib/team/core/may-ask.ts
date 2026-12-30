@@ -1,6 +1,6 @@
-import type { Party, Role } from './types.ts';
+import type { Party, Role, RoleContext } from './types.ts';
 
-export const MAY_ASK: Record<Role, readonly Party[]> = {
+const COLLEAGUES: Record<Role, readonly Party[]> = {
   researcher: ['user'],
   architect: ['researcher', 'user'],
   'tech-lead': ['architect', 'researcher', 'user'],
@@ -11,3 +11,11 @@ export const MAY_ASK: Record<Role, readonly Party[]> = {
   check: ['architect', 'tech-lead', 'researcher'],
   investigator: ['architect', 'researcher'],
 };
+
+// Nobody designs or plans a docs-only chore.
+const NOT_ON_DOCS_ONLY: readonly Party[] = ['architect', 'tech-lead'];
+
+export function mayAsk(role: Role, { note, docsOnly }: Pick<RoleContext, 'note' | 'docsOnly'>): readonly Party[] {
+  if (docsOnly) return COLLEAGUES[role].filter((party) => !NOT_ON_DOCS_ONLY.includes(party));
+  return note?.reason === 'root-cause' ? [...COLLEAGUES[role], 'user'] : COLLEAGUES[role];
+}

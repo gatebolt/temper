@@ -1,3 +1,5 @@
+import type { CommentReader } from '../decisions/comment-round.ts';
+import { asSentence } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { cutTo } from '../ticket/needs-you.ts';
 import { inertOnGithub } from '../ticket/review-record.ts';
@@ -23,11 +25,10 @@ const BACKTICKS = /`/g;
 const RETURN = /\r\n?/g;
 // A character reference can stand for @ or #, and tildes can open a code block.
 const STILL_MARKUP = /&(?=#?\w+;)|~/g;
-const ENDS_SENTENCE = /[.?!]$/;
 
-export function readReply(comments: Comments, answers: readonly CommentAnswer[]): PrReply {
+export function readReply(comments: Comments, answers: readonly CommentAnswer[], reader: CommentReader): PrReply {
   const answered = comments.map(
-    (comment, index) => `${quoted(comment)}\n\n${answerText(answerTo(index + 1, answers))}`,
+    (comment, index) => `${quoted(comment)}\n\n${answerText(answerTo(index + 1, answers), reader)}`,
   );
   const isToChange = answers.some(({ kind }) => kind === 'change');
   const unclear = comments.filter((_, index) => answerTo(index + 1, answers).kind === 'unclear');
@@ -62,16 +63,17 @@ export function changedReply(comments: Comments, { summary, commit }: { summary:
   ]);
 }
 
-export function readyReply({ ids, isChanged }: Promised, questions: Comments): PrReply {
+export function readyReply({ ids, isChanged }: Promised, questions: Comments, reader: CommentReader): PrReply {
   const outcome = isChanged ? 'the Reviewer, QA and the Check have passed the change.' : 'the team is done.';
-  const end = questions.length === 0 ? 'Ready to merge.' : stillOpen(questions);
+  const end = questions.length === 0 ? 'Ready to merge.' : stillOpen(questions, reader);
   return marked({ moment: 'ready', ids, unclear: [] }, [`${TEMPER_SPEAKS} ${outcome} ${end}`], questions.map(quoted));
 }
 
-function stillOpen({ length }: Comments): string {
+function stillOpen({ length }: Comments, reader: CommentReader): string {
+  const asker = ROLE_NAMES[reader];
   return length === 1
-    ? "The Tech lead's question about the comment above is still open. Answer it in a new comment, or merge without an answer."
-    : "The Tech lead's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.";
+    ? `The ${asker}'s question about the comment above is still open. Answer it in a new comment, or merge without an answer.`
+    : `The ${asker}'s questions about the comments above are still open. Answer them in a new comment, or merge without an answer.`;
 }
 
 export function stoppedReply(comments: Comments, { at, ticket, happened, questions, needed }: Stop): PrReply {
@@ -100,11 +102,11 @@ function answerTo(n: number, answers: readonly CommentAnswer[]): CommentAnswer {
   return answer;
 }
 
-function answerText({ kind, words }: CommentAnswer): string {
-  const speaker = `${TEMPER_SPEAKS} ${ROLE_NAMES['tech-lead']}:`;
+function answerText({ kind, words }: CommentAnswer, reader: CommentReader): string {
+  const speaker = `${TEMPER_SPEAKS} ${ROLE_NAMES[reader]}:`;
   switch (kind) {
     case 'change':
-      return `${speaker} ${sentence(words)} The Engineer makes this change.`;
+      return `${speaker} ${sentence(words)}${reader === 'tech-lead' ? ' The Engineer makes this change.' : ''}`;
     case 'no change':
       return `${speaker} no change needed: ${sentence(words)}`;
     case 'unclear':
@@ -122,8 +124,7 @@ function placeText({ file, line }: NonNullable<PrComment['place']>): string {
 }
 
 function sentence(words: string): string {
-  const text = inertWords(words);
-  return ENDS_SENTENCE.test(text) ? text : `${text}.`;
+  return asSentence(inertWords(words));
 }
 
 function inertWords(words: string): string {

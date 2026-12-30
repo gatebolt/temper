@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
-import { nextStep, type RoleStep } from '../lib/team/core/decisions/next-step.ts';
+import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { pieceOfAsker, pieceOfWork } from '../lib/team/core/decisions/piece-of-work.ts';
 import {
   cardSplitIn,
@@ -14,6 +14,7 @@ import {
   withSplitMade,
 } from '../lib/team/core/decisions/pieces.ts';
 import { talkIn } from '../lib/team/core/decisions/questions.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { StoppedCard } from '../lib/team/card-types.ts';
 import { goOnWith } from '../lib/team/stopped-cards.ts';

@@ -1,0 +1,212 @@
+import { COLUMN, LABEL } from '../../../workflow.ts';
+import { ANSWER_STEP, type Choice, type Choices } from '../ticket/needs-you.ts';
+import type { BuiltAs } from './history.ts';
+
+type Steps = readonly [string, ...string[]];
+// The types that docs-only does not go with.
+export type ClashingType = Exclude<BuiltAs['type'], 'chore'>;
+
+const READY = `Move the card to ${COLUMN.ready}`;
+// The clone's hooks are off, as a role can write them.
+export const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
+export const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
+const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth git-credential'`;
+// On GitHub, HEAD is the main branch, whatever its name. From the merge base, so that what main has changed in
+// .scratch/ since then does not conflict.
+const SCRATCH_AS_ON_MAIN =
+  'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+const REMOVE_DOCS_ONLY = `Remove the label \`${LABEL.docsOnly}\``;
+const TEAM_BUILDS_IT = 'the whole team builds it.';
+const STARTS_ON_CARD = 'temper starts on the card.';
+const BUILDS_NOTHING = 'temper builds nothing on this card.';
+const FOLLOWED_AGAIN = 'temper follows the pull request again.';
+const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
+
+export const FOR_LATER: Choice = {
+  want: 'Leave it for later',
+  steps: [`Move this card to ${COLUMN.backlog}`],
+  then: `temper does nothing with this card until you move it to ${COLUMN.ready}.`,
+};
+// A new card gets a branch and a folder of its own, so what this one has is left alone.
+export const START_AGAIN: Choice = {
+  want: 'Start again with a new card',
+  steps: [
+    `Make a new card with the same type and description, and with the label \`${LABEL.docsOnly}\` if this card has it`,
+    `Move the new card to ${COLUMN.ready}`,
+  ],
+  then: "temper builds the new card from the start. This card's branch keeps its commits.",
+};
+export const FROM_NEW_CARD: Choice = {
+  want: 'Build it from a new card',
+  steps: START_AGAIN.steps,
+  then: 'temper builds the new card, which gets a folder of its own.',
+};
+export const BUILD_IT_YOURSELF: Choice = {
+  want: 'Build it yourself',
+  steps: ['Run /temper:work in your own clone'],
+  then: BUILDS_NOTHING,
+};
+export const CLOSE_PULL_REQUEST: Choice = {
+  want: 'Stop this change',
+  steps: ['Close the pull request on GitHub'],
+  then: `temper moves the card to ${COLUMN.backlog}.`,
+};
+
+export const CODE_NEEDED_CHOICES: Choices = [
+  {
+    want: 'Let the whole team build it',
+    steps: [REMOVE_DOCS_ONLY, ANSWER_STEP],
+    then: 'the whole team builds the card with your answer, starting with the Architect.',
+  },
+  {
+    want: 'Keep it docs-only, and say what the text should say',
+    steps: [ANSWER_STEP],
+    then: 'the Tech writer goes on with your answer.',
+  },
+  FOR_LATER,
+];
+
+export const SPIKE_CHOICES: Choices = [
+  {
+    want: 'Get the answer now',
+    steps: ['Ask Claude in a normal session', `Move this card to ${COLUMN.done}`],
+    then: BUILDS_NOTHING,
+  },
+  { ...waitUntil('TEMPER-154 is done'), want: 'Wait until temper can research it' },
+];
+
+const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
+  bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },
+  story: { want: 'Build something new', then: TEAM_BUILDS_IT },
+  improvement: { want: 'Change the product', then: TEAM_BUILDS_IT },
+};
+
+export function clashChoices(type: ClashingType): Choices {
+  return [
+    { ...WITHOUT_DOCS_ONLY[type], steps: [REMOVE_DOCS_ONLY, READY] },
+    {
+      want: 'Change only text',
+      steps: [`Replace the label \`type:${type}\` with \`type:chore\``, READY],
+      then: 'the Tech writer changes the text.',
+    },
+  ];
+}
+
+export const PUT_RIGHT_ON_MAIN: Choice = {
+  want: 'Put it right on main',
+  steps: ['Put it right on main', READY],
+  then: 'temper merges main into the branch and follows the pull request again.',
+};
+export const FOLLOW_AGAIN: Choice = {
+  want: 'Go on with the pull request',
+  steps: ['Put that right', READY],
+  then: FOLLOWED_AGAIN,
+};
+
+export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choice, ...Choice[]] {
+  return [
+    { want: 'Answer', steps: [ANSWER_STEP], then: `${who} goes on with your answer.` },
+    { want: 'Go on without an answer', steps: [READY], then: `${who} ${withoutAnswer}.` },
+    FOR_LATER,
+  ];
+}
+
+export function rootCauseChoices(asker: string): [Choice, ...Choice[]] {
+  return [
+    { want: 'Help it find the bug', steps: [ANSWER_STEP], then: `${asker} tries again with your answer.` },
+    {
+      want: "Close the card, as it isn't a bug after all",
+      steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
+      then: BUILDS_NOTHING,
+    },
+    FOR_LATER,
+  ];
+}
+
+export function readyChoices(who: string, first: readonly string[] = PUT_CAUSE_RIGHT): [Choice, ...Choice[]] {
+  const goOn: Choice = { want: 'Go on with the card', steps: [READY], then: `${who} goes on where it stopped.` };
+  return [afterSteps(first, goOn), FOR_LATER];
+}
+
+export function buildFromReady(first: readonly string[]): Choice {
+  return afterSteps(first, { want: 'Build it with temper', steps: [READY], then: STARTS_ON_CARD });
+}
+
+export function waitUntil(whatIsDone: string): Choice {
+  return {
+    want: 'Wait until temper can build it',
+    steps: [`Leave the card in ${COLUMN.blocked} until ${whatIsDone}`, READY],
+    then: STARTS_ON_CARD,
+  };
+}
+
+export function fixOnBranch(branch: string): Choice {
+  return {
+    want: 'Fix it yourself',
+    steps: [`Fix it on the branch ${branch} and push it`, READY],
+    then: FOLLOWED_AGAIN,
+  };
+}
+
+export function finishYourself(branch: string): Choice {
+  return {
+    want: 'Finish it yourself',
+    steps: [`Finish the work on the branch ${branch} in your own clone. temper's README says how`],
+    then: 'temper builds nothing more on this card.',
+  };
+}
+
+export function finishFrom(branch: string): Choice {
+  return {
+    want: 'Finish it yourself',
+    steps: [
+      `Take the branch ${branch} in your own clone, not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
+      `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
+      'Finish the work, commit it and push it',
+      'If the pull request is a draft, mark it ready. If there is no open pull request, open one',
+      `Merge it, and leave the card in ${COLUMN.blocked}. If you opened the pull request yourself, move the card to ${COLUMN.done} instead`,
+    ],
+    then: `temper moves the card to ${COLUMN.done} when you merge a pull request that it knows.`,
+  };
+}
+
+export function keepBothSteps(branch: string, worktree: string | null): Steps {
+  const onTheMachine = "On the watcher's machine, as the watcher's user,";
+  return [
+    worktree === null
+      ? `${onTheMachine} make a worktree of ${branch} in temper's clone, and go there`
+      : `${onTheMachine} go to the card's worktree \`${worktree}\``,
+    `Run \`${GIT_WITH_GH_LOGIN} pull --no-rebase origin ${branch}\``,
+    `If the pull conflicts, commit the merge with \`${GIT_WITHOUT_HOOKS} commit\``,
+    `Run \`${GIT_WITH_GH_LOGIN} push origin ${branch}\``,
+  ];
+}
+
+export function keepBothChoices(branch: string, worktree: string | null, first: readonly string[]): Choices {
+  const goOn: Choice = {
+    want: "Keep everybody's commits, and go on",
+    steps: [READY],
+    then: 'temper goes on where it stopped.',
+  };
+  const keepBoth = keepBothSteps(branch, worktree);
+  const keepBothToo = stepsOfFirstChoice(first.length + 1, first.length + keepBoth.length);
+  return [
+    afterSteps([...first, ...keepBoth], goOn),
+    FOR_LATER,
+    afterSteps([keepBothToo], finishYourself(branch)),
+    afterSteps([keepBothToo], START_AGAIN),
+  ];
+}
+
+export function withBothKept([first, ...others]: Choices, branch: string, worktree: string | null): Choices {
+  const keepBoth = keepBothSteps(branch, worktree);
+  const keepBothToo = stepsOfFirstChoice(1, keepBoth.length);
+  return [afterSteps(keepBoth, first), ...others.map((choice) => afterSteps([keepBothToo], choice))];
+}
+
+const stepsOfFirstChoice = (from: number, to: number): string => `Do steps ${from} to ${to} of A`;
+
+export function afterSteps(first: readonly string[], choice: Choice): Choice {
+  const [firstStep, ...others] = [...first, ...choice.steps];
+  return { ...choice, steps: [firstStep, ...others] };
+}

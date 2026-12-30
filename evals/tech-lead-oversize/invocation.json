@@ -8,6 +8,7 @@
     "sessionId": "eval-tech-lead-oversize",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

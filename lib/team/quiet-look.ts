@@ -177,7 +177,7 @@ function orderLook(
   const { o, look } = build;
   const { path } = worktreeOf(build);
   const watched = phase.round.order.invocation;
-  const { ticket, slug, base, gates, cardType, task, round } = watched;
+  const { ticket, slug, base, gates, cardType, docsOnly, task, round } = watched;
   const note: Note = {
     from: 'watcher',
     to: 'investigator',
@@ -195,6 +195,7 @@ function orderLook(
     base,
     gates,
     cardType,
+    docsOnly,
     task,
     round,
     sessionId,
@@ -312,6 +313,8 @@ function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, end
     criteria: [],
     designFiles: null,
     testFiles: [],
+    mustChangeDocs: false,
+    isAfterCodeFinding: false,
   });
 }
 

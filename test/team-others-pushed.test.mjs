@@ -51,8 +51,8 @@ for (const [what, role, task, round, sessionsBefore, lastSession, reason] of [
     const [needsYou, ...others] = t.needsYou();
     assert.deepEqual(others, []);
     assert.match(needsYou, reason);
-    assert.match(needsYou, /- A \(recommended\): first, whatever you then choose, keep both: on the watcher's machine/);
-    assert.match(needsYou, /- B: comment `Answer: \.\.\.` on this card with your answer/);
+    assert.match(needsYou, /\*\*A \(recommended\): Answer\*\*\n1\. On the watcher's machine[^\n]*\n2\. Run [^\n]*\n3\. If the pull conflicts[^\n]*\n4\. Run [^\n]*\n5\. Comment `Answer: …` on this card/);
+    assert.match(needsYou, /\*\*B: Go on without an answer\*\*\n1\. Do steps 1 to 4 of A\n2\. Move the card to Ready\n/);
   });
 }
 
@@ -71,8 +71,10 @@ for (const [what, apiError, toPutRight] of [
     await waitFor(async () => (await tickAlone(t)) === 'finished', 'the build to finish');
     const [needsYou, ...others] = t.needsYou();
     assert.deepEqual(others, []);
-    const [first] = needsYou.split('\n').filter((line) => line.startsWith('- A (recommended): '));
-    assert.ok(first.startsWith(`- A (recommended): ${toPutRight}. Then keep both: on the watcher's machine`), needsYou);
-    assert.match(first, /, then move the card to Ready: temper goes on where it stopped\.$/);
+    const first = `${toPutRight[0].toUpperCase()}${toPutRight.slice(1)}`;
+    assert.match(needsYou, new RegExp(`\\*\\*A \\(recommended\\): Keep everybody's commits, and go on\\*\\*\\n1\\. ${first}\\n`
+      + `2\\. On the watcher's machine[^\\n]*\\n3\\. Run [^\\n]*\\n4\\. If the pull conflicts[^\\n]*\\n5\\. Run [^\\n]*\\n`
+      + `6\\. Move the card to Ready\\n\\nThen: temper goes on where it stopped\\.`));
+    assert.match(needsYou, /\*\*C: Finish it yourself\*\*\n1\. Do steps 2 to 5 of A\n/);
   });
 }

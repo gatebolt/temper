@@ -2,15 +2,29 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import type { RoleStep, Step } from '../lib/team/core/decisions/next-step.ts';
+import { COMMENT_MAX, MOVE_MARKER } from '../lib/board.ts';
+import { AS_STORY } from '../lib/team/core/decisions/built-as.ts';
+import { troubleWith } from '../lib/team/core/decisions/claude-trouble.ts';
+import { cutOff } from '../lib/team/core/decisions/cut-off.ts';
+import type { Step } from '../lib/team/core/decisions/next-step.ts';
+import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
+import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
-import { asksForAnswer, type WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
+import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
-import { needsYouText, optionsIn, type NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
+import {
+  ANSWER_STEP,
+  needsYouText,
+  wayOnIn,
+  type Choice,
+  type NeedsYou,
+  type OnTheCard,
+} from '../lib/team/core/ticket/needs-you.ts';
 import type {
   FailedHow,
   FailedTry,
@@ -30,30 +44,66 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried } = stops;
+const { clashProblem, typeProblem, whyNotBuildable, withoutKnownType } = typeStops;
 const BRANCH = 'feat/TEMPER-7-export';
 const PLAN = 'plan: .scratch/export-csv/plan.md';
 const DIED: SettledResult = { kind: 'died', isCrash: false };
-const NEW_CARD = 'make a new card with the same type and description, and move that one to Ready';
-const START_AGAIN = `start again: ${NEW_CARD}. This card's branch keeps its commits`;
+const ON: OnTheCard = { card: 'KAN-1: Export to CSV', builtSoFar: 'Nothing yet.' };
+const CANNOT_TELL =
+  "temper can't tell from here. Look at the card's branch, and at its PROGRESS comment if it has one.";
+const READY = 'Move the card to Ready';
+const START_AGAIN: Choice = {
+  want: 'Start again with a new card',
+  steps: [
+    'Make a new card with the same type and description, and with the label `docs-only` if this card has it',
+    'Move the new card to Ready',
+  ],
+  then: "temper builds the new card from the start. This card's branch keeps its commits.",
+};
 const NOTES_OUT =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
-const finishFrom = (branch: string) =>
-  `finish it yourself from ${branch}, in your own clone and not on the watcher's machine, as a role can write git hooks there. If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\`, then commit and push. ` +
-  'If the pull request is a draft, mark it ready. Then merge it. Leave the card in Blocked: it moves to Done when you merge. If there is no open pull request, open one, and move the card to Done once it is merged';
-const LEFT_TO_USER = [finishFrom(`the branch ${BRANCH}`), START_AGAIN];
-const FINISH_YOURSELF = `finish it yourself from the branch ${BRANCH} in your own clone, or ${NEW_CARD}. temper's README says how.`;
-const FOR_LATER = 'move the card to Backlog to leave it for later.';
-const answerOptions = (who: string, atLineStart = who) => [
-  `comment \`Answer: ...\` on this card with your answer. ${atLineStart} goes on with it.`,
-  `move the card to Ready without an answer: ${who} tries again.`,
+const FINISH_FROM: Choice = {
+  want: 'Finish it yourself',
+  steps: [
+    `Take the branch ${BRANCH} in your own clone, not on the watcher's machine, as a role can write git hooks there`,
+    `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${NOTES_OUT}\`, then commit and push`,
+    'Finish the work, commit it and push it',
+    'If the pull request is a draft, mark it ready. If there is no open pull request, open one',
+    'Merge it, and leave the card in Blocked. If you opened the pull request yourself, move the card to Done instead',
+  ],
+  then: 'temper moves the card to Done when you merge a pull request that it knows.',
+};
+const FINISH_YOURSELF: Choice = {
+  want: 'Finish it yourself',
+  steps: [`Finish the work on the branch ${BRANCH} in your own clone. temper's README says how`],
+  then: 'temper builds nothing more on this card.',
+};
+const BUILD_IT_YOURSELF: Choice = {
+  want: 'Build it yourself',
+  steps: ['Run /temper:work in your own clone'],
+  then: 'temper builds nothing on this card.',
+};
+const FOR_LATER: Choice = {
+  want: 'Leave it for later',
+  steps: ['Move this card to Backlog'],
+  then: 'temper does nothing with this card until you move it to Ready.',
+};
+const waysToAnswer = (who: string, withoutAnswer: string): Choice[] => [
+  {
+    want: 'Answer',
+    steps: ['Comment `Answer: …` on this card, with your answer in place of the dots'],
+    then: `${who} goes on with your answer.`,
+  },
+  { want: 'Go on without an answer', steps: [READY], then: `${who} ${withoutAnswer}.` },
   FOR_LATER,
-  FINISH_YOURSELF,
 ];
-const readyOptions = (who: string, first = 'put the cause right, if there is something to put right') => [
-  `${first}, then move the card to Ready: ${who} goes on where it stopped.`,
+const answerChoices = (who: string) => [...waysToAnswer(who, 'tries again'), FINISH_YOURSELF, START_AGAIN];
+const readyChoices = (who: string, first = 'Put the cause right, if there is something to put right'): Choice[] => [
+  { want: 'Go on with the card', steps: [first, READY], then: `${who} goes on where it stopped.` },
   FOR_LATER,
   FINISH_YOURSELF,
+  START_AGAIN,
 ];
 
 function stepOf(role: Role): RoleStep {
@@ -71,6 +121,9 @@ function stepOf(role: Role): RoleStep {
     answers: [],
     isFromSplit: false,
     cardSplit: null,
+    builtAs: AS_STORY,
+    rootCause: null,
+    leftOpen: null,
     soFar: null,
   };
 }
@@ -230,20 +283,20 @@ for (const [what, note, start, answer, who] of [
       assert.deepEqual(stopAfter({ ...stepOf('tech-lead'), round: 3, note }, result, '', BRANCH), {
         happened: `The Tech lead (the whole card, round 3)${who} sized the piece that is built now at ${points} points, and temper builds 5 at most. The card is split already, and temper splits a card once:\n${fenced(summary)}\nYour answer can say how to make it smaller, or that it goes on as it is.`,
         wayOn: 'answer',
-        options: answerOptions('the Tech lead', 'The Tech lead'),
+        choices: answerChoices('the Tech lead'),
       });
     });
   }
 }
 
-for (const [what, role, result, happened, wayOn, options] of [
+for (const [what, role, result, happened, wayOn, choices] of [
   [
     'a broken tool',
     'check',
     { kind: 'broken-tool', reason: 'fatal: bad object HEAD' },
     `The Check (the whole card, round 1) ended, but temper could not check its report:\n${fenced('fatal: bad object HEAD')}`,
     'ready',
-    readyOptions('the Check'),
+    readyChoices('the Check'),
   ],
   [
     'a stuck role',
@@ -251,11 +304,11 @@ for (const [what, role, result, happened, wayOn, options] of [
     report('qa', {}, ['command: pnpm dev', 'stuck: port 3000 is taken', 'exit 1']),
     `QA (the whole card, round 1) got stuck. This is the command that failed, and its error:\n${fenced('command: pnpm dev', 'error:', 'port 3000 is taken', 'exit 1')}`,
     'answer',
-    answerOptions('QA'),
+    answerChoices('QA'),
   ],
-] satisfies [string, Role, SettledResult, string, WayOn, string[]][]) {
+] satisfies [string, Role, SettledResult, string, WayOn, Choice[]][]) {
   test(`the card stops after ${what}`, () => {
-    assert.deepEqual(stopFor(role, result), { happened, wayOn, options });
+    assert.deepEqual(stopFor(role, result), { happened, wayOn, choices });
   });
 }
 
@@ -266,7 +319,7 @@ test('the card stops after two refused tries, with both reasons in order', () =>
   assert.deepEqual(failedTwice(stepOf('architect'), tries, BRANCH), {
     happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced('try 1: colour: unknown key', 'try 2: it ended without writing a report')}`,
     wayOn: 'answer',
-    options: answerOptions('the Architect', 'The Architect'),
+    choices: answerChoices('the Architect'),
   });
 });
 
@@ -306,7 +359,7 @@ for (const [what, [first, last], reasons, wayOn] of [
     assert.deepEqual(failedTwice(stepOf('architect'), [first, last], BRANCH), {
       happened: `The Architect (the whole card, round 1) had two tries, and neither gave a report that temper can accept:\n${fenced(...reasons)}`,
       wayOn,
-      options: wayOn === 'answer' ? answerOptions('the Architect', 'The Architect') : readyOptions('the Architect'),
+      choices: wayOn === 'answer' ? answerChoices('the Architect') : readyChoices('the Architect'),
     });
   });
 }
@@ -316,14 +369,13 @@ const WITH_LESS = 'Your answer can say how to do it with less, or that it goes o
 const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const NOTHING_NEW = 'Since the time before it has made no new commit and changed no file.';
-for (const [what, step, tokens, happened, who, atLineStart] of [
+for (const [what, step, tokens, happened, who] of [
   [
     'an Engineer on a split task',
     ON_SPLIT_TASK,
     210_000,
     `The Engineer (task 2, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
     'the Engineer',
-    'The Engineer',
   ],
   [
     'an Engineer on a new task of a split, for the first time',
@@ -331,7 +383,6 @@ for (const [what, step, tokens, happened, who, atLineStart] of [
     210_000,
     `The Engineer (task 3, round 1) filled its memory, at 210000 tokens. ${FULL_BEFORE_SPLIT}`,
     'the Engineer',
-    'The Engineer',
   ],
   [
     'a Reviewer on a split task',
@@ -339,7 +390,6 @@ for (const [what, step, tokens, happened, who, atLineStart] of [
     210_000,
     `The Reviewer (task 1, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
     'the Reviewer',
-    'The Reviewer',
   ],
   [
     'an Engineer on the whole card',
@@ -347,7 +397,6 @@ for (const [what, step, tokens, happened, who, atLineStart] of [
     210_000,
     `The Engineer (the whole card, round 1) filled its memory again, at 210000 tokens. ${NOTHING_NEW}`,
     'the Engineer',
-    'The Engineer',
   ],
   [
     'QA, at a size that is not known',
@@ -355,25 +404,21 @@ for (const [what, step, tokens, happened, who, atLineStart] of [
     null,
     `QA (the whole card, round 1) filled its memory again, at an unknown size. ${NOTHING_NEW}`,
     'QA',
-    'QA',
   ],
-] satisfies [string, RoleStep, number | null, string, string, string][]) {
+] satisfies [string, RoleStep, number | null, string, string][]) {
   test(`the card stops for the user when the memory is full of ${what}`, () => {
     assert.deepEqual(memoryFullAgain(step, tokens, BRANCH), {
       happened: `${happened}\n${WITH_LESS}`,
       wayOn: 'answer',
-      options: answerOptions(who, atLineStart),
+      choices: answerChoices(who),
     });
   });
 }
 
 test('a very long first reason leaves room for the second one in NEEDS YOU', () => {
   const tries = [tryOf('s1', 'a long line\n'.repeat(2_000)), tryOf('s2', 'the second reason')];
-  const text = needsYouText(failedTwice(stepOf('architect'), tries, BRANCH));
-  assert.match(
-    text,
-    /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*What you can do:\*\*/,
-  );
+  const text = needsYouText(failedTwice(stepOf('architect'), tries, BRANCH), ON);
+  assert.match(text, /\ntry 1: a long line\n[^]*\n… cut to fit\ntry 2: the second reason\n```\n\*\*Built so far:\*\*/);
 });
 
 const ASKED: Extract<Step, { kind: 'ask-user' }> = {
@@ -384,13 +429,37 @@ const ASKED: Extract<Step, { kind: 'ask-user' }> = {
     { text: 'The Tech lead decided:\nQuote it.', log: null },
     { text: 'QA (round 3):\nC1 fail — a comma', log: null },
   ],
+  needsCode: false,
 };
+const CODE_NEEDED: typeof ASKED = { ...ASKED, needsCode: true };
 
 test('the user is told each thing that was tried, in order, and what to do with the branch', () => {
   assert.deepEqual(whatWasTried(ASKED, BRANCH), {
     happened: `${ASKED.what}:\n${fenced('QA (round 1):', 'C1 fail — it is empty', '', 'The Tech lead decided:', 'Quote it.', '', 'QA (round 3):', 'C1 fail — a comma')}`,
     wayOn: 'answer',
-    options: answerOptions('the team', 'The team'),
+    choices: answerChoices('the team'),
+  });
+});
+
+test('a docs-only Chore that needs code asks whether the whole team builds it', () => {
+  assert.deepEqual(whatWasTried(CODE_NEEDED, BRANCH), {
+    ...whatWasTried(ASKED, BRANCH),
+    choices: [
+      {
+        want: 'Let the whole team build it',
+        steps: [
+          'Remove the label `docs-only`',
+          'Comment `Answer: …` on this card, with your answer in place of the dots',
+        ],
+        then: 'the whole team builds the card with your answer, starting with the Architect.',
+      },
+      {
+        want: 'Keep it docs-only, and say what the text should say',
+        steps: ['Comment `Answer: …` on this card, with your answer in place of the dots'],
+        then: 'the Tech writer goes on with your answer.',
+      },
+      FOR_LATER,
+    ],
   });
 });
 
@@ -399,7 +468,7 @@ test('five very long tries all have room in NEEDS YOU', () => {
     text: `try number ${n}\n${'a long line\n'.repeat(2_000)}`,
     log: null,
   }));
-  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH), ON);
   for (const n of [1, 2, 3, 4, 5]) assert.match(text, new RegExp(`^try number ${n}$`, 'm'));
   assert.equal(text.match(/… cut to fit/g)?.length, 5);
 });
@@ -409,7 +478,7 @@ test('the newest of many tries still has room in NEEDS YOU, as the user can retr
     text: `try number ${i + 1}\n${'a long line\n'.repeat(2_000)}`,
     log: null,
   }));
-  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH), ON);
   assert.match(text, /^try number 12$/m);
 });
 
@@ -417,7 +486,7 @@ test('five failed CI runs all have room in NEEDS YOU, each with its checks and t
   const log = (n: number) => `${'a long line\n'.repeat(2_000)}error number ${n}`;
   const names = Array.from({ length: 200 }, (_, i) => `CI / shard ${i}`).join(', ');
   const [first, ...later] = [1, 2, 3, 4, 5].map((n) => ({ text: `commit c${n}: ${names}`, log: log(n) }));
-  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH));
+  const text = needsYouText(whatWasTried({ ...ASKED, tried: [first, ...later] }, BRANCH), ON);
   for (const n of [1, 2, 3, 4, 5]) {
     assert.match(text, new RegExp(`^commit c${n}: CI / shard 0, CI / shard 1,`, 'm'));
     assert.match(text, new RegExp(`a long line\nerror number ${n}$`, 'm'));
@@ -433,7 +502,7 @@ test('the card stops after a session that died, with its error', () => {
   assert.deepEqual(stopFor('architect', DIED, 'API Error: 529 overloaded'), {
     happened: `The Architect (the whole card, round 1) stopped before it was done:\n${fenced('API Error: 529 overloaded')}`,
     wayOn: 'ready',
-    options: readyOptions('the Architect'),
+    choices: readyChoices('the Architect'),
   });
 });
 
@@ -469,19 +538,44 @@ function openQuestion(
   return { handoff, askedOf: 'user', whyUser: null, ...changes };
 }
 
-const WAYS_TO_ANSWER = [
-  'comment `Answer: ...` on this card with your answer. The Engineer goes on with it.',
-  'move the card to Ready without an answer: the Engineer decides itself, or asks again.',
-  FOR_LATER,
-];
+function questionOfInvestigator(questions?: string[]): OpenQuestion {
+  const { handoff } = openQuestion({}, questions);
+  return openQuestion({ handoff: { ...handoff, role: 'investigator', task: 'card' } });
+}
 
 test('a question for the user is shown in full, with the ways to answer it', () => {
   assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?']), null), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
     wayOn: 'answer',
     questions: ['Which separator?', 'Is a header needed?'],
-    options: WAYS_TO_ANSWER,
+    choices: waysToAnswer('the Engineer', 'decides itself, or asks again'),
   });
+});
+
+const HELP_FIND_IT: Choice[] = [
+  {
+    want: 'Help it find the bug',
+    steps: ['Comment `Answer: …` on this card, with your answer in place of the dots'],
+    then: 'the Investigator tries again with your answer.',
+  },
+  {
+    want: "Close the card, as it isn't a bug after all",
+    steps: ['Move this card to Done', 'Close its draft pull request on GitHub, if there is one'],
+    then: 'temper builds nothing on this card.',
+  },
+  FOR_LATER,
+];
+
+test('a question of the Investigator lists what it tried, and how the user can help, close or leave the card', () => {
+  const asked = questionOfInvestigator(['the export page — it quotes', 'Which file did you export?']);
+  const needs = questionForUser(asked, null);
+  assert.deepEqual(needs, {
+    happened: `The Investigator asks you:\n${fenced('the export page — it quotes', 'Which file did you export?')}`,
+    wayOn: 'answer',
+    questions: ['the export page — it quotes', 'Which file did you export?'],
+    choices: HELP_FIND_IT,
+  });
+  assert.equal(wayOnIn(needsYouText(needs, ON)), 'answer');
 });
 
 test('a question about a sub-ticket names it, with its markup shown as written', () => {
@@ -513,11 +607,8 @@ test('a question that was for a colleague says why it came to the user, however 
     `The Engineer (task 2) asks you:\n${fenced('Which file? A: csv.ts, B: rows.ts')}\n${because}`,
   );
   const long: QuestionHandoff = { ...handoff, to: 'architect', questions: ['a long question '.repeat(1_000)] };
-  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser }), null));
-  assert.ok(
-    text.includes(`\n… cut to fit\n\`\`\`\n${because}\n**What you can do:**\n- A (recommended): comment`),
-    text,
-  );
+  const text = needsYouText(questionForUser(openQuestion({ handoff: long, whyUser }), null), ON);
+  assert.ok(text.includes(`\n… cut to fit\n\`\`\`\n${because}\n**Built so far:**`), text);
 });
 
 test('a code fence in the error of a stuck role does not end the block early', () => {
@@ -543,8 +634,8 @@ test('a session that died with no error says so', () => {
 });
 
 function runFirstCommand(folder: string): void {
-  const [option] = stops.leftToUser('It failed.', BRANCH).options;
-  const command = /`(git [^`]*)`/.exec(option)?.[1] ?? '';
+  const [{ steps }] = stops.leftToUser('It failed.', BRANCH).choices;
+  const command = /`(git [^`]*)`/.exec(steps[1])?.[1] ?? '';
   execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
 }
 
@@ -561,7 +652,7 @@ for (const [what, onMain] of [
   ['has files there', { '.scratch/theirs/plan.md': 'theirs\n' }],
   ['has nothing there', {}],
 ] satisfies [string, Record<string, string>][]) {
-  test(`the command of the first option puts .scratch/ back as on main, where main ${what}`, () => {
+  test(`the command of the first choice puts .scratch/ back as on main, where main ${what}`, () => {
     const { clone, pushFiles } = cardRepo({ files: { 'README.md': '# a repo\n', ...onMain } });
     git(clone, 'checkout', '-q', '-b', BRANCH);
     commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', '.scratch/theirs/plan.md': 'ours\n', 'src/a.ts': '' });
@@ -586,43 +677,69 @@ test('a file that main has since moved out of .scratch/ does not conflict once t
   assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD'), 'later.txt\nplan.md');
 });
 
-const KEEP_BOTH_COMMANDS =
-  `run \`git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential' pull --no-rebase origin ${BRANCH}\`, ` +
-  `then \`git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential' push origin ${BRANCH}\` ` +
-  '(if the pull conflicts, first commit the merge with `git -c core.hooksPath=/dev/null commit`)';
+const WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
+const KEEP_BOTH_COMMANDS = [
+  `Run \`${WITH_GH_LOGIN} pull --no-rebase origin ${BRANCH}\``,
+  'If the pull conflicts, commit the merge with `git -c core.hooksPath=/dev/null commit`',
+  `Run \`${WITH_GH_LOGIN} push origin ${BRANCH}\``,
+];
+const KEEP_BOTH_IN_WORKTREE = [
+  "On the watcher's machine, as the watcher's user, go to the card's worktree `/clone/wt`",
+  ...KEEP_BOTH_COMMANDS,
+];
+const startingWith = (first: readonly string[], { want, steps, then }: Choice) => ({
+  want,
+  steps: [...first, ...steps],
+  then,
+});
 
-const KEEP_BOTH_IN_WORKTREE = `keep both: on the watcher's machine, as the watcher's user, in the card's worktree \`/clone/wt\`, ${KEEP_BOTH_COMMANDS}`;
-
-test('commits of others are kept with two commands, and then temper goes on', () => {
+test('commits of others are kept first, and then temper goes on', () => {
   assert.deepEqual(stops.othersPushed('No.', BRANCH, '/clone/wt'), {
     happened: 'No.',
     wayOn: 'ready',
-    options: [
-      `${KEEP_BOTH_IN_WORKTREE}, then move the card to Ready: temper goes on where it stopped.`,
+    choices: [
+      {
+        want: "Keep everybody's commits, and go on",
+        steps: [...KEEP_BOTH_IN_WORKTREE, READY],
+        then: 'temper goes on where it stopped.',
+      },
       FOR_LATER,
-      `keep both in the same way, then ${FINISH_YOURSELF}`,
+      startingWith(['Do steps 1 to 4 of A'], FINISH_YOURSELF),
+      startingWith(['Do steps 1 to 4 of A'], START_AGAIN),
     ],
   });
 });
 
-test('with no worktree, commits of others are kept in one that the user makes', () => {
-  const [first] = stops.othersPushed('No.', BRANCH, null).options;
-  assert.ok(
-    first.startsWith(
-      `keep both: on the watcher's machine, as the watcher's user, in a worktree of ${BRANCH} that you make in temper's clone, ${KEEP_BOTH_COMMANDS}, then`,
-    ),
+test('what only the user can put right comes before the commits of others', () => {
+  const [first, , ...others] = stops.othersPushed('No.', BRANCH, '/clone/wt', 'check the billing').choices;
+  assert.deepEqual(first.steps, ['Check the billing', ...KEEP_BOTH_IN_WORKTREE, READY]);
+  assert.deepEqual(
+    others.map(({ steps }) => steps[0]),
+    ['Do steps 2 to 5 of A', 'Do steps 2 to 5 of A'],
   );
 });
 
-test('a stop that the user can answer keeps its options when others have pushed, after the commands', () => {
+test('with no worktree, commits of others are kept in one that the user makes', () => {
+  assert.deepEqual(stops.othersPushed('No.', BRANCH, null).choices[0].steps, [
+    `On the watcher's machine, as the watcher's user, make a worktree of ${BRANCH} in temper's clone, and go there`,
+    ...KEEP_BOTH_COMMANDS,
+    READY,
+  ]);
+});
+
+test('a stop that the user can answer keeps its choices when others have pushed, each after the commands', () => {
   for (const needs of [
     questionForUser(openQuestion(), null),
     failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH),
     whatWasTried(ASKED, BRANCH),
   ]) {
+    const [first, ...others] = needs.choices;
     assert.deepEqual(stops.keepBothFirst(needs, BRANCH, '/clone/wt'), {
       ...needs,
-      options: [`first, whatever you then choose, ${KEEP_BOTH_IN_WORKTREE}`, ...needs.options],
+      choices: [
+        startingWith(KEEP_BOTH_IN_WORKTREE, first),
+        ...others.map((choice) => startingWith(['Do steps 1 to 4 of A'], choice)),
+      ],
     });
   }
 });
@@ -631,30 +748,35 @@ test('commits of others on a card whose place is lost are kept, and the rest is 
   assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt'), {
     happened: 'No.',
     wayOn: 'none',
-    options: [`${KEEP_BOTH_IN_WORKTREE}, then ${finishFrom(`the branch ${BRANCH}`)}`],
+    choices: [startingWith(KEEP_BOTH_IN_WORKTREE, FINISH_FROM)],
   });
 });
 
-test('any other stop has the same options', () => {
+test('any other stop has the same choices', () => {
   const happened = 'The install failed.';
-  assert.deepEqual(stopped(happened, BRANCH), { happened, wayOn: 'ready', options: readyOptions('temper') });
+  assert.deepEqual(stopped(happened, BRANCH), { happened, wayOn: 'ready', choices: readyChoices('temper') });
 });
 
 for (const [what, stop, first] of [
-  ['a gate that is red on main', stops.stoppedUntilMainIsRight, 'put the gate right on main first'],
+  ['a gate that is red on main', stops.stoppedUntilMainIsRight, 'Put the gate right on main'],
   [
     'a branch that is gone',
     stops.stoppedUntilBranchIsBack,
-    `restore the branch ${BRANCH} on GitHub first, with the button on its pull request`,
+    `Restore the branch ${BRANCH} on GitHub, with the button on its pull request`,
   ],
 ] satisfies [string, typeof stopped, string][]) {
   test(`${what} is put right first, and then temper goes on`, () => {
-    assert.deepEqual(stop('No.', BRANCH), { happened: 'No.', wayOn: 'ready', options: readyOptions('temper', first) });
+    assert.deepEqual(stop('No.', BRANCH), { happened: 'No.', wayOn: 'ready', choices: readyChoices('temper', first) });
   });
 }
 
 test('a card whose place is lost is finished by hand or started again', () => {
-  assert.deepEqual(stops.leftToUser('No.', BRANCH), { happened: 'No.', wayOn: 'none', options: LEFT_TO_USER });
+  assert.deepEqual(stops.leftToUser('No.', BRANCH), {
+    happened: 'No.',
+    wayOn: 'none',
+    built: CANNOT_TELL,
+    choices: [FINISH_FROM, START_AGAIN],
+  });
 });
 
 test('files that are not committed are named, with what to do about them before the card can go on', () => {
@@ -695,12 +817,19 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', isAlone: true, column: 'Ready' };
-const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [WayOn, (NeedsYou | null)[]]> = {
+const READY_TO_BUILD = { type: 'story', labels: [], isAlone: true, column: 'Ready' };
+const HELD: Parameters<typeof subTicketNeeded>[0] = [
+  { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
+];
+const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
+const WITH_DOCS_ONLY = { labels: ['docs-only'] };
+type StopFunction = Exclude<keyof typeof stops | keyof typeof typeStops, (typeof TEXTS)[number]>;
+type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
+const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
-  questionForUser: ['answer', [questionForUser(openQuestion(), null)]],
+  questionForUser: ['answer', [questionForUser(openQuestion(), null), questionForUser(questionOfInvestigator(), null)]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
-  whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
+  whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
@@ -711,7 +840,13 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
   pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.')]],
-  othersPushed: ['ready', [null, '/clone/wt'].map((wt) => stops.othersPushed('It failed.', BRANCH, wt))],
+  othersPushed: [
+    'ready',
+    [
+      stops.othersPushed('It failed.', BRANCH, null),
+      stops.othersPushed('It failed.', BRANCH, '/clone/wt', 'check the billing of the Claude account'),
+    ],
+  ],
   othersPushedAndLeftToUser: [
     'none',
     [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
@@ -719,59 +854,102 @@ const EVERY_STOP: Record<Exclude<keyof typeof stops, (typeof TEXTS)[number]>, [W
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
-  withoutKnownType: ['none', [stops.withoutKnownType(null)]],
+  withoutKnownType: [
+    'none',
+    [
+      { type: null, labels: [] },
+      { type: null, ...WITH_DOCS_ONLY },
+      { type: 'task', ...WITH_DOCS_ONLY },
+    ].map(withoutKnownType),
+  ],
+  typeProblem: [
+    'none',
+    [
+      { type: 'epic', labels: [] },
+      { type: 'spike', labels: [] },
+      { type: null, labels: [] },
+      { type: 'spike', ...WITH_DOCS_ONLY },
+    ].map(typeProblem),
+  ],
+  clashProblem: ['none', ['bug', 'story', 'improvement'].map((type) => clashProblem({ type, ...WITH_DOCS_ONLY }))],
   whyNotBuildable: [
     'none',
     [
       { ...READY_TO_BUILD, type: 'epic' },
-      { ...READY_TO_BUILD, type: 'bug' },
+      { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
       { ...READY_TO_BUILD, isAlone: false },
       { ...READY_TO_BUILD, column: 'Backlog' },
       { ...READY_TO_BUILD, column: 'In Progress' },
+      { ...READY_TO_BUILD, ...WITH_DOCS_ONLY },
     ].map(whyNotBuildable),
   ],
+  subTicketNeeded: ['sub-ticket', [subTicketNeeded(HELD), subTicketNeeded([])]],
+  troubleWith: ['ready', [putRightFor('login'), putRightFor('billing')]],
+  cutOff: ['ready', [cutOff({ ...CUT_OFF, why: null }), cutOff({ ...CUT_OFF, why: 'no claude' })]],
 };
 
+function putRightFor(kind: 'login' | 'billing'): NeedsYou | null {
+  const trouble = troubleWith({ kind }, { now: 0, triesSoFar: 0, errorText: 'API Error', branch: BRANCH });
+  return trouble.kind === 'ask-user' ? trouble.needs : null;
+}
+
 test('every way a card can stop is looked at here', () => {
-  const exported = Object.keys(stops).filter((name) => !TEXTS.some((text) => text === name));
-  assert.deepEqual(Object.keys(EVERY_STOP).sort(), exported.sort());
+  const exported = Object.keys({ ...stops, ...typeStops }).filter((name) => !TEXTS.some((text) => text === name));
+  assert.deepEqual(
+    exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
+    [],
+  );
 });
 
+const GOES_ON = /goes on|tries again|decides itself|follows/;
+const HEADINGS = ['**Card:**', '**What happened:**', '**Built so far:**', '**What you can do:**'];
+const LONG = 'a long line\n'.repeat(2_000);
+
 for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
-  test(`${name}: the options offer the way on "${wayOn}", and no other`, () => {
+  test(`${name}: the choices offer the way on "${wayOn}", and no other`, () => {
     for (const needs of everyNeed) {
       assert.ok(needs);
-      const options = needs.options.join('\n');
       assert.equal(needs.wayOn, wayOn);
-      assert.equal(options.includes('`Answer: ...`'), wayOn === 'answer', options);
-      const goesOnFromReady =
-        /move the card to Ready( without an answer)?: .*(goes on|tries again|decides itself|follows)/;
-      assert.equal(goesOnFromReady.test(options), wayOn !== 'none', options);
-      if (wayOn !== 'none') assert.doesNotMatch(options, /In Progress/);
+      const goesOnFromReady = needs.choices.some(({ steps, then }) => steps.includes(READY) && GOES_ON.test(then));
+      if (wayOn !== 'answer') assert.equal(goesOnFromReady, wayOn === 'ready');
+      const takesAnswer = needs.choices.some(({ steps }) => steps.includes(ANSWER_STEP));
+      assert.equal(takesAnswer, wayOn === 'answer');
+      if (wayOn !== 'none') assert.doesNotMatch(JSON.stringify(needs.choices), /In Progress/);
     }
   });
-}
 
-for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
-  test(`${name}: its NEEDS YOU asks for ${wayOn === 'answer' ? 'an' : 'no'} answer`, () => {
+  test(`${name}: its NEEDS YOU has each heading once and in order, one recommended choice, and steps and an outcome for each`, () => {
     for (const needs of everyNeed) {
       assert.ok(needs);
-      assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), wayOn === 'answer');
+      const lines = needsYouText(needs, ON).split('\n');
+      const headings = lines.flatMap((line) => HEADINGS.filter((heading) => line.startsWith(heading)));
+      assert.deepEqual(headings, HEADINGS);
+      const choices = lines.slice(lines.indexOf('**What you can do:**') + 1).join('\n');
+      assert.equal(choices.match(/\(recommended\)/g)?.length, 1);
+      const inTemplate = /\n\*\*[A-E](?: \(recommended\))?: [^\n]+\*\*(?:\n\d\. [^\n]+)+\n\nThen: [^\n]+\.(?=\n|$)/g;
+      assert.equal(choices.match(inTemplate)?.length, needs.choices.length, choices);
+    }
+  });
+
+  test(`${name}: temper reads the way on back from its NEEDS YOU, however long that is`, () => {
+    const wayOnReadBack = wayOn === 'answer' || wayOn === 'sub-ticket' ? wayOn : 'other';
+    for (const needs of everyNeed) {
+      assert.ok(needs);
+      assert.equal(wayOnIn(needsYouText(needs, ON)), wayOnReadBack);
+      const longest = needsYouText({ ...needs, happened: LONG, also: [LONG] }, ON);
+      const comment = `${MOVE_MARKER} Moved to Blocked\n\n${longest}`;
+      assert.ok(comment.length <= COMMENT_MAX, `${comment.length} characters`);
+      assert.ok(comment.endsWith(`Then: ${needs.choices[needs.choices.length - 1].then}`));
+      assert.equal(wayOnIn(comment), wayOnReadBack);
     }
   });
 }
-
-test('what has happened asks for no answer, though it quotes a question', () => {
-  const quoted = needsYouText(questionForUser(openQuestion(), null));
-  const needs = stops.leftToUser(`It said:\n${quoted}`, BRANCH);
-  assert.equal(asksForAnswer(optionsIn(needsYouText(needs))), false);
-});
 
 test('no NEEDS YOU advises deleting anything', () => {
   for (const needs of Object.values(EVERY_STOP).flatMap(([, everyNeed]) => everyNeed)) {
     assert.ok(needs);
-    assert.doesNotMatch(needsYouText(needs), /delet|remov|prune|branch -d/i);
+    assert.doesNotMatch(needsYouText(needs, ON), /delet|remov(?!e the label)|prune|branch -d/i);
   }
 });
 
@@ -780,96 +958,191 @@ test('a folder where the worktree would go is left, and the card is made again',
     happened:
       "temper did not make the card's worktree, as `/clone/.claude/worktrees/kan-1-x` is already there. It may hold work, so leave it.",
     wayOn: 'none',
-    options: [`${NEW_CARD}: it gets a folder of its own`, 'build it yourself with /temper:work'],
+    choices: [
+      {
+        want: 'Build it from a new card',
+        steps: START_AGAIN.steps,
+        then: 'temper builds the new card, which gets a folder of its own.',
+      },
+      BUILD_IT_YOURSELF,
+    ],
   });
 });
 
-test('a Story in Ready that stands alone can be built', () => {
-  assert.equal(whyNotBuildable({ type: 'story', isAlone: true, column: 'Ready' }), null);
-});
+for (const [what, type, ...labels] of [
+  ['a Story', 'story'],
+  ['an Improvement', 'improvement'],
+  ['a Chore', 'chore'],
+  ['a Chore with docs-only', 'chore', 'docs-only'],
+  ['a Bug', 'bug'],
+  ['a Bug with a label that only looks like docs-only', 'bug', 'Docs-Only'],
+]) {
+  test(`${what} in Ready that stands alone can be built`, () => {
+    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`, ...labels] }), null);
+  });
+}
 
-const buildLater = (ticket: string) => [
-  'build it yourself with /temper:work',
-  `leave it in Blocked until ${ticket} is done, then move it to Ready`,
+const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
+const BUILD_LATER: Choice[] = [
+  BUILD_IT_YOURSELF,
+  {
+    want: 'Wait until temper can build it',
+    steps: [`Leave the card in Blocked until ${TREES_ARE_BUILT}`, READY],
+    then: 'temper starts on the card.',
+  },
 ];
+const BUILD_WITH_TEMPER: Choice = {
+  want: 'Build it with temper',
+  steps: [READY],
+  then: 'temper starts on the card.',
+};
 
-for (const [what, card, reason, ticket] of [
-  ['a Bug', { type: 'bug', isAlone: true }, 'This card is a Bug', 'TEMPER-129'],
-  ['a Chore', { type: 'chore', isAlone: true }, 'This card is a Chore', 'TEMPER-129'],
-  ['an Improvement', { type: 'improvement', isAlone: true }, 'This card is an Improvement', 'TEMPER-129'],
-  ['a Spike', { type: 'spike', isAlone: true }, 'This card is a Spike', 'TEMPER-129'],
-  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
-  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],
+for (const [what, card, reason] of [
+  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic'],
+  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative'],
+  ['a Story inside an Epic', { type: 'story', isAlone: false }, 'This card is part of an Epic or an Initiative'],
+  ['a Bug inside an Epic', { type: 'bug', isAlone: false }, 'This card is part of an Epic or an Initiative'],
+  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'], isAlone: true }, 'This card is an Epic'],
   [
-    'a Story inside an Epic',
-    { type: 'story', isAlone: false },
+    'a Bug with docs-only inside an Epic',
+    { type: 'bug', labels: ['docs-only'], isAlone: false },
     'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
   ],
   [
-    'a Bug inside an Epic',
-    { type: 'bug', isAlone: false },
+    'a Chore with docs-only inside an Epic',
+    { type: 'chore', labels: ['docs-only'], isAlone: false },
     'This card is part of an Epic or an Initiative',
-    'TEMPER-110',
   ],
-] satisfies [string, { type: string; isAlone: boolean }, string, string][]) {
-  test(`${what} cannot be built yet, and the reason names ${ticket}`, () => {
-    assert.deepEqual(whyNotBuildable({ ...card, column: 'Ready' }), {
-      happened: `${reason}, and temper cannot build that until ${ticket} is done (a card on temper's own board).`,
+] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string][]) {
+  test(`${what} cannot be built yet, and the reason names the card that must be done first`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
+      happened: `${reason}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
       wayOn: 'none',
-      options: buildLater(ticket),
+      choices: BUILD_LATER,
     });
   });
 }
 
-for (const [type, happened] of [
-  [null, 'This card has no type label.'],
-  ['task', 'temper does not know the type label type:task.'],
-] satisfies [string | null, string][]) {
-  test(`a card with the type ${type} needs a type label`, () => {
-    assert.deepEqual(whyNotBuildable({ type, isAlone: true, column: 'Ready' }), {
-      happened,
+for (const labels of [[], ['docs-only']]) {
+  test(`a Spike with the labels [${labels.join()}] is not built, and says how to get its answer`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'spike', labels }), {
+      happened:
+        "This card is a Spike: it asks a question, and there is nothing to build. temper can't research one yet. " +
+        "That comes with TEMPER-154, research cards, on temper's own board.",
       wayOn: 'none',
-      options: [
-        'give the card the label type:story, if it is a Story, then move it to Ready',
-        'build it yourself with /temper:work',
+      choices: [
+        {
+          want: 'Get the answer now',
+          steps: ['Ask Claude in a normal session', 'Move this card to Done'],
+          then: 'temper builds nothing on this card.',
+        },
+        {
+          want: 'Wait until temper can research it',
+          steps: ['Leave the card in Blocked until TEMPER-154 is done', READY],
+          then: 'temper starts on the card.',
+        },
       ],
     });
   });
 }
 
+for (const [type, meaning, want, then] of [
+  ['bug', 'type:bug means the code must be fixed.', 'Fix the code', 'the team finds the cause and fixes it.'],
+  ['story', 'type:story means that something new is built.', 'Build something new', 'the whole team builds it.'],
+  [
+    'improvement',
+    'type:improvement means that the product changes.',
+    'Change the product',
+    'the whole team builds it.',
+  ],
+]) {
+  for (const column of ['Ready', 'Backlog']) {
+    test(`docs-only on a card in ${column} with type:${type} is asked about`, () => {
+      const labels = [`type:${type}`, 'docs-only'];
+      assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type, labels, column }), {
+        happened: `This card has two labels that don't go together. ${meaning} docs-only means only text may change.`,
+        wayOn: 'none',
+        choices: [
+          { want, steps: ['Remove the label `docs-only`', READY], then },
+          {
+            want: 'Change only text',
+            steps: [`Replace the label \`type:${type}\` with \`type:chore\``, READY],
+            then: 'the Tech writer changes the text.',
+          },
+        ],
+      });
+    });
+  }
+}
+
+for (const type of ['chore', 'epic', 'spike', 'task', null]) {
+  test(`docs-only does not clash with the type ${type}`, () => {
+    assert.equal(clashProblem({ type, labels: ['docs-only'] }), null);
+  });
+}
+
+const ALL_TYPES = '`type:story`, `type:improvement`, `type:bug` or `type:chore`';
+const NO_TYPE = 'This card has no type label.';
+const UNKNOWN_TYPE = 'temper does not know the type label type:task.';
+const ALSO_DOCS_ONLY = ' It also has the label docs-only, which goes only with type:chore.';
+const GIVE_TYPE = `Give the card the label that fits: ${ALL_TYPES}`;
+const REPLACE_TYPE = `Replace the label \`type:task\` with the one that fits: ${ALL_TYPES}`;
+
+for (const [type, labels, happened, step] of [
+  [null, [], NO_TYPE, GIVE_TYPE],
+  [null, ['docs-only'], NO_TYPE + ALSO_DOCS_ONLY, GIVE_TYPE],
+  ['task', [], UNKNOWN_TYPE, REPLACE_TYPE],
+  ['task', ['docs-only'], UNKNOWN_TYPE + ALSO_DOCS_ONLY, REPLACE_TYPE],
+] satisfies [string | null, string[], string, string][]) {
+  test(`a card with the type ${type} and the labels [${labels.join()}] needs a type that temper builds`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type, labels }), {
+      happened,
+      wayOn: 'none',
+      choices: [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF],
+    });
+  });
+}
+
 test('a Story in any other column is not built, naming the column', () => {
-  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'Backlog' }), {
+  assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, column: 'Backlog' }), {
     happened: 'This card is in Backlog, and temper builds only cards in Ready.',
     wayOn: 'none',
-    options: ['move the card to Ready', 'build it yourself with /temper:work'],
+    choices: [BUILD_WITH_TEMPER, BUILD_IT_YOURSELF],
   });
 });
 
 test('a Story In Progress of which temper knows nothing is to be moved to Ready', () => {
-  assert.deepEqual(whyNotBuildable({ type: 'story', isAlone: true, column: 'In Progress' }), {
+  assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, column: 'In Progress' }), {
     happened: 'This card is in In Progress, and temper builds only cards in Ready.',
     wayOn: 'none',
-    options: ['move the card to Ready', 'build it yourself with /temper:work'],
+    choices: [BUILD_WITH_TEMPER, BUILD_IT_YOURSELF],
   });
 });
 
-test('needsYouText: what happened, then the options by letter, the first one recommended', () => {
-  assert.equal(
-    needsYouText({ happened: 'The install failed.', wayOn: 'ready', options: ['fix it', 'start again'] }),
-    [
-      '✋ **NEEDS YOU**',
-      '**What happened:** The install failed.',
-      '**What you can do:**',
-      '- A (recommended): fix it',
-      '- B: start again',
-    ].join('\n'),
-  );
-});
-
-test('needsYouText: what else the user must know stands apart, and is there however long the reason is', () => {
-  const happened = `It failed:\n\`\`\`text\n${'a long line\n'.repeat(2_000)}\`\`\``;
-  const text = needsYouText({ happened, also: ['One thing.', 'Another thing.'], wayOn: 'ready', options: ['fix it'] });
-  assert.match(text, /\n… cut to fit\n```\n\*\*Also:\*\* One thing\. Another thing\.\n\*\*What you can do:\*\*\n- A/);
-  assert.ok(needsYouText({ happened, also: [happened], wayOn: 'ready', options: ['fix it'] }).length < 9_500);
+test('what is to be put right before temper starts, or follows the pull request, is the first step', () => {
+  assert.deepEqual(stops.notStarted('No.').choices, [
+    { ...BUILD_WITH_TEMPER, steps: ['Put that right', READY] },
+    BUILD_IT_YOURSELF,
+  ]);
+  const then = 'temper follows the pull request again.';
+  assert.deepEqual(stops.pullRequestNotFollowed('No.').choices, [
+    { want: 'Go on with the pull request', steps: ['Put that right', READY], then },
+  ]);
+  const stopThisChange: Choice = {
+    want: 'Stop this change',
+    steps: ['Close the pull request on GitHub'],
+    then: 'temper moves the card to Backlog.',
+  };
+  assert.deepEqual(stops.pullRequestStopped('No.', BRANCH).choices, [
+    { want: 'Fix it yourself', steps: [`Fix it on the branch ${BRANCH} and push it`, READY], then },
+    stopThisChange,
+  ]);
+  assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.').choices, [
+    {
+      want: 'Put it right on main',
+      steps: ['Put it right on main', READY],
+      then: 'temper merges main into the branch and follows the pull request again.',
+    },
+    stopThisChange,
+  ]);
 });

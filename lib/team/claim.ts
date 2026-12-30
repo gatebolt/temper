@@ -9,14 +9,17 @@ import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts'
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
-import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
+import { builtAs, builtAsIn } from './core/decisions/built-as.ts';
+import type { Progress } from './core/decisions/history.ts';
+import { leftToUser, notStarted, withDetails } from './core/decisions/stops.ts';
+import { whyNotBuildable } from './core/decisions/type-stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { endLastBuild, holdOrBlock, lostBranch, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
-import { goOnWith } from './stopped-cards.ts';
+import { goOnWith, takenOffDocsOnly } from './stopped-cards.ts';
 
 // Null is a card that went to Blocked, or one that is finished and waits for landing.
 export async function claimCard(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<CardBuild | null> {
@@ -51,13 +54,14 @@ async function claimStopped(
   const { answersBefore } = stopped;
   const botId = o.keys.botUser()!.id;
   const answers = answersBefore === null ? [] : answersIn(await ctx.board.comments(card), botId, answersBefore);
-  if (!(await isStillInProgress(ctx, card))) return null;
+  const progress = await progressToClaim(ctx, card, stopped.progress);
+  if (progress === null) return null;
   // No request after this one: a failure in between would lose the card, which is no longer held.
   // The move out of Blocked can be from this poll, which reset the budgets before it.
   resetAnswered(o, [card]);
   m.stoppedCards.delete(card.id);
   m.saidToGoOn.delete(card.id);
-  return heldBuild(o, m, ctx, card, goOnWith(stopped, answers));
+  return heldBuild(o, m, ctx, card, goOnWith({ ...stopped, progress }, answers));
 }
 
 async function claimFinished(
@@ -67,16 +71,22 @@ async function claimFinished(
   card: Card,
   finished: FinishedCard,
 ): Promise<CardBuild | null> {
-  if (!(await isStillInProgress(ctx, card))) return null;
+  const progress = await progressToClaim(ctx, card, finished.progress);
+  if (progress === null) return null;
   // The move can be from this poll, which reset the budgets before it.
   resetAnswered(o, [card]);
   m.saidToGoOn.delete(card.id);
-  return fixBuild(o, m, ctx, card, finished);
+  return fixBuild(o, m, ctx, card, finished, progress);
 }
 
-// The user may have moved it since the board was read: then the next poll sees where it is.
-async function isStillInProgress(ctx: Ctx, card: Card): Promise<boolean> {
-  return (await ctx.board.columnOf(card.id)) === COLUMN.inProgress;
+// Null when the user has moved the card since the board was read: then the next poll sees where it is.
+async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promise<Progress | null> {
+  if (!builtAsIn(progress.events).docsOnly) {
+    return (await ctx.board.columnOf(card.id)) === COLUMN.inProgress ? progress : null;
+  }
+  // The labels are read after the user's answers, as the user takes the label off before they answer.
+  const now = await ctx.board.findCard(card.id);
+  return now?.column === COLUMN.inProgress ? takenOffDocsOnly(progress, now.labels) : null;
 }
 
 // A new build in place of the team's lost work is the user's to ask for.
@@ -87,9 +97,9 @@ async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise
 }
 
 function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | NeedsYou {
-  const { type, column, id, parentId } = card;
+  const { type, labels, column, id, parentId } = card;
   const isAlone = parentId === null && !ctx.cards.some((other) => other.parentId === id);
-  const notBuildable = whyNotBuildable({ type, isAlone, column });
+  const notBuildable = whyNotBuildable({ type, labels, isAlone, column });
   if (notBuildable !== null) return notBuildable;
   const criteria = criteriaOf(card.description);
   if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));
@@ -105,7 +115,7 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
   ctx.host.fetch();
   const branch = existingBranch(ctx, card.ticket);
   if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
-  const settings = readRepoSettings(ctx.host, ctx.main);
+  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa: !builtAs(card)?.docsOnly });
   if ('refused' in settings) return notStarted(withDetails('The repo is not ready for temper', [settings.refused]));
   return { names: cardNames(card), criteria, settings };
 }

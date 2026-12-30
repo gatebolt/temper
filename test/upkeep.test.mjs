@@ -11,7 +11,9 @@ import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
 import { githubHost, HostError } from '../lib/githost/github.ts';
 import { leftBranches } from '../lib/branch-clean-up.ts';
 import { prStore } from '../lib/prs.ts';
+import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
+import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 import { upkeepPr } from '../lib/upkeep.ts';
 
 const TOKEN = 'tok-UPKEEP-SECRET-123';
@@ -98,7 +100,8 @@ process.exit(r.status ?? 1);
   const told = [];
   const onTheCard = {
     tell: async (_card, { now }) => { told.push(now); },
-    block: (c, needs) => board.moveCard(c.id, 'Blocked', needsYouText(needs)),
+    block: (c, needs) =>
+      board.moveCard(c.id, 'Blocked', needsYouText(needs, { card: 'KAN-1', builtSoFar: needs.built ?? NOTHING_YET })),
     sendToTeam: async () => ({ isSent: false, whyNot: null }),
     finishSending: async () => false,
     takeNewComments: async () => 'none',
@@ -326,7 +329,9 @@ test('red posts the failed log without its secrets, and Blocks the card once', a
   assert.ok(log >= 0 && needsYou > log, t.comments().join('\n'));
   assert.match(t.comments()[needsYou], /CI failed on the pull request \S+\.\nThe comment above /);
   assert.match(t.comments()[needsYou], /names the checks that failed, and has the end of a log, if GitHub has one\./);
-  assert.match(t.comments()[needsYou], new RegExp(`fix it on the branch ${t.branch} and push it, then move the card to Ready: temper follows the pull request again`));
+  const fixIt = choiceText('A (recommended)', 'Fix it yourself', [`Fix it on the branch ${t.branch} and push it`, MOVE_TO_READY],
+    'temper follows the pull request again.');
+  assert.ok(t.comments()[needsYou].includes(fixIt), t.comments()[needsYou]);
   const before = t.comments().length;
   assert.equal(await t.upkeep(), 'skipped', 'a Blocked PR is not blocked again every cycle');
   assert.equal(t.comments().length, before);
@@ -399,7 +404,9 @@ describe('a check that failed on the pull request', () => {
     assert.equal(t.prs.get(t.card.id).phase, 'blocked');
     const needsYou = t.comments().find((text) => text.includes('NEEDS YOU'));
     assert.ok(needsYou.includes(`The check ${name} failed on the pull request ${URL}, and it fails on main too`), needsYou);
-    assert.match(needsYou, /A \(recommended\): put it right on main first, then move the card to Ready: temper merges main into the branch and follows the pull request again/);
+    const onMain = choiceText('A (recommended)', 'Put it right on main', ['Put it right on main', MOVE_TO_READY],
+      'temper merges main into the branch and follows the pull request again.');
+    assert.ok(needsYou.includes(onMain), needsYou);
   }
 
   test('and on main too Blocks the card with the log of that check, whatever else failed', async () => {

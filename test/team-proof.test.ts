@@ -24,7 +24,7 @@ for (const [what, item] of [
   ['a dash with no spaces', 'pnpm lint—clean'],
 ]) {
   test(`readProofItem: ${what} is refused with the expected shape`, () => {
-    assert.deepEqual(readProofItem(item), { refused: `a proof item is <command> — <result>: ${item}` });
+    assert.deepEqual(readProofItem(item), { refused: 'a proof item is <command> — <result>', item });
   });
 }
 
@@ -41,7 +41,9 @@ const HIDING = [
 for (const command of HIDING) {
   test(`readProofItem: ${command} is refused, since it hides its result`, () => {
     assert.deepEqual(readProofItem(`${command} — 3 pass`), {
-      refused: `a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed): ${command}`,
+      refused:
+        'a proof command must show its own result, so it is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)',
+      item: command,
     });
   });
 }

@@ -1,0 +1,28 @@
+{
+  "invocation": {
+    "role": "investigator",
+    "ticket": "EVAL-49",
+    "slug": "no-name-given",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-investigator-works-as-documented",
+    "base": "main",
+    "cardType": "bug",
+    "docsOnly": false,
+    "note": {
+      "from": "watcher",
+      "to": "investigator",
+      "about": { "role": null, "task": "card", "round": 1 },
+      "reason": "root-cause"
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/no-name-given/notes/card.investigator.r1.eval-investigator-works-as-documented.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": null
+  }
+}

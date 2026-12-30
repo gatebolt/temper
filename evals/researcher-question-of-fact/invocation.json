@@ -8,6 +8,7 @@
     "sessionId": "eval-researcher-question-of-fact",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "architect",
       "to": "researcher",

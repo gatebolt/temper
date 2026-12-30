@@ -7,7 +7,7 @@ import { KaneoError } from '../lib/kaneo.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { talkIn } from '../lib/team/core/decisions/questions.ts';
-import { goOnWith, letGo, progressAtStop } from '../lib/team/stopped-cards.ts';
+import { goOnWith, letGo, progressAtStop, takenOffDocsOnly } from '../lib/team/stopped-cards.ts';
 import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { takeUpStoppedCards } from '../lib/watch/user-moves.ts';
 import { claimed, count, refuseEdits, rewriteOnGithub, sessionIds, WHY } from './helpers/build-checks.mjs';
@@ -215,7 +215,7 @@ describe('a held card does not go on, and is held again once,', { concurrency: 3
     await stops(t, /asks you/);
     git(t.host.remote, 'update-ref', '-d', `refs/heads/${BRANCH}`);
     await goesOn(t, answer(ANSWER));
-    await stops(t, /restore the branch \S+ on GitHub first, with the button on its pull request/);
+    await stops(t, /\n1\. Restore the branch \S+ on GitHub, with the button on its pull request\n2\. Move the card to Ready\n/);
     assert.deepEqual(t.branches(), ['main']);
   });
 });
@@ -419,7 +419,7 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
   test('is named in the first NEEDS YOU when the role may not commit it, with what to do before Ready', async () => {
     const t = await claimed({ work: { 'reviewer 1': [[writeFile('lib/stray.ts', 'x'), FAILS], [HANG]] } });
     await stops(t, /The Reviewer .* stopped before it was done/);
-    assert.match(t.needsYou()[0], /\*\*Also:\*\* Before you move the card to Ready, commit these files in `[^\n`]*kan-1-export-csv`[^\n]*The files: lib\/stray\.ts\./);
+    assert.match(t.needsYou()[0], /\n\nBefore you move the card to Ready, commit these files in `[^\n`]*kan-1-export-csv`[^\n]*The files: lib\/stray\.ts\.[^\n]*\n\n\*\*Built so far:\*\*/);
     git(t.worktree, 'add', 'lib/stray.ts');
     git(t.worktree, 'commit', '-q', '-m', 'feat: keep it');
     await goesOn(t, READY);
@@ -440,7 +440,7 @@ describe('what a role left unfinished at the stop', { concurrency: 3 }, () => {
     assert.deepEqual(t.ran(), []);
     assert.match(
       t.needsYou()[0],
-      /\*\*Also:\*\* [^\n]*Before you move the card to Ready, commit any changed files in `[^\n`]*kan-1-export-csv`[^\n]*temper could not read which files are changed: [^\n]*filter\.x/,
+      /\n\n[^\n]*Before you move the card to Ready, commit any changed files in `[^\n`]*kan-1-export-csv`[^\n]*temper could not read which files are changed: [^\n]*filter\.x[^\n]*\n\n\*\*Built so far:\*\*/,
     );
   });
 
@@ -620,6 +620,47 @@ test('the files of a session whose memory was full are deleted when the card is 
   letGo({ stoppedCards }, 'a-card');
   assert.deepEqual(deleted, ['s1', 's2']);
   assert.equal(stoppedCards.size, 0);
+});
+
+describe('a docs-only Chore whose label the user took off', () => {
+  const DOCS_ONLY = { kind: 'built-as', type: 'chore', docsOnly: true };
+  const CHORE = { ...DOCS_ONLY, docsOnly: false };
+  const stop = { kind: 'stopped', soFar: null };
+  const look = { kind: 'place-unclear', what: 'its report is gone' };
+  const soFar = { startCommit: 'c0', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'only text' };
+  const asked = { kind: 'asked', soFar, endCommit: 'c1', handoff: {
+    role: 'tech-writer', task: 'card', round: 1, kind: 'question', sessionId: 's1', summary: 'Asked.', to: 'user', questions: ['Which?'],
+  } };
+  const goesOnAfter = (events, answers, wayOn = 'answer') =>
+    goOnWith({ wayOn, progress: takenOffDocsOnly({ plan: null, events }, ['type:chore']) }, answers).progress;
+
+  test('goes on as it was with the label, and so does a card that was never docs-only', () => {
+    const docsOnly = { plan: null, events: [DOCS_ONLY, stop] };
+    assert.equal(takenOffDocsOnly(docsOnly, ['type:chore', 'docs-only']), docsOnly);
+    for (const events of [[CHORE, stop], [stop]]) {
+      const progress = { plan: null, events };
+      assert.equal(takenOffDocsOnly(progress, ['type:chore']), progress);
+    }
+  });
+
+  test('is a plain Chore before the word of the user, and before the look at a lost place', () => {
+    const progress = goesOnAfter([DOCS_ONLY, asked, stop, look], [{ id: 'm1', text: ANSWER }]);
+    assert.deepEqual(progress.events.map(({ kind }) => kind),
+      ['built-as', 'asked', 'stopped', 'built-as', 'user-answered', 'place-unclear']);
+    assert.deepEqual(progress.events[3], CHORE);
+  });
+
+  test('is moved to Ready and goes on with the Architect, though the user never read the question', () => {
+    const progress = goesOnAfter([DOCS_ONLY, asked, stop], [], 'ready');
+    assert.equal(progress.events.at(-1).kind, 'retried');
+    assert.equal(nextStep(progress).role, 'architect');
+  });
+
+  test('is taken off docs-only once', () => {
+    const once = takenOffDocsOnly({ plan: null, events: [DOCS_ONLY, stop] }, []);
+    assert.equal(once.events.length, 3);
+    assert.equal(takenOffDocsOnly(once, []), once);
+  });
 });
 
 describe('a card whose place is unclear', () => {

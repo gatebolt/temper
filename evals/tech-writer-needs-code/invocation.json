@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "tech-writer",
+    "ticket": "EVAL-51",
+    "slug": "npm-run-greet",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-writer-needs-code",
+    "base": "main",
+    "cardType": "chore",
+    "docsOnly": true,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": null
+  }
+}

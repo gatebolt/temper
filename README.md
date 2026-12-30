@@ -225,9 +225,10 @@ commands with `; `. Run setup again whenever those change; it shows what it woul
 change rather than overwriting, and adds an Install line, or an install step at the
 start of Gates, to a file that lacks it.
 
-The watcher also needs `.claude/skills/qa/SKILL.md` in the repo. You write it: it says
-how to start and reach the product, and the team's QA follows it. temper only checks
-that the file is there, so its shape is up to you. For a web app, it could be:
+The watcher also needs `.claude/skills/qa/SKILL.md` in the repo, for every card but a
+[docs-only Chore](#docs-only-chores). You write it: it says how to start and reach the
+product, and the team's QA follows it. temper only checks that the file is there, so its
+shape is up to you. For a web app, it could be:
 
 ```markdown
 ---
@@ -315,8 +316,8 @@ anything moves, it confirms the tests actually cover the code that's moving — 
 green suite over untested code proves nothing. Then it moves the code in small
 steps with the tests green after each.
 **Narrow refactors only**: if the grill finds the change fans out across the
-codebase, the run stops and points you to `/temper:project`, which plans it as
-Chores. The watcher [cannot build those yet](#what-temper-builds-today).
+codebase, the run stops and points you to `/temper:project`, which plans it as an
+Initiative with Chores. The watcher [cannot build an Initiative yet](#what-temper-builds-today).
 
 ### Review work that already exists
 
@@ -389,8 +390,8 @@ For work you hand off and walk away from. `/temper:project` grills the work and
 writes it as cards on a Kaneo board (an open-source kanban you host). It never
 builds anything, and it runs anywhere, macOS included. The watcher, a service on a
 Linux VM, is the only builder: it turns the board's Ready cards into GitHub pull
-requests. Merging them is always yours. Today it builds only
-[single Stories](#what-temper-builds-today).
+requests. Merging them is always yours. Today it builds
+[single cards, and no Initiatives or Spikes](#what-temper-builds-today).
 
 ### Before you start
 
@@ -482,8 +483,8 @@ Initiative the grill started in moves to Done, noted *Became a single card*.
 
 1. **The card.** It writes the card in Backlog: acceptance criteria numbered from
    C1, Constraints, Out of scope, and the rest its type needs.
-2. **Ready?** It asks once whether to move the card to Ready. In Ready, a Story is
-   built when its turn comes; any other type goes to Blocked for now. In Backlog, it
+2. **Ready?** It asks once whether to move the card to Ready. In Ready, the card is
+   built when its turn comes; only a Spike goes to Blocked for now. In Backlog, it
    waits until you move it.
 
 If the grill then shows the work is too big for one card, it offers to grill it
@@ -777,11 +778,33 @@ every round, also while a card is being built.
 
 #### What temper builds today
 
-- **A single Story**, with no parent and no cards of yours under it, is built into a pull
-  request. The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, and
-  [splits a Story that is too big](#when-a-card-is-too-big).
-- **A Bug, Chore, Improvement or Spike** goes to Blocked until TEMPER-129, which adds
-  the other card types.
+temper builds a single card, with no parent and no cards of yours under it, into a pull
+request. The card's type decides who works on it:
+
+| Card | Who works on it, in order |
+|---|---|
+| Story, Improvement or Chore | [the whole team](#the-team), starting with the Architect |
+| Bug | the Investigator, who finds the cause. Then the Tech lead and everyone after. The Architect works before the Tech lead only when the fix changes the structure |
+| Chore with the label `docs-only` | [the Tech writer, then the Check](#docs-only-chores) |
+
+The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, and
+[splits a card that is too big](#when-a-card-is-too-big).
+
+- **A Bug** starts with a command that fails because of the bug. The Tech lead plans the fix
+  from it, and the Engineer turns it into the first failing test. The Investigator asks you
+  when it can't make the bug happen, or when the docs or the tests show that the behaviour is
+  intended. The card then lists what it tried. Answer, and it tries again. When it isn't a bug
+  after all, move the card to Done, and close its draft pull request if there is one.
+- **A Chore** changes no behaviour, so its tests pass before the first change and after the last.
+
+Once temper has started a card, it goes on as the type it was started as, also when you change
+its type label. Only the title of the pull request follows the label as it is when temper lands
+the card.
+
+temper doesn't build these:
+
+- **A Spike** goes to Blocked until TEMPER-154, research cards. The card says what you can do
+  until then.
 - **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
   the card says to give it a label.
 - **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, building
@@ -793,23 +816,55 @@ which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
 - TEMPER-110: building Epics and Initiatives
-- TEMPER-129: building Bugs, Chores, Improvements and Spikes
+- TEMPER-154: research cards, so that a Spike gets its answer
 
-A Story is built only when all of these are there:
+A card is built only when all of these are there:
 
 - on the card, a `## Acceptance criteria` section with checkboxes numbered in order
   from C1, such as `- [ ] C1: the export has a header row`
 - in the repo's `.claude/temper.md`, an `- Install:` line and a `- Gates:` line (either
   can say `none`)
-- in the repo, `.claude/skills/qa/SKILL.md`
+- in the repo, `.claude/skills/qa/SKILL.md`. A docs-only Chore doesn't need it
 
 The watcher reads both files from the default branch on GitHub, never from the card's
 branch. When something is missing, the card goes to Blocked before anything is built.
 
+#### Docs-only Chores
+
+Give a Chore the label `docs-only` when only text has to change. You add it by hand, in Kaneo,
+before you move the card to Ready: once the whole team has started, the label comes too late. So
+when `/temper:project` asks whether to move the card to Ready, say no, add the label, and then move
+the card yourself. temper never puts the label on a card or takes it off. `/temper:setup` makes it
+when it links a board. If your workspace doesn't have it yet, make one with exactly that name.
+
+- **Who works on it.** The Tech writer makes the change. temper merges the newest main and takes
+  out the `.scratch/` files. The Check judges the branch, gates included, and temper lands it.
+  There is no design, plan, Engineer, Reviewer or QA, and the card is never split.
+- **What may change.** Only docs: Markdown files, and files in the docs and examples folders.
+  When the card needs a change in code, temper asks you. Take the label off and answer, and the
+  whole team builds it. Or answer with what the text should say.
+- **The title** of the pull request starts with `docs`.
+- **On a Story, an Improvement or a Bug** `docs-only` doesn't go with the card's type label. temper
+  builds nothing, moves the card to Blocked and asks which one you meant.
+
+You can still change the label once temper has started the card:
+
+- **You take it off.** The whole team builds the card, starting with the Architect. Text that is
+  already written stays. temper reads the label when the card next comes back to the team, such as
+  after your answer, your move to Ready or your comment on the pull request. Until then the build
+  goes on as it was. The repo needs its QA file by then, or the card goes to Blocked.
+- **You put it on a Chore that the whole team builds.** The team goes on. The same happens when
+  you take the label off, the Architect starts, and you put it back. Take the label off again, as
+  the title of the pull request would start with `docs`.
+- **You put it on a card of another type.** Nothing changes.
+
+The title of the pull request follows the label as it is when temper lands the card.
+
 #### The team
 
 temper makes a branch and a worktree from the newest main and runs the Install line.
-Then each role works in turn, in a fresh `claude -p` session of its own:
+Then each role works in turn, in a fresh `claude -p` session of its own. On a Story, an
+Improvement or a Chore:
 
 1. The Architect designs the change and names every file it touches.
 2. The Tech lead splits it into tasks and sizes the card. One above 5 points
@@ -822,6 +877,9 @@ Then each role works in turn, in a fresh `claude -p` session of its own:
 8. Check judges the whole branch, gates included.
 9. temper lands the card: it runs the gates in a fresh clone, pushes the branch and
    marks the pull request ready.
+
+On a Bug, the Investigator works before all of these, and step 1 is there only when the fix
+changes the structure. A docs-only Chore has steps 4, 5, 7, 8 and 9.
 
 The roles hand over in files committed under `.scratch/`. New commits are pushed at the
 watcher's next round, 30 to 60 seconds later. The first push opens a draft pull request.
@@ -845,8 +903,8 @@ you sets that count back to zero.
 
 The Tech lead splits a card above 5 points into parts of at most 5 points each. The card
 becomes the parent, and temper makes a sub-ticket under it for each part, with its share of the
-acceptance criteria. You aren't asked first. STATUS on the parent says what the card was split
-into.
+acceptance criteria and the card's own type. You aren't asked first. STATUS on the
+parent says what the card was split into.
 
 - **One branch, one pull request, one merge.** The parts are built one after another on the
   parent's branch, and the Tech lead plans each one when its turn comes. The Tech writer, QA and
@@ -937,6 +995,14 @@ first time:
 | The Check blocks | the Engineer | the Reviewer, QA, the Check | the 2nd time in a row |
 | Landing, CI or a conflict with main | the Engineer | the Reviewer, QA, the Check, landing | the 2nd time in a row |
 
+On a [docs-only Chore](#docs-only-chores) nobody senior decides, so you are asked instead:
+
+| What went wrong | Who fixes it | Who then looks again | When you are asked |
+|---|---|---|---|
+| The Check blocks | the Tech writer | the Check | the 2nd time in a row |
+| Landing, CI or a conflict with main | the Tech writer | the Check, landing | the 2nd time in a row |
+| The card or a fix needs a change in code | nobody | nobody | at once |
+
 - **Somebody senior decides.** The Tech lead decides what the next fix does differently.
   After the Check, it is the Architect or the Tech lead, whichever the Check names. They can
   change the design or the plan, but not a task that is finished. Then the fix gets one more
@@ -945,7 +1011,8 @@ first time:
 - **A fix that needs a file outside the design** goes to the Architect, without a question to
   you. The Architect adds the file to the design, or has temper make a new card for it in
   Grilling, linked to this one, when it is separate work. That counts as the senior decision.
-  Only when the Architect can't decide are you asked.
+  Only when the Architect can't decide are you asked. On a Bug without a design, the Architect
+  says whether the card may change the file.
 - **Models.** Each round, the Engineer gets a stronger model, up to Opus.
 - **Minor findings** never start a fix. They go into the pull request's description.
 - **What fails on main too.** When a gate fails, in the Check or at landing, temper runs the
@@ -953,7 +1020,8 @@ first time:
   straight to Blocked, as a fix on the card's branch can't help. The card also goes to Blocked
   when temper can't tell whether the gate fails there.
 - **Red CI that needs no change.** When CI failed by chance, the Engineer can say that there
-  is nothing to fix. Then only landing runs again.
+  is nothing to fix. Then only landing runs again. On a docs-only Chore the Tech writer can say so,
+  and the Check looks again first.
 - **A finished pull request.** Before a fix, temper takes the newest branch from GitHub, with
   your commits. It makes the pull request a draft again and moves the card to In Progress.
   In a repo without drafts, the pull request stays as it is and STATUS says not to merge
@@ -990,7 +1058,7 @@ The result is `not known yet` until the role has finished, its task is split, or
 full again.
 
 A long comment goes on in further parts. Each time the card stops and waits for you,
-temper writes a new comment, **NEEDS YOU**.
+temper writes a new comment, [**NEEDS YOU**](#when-a-card-stops).
 
 #### Comment on a finished pull request
 
@@ -1004,6 +1072,8 @@ The Tech lead reads every new comment and decides what
 happens with it. A change goes through the Engineer, the Reviewer, QA and the Check, and to
 the same pull request.
 
+- **On a docs-only Chore** the Tech writer reads the comments and makes the changes in the same
+  round. Then the Check looks. When a comment needs a change in code, the card asks you.
 - **Whose comments count.** Those of people with write access to the repo. Comments by
   GitHub bots don't count.
 - **An approval with a text**, such as "LGTM", is a comment too. The Tech lead then says that
@@ -1025,13 +1095,15 @@ temper replies on the pull request, from your GitHub account. Each reply names w
 |---|---|
 | `🔧 temper: I have read this …`, under your quoted comment | The team starts on it now, as soon as it can, or after the card that the reply names. |
 | `🔧 temper: Tech lead: …`, under your quoted comment | The Engineer makes the change, no change is needed, or the comment is unclear. Answer an unclear one in a new comment. |
+| `🔧 temper: Tech writer: …`, under your quoted comment | The same on a docs-only Chore, but a change is made already. It is still to be checked. |
 | `🔧 temper: Engineer: … (a1b2c3d)` | The change is made, in that commit. It is still to be reviewed and tested. |
-| `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead is still open, the reply quotes your comment and says that instead of "Ready to merge." |
+| `🔧 temper: … Ready to merge.` | The team is done, and GitHub's checks have passed, if the repo has any. When a question of the Tech lead or the Tech writer is still open, the reply quotes your comment and says that instead of "Ready to merge." |
 | `🔧 temper: the team has stopped: …` | The card needs you, or you moved it away, for example to Backlog. The reply says in one line what happened. When a role has a question for you, the reply shows it whole. When the card needs you, its NEEDS YOU has the rest, and what you can do. |
 
-The Tech lead's reply ends with "Don't merge yet." when a change will be made. So do a reply
-that temper has read your comment and one that the team has stopped. When GitHub can't be
-reached, the work goes on and the replies come later, in order.
+The Tech lead's reply ends with "Don't merge yet." when a change will be made, and the Tech
+writer's when one was made. So do a reply that temper has read your comment and one that the
+team has stopped. When GitHub can't be reached, the work goes on and the replies come later,
+in order.
 
 What temper and the team say there is cleaned first. Taken out are the secrets that temper
 knows, the name of its machine, private IPv4 addresses, those of Tailscale too, and paths in
@@ -1041,7 +1113,7 @@ shown. A file of your repo is named by its path in the repo. The card shows the 
 addresses in full.
 
 A question that nobody answers doesn't hold the pull request back: you can merge without an
-answer. It comes back to the Tech lead with your next comment, whatever that one is about.
+answer. The team reads it again with your next comment, whatever that one is about.
 
 **After a restart**, such as an update, comments go on as before on the same machine. temper
 reads what you wrote while it was off, a question stays open, and an answer that it still
@@ -1053,23 +1125,50 @@ reads the comment.
 #### When a card stops
 
 The card goes to Blocked, and its NEEDS YOU comment says what happened and what you can
-do. Every commit stays on its branch. These stop a card:
+do. Every commit stays on its branch. The comment always has the same parts in the same order.
+Each choice has numbered steps, and says what temper does then. For example:
 
-- **Before the build:** a card or repo that isn't ready, as above, or a card that has a
-  branch from earlier work.
+```markdown
+✋ **NEEDS YOU**
+
+**Card:** [KAN-12: The export comes out empty](https://kaneo.example.com/dashboard/workspace/w1/project/p1/task/t1)
+**What happened:** This card has two labels that don't go together. type:bug means the code must be fixed. docs-only means only text may change.
+**Built so far:** Nothing yet.
+
+**What you can do:**
+
+**A (recommended): Fix the code**
+1. Remove the label `docs-only`
+2. Move the card to Ready
+
+Then: the team finds the cause and fixes it.
+
+**B: Change only text**
+1. Replace the label `type:bug` with `type:chore`
+2. Move the card to Ready
+
+Then: the Tech writer changes the text.
+```
+
+These stop a card:
+
+- **Before the build:** a card or repo that isn't ready, as above, labels that don't go
+  together, or a card that has a branch from earlier work.
 - **The install:** it fails, one of its commands runs for more than 20 minutes, or it
   leaves changed files that aren't committed.
-- **A role:** it reports that it can't go on, has a question that only you can settle, fails
-  two tries, or leaves changed files that aren't committed. A try fails by a crash, by a
-  report temper can't accept, or when temper stops the role because a [look](#budgets)
-  finds it stuck. A role that can't be started stops the card at once, except when the
-  machine has no file handles left: that counts as a failed try. A full memory is no failed
-  try, but temper [sometimes has to ask you](#when-a-roles-memory-is-full) how to go on.
+- **A role:** it reports that it can't go on, has a question that only you can settle, such as a
+  bug that it can't make happen, fails two tries, or leaves changed files that aren't committed.
+  A try fails by a crash, by a report temper can't accept, or when temper stops the role because
+  a [look](#budgets) finds it stuck. A role that can't be started stops the card at once, except
+  when the machine has no file handles left: that counts as a failed try. A full memory is no
+  failed try, but temper [sometimes has to ask you](#when-a-roles-memory-is-full) how to go on.
 - **Claude's login or billing:** Claude doesn't accept the sign-in, or can't be paid for. No
   other card starts until you have put it right and moved this card to Ready. If you move
   the card elsewhere or delete it, temper tries the next one.
 - **The work:** the Tech lead sizes one part of a [split card](#when-a-card-is-too-big) above
-  5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong).
+  5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong). On a
+  docs-only Chore: the Check, landing, CI or a merge with main fails for the 2nd time in a row, or a
+  change in code is needed.
 - **A sub-ticket:** you put the part that is being built on hold, only parts on hold are left, or
   you took out parts until no criterion is left to test.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
@@ -1119,8 +1218,8 @@ What you can do depends on where it stopped:
     git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch
     ```
 
-  - To start again, make a new card with the same type and description, and move that one
-    to Ready. The old card's branch keeps its commits.
+  - To start again, make a new card with the same type and description, and with `docs-only` if
+    the old one has it. Move that one to Ready. The old card's branch keeps its commits.
 - **The branch is gone from GitHub.** Restore it first, with the button on its pull
   request. Then move the card to Ready, and temper goes on. Or finish the card yourself, or
   start again, both as above.
@@ -1218,7 +1317,9 @@ go on, unless no step was done yet: then it is built from the start.
   Commits, with the ticket as scope when there is one, such as
   `feat(TEMPER-6): add the health endpoint`. The ticket keeps its exact case, as
   the board writes it, in titles and branches; only the words after the colon are
-  lowercase. A run with a ticket works on `<kind>/<ticket>-<slug>`, one without on
+  lowercase. The watcher's titles follow the card's type: `feat` for a Story or an
+  Improvement, `fix` for a Bug, `refactor` for a Chore and `docs` for a docs-only one. A
+  local run with a ticket works on `<kind>/<ticket>-<slug>`, one without on
   `<kind>/<slug>`. Every PR for a ticket ends with temper's trailers: `Temper-Card`,
   plus `Temper-Sessions` on the watcher's, except while it is a draft. The commits of
   the watcher's roles carry both; local commits carry no trailers. Nothing carries Claude
@@ -1228,7 +1329,7 @@ go on, unless no step was done yet: then it is built from the start.
   (one naming a person stays); the guard denies `git commit --no-verify`. The
   repo's own git hooks (`.git/hooks`, or husky's or lefthook's `core.hooksPath`)
   still run, after temper's.
-- **A ticket** gets a branch, `<kind>/<ticket>-<slug>` (such as
+- **A ticket** gets a branch, `feat/<ticket>-<slug>` whatever its type (such as
   `feat/KAN-12-health-endpoint`), from `origin/main`. Its draft pull request to the
   default branch opens with the first push. Once the team is done, the watcher's own
   code, never Claude, runs the gates in a fresh clone, pushes the branch, writes the
@@ -1636,7 +1737,7 @@ flowchart TD
     ready(["You answer Move it to Ready now?"]):::you
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
     go(["You answer Go? once<br/>the tree moves to Ready"]):::you
-    watch["The watcher builds a single Story<br/>and blocks the rest for now"]:::temper
+    watch["The watcher builds a single card<br/>and blocks a Spike or a tree for now"]:::temper
 
     pre --> init --> kind
     kind -- one card --> tgrill --> card --> ready --> watch
@@ -1655,9 +1756,9 @@ flowchart TD
     upkeep["Upkeep of open PRs<br/>CI, main moved, merged or closed"]:::temper
     land["Land what is ready-to-land: gates in a fresh clone, push,<br/>mark the PR ready. The watcher's own code, never Claude"]:::temper
     next["Go on with the card being built, or take the next:<br/>the top of Ready, round-robin across boards"]:::temper
-    can{"A single Story,<br/>and the repo is ready?"}:::temper
+    can{"A single card that isn't a Spike,<br/>and the repo is ready?"}:::temper
 
-    subgraph team["The team: a fresh claude -p session per role, guarded by CC Safety Net and temper's guard"]
+    subgraph team["The team, as on a Story: a fresh claude -p session per role, guarded by CC Safety Net and temper's guard"]
         direction LR
         t0["temper: worktree,<br/>install"]:::temper --> t1["Architect,<br/>Tech lead"]:::temper --> t2["per task: Engineer,<br/>Reviewer"]:::temper --> t3["Tech writer"]:::temper --> t4["temper:<br/>merge main"]:::temper --> t5["QA"]:::temper --> t6["temper:<br/>clear .scratch/"]:::temper --> t7["Check"]:::temper
     end
@@ -1693,10 +1794,10 @@ flowchart TD
 
 | | local feature | local bug | local refactor | `/review` | `/cleanup` | `/project`, one card | `/project`, tree |
 |---|---|---|---|---|---|---|---|
-| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `<kind>/<ticket>-<slug>` | none until TEMPER-110, Epics and Initiatives |
+| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `feat/<ticket>-<slug>` | none until TEMPER-110, Epics and Initiatives |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; a single Story only | nothing until TEMPER-110, Epics and Initiatives |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; no Spikes until TEMPER-154, research cards | nothing until TEMPER-110, Epics and Initiatives |
 | Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | — |
 | Fixes return to the gates | yes | yes | yes | no | no | yes | — |
 | Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | cards on the board |
@@ -1845,8 +1946,8 @@ but only a real run can settle them:
   where tickets live, how status is recorded, how `code-review` finds the spec,
   and what gets deleted before the PR.
 - **Chores, outside the board.** A docs or config change doesn't need a
-  `/temper:work` pipeline. `/temper:project` can write a Chore card, which the
-  watcher can't build until TEMPER-129, which adds the other card types.
+  `/temper:work` pipeline. `/temper:project` writes a Chore card, which the watcher
+  builds. When only docs change, give it the label [`docs-only`](#docs-only-chores).
 - **Hosts other than GitHub, for the watcher.** It opens pull requests with `gh`.
 - **Merging by temper.** The watcher never merges a pull request into the default
   branch.
@@ -1910,7 +2011,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 44 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 49 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -1919,7 +2020,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 132 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 147 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

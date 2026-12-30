@@ -10,10 +10,12 @@ import type {
   CardSplitNote,
   Finding,
   HandoffFacts,
+  LeftDocsOnlyNote,
   MemoryFullNote,
   Note,
   NoteHeader,
   RetryNote,
+  RootCauseNote,
 } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
@@ -409,6 +411,73 @@ test('old tests can be there in a fix round and on a split task, and in no other
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [refused] }), false);
   assert.equal(mayHaveOldTests({ note: null, retryNotes: [taskSplit, refused] }), true);
   assert.equal(mayHaveOldTests({ note: reviewNote, retryNotes: [] }), true);
+});
+
+const rootCause: RootCauseNote = {
+  reason: 'root-cause-found',
+  to: 'tech-lead',
+  about: { role: 'tech-lead', task: 'card', round: 1 },
+  cause: 'toCsv never quotes a field\nthat holds a comma',
+  reproduce: 'node --test test/a.test.ts — 1 fail',
+  evidence: ['lib/a.ts:3 — the fields are joined', 'git log -1 — unchanged\nsince v1'],
+  structure: 'no',
+};
+const ROOT_CAUSE_TEXT = [
+  'Root cause found:',
+  'from: investigator',
+  'to: tech-lead',
+  'about: tech-lead, the whole card, round 1',
+  'cause: toCsv never quotes a field that holds a comma',
+  'reproduce: node --test test/a.test.ts — 1 fail',
+  'evidence:',
+  '- lib/a.ts:3 — the fields are joined',
+  '- git log -1 — unchanged since v1',
+  'structure: no',
+].join('\n');
+
+test('the root cause of a bug is told whole, with a line for each piece of evidence', () => {
+  assert.equal(retryNoteText(rootCause), ROOT_CAUSE_TEXT);
+});
+
+test('the root cause stands below the refusal in the note file, right above the note', () => {
+  const text = noteFileText(reviewNote, [rootCause, refused]);
+  assert.equal(text, [retryNoteText(refused), ROOT_CAUSE_TEXT, noteText(reviewNote)].join('\n\n'));
+});
+
+const leftDocsOnly: LeftDocsOnlyNote = {
+  reason: 'left-docs-only',
+  to: 'architect',
+  about: { role: 'architect', task: 'card', round: 1 },
+  open: ['The Tech writer asked: Which Node\nversion? Answer: 26', 'ana on the pull request: Why pnpm?'],
+};
+const LEFT_DOCS_ONLY_TEXT = [
+  'No longer docs-only:',
+  'from: watcher',
+  'to: architect',
+  'about: architect, the whole card, round 1',
+  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. When your job is a design or a plan: Design and plan what is still missing, and no work that is done.',
+];
+
+test('a card that is no longer docs-only is told with what is left from then, a line for each', () => {
+  assert.equal(
+    retryNoteText(leftDocsOnly),
+    [
+      ...LEFT_DOCS_ONLY_TEXT,
+      'about the list: it has what was open then, and what was answered in a round that never ended. All of it is part of the card. An answer of the user that names no question can be about it.',
+      'left from then:',
+      '- The Tech writer asked: Which Node version? Answer: 26',
+      '- ana on the pull request: Why pnpm?',
+    ].join('\n'),
+  );
+});
+
+test('with nothing left from then, the note says only that the card is no longer docs-only', () => {
+  assert.equal(retryNoteText({ ...leftDocsOnly, open: [] }), LEFT_DOCS_ONLY_TEXT.join('\n'));
+});
+
+test('a root cause never makes a round one that may have old tests', () => {
+  assert.equal(isFixRound(null), false);
+  assert.equal(mayHaveOldTests({ note: null, retryNotes: [rootCause] }), false);
 });
 
 const wordOfUser: Answered = {

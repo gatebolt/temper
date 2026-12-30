@@ -1,5 +1,6 @@
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, planPath } from './core/card-files.ts';
+import { builtAsIn } from './core/decisions/built-as.ts';
 import {
   droppedTasks,
   finishedTasks,
@@ -7,8 +8,8 @@ import {
   startedTasks,
   type Progress,
 } from './core/decisions/history.ts';
-import type { RoleStep } from './core/decisions/next-step.ts';
 import { criteriaOfPlan, piecesIn } from './core/decisions/pieces.ts';
+import type { RoleStep } from './core/decisions/role-step.ts';
 import { piecesPlannedBy, pieceTasksProblem, splitProblem } from './core/decisions/split-checks.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import {
@@ -25,7 +26,7 @@ import {
 import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
 import { splitOf } from './core/roles/tech-lead.ts';
 import { ROLE_NAMES, type DoneHandoff, type Note, type Refusal, type Role } from './core/types.ts';
-import { CARD_TYPE, type Round } from './round.ts';
+import type { Round } from './round.ts';
 
 type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
 type KnownText = { commit: string; when: string; mayChange: boolean };
@@ -136,8 +137,9 @@ function readCardPlan(
   const pieces = piecesPlannedBy(handoff, note, progress);
   const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
+  const cardType = builtAsIn(progress.events).type;
   return readCommitted(worktree, planPath(card.slug), (text) => {
-    const plan = readPlan(text, { cardType: CARD_TYPE, designFiles: card.designFiles, criteria, mustCover });
+    const plan = readPlan(text, { cardType, designFiles: card.designFiles, criteria, mustCover });
     if ('refused' in plan) return plan;
     const problem =
       changedPlanProblem(plan, note, handoff, progress) ?? (pieces === null ? null : pieceTasksProblem(plan, pieces));

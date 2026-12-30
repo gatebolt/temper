@@ -19,7 +19,7 @@ import type {
   Role,
   TaskRef,
 } from '../types.ts';
-import { requestedChange, type PlacedChanges } from './comment-round.ts';
+import { requestedChange, type CommentReader, type PlacedChanges } from './comment-round.ts';
 import { isLater, type AcceptedRound, type FailedWork, type LandingFailure } from './history.ts';
 import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
@@ -30,13 +30,19 @@ const FINDS_MOVABLE_WORK: readonly Judge[] = ['reviewer', 'tech-writer', 'check'
 // A log is kept for its end, where the error is.
 export type Tried = { text: string; log: string | null };
 type Fixer = Pick<HandoffName, 'role' | 'task' | 'round'>;
+export type AskUser = {
+  kind: 'ask-user';
+  what: string;
+  tried: readonly [Tried, ...Tried[]];
+  needsCode: boolean;
+};
 type RedCi = Extract<LandingFailure, { reason: 'ci-failed' }>;
 
-export function engineerNote(failed: FailedWork, round: number): Note {
-  if (failed.kind === 'landing-failed') return landingNote(failed.failure, round);
+export function fixNote(failed: FailedWork, to: 'engineer' | 'tech-writer', round: number): Note {
+  if (failed.kind === 'landing-failed') return landingNote(failed.failure, to, round);
   const { handoff } = failed;
-  if (handoff.role === 'qa') return qaFailedNote('engineer', qaFailures(handoff).product, [], round);
-  return findingsNote(handoff, 'engineer', blockingIn(handoff.findings), round);
+  if (handoff.role === 'qa') return qaFailedNote(to, qaFailures(handoff).product, [], round);
+  return findingsNote(handoff, to, blockingIn(handoff.findings), round);
 }
 
 export function ownFindingsNote(last: DoneHandoff, round: number): Note | null {
@@ -51,9 +57,9 @@ export function qaLevelNote(round: number): Note {
   return { from: 'watcher', to: 'qa', about: workOf('card', round), reason: 'qa-level', level: QA_LEVEL };
 }
 
-export function commentsNote(comments: readonly PrComment[], round: number): Note {
+export function commentsNote(comments: readonly PrComment[], to: CommentReader, round: number): Note {
   const numbered = comments.map((comment, index) => requestedChange(comment, { n: index + 1, decided: null }));
-  const header: NoteHeader = { from: 'user', to: 'tech-lead', about: workOf('card', round) };
+  const header: NoteHeader = { from: 'user', to, about: workOf('card', round) };
   return { ...header, reason: 'changes-requested', comments: atLeastOne(numbered) };
 }
 
@@ -100,7 +106,8 @@ export function whatFailedAgain(streak: Streak): string {
   if (waitsForArchitect(streak)) {
     return `${atLineStart(whyDecide(streak))}, ${streak.sentUp.length > 1 ? 'again after' : 'after'} a decision`;
   }
-  return `${atLineStart(failuresInWords(streak))}, the last time after a decision`;
+  const failures = atLineStart(failuresInWords(streak));
+  return streak.decision === null ? failures : `${failures}, the last time after a decision`;
 }
 
 export function whatWasTriedIn(streak: Streak): [Tried, ...Tried[]] {
@@ -141,7 +148,7 @@ function failuresInWords(streak: Streak): string {
   return `${judgeInWords(judge)} ${failed} ${failuresIn(streak)} times in a row on ${taskText(task)}`;
 }
 
-function failedTry(failed: FailedWork): Tried {
+export function failedTry(failed: FailedWork): Tried {
   if (failed.kind === 'landing-failed') {
     const { failure } = failed;
     if (failure.reason === 'ci-failed') return { text: redChecks(failure), log: failure.log };
@@ -202,8 +209,8 @@ function qaFailedNote(to: Role, failures: readonly string[], findings: Finding[]
   return { ...header, reason: 'qa-failed', level: QA_LEVEL, failures: atLeastOne(failures), findings };
 }
 
-function landingNote(failure: LandingFailure, round: number): Note {
-  const header: NoteHeader = { from: 'watcher', to: 'engineer', about: workOf('card', round) };
+function landingNote(failure: LandingFailure, to: Role, round: number): Note {
+  const header: NoteHeader = { from: 'watcher', to, about: workOf('card', round) };
   switch (failure.reason) {
     case 'land-failed':
       return { ...header, reason: failure.reason, detail: failure.detail };

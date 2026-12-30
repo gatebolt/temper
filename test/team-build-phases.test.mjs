@@ -4,9 +4,13 @@ import { MirrorRefusal } from '../lib/githost/github.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
+import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
+
+const ON_CARD = { card: 'KAN-1: Export csv', builtSoFar: NOTHING_YET };
+const shownFor = (needs) => needsYouText(needs, ON_CARD);
 
 const SECRET = 'hunter-2-secret';
 const BRANCH = 'feat/KAN-1-export-csv';
@@ -56,7 +60,7 @@ test('a card that must ask the user is Blocked with what was tried, with secrets
   );
   assert.deepEqual(phase, { kind: 'closing' });
   assert.equal(changes.ending.kind, 'block');
-  const text = needsYouText(changes.ending.needs);
+  const text = shownFor(changes.ending.needs);
   assert.match(text, /The Reviewer has blocked 3 times in a row on task 1, the last time after a decision:/);
   assert.match(text, /decided:\nQuote it\./);
   assert.match(text, /… cut to fit/);
@@ -70,7 +74,7 @@ test('a question that only the user can answer stops the card with who asked and
   const asked = { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar };
   const { phase, changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
   assert.deepEqual(phase, { kind: 'closing' });
-  const text = needsYouText(changes.ending.needs);
+  const text = shownFor(changes.ending.needs);
   assert.match(text, /\*\*What happened:\*\* The Engineer \(task 1\) asks you:/);
   assert.match(text, /^Is .* right\?$/m);
   assert.doesNotMatch(text, /hunter/);
@@ -84,18 +88,14 @@ test('a secret that starts before the place where a long question is cut, and en
   const question = `${'x'.repeat(5_990)} ${SECRET} ${'y'.repeat(2_000)}`;
   const asked = { kind: 'asked', handoff: { ...handoff, questions: [question] }, soFar };
   const { changes } = await advance(buildWith([roundBy('architect'), roundBy('tech-lead'), asked]), {});
-  const text = needsYouText(changes.ending.needs);
+  const text = shownFor(changes.ending.needs);
   assert.match(text, /x \*\*\* y+\n… cut to fit\n```\n/);
   assert.doesNotMatch(text, /hunter/);
 });
 
-test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
-  const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
-  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'ordinary' };
-  const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
-  const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
+async function noteCommittedAfter(events) {
   const committed = [];
-  const build = buildWith([asked, { ...report, kind: 'answered' }]);
+  const build = buildWith(events);
   Object.assign(build.worktree, {
     path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', mainInBranch: () => 'm',
   });
@@ -105,10 +105,43 @@ test('the answer that a role goes on with has its secrets out before its note is
   const { phase } = await advance(build, {});
   assert.equal(phase.kind, 'ordered');
   assert.equal(committed.length, 1);
-  assert.equal(committed[0].retryNotes[0].reason, 'answered');
+  return committed[0];
+}
+
+test('the answer that a role goes on with has its secrets out before its note is committed', async () => {
+  const handoff = { kind: 'question', role: 'architect', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'ordinary' };
+  const asked = { kind: 'asked', handoff: { ...handoff, to: 'researcher', questions: [`Is ${SECRET} right?`] }, soFar };
+  const report = roundBy('researcher', 'card', { fields: { recommendation: `use ${SECRET}`, research: `.scratch/${SECRET}.md` } });
+  const committed = await noteCommittedAfter([asked, { ...report, kind: 'answered' }]);
+  assert.equal(committed.retryNotes[0].reason, 'answered');
   const text = JSON.stringify(committed);
   assert.match(text, /use \*\*\*/);
   assert.doesNotMatch(text, /hunter/);
+});
+
+test('the root cause of a bug has its secrets out before a note with it is committed', async () => {
+  const fields = {
+    cause: `it logs in with ${SECRET}`, reproduce: `node a.js — ${SECRET}`, evidence: [`env — ${SECRET}`], structure: 'no',
+  };
+  const committed = await noteCommittedAfter([
+    { kind: 'built-as', type: 'bug', docsOnly: false }, roundBy('investigator', 'card', { fields }),
+  ]);
+  const [{ reason, cause, reproduce, evidence }] = committed.retryNotes;
+  assert.deepEqual([reason, cause, reproduce, evidence],
+    ['root-cause-found', 'it logs in with ***', 'node a.js — ***', ['env — ***']]);
+});
+
+test('what stood open when docs-only came off has its secrets out before a note with it is committed', async () => {
+  const handoff = { kind: 'question', role: 'tech-writer', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'only text' };
+  const committed = await noteCommittedAfter([
+    { kind: 'built-as', type: 'chore', docsOnly: true },
+    { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar },
+    { kind: 'built-as', type: 'chore', docsOnly: false },
+  ]);
+  const [{ reason, open }] = committed.retryNotes;
+  assert.deepEqual([reason, open], ['left-docs-only', ['The Tech writer asked: Is *** right?']]);
 });
 
 test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {
@@ -126,7 +159,7 @@ test('a card that must ask the user after red CI shows the checks and the error 
       roundBy('tech-lead', 'card', { fields: { answer: 'Run it once more.' } }), nothingToFix, redCi('third error')]),
     {},
   );
-  const text = needsYouText(changes.ending.needs);
+  const text = shownFor(changes.ending.needs);
   for (const error of ['first', 'second', 'third']) assert.match(text, new RegExp(`\n${error} error\n`));
   assert.equal(text.match(/CI failed on commit c1: CI \/ test, ci\/ext\n/g)?.length, 3);
   assert.doesNotMatch(text, /hunter|secret/);
@@ -138,7 +171,7 @@ test('a card whose half built piece the user put on hold is Blocked until they m
   const { phase, changes } = await advance({ ...buildWith([]), progress: held }, {});
   assert.deepEqual(phase, { kind: 'closing' });
   assert.equal(changes.ending.needs.wayOn, 'sub-ticket');
-  assert.match(needsYouText(changes.ending.needs), /This card waits for KAN-3 \(Import\)/);
+  assert.match(shownFor(changes.ending.needs), /This card waits for KAN-3 \(Import\)/);
   assert.equal(turnInWords(nextStep(held)), 'temper waits for a move of a sub-ticket');
 });
 
@@ -163,6 +196,6 @@ test('a mirror that must be repaired before main can be asked Blocks the card, w
   const phase = { kind: 'asking-main', question, failed: 'pnpm test', lastAtWork: 'the Check' };
   const ticket = { tryToWrite: async () => true };
   const { changes } = await advance({ ...buildWith([]), phase, ticket }, {});
-  const text = needsYouText(changes.ending.needs);
+  const text = shownFor(changes.ending.needs);
   assert.match(text, /gate failed: pnpm test\ntemper cannot tell whether it fails on main too, .*mirror \/mirrors\/o\/r\.git has a grafts file; remove the mirror/);
 });

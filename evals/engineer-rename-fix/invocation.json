@@ -8,6 +8,7 @@
     "sessionId": "eval-engineer-rename-fix",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "reviewer",
       "to": "engineer",

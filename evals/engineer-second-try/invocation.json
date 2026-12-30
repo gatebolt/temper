@@ -8,6 +8,7 @@
     "sessionId": "eval-engineer-second-try",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "reviewer",
       "to": "engineer",

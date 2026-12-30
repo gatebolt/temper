@@ -24,7 +24,7 @@ function needsYouFor(kind: 'login' | 'billing', errorText = ERROR): string {
   const trouble = troubleWith({ kind }, { ...AT, errorText });
   assert.ok(trouble.kind === 'ask-user');
   assert.equal(trouble.needs.wayOn, 'ready');
-  return needsYouText(trouble.needs);
+  return needsYouText(trouble.needs, { card: 'KAN-1: Export', builtSoFar: 'the design.' });
 }
 
 describe('how long temper waits for Claude', () => {
@@ -62,7 +62,7 @@ describe('what only the user can put right', () => {
     );
     assert.match(
       text,
-      /- A \(recommended\): on the watcher's machine, as the watcher's user, run claude and then \/login, or do what the error says, then move the card to Ready: temper goes on where it stopped\./,
+      /\n1\. On the watcher's machine, as the watcher's user, run claude and then \/login, or do what the error says\n2\. Move the card to Ready\n\nThen: temper goes on where it stopped\.\n/,
     );
   });
 
@@ -72,15 +72,12 @@ describe('what only the user can put right', () => {
       text,
       /What happened:\*\* Claude can't be used because of a billing problem:\n```text\nAPI Error: it said no\n```/,
     );
-    assert.match(text, /- A \(recommended\): check the billing of the Claude account, then move the card to Ready: /);
+    assert.match(text, /\n1\. Check the billing of the Claude account\n2\. Move the card to Ready\n/);
   });
 
   test('without an error, nothing is quoted', () => {
-    assert.match(needsYouFor('login', ''), /Claude did not accept the sign-in on this machine\.\n\*\*What you can do/);
-    assert.match(
-      needsYouFor('billing', ''),
-      /Claude can't be used because of a billing problem\.\n\*\*What you can do/,
-    );
+    assert.match(needsYouFor('login', ''), /Claude did not accept the sign-in on this machine\.\n\*\*Built so far/);
+    assert.match(needsYouFor('billing', ''), /Claude can't be used because of a billing problem\.\n\*\*Built so far/);
   });
 });
 

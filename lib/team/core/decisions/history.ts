@@ -3,6 +3,7 @@ import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type {
+  CardType,
   DoneHandoff,
   FailedTry,
   HandoffName,
@@ -57,7 +58,12 @@ export type PieceDropped = {
   tasks: readonly number[];
   undone: CommitRange | null;
 };
+// What temper builds a card as, from its type and its `docs-only` label when the build began.
+export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
+// A card without this event is a Story.
+export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
 export type CardEvent =
+  | BuiltAsEvent
   | RoundEvent
   | GateInDoubt
   | LandingFailed
@@ -238,12 +244,12 @@ export function isSentUp({ handoff }: Pick<AcceptedRound, 'handoff'>): boolean {
   return handoff.fields[OUTSIDE_DESIGN.key] !== undefined;
 }
 
-export function lastFailureForEngineer(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {
-  const failures = events.flatMap((event, at) => (isFailureForEngineer(event, task) ? [{ at, event }] : []));
+export function lastFailureToFix(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {
+  const failures = events.flatMap((event, at) => (isFailureToFix(event, task) ? [{ at, event }] : []));
   return failures.at(-1) ?? null;
 }
 
-function isFailureForEngineer(event: CardEvent, task: TaskRef): event is FailedWork {
+function isFailureToFix(event: CardEvent, task: TaskRef): event is FailedWork {
   if (event.kind === 'landing-failed') return task === 'card';
   if (event.kind !== 'round' || event.handoff.task !== task) return false;
   const { handoff } = event;

@@ -56,7 +56,7 @@ type Case = { name: string; reply: PrReply; moment: Moment; text: string; unclea
 const casesFor = (comments: readonly PrComment[], read: string): Case[] => [
   {
     name: 'read',
-    reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length)),
+    reply: readReply(comments, THREE_ANSWERS.slice(0, comments.length), 'tech-lead'),
     moment: 'read',
     text: read,
     unclear: comments.includes(MOVE) ? ['review-3'] : [],
@@ -69,13 +69,13 @@ const casesFor = (comments: readonly PrComment[], read: string): Case[] => [
   },
   {
     name: 'ready after a change',
-    reply: readyReply(promised(comments, true), []),
+    reply: readyReply(promised(comments, true), [], 'tech-lead'),
     moment: 'ready',
     text: '🔧 temper: the Reviewer, QA and the Check have passed the change. Ready to merge.',
   },
   {
     name: 'ready without a change',
-    reply: readyReply(promised(comments, false), []),
+    reply: readyReply(promised(comments, false), [], 'tech-lead'),
     moment: 'ready',
     text: '🔧 temper: the team is done. Ready to merge.',
   },
@@ -132,7 +132,7 @@ for (const [isChanged, outcome] of [
     ],
   ] as const) {
     test(`the last reply ${result} and ${what} names what is open, in place of "Ready to merge."`, () => {
-      const reply = readyReply(promised(THREE, isChanged), questions);
+      const reply = readyReply(promised(THREE, isChanged), questions, 'tech-lead');
       assert.equal(withoutMark(reply), text);
       assert.deepEqual(markIn(reply.text), { moment: 'ready', ids: THREE.map(({ id }) => id), unclear: [] });
       assert.equal(isByTemper(reply.text), true);
@@ -141,7 +141,7 @@ for (const [isChanged, outcome] of [
 }
 
 const readOne = (text: string, answer: Omit<CommentAnswer, 'n'>, place: PrComment['place'] = null) =>
-  readReply([{ ...BUTTON, text, place }], [{ n: 1, ...answer }]);
+  readReply([{ ...BUTTON, text, place }], [{ n: 1, ...answer }], 'tech-lead');
 
 test('without a change, the pull request does not say to wait', () => {
   assert.equal(
@@ -151,11 +151,12 @@ test('without a change, the pull request does not say to wait', () => {
 });
 
 test('the answers in another order give the same reply', () => {
-  assert.deepEqual(readReply(THREE, THREE_ANSWERS.toReversed()), readReply(THREE, THREE_ANSWERS));
+  const inOrder = readReply(THREE, THREE_ANSWERS, 'tech-lead');
+  assert.deepEqual(readReply(THREE, THREE_ANSWERS.toReversed(), 'tech-lead'), inOrder);
 });
 
 test('a comment that has no answer is an error, not left out', () => {
-  assert.throws(() => readReply(THREE, THREE_ANSWERS.slice(0, 2)), /P3 has no answer/);
+  assert.throws(() => readReply(THREE, THREE_ANSWERS.slice(0, 2), 'tech-lead'), /P3 has no answer/);
 });
 
 test('a comment on a whole file is quoted with the file alone', () => {
@@ -229,10 +230,11 @@ test('very many comments are cut to fit, but the mark and "Don\'t merge yet." st
   const read = readReply(
     many,
     many.map((_, i) => ({ n: i + 1, kind: 'change', words: markup })),
+    'tech-lead',
   );
   assert.ok(withoutMark(read).endsWith("\n… cut to fit\n\nDon't merge yet."));
   assert.equal(withoutMark(read).length, 60_000 + "\n… cut to fit\n\nDon't merge yet.".length);
-  const ready = readyReply(promised(many, true), many);
+  const ready = readyReply(promised(many, true), many, 'tech-lead');
   assert.match(withoutMark(ready), /\n… cut to fit\n\n🔧 temper: .* or merge without an answer\.$/);
   for (const reply of [read, ready]) {
     assert.ok(reply.text.length < 65_536);
@@ -273,9 +275,9 @@ test('the longer the mark, the less of the comments is quoted, so that GitHub ta
   const many = Array.from({ length: 400 }, (_, i) => ({ ...BUTTON, id: `comment-${3_012_345_678 + i}`, text: markup }));
   const answers = many.map((_, i) => ({ n: i + 1, kind: 'unclear', words: markup }) as const);
   for (const reply of [
-    readReply(many, answers),
+    readReply(many, answers, 'tech-lead'),
     seenReply(many, { kind: 'later' }),
-    readyReply(promised(many, true), many),
+    readyReply(promised(many, true), many, 'tech-lead'),
     stoppedReply(many, { ...ASKED, questions: Array(12).fill('*'.repeat(6_000)) }),
   ]) {
     assert.ok(reply.text.length < 65_536, String(reply.text.length));
@@ -308,7 +310,7 @@ for (const [what, text, shown] of [
       changedReply([BUTTON], { ...CHANGE, summary: text }),
       stoppedReply([BUTTON], { ...STOP, happened: text, needed: text }),
       stoppedReply([BUTTON], { ...ASKED, questions: [text] }),
-      readyReply(promised([BUTTON], false), [{ ...BUTTON, text }]),
+      readyReply(promised([BUTTON], false), [{ ...BUTTON, text }], 'tech-lead'),
     ];
     for (const reply of others) assert.ok(reply.text.includes(shown));
     for (const reply of [inQuote, ...others]) {
@@ -326,5 +328,42 @@ test('a reply that is among the comments again is posted, one for another commit
   for (const reply of [changed, stopped]) assert.equal(isPosted(all, reply), true);
   assert.equal(isPosted(all, changedReply(THREE, { ...CHANGE, commit: 'f'.repeat(40) })), false);
   assert.equal(isPosted(all, stoppedReply(THREE, { ...STOP, at: STOP.at + 1 })), false);
-  assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS)), false);
+  assert.equal(isPosted(all, readReply(THREE, THREE_ANSWERS, 'tech-lead')), false);
 });
+
+test('the Tech writer answers three comments in its own name, and says of none that the Engineer changes it', () => {
+  const reply = readReply(THREE, THREE_ANSWERS, 'tech-writer');
+  assert.equal(
+    withoutMark(reply),
+    `> The button should say "Download"
+
+🔧 temper: Tech writer: the button's text becomes "Download".
+
+> lib/export/csv.ts:12: Why not JSON?
+
+🔧 temper: Tech writer: no change needed: the design asks for a CSV file.
+
+> Move the button
+
+🔧 temper: Tech writer: which of the two buttons do you mean? Please answer in a new comment.
+
+Don't merge yet.`,
+  );
+  assert.equal(reply.mark, readReply(THREE, THREE_ANSWERS, 'tech-lead').mark);
+});
+
+for (const [questions, said] of [
+  [
+    [MOVE],
+    "The Tech writer's question about the comment above is still open. Answer it in a new comment, or merge without an answer.",
+  ],
+  [
+    [JSON_FILE, MOVE],
+    "The Tech writer's questions about the comments above are still open. Answer them in a new comment, or merge without an answer.",
+  ],
+] as const) {
+  test(`the last reply names the Tech writer when it asked ${questions.length} open question(s)`, () => {
+    const { text } = readyReply(promised(THREE, false), questions, 'tech-writer');
+    assert.ok(text.includes(`🔧 temper: the team is done. ${said}`), text);
+  });
+}

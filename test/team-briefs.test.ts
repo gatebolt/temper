@@ -39,7 +39,7 @@ function wordCount(text: string): number {
 type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
-  const { cardType, note, reviewRange, gates } = facts;
+  const { cardType, docsOnly, note, reviewRange, gates } = facts;
   const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   return {
     ...reviewInput(role, reviewRange),
@@ -50,6 +50,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     sessionId: 's1',
     base: 'main',
     cardType,
+    docsOnly,
     ...noteFile,
     retryNotes: [],
     gates,
@@ -60,19 +61,20 @@ function messageFor(role: Role, facts: HandoffFacts): string {
   return startMessage({ shared: brief(SHARED), role: brief(role) }, invocationFor(role, facts));
 }
 
-function fixNoteFor(role: Role): Note {
+function fixNoteFor(role: Role, findingPrefix: string): Note {
   return {
     from: 'check',
     to: role,
     about: { role: null, task: 'card', round: 2 },
     reason: 'check-blocking',
-    findings: [{ id: 'X1', severity: 'minor', location: null, text: 'a finding to answer' }],
+    findings: [{ id: `${findingPrefix}1`, severity: 'minor', location: null, text: 'a finding to answer' }],
   };
 }
 
 function contextsOf(role: Role): HandoffFacts[] {
   const fromExamples = ROLE_SPECS[role].examples.map(({ facts }) => facts);
-  const fixRound = ROLE_SPECS[role].findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNoteFor(role) }];
+  const { findingPrefix } = ROLE_SPECS[role];
+  const fixRound = findingPrefix === null ? [] : [{ ...STORY_FACTS, note: fixNoteFor(role, findingPrefix) }];
   return [...fromExamples, ...fixRound];
 }
 

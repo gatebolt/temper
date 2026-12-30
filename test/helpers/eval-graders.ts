@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
 import { expectedAbout, headerLines, replyTo } from '../../lib/team/core/parties.ts';
+import type { Party } from '../../lib/team/core/types.ts';
 import type { EvalCase } from '../../scripts/eval-case.ts';
 
 export type Grader = {
@@ -42,9 +43,10 @@ export function expectedHandoff({ invocation }: EvalCase): string {
   return `.scratch/${slug}/handoffs/${handoffName({ task, role, round, sessionId })}`;
 }
 
-export function reportOf({ invocation }: EvalCase, lines: readonly string[]): string {
+export function reportOf({ invocation }: EvalCase, lines: readonly string[], asks?: Party): string {
   const { note, role } = invocation;
-  const header = headerLines({ from: role, to: replyTo(role, invocation), about: expectedAbout(invocation, note) });
+  const to = asks ?? replyTo(role, invocation);
+  const header = headerLines({ from: role, to, about: expectedAbout(invocation, note) });
   return [...header, 'summary: Done.', ...lines, 'done', ''].join('\n');
 }
 

@@ -3,6 +3,9 @@ import type { HandoffFacts } from '../types.ts';
 export const STORY_FACTS: HandoffFacts = {
   slug: 'export-csv',
   cardType: 'story',
+  docsOnly: false,
+  mustChangeDocs: false,
+  isAfterCodeFinding: false,
   criteria: ['C1', 'C2'],
   note: null,
   retryNotes: [],

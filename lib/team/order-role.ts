@@ -3,7 +3,7 @@ import { findTranscript } from '../transcripts.ts';
 import { costOver } from '../watch/card-state.ts';
 import type { CycleOptions } from '../watch/types.ts';
 import { blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
-import type { RoleStep } from './core/decisions/next-step.ts';
+import type { RoleStep } from './core/decisions/role-step.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { roleSessionFiles } from './role-command.ts';
 import { orderRound, secondTry, workerOf } from './round.ts';
@@ -12,10 +12,10 @@ import { redactedAll } from './session-result.ts';
 import { branchProblem } from './temper-steps.ts';
 import { saveUnfinishedWork } from './unfinished-work.ts';
 
-// Notes, decisions, answers and the names of pieces quote reports, landing logs and file names.
+// These quote reports, landing logs, comments and file names.
 function withoutSecrets(step: RoleStep, o: CycleOptions): RoleStep {
-  const { note, decision, answers, cardSplit } = step;
-  return { ...step, ...redactedAll({ note, decision, answers, cardSplit }, o) };
+  const { note, decision, answers, cardSplit, rootCause, leftOpen } = step;
+  return { ...step, ...redactedAll({ note, decision, answers, cardSplit, rootCause, leftOpen }, o) };
 }
 
 export function orderRole(build: Build, step: RoleStep): Advance {

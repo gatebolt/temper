@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
 import { nextStep, stepForUser } from '../lib/team/core/decisions/next-step.ts';
-import { asksForSubTicket, subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
+import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import {
   cardSplitIn,
   criteriaOfPlan,
@@ -11,7 +11,6 @@ import {
   piecesOf,
   type Piece,
 } from '../lib/team/core/decisions/pieces.ts';
-import { wayOnOptions } from '../lib/team/core/decisions/ways-on.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import {
   follow,
@@ -281,33 +280,49 @@ test('a card that waits for a sub-ticket has something for the user, so that Rea
   assert.equal(stepForUser(moved(IMPORT_HALF_BUILT, IMPORT, 'held'))?.kind, 'wait-for-sub-ticket');
 });
 
+const FOR_LATER = {
+  want: 'Leave it for later',
+  steps: ['Move this card to Backlog'],
+  then: 'temper does nothing with this card until you move it to Ready.',
+};
+
 test('the card says which sub-ticket it waits for, and each way on', () => {
   assert.deepEqual(subTicketNeeded([pieceOf(moved(IMPORT_HALF_BUILT, IMPORT, 'held'), IMPORT)]), {
     happened: 'This card waits for KAN-3 (Import), as you moved it to a column where temper builds nothing.',
     wayOn: 'sub-ticket',
-    options: [
-      'move KAN-3 to Ready: temper then goes on with this card by itself.',
-      'move KAN-3 to Backlog or Done: this card is then built without it.',
-      'move this card to Backlog to leave it for later.',
+    choices: [
+      {
+        want: 'Build that too',
+        steps: ['Move KAN-3 (Import) to Ready'],
+        then: 'temper goes on with this card by itself.',
+      },
+      {
+        want: 'Build this card without it',
+        steps: ['Move KAN-3 (Import) to Backlog or Done'],
+        then: 'temper builds this card without it.',
+      },
+      FOR_LATER,
     ],
   });
+});
+
+test('the steps name every sub-ticket that the card waits for, with markup shown as written', () => {
+  const piece = pieceOf(IN_THREE, IMPORT);
+  const [{ steps }] = subTicketNeeded([piece, { ...pieceOf(IN_THREE, PRINT), name: 'Print [a4]' }]).choices;
+  assert.deepEqual(steps, ['Move KAN-3 (Import), KAN-4 (Print \\[a4\\]) to Ready']);
 });
 
 test('with nothing left to build the card says so, and how to go on', () => {
   assert.deepEqual(subTicketNeeded([]), {
     happened: 'You took out every sub-ticket that was not finished, so this card has nothing left to build.',
     wayOn: 'sub-ticket',
-    options: [
-      'move a sub-ticket back to Ready: temper then goes on with this card by itself.',
-      'move this card to Backlog to leave it for later.',
+    choices: [
+      {
+        want: 'Build a part after all',
+        steps: ['Move a sub-ticket back to Ready'],
+        then: 'temper goes on with this card by itself.',
+      },
+      FOR_LATER,
     ],
   });
-});
-
-test('a card that waits for a sub-ticket is told from one that waits for an answer or for Ready', () => {
-  for (const held of [[], [pieceOf(IN_THREE, IMPORT)]])
-    assert.equal(asksForSubTicket(subTicketNeeded(held).options.join('\n')), true);
-  for (const wayOn of ['answer', 'ready'] as const) {
-    assert.equal(asksForSubTicket(wayOnOptions(wayOn, 'temper').join('\n')), false, wayOn);
-  }
 });

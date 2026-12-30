@@ -26,6 +26,7 @@ export function makeRepo(dir, { files = { 'README.md': '# fixture\n' }, remote, 
   git(['init', '-q', '-b', 'main', `--object-format=${objectFormat}`, dir]);
   assertInside(root, dir);
   for (const [name, text] of Object.entries(files)) {
+    if (text === undefined) continue;
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
