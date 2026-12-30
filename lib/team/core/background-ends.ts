@@ -19,7 +19,7 @@ const NEXT_NOTIFICATION = /\s*<task-notification>([\s\S]*?)(?:<\/task-notificati
 const TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 const SUMMARY = /<summary>([\s\S]*?)<\/summary>/;
 // Read from the end, as the summary quotes the command's description before it says how the command ended.
-const EXIT_CODE = /" (?:completed \(exit code (\d+)(?:: [^\n]*)?\)|failed with exit code (\d+))$/;
+const EXIT_CODE = /" (?:completed \(exit code (\d+)(?:: [^"\n]*)?\)|failed with exit code (\d+))$/;
 
 // A command's own output can print a notification, so only the lines Claude Code writes them in count.
 function notificationText({ type, operation, content, origin, message, attachment }: Line): unknown {
