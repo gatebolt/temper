@@ -1,0 +1,34 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-55",
+    "slug": "trim-name",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-reviewer-missing-test",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "projectDesign": null,
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "no-tests-planned",
+        "to": "reviewer",
+        "about": {
+          "role": "reviewer",
+          "task": 1,
+          "round": 1
+        }
+      }
+    ],
+    "notePath": ".scratch/trim-name/notes/eval-reviewer-missing-test.md",
+    "reviewRange": "review-from..review-to",
+    "engineerHandoff": ".scratch/trim-name/handoffs/1.engineer.r1.scaffold.md",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}
