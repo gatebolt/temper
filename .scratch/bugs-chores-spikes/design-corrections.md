@@ -1460,3 +1460,7 @@ Stop each watcher test at the Architect's start (`[HANG]`): none needs the whole
 7. `cardOfType(type, work, labels)` in `typed-cards.mjs` exists, and `DOCS_ONLY` in `follow-card.ts`.
 8. `loops.ts` imports `built-as.ts` already, without a circle.
 
+
+#### Corrected after the review: what the user had already answered
+
+The design above lost it. The note `No longer docs-only:` also lists each question that was answered in a round of docs-only time that never ended, with its answer and who gave it, before the question that is still open: `The Tech writer asked: Which Node? Answer: NODE 26`. A question left without an answer has `Answer: none`. A round that ended is not listed, as its report has what came of its answers. temper's own question about a lost place isn't listed either. The list is headed `left from then:`, and the order to design and plan holds only for a job that is a design or a plan.
