@@ -31,6 +31,7 @@ const MEANT_AS_DOCS_SECTION = /^ *(?:#|\*\*|__)(?:#|\*\*|__| )*for the tech writ
 const MARKUP = /[`*]|^_.*_$|^\[.*[\])]$|^<.*>$|^(["']).*\1$/;
 const SEVERAL_PATHS = /[\s,;]/;
 const FOLDER = /\/$|^(?:docs|examples)$/;
+const HORIZONTAL_RULE = /^ *([-*_])(?: *\1){2,}$/;
 const INDENTED = /^\s+\S/;
 const STARTS_WITH_CRITERION = new RegExp(`^C\\d+ +${DASH}`);
 
@@ -45,7 +46,8 @@ export function readDocsCriterion(item: string): DocsCriterion | Refusal {
   const file = repoPath(written);
   const problem = pathProblem(written, file);
   if (problem !== null) return { refused: `for the Tech writer: ${id} takes ${problem}: ${written}` };
-  if (!isDocFile(file)) return { refused: `${id}: ${file} is not a doc, which is ${DOC_FILES}: give ${id} to a task` };
+  if (!isDocFile(file))
+    return { refused: `${id}: ${file} is not a doc, which is ${DOC_FILES}: the section is for docs only` };
   return { id, file, what };
 }
 
@@ -99,6 +101,8 @@ function linesInSection(lines: readonly string[]): string[] {
   for (const line of lines) {
     if (endsSection(line)) {
       isInSection = line === DOCS_SECTION;
+      canGoOn = false;
+    } else if (HORIZONTAL_RULE.test(line)) {
       canGoOn = false;
     } else if (isInSection) {
       if (canGoOn && goesOn(line)) inSection.push(`${inSection.pop()} ${line.trim()}`);

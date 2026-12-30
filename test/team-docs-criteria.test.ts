@@ -50,6 +50,14 @@ for (const [what, lines, expected] of [
     [EXPLAINED, { id: 'C2', file: 'docs/__intro__.md', what: 'x' }],
   ],
   ['a file name with brackets', ['- C2 — docs/[slug].md — x'], [{ id: 'C2', file: 'docs/[slug].md', what: 'x' }]],
+  ...['---', '***', '___', '----------', '- - -', '  ---'].map(
+    (rule) =>
+      [
+        `the rule ${rule} below it and between two lines`,
+        [LINE, rule, '- C2 — docs/a.md — x', '', rule],
+        [EXPLAINED, { ...X, file: 'docs/a.md' }],
+      ] as [string, string[], DocsCriterion[]],
+  ),
   ['an en dash', ['- C2 – README.md – explain the export'], [EXPLAINED]],
   [
     'a dash in what to write',
@@ -125,7 +133,7 @@ for (const [what, markdown, refused, kept] of [
     '> C3 — README.md — x',
     '| C3 | README.md | x |',
     '### Notes',
-    '---',
+    '--',
   ].map(
     (line) =>
       [
@@ -161,7 +169,12 @@ for (const [what, markdown, refused, kept] of [
     [],
   ],
   ['a line that names no criterion', planOf(section('- docs — a.md — x'), TASK_1), `${SHAPE}: - docs — a.md — x`, []],
-  ['a code file', planOf(section('- C2 — src/a.ts — x'), TASK_1), `C2: src/a.ts ${NOT_A_DOC}: give C2 to a task`, []],
+  [
+    'a code file',
+    planOf(section('- C2 — src/a.ts — x'), TASK_1),
+    `C2: src/a.ts ${NOT_A_DOC}: the section is for docs only`,
+    [],
+  ],
   [
     'a path in backticks',
     planOf(section('- C2 — `README.md` — x'), TASK_1),
@@ -198,6 +211,12 @@ for (const [what, markdown, refused, kept] of [
     `"${HEADING}" has no line: write one, or leave the section out`,
     [],
   ],
+  [
+    'the section with only a rule',
+    planOf(section('---'), TASK_1),
+    `"${HEADING}" has no line: write one, or leave the section out`,
+    [],
+  ],
   ...[
     '### For the tech writer',
     '**For the Tech writer**',
@@ -229,7 +248,7 @@ for (const [what, markdown, refused, kept] of [
 test('each bad line of the section is listed together with the task lines that cannot be read', () => {
   const noModel = TASK_1.replace(`${TASK_LINES[0]}\n`, '');
   assert.deepEqual(readPlan(planOf(section('- C2 — README.md', '- C2 — src/a.ts — x'), noModel), AGAINST), {
-    refused: `3 problems: (1) task 1 has no "- Model:" line; (2) ${SHAPE}: - C2 — README.md; (3) C2: src/a.ts ${NOT_A_DOC}: give C2 to a task`,
+    refused: `3 problems: (1) task 1 has no "- Model:" line; (2) ${SHAPE}: - C2 — README.md; (3) C2: src/a.ts ${NOT_A_DOC}: the section is for docs only`,
   });
 });
 
