@@ -386,7 +386,7 @@ function withPrLine(description: string, url: string) {
 }
 
 // The link goes on the card once: a PR reused by a later land is already there.
-async function recordPr(board: Board, card: Card, url: string, version: string | null) {
+export async function recordPr(board: Board, card: Card, url: string, version: string | null) {
   let isNew = false;
   await board.rewriteDescription(card, (description) => {
     const withLink = withPrLine(description, url);

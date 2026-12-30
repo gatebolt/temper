@@ -40,9 +40,7 @@ export function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
 }
 
 // Made from GitHub's <main> and pushed when the project's first card starts.
-function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
-  const have = projectBranchOf(o, ctx, initiative);
-  if (have) return have;
+function makeProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card): string {
   const branch = `project/${initiative.ticket}-${slugOf(initiative.title, 'project')}`;
   ctx.host.createBranch(ctx.main, branch);
   ctx.host.fetch();
@@ -73,12 +71,30 @@ export async function isInPausedProject(ctx: Ctx, card: Card): Promise<boolean> 
 // Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done
 // Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
 export async function baseOf(o: CycleOptions, ctx: Ctx, card: Card): Promise<string> {
-  if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
+  const found = await lookUpBase(o, ctx, card);
+  return found.base ?? makeProjectBranch(o, ctx, found.initiative);
+}
+
+// Null when the card's project has no branch on GitHub.
+export async function baseOnGithub(o: CycleOptions, ctx: Ctx, card: Card): Promise<string | null> {
+  return (await lookUpBase(o, ctx, card)).base;
+}
+
+// `initiative`: of the project that has no branch yet.
+type FoundBase = { base: string } | { base: null; initiative: Card };
+
+async function lookUpBase(o: CycleOptions, ctx: Ctx, card: Card): Promise<FoundBase> {
+  if (card.type === 'initiative') return baseOfProject(o, ctx, card);
   const startedOn = await baseItStartedOn(o, ctx, card);
-  if (startedOn !== null) return startedOn;
+  if (startedOn !== null) return { base: startedOn };
   await listMissingParents(ctx, card);
   const top = topOf(card, ctx.cards);
-  return isOpenProject(top) ? ensureProjectBranch(o, ctx, top) : ctx.main;
+  return isOpenProject(top) ? baseOfProject(o, ctx, top) : { base: ctx.main };
+}
+
+function baseOfProject(o: CycleOptions, ctx: Ctx, initiative: Card): FoundBase {
+  const base = projectBranchOf(o, ctx, initiative);
+  return base === null ? { base, initiative } : { base };
 }
 
 const isOpenProject = ({ type, column }: Card): boolean => type === 'initiative' && column !== COLUMN.done;
