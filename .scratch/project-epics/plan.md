@@ -602,6 +602,8 @@ test('the user closed a Bug card without a fix: the test runs again, and that tr
   - `withUnderstanding(description: string, it: Understanding): string`, the text of decision 9, its test as `C1`
   - a ticket's first line, the marker: `Asked on: <pull request> (<ids of the comments>)`; without acceptance criteria its first step is the Tech lead's
 
+**From the review of pull request 1 (spec seat, S1):** a ticket that the user adds after the last QA card is Done must bring that card back to Ready, like the cards that temper makes (`makeCardOnce`), so that the last pull request never says "tested" for work that no test has seen. Then the README's line "After a card of yours it doesn't" goes. In pull request 1 the user moves the QA card back by hand.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
