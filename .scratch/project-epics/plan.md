@@ -206,33 +206,22 @@ A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this pl
 
 ## Where it stands
 
-**2026-12-30, after session 2:** tasks 1 to 4 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 3, tasks 5 and 6**, each starting with the attack on its design, and the live test's text and scripts.
+**2026-12-30, after session 3:** all six tasks of pull request 1 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 4, the final one**, in the order of its row under "Sessions".
 
-- **Now in the code, from tasks 1 and 2:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`, `baseOf`), gets its small pull request there, and temper merges that one (`lib/ticket-merge.ts`, `lib/githost/merging.ts`), only at the commit that its gates passed on.
-- **From task 3:** the build queue is in `lib/build-queue.ts` (`holdsUp`), not in `workflow.ts`. `journeysOf`, `treeProblems`, `questionAbout` and the Epic's roll-up are in `lib/team/core/project/`. `lib/watch/project-tree.ts` asks about a mistake once it has stood for a minute, and frees the card when it is right. `lib/watch/gone-blockers.ts` drops a blocker that was deleted or archived. Only what waits for a Blocked ticket is held; Paused also holds merges. A QA card is refused until pull request 2.
-- **From task 4:** an Initiative with a ticket in Ready gets one Architect on a `run/...` branch that is never pushed (`lib/team/one-role-runs.ts`, `project-design.ts`, `lib/watch/settle-designs.ts`). The design on the project branch is the proof, the label `designed` only shows it. Each ticket's Architect, Tech lead and Check are told where it is, and a ticket's design needs `project-design: followed`.
-- **Not there yet:** main doesn't come into the project branch, and no last pull request opens by itself (task 5). The README and `/temper:project` still tell the old story (task 6).
-- **Read first:** `design-corrections.md` (it wins over this plan), then these points, collected from the ledger:
-  - **Task 5:**
-    - Open the last pull request only when the last QA card **and** every ticket is Done. Paused holds it too. `wrapped` and `openProjectPr`'s old way go here.
-    - Take the project's design (`projectDesignPath(branch)`) out of the project branch before it opens, and leave the label.
-    - The Initiative's PROGRESS names `run/...`, so `pullRequestsAgain` doesn't find the last pull request by it on a new computer.
-    - A last QA card that is deleted after all tickets are Done isn't asked about by `treeProblems`; an Initiative with nothing left to build is freed with "Put right", which is not true (minor finding 15).
-    - The Chore that brings main in has main's own `.claude/` changes in its diff, so compare with the merge of the base and main; `mergePr` gets `how`.
-    - Upkeep can make a project branch again after GitHub deleted it (minor findings 8 and 29).
-    - Red checks on the last pull request Block the Initiative until then.
-  - **Task 6:**
-    - Wrong from task 3 on: the README's "A Blocked card pauses its project", and `commands/project.md`. README 1209-1218 has the old `.scratch/` command, and `shared.md` says that git ignores that folder.
-    - A new app's first ticket is refused without a QA file, so the ticket that makes that file can't be built: settle it in the planning texts, or as a ruling.
-    - One line in the README: a card without a type beside a QA card holds that QA card (minor finding 16).
-  - **Live test:**
-    - Read the whole message of a squash commit on GitHub, for lines that GitHub adds.
-    - Edit a Journeys table in Kaneo's own editor, and see that temper still reads it.
-    - Really delete and archive a blocker. Does Kaneo answer 404 or 403 for a deleted card? With 403, the card that waits for it waits for ever.
-    - Have a gate that reads Markdown (`prettier --check .`), as the project's design is on the branch that the gates see.
-  - **Before the evals (session 4):** minor findings 30, 32 and 33 make the two new evals fair.
-  - **Task 8:** a QA card's run joins at `isOneRoleCard`, `routeIn`, `oneRoleStep` and `endRun`; `needsQaFile` stays true for it.
-- **CI:** 109 test jobs since task 4, as one job went over its 5 minutes. Fit them again when tasks 5 and 6 bring new test files (`fit/fit-at.mjs`, then `fit/worst3.mjs`).
+- **From tasks 1 to 4:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`), and temper merges its small pull request (`lib/ticket-merge.ts`, `lib/githost/merging.ts`), only at the commit that its gates passed on. `lib/watch/project-tree.ts` asks about a mistake in the tree. The Architect designs the project first (`lib/team/project-design.ts`), and each ticket follows that design.
+- **From task 5:** `lib/watch/project-prs.ts` opens the last pull request once every card is Done, and makes it a draft again while one isn't. temper never merges it. main comes into the project branch after a ticket or the design came in, and at the end, and only after the gates passed on the two together (`lib/watch/project-upkeep.ts`). When they don't go together, there is one Chore, merged with a merge commit. Red checks on the last pull request give one Bug card, and after two the user is asked (`lib/watch/red-checks-card.ts`). `lib/team/made-cards.ts` makes a card once, for tasks 9 and 10 too.
+- **From task 6:** `/temper:project` plans QA cards, and runs the new read-only verb `tree-check` before the "Go?" (`lib/tree-check.ts`). A repo without a QA file gets a docs-only Chore first that writes it. `Record the design` at the start became `Record the architecture` at the end. The README tells how a project is built.
+- **Session 4, before anything else:**
+  - `minor-findings.md`: the whole-branch review decides each line. Lines 30, 32 and 33 come before the evals.
+  - **Look whether box 1 is in use, before the live test.** On 2026-12-30, 12:35 UTC, its released temper was building RIGTS-90, RIGTS-88 was in In Review, and `main` of `temper-rig-ts` had three pushes that day. Nobody of this build started that. While it is in use, don't touch that box: wait, or run its half on box 2 after box 2's own. Never stop that work.
+  - The live test: `live-test-1.md`, checked against the code after tasks 5 and 6. Its scripts are in `.superpowers/sdd/plan/live/`, its report in `live-test-report.md` beside them. When a fix changes a text on a card, compare it first. Box 1 takes about 3 hours, box 2 about 2.
+  - It pushes one new `project/...` branch from an older `main` in each practice repo, never `main`.
+  - It does not cover red checks on the last pull request, or a conflict in a lockfile. Say so on the card.
+- **For pull request 2:**
+  - Task 8: a QA card's run joins at `isOneRoleCard`, `routeIn`, `oneRoleStep` and `endRun`; `needsQaFile` stays true for it. "Whole app tested" gets its text from the run's comment (`lib/watch/last-pull-request-facts.ts`).
+  - Task 9: its marker goes into `isBugMadeByTemper`. `isIt` of `makeCardOnce` compares keys, not a whole line with a title in it.
+  - Task 11: the README's "second part of TEMPER-110" goes, and that comments on the last pull request aren't read yet.
+- **CI:** 115 test jobs since task 5, fitted over two runs.
 
 ---
 
@@ -435,7 +424,7 @@ test('a ticket\'s design without `project-design: followed` is refused in a proj
   - `makeCardOnce(ctx: Ctx, wanted: { marker: string; type: string; title: string; body: string; parent: Card; blocks: Card | null; column: string }): Promise<Card>`
   - `bringMainIn(…): 'current' | 'updated' | [string, ...string[]]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('it has the layout of decision 11', …)   // the whole text of decisions.md, decision 11, compared as a string
@@ -459,10 +448,10 @@ test('checks that fail on main too ask the user, and make no card')
 test('Kaneo made the card and failed: the next poll finds it by its first line and links it')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** A ticket made here goes to Ready under the Initiative, blocks the last QA card, and moves that card from Done back to Ready. The pull request is a draft whenever the last QA card is not Done.
-- [ ] **Step 4: Run the changed test files once.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): open one pull request for a whole project`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** A ticket made here goes to Ready under the Initiative, blocks the last QA card, and moves that card from Done back to Ready. The pull request is a draft whenever the last QA card is not Done.
+- [x] **Step 4: Run the changed test files once.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): open one pull request for a whole project`. Push.
 
 ### Task 6: Planning and docs for pull request 1, and its live test
 
@@ -470,11 +459,11 @@ test('Kaneo made the card and failed: the next poll finds it by its first line a
 - Modify: `commands/project.md`, `skills/project-card/SKILL.md`, `commands/work.md`, `README.md`, `test/project.test.ts`
 - Create: `.scratch/project-epics/live-test-1.md`
 
-- [ ] **Step 1: Write the failing test** in `test/project.test.ts`: the example of a QA card in `commands/project.md` is read by `journeysOf`, and the tree it describes has no `treeProblems`. No text says "until TEMPER-110", but for QA cards.
-- [ ] **Step 2: Run it.** Expected: FAIL.
-- [ ] **Step 3: Change the texts.** `/temper:project` makes a QA card for each Epic with more than one ticket and one last QA card, writes their tests in the grill, asks about anything vague ("works", "correctly", "as expected"), and links them. The README shows the picture of a project from the spec, what each card type does, and when the user is asked.
-- [ ] **Step 4: Run it.** Expected: PASS.
-- [ ] **Step 5: Write `live-test-1.md`** for both boxes, as `live-test-of-127.md` is written: a helper that knows nothing can follow it, and asks the user nothing.
+- [x] **Step 1: Write the failing test** in `test/project.test.ts`: the example of a QA card in `commands/project.md` is read by `journeysOf`, and the tree it describes has no `treeProblems`. No text says "until TEMPER-110", but for QA cards.
+- [x] **Step 2: Run it.** Expected: FAIL.
+- [x] **Step 3: Change the texts.** `/temper:project` makes a QA card for each Epic with more than one ticket and one last QA card, writes their tests in the grill, asks about anything vague ("works", "correctly", "as expected"), and links them. The README shows the picture of a project from the spec, what each card type does, and when the user is asked.
+- [x] **Step 4: Run it.** Expected: PASS.
+- [x] **Step 5: Write `live-test-1.md`** for both boxes, as `live-test-of-127.md` is written: a helper that knows nothing can follow it, and asks the user nothing.
 
 | Box 1 (RIGTS) | Box 2 (TEM) |
 |---|---|
@@ -482,7 +471,7 @@ test('Kaneo made the card and failed: the next poll finds it by its first line a
 | The five small pull requests: right base, merged by temper, one commit each | A ticket that is Blocked while the rest goes on |
 | The last pull request: the layout, and still not merged by temper an hour later | main moved so that it conflicts: the Chore, and its merge commit |
 
-- [ ] **Step 6: Commit:** `feat(TEMPER-110): plan QA cards and say how a project is built`. Push.
+- [x] **Step 6: Commit:** `feat(TEMPER-110): plan QA cards and say how a project is built`. Push.
 
 ---
 
