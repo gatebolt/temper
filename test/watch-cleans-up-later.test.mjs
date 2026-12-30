@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { HostError } from '../lib/githost/github.ts';
+import { HostError } from '../lib/githost/host-error.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { BRANCH, HANG } from './helpers/build-rig.mjs';

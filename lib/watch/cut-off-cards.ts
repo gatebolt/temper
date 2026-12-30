@@ -1,22 +1,23 @@
 import type { Card } from '../board.ts';
+import { buildQueue } from '../build-queue.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { goesOnSoon } from '../team/core/ticket/story-changes.ts';
 import { blockCutOffCard } from '../team/cut-off-card.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
 import { wasMovedOn } from '../team/moved-on.ts';
 import { holdOrBlock, isToldOfStop, placeOf, restoreCard } from '../team/restored-card.ts';
-import { buildQueue, COLUMN } from '../workflow.ts';
+import { COLUMN } from '../workflow.ts';
 import { SAID_BEFORE_START, showOnInitiative, ticketBeingBuilt, whatComesFor } from './building.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { holdAgain } from './held-again.ts';
 import { asPicked } from './status.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
-// For the claim, which must not start any of `notToClaim`: they were cut off, or Kaneo or GitHub failed on them and the
-// next poll looks again.
+// For the claim, which must not start any of `notToClaim`: they were cut off, or Kaneo or GitHub failed on them, before
+// this too, and the next poll looks again.
 export async function blockCutOffCards(o: CycleOptions, m: Memo, ctx: Ctx, notToClaim: Set<string>): Promise<void> {
   const isUnknown = ({ id, column }: Card) =>
-    column === COLUMN.inProgress && !m.stoppedCards.has(id) && !m.finishedCards.has(id) && !m.notLookedAt.has(id);
+    column === COLUMN.inProgress && !m.stoppedCards.has(id) && !m.finishedCards.has(id) && !notToClaim.has(id);
   for (const card of buildQueue(asPicked(o, m, ctx.cards)).filter(isUnknown)) {
     if (o.signal?.aborted) return;
     notToClaim.add(card.id);

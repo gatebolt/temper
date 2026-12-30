@@ -13,7 +13,7 @@ const COMMIT_LINE = 'commit ';
 // What the branch's whole history holds, as each Check takes .scratch/ out of the branch.
 export function branchReports(worktree: CardWorktree, slug: string): BranchReports {
   const tip = worktree.head();
-  const base = worktree.mainInBranch(tip);
+  const base = worktree.baseInBranch(tip);
   const git = (...args: string[]) => runGit(['-C', worktree.path, ...args], { maxBuffer: Infinity });
   const commits = git('rev-list', tip).split('\n').filter(Boolean);
   const pathOf = (name: HandoffName) => handoffPathFor({ slug, ...name });
@@ -31,7 +31,7 @@ export function branchReports(worktree: CardWorktree, slug: string): BranchRepor
       return firstOfEach(git('log', '--topo-order', '--reverse', ...added, ...range).split('\n'), pathOf);
     },
     filesSince(commit) {
-      const main = { atStart: worktree.mainInBranch(commit), now: base };
+      const main = { atStart: worktree.baseInBranch(commit), now: base };
       return ownChanges(worktree.path, { from: commit, to: tip }, main).map(({ file }) => file);
     },
   };

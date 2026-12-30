@@ -14,7 +14,7 @@ import {
   withJsonForms,
 } from '../transcripts.ts';
 import type { Options } from '../watch/types.ts';
-import { committedFilesIn } from './card-branch.ts';
+import { committedFile, committedFilesIn } from './card-branch.ts';
 import type { RoleOrder } from './card-types.ts';
 import { researchNotesDir, screenshotsDir, sourceCopiesDir } from './core/card-files.ts';
 import { fileName, isPathInRepo } from './core/paths.ts';
@@ -43,12 +43,33 @@ export function startMessageFile(options: Options, sessionId: string, startMessa
 }
 
 export function historyFiles(options: Options, order: RoleOrder, named: readonly string[]): LocalFile[] {
-  const { sessionId, role } = order.invocation;
-  const workFiles =
-    role === 'researcher'
-      ? [...sourceFiles(options, order), ...notesFiles(options, order, named)]
-      : screenshotFiles(options, order, named);
-  return [...logFiles(options, order.invocation), ...stderrFiles(options, sessionId), ...workFiles];
+  const { sessionId } = order.invocation;
+  return [
+    ...logFiles(options, order.invocation),
+    ...stderrFiles(options, sessionId),
+    ...workFiles(options, order, named),
+  ];
+}
+
+function workFiles(options: Options, order: RoleOrder, named: readonly string[]): LocalFile[] {
+  switch (order.invocation.role) {
+    case 'researcher':
+      return [...sourceFiles(options, order), ...notesFiles(options, order, named)];
+    case 'architect':
+      return named.map((file) => projectDesignFile(options, order, file));
+    default:
+      return screenshotFiles(options, order, named);
+  }
+}
+
+function projectDesignFile(options: Options, { worktree }: RoleOrder, file: string): LocalFile {
+  const name = 'project-design.md';
+  const read = () => {
+    const text = committedFile(worktree, 'HEAD', file);
+    if (text === null) throw new Error('it is not committed');
+    return redactedParts(options, name, Buffer.from(text), MARKDOWN);
+  };
+  return { name, keptAt: path.join(worktree, file), read };
 }
 
 export function keepLog(options: Options, { ticket, sessionId }: { ticket: string; sessionId: string }): string | null {

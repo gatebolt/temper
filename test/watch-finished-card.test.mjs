@@ -186,7 +186,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     await t.move('s', 'Blocked');
     fake.state.comments.push({
       id: 'needs-you', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
-      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH), ON_CARD)}`,
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH, 'main'), ON_CARD)}`,
     });
     await poll();
     assert.equal(t.needsYou('s').length, 1);

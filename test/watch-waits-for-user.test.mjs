@@ -11,7 +11,7 @@ import { asksUser } from './helpers/fix-sessions.mjs';
 import { inColumn, kill, stopWatchers, watch } from './helpers/team-watcher.mjs';
 import { temperProcess } from './helpers/temper-process.ts';
 import { waitFor } from './helpers/wait-for.mjs';
-import { finishCard, project, setup, start, story } from './helpers/watch-setup.mjs';
+import { finishCard, setup, start, story } from './helpers/watch-setup.mjs';
 
 afterEach(stopWatchers);
 
@@ -71,14 +71,6 @@ test('a stop keeps what the other cards need', async () => {
   t.opts = { ...t.opts };
   await runCycle(t.opts);
   assert.deepEqual(waiting(t), [{ ticket: 'KAN-1', needs: 'answer' }, { ticket: 'KAN-2', needs: 'ready' }]);
-});
-
-test('an Initiative that is Blocked because of its cards does not wait for the user', async () => {
-  const cards = project().map((card) => (card.key === 'a' || card.key === 'b' ? { ...card, column: 'Blocked' } : card));
-  const t = await setup({ cards });
-  await runCycle(t.opts);
-  assert.ok(t.status().blocked.includes('KAN-1'));
-  assert.deepEqual(waiting(t).map(({ ticket }) => ticket), ['KAN-3', 'KAN-4']);
 });
 
 // As temper start prints it, of the report that a new watcher has written.

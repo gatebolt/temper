@@ -1,14 +1,10 @@
 import type { PrComment } from '../team/core/types.ts';
+import type { GhCalls } from './gh.ts';
 
 export type Conversation = {
   updatedAt(number: number): string;
   comments(number: number): PrComment[]; // oldest first; temper's own replies are among them
   post(number: number, text: string): void;
-};
-type GhCalls = {
-  read(args: string[]): string;
-  write(args: string[], input: string): string;
-  everyPage<T>(route: string): T[];
 };
 
 type Author = { login: string; type: string } | null;
@@ -46,7 +42,7 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation {
 
   const mayWrite = (login: string) => {
     try {
-      const permission = gh.read(['api', `repos/${repo}/collaborators/${login}/permission`, '--jq', '.permission']);
+      const permission = gh.run(['api', `repos/${repo}/collaborators/${login}/permission`, '--jq', '.permission']);
       return WRITE_ACCESS.includes(permission.trim());
     } catch (err) {
       if (isNotFound(err)) return false;
@@ -62,7 +58,7 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation {
   };
 
   return {
-    updatedAt: (number) => gh.read(['api', `repos/${repo}/pulls/${number}`, '--jq', '.updated_at']).trim(),
+    updatedAt: (number) => gh.run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.updated_at']).trim(),
     comments(number) {
       const sentReviews = everyOne<Review>(`pulls/${number}/reviews`).filter(isSent);
       const sentIds = new Set(sentReviews.map(({ id }) => id));

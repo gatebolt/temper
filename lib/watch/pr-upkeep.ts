@@ -1,4 +1,4 @@
-import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
+import { baseOfPr, isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import { cleanUp, leftBranches, type LeftBranch } from '../branch-clean-up.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
@@ -6,25 +6,25 @@ import type { UpkeepResult } from '../upkeep.ts';
 import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts';
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
+import { redactedCardLink } from './card-link.ts';
+import { baseOnGithub, isInPausedProject } from './project-branch.ts';
+import { followBase } from './pull-request-base.ts';
+import { failedAgain, isLasting, type Failure } from './lasting-failure.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 import { sessionsOf } from './card-state.ts';
 import { forbidden, isForbidden } from './forbidden.ts';
 import { handBack } from './assignment.ts';
+import type { WorkForTeam } from '../team/core/decisions/history.ts';
+import { isProjectOver } from '../team/core/project/tree.ts';
 import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
-import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
-import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
+import { waitsForChecks } from '../team/core/ticket/pull-request-story.ts';
+import { cardSpeaker, isFollowed, type CardSpeaker, type Sent } from './card-speaker.ts';
+import { makeBugOfRedChecks } from './red-checks-card.ts';
 import { postReplies, prComments } from './pr-comments.ts';
 import { answerSeenComments } from './seen-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
-
-// The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
-// can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
-const UPKEEP_TRIES = 5;
-const UPKEEP_FAILING_MS = 15 * 60_000;
-
-type Failure = NonNullable<PrRecord['failure']>;
 
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
@@ -85,12 +85,17 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     board: ctx.board,
     host: ctx.host,
     clone: ctx.clone,
+    main: ctx.main,
     prs,
     left: leftBranches(o.paths.toClean),
     home: o.home,
     events: o.post,
     secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
+    followBase: async (card) => followBase({ m, ctx, prs }, card, await baseStillThere(o, ctx, card, rec)),
+    isOnHold: async (card) => isUnfinishedProject(ctx, card, rec) || isInPausedProject(ctx, card),
+    whoWaits: (card) => whoWaits(o, ctx, card),
+    now: o.now,
     async stopBuild(why) {
       const { build } = m;
       if (build?.card.id !== rec.cardId) return;
@@ -100,6 +105,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     },
     ...speaker,
     ...prComments(o, m, ctx, speaker),
+    sendToTeam: (card, work) => sendToTeam({ o, ctx, speaker }, rec, card, work),
   });
   await keepOrLetGo(o, m, ctx, prs, rec, did);
   if (rec.failure && !rec.failure.blocked) prs.update(rec.cardId, { failure: undefined });
@@ -111,6 +117,37 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+}
+
+// `projectPrs` keeps an unfinished project's pull request a draft. Its checks are not read: red ones would Block the
+// Initiative again after the user moved it back for a new ticket.
+const isUnfinishedProject = ({ cards }: Ctx, card: Card, { kind }: PrRecord): boolean =>
+  kind === 'project' && !isProjectOver(card, cards);
+
+// No team holds an Initiative, so a new card of its project does the work.
+async function sendToTeam(
+  { o, ctx, speaker }: { o: CycleOptions; ctx: Ctx; speaker: CardSpeaker },
+  rec: PrRecord,
+  card: Card,
+  work: WorkForTeam,
+): Promise<Sent> {
+  if (rec.kind === 'project' && work.kind === 'landing-failed' && work.failure.reason === 'ci-failed') {
+    return makeBugOfRedChecks({ o, ctx }, card, rec, work.failure);
+  }
+  return speaker.sendToTeam(card, work);
+}
+
+// Never makes the project branch again, as the user can have deleted it.
+async function baseStillThere(o: CycleOptions, ctx: Ctx, card: Card, rec: PrRecord): Promise<string> {
+  const base = await baseOnGithub(o, ctx, card);
+  if (base === null) throw new Error(`the project branch ${baseOfPr(rec, ctx.main)} is not on GitHub any more`);
+  return base;
+}
+
+function whoWaits(o: CycleOptions, ctx: Ctx, { id }: Card): string {
+  const waiting = ctx.cards.filter(({ blockedBy, column }) => blockedBy.includes(id) && column !== COLUMN.done);
+  if (waiting.length === 0) return '';
+  return `These cards wait for it: ${waiting.map((card) => redactedCardLink(o, ctx, card)).join(', ')}`;
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
@@ -156,12 +193,9 @@ const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.
 const waitsForTeam = ({ finishedCards, stoppedCards }: Memo, { cardId, phase }: PrRecord) =>
   phase === 'building' && (finishedCards.has(cardId) || stoppedCards.has(cardId));
 
-const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
-
 // Noted once for each streak: the record has the count.
 async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
-  const before = rec.failure?.message === message ? rec.failure : { count: 0, since: o.now() };
-  const failure = { message, count: before.count + 1, since: before.since, blocked: !!rec.failure?.blocked };
+  const failure = { ...failedAgain(rec.failure, message, o.now()), blocked: !!rec.failure?.blocked };
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   if (failure.count === 1) o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);
@@ -206,7 +240,7 @@ function isToFollowAgain({ cards }: Ctx, rec: PrRecord): boolean {
 async function followAgain(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
   const card = await ctx.board.findCard(rec.cardId);
   if (card === null || !(isFollowed(card) || isBackInReady(card))) return rec;
-  await cardSpeaker(o, m, ctx).tell(card, waitsForChecks(rec.url));
+  await cardSpeaker(o, m, ctx).tell(card, waitsForChecks(rec.url, baseOfPr(rec, ctx.main)));
   o.post(`${card.ticket} watch: following ${rec.url} again — the card was moved to ${card.column}`);
   const followed = prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
   // Last: a card that is still in Ready brings upkeep back here when Kaneo fails.

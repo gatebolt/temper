@@ -244,9 +244,11 @@ enabled; if one isn't found, call it by its full path under this plugin's `bin/`
 
    When the default branch on GitHub has no `.claude/skills/qa/SKILL.md`, say
    that every card goes to Blocked until it is there, except a Chore with the
-   label `docs-only`. The file says how to start and reach the product: temper's
-   QA role follows it for that. The user writes it; setup doesn't. Point them to
-   the example under "Set up a repo" in temper's README.
+   label `docs-only`.
+   The file says how to start and reach the product: temper's QA role follows it
+   for that. The user writes it; setup doesn't. Point them to the example under
+   "Set up a repo" in temper's README. For a whole project, `/temper:project` plans
+   a first card that writes it.
 6. Tell the user that the watcher runs on the dev VM, a Linux machine, and is
    installed there once: `npm install -g @gatebolt/temper`, then `temper install`,
    which checks the VM and asks for what it needs. It finds every linked board

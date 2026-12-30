@@ -47,7 +47,7 @@ export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
 
 function filesToUndo(worktree: CardWorktree, range: CommitRange, toKeep: readonly CommitRange[]) {
   worktree.refuseUnsafe();
-  const main = { atStart: worktree.mainInBranch(range.from), now: worktree.mainInBranch(range.to) };
+  const main = { atStart: worktree.baseInBranch(range.from), now: worktree.baseInBranch(range.to) };
   return changesToUndo(worktree.path, range, main, toKeep);
 }
 

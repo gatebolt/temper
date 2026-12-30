@@ -1,23 +1,18 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import { builtAs, type Labelled } from './built-as.ts';
+import { builtAs, isOneRoleCard, type Labelled } from './built-as.ts';
 import {
   BUILD_IT_YOURSELF,
   buildFromReady,
   clashChoices,
+  QA_CHOICES,
   SPIKE_CHOICES,
-  waitUntil,
   type ClashingType,
 } from './choices.ts';
 import { WAY_ON } from './ways-on.ts';
 
-type BoardCard = Labelled & { isAlone: boolean; column: string };
+type BoardCard = Labelled & { isUnderAnotherCard: boolean; column: string };
 
-const TREE_TYPES = new Map([
-  ['epic', 'an Epic'],
-  ['initiative', 'an Initiative'],
-]);
-const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
 const TYPES_TO_CHOOSE = '`type:story`, `type:improvement`, `type:bug` or `type:chore`';
 const MEANS: Record<ClashingType, string> = {
   bug: 'type:bug means the code must be fixed.',
@@ -32,23 +27,36 @@ const SPIKE: NeedsYou = {
   choices: SPIKE_CHOICES,
 };
 
+const QA_CARD: NeedsYou = {
+  happened:
+    "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
+    "testing a project, on temper's own board.",
+  wayOn: WAY_ON.notBuildable,
+  choices: QA_CHOICES,
+};
+const UNDER_ANOTHER_CARD: NeedsYou = {
+  happened:
+    'This card is above or below another card that is no Epic or Initiative, ' +
+    "and temper can't tell which of them to build.",
+  wayOn: WAY_ON.notBuildable,
+  choices: [buildFromReady(['Take away the link between this card and the card above or below it']), BUILD_IT_YOURSELF],
+};
+
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
-  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative') : typeProblem(card);
-  return problem ?? clashProblem(card) ?? columnProblem(card.column);
+  if (card.isUnderAnotherCard) return UNDER_ANOTHER_CARD;
+  return typeProblem(card) ?? clashProblem(card) ?? columnProblem(card);
 }
 
 export function typeProblem(card: Labelled): NeedsYou | null {
-  const treeType = TREE_TYPES.get(card.type ?? '');
-  if (treeType !== undefined) return notYet(treeType);
   if (card.type === 'spike') return SPIKE;
+  if (card.type === 'qa') return QA_CARD;
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
 
 // Null too for a card that typeProblem stops.
 export function clashProblem(card: Labelled): NeedsYou | null {
   const type = builtAs(card)?.type;
-  if (type === undefined || type === 'chore' || !hasDocsOnly(card)) return null;
+  if (type === undefined || type === 'chore' || type === 'project' || !hasDocsOnly(card)) return null;
   return {
     happened: `This card has two labels that don't go together. ${MEANS[type]} docs-only means only text may change.`,
     wayOn: WAY_ON.notBuildable,
@@ -73,19 +81,11 @@ export function withoutKnownType(card: Labelled): NeedsYou {
 
 const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);
 
-function columnProblem(column: string): NeedsYou | null {
-  if (column === COLUMN.ready) return null;
+function columnProblem({ type, column }: BoardCard): NeedsYou | null {
+  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard({ type }))) return null;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,
     choices: [buildFromReady([]), BUILD_IT_YOURSELF],
-  };
-}
-
-function notYet(what: string): NeedsYou {
-  return {
-    happened: `This card is ${what}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
-    wayOn: WAY_ON.notBuildable,
-    choices: [BUILD_IT_YOURSELF, waitUntil(TREES_ARE_BUILT)],
   };
 }

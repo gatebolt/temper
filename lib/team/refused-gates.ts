@@ -9,7 +9,7 @@ const REFUSED = 'A guard refuses these commands of the Gates line, so the Check 
 
 // Asked early, so the team does no work for a Check that could never pass. Null when each gate may run.
 export function stopForRefusedGates(build: Build, ctx: Ctx, gates: readonly string[]): NeedsYou | null {
-  const { o, m, branch } = build;
+  const { o, m, branch, onTeam } = build;
   const refused = refusedGates(gates, {
     home: o.home,
     env: withoutSecrets(o.env),
@@ -20,5 +20,5 @@ export function stopForRefusedGates(build: Build, ctx: Ctx, gates: readonly stri
     safetyNetPkg: m.safetyNet as string,
   });
   if (refused.length === 0) return null;
-  return stoppedUntilMainIsRight(withDetails(REFUSED, refused.map(refusedGateInWords)), branch);
+  return stoppedUntilMainIsRight(withDetails(REFUSED, refused.map(refusedGateInWords)), branch, onTeam.base);
 }

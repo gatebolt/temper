@@ -51,7 +51,7 @@ export function cardRepo({ files = { 'README.md': '# a repo\n' } } = {}) {
     git(elsewhere, 'commit', '-q', '-m', 'move the nested repo');
     git(elsewhere, 'push', '-q', 'origin', 'main');
   };
-  return { base, host, clone, ctx: { host, clone, main: 'main' }, pushFiles, pushNestedRepo };
+  return { base, host, clone, ctx: { host, clone, main: 'main', base: 'main' }, pushFiles, pushNestedRepo };
 }
 
 export function plantedProgram(base) {

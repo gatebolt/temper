@@ -86,7 +86,7 @@ test('card-create refuses an unknown or missing type, names the valid ones, and 
     const r = await run('card-create', { type, title: 'T' });
     assert.equal(r.code, 1);
     assert.match(r.stderr,
-      /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement$/m);
+      /unknown card type .*: use one of initiative, epic, story, bug, spike, chore, improvement, qa$/m);
   }
   assert.deepEqual(fake.requests.slice(sent), []);
   assert.equal(fake.state.tasks.length, 0);
@@ -233,14 +233,6 @@ test('next prefers an interrupted In Progress card', async () => {
   assert.equal((await ok('next')).number, t2.number);
 });
 
-test('next returns an epic in Testing', async () => {
-  await seedColumns();
-  seed('Backlog');
-  const t2 = seed('Testing', ['type:epic']);
-  seed('Testing', ['type:story', 'ready-to-land']);
-  assert.equal((await ok('next')).number, t2.number);
-});
-
 test('next resumes In Progress before Ready and never picks In Review', async () => {
   await seedColumns();
   const t1 = seed('Ready');
@@ -255,7 +247,7 @@ test('next treats a card as blocked while its epic has a blocker that is not Don
   await seedColumns();
   const foundations = seed('Ready', ['type:chore']);
   const epic = seed('Ready', ['type:epic']);
-  const story = seed('Ready');
+  const story = seed('In Progress');
   fake.state.addRelation(epic.id, story.id, 'subtask');
   fake.state.addRelation(foundations.id, epic.id, 'blocks');
   assert.equal((await ok('next')).number, foundations.number);
@@ -263,24 +255,14 @@ test('next treats a card as blocked while its epic has a blocker that is not Don
   assert.equal((await ok('next')).number, story.number);
 });
 
-test('next never picks the Initiative or an epic before Testing', async () => {
+test('next never picks the Initiative or an Epic', async () => {
   await seedColumns();
   seed('In Progress', ['type:initiative']);
-  seed('Ready', ['type:epic']);
-  const t3 = seed('Ready');
-  assert.equal((await ok('next')).number, t3.number);
-  t3.status = cols().Done;
+  for (const column of ['Ready', 'In Progress', 'Testing']) seed(column, ['type:epic']);
+  const ticket = seed('Ready');
+  assert.equal((await ok('next')).number, ticket.number);
+  ticket.status = cols().Done;
   assert.equal(await ok('next'), null);
-});
-
-test('next skips an epic In Progress while a child is unfinished, and resumes it once they are Done', async () => {
-  await seedColumns();
-  const epic = seed('In Progress', ['type:epic']);
-  const story = seed('Blocked');
-  fake.state.addRelation(epic.id, story.id, 'subtask');
-  assert.equal(await ok('next'), null);
-  story.status = cols().Done;
-  assert.equal((await ok('next')).number, epic.number);
 });
 
 test('the workspace verbs take the workspace from --project when --workspace is left out', async () => {
@@ -600,10 +582,10 @@ test('project-link renames To Do to Backlog, adds temper\'s columns and orders t
 
   const wsLabels = fake.state.labels.filter((l) => l.workspaceId === 'ws1').map((l) => l.name);
   for (const name of ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
-    'type:improvement', 'Paused', 'docs-only']) {
+    'type:improvement', 'type:qa', 'Paused', 'docs-only']) {
     assert.ok(wsLabels.includes(name), name);
   }
-  assert.deepEqual(out.addedLabels.length, 9);
+  assert.deepEqual(out.addedLabels.length, 10);
   assert.equal(wsLabels.filter((n) => n === 'ui').length, 1);
   assert.deepEqual(fake.state.taskLabels.map((l) => l.name), ['ui']);
 });
@@ -1036,6 +1018,33 @@ test('go readies a Backlog Chore with no parent that blocks a card in the tree, 
   assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
 });
 
+test('tree-check says what is wrong with a tree before the go, and changes nothing', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const initiative = await ok('card-create', { type: 'initiative', title: 'Short links', column: 'Grilling' });
+  const story = await ok('card-create', {
+    type: 'story', title: 'Add a link', description: '## Acceptance criteria\n\n- [ ] C1: it adds one', parent: initiative.id });
+  const sent = fake.requests.length;
+  const { problems, order, neverStart } = await ok('tree-check', { initiative: initiative.ticket });
+  assert.deepEqual(problems.map(({ card }) => card), ['KAN-1: Short links', 'KAN-1: Short links']);
+  assert.match(problems[0].happened, /no "## What you get" section/);
+  assert.match(problems[1].happened, /no last QA card/);
+  assert.deepEqual([order, neverStart], [[], ['KAN-2: Add a link']]);
+  assert.deepEqual(fake.requests.slice(sent).filter(({ method }) => method !== 'GET'), []);
+  const refused = await run('tree-check', { initiative: story.ticket });
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /KAN-2 is not an Initiative/);
+});
+
+test('card-create makes a QA card under its Epic', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const epic = await ok('card-create', { type: 'epic', title: 'Links' });
+  const { ticket } = await ok('card-create', { type: 'qa', title: 'QA: e2e test of Links', parent: epic.id });
+  const qaCard = await ok('card-get', { ref: ticket });
+  assert.deepEqual([qaCard.type, qaCard.labels, qaCard.parentId], ['qa', ['type:qa'], epic.id]);
+});
+
 const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
 const botRoleRights = () => fake.state.roles.filter((r) => r.workspaceId === 'ws1' && r.role === 'ai-snr-dev')
   .map((r) => r.permission).sort();
@@ -1233,6 +1242,17 @@ test('findCard is null only for a card that is not on this board any more', asyn
   assert.equal(await board.findCard(task.id), null, 'Kaneo keeps an archived card beside the columns');
   fake.state.tasks = [];
   assert.equal(await board.findCard(task.id), null);
+});
+
+test('whereIs tells a card on another board from one that is deleted or archived', async () => {
+  const { board } = await boardOfProject();
+  const task = fake.state.addTask({ projectId: project.id, column: 'In Review' });
+  const other = fake.state.addProject({ slug: 'other' });
+  const elsewhere = fake.state.addTask({ projectId: other.id, column: 'Done' });
+  assert.deepEqual([await board.whereIs(task.id), await board.whereIs(elsewhere.id)], ['here', 'other-board']);
+  task.status = 'archived';
+  assert.equal(await board.whereIs(task.id), 'gone');
+  assert.equal(await board.whereIs('deleted'), 'gone');
 });
 
 test('columnOf reads the one card: its column, or null once it is not on this board', async () => {

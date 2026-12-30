@@ -17,7 +17,7 @@ import {
   type FinishedCard,
 } from '../team/finished-cards.ts';
 import { replyAfterBlock } from '../team/pull-request-replies.ts';
-import { COLUMN, KEPT_BY_USER, LABEL } from '../workflow.ts';
+import { COLUMN, FOLLOWED_IN, KEPT_BY_USER, LABEL } from '../workflow.ts';
 import { block } from './block.ts';
 import { holdAgain } from './held-again.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -42,9 +42,7 @@ export type Commented = Extract<WorkForTeam, { kind: 'commented' }>;
 // `whyNot`: the team built the card, and temper cannot go on with it.
 export type Sent = { isSent: boolean; whyNot: string | null };
 
-const FOLLOWED_IN: readonly string[] = [COLUMN.inProgress, COLUMN.inReview];
-
-export const isFollowed = ({ column }: Card): boolean => FOLLOWED_IN.includes(column);
+export const isFollowed = ({ column }: Card): boolean => FOLLOWED_IN.has(column);
 
 // The pull request then says that new comments are read, also when Kaneo fails on the card.
 function takeIn({ seenComments }: Memo, cardId: string, finished: FinishedCard, work: WorkForTeam): void {

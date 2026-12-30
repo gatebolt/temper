@@ -73,6 +73,13 @@ describe('a new comment on a finished pull request', () => {
     });
   }
 
+  test("sends a project's ticket back to its team too", async () => {
+    const { t, poll } = await pausedCard({ phase: 'ci', inProject: true });
+    comments(t, 1, BUTTON);
+    await poll();
+    assert.deepEqual([recordOf(t).phase, takenOf(t)], ['building', [['comment-1']]]);
+  });
+
   test('makes the pull request a draft and brings the Tech lead to work, with the comment in its note', async () => {
     const { t, pollUntil } = await commentedCard();
     comments(t, 1, BUTTON);

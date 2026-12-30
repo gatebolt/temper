@@ -1,5 +1,7 @@
 import type { Card } from '../board.ts';
 import { redact } from '../events.ts';
+import { isOneRoleCard } from '../team/core/decisions/built-as.ts';
+import { withoutBranchChoices } from '../team/core/decisions/stops.ts';
 import { NOTHING_YET } from '../team/core/ticket/built-so-far.ts';
 import { inOneLine, needsYouText, type NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { reasonOf } from '../team/session-result.ts';
@@ -8,14 +10,15 @@ import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
 import { keepWayOn, markBlocked } from './card-state.ts';
 import { handBack } from './assignment.ts';
-import { cardLink } from './card-link.ts';
+import { redactedCardLink } from './card-link.ts';
 
-export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
+export async function block(o: Options, ctx: Ctx, card: Card, stop: NeedsYou): Promise<void> {
+  const needs = isOneRoleCard(card) ? withoutBranchChoices(stop) : stop;
   // Redacted before it is cut to size or escaped: a secret would not be recognised after that.
   const forms = withJsonForms(o.secrets());
   const happened = redact(needs.happened, forms);
   const also = needs.also?.map((text) => redact(text, forms));
-  const link = cardLink({ ...card, title: redact(card.title, forms) }, { ...ctx, url: o.kaneo.url });
+  const link = redactedCardLink(o, ctx, card);
   const text = needsYouText({ ...needs, happened, also }, { card: link, builtSoFar: needs.built ?? NOTHING_YET });
   await ctx.board.moveCard(card.id, COLUMN.blocked, redact(text, forms));
   o.post(`${card.ticket} watch: blocked — ${inOneLine(happened)}`);

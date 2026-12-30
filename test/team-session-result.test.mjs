@@ -530,6 +530,45 @@ describe('an Engineer who merged main', { concurrency: 4 }, () => {
   });
 });
 
+describe('an Engineer who merged main, in a file that the card had changed before', { concurrency: 2 }, () => {
+  const SHARED = 'lib/shared.sh';
+  const shared = (first, last) => `${first}\n${'same\n'.repeat(8)}${last}\n`;
+  const MERGE_AND_SOLVE = bash(`git -c core.hooksPath=/dev/null merge -q --no-edit main || {
+    printf '%s' '${shared('both', 'main')}' > ${SHARED} && git add ${SHARED} && git -c core.hooksPath=/dev/null commit -q --no-edit
+  }`);
+
+  function resultWith({ byCard, byMain }, work) {
+    const t = rig({ files: FILES });
+    const atStart = commitToMain(t, SHARED, shared('old', 'old'));
+    git(t, 'merge', '-q', '--ff-only', 'main');
+    commitFile(t, SHARED, byCard);
+    const now = commitToMain(t, SHARED, byMain);
+    const order = t.orderFor();
+    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST, SHARED] });
+  }
+
+  const clean = { byCard: shared('card', 'old'), byMain: shared('old', 'main') };
+
+  test('is not told to undo that file', async () => {
+    assertAccepted(await resultWith(clean, [MERGE_AND_SOLVE, ...TEST_FIRST]));
+  });
+
+  test('is refused for the code that it put into the merge itself', async () => {
+    const amended = bash('git add -A && git -c core.hooksPath=/dev/null commit -q --amend --no-edit');
+    const { kind, refused } = await resultWith(clean, [
+      MERGE_AND_SOLVE, edit(WRITE_CODE), amended,
+      edit(write(TEST, 'false')), bash(RUN_TEST), edit(WRITE_TEST), bash(RUN_TEST), bash(COMMIT_ALL),
+    ]);
+    assert.equal(kind, 'refused');
+    assert.match(refused, /: lib\/export\.sh had already changed when/);
+  });
+
+  test('is not told to undo it either when it solved a conflict in it', async () => {
+    const inConflict = { byCard: shared('card', 'old'), byMain: shared('main', 'main') };
+    assertAccepted(await resultWith(inConflict, [MERGE_AND_SOLVE, ...TEST_FIRST]));
+  });
+});
+
 test("a Check that merges main and takes main's version of the card's code is refused, naming the file", async () => {
   const t = rig({ files: FILES });
   const atStart = startCommitOf(t);
@@ -833,8 +872,8 @@ describe("every role's example handoff is accepted, with a log that matches it",
         t.options.env.PATH = `${PASSING_PNPM}:${t.options.env.PATH}`;
         const reviewRange = facts.reviewRange === null ? null : commitReviewedWork(t, facts);
         const [, slug] = /\.scratch\/([^/]+)\//.exec(text) ?? [];
-        const { cardType, docsOnly, gates, note, retryNotes, criteria, designFiles } = facts;
-        const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, gates, note, retryNotes, reviewRange });
+        const { cardType, docsOnly, projectDesign, gates, note, retryNotes, criteria, designFiles } = facts;
+        const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, projectDesign, gates, note, retryNotes, reviewRange });
         const result = await resultOf(t, order, [
           ...loadSkills(role), ...workFor(example, facts, sources),
           ...handOver(order, reviewRange === null ? text : text.replace(facts.reviewRange, reviewRange)),

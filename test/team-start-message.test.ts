@@ -33,6 +33,7 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     base: 'main',
     cardType: 'story',
     docsOnly: false,
+    projectDesign: null,
     note: null,
     notePath: null,
     retryNotes: [],
@@ -657,9 +658,9 @@ test('the rules list whom the role may ask', () => {
 test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
   for (const role of ROLES) {
     for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
-      const { cardType, docsOnly, note, gates } = facts;
+      const { cardType, docsOnly, projectDesign, note, gates } = facts;
       const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
-      const run = invocation(role, { task, round, cardType, docsOnly, gates, ...noteFile });
+      const run = invocation(role, { task, round, cardType, docsOnly, projectDesign, gates, ...noteFile });
       const [start] = shownStarts(rulesBlock(run));
       const keys = text.split('\n').slice(start.length);
       const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');

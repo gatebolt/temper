@@ -27,6 +27,8 @@ export type PrComments = {
   takeNewComments(card: Card, rec: PrRecord): Promise<CommentsTaken>;
   // For a card that waits for its turn to be built.
   takeMoreComments(card: Card, rec: PrRecord): Promise<void>;
+  // Read anew: a comment that nobody took, or a question that nobody answered.
+  hasOpenComments(card: Card, rec: PrRecord): boolean;
 };
 type Following = { o: CycleOptions; m: Memo; ctx: Ctx; speaker: CardSpeaker };
 type PolledConversation = { isReadAlready: boolean; comments(): PrComment[]; noteAsRead(): void };
@@ -38,12 +40,13 @@ export function prComments(o: CycleOptions, m: Memo, ctx: Ctx, speaker: CardSpea
   return {
     takeNewComments: (card, rec) => takeNewComments(following, card, rec),
     takeMoreComments: (card, rec) => takeMoreComments(following, card, rec),
+    hasOpenComments: (card, rec) => hasOpenComments(following, card, rec),
   };
 }
 
 async function takeNewComments(following: Following, card: Card, rec: PrRecord): Promise<CommentsTaken> {
   const { o, m, speaker } = following;
-  if (rec.kind !== 'ticket' || isWithTeamOrUser(m, card)) return 'none';
+  if (rec.kind === 'project' || isWithTeamOrUser(m, card)) return 'none';
   const conversation = conversationOf(following, rec);
   const hasUnread = commentsSoFar(m.finishedCards.get(card.id)).unread.length > 0;
   if (!hasUnread && conversation.isReadAlready) return 'none';
@@ -69,7 +72,7 @@ async function takeMoreComments(following: Following, card: Card, rec: PrRecord)
   const { o, m, speaker } = following;
   const finished = m.finishedCards.get(card.id);
   const isWaiting = card.column === COLUMN.inProgress && !isWithTeamOrUser(m, card);
-  if (rec.kind !== 'ticket' || !isWaiting || !finished?.isToFix) return;
+  if (rec.kind === 'project' || !isWaiting || !finished?.isToFix) return;
   const room = roomIn(finished);
   if (room === 0) return;
   let fresh: PrComment[] = [];
@@ -82,6 +85,12 @@ async function takeMoreComments(following: Following, card: Card, rec: PrRecord)
   });
   const work = workFrom(fresh.slice(0, room));
   if (work !== null) await speaker.addComments(card, work);
+}
+
+function hasOpenComments({ m, ctx }: Following, { id }: Card, { number }: PrRecord): boolean {
+  const all = withWaiting(ctx.host.conversation.comments(number), m.prReplies.get(id) ?? []);
+  const { taken } = commentsSoFar(m.finishedCards.get(id));
+  return newComments(all, taken).length > 0 || openQuestions(all).length > 0;
 }
 
 const roomIn = ({ progress }: FinishedCard): number => roomForComments(progress.events);

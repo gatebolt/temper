@@ -1,6 +1,7 @@
 import { KaneoError, type Client } from './kaneo.ts';
 import { BOT_RIGHTS, BOT_ROLE } from './rights.ts';
-import { COLUMN, COLUMNS, LABELS, goMoves, nextCard as pickNext, separateSubTickets } from './workflow.ts';
+import { nextCard as pickNext } from './build-queue.ts';
+import { COLUMN, COLUMNS, LABELS, goMoves, separateSubTickets } from './workflow.ts';
 
 export type Card = {
   id: string;
@@ -17,6 +18,7 @@ export type Card = {
   assigneeId: string | null;
 };
 export type Column = { id: string; name: string; slug: string; position: number; isFinal?: boolean };
+type PlacedTask = { id: string; number: number; status: string; projectId: string };
 type LabelRow = { id: string; name: string };
 type Task = {
   id: string; number: number; title: string; description?: string | null; position?: unknown;
@@ -301,12 +303,28 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     return { id: task.id, number: task.number };
   }
 
-  async function taskOnBoard(id: string): Promise<{ id: string; number: number; status: string } | null> {
-    const task = await client.request('GET', `/task/${encodeURIComponent(id)}`).catch((err) => {
+  // Null is a card that was deleted.
+  async function taskOnAnyBoard(id: string): Promise<PlacedTask | null> {
+    return client.request('GET', `/task/${encodeURIComponent(id)}`).catch((err) => {
       if (err.status === 404) return null;
       throw err;
     });
+  }
+
+  async function taskOnBoard(id: string): Promise<PlacedTask | null> {
+    const task = await taskOnAnyBoard(id);
     return task?.projectId === projectId ? task : null;
+  }
+
+  // Kaneo keeps an archived card beside the columns.
+  const isArchived = async ({ status }: PlacedTask) => !(await columns()).some(({ slug }) => slug === status);
+
+  // 'gone' is deleted or archived.
+  async function whereIs(id: string): Promise<'here' | 'other-board' | 'gone'> {
+    const task = await taskOnAnyBoard(id);
+    if (task === null) return 'gone';
+    if (task.projectId !== projectId) return 'other-board';
+    return (await isArchived(task)) ? 'gone' : 'here';
   }
 
   // Null is a card that was deleted, or that is on another board now.
@@ -317,13 +335,13 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
     return columnName(column?.name ?? task.status);
   }
 
-  // Null as columnOf says it, and for an archived card, which Kaneo keeps beside the columns. The list alone can't tell:
-  // it comes in pages, and a card can fall between two of them.
+  // Null as columnOf says it, and for an archived card. The list alone can't tell: it comes in pages, and a card can
+  // fall between two of them.
   async function findCard(id: string): Promise<Card | null> {
     const card = (await listCards()).find((c) => c.id === id);
     if (card) return card;
     const task = await taskOnBoard(id);
-    if (task === null || !(await columns()).some(({ slug }) => slug === task.status)) return null;
+    if (task === null || await isArchived(task)) return null;
     throw new Error(`Kaneo's list of cards leaves out ${id}`);
   }
 
@@ -540,7 +558,7 @@ export function createBoard({ client, projectId, workspaceId, events = () => {},
   }
 
   return {
-    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createTask, createCard, getCard, findCard, columnOf, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
+    ensureColumns, arrangeColumns, deleteTodo, linkColumnsAndLabels, createTask, createCard, getCard, findCard, columnOf, whereIs, updateCard, moveCard, comment, editComment, timeEntry, timeEntries,
     rewriteDescription, label, unlabel, link, listCards, nextCard, comments, go, assign, history, columns, upload, download,
   };
 }
