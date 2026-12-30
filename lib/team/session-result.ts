@@ -6,6 +6,7 @@ import { firstLine, unredactedFailureText } from '../watch/text.ts';
 import type { Options } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import type { RoleOrder } from './card-types.ts';
+import { changesDuringRun } from './changes-during-run.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import type { CommitRange } from './core/decisions/history.ts';
 import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
@@ -197,7 +198,7 @@ function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Sess
     log = readLog(session, sessionId);
   } catch (err) {
     const why = whyLost(err);
-    // The hook writes its file before each Bash call, so with no file and no log the session ran no command.
+    // The hook writes its file before each Bash call and file edit, so with no file and no log the session ran no command.
     // It may still have loaded a skill.
     const ranNoCommand = err instanceof NothingLogged && !existsSync(snapshotsFile(session, sessionId));
     return { ...nothing, whyRunsWereLost: ranNoCommand ? null : why, whySkillsWereLost: why };
@@ -217,24 +218,31 @@ function firstReason(reasons: readonly (string | null)[]): string | null {
 function runsIn(log: SessionLog, sessionId: string, handoff: ProvenHandoff, session: Session): Run[] {
   const proof = handoff.kind === 'done' ? handoff.proof : [];
   const snapshots = proof.length > 0 ? readSnapshots(snapshotsFile(session, sessionId)) : new Map<string, Snapshot>();
-  return log.commands.map((logged) => runOf(logged, snapshots.get(logged.toolUseId), proof, session));
+  return log.commands.map((logged) => runOf(logged, snapshots, proof, session));
 }
 
 function runOf(
-  { command, exit }: LoggedCommand,
-  snapshot: Snapshot | undefined,
+  { toolUseId, command, exit, backgroundEndedAt }: LoggedCommand,
+  snapshots: ReadonlyMap<string, Snapshot>,
   proof: readonly CommandProof[],
   session: Session,
 ): Run {
-  if (snapshot === undefined)
-    return { command, exit, folder: null, problem: 'the snapshot hook failed or did not run' };
-  const { folder } = snapshot;
-  if ('problem' in snapshot) {
-    return { command, exit, folder, problem: gitErrorIn(redacted(snapshot.problem, session.options)) };
+  const snapshot = snapshots.get(toolUseId);
+  if (snapshot === undefined) {
+    return { command, exit, folder: null, duringRun: null, problem: 'the snapshot hook failed or did not run' };
   }
-  return isRunOf(proof, { command, folder }, session.worktree)
-    ? { command, exit, folder, changes: changesAround(snapshot.tree, session) }
-    : { command, exit, folder, problem: 'the handoff does not list it' };
+  const { folder } = snapshot;
+  const { worktree } = session;
+  const isListed = isRunOf(proof, { command, folder }, worktree);
+  const duringRun =
+    isListed && backgroundEndedAt !== null
+      ? changesDuringRun(worktree, { toolUseId, endedAt: backgroundEndedAt }, snapshots)
+      : null;
+  const run = { command, exit, folder, duringRun };
+  if ('problem' in snapshot) return { ...run, problem: gitErrorIn(redacted(snapshot.problem, session.options)) };
+  return isListed
+    ? { ...run, changes: changesAround(snapshot.tree, session) }
+    : { ...run, problem: 'the handoff does not list it' };
 }
 
 function changesAround(tree: string, { worktree, round }: Session): Changes {

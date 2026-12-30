@@ -28,7 +28,7 @@ export function envFileText({ composeProject }: { composeProject?: string } = {}
 }
 
 const snapshotHook = ({ worktree, file }: SnapshotPaths, nodePath: string) => ({
-  matcher: 'Bash',
+  matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit',
   hooks: [{
     type: 'command',
     command: `${nodeCommand(SNAPSHOT_BIN, nodePath)} --worktree ${shellWord(worktree)} --file ${shellWord(file)}`,

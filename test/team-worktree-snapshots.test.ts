@@ -8,6 +8,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -231,6 +232,28 @@ test("a hook that git fails gives git's own reason in one line, exits 1 and save
   assert.match(saved.problem, /^error: 'nested\/' does not have a commit checked out$/m);
 });
 
+// The clean filter runs when git reads the file.
+test('a snapshot holds a time from before the files are read', () => {
+  const { base, worktree, file, write, snapshot } = linkedWorktree();
+  const readMark = join(base, 'read');
+  git(worktree, 'config', 'filter.mark-read.clean', `sleep 0.05; touch '${readMark}'; cat`);
+  write('.gitattributes', 'new.txt filter=mark-read\n');
+  write('new.txt', 'new\n');
+  const start = Date.now();
+  snapshot();
+  const at = readSnapshots(file).get('toolu_1')?.at;
+  assert.ok(at !== undefined && at >= start && at < statSync(readMark).mtimeMs, `saved at ${at}`);
+});
+
+test('a snapshot git can not take holds its time too', () => {
+  const { worktree, file, snapshot } = linkedWorktree();
+  hermeticGit(['init', '-q', join(worktree, 'nested')]);
+  const start = Date.now();
+  assert.throws(snapshot, /nested/);
+  const at = readSnapshots(file).get('toolu_1')?.at;
+  assert.ok(at !== undefined && at >= start && at <= Date.now(), `saved at ${at}`);
+});
+
 test('a snapshot git can not take leaves no copy of the index behind', () => {
   const { worktree, records, file, snapshot } = linkedWorktree();
   hermeticGit(['init', '-q', join(worktree, 'nested')]);
@@ -245,8 +268,9 @@ test('no snapshots file reads as no snapshots', () => {
 
 for (const line of [
   '{"toolUseId":"toolu_2","tr',
-  '{"toolUseId":"toolu_2","folder":"/w"}',
-  '{"toolUseId":"toolu_2","tree":"4b825dc"}',
+  '{"toolUseId":"toolu_2","at":1,"folder":"/w"}',
+  '{"toolUseId":"toolu_2","at":1,"tree":"4b825dc"}',
+  '{"toolUseId":"toolu_2","folder":"/w","tree":"4b825dc"}',
   'null',
 ]) {
   test(`a broken line throws: ${line}`, () => {

@@ -144,8 +144,8 @@ test("the second-try case gives the reason that code gives for the first try's r
   const changes = { changedBeforeRun: ['test/greet.test.js'], differsInCommit: [], leftUncommitted: [] };
   const problem = proofProblem(read, {
     runs: [
-      { command: `npm test | tail -5; ${GREET_TEST}`, exit: 'failed', folder: '/w', changes },
-      { command: GREET_TEST, exit: 'passed', folder: '/w', changes },
+      { command: `npm test | tail -5; ${GREET_TEST}`, exit: 'failed', folder: '/w', changes, duringRun: null },
+      { command: GREET_TEST, exit: 'passed', folder: '/w', changes, duringRun: null },
     ],
     skills: ROLE_SPECS.engineer.skills,
     testFiles: ['test/greet.test.js'],

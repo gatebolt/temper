@@ -2,7 +2,7 @@ import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, statSyn
 import { runGit, safeGitEnv } from '../safe-git.ts';
 import { unredactedFailureText } from '../watch/text.ts';
 
-export type Snapshot = { folder: string } & ({ tree: string } | { problem: string });
+export type Snapshot = { folder: string; at: number } & ({ tree: string } | { problem: string });
 type SavedLine = Snapshot & { toolUseId: string };
 export type FileChange = { file: string; status: 'A' | 'D' | 'M' | 'T' };
 
@@ -15,14 +15,15 @@ type SnapshotToSave = { worktree: string; file: string; toolUseId: string; folde
 
 export function saveSnapshot({ worktree, file, toolUseId, folder }: SnapshotToSave): void {
   const save = (line: SavedLine) => appendFileSync(file, `${JSON.stringify(line)}\n`);
+  const at = Date.now();
   let tree: string;
   try {
     tree = treeOfChangingFiles(worktree, `${file}.${toolUseId}.index`);
   } catch (err) {
-    save({ toolUseId, folder, problem: unredactedFailureText(err) });
+    save({ toolUseId, folder, at, problem: unredactedFailureText(err) });
     throw err;
   }
-  save({ toolUseId, folder, tree });
+  save({ toolUseId, folder, at, tree });
 }
 
 // git add stops when a file it has listed is deleted before it gets there, as a command in the background can do.
@@ -69,10 +70,10 @@ export function readSnapshots(file: string): Map<string, Snapshot> {
 
 function parseSavedLine(line: string): SavedLine | null {
   try {
-    const { toolUseId, folder, tree, problem } = JSON.parse(line) as Record<string, unknown>;
-    if (typeof toolUseId !== 'string' || typeof folder !== 'string') return null;
-    if (typeof tree === 'string') return { toolUseId, folder, tree };
-    return typeof problem === 'string' ? { toolUseId, folder, problem } : null;
+    const { toolUseId, folder, at, tree, problem } = JSON.parse(line) as Record<string, unknown>;
+    if (typeof toolUseId !== 'string' || typeof folder !== 'string' || typeof at !== 'number') return null;
+    if (typeof tree === 'string') return { toolUseId, folder, at, tree };
+    return typeof problem === 'string' ? { toolUseId, folder, at, problem } : null;
   } catch {
     return null;
   }

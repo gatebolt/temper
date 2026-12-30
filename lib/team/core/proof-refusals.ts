@@ -1,4 +1,3 @@
-import { TIMEOUT_LONG_ENOUGH } from './own-result.ts';
 import type { CommandProof } from './types.ts';
 
 const LONGEST_END = 200;
@@ -28,8 +27,28 @@ function startAndEnd(text: string): string {
 
 // Cut to size here, so `logged` must be redacted already: half a secret would not be recognised.
 export function resultHidden({ command, mustExit }: CommandProof, logged: string): string {
-  const problem = `you ran "${startAndEnd(logged)}", which does not show the result of ${command}: run exactly ${command} in a call of its own`;
-  return mustExit === 'fail' ? `${problem}, ${WITH_THE_CODE_UNDONE}` : problem;
+  return withTheCodeUndone(
+    mustExit,
+    `you ran "${startAndEnd(logged)}", which does not show the result of ${command}: run exactly ${command} in a call of its own`,
+  );
+}
+
+function withTheCodeUndone(mustExit: CommandProof['mustExit'], runAgain: string): string {
+  return mustExit === 'fail' ? `${runAgain}, ${WITH_THE_CODE_UNDONE}` : runAgain;
+}
+
+export function filesChangedDuringRun({ command, mustExit }: CommandProof, files: readonly string[]): string {
+  return withTheCodeUndone(
+    mustExit,
+    `${command} does not count, as ${files.join(', ')} changed while it ran in the background: run it again and change no file until it ends. If the test itself writes them, delete them and run it in the foreground`,
+  );
+}
+
+export function filesMayHaveChangedDuringRun({ command, mustExit }: CommandProof): string {
+  return withTheCodeUndone(
+    mustExit,
+    `${command} does not count, as temper cannot tell whether files changed while it ran in the background: run it again and change no file until it ends`,
+  );
 }
 
 export function ranInAnotherFolder({ command }: CommandProof, found: string, given: string): string {
@@ -40,10 +59,10 @@ export function noRunCounts({ key }: CommandProof, whyNot: string): string {
   return `${key}: ${whyNot}`;
 }
 
-export function ranInBackground(proof: CommandProof): string {
+export function endNotRecorded(proof: CommandProof): string {
   return aboutProof(
     proof,
-    `ran in the background, so its result was not recorded: run it in the foreground, with a timeout ${TIMEOUT_LONG_ENOUGH}`,
+    'ran in the background and its end was not recorded: run it again, and wait for it to end before you hand over',
   );
 }
 
