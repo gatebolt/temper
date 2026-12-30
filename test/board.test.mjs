@@ -1018,6 +1018,33 @@ test('go readies a Backlog Chore with no parent that blocks a card in the tree, 
   assert.equal((await ok('card-get', { ref: users.id })).column, 'Backlog');
 });
 
+test('tree-check says what is wrong with a tree before the go, and changes nothing', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const initiative = await ok('card-create', { type: 'initiative', title: 'Short links', column: 'Grilling' });
+  const story = await ok('card-create', {
+    type: 'story', title: 'Add a link', description: '## Acceptance criteria\n\n- [ ] C1: it adds one', parent: initiative.id });
+  const sent = fake.requests.length;
+  const { problems, order, neverStart } = await ok('tree-check', { initiative: initiative.ticket });
+  assert.deepEqual(problems.map(({ card }) => card), ['KAN-1: Short links', 'KAN-1: Short links']);
+  assert.match(problems[0].happened, /no "## What you get" section/);
+  assert.match(problems[1].happened, /no last QA card/);
+  assert.deepEqual([order, neverStart], [[], ['KAN-2: Add a link']]);
+  assert.deepEqual(fake.requests.slice(sent).filter(({ method }) => method !== 'GET'), []);
+  const refused = await run('tree-check', { initiative: story.ticket });
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /KAN-2 is not an Initiative/);
+});
+
+test('card-create makes a QA card under its Epic', async () => {
+  await boot();
+  await ok('columns-ensure');
+  const epic = await ok('card-create', { type: 'epic', title: 'Links' });
+  const { ticket } = await ok('card-create', { type: 'qa', title: 'QA: e2e test of Links', parent: epic.id });
+  const qaCard = await ok('card-get', { ref: ticket });
+  assert.deepEqual([qaCard.type, qaCard.labels, qaCard.parentId], ['qa', ['type:qa'], epic.id]);
+});
+
 const BOT_EMAIL = 'ai-snr-dev@gatebolt.com';
 const botRoleRights = () => fake.state.roles.filter((r) => r.workspaceId === 'ws1' && r.role === 'ai-snr-dev')
   .map((r) => r.permission).sort();
