@@ -122,14 +122,14 @@ test('the hook command quotes paths with spaces and shell characters', async () 
   assert.deepEqual(words, [join(odd, 'node'), join(odd, 'temper-guard'), '--context', join(odd, 'ctx.json')]);
 });
 
-test('a third hook saves the files before each Bash command and each file edit, its paths quoted for the shell', () => {
+test('a third hook saves the files before each shell command and each file edit, its paths quoted for the shell', () => {
   const snapshots = { worktree: join(base, 'odd $dir "q" `x`'), file: join(base, 'a b.snapshots.jsonl') };
   const s = buildSettings({
     guardScript: 'temper-guard', contextFile: 'ctx.json', safetyNet, keyFile, contextTokens: 200_000, snapshots,
   });
   assert.equal(s.hooks.PreToolUse.length, 3);
   const { matcher, hooks: [{ type, command }] } = s.hooks.PreToolUse[2];
-  assert.deepEqual([matcher, type], ['Bash|Write|Edit|MultiEdit|NotebookEdit', 'command']);
+  assert.deepEqual([matcher, type], ['Bash|Monitor|PowerShell|Write|Edit|MultiEdit|NotebookEdit', 'command']);
   const words = execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(words, [process.execPath, join(realpathSync(ROOT), 'bin', 'temper-worktree-snapshot'),
     '--worktree', snapshots.worktree, '--file', snapshots.file]);

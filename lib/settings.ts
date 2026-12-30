@@ -19,7 +19,9 @@ const BASH_DENIES = [
 ];
 
 // Monitor and PowerShell run shell commands too.
-export const HOOK_MATCHER = 'Bash|Monitor|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit';
+const SHELL_TOOLS = 'Bash|Monitor|PowerShell';
+const EDIT_TOOLS = 'Write|Edit|MultiEdit|NotebookEdit';
+export const HOOK_MATCHER = `${SHELL_TOOLS}|Read|${EDIT_TOOLS}`;
 
 // Run by Claude Code before each Bash command of a card session.
 export function envFileText({ composeProject }: { composeProject?: string } = {}) {
@@ -28,7 +30,7 @@ export function envFileText({ composeProject }: { composeProject?: string } = {}
 }
 
 const snapshotHook = ({ worktree, file }: SnapshotPaths, nodePath: string) => ({
-  matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit',
+  matcher: `${SHELL_TOOLS}|${EDIT_TOOLS}`,
   hooks: [{
     type: 'command',
     command: `${nodeCommand(SNAPSHOT_BIN, nodePath)} --worktree ${shellWord(worktree)} --file ${shellWord(file)}`,
