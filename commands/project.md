@@ -406,7 +406,8 @@ The command ends here. Tell the user:
   it is building, and then builds and merges nothing in this project until the
   label is removed. `temper pause` on the VM pauses every project.
 - **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog,
-  outside the project. Put it under the Initiative to have it built with the rest.
+  outside the project. Put it under the Initiative and in Ready to have it built
+  with the rest.
 - **Scope:** small edits go straight on the board; a scope change goes through a
   re-grill, recorded on the Initiative. Cards In Progress or later are never
   changed mid-build.

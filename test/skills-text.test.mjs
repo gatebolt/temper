@@ -1003,6 +1003,7 @@ test('the README tells who builds each card type, and nothing temper ships waits
   const today = all.slice(all.indexOf('#### What temper builds today'), all.indexOf('#### Docs-only Chores'));
   for (const row of ['| Story, Improvement or Chore |', '| Bug | the Investigator', '| Chore with the label `docs-only` |']) assert.ok(today.includes(row), row);
   assert.match(today, /\*\*A Spike\*\* goes to Blocked until TEMPER-154/);
+  assert.match(today, /\*\*A QA card\*\* goes to Blocked until the second part of TEMPER-110/);
   const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n').filter(Boolean);
   assert.deepEqual(shipped.filter((f) => /TEMPER-129/.test(readFileSync(join(ROOT, f), 'utf8'))), []);
@@ -1104,12 +1105,23 @@ test('project asks about every vague word in a test, and checks the tree before 
 });
 
 const OUTDATED = /Record the design|single cards today|pauses (its|the whole) project/;
-const withoutSecondPart = (text) => text.replaceAll('second part of TEMPER-110', '');
+const SECOND_PART = /second part of TEMPER-110|- TEMPER-110: its second part/g;
+const shippedDocs = () => DOCS.map((file) => [file, readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ')]);
 
-test('no command or skill says that a project is not built, but for its QA cards', () => {
-  for (const file of DOCS.filter((name) => name !== 'README.md')) {
-    const text = readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ');
+test('no command, skill or the README says that a project is not built, but for its QA cards', () => {
+  for (const [file, text] of shippedDocs()) {
     assert.doesNotMatch(text, OUTDATED, file);
-    assert.doesNotMatch(withoutSecondPart(text), /TEMPER-110/, file);
+    assert.doesNotMatch(text.replace(SECOND_PART, '').replace('TEMPER-110 and the other numbers like it', ''), /TEMPER-110/, file);
   }
+});
+
+test('the README tells how a project is built, by whom, and what the user does', () => {
+  const all = readme();
+  const section = all.slice(all.indexOf('#### How a project is built'), all.indexOf('#### Docs-only Chores'));
+  const rows = [...section.matchAll(/\| ([^|]+) \| [^|]+ \|/g)].map(([, first]) => first).join('\n');
+  for (const type of ['Initiative', 'Epic', 'Story', 'Improvement', 'Bug', 'Chore', '`type:qa`']) assert.ok(rows.includes(type), type);
+  assert.match(section, /With the label `Paused` on the Initiative/);
+  assert.match(section, /temper doesn't read comments on it yet/);
+  assert.match(section, /temper never merges anything into main/);
+  assert.match(all, /keep both "Allow squash merging" and "Allow merge commits" on/);
 });

@@ -164,12 +164,11 @@ test("a card of the user's outside the project holds nothing up here, and temper
   const outside = { parentId: null, blockedBy: [], column: 'Backlog', labels: [] };
   const [initiative, ...cards] = planned({ 6: { blockedBy: ['id-20', 'id-21'] } });
   const usersCard = { ...cards[0], ...outside, id: 'id-20', number: 20, ticket: 'KAN-20', type: null };
-  const chore = { ...cards[0], ...outside, id: 'id-21', number: 21, ticket: 'KAN-21', type: 'chore' };
+  const chore = { ...cards[0], ...outside, id: 'id-21', number: 21, position: 21, ticket: 'KAN-21', type: 'chore' };
   const { problems, order, neverStart } = checkTree([initiative, ...cards, usersCard, chore], initiative);
   assert.deepEqual(problems, []);
   assert.deepEqual(neverStart, []);
-  assert.ok(ticketsIn(order).indexOf('KAN-21') < ticketsIn(order).indexOf('KAN-6'));
-  assert.ok(!ticketsIn(order).includes('KAN-20'));
+  assert.deepEqual(ticketsIn(order), ['KAN-2', 'KAN-4', 'KAN-21', 'KAN-6', 'KAN-7', 'KAN-8', 'KAN-9', 'KAN-10']);
 });
 
 test('the cards that are looked at stay as they are', () => {
