@@ -100,8 +100,9 @@ The written rules already forbid joined commands, and roles still slip. More wor
 - When temper cannot tell whether files changed, the run does not count.
 - A run that is ignored is not an error of temper's: the role gets a refusal that names the changed files and asks it to
   run the test again and wait for it to end before editing.
-- Files that a test itself writes, when they are not ignored, count as changes. A second run, with those files in place,
-  settles it.
+- Files that a test itself writes, when they are not ignored, count as changes. The refusal says to delete them and run
+  that test in the foreground, where the first run counts.
+- A change that one call makes and undoes again, such as with `git stash` and `git stash pop`, is not seen.
 
 ### Written rules
 

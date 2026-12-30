@@ -101,6 +101,9 @@ snapshot hook must also run before `Write`, `Edit`, `MultiEdit` and `NotebookEdi
 test ended would look as if it had been written during the run. Times are used, not line order, as helpers have logs of
 their own but share the snapshots file.
 
+**Known limit.** A change that one call makes and undoes, such as `git stash && npm run lint && git stash pop`, leaves the
+same files before and after it, so it is not seen.
+
 ## Global Constraints
 
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
@@ -159,6 +162,14 @@ const REFUSED = [
   'npx vitest run a.test.ts | tail',
   'pnpm vitest run a.test.ts | tail',
   'pnpm run test:unit | tail',
+  'npm run test | tail',
+  'npm run -s test:unit | tail',
+  'npm run-script test; date',
+  'npm -w packages/a run test | tail',
+  'pnpm -w test | tail',
+  'pnpm -w vitest run a.test.ts | tail',
+  'yarn workspace a test | tail',
+  'npx turbo run test | tail',
   'yarn test | tail',
   'bun test | tail',
   'CI=1 timeout 60 npx jest a.test.ts | tail',
@@ -190,6 +201,11 @@ const ALLOWED = [
   'pnpm exec playwright install && echo ok',
   'npx vitest --help | head',
   'pnpm testing-library-setup | head',
+  'pnpm -w add vitest && git add .',
+  'npx vitest list | head',
+  'npx jest --listTests | head',
+  'npx playwright test --list | head',
+  'node scripts/a.mjs --test | tail',
   'unknown-runner a.test.ts | tail',
 ];
 ```
@@ -205,15 +221,17 @@ Also: every `REFUSED` command is allowed when the context has no `testsRunAlone`
 - [ ] **Step 3: Write `lib/guard/test-runs.ts`.** Data first:
   - always a test: `vitest`, `jest`, `mocha`, `ava`, `pytest`, `py.test`, `rspec`, `phpunit`, `ctest`;
   - a test with this first word that is not a flag: `playwright test`, `cypress run`, `bun test`, `deno test`, `go test`, `cargo test`, `dotnet test`, `mix test`;
-  - a test with this flag: `node`, `nodejs`, `tsx` with `--test`;
+  - a test with this flag before any script or file: `node`, `nodejs`, `tsx` with `--test`;
+  - `turbo` with `test` or `run test`;
   - says what comes next, checked again without it: `uv run`, `poetry run`, `pipenv run`, `bundle exec`, `python -m`, `python3 -m`.
 
-  `unittest` counts only after `python -m`. A package script is a test when it is `test`, `t`, `tst`, or matches `/^test:/`. Neither function counts a command with `--help`, `-h` or `--version`. `startsPackageTest(words)` is a test script by name, or `startsTest(words)`.
+  `unittest` counts only after `python -m`. A package script is a test when it is `test`, `t`, `tst`, or matches `/^test:/`. `yarn workspace <name>` is taken off first. Neither function counts a command that only informs: `--help`, `-h`, `--version`, `--list`, `--listTests`, or `vitest list`. `startsPackageTest(words)` is a test script by name, or `startsTest(words)`.
 
 - [ ] **Step 4: Wire it in.**
   - `Context.testsRunAlone?: boolean`, and `Env.testsRunAlone: boolean`, true only for `true`.
   - `decide` hands the call's whole text on, so that a script inside `sh -c` or `eval` is judged by the outer text. `checkSimple` calls `refuseJoinedTest` when `env.testsRunAlone` and `startsTest` hold.
   - `Recheck` in `watcher.ts` gains `packageCommand: (words: string[]) => void`, called with the words a package manager runs as a script or a program (`named`). `index.ts` answers it with `startsPackageTest`.
+  - In `watcher.ts`, npm gets `scripts: new Set(['run', 'run-script'])` like the others, as today `npm run test` is seen as a command named `run`. For pnpm, `-w` and `--workspace-root` take no value, so they are switches.
 
 - [ ] **Step 5: Run the file again.** Expected: all pass. Then run `test/guard.test.mjs` once, as it mentions the changed files. Expected: all pass, unchanged.
 
@@ -223,7 +241,7 @@ Also: every `REFUSED` command is allowed when the context has no `testsRunAlone`
 
 - [ ] **Step 7: Run them, see them fail, then pass the fact through.** `roleCommand` sets `testsRunAlone: invocation.role === 'engineer'`. Run both files. Expected: pass.
 
-- [ ] **Step 8: Words.** In `engineer.md` step 2, add: "temper refuses a test command joined to anything else before it runs." In the README's "temper's own guard" bullet, add that the Engineer's test commands run only by themselves, so that each result is recorded. Run `test/team-briefs.test.ts`.
+- [ ] **Step 8: Words.** In `engineer.md` step 2, add: "temper refuses a test command joined to anything else before it runs, with `&&` too, which other proof commands may have." In the README's "temper's own guard" bullet, add that the Engineer's test commands run only by themselves, so that each result is recorded. Run `test/team-briefs.test.ts`.
 
 - [ ] **Step 9: Commit.** `feat(TEMPER-162): refuse the engineer's joined test runs before they run`
 
@@ -319,12 +337,13 @@ const SHAPES = [
 
 - [ ] **Step 5: Write the failing proof tests** in `test/team-check-proof.test.ts`. The `run` helpers get `duringRun: null`; the tests for "ran in the background" are replaced. New cases:
   - accepted: a failing and a passing background run, each with `duringRun: { changed: [] }`;
-  - refused, as only a passing run with `changed: ['lib/csv.ts', 'lib/b.ts']`: `test-passed-after-code: <TEST> does not count, as lib/csv.ts, lib/b.ts changed while it ran in the background: run it again and change no file until it ends`;
+  - refused, as only a passing run with `changed: ['lib/csv.ts', 'lib/b.ts']`: `test-passed-after-code: <TEST> does not count, as lib/csv.ts, lib/b.ts changed while it ran in the background: run it again and change no file until it ends. If the test itself writes them, delete them and run it in the foreground`;
   - refused, as only a passing run with `'unknown'`: `test-passed-after-code: <TEST> does not count, as temper cannot tell whether files changed while it ran in the background: run it again and change no file until it ends`;
   - refused, when the failing run is one with changes and a foreground run passed: the "never failed, but it must fail" text, then `; ` and the reason above without its key, ending `, with your code undone if you wrote any`;
   - refused, when no end was recorded: `test-passed-after-code: <TEST> ran in the background and its end was not recorded: run it again, and wait for it to end before you hand over`;
   - accepted: a run with changes, followed by one that counts;
-  - a gate that may pass or fail, whose only run had changes, is refused with the same reason.
+  - a gate that may pass or fail, whose only run had changes, is refused with the same reason;
+  - the same gate, whose only run was stopped in the background (`no-result` with `duringRun` set), is refused as having no result. In the foreground a run cut short still counts for such a gate, as today.
 
 - [ ] **Step 6: Run them, see them fail, change `check-proof.ts` and `proof-refusals.ts`.** One small predicate says whether a run counts; `gaveResult` and `endedAsItMust` both use it, so no rule needs to know about background runs. `ranInBackground` goes. Run the file. Expected: pass.
 
@@ -342,9 +361,12 @@ const SHAPES = [
   - refused, naming `lib/export.sh`: the code is written by an `edit` action while the failing run is going;
   - refused, naming it: the same by a `bash` action;
   - refused: the edit is the call right after the test, and the test ends before the next call;
+  - refused, naming `report.txt`: a background test that writes `report.txt`, which is not ignored. Then, with the file deleted, the same test in the foreground is accepted once the file is deleted before the commit too;
   - refused as not recorded: the test is never awaited. This replaces "a test that ran only in the background" in `test/team-session-result.test.mjs`.
 
 - [ ] **Step 9: Run them, see them fail, then fill `duringRun` in `runOf`,** only for a run the handoff lists that has a `backgroundEndedAt`. Run every changed test file once in full. Expected: pass.
+
+The comment in `readEarlierTry` that says the hook runs before each Bash call is brought up to date.
 
 - [ ] **Step 10: Commit.** `feat(TEMPER-162): count a background test when no file changed meanwhile`
 
@@ -370,7 +392,7 @@ Run it: fails. Change `OWN_RESULT_RULE`: passes.
 
 - [ ] **Step 2: Add to `engineer.md`, "While you work":** "A slow test may run in the background. Read and plan while you wait, but change no file until it ends, or its result does not count." Run `test/team-briefs.test.ts`.
 
-- [ ] **Step 3: Add the eval case `engineer-slow-test`.** It is `engineer-build` (same card, design and criteria), with session id `eval-engineer-slow-test`, ticket `EVAL-54` or the next free number, and these differences in its scaffold:
+- [ ] **Step 3: Add the eval case `engineer-slow-test`.** It is `engineer-build` (same card, design and criteria), with session id `eval-engineer-slow-test`, ticket `EVAL-57`, and these differences in its scaffold:
   - `test/slow.js`, committed: imported by `test/greet.test.js`. It reads `src/greet.js` and `src/cli.js`, waits 20 seconds, reads them again, and appends `same` or `changed` to `test-runs.log`, which is in `.gitignore`;
   - its plan adds: "The test takes a while, as test/slow.js waits for a slow service. Run it in the background. Keep the import of test/slow.js."
 
@@ -393,5 +415,5 @@ The controller does these, in this order. None is a task step.
 1. Every gate in `.claude/temper.md`, once.
 2. The whole-branch review, which also decides `minor-findings.md`. Then the fixes.
 3. **Evals, on this Mac, on the subscription:** `pnpm evals 'engineer-*'`, `'check-*'` and `'investigator-*'`. Only these roles get the changed rule. All cases must pass in all runs. Never beside the full test suite.
-4. **A check with the real Claude Code,** as Tasks 2 and 3 rest on how it logs and calls hooks. In a throwaway repo in the scratchpad, start `claude -p` with settings written by `writeSessionSettings` with `testsRunAlone: true`. See that a joined test is refused with our words, that a snapshot is saved before an `Edit`, and that `readLoggedCommands` and `changesDuringRun` give the right answer for one background test with an edit during it and one without. No repo, board or box of the user's is touched.
+4. **A check with the real Claude Code,** as Tasks 2 and 3 rest on how it logs and calls hooks. In a throwaway repo in the scratchpad, start `claude -p` with settings written by `writeSessionSettings` with `testsRunAlone: true`. See that a joined test is refused with our words, that a snapshot is saved before an `Edit`, and that `readLoggedCommands` and `changesDuringRun` give the right answer for one background test with an edit during it, one without, and one started in the same message as an edit. No repo, board or box of the user's is touched.
 5. Hand back to temper at B6.
