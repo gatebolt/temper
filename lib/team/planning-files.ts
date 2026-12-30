@@ -19,8 +19,7 @@ import {
   changedFinishedTask,
   droppedStartedTask,
   finishedTaskOutsideDesign,
-  planProblems,
-  readPlanLines,
+  readPlan,
   renumberedStartedTask,
   splitTaskProblems,
   type Plan,
@@ -140,20 +139,21 @@ function readCardPlan(
   const pieces = piecesPlannedBy(handoff, note, progress);
   const file = planPath(card.slug);
   const text = worktree.read(file);
-  const plan = text === null ? { unreadable: [NOT_COMMITTED] } : readPlanLines(text);
-  if ('unreadable' in plan) return refusedPlan(file, ofSplit, plan.unreadable);
   const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
   const cardType = builtAsIn(progress.events).type;
   const isSplitWrong = ofSplit.length > 0;
-  const problems = [
-    ...planProblems(plan, { cardType, designFiles: card.designFiles, criteria, mustCover, note }),
-    ...changedPlanProblems(plan.tasks, note, handoff, progress),
-    ...docsOwnerProblems(plan, { known: criteria, note, pieces, isSplitWrong, progress }),
-    ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(plan, pieces, note)),
-  ];
-  const { tasks, docsCriteria } = plan;
-  return ofSplit.length + problems.length === 0 ? { tasks, docsCriteria } : refusedPlan(file, ofSplit, problems);
+  const against = { cardType, designFiles: card.designFiles, criteria, mustCover, note };
+  const plan =
+    text === null
+      ? { problems: [NOT_COMMITTED] }
+      : readPlan(text, against, (written) => [
+          ...changedPlanProblems(written.tasks, note, handoff, progress),
+          ...docsOwnerProblems(written, { known: criteria, note, pieces, isSplitWrong, progress }),
+          ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(written, pieces, note)),
+        ]);
+  if ('problems' in plan) return refusedPlan(file, ofSplit, plan.problems);
+  return isSplitWrong ? refusedPlan(file, ofSplit, []) : plan;
 }
 
 function changedPlanProblems(

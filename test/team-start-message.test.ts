@@ -4,7 +4,6 @@ import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { showsOwnResult } from '../lib/team/core/own-result.ts';
-import { readPlan } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -19,6 +18,7 @@ import {
   type Role,
 } from '../lib/team/core/types.ts';
 import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
   (NoteFile | Record<never, never>);

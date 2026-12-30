@@ -1,17 +1,17 @@
-import { idsOf, isSameAs } from '../docs-criteria.ts';
-import { nobodyCovers, refusedFor, type PlanTask, type ReadPlan } from '../plan.ts';
+import { idsOf } from '../docs-criteria.ts';
+import { nobodyCovers, refusedFor, type PlanTask, type WrittenPlan } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
-import type { DocsCriterion, DoneHandoff, Note, Refusal } from '../types.ts';
+import type { DoneHandoff, Note, Refusal } from '../types.ts';
 import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
 import {
   criteriaOfSplit,
   hasWholeCardWorkStarted,
+  isInPiece,
   isWithin,
   piecesIn,
   plannedPieces,
   splitIn,
   tasksThatOwn,
-  type CardSplit,
   type PlannedPieces,
 } from './pieces.ts';
 
@@ -89,7 +89,7 @@ export function refusedPlan(file: string, ofSplit: readonly string[], problems: 
 
 // A criterion that nobody knows is a problem of the plan already, so a task is judged by its other ones.
 export function pieceTasksProblems(
-  { tasks, docsCriteria, section }: ReadPlan,
+  { tasks, docsCriteria, section }: WrittenPlan,
   pieces: PlannedPieces,
   note: Note | null,
 ): string[] {
@@ -111,7 +111,7 @@ function mixedTasks(after: readonly PlanTask[], { split, planned, progress }: Pl
   if (hasWholeCardWorkStarted(progress.events, split)) return [];
   const finished = numbersOf(finishedTasks(progress));
   const isInOnePiece = ({ criteria }: PlanTask) =>
-    planned.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
+    planned.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split.pieces));
   return after.filter((task) => !finished.has(task.n) && !isInOnePiece(task));
 }
 
@@ -131,20 +131,6 @@ function uncoveredPieceProblem(
   return left.length === 0 ? null : nobodyCovers(`${left.join(', ')} of the piece ${piece.name}`, note);
 }
 
-// The lines are of one criterion. One that the plan had before may stay, also when its piece was taken out since.
-export function isAddedForUnplannedPiece(
-  lines: readonly DocsCriterion[],
-  before: readonly DocsCriterion[],
-  { split, planned }: PlannedPieces,
-): boolean {
-  return lines.some(
-    (line) =>
-      !before.some(isSameAs(line)) &&
-      isInPiece(line.id, split) &&
-      !planned.some(({ criteria }) => criteria.includes(line.id)),
-  );
-}
-
 const numbersOf = (tasks: readonly PlanTask[]): ReadonlySet<number> => new Set(tasks.map(({ n }) => n));
 
 // Null when the card is not split. A report with a split plans the first piece.
@@ -156,8 +142,4 @@ export function piecesPlannedBy(handoff: DoneHandoff, note: Note | null, progres
   if (split === null) return null;
   const planned = plannedPieces(progress.events, split, { withNext: note?.reason === 'plan-piece' });
   return { split, planned, progress };
-}
-
-function isInPiece(id: string, { pieces }: CardSplit): boolean {
-  return pieces.some(({ criteria }) => criteria.includes(id));
 }

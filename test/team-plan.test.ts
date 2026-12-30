@@ -8,13 +8,13 @@ import {
   finishedTaskOutsideDesign,
   PLAN_TASK_LINES,
   readAcceptedPlan,
-  readPlan,
   refusalOf,
   renumberedStartedTask,
   splitTaskProblems,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
 import { planWith } from './helpers/follow-card.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 const AGAINST = {
   cardType: 'story',

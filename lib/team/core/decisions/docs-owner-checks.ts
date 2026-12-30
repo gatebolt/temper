@@ -3,8 +3,7 @@ import { LEAVE_PLAN, type Plan, type PlanTask } from '../plan.ts';
 import { isQuestionAboutCard } from '../roles/answer.ts';
 import type { DocsCriterion, Note } from '../types.ts';
 import { finishedTasks, type Progress } from './history.ts';
-import { tasksThatOwn, type PlannedPieces } from './pieces.ts';
-import { isAddedForUnplannedPiece } from './split-checks.ts';
+import { isInPiece, tasksThatOwn, type PlannedPieces } from './pieces.ts';
 
 // `known` are the criteria that the plan may name, and `progress` is from before the plan. Without `pieces` the card is
 // not split. A split that is wrong does not show which pieces are planned.
@@ -29,7 +28,7 @@ function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, pr
   const lines = linesOf(id, after.docsCriteria);
   const added = isQuestionAboutCard(note) ? newForWriter(id, lines, before) : [];
   if (added.length > 0) return added.map((what) => `${what} is new for the Tech writer, but ${LEAVE_PLAN}`);
-  if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(lines, before, pieces)) {
+  if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(id, lines, before, pieces)) {
     return [`for the Tech writer: ${id} is of a piece that is not planned yet`];
   }
   // As they were before the plan, since it must keep them so.
@@ -44,6 +43,17 @@ function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, pr
 function newForWriter(id: string, lines: readonly DocsCriterion[], before: readonly DocsCriterion[]): string[] {
   if (!idsOf(before).includes(id)) return [id];
   return lines.filter((line) => !before.some(isSameAs(line))).map(({ file }) => `${id} — ${file}`);
+}
+
+// A line that the plan had before may stay, also when its piece was taken out since.
+function isAddedForUnplannedPiece(
+  id: string,
+  lines: readonly DocsCriterion[],
+  before: readonly DocsCriterion[],
+  { split, planned }: PlannedPieces,
+): boolean {
+  const isUnplanned = isInPiece(id, split.pieces) && !isInPiece(id, planned);
+  return isUnplanned && lines.some((line) => !before.some(isSameAs(line)));
 }
 
 function linesOf(id: string, docsCriteria: readonly DocsCriterion[]): DocsCriterion[] {

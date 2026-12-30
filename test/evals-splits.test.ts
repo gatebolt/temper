@@ -8,13 +8,7 @@ import { criteriaOfPlan, piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { finishedTasks, startedTasks } from '../lib/team/core/decisions/history.ts';
 import { piecesPlannedBy, pieceTasksProblems, splitProblems } from '../lib/team/core/decisions/split-checks.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import {
-  changedFinishedTask,
-  readPlan,
-  refusalOf,
-  renumberedStartedTask,
-  splitTaskProblems,
-} from '../lib/team/core/plan.ts';
+import { changedFinishedTask, refusalOf, renumberedStartedTask, splitTaskProblems } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { readCases } from '../scripts/eval-files.ts';
@@ -22,7 +16,7 @@ import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
-import { withNothingRefused } from './helpers/read-plan.ts';
+import { readPlan, withNothingRefused } from './helpers/read-plan.ts';
 
 const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
 

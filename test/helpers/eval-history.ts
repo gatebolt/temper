@@ -9,12 +9,13 @@ import { splitToMake } from '../../lib/team/core/decisions/pieces.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
-import { readPlan, type Plan } from '../../lib/team/core/plan.ts';
+import type { Plan } from '../../lib/team/core/plan.ts';
 import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
 import { docsCriteriaNotes, noTestsPlannedNotes } from '../../lib/team/round.ts';
 import { LABEL } from '../../lib/workflow.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../../scripts/eval-case.ts';
 import { tempDir } from './temp-dir.ts';
+import { readPlan } from './read-plan.ts';
 
 export type CaseStart = { workspace: string; progress: Progress; step: RoleStep };
 

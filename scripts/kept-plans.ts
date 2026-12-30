@@ -10,7 +10,7 @@ import {
   splitProblems,
 } from '../lib/team/core/decisions/split-checks.ts';
 import { isOnSplitCard } from '../lib/team/core/note.ts';
-import { planProblems, readAcceptedPlan, readPlanLines, splitTaskProblems, type Plan } from '../lib/team/core/plan.ts';
+import { readAcceptedPlan, readPlan, splitTaskProblems, type Plan } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import type { DoneHandoff, Note, Refusal } from '../lib/team/core/types.ts';
 import type { EvalCase } from './eval-case.ts';
@@ -38,20 +38,19 @@ function keptPlanProblems(
 ): readonly string[] {
   const text = committedText(repo, 'HEAD', planPath(invocation.slug));
   if (text === null) return ['it is not committed'];
-  const plan = readPlanLines(text);
-  if ('unreadable' in plan) return plan.unreadable;
   const isForOnePiece = piecesIn(handoff) !== null || isOnSplitCard(invocation);
   const mustCover = isForOnePiece ? [] : facts.criteria;
   const { note } = invocation;
   const before = readAcceptedPlan(committedText(repo, EVAL_START, planPath(invocation.slug)) ?? '');
   const progress = { ...NOTHING_BUILT, plan: 'refused' in before ? null : before };
   const pieces = piecesPlannedBy(handoff, note, progress);
-  return [
-    ...planProblems(plan, { cardType: invocation.cardType, ...facts, mustCover, note }),
-    ...taskSplitProblems(before, plan, handoff, note),
-    ...docsOwnerProblems(plan, { known: facts.criteria, note, pieces, isSplitWrong, progress }),
-    ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(plan, pieces, note)),
-  ];
+  const against = { cardType: invocation.cardType, ...facts, mustCover, note };
+  const plan = readPlan(text, against, (written) => [
+    ...taskSplitProblems(before, written, handoff, note),
+    ...docsOwnerProblems(written, { known: facts.criteria, note, pieces, isSplitWrong, progress }),
+    ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(written, pieces, note)),
+  ]);
+  return 'problems' in plan ? plan.problems : [];
 }
 
 function taskSplitProblems(before: Plan | Refusal, plan: Plan, handoff: DoneHandoff, note: Note | null): string[] {

@@ -209,6 +209,10 @@ export function isWithin(criteria: readonly string[], piece: SplitPiece): boolea
   return criteria.every((id) => piece.criteria.includes(id));
 }
 
+export function isInPiece(id: string, pieces: readonly SplitPiece[]): boolean {
+  return pieces.some(({ criteria }) => criteria.includes(id));
+}
+
 const numberOf = (criterion: string): number => Number(criterion.slice(1));
 
 function tracksIn(events: Events, { at, pieces }: CardSplit): Track[] {

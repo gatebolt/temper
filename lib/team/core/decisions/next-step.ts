@@ -7,7 +7,7 @@ import { bugStep, rootCauseIn } from './bug-steps.ts';
 import { builtAsIn, ofThisRoute, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import { docsOnlyStep } from './docs-only-steps.ts';
-import { criteriaOfTechWriter, docsCriteriaFor, hasDocsToAnswer } from './docs-to-answer.ts';
+import { criteriaOfTechWriter, docsCriteriaFor, hasDocsToAnswer } from './docs-ownership.ts';
 import {
   changedNothing,
   droppedTasks,

@@ -3,11 +3,11 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { readPlan } from '../lib/team/core/plan.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 const ENGINEER = join(GENERATED_EVALS, 'engineer-no-tests');
 const SOUND_REASON = join(GENERATED_EVALS, 'reviewer-no-tests');

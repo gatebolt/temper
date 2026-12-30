@@ -19,10 +19,10 @@ export type PlanTask = {
 export type Plan = { tasks: readonly PlanTask[]; docsCriteria: readonly DocsCriterion[] };
 
 // With what is wrong with its section for the Tech writer. That stops no other check.
-export type ReadPlan = Plan & { section: Pick<DocsSection, 'problems' | 'refusedIds'> };
+export type WrittenPlan = Plan & { section: Pick<DocsSection, 'problems' | 'refusedIds'> };
 
 // Tasks may name any of `criteria`, and together must cover those in `mustCover`.
-type PlanAgainst = {
+export type PlanAgainst = {
   cardType: CardType;
   designFiles: string[] | null;
   criteria: readonly string[];
@@ -53,11 +53,17 @@ const MARKUP = /[`*]/g;
 const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
-export function readPlan(markdown: string, against: PlanAgainst): Plan | Refusal {
+// `moreProblems` are the checks that need the card's progress. They run only when every task line can be read.
+export function readPlan(
+  markdown: string,
+  against: PlanAgainst,
+  moreProblems: (plan: WrittenPlan) => readonly string[],
+): Plan | { problems: readonly string[] } {
   const plan = readPlanLines(markdown);
-  if ('unreadable' in plan) return refusedFor(plan.unreadable);
+  if ('unreadable' in plan) return { problems: plan.unreadable };
+  const problems = [...planProblems(plan, against), ...moreProblems(plan)];
   const { tasks, docsCriteria } = plan;
-  return refusalOf(planProblems(plan, against)) ?? { tasks, docsCriteria };
+  return problems.length > 0 ? { problems } : { tasks, docsCriteria };
 }
 
 // The card can have changed since a plan was accepted, so it is not held against the card again. An older plan can have
@@ -69,7 +75,7 @@ export function readAcceptedPlan(markdown: string): Plan | Refusal {
   return refusalOf(unreadable) ?? { tasks, docsCriteria: acceptedDocsCriteria(lines) };
 }
 
-export function readPlanLines(markdown: string): ReadPlan | Unreadable {
+function readPlanLines(markdown: string): WrittenPlan | Unreadable {
   const lines = linesOf(markdown);
   if ('unreadable' in lines) return lines;
   const { tasks, unreadable } = readTasks(lines);
@@ -79,7 +85,7 @@ export function readPlanLines(markdown: string): ReadPlan | Unreadable {
     : { tasks, docsCriteria, section };
 }
 
-export function planProblems({ tasks, docsCriteria, section }: ReadPlan, against: PlanAgainst): string[] {
+function planProblems({ tasks, docsCriteria, section }: WrittenPlan, against: PlanAgainst): string[] {
   const ofTasks = tasks.flatMap(({ criteria }) => criteria);
   return [
     ...section.problems,

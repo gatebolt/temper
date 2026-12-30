@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { docsOwnerProblems } from '../lib/team/core/decisions/docs-owner-checks.ts';
-import { readAcceptedPlan, readPlan, type Plan } from '../lib/team/core/plan.ts';
+import { readAcceptedPlan, type Plan } from '../lib/team/core/plan.ts';
 import type { DocsCriterion, Note } from '../lib/team/core/types.ts';
 import { planWith } from './helpers/follow-card.ts';
 import { PLAN_OF_THREE, TASK_1_FINISHED, taskFor } from './helpers/split-card.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 const AGAINST = {
   cardType: 'story',

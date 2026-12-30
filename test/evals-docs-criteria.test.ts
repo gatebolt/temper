@@ -6,13 +6,14 @@ import { planPath } from '../lib/team/core/card-files.ts';
 import { docsOwnerProblems } from '../lib/team/core/decisions/docs-owner-checks.ts';
 import { docsCriterionLine, DOCS_SECTION } from '../lib/team/core/docs-criteria.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { readPlan, refusalOf } from '../lib/team/core/plan.ts';
+import { refusalOf } from '../lib/team/core/plan.ts';
 import { docsCriteriaNotes } from '../lib/team/round.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 const TECH_LEAD = join(GENERATED_EVALS, 'tech-lead-docs-criterion');
 const TECH_WRITER = join(GENERATED_EVALS, 'tech-writer-given-criterion');
