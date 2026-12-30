@@ -49,7 +49,7 @@ A script that failed while it made a card or a comment may have done it all the 
 
 **Every NEEDS YOU of this test** is saved with `./u.sh needs.mjs <T> | tee <step>-needs.txt`. It must say `LAYOUT RIGHT` and `LINK RIGHT`. Then read it as the user: is it clear what happened, and what each choice does? `CHOICES` below means the bold titles of the choices, in order. The first one has `(recommended)`.
 
-**Not a fault, known already:** a new card's STATUS says `next: the Architect` until its first role starts, also on a Bug and a docs-only card. Branches are called `feat/<ticket>-…` for every type. A role can be refused a report once and do it again (`try 2 of 2`).
+**Not a fault, known already:** branches are called `feat/<ticket>-…` for every type. A role can be refused a report once and do it again (`try 2 of 2`).
 
 ## 1. Get ready (15 minutes)
 **1.1 The way in.** `./back.sh`. No sign-in should be needed. When it asks for one (Tailscale), or the box can't be reached for 15 minutes, stop here and report that: every step is `skipped`.
