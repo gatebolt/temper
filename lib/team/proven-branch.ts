@@ -6,7 +6,7 @@ import { openWorktree } from './card-worktree.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { criteriaOf } from './core/criteria.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
-import { routeIn } from './core/decisions/built-as.ts';
+import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
 import { criteriaThatCount, splitIn } from './core/decisions/pieces.ts';
 import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
 import type { Walk } from './core/decisions/walk-the-chain.ts';
@@ -56,12 +56,11 @@ export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromG
   if ('refused' in walk) return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch) };
   // A split card keeps the criteria that it was split by, whatever the card says since then.
   const isSplit = splitIn(walk.progress.events) !== null;
-  const criteria = isSplit ? criteriaThatCount(walk.progress, []) : criteriaOf(card.description);
+  const criteria = isSplit ? criteriaThatCount(walk.progress, []) : criteriaOnCard(card);
   if ('refused' in criteria) {
     return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
   }
-  const needsQa = routeIn(walk.progress.events) !== 'docs-only';
-  const settings = readRepoSettings(on.host, on.base, { needsQa });
+  const settings = readRepoSettings(on.host, on.base, { needsQa: needsQaFile(walk.progress.events) });
   if ('refused' in settings) {
     return { cannot: stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch) };
   }
@@ -70,6 +69,8 @@ export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromG
   const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles: walk.designFiles };
   return { onTeam, worktree, walk, reports, installCommand };
 }
+
+const criteriaOnCard = (card: Card): string[] | Refusal => (isOneRoleCard(card) ? [] : criteriaOf(card.description));
 
 // A role that goes on may have its draft on disk, which only an unclear place takes from it.
 function putPlanningBack(worktree: CardWorktree, { slug }: CardNames, { designText, planText, unclear }: Walk): void {

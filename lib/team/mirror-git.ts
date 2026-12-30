@@ -1,6 +1,9 @@
+import type { Card } from '../board.ts';
 import { userIdentity } from '../land.ts';
 import { isTicketBranch, runGit, ticketBranches } from '../safe-git.ts';
+import { isRunBranch } from '../workflow.ts';
 import type { NotTaken } from './card-types.ts';
+import { isOneRoleCard } from './core/decisions/built-as.ts';
 import type { ClonedRepo, OnBase } from './on-base.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
@@ -12,7 +15,12 @@ export function branchesOnGithub(repo: ClonedRepo): string[] {
   return inMirror(repo, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/').split('\n');
 }
 
-export function branchNamesOfCard(repo: ClonedRepo, ticket: string): { inClone: string[]; onGithub: string[] } {
+// A run without a pull request has a branch only in the clone, and the project branch has the Initiative's number too.
+export function branchNamesOfCard(
+  repo: ClonedRepo,
+  { ticket, type }: Pick<Card, 'ticket' | 'type'>,
+): { inClone: string[]; onGithub: string[] } {
+  if (isOneRoleCard({ type })) return { inClone: ticketBranches(repo.clone, ticket).filter(isRunBranch), onGithub: [] };
   const onGithub = branchesOnGithub(repo).filter((branch) => isTicketBranch(branch, ticket));
   return { inClone: ticketBranches(repo.clone, ticket), onGithub };
 }

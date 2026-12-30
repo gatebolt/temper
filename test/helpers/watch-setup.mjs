@@ -244,7 +244,7 @@ export const lastQaCard = (tickets, over = {}) =>
 
 // KAN-1 to KAN-6, and `extra` from KAN-7 on.
 export const project = (extra = []) => [
-  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] },
   { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
   { key: 'a', type: 'story', parent: 'epic' },
   { key: 'b', type: 'story', parent: 'epic' },

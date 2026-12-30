@@ -1,17 +1,26 @@
 // Which cards may be built, and in what order.
 import type { Card } from './board.ts';
-import { treeProblems } from './team/core/project/tree.ts';
-import { cardsAbove, COLUMN, COLUMNS, doneIds, holdsCards, isPaused, LABEL, ON_HOLD } from './workflow.ts';
+import { ticketsBelow, treeProblems } from './team/core/project/tree.ts';
+import { cardsAbove, COLUMN, COLUMNS, doneIds, holdsCards, isPaused, LABEL, ON_HOLD, TO_BE_BUILT } from './workflow.ts';
+
+// Its own run designs the project, before the first ticket below it.
+export function awaitsDesign(initiative: Card, cards: Card[]): boolean {
+  const { type, column, labels } = initiative;
+  if (type !== 'initiative' || !TO_BE_BUILT.has(column) || labels.includes(LABEL.designed)) return false;
+  return cardsAbove(initiative, cards).length === 0
+    && ticketsBelow(initiative, cards).some((ticket) => ticket.column === COLUMN.ready);
+}
 
 // Whether anything but its blockers holds a card up.
-function holdsUp(cards: Card[]): (card: Card) => boolean {
+function holdsUp(cards: Card[], awaiting: ReadonlySet<string>): (card: Card) => boolean {
   const heldByMistake = new Set(treeProblems(cards).map(({ holdsId }) => holdsId));
   return (card) => {
     const above = cardsAbove(card, cards);
     const withAbove = [card, ...above];
     if (withAbove.some(isPaused) || above.some(stopsAllBelow)) return true;
     if (card.type === 'qa' && hasUnfinishedBeside(card, cards)) return true;
-    return card.column === COLUMN.ready && withAbove.some(({ id }) => heldByMistake.has(id));
+    if (card.column !== COLUMN.ready) return false;
+    return withAbove.some(({ id }) => heldByMistake.has(id)) || above.some(({ id }) => awaiting.has(id));
   };
 }
 
@@ -28,7 +37,9 @@ const hasUnfinishedBeside = ({ parentId }: Card, cards: Card[]): boolean =>
 function tiersOf(cards: Card[]) {
   const done = doneIds(cards);
   const byId = new Map(cards.map((c) => [c.id, c]));
-  const isHeld = holdsUp(cards);
+  const awaiting = new Set(cards.filter((c) => awaitsDesign(c, cards)).map(({ id }) => id));
+  const isHeld = holdsUp(cards, awaiting);
+  const isBuilt = (c: Card) => !holdsCards(c) || awaiting.has(c.id);
   const unblocked = (c: Card) => c.blockedBy.every((id) => done.has(id));
   // Epic blockers are inherited by children.
   const epicFree = (c: Card) => { const parent = byId.get(c.parentId as string); return parent?.type !== 'epic' || unblocked(parent); };
@@ -36,7 +47,7 @@ function tiersOf(cards: Card[]) {
   // temper doesn't know (QA, say) matches no tier below.
   const ours = (c: Card) => c.type !== null && (COLUMNS as string[]).includes(c.column);
   const order = (a: Card, b: Card) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.number - b.number;
-  const eligible = cards.filter((c) => ours(c) && !holdsCards(c) && !c.labels.includes(LABEL.readyToLand)
+  const eligible = cards.filter((c) => ours(c) && isBuilt(c) && !c.labels.includes(LABEL.readyToLand)
     && unblocked(c) && epicFree(c) && !isHeld(c)).sort(order);
   return [
     eligible.filter((c) => c.column === COLUMN.inProgress),

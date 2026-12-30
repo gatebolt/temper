@@ -97,6 +97,8 @@ export function turnInWords(step: Step): string {
       return 'temper waits for a move of a sub-ticket';
     case 'land':
       return 'temper runs the gates';
+    case 'end-run':
+      return 'temper finishes this run';
     case 'ask-user':
       return 'temper asks you how to go on';
     case 'ask-question':

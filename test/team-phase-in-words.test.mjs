@@ -23,12 +23,22 @@ for (const [phase, words] of [
   [{ kind: 'making-sub-tickets' }, 'temper is making the sub-tickets'],
   [{ kind: 'between' }, 'temper is between two steps'],
   [{ kind: 'handing-over' }, 'temper is handing it over to landing'],
+  [{ kind: 'ending-run' }, 'temper is finishing the run'],
   [{ kind: 'closing' }, 'temper is stopping work on it'],
   [{ kind: 'finished' }, 'temper is stopping work on it'],
   [{ kind: 'claiming' }, 'temper is getting it ready'],
   [{ kind: 'checked-out' }, 'temper is getting it ready'],
 ]) {
   test(`${phase.kind}: ${words}`, () => assert.equal(doingInWords(phase), words));
+}
+
+for (const [phase, words] of [
+  [{ kind: 'running', round: ENGINEER }, 'the Engineer (task 2)'],
+  [{ kind: 'trying-again', round: ENGINEER }, 'between two tries of the Engineer (task 2)'],
+  [{ kind: 'waiting-for-claude', round: ENGINEER }, 'the Engineer (task 2), waiting for Claude'],
+  [{ kind: 'ending-run' }, 'finishing the run'],
+]) {
+  test(`who was last at work, ${phase.kind}: ${words}`, () => assert.equal(phaseInWords(phase), words));
 }
 
 test('making the sub-tickets that fails names those that are there', () => {

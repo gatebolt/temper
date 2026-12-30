@@ -12,7 +12,7 @@ const testsOf = (...tickets) => JOURNEYS_EXAMPLE.replace(/^Cards: .*$/m, `Cards:
 // Two Epics with two tickets and a QA card each, and the last QA card. `changes` are by the ids of the cards.
 function project(changes = {}) {
   return [
-    { id: 'init', type: 'initiative', column: 'In Progress' },
+    { id: 'init', type: 'initiative', column: 'In Progress', labels: ['designed'] },
     { id: 'epic', type: 'epic', parentId: 'init' },
     { id: 'a', parentId: 'epic' },
     { id: 'b', parentId: 'epic' },

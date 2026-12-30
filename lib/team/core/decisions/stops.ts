@@ -14,6 +14,7 @@ import {
   buildFromReady,
   CLOSE_PULL_REQUEST,
   CODE_NEEDED_CHOICES,
+  FINISH_YOURSELF,
   finishFrom,
   finishYourself,
   fixOnBranch,
@@ -151,6 +152,31 @@ export function notStarted(happened: string): NeedsYou {
     wayOn: WAY_ON.notStarted,
     choices: [buildFromReady(['Put that right']), BUILD_IT_YOURSELF],
   };
+}
+
+// For a run without a pull request, of which only its own computer had the branch.
+export function runStartsAgain(): NeedsYou {
+  return {
+    happened:
+      'temper no longer has its unfinished work on this card, which was only on the computer it ran on. ' +
+      'It starts again from the beginning, and reads your answers on this card.',
+    wayOn: WAY_ON.notStarted,
+    choices: [buildFromReady([])],
+  };
+}
+
+// Its branch was never on GitHub, and a new card would lack the tickets below this one.
+const NOT_FOR_ONE_ROLE_RUN: readonly string[] = [
+  FINISH_YOURSELF,
+  START_AGAIN.want,
+  FROM_NEW_CARD.want,
+  BUILD_IT_YOURSELF.want,
+];
+
+// For a run without a pull request.
+export function withoutBranchChoices(needs: NeedsYou): NeedsYou {
+  const [first, ...others] = needs.choices.filter(({ want }) => !NOT_FOR_ONE_ROLE_RUN.includes(want));
+  return { ...needs, choices: first === undefined ? [buildFromReady(['Put that right'])] : [first, ...others] };
 }
 
 export function worktreeFolderTaken(folder: string): NeedsYou {

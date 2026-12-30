@@ -2,6 +2,7 @@ import type { Card, Comment } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
 import type { StoppedCard } from '../team/card-types.ts';
+import { isRunOver } from '../team/core/decisions/built-as.ts';
 import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
 import { noWorkOfTeam, whyNothingIsLeft } from '../team/lost-work.ts';
 import { isFreedByMove } from '../team/piece-moves.ts';
@@ -133,6 +134,7 @@ async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: reado
 
 async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   const comments = await ctx.board.comments(card);
+  if (isRunOver(card)) return replyToIgnoredAnswer(o, ctx, card, comments);
   const place = placeOf(o, card, comments);
   if (isStopUntold(o, place, comments)) {
     if (!(await restoreAndBlock(o, m, ctx, card))) await sayNothingIsLeft(o, m, ctx, card, comments);
@@ -150,7 +152,7 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
   const branch = place?.branch ?? cardNames(card).branch;
-  const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(branch);
+  const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(card, branch);
   await holdOrBlock(o, m, ctx, card, { cannot });
 }
 

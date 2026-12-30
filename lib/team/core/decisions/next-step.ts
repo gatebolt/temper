@@ -32,6 +32,7 @@ import {
 import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
+import { oneRoleStep, type EndRun } from './one-role-steps.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
@@ -66,6 +67,7 @@ export type Step =
   | { kind: 'merge-base' }
   | { kind: 'clear-scratch' }
   | { kind: 'land' }
+  | EndRun
   | AskUser
   | { kind: 'ask-question'; question: OpenQuestion };
 
@@ -117,7 +119,8 @@ function planningStep(events: Events): RoleStep | null {
 }
 
 function stepWithoutQuestion({ plan, events }: Progress): Step {
-  if (routeIn(events) === 'docs-only') return stepOfDocsOnly(events);
+  const withoutPlan = stepWithoutPlan(events);
+  if (withoutPlan !== null) return withoutPlan;
   const planning = planningStep(events);
   if (planning !== null) return planning;
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
@@ -132,6 +135,18 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
     checkStep(events) ??
     landStep(events)
   );
+}
+
+// Null on a route with a plan.
+function stepWithoutPlan(events: Events): Step | null {
+  switch (routeIn(events)) {
+    case 'project-design':
+      return oneRoleStep(events);
+    case 'docs-only':
+      return stepOfDocsOnly(events);
+    default:
+      return null;
+  }
 }
 
 function stepOfDocsOnly(events: Events): Step {

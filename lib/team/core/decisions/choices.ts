@@ -4,7 +4,7 @@ import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
-export type ClashingType = Exclude<BuiltAs['type'], 'chore'>;
+export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project'>;
 
 const READY = `Move the card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
@@ -15,6 +15,7 @@ const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth g
 // .scratch/ since then does not conflict.
 const SCRATCH_AS_ON_MAIN =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+export const FINISH_YOURSELF = 'Finish it yourself';
 const REMOVE_DOCS_ONLY = `Remove the label \`${LABEL.docsOnly}\``;
 const TEAM_BUILDS_IT = 'the whole team builds it.';
 const STARTS_ON_CARD = 'temper starts on the card.';
@@ -165,7 +166,7 @@ export function fixOnBranch(branch: string): Choice {
 
 export function finishYourself(branch: string): Choice {
   return {
-    want: 'Finish it yourself',
+    want: FINISH_YOURSELF,
     steps: [`Finish the work on the branch ${branch} in your own clone. temper's README says how`],
     then: 'temper builds nothing more on this card.',
   };
@@ -173,7 +174,7 @@ export function finishYourself(branch: string): Choice {
 
 export function finishFrom(branch: string): Choice {
   return {
-    want: 'Finish it yourself',
+    want: FINISH_YOURSELF,
     steps: [
       `Take the branch ${branch} in your own clone, not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
       `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,

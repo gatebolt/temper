@@ -48,7 +48,7 @@ async function landed({ both = false, work = { 'first.txt': 'first\n' }, second 
   const t = await setup({
     mergesOnGithub: true,
     cards: [
-      { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+      { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] },
       { key: 'first', type: 'story', column: 'Backlog', parent: 'init', title: 'First' },
       { key: 'second', type: 'story', column: 'Backlog', parent: 'init', title: 'Second', ...second },
       lastQaCard(['first', 'second']),

@@ -18,9 +18,11 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 const ASK_AFTER_MS = 60_000;
 
 // Frees each card that the user has put right, and asks about each mistake that keeps a project from being built.
+// A run of an Initiative goes on although the tree has a mistake, and temper asks once the run is over.
 export async function askAboutTrees(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
+  const isOnRun = (id: string) => m.build?.card.id === id || m.stoppedCards.has(id);
   await freeCardsPutRight(o, ctx);
-  const problems = treeProblems(ctx.cards);
+  const problems = treeProblems(ctx.cards).filter(({ cardId }) => !isOnRun(cardId));
   forgetMistakesPutRight(m, ctx, problems);
   for (const problem of problems) {
     const card = cardById(ctx.cards, problem.cardId) as Card;

@@ -5,9 +5,9 @@ import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type Phase
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
-import { routeIn } from './core/decisions/built-as.ts';
+import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
-import { nextStep } from './core/decisions/next-step.ts';
+import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
@@ -20,6 +20,7 @@ import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
 import { makeNewCard } from './new-card.ts';
 import { onBase } from './on-base.ts';
+import { endRun } from './one-role-runs.ts';
 import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
@@ -49,14 +50,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return takeNextStep(build, ctx, phase);
     case 'asking-main':
       return lookAtMain(build, phase);
-    case 'handing-over':
-      return handOver(build, ctx);
-    case 'closing':
-      return close(build, ctx);
-    case 'finished':
-      return { phase };
     default:
-      return advanceRole(build, ctx, phase, isLastChance);
+      return advanceEndOrRole(build, ctx, phase, isLastChance);
   }
 }
 
@@ -72,6 +67,28 @@ type RolePhase = PhaseOf<
   | 'making-card'
   | 'making-sub-tickets'
 >;
+
+type EndPhase = PhaseOf<'handing-over' | 'ending-run' | 'closing' | 'finished'>;
+
+async function advanceEndOrRole(
+  build: Build,
+  ctx: Ctx,
+  phase: EndPhase | RolePhase,
+  isLastChance: boolean,
+): Promise<Advance> {
+  switch (phase.kind) {
+    case 'handing-over':
+      return handOver(build, ctx);
+    case 'ending-run':
+      return endRun(build, ctx);
+    case 'closing':
+      return close(build, ctx);
+    case 'finished':
+      return { phase };
+    default:
+      return advanceRole(build, ctx, phase, isLastChance);
+  }
+}
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
@@ -99,7 +116,10 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
 }
 
 async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> {
-  await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+  // An Initiative goes there when the user says go, and not at its claim.
+  if (!isOneRoleCard(card) || card.column !== COLUMN.inProgress) {
+    await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+  }
   // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
   await assignBot(o, ctx, card);
@@ -138,8 +158,7 @@ function settingsOnBase(
   { branch, onTeam, progress }: Build,
   ctx: Ctx,
 ): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
-  const needsQa = routeIn(progress.events) !== 'docs-only';
-  const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa });
+  const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa: needsQaFile(progress.events) });
   if ('refused' in settings) {
     return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }
@@ -179,7 +198,10 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
   const worktree = worktreeOf(build);
   const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
-  const step = nextStep(progress);
+  return takeStep(build, ctx, worktree, nextStep(progress));
+}
+
+async function takeStep(build: Build, ctx: Ctx, worktree: CardWorktree, step: Step): Promise<Advance> {
   switch (step.kind) {
     case 'run':
       return orderRole(build, step);
@@ -192,6 +214,8 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
       return dropFromBranch(build, step);
     case 'land':
       return { phase: { kind: 'handing-over' } };
+    case 'end-run':
+      return { phase: { kind: 'ending-run' } };
     case 'ask-user':
     case 'ask-question':
     case 'wait-for-sub-ticket':

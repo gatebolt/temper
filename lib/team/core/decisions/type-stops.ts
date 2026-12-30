@@ -1,6 +1,6 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import { builtAs, type Labelled } from './built-as.ts';
+import { builtAs, isOneRoleCard, type Labelled } from './built-as.ts';
 import {
   BUILD_IT_YOURSELF,
   buildFromReady,
@@ -44,7 +44,7 @@ const UNDER_ANOTHER_CARD: NeedsYou = {
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
   if (card.isUnderAnotherCard) return UNDER_ANOTHER_CARD;
-  return typeProblem(card) ?? clashProblem(card) ?? columnProblem(card.column);
+  return typeProblem(card) ?? clashProblem(card) ?? columnProblem(card);
 }
 
 export function typeProblem(card: Labelled): NeedsYou | null {
@@ -56,7 +56,7 @@ export function typeProblem(card: Labelled): NeedsYou | null {
 // Null too for a card that typeProblem stops.
 export function clashProblem(card: Labelled): NeedsYou | null {
   const type = builtAs(card)?.type;
-  if (type === undefined || type === 'chore' || !hasDocsOnly(card)) return null;
+  if (type === undefined || type === 'chore' || type === 'project' || !hasDocsOnly(card)) return null;
   return {
     happened: `This card has two labels that don't go together. ${MEANS[type]} docs-only means only text may change.`,
     wayOn: WAY_ON.notBuildable,
@@ -81,8 +81,8 @@ export function withoutKnownType(card: Labelled): NeedsYou {
 
 const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);
 
-function columnProblem(column: string): NeedsYou | null {
-  if (column === COLUMN.ready) return null;
+function columnProblem({ type, column }: BoardCard): NeedsYou | null {
+  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard({ type }))) return null;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,

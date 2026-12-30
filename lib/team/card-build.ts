@@ -17,7 +17,7 @@ import {
   pushCommits,
   readColumn,
 } from './closing.ts';
-import { eventsAtStart } from './core/decisions/built-as.ts';
+import { eventsAtStart, isOneRoleCard } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
@@ -104,7 +104,9 @@ function buildAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, left: LeftBy
     progress,
     isInstalled,
     worktree,
-    backup: comparison(onBase(ctx, base), card, worktree, prStore(o.paths.prs), wasOnGithub),
+    backup: isOneRoleCard(card)
+      ? null
+      : comparison(onBase(ctx, base), card, worktree, prStore(o.paths.prs), wasOnGithub),
     prUrl: story.prUrl,
   };
 }
@@ -159,7 +161,9 @@ function newBuild(
     ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
     files: sessionFiles(o, ctx.board, card),
     startBackup: (worktree, wasOnGithub) =>
-      backup(onBase(ctx, base), card, worktree, prStore(o.paths.prs), o.secrets, wasOnGithub),
+      isOneRoleCard(card)
+        ? null
+        : backup(onBase(ctx, base), card, worktree, prStore(o.paths.prs), o.secrets, wasOnGithub),
     phase: { kind: 'claiming' },
     onTeam: { ticket, slug, base, criteria, gates: settings.gates, designFiles: null },
     progress: { plan: null, events: [] },

@@ -10,7 +10,7 @@ export const COLUMN = Object.freeze({
 export const COLUMNS = Object.values(COLUMN);
 export const LABEL = Object.freeze({
   readyToLand: 'ready-to-land', wrapped: 'wrapped', paused: 'Paused', subTicket: 'sub-ticket',
-  docsOnly: 'docs-only',
+  docsOnly: 'docs-only', designed: 'designed',
 });
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.
@@ -62,6 +62,8 @@ export function cardsAbove(card: Card, cards: Card[]): Card[] {
 export const topOf = (card: Card, cards: Card[]): Card => cardsAbove(card, cards).at(-1) ?? card;
 
 export const isProjectBranch = (branch: string) => /^project\/./.test(branch);
+// Of a run without a pull request. Never pushed.
+export const isRunBranch = (branch: string) => /^run\/./.test(branch);
 
 // Cards go under one of these, and it is never built itself.
 export const holdsCards = ({ type }: Pick<Card, 'type'>): boolean => type === 'epic' || type === 'initiative';

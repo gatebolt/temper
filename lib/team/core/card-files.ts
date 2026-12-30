@@ -47,6 +47,11 @@ export function designPath(slug: string): string {
   return `${scratchDir(slug)}design.md`;
 }
 
+// Its folder is named after the branch, as renaming the Initiative keeps that.
+export function projectDesignPath(projectBranch: string): string {
+  return designPath(projectBranch.slice(projectBranch.indexOf('/') + 1).toLowerCase());
+}
+
 export function planPath(slug: string): string {
   return `${scratchDir(slug)}plan.md`;
 }

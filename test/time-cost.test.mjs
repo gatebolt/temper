@@ -25,7 +25,7 @@ test('adds up the whole tree, counting each session once', () => {
     ['KAN-5', 'Card 5', 'story', 'Done', '1 + 1 landing', '6m 7s', '1,926,662 / 30,583', '$2.13'],
     ['KAN-6', 'Card 6', 'chore', 'Done', '1 + 1 landing', '2m 46s', '1,467,226 / 18,465', '$1.38'],
     ['KAN-7', 'Card 7', 'chore', 'Backlog', '0', '0s', '—', '—'],
-    ['KAN-2', 'Card 2 (wrap-up)', 'initiative', 'In Review', '1', '1m 13s', '802,717 / 6,346', '$0.74'],
+    ['KAN-2', 'Card 2 (design)', 'initiative', 'In Review', '1', '1m 13s', '802,717 / 6,346', '$0.74'],
     ['**Total**', '', '', '', '4 + 3 landings', '12m 12s', '5,078,599 / 70,024', '$5.45'],
   ]);
 });
@@ -52,7 +52,7 @@ test("an epic's own sessions are in its subtotal and in the total, once; nested 
     ['KAN-2', "Card 2 (subtotal, with the epic's own sessions)", '3', '$3.00'],
     ['KAN-3', 'Card 3', '1', '$1.00'],
     ['KAN-4', 'Card 4', '1', '$1.00'],
-    ['KAN-1', 'Card 1 (wrap-up)', '0', '—'],
+    ['KAN-1', 'Card 1 (design)', '0', '—'],
     ['**Total**', '', '3', '$3.00'],
   ]);
 });
@@ -60,7 +60,7 @@ test("an epic's own sessions are in its subtotal and in the total, once; nested 
 test("entries a person logged are left out, and a title can't break the table", () => {
   const cards = [card(1, 'initiative', null, { title: 'a | b\\\nc' })];
   const [row] = rowsOf(cards, { c1: [{ duration: 900, description: 'reviewed it' }, { duration: 9, description: null }] });
-  assert.deepEqual([row[1], row[4], row[5]], ['a \\| b\\\\ c (wrap-up)', '0', '0s']);
+  assert.deepEqual([row[1], row[4], row[5]], ['a \\| b\\\\ c (design)', '0', '0s']);
 });
 
 test('the section is added once, then replaced in place, and the rest is left alone', () => {

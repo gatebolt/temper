@@ -31,6 +31,7 @@ import { rollUps } from './roll-ups.ts';
 import { forgetWaysOn, resumeInitiatives } from './initiatives.ts';
 import { dropGoneBlockers } from './gone-blockers.ts';
 import { askAboutTrees } from './project-tree.ts';
+import { settleDesigns } from './settle-designs.ts';
 import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
@@ -92,6 +93,7 @@ async function getReadyToClaim(
   stopIfUpdated(o, m);
   await eachBoard(async (ctx) => {
     await dropGoneBlockers(o, m, ctx);
+    await settleDesigns(o, m, ctx, notToClaim);
     await blockCutOffCards(o, m, ctx, notToClaim);
   });
   if (o.signal?.aborted) return false;

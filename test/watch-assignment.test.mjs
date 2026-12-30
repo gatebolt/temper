@@ -93,7 +93,7 @@ test('a card moving to In Review is handed back the same way', async () => {
 test('a project card goes back to whoever said go on the project', async () => {
   const t = await setup({
     cards: [
-      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it', createdBy: 'u_owner' },
+      { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it', createdBy: 'u_owner', labels: ['designed'] },
       { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot' },
       lastQaCard(['a']),
     ] });

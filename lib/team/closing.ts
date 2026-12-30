@@ -7,6 +7,7 @@ import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
+import { isOneRoleRun } from './core/decisions/built-as.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
 import { pieceOfAsker } from './core/decisions/piece-of-work.ts';
@@ -67,11 +68,10 @@ export async function isInDone(build: Build, board: Board): Promise<boolean> {
 // In Done it only says what GitHub lacks.
 export async function pushUnlessDone(build: Build, ctx: Ctx): Promise<BackupResult> {
   const { o, card, worktree, backup, onTeam } = build;
-  if (worktree === null || !(await isInDone(build, ctx.board))) return pushCommits(build);
-  const wasOnGithub = backup?.wasOnGithub() ?? false;
+  if (worktree === null || backup === null || !(await isInDone(build, ctx.board))) return pushCommits(build);
   return pushCommits({
     ...build,
-    backup: comparison(onBase(ctx, onTeam.base), card, worktree, prStore(o.paths.prs), wasOnGithub),
+    backup: comparison(onBase(ctx, onTeam.base), card, worktree, prStore(o.paths.prs), backup.wasOnGithub()),
   });
 }
 
@@ -148,11 +148,13 @@ export function leaveWorktree(build: Build): WorktreeAtStop {
   return { tip: build.tipAtLastStop ?? after, notCommitted: filesLeft(build), whyNotSaved, isTipMoved };
 }
 
-function saySaved({ steps, worktree, atStop, openRound, isWorkSaved }: Build, lastPush: BackupResult): void {
+function saySaved(build: Build, lastPush: BackupResult): void {
+  const { steps, worktree, atStop, openRound, isWorkSaved, progress } = build;
   if (worktree === null || atStop === null) return;
   const lines = savedInWords(atStop, lastPush, {
     hadRole: openRound !== null,
     isWorkSaved,
+    isLocal: isOneRoleRun(progress.events),
     folder: worktree.path,
   });
   lines.forEach(steps.say);

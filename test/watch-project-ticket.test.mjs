@@ -11,7 +11,7 @@ import { waitFor } from './helpers/wait-for.mjs';
 import { git, lastQaCard, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 const PROJECT = 'project/KAN-2-ship-it';
-const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' };
+const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] };
 const SECOND_BRANCH = 'feat/KAN-3-import-csv';
 const NOTES = 'notes.txt';
 const LEAVES_WORK = [writeFile(NOTES, 'half done'), commit(NOTES), HANG];

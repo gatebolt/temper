@@ -846,6 +846,8 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
+  runStartsAgain: ['none', [stops.runStartsAgain()]],
+  withoutBranchChoices: ['ready', [stops.withoutBranchChoices(stopped('It failed.', BRANCH))]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
   pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.', 'main')]],
@@ -909,6 +911,17 @@ test('every way a card can stop is looked at here', () => {
     exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
     [],
   );
+});
+
+test('without a branch on GitHub, each stop still has a choice, and none finishes by hand or needs a new card', () => {
+  for (const [name, [, everyNeed]] of Object.entries(EVERY_STOP)) {
+    for (const needs of everyNeed) {
+      assert.ok(needs);
+      const { choices } = stops.withoutBranchChoices(needs);
+      assert.ok(choices.length > 0, name);
+      assert.doesNotMatch(JSON.stringify(choices), /\/temper:work|new card|in your own clone/, name);
+    }
+  }
 });
 
 const GOES_ON = /goes on|tries again|decides itself|follows/;

@@ -3,10 +3,8 @@ import { partyInWords, taskText } from './core/parties.ts';
 import { workerOf, type Round } from './round.ts';
 
 export function phaseInWords(phase: Phase): string {
-  if (phase.kind === 'trying-again') return `between two tries of ${workerOf(phase.round)}`;
-  if (phase.kind === 'waiting-for-claude') return `${workerOf(phase.round)}, waiting for Claude`;
   const round = roundOf(phase);
-  if (round !== null) return workerOf(round);
+  if (round !== null) return roundInWords(phase.kind, workerOf(round));
   switch (phase.kind) {
     case 'installing':
       return 'the install';
@@ -20,12 +18,19 @@ export function phaseInWords(phase: Phase): string {
       return 'between two steps';
     case 'handing-over':
       return 'handing over to landing';
+    case 'ending-run':
+      return 'finishing the run';
     case 'closing':
     case 'finished':
       return 'stopping';
     default:
       return 'getting ready';
   }
+}
+
+function roundInWords(kind: Phase['kind'], worker: string): string {
+  if (kind === 'trying-again') return `between two tries of ${worker}`;
+  return kind === 'waiting-for-claude' ? `${worker}, waiting for Claude` : worker;
 }
 
 // For the line that says what temper stops: "KAN-1 is being built: the Engineer is on task 2."
@@ -45,6 +50,8 @@ export function doingInWords(phase: Phase): string {
       return 'temper is between two steps';
     case 'handing-over':
       return 'temper is handing it over to landing';
+    case 'ending-run':
+      return 'temper is finishing the run';
     case 'closing':
     case 'finished':
       return 'temper is stopping work on it';

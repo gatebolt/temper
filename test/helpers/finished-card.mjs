@@ -13,7 +13,7 @@ import { lastQaCard, setup, story } from './watch-setup.mjs';
 
 // The project of a finished card that is held `inProject`.
 export const PROJECT = 'project/KAN-2-ship-it';
-const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' };
+const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] };
 
 export const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
 

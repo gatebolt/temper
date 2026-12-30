@@ -4,6 +4,7 @@ import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
+import { projectDesignRules } from './project/design-rules.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
@@ -294,6 +295,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   architect: (invocation) => {
     if (isAboutPlace(invocation.note)) return lookRule(invocation);
     return paragraphs(
+      ...(invocation.cardType === 'project' ? projectDesignRules(invocation) : []),
       isAnswered(invocation.note) && hasNoDesign(invocation) ? ANSWER_WITHOUT_DESIGN_RULE : designRules(invocation),
       decisionRule(invocation),
       changesForAnswerRule(invocation),

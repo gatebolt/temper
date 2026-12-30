@@ -109,7 +109,8 @@ const tableOf = (description) => Object.fromEntries(description.split('\n').filt
 test("the Initiative's description adds up the time and cost of its whole tree", async () => {
   const t = await setup({
     cards: [
-      { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', description: 'The ask.\n\n## Notes\n\nKeep me.' },
+      { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'],
+        description: 'The ask.\n\n## Notes\n\nKeep me.' },
       { key: 'epic', type: 'epic', column: 'Backlog', title: 'Checkout', parent: 'init' },
       { key: 'a', type: 'story', title: 'Pay', parent: 'epic' },
       { key: 'b', type: 'story', column: 'Done', title: 'Refund', parent: 'epic' },
@@ -164,7 +165,8 @@ test("the Initiative's description adds up the time and cost of its whole tree",
 });
 
 describe('a card of an Initiative that is Blocked at its claim', () => {
-  const claimed = () => setup({ cards: [{ key: 'init', type: 'initiative', column: 'In Progress', description: 'The ask.' },
+  const claimed = () => setup({ cards: [
+    { key: 'init', type: 'initiative', column: 'In Progress', labels: ['designed'], description: 'The ask.' },
     { key: 's', type: 'story', parent: 'init' }, lastQaCard(['s'])] });
 
   test('is Blocked in the time and cost table too, with no land', async () => {
@@ -200,7 +202,7 @@ describe('a card of an Initiative that is Blocked at its claim', () => {
 
 test('a build that finishes brings the table of its Initiative up to date', async () => {
   const t = await setup({ cards: [story({ position: 1, parent: 'init' }),
-    { key: 'init', type: 'initiative', column: 'In Progress' }, lastQaCard(['s'])] });
+    { key: 'init', type: 'initiative', column: 'In Progress', labels: ['designed'] }, lastQaCard(['s'])] });
   assert.equal(await runCycle(t.opts), 'ran');
   await finishCard(t.opts);
   assert.equal(await t.column('s'), 'Blocked');

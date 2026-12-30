@@ -10,7 +10,7 @@ import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts'
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
-import { builtAs, builtAsIn } from './core/decisions/built-as.ts';
+import { builtAs, builtAsIn, isOneRoleCard } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { leftToUser, notStarted, withDetails } from './core/decisions/stops.ts';
 import { whyNotBuildable } from './core/decisions/type-stops.ts';
@@ -18,6 +18,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { lostBranch } from './lost-work.ts';
+import { factsOfRun } from './one-role-runs.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { endLastBuild, holdOrBlock, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
@@ -94,17 +95,18 @@ async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promis
 // A new build in place of the team's lost work is the user's to ask for.
 async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   const facts = await factsOrProblem(o, ctx, card);
-  if ('happened' in facts) return facts;
+  if ('happened' in facts || isOneRoleCard(card)) return facts;
   return lostBranch(o, ctx, card, await ctx.board.comments(card)) ?? facts;
 }
 
 async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   try {
     const { type, labels, column } = card;
-    const place = { column, isUnderAnotherCard: isUnderAnotherCard(card, ctx.cards, ctx.subTickets) };
+    const isOneRole = isOneRoleCard(card);
+    const place = { column, isUnderAnotherCard: !isOneRole && isUnderAnotherCard(card, ctx.cards, ctx.subTickets) };
     const notBuildable = whyNotBuildable({ type, labels, ...place });
     if (notBuildable !== null) return notBuildable;
-    const criteria = criteriaOf(card.description);
+    const criteria = isOneRole ? [] : criteriaOf(card.description);
     if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));
     return await repoFactsOrProblem(o, ctx, card, criteria);
   } catch (err) {
@@ -120,7 +122,8 @@ async function repoFactsOrProblem(
   criteria: string[],
 ): Promise<CardFacts | NeedsYou> {
   ctx.host.fetch();
-  const branch = existingBranch(ctx, card.ticket);
+  if (isOneRoleCard(card)) return factsOfRun(o, ctx, card);
+  const branch = existingBranch(ctx, card);
   if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
   const base = await baseOf(o, ctx, card);
   const settings = readRepoSettings(ctx.host, base, { needsQa: !builtAs(card)?.docsOnly });

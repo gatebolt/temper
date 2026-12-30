@@ -24,7 +24,7 @@ export const ROLE_NAMES: Record<Role, string> = {
   investigator: 'Investigator',
 };
 export type TaskRef = number | 'card';
-export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
+export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'project';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';
 export type QaLevel = 1 | 2 | 3;
 export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };

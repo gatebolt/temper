@@ -413,7 +413,7 @@ describe('on a new computer', () => {
   ]) {
     test(`a ticket whose pull request goes into ${base} is recorded so, whatever project its card is in now`, async () => {
       const t = await readyCard({ others: [
-        { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }, lastQaCard(['s']),
+        { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] }, lastQaCard(['s']),
       ] });
       fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
       setPullRequest(t, { base });

@@ -2,7 +2,9 @@ import type { Card } from '../board.ts';
 import { buildQueue, pickAcross } from '../build-queue.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { claimCard } from '../team/claim.ts';
+import { isOneRoleCard } from '../team/core/decisions/built-as.ts';
 import { nextStep } from '../team/core/decisions/next-step.ts';
+import { treeProblems } from '../team/core/project/tree.ts';
 import { goesBackToTeam, goesOnSoon, waitsForCard, waitsForResume } from '../team/core/ticket/story-changes.ts';
 import type { CardStory } from '../team/core/ticket/story.ts';
 import { workToGoOn } from '../team/finished-cards.ts';
@@ -149,7 +151,7 @@ const withFailedInReview = (failed: ReadonlySet<string>, cards: Card[]) =>
 async function claim(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
   let isClaimed = true;
   await onBoard(o, m, ctx, async () => {
-    isClaimed = await isFreeWithItsParents(o, ctx, card);
+    isClaimed = await isFreeWithItsParents(o, m, ctx, card);
     if (!isClaimed) return;
     isClaimed = await onCard(o, card.ticket, async () => {
       m.build = await claimCard(o, m, ctx, card);
@@ -160,15 +162,21 @@ async function claim(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<bo
 }
 
 // The list that the card was picked from can lack a parent of it that is Paused, Blocked or waits for another card.
-async function isFreeWithItsParents(o: CycleOptions, ctx: Ctx, card: Card): Promise<boolean> {
+async function isFreeWithItsParents(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
   let isFree = false;
   await onCard(o, card.ticket, () =>
     unlessItFails(o, card, async () => {
       await listMissingParents(ctx, card);
-      isFree = buildQueue(ctx.cards).some(({ id }) => id === card.id);
+      isFree = buildQueue(ctx.cards).some(({ id }) => id === card.id) && !isHeldByMistake(m, ctx.cards, card);
     }),
   );
   return isFree;
+}
+
+// The queue has an Initiative all the same, as a run of it that was cut off is found there.
+function isHeldByMistake(m: Memo, cards: Card[], { id, type }: Card): boolean {
+  const isToStart = isOneRoleCard({ type }) && !m.stoppedCards.has(id);
+  return isToStart && treeProblems(cards).some(({ holdsId }) => holdsId === id);
 }
 
 // For a watcher that ends. When Kaneo cannot be told, the card is still In Progress, and the next start Blocks it.

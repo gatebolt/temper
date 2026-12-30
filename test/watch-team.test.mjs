@@ -403,7 +403,7 @@ describe('what is offered to the team', () => {
 
   test('a card inside an Epic, and no Epic or Initiative that is only rolled up', async () => {
     const t = await setup({ gates: GATE, script: { 'KAN-3 architect card': [HANG] }, cards: [
-      { key: 'init', type: 'initiative', column: 'In Progress' },
+      { key: 'init', type: 'initiative', column: 'In Progress', labels: ['designed'] },
       { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
       story({ parent: 'epic' }),
       lastQaCard(['epic'], { tests: ['s'] }),

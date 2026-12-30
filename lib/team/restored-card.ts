@@ -20,12 +20,12 @@ import { saveWorkLeft } from './closing.ts';
 import { attachLogOfCutOffRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
-import { eventsAtStart } from './core/decisions/built-as.ts';
+import { eventsAtStart, isOneRoleCard } from './core/decisions/built-as.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
 import { clashProblem, typeProblem } from './core/decisions/type-stops.ts';
 import { walkTheChain, walkWithoutProgress, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { CANNOT_TELL } from './core/ticket/built-so-far.ts';
-import { wayOnIn, type NeedsYou } from './core/ticket/needs-you.ts';
+import { inOneLine, wayOnIn, type NeedsYou } from './core/ticket/needs-you.ts';
 import { promisesNeedsYou, stoppedLines, type Now } from './core/ticket/progress.ts';
 import { readProgress, type RecordedPlace } from './core/ticket/read-progress.ts';
 import { temperStopped } from './core/ticket/story-changes.ts';
@@ -38,7 +38,7 @@ import { opened, orCannot, provenBranch, type Cannot } from './proven-branch.ts'
 import { redactedComments } from './pull-request-replies.ts';
 import { tryToUnlabel } from './role-labels.ts';
 import { sessionFiles } from './session-files.ts';
-import { redactedAll } from './session-result.ts';
+import { redacted, redactedAll } from './session-result.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
 import { logWalk, whereItGoesOn } from './walk-in-log.ts';
 
@@ -64,6 +64,15 @@ const NOTHING: Now = { kind: 'temper' };
 // What temper knew of a card before it ended, from the card and its branch. Null when the team has nothing to go on
 // from.
 export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promise<Restored | null> {
+  const restored = await restoreFromBranch(o, ctx, card);
+  if (restored === null || 'stopped' in restored || !isOneRoleCard(card)) return restored;
+  // Such a run just starts again: what is lost of it is not worth a question.
+  const why = inOneLine(redacted(restored.cannot.happened, o));
+  o.noteOnce(`${card.ticket} watch: note — temper starts its run again: ${why}`);
+  return null;
+}
+
+async function restoreFromBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise<Restored | null> {
   const toLookAt = await branchesToLookAt(o, ctx, card);
   if (toLookAt === null) return null;
   const { on, branches } = toLookAt;
@@ -142,11 +151,11 @@ async function sayItStopped(
 // Null when there are none, and when the repo cannot be read: the claim says what is wrong with it.
 async function branchesToLookAt(o: CycleOptions, ctx: Ctx, card: Card): Promise<ToLookAt | null> {
   try {
-    const { inClone, onGithub } = branchNamesOfCard(ctx, card.ticket);
+    const { inClone, onGithub } = branchNamesOfCard(ctx, card);
     // Asking for the base can make a project branch, which a card without work does not need yet.
     if (inClone.length + onGithub.length === 0) return null;
     const on = onBase(ctx, await baseOf(o, ctx, card));
-    const branches = branchesOfCard(on, card.ticket).filter((branch) => mayBeOfTeam(o, card, branch));
+    const branches = branchesOfCard(on, card).filter((branch) => mayBeOfTeam(o, card, branch));
     return branches.length === 0 ? null : { on, branches };
   } catch (err) {
     if (failureForTheWatcher(err) !== null) throw err;
