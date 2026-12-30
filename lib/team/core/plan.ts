@@ -44,7 +44,7 @@ export const PLAN_TASK_LINES: readonly string[] = [
 ];
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
-const MARKUP = /[`*]/;
+const MARKUP = /[`*]/g;
 const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
@@ -234,9 +234,8 @@ function readList(n: number, lines: readonly string[], key: ListKey): { entries:
   const line = readFixedLine(n, lines, key);
   if ('unreadable' in line) return line;
   const written = line.value.split(',').map((entry) => entry.trim());
-  const marked = key === 'Criteria' ? [] : written.filter((entry) => MARKUP.test(entry));
-  const plain = written.filter((entry) => !marked.includes(entry));
-  const entries = key === 'Criteria' ? plain : plain.map(repoPath);
+  const marked = key === 'Criteria' ? [] : written.filter((entry) => withoutMarkup(entry) !== entry);
+  const entries = key === 'Criteria' ? written : written.map((entry) => repoPath(withoutMarkup(entry)));
   const problems = [
     ...(written.includes('') ? ['is a comma-separated list with no empty entry'] : []),
     ...[...new Set(marked)].map((entry) => `takes plain paths, not markup: ${entry}`),
@@ -245,6 +244,10 @@ function readList(n: number, lines: readonly string[], key: ListKey): { entries:
   return problems.length === 0
     ? { entries }
     : { unreadable: problems.map((problem) => `task ${n}: "- ${key}:" ${problem}`) };
+}
+
+function withoutMarkup(entry: string): string {
+  return entry.replaceAll(MARKUP, '');
 }
 
 function repeatProblems(entries: readonly string[]): string[] {

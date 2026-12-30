@@ -253,9 +253,16 @@ for (const [what, markdown, refused] of [
       '(4) task 1: "- Files:" lists lib/a.ts twice',
   ],
   [
-    'with one path in backticks twice hears of the markup once',
+    'with one path in backticks twice hears of the markup once, and of the repeat',
     task(1, MODEL, '- Files: `lib/csv.ts`, `lib/csv.ts`', TESTS, CRITERIA),
-    'task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`',
+    '2 problems: (1) task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`; ' +
+      '(2) task 1: "- Files:" lists lib/csv.ts twice',
+  ],
+  [
+    'with one path in backticks and again without hears of the markup and of the repeat',
+    task(1, MODEL, '- Files: `./lib/csv.ts`, lib/csv.ts', TESTS, CRITERIA),
+    '2 problems: (1) task 1: "- Files:" takes plain paths, not markup: `./lib/csv.ts`; ' +
+      '(2) task 1: "- Files:" lists lib/csv.ts twice',
   ],
   [
     'with a wrong number and a missing line hears of both',
