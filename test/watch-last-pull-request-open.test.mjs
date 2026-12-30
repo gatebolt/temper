@@ -9,7 +9,7 @@ import { DESCRIPTION, GOOD_WORK, HANG, teamScript, TITLE } from './helpers/build
 import { session } from './helpers/fix-sessions.mjs';
 import {
   addTicket, callsToGh, DESIGN, finishedProject, inReview, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, projectAtItsEnd,
-  recordOf, restart, setPullRequest,
+  push, recordOf, restart, setPullRequest,
 } from './helpers/finished-project.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import { filesAt, pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
@@ -76,6 +76,21 @@ test('the user merges it: Done, and the project branch is left to GitHub', async
   assert.match(movesOf(t), /Merged: https:\/\/github\.com\/o\/app\/pull\/1/);
   assert.notEqual(t.onRemote(`refs/heads/${PROJECT}`), null);
   assert.equal(recordOf(t), null);
+});
+
+test('the user merges it and moves the card to Done: a later ticket gets a new one, also when GitHub fails once', async () => {
+  const t = await inReview();
+  setPullRequest(t, 1, { state: 'MERGED' });
+  await t.move('init', 'Done');
+  await poll(t);
+  addTicket(t, { column: 'Done' });
+  push(t, { 'late.txt': 'later work\n' }, PROJECT);
+  await t.move('init', 'Ready');
+  t.setGh({ openSays: 'HTTP 502: Bad Gateway' });
+  await poll(t);
+  t.setGh({ openSays: null });
+  await polls(t, 2);
+  assert.deepEqual([states(t), t.columnNow('init')], [[[1, 'MERGED'], [2, 'OPEN']], 'In Progress']);
 });
 
 test('temper never merges it, with green checks and after a restart', async () => {

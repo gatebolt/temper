@@ -238,6 +238,16 @@ describe('GitHub refuses', () => {
     await assertOneFollowed(t);
   });
 
+  test('to look for a lost pull request, for 15 minutes: a project that is not over is not asked about', async () => {
+    const t = await projectAtItsEnd();
+    t.setGh({ fail: { 'pr list': 'HTTP 502: Bad Gateway' } });
+    await polls(t, 6);
+    writeFileSync(t.clockFile, String(15 * MIN));
+    await polls(t, 6);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init')], ['In Progress', []]);
+    assert.match(t.events(), /KAN-1 watch: note — GitHub fails on this card.*502/);
+  });
+
   test('a push to the project branch: the user is asked, and nothing is opened', async () => {
     const t = await finishedProject();
     const hook = `#!/bin/sh\necho "${RULE}" >&2\nexit 1\n`;

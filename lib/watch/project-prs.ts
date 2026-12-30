@@ -53,7 +53,7 @@ async function askIfItLasts(on: OnProject, look: (on: OnProject) => Promise<void
     await look(on);
     m.projectFailures.delete(initiative.id);
   } catch (err) {
-    if (isForbidden(err)) throw err;
+    if (isForbidden(err) || !needsPullRequest(on)) throw err;
     const failure = failedAgain(m.projectFailures.get(initiative.id), firstLine(err), o.now());
     m.projectFailures.set(initiative.id, failure);
     if (!isLasting(failure, o.now())) throw err;
@@ -62,6 +62,10 @@ async function askIfItLasts(on: OnProject, look: (on: OnProject) => Promise<void
     m.projectFailures.delete(initiative.id);
   }
 }
+
+// Until then a failure keeps nothing from its tickets.
+const needsPullRequest = ({ ctx, prs, initiative }: OnProject): boolean =>
+  isProjectOver(initiative, ctx.cards) || prs.get(initiative.id) !== null || hasPrLine(initiative);
 
 const isToLookAt = (card: Card, cards: Card[]): boolean =>
   card.type === 'initiative' && isFollowed(card) && !isInPausedTree(card, cards);
@@ -204,7 +208,7 @@ async function openOrMarkReady(
   const { m, ctx, initiative } = on;
   const { host, main } = ctx;
   // So that it is looked for again when its reply is lost, also when a card is added before the next poll.
-  if (rec === null) m.lookedForPullRequest.delete(initiative.id);
+  if (rec === null && !isEndKnown(on)) m.lookedForPullRequest.delete(initiative.id);
   const text = lastPullRequest(on.o, ctx, initiative);
   try {
     if (rec === null) return host.openPr({ head: branch, base: main, ...text });
