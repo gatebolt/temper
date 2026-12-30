@@ -556,6 +556,16 @@ describe('an Engineer who merged main, in a file that the card had changed befor
     assertAccepted(await resultWith(clean, [MERGE_AND_SOLVE, ...TEST_FIRST]));
   });
 
+  test('is refused for the code that it put into the merge itself', async () => {
+    const amended = bash('git add -A && git -c core.hooksPath=/dev/null commit -q --amend --no-edit');
+    const { kind, refused } = await resultWith(clean, [
+      MERGE_AND_SOLVE, edit(WRITE_CODE), amended,
+      edit(write(TEST, 'false')), bash(RUN_TEST), edit(WRITE_TEST), bash(RUN_TEST), bash(COMMIT_ALL),
+    ]);
+    assert.equal(kind, 'refused');
+    assert.match(refused, /: lib\/export\.sh had already changed when/);
+  });
+
   test('is not told to undo it either when it solved a conflict in it', async () => {
     const inConflict = { byCard: shared('card', 'old'), byMain: shared('main', 'main') };
     assertAccepted(await resultWith(inConflict, [MERGE_AND_SOLVE, ...TEST_FIRST]));

@@ -29,28 +29,40 @@ function rangesBetween({ from, to }: CommitRange, byOthers: readonly CommitRange
   return [from, ...byOthers.map((range) => range.to)].map((start, i) => ({ from: start, to: ends[i] }));
 }
 
-// `byOthers` with the merges of main that the role made itself, up to its last commit. A file that the card had changed
-// before is like neither side after such a merge, so only this tells that the role changed nothing in it.
-export function withMergesOfMain(
+type OwnMerge = CommitRange & { merged: string };
+
+// `ownChanges` without what the role's own merges of main brought. A file that the card had changed before is like
+// neither side after such a merge, so `ownChanges` alone takes it for the role's work.
+export function changesOfRole(
   worktree: string,
-  from: string,
-  main: string,
+  { from, to }: CommitRange,
+  main: MainInBranch,
   byOthers: readonly CommitRange[],
-): CommitRange[] {
-  return rangesBetween({ from, to: 'HEAD' }, byOthers).flatMap((range, i) => [
-    ...mergesOfMain(worktree, range, main),
-    ...byOthers.slice(i, i + 1),
-  ]);
+): FileChange[] {
+  const ownMerges = rangesBetween({ from, to: 'HEAD' }, byOthers).map((range) =>
+    mergesOfMain(worktree, range, main.now),
+  );
+  const notByRole = ownMerges.flatMap((merges, i) => [...merges, ...byOthers.slice(i, i + 1)]);
+  const besideMerges = ownChanges(worktree, { from, to }, main, notByRole).map(({ file }) => file);
+  const byRole = new Set([...besideMerges, ...ownMerges.flat().flatMap((merge) => addedToMerge(worktree, merge))]);
+  return ownChanges(worktree, { from, to }, main, byOthers).filter(({ file }) => byRole.has(file));
 }
 
-function mergesOfMain(worktree: string, { from, to }: CommitRange, main: string): CommitRange[] {
+function mergesOfMain(worktree: string, { from, to }: CommitRange, main: string): OwnMerge[] {
   const args = ['--first-parent', '--merges', '--parents', '--reverse', to, `^${from}`];
   return runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split(' '))
     .filter(([, , merged]) => isIn(worktree, merged, main))
-    .map(([merge, before]) => ({ from: before, to: merge }));
+    .map(([merge, before, merged]) => ({ from: before, to: merge, merged }));
+}
+
+// The files that changed in the merge, and that main did not change.
+function addedToMerge(worktree: string, { from, to, merged }: OwnMerge): string[] {
+  const metAt = runGit(['-C', worktree, 'merge-base', from, merged]).trim();
+  const byMain = filesChanged(worktree, metAt, merged);
+  return [...filesChanged(worktree, from, to)].filter((file) => !byMain.has(file));
 }
 
 type ToUndo = { own: string[]; shared: string[] };

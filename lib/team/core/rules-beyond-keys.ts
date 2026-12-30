@@ -172,7 +172,7 @@ function mergeRule(base: string): string {
   return `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`;
 }
 
-const CONFLICT_WITHOUT_TEST_RULE = `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.`;
+const CONFLICT_WITHOUT_TEST_RULE = `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, run its failing test before you merge.`;
 
 function conflictRule({ note, base, cardType }: Invocation): string {
   if (note?.reason !== 'conflict') return '';
