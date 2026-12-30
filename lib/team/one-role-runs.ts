@@ -25,7 +25,7 @@ export async function factsOfRun(o: CycleOptions, ctx: Ctx, card: Card): Promise
   return { names: runNames(card.ticket, base), criteria: [], settings, base };
 }
 
-// Nothing in them is worth a question to the user: what is kept of a run is not on its branch.
+// Deletes what a run left in the clone without asking the user: what is kept of a run is not on its branch.
 export function clearRun(o: CycleOptions, { clone, host }: Ctx, card: Card): void {
   const step = (name: string, what: string) => o.post(`${card.ticket} watch: ${name} — ${what}`);
   for (const branch of branchNamesOfCard({ clone, host }, card).inClone) {

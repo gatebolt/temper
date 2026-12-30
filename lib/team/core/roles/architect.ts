@@ -42,7 +42,7 @@ function halfDesignProblem({ design, files }: Fields): string | null {
   return `${design === undefined ? 'design' : 'files'} is missing: give design and files together, or neither`;
 }
 
-// Only an answer may leave it out, so only an answer can give a design without it.
+// Only an answer may leave out project-design, so only an answer can give a design without it.
 function unsaidProblem({ design, 'project-design': followed }: Fields, { projectDesign }: HandoffFacts): string | null {
   if (projectDesign === null || design === undefined || followed !== undefined) return null;
   return 'project-design is missing: give "project-design: followed" with the design, or ask the user';

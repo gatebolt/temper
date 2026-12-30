@@ -171,7 +171,7 @@ function cardOf(id: string, over: Partial<Card>): Card {
   return { id, number: 1, position: null, parentId: null, blockedBy: [], ...defaults, ...over } as unknown as Card;
 }
 const initiative = (over: Partial<Card> = {}) => cardOf('init', { type: 'initiative', column: 'In Progress', ...over });
-// The last QA card needs a link to each ticket, or its mistake would hold that card up as well.
+// With a last QA card, so that a designed Initiative is not held for lacking one.
 const treeWith = (top: Card, ...below: Card[]) => [top, ...below, lastQaCard];
 const lastQaCard = cardOf('qa', { type: 'qa', parentId: 'init', column: 'Backlog' });
 const ticket = (over: Partial<Card> = {}) => cardOf('s', { parentId: 'init', ...over });

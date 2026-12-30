@@ -17,8 +17,8 @@ export const ROLE_LABEL = 'role:';
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
   'type:improvement', 'type:qa', LABEL.paused, LABEL.docsOnly];
 
-// Nothing moves a card to Testing any more. In Review means a PR is open, waiting on the human; only temper moves a
-// card there.
+// temper moves no card to Testing, but lands one that is there. In Review means a PR is open, waiting on the human;
+// only temper moves a card there.
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
 // A finished card's pull request is followed in these.
 export const FOLLOWED_IN = new Set<string>([COLUMN.inProgress, COLUMN.inReview]);
@@ -68,7 +68,8 @@ export const isRunBranch = (branch: string) => /^run\/./.test(branch);
 // Cards go under one of these, and it is never built itself.
 export const holdsCards = ({ type }: Pick<Card, 'type'>): boolean => type === 'epic' || type === 'initiative';
 
-// Of a card that is no Epic or Initiative itself. One that temper split has only sub-tickets under it, and may be built.
+// Asked of a card that is no Epic or Initiative. One that temper split has only sub-tickets under it, which `cards`
+// leaves out, so it may be built.
 export function isUnderAnotherCard(card: Card, cards: Card[], subTickets: Card[]): boolean {
   const hasChild = cards.some(({ parentId }) => parentId === card.id);
   return hasChild || cardsAbove(card, [...cards, ...subTickets]).some((parent) => !holdsCards(parent));

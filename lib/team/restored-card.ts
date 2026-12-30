@@ -66,7 +66,7 @@ const NOTHING: Now = { kind: 'temper' };
 export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promise<Restored | null> {
   const restored = await restoreFromBranch(o, ctx, card);
   if (restored === null || 'stopped' in restored || !isOneRoleCard(card)) return restored;
-  // Such a run just starts again: what is lost of it is not worth a question.
+  // A run without a pull request just starts again: what is lost of it is not worth a question.
   const why = inOneLine(redacted(restored.cannot.happened, o));
   o.noteOnce(`${card.ticket} watch: note — temper starts its run again: ${why}`);
   return null;

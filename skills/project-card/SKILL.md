@@ -73,7 +73,9 @@ Keep a grill record as you go: each decision, with its reason.
 **Too big for one card.** When the kind always needs a tree (its `temper:kinds`
 table row is a tree alone, or its design step runs), or the answers show the ask
 fails `temper:kinds`' one-card test, say so, and ask once:
-*Grill it as an Initiative tree instead?*
+*Grill it as an Initiative tree instead?* temper builds a tree as one project, with one
+pull request into main at the end. A QA card holds the e2e tests of an Epic, or of the whole
+project, and temper asks the user on a card in Blocked.
 
 - **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:
   `card-move --json '{"ref":"<initiative>","column":"Grilling"}'`. Add the line

@@ -184,7 +184,7 @@ export type CardState = {
   sessions: string[];
 };
 export type BoardState = {
-  // By card id: those that temper Blocked for a mistake in a project's tree.
+  // The ids of the cards that temper Blocked for a mistake in a project's tree.
   blockedByRule?: string[];
   handledComments?: string[];
   doneCards?: string[];

@@ -1,4 +1,3 @@
-// What the tree of a project lacks before temper can build and test it.
 import type { Card } from '../../../board.ts';
 import { COLUMN, holdsCards, LABEL, ON_HOLD, STARTED, TO_BE_BUILT, topOf, treeOf } from '../../../workflow.ts';
 import { journeysOf, mayHaveJourneys } from './journeys.ts';

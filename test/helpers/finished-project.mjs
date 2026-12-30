@@ -78,7 +78,7 @@ export async function inReview(options) {
   return t;
 }
 
-// The user adds it under the Initiative.
+// A ticket that the user adds under the Initiative.
 export function addTicket(t, { column = 'Backlog', title = 'Count the clicks', description = '' } = {}) {
   const { id: projectId } = t.kan.project;
   const late = fake.state.addTask({ projectId, title, column, labels: ['type:story'], description });
@@ -91,7 +91,7 @@ export function takeOutOfProject(t, key) {
   relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks[key].id), 1);
 }
 
-// Of an Initiative that waits in Backlog.
+// The other Initiative waits in Backlog.
 export function moveToOtherProject(t, key) {
   takeOutOfProject(t, key);
   const { id: projectId } = t.kan.project;

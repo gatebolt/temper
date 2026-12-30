@@ -119,8 +119,8 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
 }
 
-// `projectPrs` makes its pull request a draft, whose checks say nothing yet. Before a look at them, as red ones would
-// Block the Initiative again that the user moved back for a new ticket.
+// `projectPrs` keeps an unfinished project's pull request a draft. Its checks are not read: red ones would Block the
+// Initiative again after the user moved it back for a new ticket.
 const isUnfinishedProject = ({ cards }: Ctx, card: Card, { kind }: PrRecord): boolean =>
   kind === 'project' && !isProjectOver(card, cards);
 

@@ -239,7 +239,6 @@ export function leaveOut(t, key, times = 1) {
 
 // What a QA card says, with one test that names these tickets.
 export const testsNaming = (tickets) => JOURNEYS_EXAMPLE.replace(/^Cards: .*$/m, `Cards: ${tickets.join(', ')}`);
-// Of an Initiative whose tickets are in no Epic.
 export const lastQaCard = (tickets, over = {}) =>
   ({ key: 'lastQa', type: 'qa', title: 'Test the project', parent: 'init', blockedBy: tickets, tests: tickets, ...over });
 

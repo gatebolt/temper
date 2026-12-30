@@ -16,7 +16,7 @@ type CiFailed = Extract<LandingFailure, { reason: 'ci-failed' }>;
 const MOST_BUG_CARDS = 2;
 
 // The checks of a project's last pull request are red: a Bug card for its team, which has no other way to work on it.
-// `failure` has no secrets in it.
+// `checks` and `log` have no secrets in them.
 export async function makeBugOfRedChecks(
   { o, ctx }: { o: CycleOptions; ctx: Ctx },
   initiative: Card,

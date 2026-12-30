@@ -911,7 +911,8 @@ open.
 - While a card of the project is not Done, the pull request is a draft, where your GitHub plan has
   drafts, and the Initiative is in In Progress. So it is after a new card of yours, when main
   doesn't go together with the project, or after red checks. For red checks temper makes a Bug
-  card. After that card, or the Chore for main, the last QA card has its turn again.
+  card. After that card, or the Chore for main, the last QA card has its turn again. After a card
+  of yours it doesn't: to have the tests run again, move the last QA card back to Ready.
 
 #### Docs-only Chores
 

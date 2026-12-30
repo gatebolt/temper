@@ -29,7 +29,6 @@ const KEEPS_TO_PROJECT = {
   check: BLOCK_A_BREAK_RULE,
 } as const;
 
-// For a ticket of a project that has a design.
 export function keepToProjectRule(
   role: keyof typeof KEEPS_TO_PROJECT,
   { projectDesign, docsOnly }: Pick<Invocation, 'projectDesign' | 'docsOnly'>,

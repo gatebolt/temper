@@ -64,7 +64,7 @@ async function askIfItLasts(on: OnProject, look: (on: OnProject) => Promise<void
   }
 }
 
-// Until then a failure keeps nothing from its tickets.
+// Before a project needs its pull request, a failure here is no reason to Block it, which would hold all its tickets.
 const needsPullRequest = ({ ctx, prs, initiative }: OnProject): boolean =>
   isProjectOver(initiative, ctx.cards) || prs.get(initiative.id) !== null || hasPrLine(initiative);
 
