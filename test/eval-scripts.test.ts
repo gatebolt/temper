@@ -348,9 +348,16 @@ function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   return { evals, dir };
 }
 
-test('a case is stale until its prompt and scaffold are written', () => {
+test('a case file names its case and the scaffold to run', () => {
   const { evals, dir } = evalsWith(architectCase);
-  assert.deepEqual(staleFiles(evals), [join(dir, 'prompt.md'), join(dir, 'scaffold.sh')]);
+  writeCaseFiles(evals);
+  const lines = ["schema_version: '1.1'", 'name: architect-one', 'context:', '  scaffold_script: scaffold.sh', ''];
+  assert.equal(readFileSync(join(dir, 'case.yaml'), 'utf8'), lines.join('\n'));
+});
+
+test('a case is stale until its files are written', () => {
+  const { evals, dir } = evalsWith(architectCase);
+  assert.deepEqual(staleFiles(evals), [join(dir, 'case.yaml'), join(dir, 'prompt.md'), join(dir, 'scaffold.sh')]);
   writeCaseFiles(evals);
   assert.deepEqual(staleFiles(evals), []);
 });

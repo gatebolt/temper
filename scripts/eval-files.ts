@@ -61,9 +61,14 @@ export function writeCaseFiles(evalsDir: string): void {
 function generatedFiles(evalsDir: string, dir: string): Record<string, string> {
   const evalCase = readEvalCase(join(dir, CASE_FILE));
   return {
+    'case.yaml': caseFile(basename(dir)),
     'prompt.md': promptFile(basename(dir), evalCase),
     'scaffold.sh': scaffoldScript(evalsDir, dir, evalCase.invocation),
   };
+}
+
+function caseFile(name: string): string {
+  return ["schema_version: '1.1'", `name: ${name}`, 'context:', '  scaffold_script: scaffold.sh', ''].join('\n');
 }
 
 function promptFile(name: string, { invocation }: EvalCase): string {
