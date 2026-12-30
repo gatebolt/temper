@@ -116,6 +116,7 @@ test('a project branch that GitHub declines Blocks the ticket, and the other boa
   fakeBin(join(remoteOf(t), 'hooks'), 'pre-receive', declines);
   watch(t);
   await inColumn(t, 'Blocked');
+  await waitFor(() => t.needsYou('s').length === 1, 'NEEDS YOU');
   assert.match(t.needsYou('s')[0], /GH013: a rule/);
   await waitFor(() => sessionTickets(t).includes('APP-1'), 'the card on the other board to be built');
   assert.deepEqual([projectBranches(t), t.columnNow('elsewhere')], ['', 'In Progress']);
@@ -127,6 +128,7 @@ test('a Spike in an Initiative is refused before a project branch is made', asyn
   await t.move('s', 'Backlog');
   watch(t);
   await inColumn(t, 'Blocked', 'spike');
+  await waitFor(() => t.needsYou('spike').length === 1, 'NEEDS YOU');
   assert.match(t.needsYou('spike')[0], /This card is a Spike/);
   assert.equal(projectBranches(t), '');
 });
