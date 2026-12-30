@@ -42,3 +42,10 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 36 | 6 | `lib/tree-check.ts:59-68` | A ticket of an unknown type and a Story under a Story pass, though `whyNotBuildable` Blocks both; `docs-only` on a Story gives only "Put that right on the card", though `clashProblem` has the steps | |
 | 37 | 6 | `commands/project.md`, `neverStart` | `ready-to-land` is not among the causes; `README.md:1437` has a "then" that refers to nothing | |
 | 38 | 6 | `lib/team/briefs/shared.md:39` | It says that the handoff is in a folder that git ignores. `/temper:setup` refuses a repo that ignores `.scratch/`. A correction changes every eval prompt | |
+| 39 | 5 | `lib/watch/project-prs.ts` | On a new computer, an Initiative in Blocked or Backlog isn't looked at: when its pull request was merged meanwhile, that shows only once the user moves it. Look once in these columns too, and follow only an ended one | |
+| 40 | 5 | `lib/pull-request-end.ts:28` | The user merges and moves the Initiative to Done themselves: no `Merged:` note is written, so on a new computer a later move back sends it to Done once more. The second try works. Write the note as a comment when there is no move | |
+| 41 | 5 | `lib/watch/project-prs.ts` | Seven safeguards that no test catches when taken out (review of 5a, Minor 5): `ALREADY_OPEN`, `columnOf` in `ask`, the second list in `askForBranch`, the bot's own id in `isEndDealtWith`, and three others | |
+| 42 | 5 | `lib/watch/project-prs.ts` | A pull request that the user opened by hand from the project branch is followed as it is: `.scratch/` stays in it, and the text isn't temper's | |
+| 43 | 5 | `lib/team/core/project/tree.ts` | An empty Epic inside another Epic, with nothing left to build, isn't asked about, and that project never ends | |
+| 44 | 5 | `lib/watch/lasting-failure.ts` | Without a record the 15 minutes are counted in memory only: a restart starts them again | |
+| 45 | 5 | `lib/watch/project-prs.ts` | The reply of the opening is lost, a ticket is added and the user merges, all before the next poll: that ticket's work stays on the project branch only. Very unlikely | |
