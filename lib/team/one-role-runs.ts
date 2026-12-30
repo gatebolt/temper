@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { deleteBranch, removeWorktree } from '../land.ts';
+import { deleteBranch, removeDetachedWorktree, removeWorktree } from '../land.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import type { Advance, Build } from './build.ts';
@@ -30,6 +30,7 @@ export function clearRun(o: CycleOptions, { clone, host }: Ctx, card: Card): voi
   const step = (name: string, what: string) => o.post(`${card.ticket} watch: ${name} — ${what}`);
   for (const branch of branchNamesOfCard({ clone, host }, card).inClone) {
     removeWorktree({ clone, host, step }, branch);
+    removeDetachedWorktree({ clone, host, step }, namesOfBranch(card.ticket, branch).slug);
     deleteBranch({ clone, host, step }, branch);
   }
 }

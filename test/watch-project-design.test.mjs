@@ -317,6 +317,73 @@ describe("the Architect's question", { concurrency: 1 }, () => {
   });
 });
 
+describe('the folder of a run that starts again', { concurrency: 1 }, () => {
+  const readyAgain = async (t) => {
+    restart(t);
+    await t.say('init', 'Answer: one file');
+    await pollUntil(t, () => isAsked(t, 2), 'the second NEEDS YOU');
+    await t.move('init', 'Ready');
+  };
+
+  test('is made anew when its worktree is on no branch', async () => {
+    const t = await asked();
+    git(['-C', worktreeOf(t), 'checkout', '-q', '--detach']);
+    const others = [join(worktreeOf(t), '..', 'kan-9-other'), join(t.home, 'elsewhere', 'kan-1-ship-it')];
+    for (const folder of others) git(['-C', t.clone(), 'worktree', 'add', '-q', '--detach', folder]);
+    await readyAgain(t);
+    await pollUntil(t, () => ticketStarted(t) || isAsked(t, 3), "the ticket's Architect to start");
+    assert.deepEqual([sessionTickets(t), t.needsYou('init').length], [['KAN-1', 'KAN-1', 'KAN-3'], 2]);
+    assert.deepEqual(others.map((folder) => existsSync(folder)), [true, true]);
+  });
+
+  test('is left alone when it is on another branch', async () => {
+    const t = await asked();
+    git(['-C', worktreeOf(t), 'checkout', '-q', '-b', 'feat/KAN-1-ship-it']);
+    writeFileSync(join(worktreeOf(t), 'mine.txt'), 'mine\n');
+    await readyAgain(t);
+    await pollUntil(t, () => ticketStarted(t) || isAsked(t, 3), 'the third NEEDS YOU');
+    assert.equal(existsSync(join(worktreeOf(t), 'mine.txt')), true);
+    assert.equal(git(['-C', worktreeOf(t), 'branch', '--show-current']).trim(), 'feat/KAN-1-ship-it');
+    assert.match(t.needsYou('init')[2], /It may hold work, so leave it/);
+  });
+});
+
+describe('Kaneo refuses the label for good', { concurrency: 1 }, () => {
+  for (const [what, begin] of [['', projectOf], [', after a restart', killedBeforeTheLabel]]) {
+    test(`the card is Blocked once, and goes on with no second Architect${what}`, async () => {
+      const t = await begin();
+      t.fetch = refusingTheLabel(400);
+      await pollUntil(t, () => isAsked(t), 'NEEDS YOU');
+      await polls(t, 4);
+      const [needsYou, ...others] = t.needsYou('init');
+      assert.deepEqual([others, t.columnNow('init'), ticketStarted(t)], [[], 'Blocked', false]);
+      assert.match(needsYou, /\*\*What happened:\*\* temper could not go on with the card:\n```text\nit is 400\n```\n\*\*Built so far:\*\* the design\./);
+      assert.ok(needsYou.endsWith([
+        choiceText('A (recommended)', 'Go on with the card',
+          ['Put the cause right, if there is something to put right', 'Move the card to Ready'], 'temper goes on where it stopped.'),
+        LATER,
+      ].join('\n\n')), needsYou);
+      assert.match(t.comment('init', 'STATUS'), /temper has stopped, and the card waits for you/);
+      t.fetch = globalThis.fetch;
+      await t.move('init', 'Ready');
+      await pollUntil(t, () => ticketStarted(t), "the ticket's Architect to start");
+      assert.deepEqual([sessionTickets(t), t.needsYou('init').length], [['KAN-1', 'KAN-3'], 1]);
+      assert.match(t.comment('init', 'STATUS'), /the project is designed/);
+    });
+  }
+
+  test('and the user moves the card to Backlog at the same moment: it stays there', async () => {
+    const t = await killedBeforeTheLabel();
+    t.fetch = async (url, init) => {
+      if (isLabelRequest(init)) await t.move('init', 'Backlog');
+      return refusingTheLabel(400)(url, init);
+    };
+    await pollUntil(t, () => t.columnNow('init') !== 'In Progress', 'the move');
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init')], ['Backlog', []]);
+  });
+});
+
 describe('the push of the design', { concurrency: 1 }, () => {
   test('somebody pushes to the project branch at the same moment: both commits are there', async () => {
     const t = await projectOf();

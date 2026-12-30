@@ -279,10 +279,18 @@ function openPrOf(host: GitHost, branch: string): Pr | null {
 
 // `isHalfMade`: a git that was killed while it made the worktree left this lock, and maybe no files.
 export function worktreeEntry(clone: string, branch: string): { folder: string; isHalfMade: boolean } | null {
-  const entries = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
-  const entry = entries.find((e) => e.includes(`branch refs/heads/${branch}`));
-  const folder = entry?.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
-  return folder === undefined ? null : { folder, isHalfMade: entry!.includes('locked initializing') };
+  const entry = worktreeEntries(clone).find(({ lines }) => lines.includes(`branch refs/heads/${branch}`));
+  return entry === undefined
+    ? null
+    : { folder: entry.folder, isHalfMade: entry.lines.includes('locked initializing') };
+}
+
+function worktreeEntries(clone: string): { folder: string; lines: string[] }[] {
+  const listed = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
+  return listed.flatMap((lines) => {
+    const folder = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
+    return folder === undefined ? [] : [{ folder, lines }];
+  });
 }
 
 const worktreeOf = (clone: string, branch: string): string | null => worktreeEntry(clone, branch)?.folder ?? null;
@@ -298,16 +306,33 @@ export function isCardWorktree(clone: string, folder: string): boolean {
   } catch { return false; }
 }
 
+function detachedWorktreeIn(clone: string, slug: string): string | null {
+  const entry = worktreeEntries(clone).find(({ folder, lines }) =>
+    lines.includes('detached') && path.basename(folder) === slug && isCardWorktree(clone, folder));
+  return entry?.folder ?? null;
+}
+
 function trustedWorktreeOf(clone: string, branch: string): string | null {
   const folder = worktreeOf(clone, branch);
   return folder !== null && existsSync(folder) && isCardWorktree(clone, folder) ? folder : null;
 }
 
+type RepoWithSteps = { clone: string; host: GitHost; step: Step };
+
 // Force twice (leftovers, Claude Code's lock). For a folder that is gone, git drops its entry.
-export function removeWorktree({ clone, host, step }: { clone: string; host: GitHost; step: Step }, branch: string) {
+export function removeWorktree(repo: RepoWithSteps, branch: string) {
+  removeWorktreeFoundBy(repo, () => worktreeOf(repo.clone, branch));
+}
+
+// One on no branch, which `removeWorktree` can't find. A worktree in that folder that is on a branch stays.
+export function removeDetachedWorktree(repo: RepoWithSteps, slug: string) {
+  removeWorktreeFoundBy(repo, () => detachedWorktreeIn(repo.clone, slug));
+}
+
+function removeWorktreeFoundBy({ clone, host, step }: RepoWithSteps, find: () => string | null) {
   const risky = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
   if (risky) return step('clone', `card worktree not removed: ${risky}`);
-  const wt = worktreeOf(clone, branch);
+  const wt = find();
   if (!wt || !existsSync(worktreesFolder(clone))) return;
   if (!isCardWorktree(clone, wt)) {
     return step('clone', `card worktree not removed: ${wt} is not a folder in .claude/worktrees`);
@@ -319,7 +344,7 @@ export function removeWorktree({ clone, host, step }: { clone: string; host: Git
   }
 }
 
-export function deleteBranch({ clone, host, step }: { clone: string; host: GitHost; step: Step }, branch: string) {
+export function deleteBranch({ clone, host, step }: RepoWithSteps, branch: string) {
   const risky = distrustedConfig(clone, host.remote);
   if (risky) return step('clone', `card branch not deleted: ${risky}`);
   try { git(clone, ['branch', '-q', '-D', branch]); } catch (err) {
