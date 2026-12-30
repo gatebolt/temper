@@ -49,3 +49,6 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 43 | 5 | `lib/team/core/project/tree.ts` | An empty Epic inside another Epic, with nothing left to build, isn't asked about, and that project never ends | |
 | 44 | 5 | `lib/watch/lasting-failure.ts` | Without a record the 15 minutes are counted in memory only: a restart starts them again | |
 | 45 | 5 | `lib/watch/project-prs.ts` | The reply of the opening is lost, a ticket is added and the user merges, all before the next poll: that ticket's work stays on the project branch only. Very unlikely | |
+| 46 | 5 | `lib/watch/lasting-failure.ts` | Failures of long ago count: four, then Backlog for hours, back, and one more: Blocked at once with "failed 5 times in a row". Drop the counts of Initiatives that are not looked at | |
+| 47 | 5 | `lib/watch/project-upkeep.ts` | `temper status` shows nothing while the gates run on main with the project; and when the push fails for a passing reason, the gates run again at each poll | |
+| 48 | 5 | `lib/team/made-cards.ts`, `lib/watch/project-upkeep.ts` | Kaneo fails between linking and moving the Chore, and the user merges main by hand before the next poll: that Chore stays in Backlog and the project waits for it | |
