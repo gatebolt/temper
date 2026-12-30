@@ -1,6 +1,7 @@
 import type { CommandProof } from './types.ts';
 
 const LONGEST_END = 200;
+const MOST_FILES_NAMED = 5;
 const WITH_THE_CODE_UNDONE = 'with your code undone if you wrote any';
 
 const WHEN_NO_RUN_ENDED_AS_IT_MUST = {
@@ -37,10 +38,16 @@ function withTheCodeUndone(mustExit: CommandProof['mustExit'], runAgain: string)
   return mustExit === 'fail' ? `${runAgain}, ${WITH_THE_CODE_UNDONE}` : runAgain;
 }
 
+function firstFiles(files: readonly string[]): string {
+  const named = files.slice(0, MOST_FILES_NAMED).join(', ');
+  const others = files.length - MOST_FILES_NAMED;
+  return others > 0 ? `${named} and ${others} more` : named;
+}
+
 export function filesChangedDuringRun({ command, mustExit }: CommandProof, files: readonly string[]): string {
   return withTheCodeUndone(
     mustExit,
-    `${command} does not count, as ${files.join(', ')} changed while it ran in the background: run it again and change no file until it ends. If the test itself writes them, delete them and run it in the foreground`,
+    `${command} does not count, as ${firstFiles(files)} changed while it ran in the background: run it again and change no file until it ends. If the test itself writes them, delete them and run it in the foreground`,
   );
 }
 
@@ -60,16 +67,18 @@ export function noRunCounts({ key }: CommandProof, whyNot: string): string {
 }
 
 export function endNotRecorded(proof: CommandProof): string {
+  const runAgain = withTheCodeUndone(proof.mustExit, 'run it again');
   return aboutProof(
     proof,
-    'ran in the background and its end was not recorded: run it again, and wait for it to end before you hand over',
+    `ran in the background and its end was not recorded: ${runAgain}, and wait for it to end before you hand over`,
   );
 }
 
 export function gaveNoResult(proof: CommandProof): string {
+  const runAlone = withTheCodeUndone(proof.mustExit, 'run exactly that yourself, in a call of its own');
   return aboutProof(
     proof,
-    'has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own',
+    `has no result in the log, as when it is stopped, blocked or run by a helper agent: ${runAlone}`,
   );
 }
 

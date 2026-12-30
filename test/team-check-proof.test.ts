@@ -147,6 +147,14 @@ refuses(
   { what: 'a background run whose end was not recorded', runs: [run('background')] },
 );
 refuses(
+  `${FAILED_KEY}: ${TEST} ran in the background and its end was not recorded: run it again, with your code undone if you wrote any, and wait for it to end before you hand over`,
+  {
+    what: 'a background run that must fail, whose end was not recorded',
+    runs: [run('background')],
+    proof: [TEST_FAILED],
+  },
+);
+refuses(
   `${PASSED_KEY}: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
   { what: 'a run with no result, after a background one', runs: [run('background'), run('no-result')] },
 );
@@ -202,6 +210,20 @@ refuses(`${PASSED_KEY}: ${MAY_HAVE_CHANGED}`, {
   what: 'a passing run during which files may have changed',
   runs: [inBackground(PASSED_LAST, 'unknown')],
 });
+refuses(`${PASSED_KEY}: ${MAY_HAVE_CHANGED}`, {
+  what: 'a passing run in the background whose own snapshot failed',
+  runs: [inBackground(withoutChanges('passed'), 'unknown')],
+});
+const FIVE_FILES = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'];
+for (const [changed, named] of [
+  [FIVE_FILES, 'a.ts, b.ts, c.ts, d.ts, e.ts'],
+  [[...FIVE_FILES, 'f.ts', 'g.ts'], 'a.ts, b.ts, c.ts, d.ts, e.ts and 2 more'],
+] as const) {
+  refuses(`${PASSED_KEY}: ${FILES_CHANGED.replace('lib/csv.ts, lib/b.ts', named)}`, {
+    what: `a passing run during which ${changed.length} files changed`,
+    runs: [inBackground(PASSED_LAST, { changed })],
+  });
+}
 for (const [duringRun, whyNot] of [
   [TWO_FILES_CHANGED, FILES_CHANGED],
   ['unknown', MAY_HAVE_CHANGED],
@@ -233,6 +255,11 @@ refuses(`gates: ${FILES_CHANGED}`, {
   runs: [inBackground(run('failed'), TWO_FILES_CHANGED)],
   proof: [GATE_THAT_MAY_FAIL],
   role: 'check',
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NO_RESULT}, with your code undone if you wrote any`, {
+  what: 'a test that must fail, whose only run was stopped in the background',
+  runs: [inBackground(run('no-result'), NOTHING_CHANGED)],
+  proof: [TEST_FAILED],
 });
 refuses(`gates: ${TEST} ${NO_RESULT}`, {
   what: 'a gate that may fail, whose only run was stopped in the background',
@@ -340,15 +367,12 @@ refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   proof: [proofOf('reproduce', 'fail')],
   role: 'investigator',
 });
-refuses(
-  `reproduce: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
-  {
-    what: 'a reproduce command that was killed',
-    runs: [withoutChanges('no-result')],
-    proof: [proofOf('reproduce', 'fail')],
-    role: 'investigator',
-  },
-);
+refuses(`reproduce: ${TEST} ${NO_RESULT}, with your code undone if you wrote any`, {
+  what: 'a reproduce command that was killed',
+  runs: [withoutChanges('no-result')],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
 
 refuses(
   `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}, test/b.test.ts): with the code undone, run one of them so that it fails, then put the code back`,

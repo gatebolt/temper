@@ -103,7 +103,7 @@ describe('a test run in the background', { concurrency: 4 }, () => {
       refusedAsChanged('report.txt')],
     ['whose end was not awaited',
       [WRITE_TEST, background(RUN_TEST), COMMIT_ALL],
-      `test-failed-before-code: ${RUN_TEST} ran in the background and its end was not recorded: run it again, and wait for it to end before you hand over`],
+      `test-failed-before-code: ${RUN_TEST} ran in the background and its end was not recorded: run it again, with your code undone if you wrote any, and wait for it to end before you hand over`],
   ]) {
     test(`${what} is refused`, async () => {
       assert.deepEqual(await engineerResult(work), { kind: 'refused', refused });
