@@ -891,7 +891,7 @@ settles it. temper never merges anything into main.
 
 | Where | When |
 |---|---|
-| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open, or its checks stay red after two fixes. main itself is broken |
+| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
 | Epic | It has no cards, or it is not directly under an Initiative |
 | QA card | temper can't read its tests, or it isn't linked to all that it tests. For now also when its turn has come |
 | Ticket | As on any card. Also when it can't follow the project's design |
@@ -909,9 +909,9 @@ open.
   none. Merge the pull request, and it moves to Done. Close it, and it moves to Backlog.
 - temper doesn't read comments on it yet. For a change, make a card in Ready under the Initiative.
 - While a card of the project is not Done, the pull request is a draft, where your GitHub plan has
-  drafts, and the Initiative is in In Progress. So it is after a new card of yours, a conflict with
-  main, or red checks. For red checks temper makes a Bug card. After it, the last QA card has its
-  turn again.
+  drafts, and the Initiative is in In Progress. So it is after a new card of yours, when main
+  doesn't go together with the project, or after red checks. For red checks temper makes a Bug
+  card. After that card, or the Chore for main, the last QA card has its turn again.
 
 #### Docs-only Chores
 
@@ -1445,6 +1445,8 @@ go on, unless no step was done yet: then it is built from the start.
   PR's branch and pushes. It never rebases or force-pushes. A conflict sends the card
   [back to the team](#when-something-goes-wrong) for a fix. While the card is in Backlog or
   Done, temper does neither.
+  Into a project's last pull request main comes only
+  [once the gates pass on the two together](#how-a-project-is-built).
 - **A Blocked card holds up only what waits for it.** The rest of its project goes on, and
   the Initiative stays where it is.
 - **Merging into main is yours.** A merged PR moves the card to Done; one closed without
