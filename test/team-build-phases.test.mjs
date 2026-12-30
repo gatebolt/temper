@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MirrorRefusal } from '../lib/githost/github.ts';
+import { MirrorRefusal } from '../lib/githost/mirror.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
@@ -97,7 +97,7 @@ async function noteCommittedAfter(events) {
   const committed = [];
   const build = buildWith(events);
   Object.assign(build.worktree, {
-    path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', mainInBranch: () => 'm',
+    path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', baseInBranch: () => 'm',
   });
   build.card = { ticket: 'KAN-1' };
   build.onTeam = { base: 'main', ticket: 'KAN-1', slug: 'kan-1', gates: [] };

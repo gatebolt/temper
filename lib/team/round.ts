@@ -56,7 +56,7 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit,
     sessionStart,
-    mainAtStart: worktree.mainInBranch(startCommit),
+    mainAtStart: worktree.baseInBranch(startCommit),
     failedTries,
     earlierSessions: soFar?.sessions ?? [],
   };
@@ -103,7 +103,7 @@ export function workerOf({ step, failedTries }: AtWork): string {
 }
 
 function invocationFor(
-  { ticket, slug, base, gates }: CardOnTeam,
+  { ticket, slug, base, gates, projectDesign }: CardOnTeam,
   step: RoleStep,
   failedTries: readonly PlacedTry[],
 ): Invocation {
@@ -118,6 +118,7 @@ function invocationFor(
     gates,
     cardType: step.builtAs.type,
     docsOnly: step.builtAs.docsOnly,
+    projectDesign,
     task,
     round,
     sessionId,

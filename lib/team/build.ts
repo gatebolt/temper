@@ -30,8 +30,8 @@ export type Phase =
   // A finished card that broke, or a stopped card, before anything is done to it.
   | { kind: 'taking-up'; what: 'fix' | 'change' | 'card' }
   | { kind: 'claimed' }
-  // `isMainNewer`: the install failed before, and what the user put right can be on main.
-  | { kind: 'checked-out'; isMainNewer: boolean }
+  // `isBaseNewer`: the install failed before, and what the user put right can be on the base.
+  | { kind: 'checked-out'; isBaseNewer: boolean }
   | { kind: 'installing'; install: Install }
   // `mayHaveFiles`: a fresh session of the same role goes on with what the last one left uncommitted.
   | { kind: 'between'; lastAtWork: string; mayHaveFiles?: true }
@@ -60,6 +60,8 @@ export type Phase =
   | { kind: 'waiting-for-claude'; round: Round; wait: Wait; errorText: string; isSaved: boolean }
   | { kind: 'trying-again'; round: Round; failed: TryAgain }
   | { kind: 'handing-over' }
+  // Of a run without a pull request.
+  | { kind: 'ending-run' }
   | { kind: 'closing' }
   | { kind: 'finished' };
 export type PhaseOf<K extends Phase['kind']> = Extract<Phase, { kind: K }>;
@@ -108,6 +110,7 @@ type Changing = {
   // Where Kaneo last said that the card is, or that temper's move put it.
   lastKnownColumn: string;
   worktree: CardWorktree | null;
+  // Null too for a run without a pull request.
   backup: Backup | null;
   prUrl: string | null;
   // The last role, install or question to main, which may have left something running.
@@ -118,7 +121,7 @@ type Changing = {
 };
 export type Build = RoleWork & {
   names: CardNames;
-  startBackup(worktree: CardWorktree, wasOnGithub: boolean): Backup;
+  startBackup(worktree: CardWorktree, wasOnGithub: boolean): Backup | null;
   phase: Phase;
 } & Changing;
 export type Advance = { phase: Phase; changes?: Partial<Changing> };

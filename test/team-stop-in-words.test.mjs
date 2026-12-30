@@ -33,8 +33,8 @@ describe('what was saved', () => {
   const CLEAN = { whyNotSaved: null, notCommitted: [], isTipMoved: false };
   const SAVED = { ...CLEAN, isTipMoved: true };
   const NOT_SAVED = 'temper could not save what the Engineer left unfinished: index.lock is there.';
-  const saved = (atStop, push, { hadRole = true, isWorkSaved = false } = {}) =>
-    savedInWords(atStop, push, { hadRole, isWorkSaved, folder: FOLDER });
+  const saved = (atStop, push, { hadRole = true, isWorkSaved = false, isLocal = false } = {}) =>
+    savedInWords(atStop, push, { hadRole, isWorkSaved, isLocal, folder: FOLDER });
 
   const NOT_ALL = `Saving its unfinished work... not all of it is in a commit. The rest is in ${FOLDER}.`;
   const NONE = 'Saving its unfinished work... there was none.';
@@ -80,5 +80,13 @@ describe('what was saved', () => {
   ]) {
     test(`it was saved before the stop, ${what}`, () =>
       assert.deepEqual(saved(atStop, push, { isWorkSaved: true }), lines));
+  }
+
+  for (const [what, atStop, isWorkSaved, lines] of [
+    ['it is saved', SAVED, false, ['Saving its unfinished work... saved on this machine.']],
+    ['it was saved before the stop', CLEAN, true, [`${SAVED_ALREADY}, on this machine.`]],
+  ]) {
+    test(`a branch that never goes to GitHub: ${what}`, () =>
+      assert.deepEqual(saved(atStop, PUSHED, { isWorkSaved, isLocal: true }), lines));
   }
 });

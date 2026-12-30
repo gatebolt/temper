@@ -551,7 +551,7 @@ describe('after a restart', () => {
   for (const [what, needs] of [
     ['asked the user', ASKED],
     ['waits for Ready', stopped('It failed.', 'feat/x')],
-    ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x')],
+    ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x', 'main')],
   ]) {
     test(`a card that ${what} is told nothing until the user does something`, async () => {
       const t = await blockedCard(blockedBy(needs));
@@ -603,7 +603,7 @@ describe('after a restart', () => {
     const initiative = { key: 'i', type: 'initiative', column: 'Blocked' };
     const t = await heldCard(ASKS, { cards: [...others.map((key) => story({ key, column: 'Blocked' })), initiative] });
     fake.requests.length = 0;
-    await polls(t, 3);
-    assert.deepEqual(['s', ...others, 'i'].map((key) => readsOf(t, key)), [3, 1, 1, 1, 0]);
+    await polls(t, 4);
+    assert.deepEqual(['s', ...others, 'i'].map((key) => readsOf(t, key)), [4, 1, 1, 1, 1]);
   });
 });

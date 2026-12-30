@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { HostError } from '../lib/githost/github.ts';
+import { HostError } from '../lib/githost/host-error.ts';
 import { prStore } from '../lib/prs.ts';
 import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { writePause } from '../lib/vm/pause.ts';
@@ -17,7 +17,7 @@ import { commentedCard, comments } from './helpers/pr-conversation.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import { kill, pullRequests, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, git, ID, setup, story } from './helpers/watch-setup.mjs';
+import { count, fake, git, ID, lastQaCard, setup, story } from './helpers/watch-setup.mjs';
 
 const BUTTON = 'The button should say "Download"';
 const READY_TO_MERGE = 'the pull request is ready to merge';
@@ -405,6 +405,28 @@ describe('on a new computer', () => {
       assertSecondRecord(t);
     });
   });
+
+  for (const [base, record] of [
+    ['project/KAN-2-ship-it', { kind: 'project-ticket', base: 'project/KAN-2-ship-it' }],
+    ['project/KAN-9-other', { kind: 'project-ticket', base: 'project/KAN-9-other' }],
+    ['main', { kind: 'ticket' }],
+  ]) {
+    test(`a ticket whose pull request goes into ${base} is recorded so, whatever project its card is in now`, async () => {
+      const t = await readyCard({ others: [
+        { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] }, lastQaCard(['s']),
+      ] });
+      fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
+      setPullRequest(t, { base });
+      await goToNewComputer(t);
+      // Upkeep can follow it to another base in the same poll.
+      const { retarget } = t.hosts['o/app'];
+      const turned = [];
+      t.hosts['o/app'].retarget = (number, to) => { turned.push(recordOf(t)); retarget(number, to); };
+      await poll(t);
+      const { kind, ...rest } = turned[0] ?? recordOf(t);
+      assert.deepEqual({ kind, ...(rest.base && { base: rest.base }) }, record);
+    });
+  }
 
   test("a user's own branch for the ticket, with a pull request, gets no record", async () => {
     const t = await readyCard();

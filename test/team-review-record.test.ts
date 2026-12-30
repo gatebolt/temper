@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { inertOnGithub, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
+import { inertOnGithub, isTeamsRecord, leftOpenIn, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { DoneHandoff, Finding, Role, TaskRef } from '../lib/team/core/types.ts';
 import { DOCS_ONLY, LEFT } from './helpers/follow-card.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
@@ -144,4 +144,23 @@ test('text that GitHub does not act on stays as it is', () => {
 
 test('the review record says when there are no minor findings', () => {
   assert.ok(reviewRecord({ plan: null, events: ROUNDS }).endsWith('\n\nNo minor findings.'));
+});
+
+test('what is left open is read back from the record: the minor findings and what was taken out', () => {
+  const minor: Finding = { id: 'R1', severity: 'minor', location: null, text: 'rename rows' };
+  const half = stoppedAtWork(upTo('reviewer 2 r1', IN_THREE, IMPORT_PLANNED));
+  const progress = upTo('land', moved(half, 'KAN-3', 'left-out'), { 'tech-lead card r3': IMPORT_AND_PRINT });
+  const record = reviewRecord({ ...progress, events: [...progress.events, round('reviewer', 4, 'one name', [minor])] });
+  assert.equal(isTeamsRecord(record), true);
+  assert.deepEqual(leftOpenIn(record), [
+    'KAN-3 (Import): C2, C3',
+    'The Reviewer (task 4, round 1): minor: R1 rename rows',
+  ]);
+});
+
+test('a record without remarks leaves nothing open, and an empty section is no record', () => {
+  assert.deepEqual(leftOpenIn(reviewRecord({ plan: null, events: ROUNDS })), []);
+  for (const empty of ['', 'Filled in by temper.']) {
+    assert.deepEqual([isTeamsRecord(empty), leftOpenIn(empty)], [false, []]);
+  }
 });

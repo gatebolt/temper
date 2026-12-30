@@ -4,6 +4,7 @@ import * as board from '../board.ts';
 import * as layout from '../board-layout.ts';
 import { UsageError, exitWith, parseFlags } from '../cli.ts';
 import { botEmailProblem, kaneoCredentials, readBotEmail } from '../keyfile.ts';
+import { checkTree } from '../tree-check.ts';
 
 let token: string | undefined;
 
@@ -79,6 +80,11 @@ async function main() {
     'card-link': () => boardFor().link(args.source, args.target, args.type),
     cards: () => boardFor().listCards(),
     next: () => boardFor().nextCard(),
+    'tree-check': async () => {
+      const initiative = await boardFor().getCard(args.initiative);
+      if (initiative.type !== 'initiative') throw new Error(`${initiative.ticket} is not an Initiative`);
+      return checkTree(await boardFor().listCards(), initiative);
+    },
     go: () => boardFor().go(args.initiative),
   };
   if (!verbs[verb]) throw new UsageError(`unknown verb ${verb}`);

@@ -1,7 +1,7 @@
 import type { Card } from '../board.ts';
 import type { GitHost } from '../githost/github.ts';
 import { askMain } from '../main-gates.ts';
-import { GATES_COMMAND } from '../scratch-gates.ts';
+import { gateRunner } from '../watch/gate-runner.ts';
 import type { Options } from '../watch/types.ts';
 import type { MainAnswer } from './core/decisions/main-gates.ts';
 
@@ -27,17 +27,7 @@ export function questionToMain(o: Options, { card, host, main, failed }: Asked):
 
   function ask(): void {
     state = { kind: 'running', isAtTheGates: false };
-    const runner = {
-      card,
-      host,
-      landDir: o.paths.land,
-      env: o.env,
-      signal: stopping.signal,
-      gatesCommand: GATES_COMMAND,
-      killGraceMs: o.limits.killGraceMs,
-      secrets: o.secrets,
-      say: (line: string) => o.post(`${card.ticket} ${line}`),
-    };
+    const runner = gateRunner(o, { card, host, signal: stopping.signal });
     const beforeTheyRun = () => {
       state = { kind: 'running', isAtTheGates: true };
     };

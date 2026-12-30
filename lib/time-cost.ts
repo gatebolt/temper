@@ -91,7 +91,7 @@ export function timeAndCostTable(initiative: Card, cards: Card[], entries: Map<s
     row(['Ticket', 'Title', 'Type', 'Status', 'Sessions', 'Time', 'Tokens in / out', 'Cost']),
     row(Array(8).fill('---')),
     ...rows,
-    cardRow(initiative, ' (wrap-up)', own(initiative)),
+    cardRow(initiative, ' (design)', own(initiative)),
     row(['**Total**', '', '', '', ...cells(sum([initiative, ...tree].map(own)))]),
   ];
 }

@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
+import { buildQueue } from '../build-queue.ts';
 import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
-import { COLUMN, LABEL, buildQueue } from '../workflow.ts';
+import { COLUMN, LABEL } from '../workflow.ts';
 import { LONGEST_WITHOUT_CLAUDE_MS } from './refusals.ts';
 import { loadBoardState } from './card-state.ts';
 import type { Ctx, CurrentCard, Memo, Options, StatusFile } from './types.ts';
@@ -72,11 +73,10 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
   };
 }
 
-// Without the Initiatives that are only Blocked because of their cards.
 function waitsForUser(o: Options, ctx: Ctx): NonNullable<StatusFile['waitsForUser']> {
-  const { blockedByRule = [], waysOn = {} } = loadBoardState(o, ctx);
+  const { waysOn = {} } = loadBoardState(o, ctx);
   return ctx.cards
-    .filter(({ id, column }) => column === COLUMN.blocked && !blockedByRule.includes(id))
+    .filter(({ column }) => column === COLUMN.blocked)
     .map(({ id, ticket }) => ({ ticket, needs: waysOn[id] ?? null }));
 }
 

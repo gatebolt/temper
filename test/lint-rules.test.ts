@@ -55,7 +55,7 @@ test('outside the pure core, the team may do I/O', async () => {
   assert.deepEqual(await rulesBroken(code, 'lib/team/act.ts'), []);
 });
 
-test("the size and complexity caps hold in the watcher's, the team's and the watchdog's code, and nowhere else", async () => {
+test("the size and complexity caps hold in the watcher's, the team's, GitHub's, the watchdog's and upkeep's code, and nowhere else", async () => {
   const body = Array.from({ length: 61 }, (_, i) => `  total += ${i};`).join('\n');
   const long = `export function long() {\n  let total = 0;\n${body}\n  return total;\n}\n`;
   for (const file of [
@@ -63,7 +63,13 @@ test("the size and complexity caps hold in the watcher's, the team's and the wat
     'lib/watch/probe.ts',
     'lib/team/probe.ts',
     'lib/team/core/probe.ts',
+    'lib/githost/probe.ts',
     'lib/watchdog/probe.ts',
+    'lib/upkeep.ts',
+    'lib/base-merge.ts',
+    'lib/pull-request-end.ts',
+    'lib/red-checks.ts',
+    'lib/ticket-merge.ts',
   ]) {
     assert.deepEqual(await rulesBroken(long, file), ['max-lines-per-function'], file);
   }

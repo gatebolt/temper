@@ -89,14 +89,14 @@ test('any title gives a name git accepts, and two cards never share one', () => 
 
 test("a card's branch is found in the clone or on GitHub, whatever its case, and no other card's", () => {
   const { ctx, clone, host, pushFiles } = cardRepo();
-  assert.equal(existingBranch(ctx, 'KAN-12'), null);
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-12', type: 'story' }), null);
   git(clone, 'branch', 'fix/kan-3-in-the-clone');
   pushFiles({ 'a.txt': 'a\n' }, 'feat/kan-12-on-github');
   pushFiles({ 'b.txt': 'b\n' }, 'feat/KAN-123-another');
   host.fetch();
-  assert.equal(existingBranch(ctx, 'KAN-12'), 'feat/kan-12-on-github');
-  assert.equal(existingBranch(ctx, 'KAN-3'), 'fix/kan-3-in-the-clone');
-  assert.equal(existingBranch(ctx, 'KAN-1'), null);
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-12', type: 'story' }), 'feat/kan-12-on-github');
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-3', type: 'story' }), 'fix/kan-3-in-the-clone');
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-1', type: 'story' }), null);
 });
 
 test("the worktree starts at GitHub's newest main, on the card's own branch", () => {
@@ -130,11 +130,11 @@ test('a worktree that cannot be made leaves no branch behind, and a branch that 
   const { ctx, clone } = cardRepo();
   write(clone, { '.git/worktrees': 'in the way\n' });
   assert.throws(() => makeWorktree(ctx, cardNames(CARD)));
-  assert.equal(existingBranch(ctx, 'KAN-12'), null);
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-12', type: 'story' }), null);
   rmSync(join(clone, '.git', 'worktrees'));
   git(clone, 'branch', cardNames(CARD).branch);
   assert.throws(() => makeWorktree(ctx, cardNames(CARD)), { stderr: /already exists/ });
-  assert.equal(existingBranch(ctx, 'KAN-12'), cardNames(CARD).branch);
+  assert.equal(existingBranch(ctx, { ticket: 'KAN-12', type: 'story' }), cardNames(CARD).branch);
 });
 
 test('leaving the branch is noticed, also with HEAD at the same commit', () => {
@@ -722,7 +722,7 @@ test('a merge that is solved stays solved when main brings a binary file with li
   solveWithoutCommit(worktree, 'both\n');
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
   assert.equal(worktree.read('README.md'), 'both\n');
 });
 
@@ -777,7 +777,7 @@ test("a role's note in .scratch/ that quotes a conflict and is not staged leaves
   write(worktree.path, { '.scratch/plan.md': MARKED });
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
 });
 
 test('short markers with the line ends of Windows and no line between the two sides are still a conflict', () => {
@@ -819,7 +819,7 @@ test('a merge that is solved but not committed is saved as a merge, so that main
   solveWithoutCommit(worktree, 'both\n=======\n');
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
   assert.equal(worktree.read('README.md'), 'both\n=======\n');
   assert.deepEqual(worktree.changedFiles(), []);
 });
@@ -1119,7 +1119,7 @@ const OPERATIONS = {
   filesAt: (worktree) => worktree.filesAt('HEAD'),
   readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
   lastText: (worktree) => worktree.lastText('README.md', 'HEAD'),
-  mainInBranch: (worktree) => worktree.mainInBranch(),
+  baseInBranch: (worktree) => worktree.baseInBranch(),
 };
 
 test('a clone or worktree whose config names a program, or that reads its config elsewhere, is refused', () => {
@@ -1131,7 +1131,7 @@ test('a clone or worktree whose config names a program, or that reads its config
   };
   git(clone, 'config', 'filter.x.clean', program);
   refuseAll();
-  assert.throws(() => existingBranch(ctx, 'KAN-12'), /git config has filter\.x/);
+  assert.throws(() => existingBranch(ctx, { ticket: 'KAN-12', type: 'story' }), /git config has filter\.x/);
   assert.throws(() => makeWorktree(ctx, cardNames({ ticket: 'KAN-13', title: 'x' })), /git config has filter\.x/);
   git(clone, 'config', '--unset', 'filter.x.clean');
   git(clone, 'config', 'extensions.worktreeConfig', 'true');
@@ -1393,7 +1393,7 @@ test("a card's branches say where they are, whose reports they hold, and whether
   const report = '.scratch/kan-12-built/handoffs/card.architect.r1.a1.md';
   pushFiles({ [report]: 'done\n' }, 'feat/KAN-12-built');
   host.fetch();
-  const found = branchesOfCard(ctx, 'KAN-12').map(({ names, isInClone, isUnused, has }) => [
+  const found = branchesOfCard(ctx, { ticket: 'KAN-12', type: 'story' }).map(({ names, isInClone, isUnused, has }) => [
     names, isInClone, isUnused, has(`.scratch/${names.slug}/handoffs/`),
   ]);
   assert.deepEqual(found, [

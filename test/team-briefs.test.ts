@@ -41,7 +41,7 @@ function wordCount(text: string): number {
 type Example = RoleSpec['examples'][number];
 
 function invocationFor(role: Role, facts: HandoffFacts): Invocation {
-  const { cardType, docsOnly, note, retryNotes, reviewRange, gates } = facts;
+  const { cardType, docsOnly, projectDesign, note, retryNotes, reviewRange, gates } = facts;
   const notePath = '.scratch/export-csv/notes/1.md';
   const newest = retryNotes.at(-1);
   const noteFile: NoteFile =
@@ -60,6 +60,7 @@ function invocationFor(role: Role, facts: HandoffFacts): Invocation {
     base: 'main',
     cardType,
     docsOnly,
+    projectDesign,
     ...noteFile,
     gates,
   };

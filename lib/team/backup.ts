@@ -1,12 +1,13 @@
 import type { Card } from '../board.ts';
 import { prTitle } from '../conventional.ts';
 import { redact } from '../events.ts';
-import { DraftsUnavailable, HostError, MirrorRefusal } from '../githost/github.ts';
+import { DraftsUnavailable, HostError } from '../githost/host-error.ts';
+import { MirrorRefusal } from '../githost/mirror.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import { withJsonForms } from '../transcripts.ts';
-import type { Ctx } from '../watch/types.ts';
 import type { CardWorktree } from './card-types.ts';
-import { branchesOnGithub, branchIsGone, isAheadOfMain, standingOnGithub } from './mirror-git.ts';
+import { branchesOnGithub, branchIsGone, isAheadOfBase, standingOnGithub } from './mirror-git.ts';
+import { kindOfPr, type OnBase } from './on-base.ts';
 import { refuseUnsafeClone } from './worktree-safety.ts';
 
 // `isPushed`: every commit is on GitHub, even when the pull request is not there yet.
@@ -27,16 +28,16 @@ type PullRequest = { number: number; url: string };
 
 // Runs while a role is at work, so it reads the card's branch from the clone and never touches the worktree.
 export function backup(
-  ctx: Ctx,
+  on: OnBase,
   card: Card,
   worktree: CardWorktree,
   prs: PrStore,
   secrets: () => string[],
   wasThereBefore = false,
 ): Backup {
-  const { host } = ctx;
+  const { host } = on;
   const { branch } = worktree;
-  const pullRequest = cardPullRequest(ctx, card, branch, prs);
+  const pullRequest = cardPullRequest(on, card, branch, prs);
   let pushed: string | null = null;
   let prUrl = pullRequest.tracked()?.url ?? null;
   let isPushed = false;
@@ -48,14 +49,14 @@ export function backup(
   function refuseToMakeItAgain(): void {
     if (!wasOnGithub()) return;
     host.fetch();
-    if (!branchesOnGithub(ctx).includes(branch)) throw new BranchDeleted(branchIsGone(branch));
+    if (!branchesOnGithub(on).includes(branch)) throw new BranchDeleted(branchIsGone(branch));
   }
 
   function pushNewCommits(): void {
     isPushed = false;
-    const newest = host.take(ctx.clone, branch);
-    if (newest !== pushed && isAheadOfMain(ctx, newest)) {
-      if (standingOnGithub(ctx, newest, branch) !== 'there') {
+    const newest = host.take(on.clone, branch);
+    if (newest !== pushed && isAheadOfBase(on, newest)) {
+      if (standingOnGithub(on, newest, branch) !== 'there') {
         refuseToMakeItAgain();
         host.push(newest, branch);
       }
@@ -74,7 +75,7 @@ export function backup(
 
   return {
     run() {
-      refuseUnsafeClone(ctx);
+      refuseUnsafeClone(on);
       try {
         pushNewCommits();
         if (pushed && !isPrSettled) {
@@ -91,18 +92,18 @@ export function backup(
 }
 
 // For a build that has changed nothing yet: it only says what GitHub lacks.
-export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: PrStore, wasOnGithub: boolean): Backup {
-  const { host, clone } = ctx;
+export function comparison(on: OnBase, card: Card, worktree: CardWorktree, prs: PrStore, wasOnGithub: boolean): Backup {
+  const { host, clone } = on;
   const { branch } = worktree;
   return {
     run() {
-      refuseUnsafeClone(ctx);
-      const pr = cardPullRequest(ctx, card, branch, prs).tracked();
+      refuseUnsafeClone(on);
+      const pr = cardPullRequest(on, card, branch, prs).tracked();
       const newest = host.take(clone, branch);
-      const standing = standingOnGithub(ctx, newest, branch);
+      const standing = standingOnGithub(on, newest, branch);
       // GitHub keeps the commits of a pull request whose branch was deleted.
       const isKept = standing === 'no-branch' && pr !== null && host.hasEveryCommit(clone, branch, pr.number);
-      const isPushed = standing === 'there' || isKept || !isAheadOfMain(ctx, newest);
+      const isPushed = standing === 'there' || isKept || !isAheadOfBase(on, newest);
       const refused = isPushed ? null : 'temper pushes nothing before it goes on with the card';
       return { prUrl: pr?.url ?? null, isPushed, waiting: null, refused, othersPushed: standing === 'apart' };
     },
@@ -110,7 +111,8 @@ export function comparison(ctx: Ctx, card: Card, worktree: CardWorktree, prs: Pr
   };
 }
 
-function cardPullRequest({ host, main, projectId }: Ctx, card: Card, branch: string, prs: PrStore) {
+function cardPullRequest(on: OnBase, card: Card, branch: string, prs: PrStore) {
+  const { host, base, projectId } = on;
   // The number of the pull request that the branch had before this build opened one. undefined: not looked yet.
   let older: number | null | undefined;
 
@@ -121,7 +123,7 @@ function cardPullRequest({ host, main, projectId }: Ctx, card: Card, branch: str
 
   function openDraft(): PullRequest | null {
     try {
-      return host.openPr({ head: branch, base: main, title: prTitle(card), body: draftBody(card), draft: true });
+      return host.openPr({ head: branch, base, title: prTitle(card), body: draftBody(card), draft: true });
     } catch (err) {
       if (err instanceof DraftsUnavailable) return null;
       throw err;
@@ -150,9 +152,9 @@ function cardPullRequest({ host, main, projectId }: Ctx, card: Card, branch: str
         number: pr.number,
         url: pr.url,
         branch,
-        kind: 'ticket',
         phase: 'building',
         failure: undefined,
+        ...kindOfPr(on),
       });
     },
   };

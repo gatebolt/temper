@@ -8,7 +8,8 @@ import { hermeticGit, sealProcessEnv } from './helpers/hermetic.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { IDENTITY, bootBoard } from './helpers/board-fixture.mjs';
-import { githubHost, HostError } from '../lib/githost/github.ts';
+import { githubHost } from '../lib/githost/github.ts';
+import { HostError } from '../lib/githost/host-error.ts';
 import { leftBranches } from '../lib/branch-clean-up.ts';
 import { prStore } from '../lib/prs.ts';
 import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
@@ -106,6 +107,11 @@ process.exit(r.status ?? 1);
     finishSending: async () => false,
     takeNewComments: async () => 'none',
     takeMoreComments: async () => {},
+    hasOpenComments: () => false,
+    followBase: async () => false,
+    isOnHold: async () => false,
+    whoWaits: () => '',
+    now: Date.now,
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, left, setPr, setGh, host,
@@ -114,7 +120,7 @@ process.exit(r.status ?? 1);
       host.fetch();
       const start = hostGit().length;
       try {
-        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, left, home, events: (l) => lines.push(l),
+        return await upkeepPr({ rec: prs.get(card.id), board, host, clone, main: 'main', prs, left, home, events: (l) => lines.push(l),
           secrets: () => [], ...onTheCard, ...over });
       } finally { inUpkeep.push(...hostGit().slice(start)); }
     },
@@ -364,13 +370,14 @@ test('red CI sends a card that temper holds to its fix with the redacted end of 
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
   const sent = [];
   const secret = 'a-long-secret';
+  t.setPr({ runs: [RED_RUN], statuses: [{ context: `ci/${secret}`, state: 'failure' }] });
   // Cut before it is redacted, the log would start in the middle of the secret.
-  const jobLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
+  const jobLog = () => `the start ${secret}${'x'.repeat(8_985)}the reason`;
   const before = t.comments();
   assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
   const [[ticket, { reason, commit, checks, log }], ...more] = sent;
-  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test'], []]);
-  assert.equal(log, `${'x'.repeat(8_990)}the reason`);
+  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test', 'ci/***'], []]);
+  assert.equal(log, `t ***${'x'.repeat(8_985)}the reason`);
   assert.deepEqual(t.comments(), before);
 });
 
@@ -751,6 +758,34 @@ for (const column of ['In Review', 'In Progress']) {
   });
 }
 
+describe("a project's ticket", () => {
+  // Its pull request goes into the project branch, on which `onProject` is a commit.
+  async function ofProject(options, onProject = {}) {
+    const t = await setup(options);
+    git(['-C', t.seed, 'checkout', '-q', '-b', 'p']);
+    for (const [file, text] of Object.entries(onProject)) commitFile(t.seed, file, text, 'another ticket');
+    git(['-C', t.seed, 'push', '-q', 'origin', `p:refs/heads/${PROJECT}`]);
+    t.setPr({ base: PROJECT });
+    t.prs.track({ cardId: t.card.id, kind: 'project-ticket', base: PROJECT, phase: 'ci' });
+    return t;
+  }
+  const needsYouOf = (t) => t.comments().find((text) => text.includes('NEEDS YOU'));
+
+  test('that conflicts with the project branch names that branch', async () => {
+    const t = await ofProject({}, { 'thing.txt': 'other\n' });
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.ok(needsYouOf(t).includes(`Merging ${PROJECT} into ${t.branch} conflicts in these files`), needsYouOf(t));
+  });
+
+  test('whose check is red on the project branch too names that branch', async () => {
+    const t = await ofProject({ runs: [RED_RUN] });
+    t.setGh({ commits: { [t.onRemote(`refs/heads/${PROJECT}`)]: { runs: [{ ...RED_RUN, id: 5 }] } } });
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.ok(needsYouOf(t).includes(`and it fails on ${PROJECT} too`), needsYouOf(t));
+    assert.ok(needsYouOf(t).includes(`Put it right on ${PROJECT}`), needsYouOf(t));
+  });
+});
+
 test('a draft still being built is not checked, and main is not merged into it', async () => {
   const t = await setup({ phase: 'building', checks: ['fail'] });
   moveMain(t);
@@ -958,7 +993,9 @@ test('the project PR\'s top card follows the same rules', async () => {
   assert.equal(await t.upkeep(), 'review');
   assert.equal((await t.getCard()).column, 'In Review');
   moveMain(t);
-  assert.equal(await t.upkeep(), 'updated');
+  const tip = t.onRemote(`refs/heads/${PROJECT}`);
+  assert.equal(await t.upkeep(), 'waiting');
+  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), tip, 'main comes in elsewhere, once the gates have passed');
   t.setPr({ state: 'MERGED' });
   assert.equal(await t.upkeep(), 'done');
   assert.equal((await t.getCard()).column, 'Done');
