@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript run by Node 26, `node:test`, `gh`, git, Kaneo's REST API. No new dependency.
 
-**Spec:** `.scratch/project-epics/spec.md`, with the user's decisions and all fixed formats in `.scratch/project-epics/decisions.md` (it wins).
+**Spec:** `.scratch/test-projects/spec.md`, with the user's decisions and all fixed formats in `.scratch/test-projects/decisions.md` (it wins).
 
 ## Handing back to temper
 
@@ -634,7 +634,7 @@ test('GitHub or Kaneo loses a reply: no second ticket and no second reply')
 
 **Files:**
 - Modify: `README.md`, `commands/project.md`, `skills/project-card/SKILL.md`, `commands/work.md`, `test/project.test.ts`
-- Create: `.scratch/project-epics/live-test-2.md`
+- Create: `.scratch/test-projects/live-test-2.md`
 
 - [ ] **Step 1: Write the failing test:** the run table, the Bug card and the ticket from a comment that the README shows are what the code writes, compared as strings. No text says "until TEMPER-110" any more.
 - [ ] **Step 2: Run it.** Expected: FAIL.
