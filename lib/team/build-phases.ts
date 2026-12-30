@@ -21,6 +21,7 @@ import { makeNewCard } from './new-card.ts';
 import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { readRepoSettings } from './repo-settings.ts';
+import { stopForRefusedGates } from './refused-gates.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
@@ -115,7 +116,9 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
 }
 
 async function prepareWorktree(build: Build, ctx: Ctx, { isMainNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
-  return isMainNewer ? takeMainForInstall(build, ctx) : install(build);
+  if (isMainNewer) return takeMainForInstall(build, ctx);
+  const refused = stopForRefusedGates(build, ctx, build.onTeam.gates);
+  return refused === null ? install(build) : blocked(refused);
 }
 
 // A lockfile, the Install line or the gates can have changed on main.
@@ -236,6 +239,8 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   if (conflict === undefined) {
     const settings = settingsOnMain(build, ctx);
     if ('happened' in settings) return blocked(settings);
+    const refused = stopForRefusedGates(build, ctx, settings.onTeam.gates);
+    if (refused !== null) return blocked(refused);
     const { phase, changes } = await finishOwnStep(
       build,
       { kind: 'base-merged' },

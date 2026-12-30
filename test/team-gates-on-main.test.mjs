@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { assertStopped, claimed, WHY } from './helpers/build-checks.mjs';
 import {
-  bash, cleanReview, closeBuildRigs, CODE, GATE, openBuildRigs, report, rolesThatRan, SECRET,
+  bash, cleanReview, closeBuildRigs, CODE, GATE, HANG, openBuildRigs, report, rolesThatRan, SECRET,
 } from './helpers/build-rig.mjs';
 import { assertReadyToLand, cleanCheckOf, edit, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import { REFUSES_ENV_FILES } from './helpers/safety-net.mjs';
+import { tempDir } from './helpers/temp-dir.ts';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -29,6 +32,9 @@ const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
 const asked = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const endsWith = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
+
+const ENV_GATE = '[ -f .env ] || cp .env.example .env';
+const ENV_GATE_REFUSED = /A guard refuses these commands of the Gates line, so the Check could not run them:\n```text\n\[ -f \.env \] \|\| cp \.env\.example \.env\nrefused by CC Safety Net: Access to a sensitive path is not allowed\. \(rule secret\.basename\.env\)\n```/;
 
 const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
   files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
@@ -177,6 +183,36 @@ test('a Check that got stuck on a bad gate goes on with the Gates line that was 
   assert.equal(t.needsYou().length, 1);
   assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
   assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
+});
+
+describe('a gate that a guard refuses', { concurrency: 2 }, () => {
+  test('stops the card before its install and any role, and the card starts once the gate is right on main', async () => {
+    const installed = join(tempDir('temper-installs-'), 'log');
+    const settings = (...gates) => `- Install: echo x >> ${installed}\n- Gates: ${gates.join('; ')}\n`;
+    const t = await claimed({
+      files: { '.claude/temper.md': settings(GATE, ENV_GATE) }, safetyNet: REFUSES_ENV_FILES, work: { 'architect card': [HANG] },
+    });
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], ENV_GATE_REFUSED);
+    assert.match(t.needsYou()[0], NEEDS_MAIN_RIGHT);
+    assert.deepEqual([t.ran(), existsSync(installed)], [[], false]);
+    t.pushFiles({ '.claude/temper.md': settings(GATE) });
+    await t.usersBoard.moveCard(t.task.id, 'In Progress');
+    assert.notEqual(await t.claim(), null);
+    await t.untilRunning('architect card');
+    assert.equal(t.needsYou().length, 1);
+  });
+
+  test('stops the card before QA when a merge of main brings it', async () => {
+    const t = await claimed({ files: { '.claude/temper.md': temperMd(GATE) }, safetyNet: REFUSES_ENV_FILES });
+    await t.untilRunning('architect card');
+    t.pushFiles({ '.claude/temper.md': temperMd(GATE, ENV_GATE) });
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], ENV_GATE_REFUSED);
+    assert.deepEqual(rolesThatRan(t), TO_THE_CHECK.slice(0, -2));
+  });
 });
 
 test('from the end of the Check until main has answered, STATUS never promises the Engineer', async () => {

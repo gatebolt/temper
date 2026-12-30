@@ -646,6 +646,13 @@ test('setup and standards put the install step first in the Gates line', () => {
   assert.match(standards, /the new Gates line, whose first command is still the stack's install step/);
 });
 
+test('setup checks the gates against the guards before it writes them', () => {
+  const setup = command('setup');
+  const at = setup.indexOf('temper-preflight gates <draft>');
+  assert.ok(at > setup.indexOf('## 3.') && at < setup.indexOf('## 4.'), 'in the pass that settles the fields');
+  assert.match(setup.replace(/\n\s*/g, ' '), /The pass is not done while a gate is refused/);
+});
+
 const boardParts = () => {
   const b = command('board');
   const at = (h) => b.indexOf(`\n${h}\n`);

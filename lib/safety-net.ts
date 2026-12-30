@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { botTempOf } from './keyfile.ts';
+import { botFilePath, botTempOf, keyFilePath } from './keyfile.ts';
+import { mirrorsDir, statePaths, trashDir } from './paths.ts';
 import { shellWord } from './shell-words.ts';
 
 export const SAFETY_NET_VERSION = '2.9.6';
@@ -98,4 +99,15 @@ export function ensureSafetyNet({ stateDir, npm = 'npm' }: { stateDir: string; n
     throw new Error(`installing ${PACKAGE}@${SAFETY_NET_VERSION} left version ${got ?? 'none'} in ${pkg}`);
   }
   return pkg;
+}
+
+// Installs it if need be and writes temper's rules for it; returns the folder it is installed in.
+export function readySafetyNet({ home, npm }: { home: string; npm?: string }): string {
+  const { state, safetyNet } = statePaths(home);
+  const pkgDir = ensureSafetyNet({ stateDir: state, npm });
+  writeSafetyNetConfig({
+    dir: safetyNet, keyFile: keyFilePath(home), botFile: botFilePath(home), stateDir: state, mirrorsDir: mirrorsDir(home),
+    trashDir: trashDir(home), home,
+  });
+  return pkgDir;
 }

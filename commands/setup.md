@@ -124,7 +124,21 @@ first is one of those differences: propose it with the install step added. An
 existing `- Build:` line is one of those differences: propose removing it, since
 temper no longer reads it. Pass 4 adds the board's lines and writes the file.
 
-Done when every field has a value the user confirmed.
+When Gates names a command, check that a card's roles may run it. Their commands go
+through CC Safety Net and temper's own guard, which refuse some that a terminal
+runs, such as any that touches `.env`. Write the whole file as it would be to a
+draft in a temporary folder outside the repo, then run
+`temper-preflight gates <draft>` from the main checkout. The first run installs CC Safety Net in temper's own folder, under
+`~/.local/state/temper-watch/`.
+
+- `OK` → carry on.
+- **A gate is refused** → show the user the gate, the guard and its reason. Propose a
+  gate that no longer needs what was refused, such as tests that get their values
+  without a `.env`, and check the draft again. The pass is not done while a gate is
+  refused.
+- **Any other error** → show it, and stop.
+
+Done when every field has a value the user confirmed, and the gates came back `OK` or are `none`.
 
 ## 4. Link the board
 

@@ -4,8 +4,8 @@
 // creds: never prints the token.
 var preflight = require(require('path').join(__dirname, '..', 'lib', 'preflight.cjs'));
 var check = process.argv[2];
-if (check !== 'platform' && check !== 'node' && check !== 'creds' && check !== 'gh') {
-  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | gh | creds\n');
+if (check !== 'platform' && check !== 'node' && check !== 'creds' && check !== 'gh' && !(check === 'gates' && process.argv[3])) {
+  process.stderr.write('temper-preflight: usage: temper-preflight platform | node | gh | creds | gates <draft of temper.md>\n');
   process.exit(2);
 }
 
@@ -38,10 +38,28 @@ if (check === 'gh') {
   process.stdout.write('gh ' + gh.version + ' ok\n');
 }
 
+// The modules are ESM; import() through Function keeps this file parseable on an old Node.
+function load(name) {
+  var importFile = new Function('p', 'return import(p)');
+  return importFile(require('url').pathToFileURL(require('path').join(__dirname, '..', 'lib', name)).href);
+}
+
+// gates: run it from the repo's main checkout.
+if (check === 'gates') {
+  load('draft-gates.ts')
+    .then(function (gates) {
+      var refused = gates.refusedInDraft(process.argv[3], { repo: process.cwd(), home: require('os').homedir(), env: process.env });
+      process.stdout.write((refused.length ? refused.join('\n') : 'OK') + '\n');
+      process.exit(refused.length ? 1 : 0);
+    })
+    .catch(function (err) {
+      process.stderr.write('temper-preflight: ' + err.message + '\n');
+      process.exit(1);
+    });
+}
+
 if (check === 'creds') {
-  // keyfile.ts is ESM; import() through Function keeps this file parseable on an old Node.
-  var loadKeyfile = new Function('p', 'return import(p)');
-  loadKeyfile(require('url').pathToFileURL(require('path').join(__dirname, '..', 'lib', 'keyfile.ts')).href)
+  load('keyfile.ts')
     .then(function (keyfile) {
       var found;
       try {

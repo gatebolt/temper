@@ -1173,7 +1173,8 @@ These stop a card:
   you took out parts until no criterion is left to test.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
   happen at any point in the build, and at landing.
-- **A gate:** it can't run, it fails on main too, or temper can't tell whether it does.
+- **A gate:** one of the [two guards](#for-your-project) refuses it, it can't run, it fails on main too,
+  or temper can't tell whether it does.
 - **After a restart:** the card was being built when temper ended, or its finished pull
   request needs the team and temper can't go on with it.
 - **The finished pull request:** a GitHub check fails on main too, or temper keeps failing
@@ -1229,7 +1230,7 @@ What you can do depends on where it stopped:
   temper goes on, and tests and checks their code too. Or finish the work from the branch
   in your own clone, as above. If the team was already done, mark the pull request ready, or
   open one if there is none, merge it and move the card to Done.
-- **A gate fails on main too.** Put it right on main first. Then move the card to Ready:
+- **A gate fails on main too, or a guard refuses it.** Put it right on main first. Then move the card to Ready:
   temper merges main into the branch and goes on. Or finish the card yourself, after merging
   main into its branch, or start again, both as above.
 - **A GitHub check on its finished pull request fails on main too.** Put it right on main
@@ -1479,7 +1480,10 @@ not a sandbox.
 ### For your project
 
 - **Gates** run as plain commands, in a fresh clone. Start the `Gates:` line with
-  the install step, such as `npm ci`.
+  the install step, such as `npm ci`. The Check runs them too, through CC Safety Net and
+  temper's own guard, so a gate can't do what those refuse, such as touch `.env`.
+  `/temper:setup` checks that, and temper checks it again before any role starts and after
+  each merge of main.
 - **Tests hit the running app from a container**, with `docker compose run --rm
   e2e` against its service name, never `localhost`. No stack needs a host port, so
   stacks never clash. That holds when the app runs a service or needs one, such as

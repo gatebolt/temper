@@ -20,6 +20,7 @@ import { fakeGh, fakeGhEnv } from './fake-gh.mjs';
 import { startFakeKaneo } from './fake-kaneo.mjs';
 import { hermeticEnv, sealProcessEnv } from './hermetic.mjs';
 import { ROOT } from './role-rig.mjs';
+import { fakeSafetyNet } from './safety-net.mjs';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
 
@@ -166,14 +167,7 @@ async function kaneoFor(cards) {
 
 const definedOnly = (files) => Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined));
 
-function safetyNetIn(base) {
-  const bin = join(base, 'safety-net', 'node_modules', 'cc-safety-net', 'dist', 'bin');
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'cc-safety-net.js'), '');
-  return join(base, 'safety-net');
-}
-
-function watcherFor({ base }, fake, limits) {
+function watcherFor({ base }, fake, { limits, safetyNet }) {
   const home = join(base, 'home');
   const bin = join(base, 'bin');
   const docker = fakeBin(bin, 'docker', `#!/bin/sh\necho "$@" >> "${join(bin, 'docker.calls')}"\n`);
@@ -186,7 +180,7 @@ function watcherFor({ base }, fake, limits) {
   const clock = { ahead: 0 };
   const paths = statePaths(home);
   const m = memoOf({ version: '0.0.5' });
-  m.safetyNet = safetyNetIn(base);
+  m.safetyNet = fakeSafetyNet(base, safetyNet);
   m.secrets.push(SECRET);
   const o = {
     home, env, paths, claude, pluginDir: ROOT, now: () => Date.now() + clock.ahead, kaneo: { url: fake.url },
@@ -205,15 +199,16 @@ function watcherFor({ base }, fake, limits) {
 }
 
 // One Story in Ready and everything the watcher has for it. `work` replaces the actions of a role, as in { 'engineer 1': [...] }.
+// `safetyNet` is the script of CC Safety Net, which refuses nothing without one.
 // `poll` is one poll of the watcher: it reads the board, pushes, and ticks.
-export async function buildRig({ card = {}, under, others = [], files = {}, work = {}, limits = {} } = {}) {
+export async function buildRig({ card = {}, under, others = [], files = {}, work = {}, limits = {}, safetyNet } = {}) {
   const repo = cardRepo({ files: definedOnly({ ...REPO_FILES, ...files }) });
   const down = `${repo.host.remote}.down`;
   const github = githubFor(repo);
   const story = { title: TITLE, description: DESCRIPTION, column: 'Ready', labels: ['type:story'], parent: under, ...card };
   const kaneo = await kaneoFor([story, ...others]);
   const { fake, project, tasks } = kaneo;
-  const watcher = watcherFor(repo, fake, limits);
+  const watcher = watcherFor(repo, fake, { limits, safetyNet });
   const { o, m } = watcher;
   const keysDir = join(o.paths.state, 'keys');
   o.keys = keyManager({
