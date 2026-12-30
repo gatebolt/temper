@@ -300,7 +300,13 @@ test('an Engineer on a task without tests is told what to give in place of a fai
   assert.match(block, /- no-failing-test \(why no test can fail before the change\), required/);
   assert.match(block, /The plan gives your task `- Tests: none`/);
   assert.match(block, /ask the Tech lead for a test file/);
+  assert.match(block, /Give a no-failing-test line for the whole round\./);
   assert.doesNotMatch(block, /test-failed-before-code/);
+  const inFix = rulesBlock({
+    ...onTaskWithoutTests('engineer'),
+    note: { ...reviewNote, to: 'engineer' },
+  } as Invocation);
+  assert.match(inFix, /Give a no-failing-test line for every finding\./);
 });
 
 test('a Reviewer of a task without tests is told to judge the reason, and only then', () => {

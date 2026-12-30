@@ -62,7 +62,7 @@ function whereCardLeftMain(worktree: string, card: string, main: string): string
   return runGit(['-C', worktree, 'merge-base', '--octopus', ...stoodOn]).trim();
 }
 
-// What the newest commits of the branch brought, as far as they are all merges of main made after `since`.
+// Only merges of main count, back from the newest commit to the first that is none.
 export function broughtByMain(worktree: string, since: string, main: string): CommitRange | null {
   const args = ['--first-parent', '--parents', 'HEAD', `^${since}`];
   const commits = runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
