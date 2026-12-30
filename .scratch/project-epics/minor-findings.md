@@ -18,3 +18,8 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 12 | 2 | `test/github-merging.test.ts`, "a project branch that is the default branch of the repo is not merged into" | Says nothing about the reason; match `refused`, as its neighbours do | |
 | 13 | 3 | `lib/team/core/project/tree-questions.ts:55` | The steps of a question are never cut: with 30 Epics without QA cards the text has 18,217 characters, Kaneo takes 10,000, and the choices can be lost (20 Epics fit). Name the first ten and "and N more" | |
 | 14 | 3 | `test/team-project-tree.test.ts`, `test/team-journeys.test.ts` | About 15 rules that can be taken out with all tests green (the list is Minor 3 of the review of 3a: a Done Epic's `not-linked`, a card without a type, a ticket in lower case, `:---:` in the separator, and others) | |
+| 15 | 3 | `lib/watch/project-tree.ts:43` | An Initiative with nothing left to build is freed with "Put right: temper goes on with this project", though nothing was put right. Task 5's design looks at it first, with a last QA card that is missing at the end | |
+| 16 | 3 | `lib/build-queue.ts:22` | An untyped card of the user's own beside a QA card holds that QA card, and nobody is told. Task 6: a line in the README | |
+| 17 | 3 | `lib/watch/project-tree.ts` | Each partial repair counts as a new mistake: linking five tickets with over a minute between them gives a new question after each. It ends by itself | |
+| 18 | 3 | `lib/watch/project-tree.ts` | A question over 7,000 characters is asked once more after each restart; an archived card that temper had Blocked costs one request at each poll | |
+| 19 | 3 | `lib/watch/status.ts` | `temper status` can leave out a card with an archived blocker while another is built | |
