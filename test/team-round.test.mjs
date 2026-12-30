@@ -1675,7 +1675,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
   };
   // The next step comes from the card's events, as in a build.
   const playNext = (t, { plan = [TASK], events }, actionsFor, card = t.card) =>
-    play(t, nextStep({ plan: planWith(plan), events }), { card, plan, events, actionsFor });
+    play(t, nextStep({ plan: plan && planWith(plan), events }), { card, plan, events, actionsFor });
 
   async function askAndAnswer(t, events, { asker, expert, ...options }) {
     const first = await playNext(t, { events, ...options }, asker);
