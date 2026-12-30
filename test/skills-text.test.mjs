@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { TYPES } from '../lib/conventional.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
+import { clashProblem } from '../lib/team/core/decisions/type-stops.ts';
+import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
+import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { installValue } from '../lib/temper-md.ts';
+import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const skill = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
@@ -981,15 +985,38 @@ test('the criteria examples are ones temper reads', () => {
   assert.match(skill('project-card'), /acceptance criteria as `\/temper:project` shows in its section 2, step 5/);
 });
 
-test('project says once which cards temper cannot build yet, and project-card points to it', () => {
+test('project says once which cards temper builds and which not yet, and project-card points to it', () => {
   const [, said, rest] = project().match(/\*\*What temper builds today\.\*\*(.*?)(Load `temper:progress`.*)$/s);
-  assert.match(said, /Bug, Chore, Improvement or Spike to Blocked until TEMPER-129/);
+  assert.match(said, /^ A single Story, Improvement, Bug or Chore: one that belongs to no Epic or Initiative\./);
+  assert.match(said, /a Spike to Blocked until TEMPER-154/);
   assert.match(said, /Epic, Initiative or card in one until TEMPER-110/);
   assert.match(rest.slice(rest.indexOf('## 3. The "go"')), /\*What temper builds today\*.* ask once: \*Go\?\*/);
   const card = skill('project-card').replace(/\n\s*/g, ' ');
-  for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-1(10|29)/);
+  for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-1(10|54)/);
   assert.match(card, /\*What temper builds today\*[^.]*ask once: \*Grill it as an Initiative tree instead\?\*/);
-  assert.match(card, /any type but story, say what happens to it in Ready today \(\*What temper builds today\*\)/);
+  assert.match(card, /For a Spike, say what happens to it in Ready today \(\*What temper builds today\*\)/);
+});
+
+test('the README tells who builds each card type, and nothing temper ships waits for TEMPER-129', () => {
+  const all = readme();
+  const today = all.slice(all.indexOf('#### What temper builds today'), all.indexOf('#### Docs-only Chores'));
+  for (const row of ['| Story, Improvement or Chore |', '| Bug | the Investigator', '| Chore with the label `docs-only` |']) assert.ok(today.includes(row), row);
+  assert.match(today, /\*\*A Spike\*\* goes to Blocked until TEMPER-154/);
+  const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
+    .stdout.split('\n').filter(Boolean);
+  assert.deepEqual(shipped.filter((f) => /TEMPER-129/.test(readFileSync(join(ROOT, f), 'utf8'))), []);
+});
+
+test('the README shows a NEEDS YOU as temper writes it', () => {
+  const example = exampleWith(readFileSync(join(ROOT, 'README.md'), 'utf8'), 'NEEDS YOU').trimEnd();
+  const [, card] = /^\*\*Card:\*\* (.*)$/m.exec(example);
+  const clash = clashProblem({ type: 'bug', labels: ['type:bug', 'docs-only'] });
+  assert.equal(example, needsYouText(clash, { card, builtSoFar: NOTHING_YET }));
+});
+
+test('the README counts the evals as they are', () => {
+  const evals = caseDirs(EVALS_DIR).length;
+  assert.match(readme(), new RegExp(`holds ${evals} evals,.*a full run is ${evals * 3} Claude sessions`));
 });
 
 test('nothing temper ships says that fix rounds are still to come', () => {
@@ -1006,6 +1033,7 @@ test('the README says who fixes what goes wrong, when somebody senior decides an
   assert.match(section, /The Reviewer blocks \| the Engineer \|/);
   assert.match(section, /Landing, CI or a conflict with main \| the Engineer \|/);
   assert.match(section, /The Tech lead decides/);
+  assert.match(section, /docs-only Chore.*The Check blocks \| the Tech writer \| the Check \| the 2nd time in a row \|/);
   assert.match(section, /If that fix fails too, the card goes to Blocked/);
   assert.match(section, /fails on main too[^.]*, the card goes straight to Blocked/);
   assert.match(section, /After a restart,\*\* also on a new computer, the team fixes a finished pull request that breaks/);
@@ -1026,8 +1054,8 @@ test('the README tells one way to go on after a restart or a crash, and what eac
   assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until|temper has restarted/);
 });
 
-test('whoever is sent to /temper:project hears at once that only a single Story is built today', () => {
-  const only = 'temper builds only a single Story today';
+test('whoever is sent to /temper:project hears at once that only single cards are built today', () => {
+  const only = 'temper builds only single cards today';
   const work = command('work').replace(/\n\s*/g, ' ');
   assert.ok(work.indexOf(only) > work.indexOf('A new app is a project: use /temper:project.'), 'work');
   const refactor = skill('work-refactor').replace(/\n\s*/g, ' ');
@@ -1042,9 +1070,9 @@ test('the README shows a QA file, and setup points to it', () => {
   assert.match(command('setup').replace(/\n\s*/g, ' '), /example under "Set up a repo" in temper's README/);
 });
 
-test('setup says what a missing QA skill does to every card', () => {
+test('setup says what a missing QA skill does to every card but a docs-only one', () => {
   const setup = command('setup').replace(/\n\s*/g, ' ');
-  assert.match(setup, /`\.claude\/skills\/qa\/SKILL\.md`[^.]*every card goes to Blocked/);
+  assert.match(setup, /`\.claude\/skills\/qa\/SKILL\.md`[^.]*every card goes to Blocked until it is there, except a Chore with the label `docs-only`\./);
 });
 
 test('nothing temper ships names the deleted card skill or temper-review-plan', () => {

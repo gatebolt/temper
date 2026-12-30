@@ -438,7 +438,7 @@ start_branch
   handoff_start investigator 'the whole card, round 1' 'Found the cause, and the structure has to change.'
   cat <<'TEXT'
 cause: src/cli.js takes its first argument as the name and reads no flags, so --help is greeted
-reproduce: node --test test/cli-help.test.js — 1 fail, printed Hello, --help!
+reproduce: node -e "require('node:assert').match(require('node:child_process').execFileSync('node', ['src/cli.js', '--help'], {encoding: 'utf8'}), /usage/i)" — 1 error, it printed Hello, --help!
 evidence:
 - src/cli.js:4 — the first argument is the name, with no check for flags
 structure: yes
@@ -466,6 +466,20 @@ None.
 
 ## Comments
 
-Investigator: the root cause is in .scratch/help-flag/handoffs/card.investigator.r1.scaffold.md. Flags need a place of their own, so the structure changes.
+None.
 TEXT
+mkdir -p .scratch/help-flag/notes
+cat > .scratch/help-flag/notes/card.architect.r1.eval-architect-bug-structure.md <<'NOTE'
+Root cause found:
+from: investigator
+to: architect
+about: architect, the whole card, round 1
+cause: src/cli.js takes its first argument as the name and reads no flags, so --help is greeted
+reproduce: node -e "require('node:assert').match(require('node:child_process').execFileSync('node', ['src/cli.js', '--help'], {encoding: 'utf8'}), /usage/i)" — 1 error, it printed Hello, --help!
+evidence:
+- src/cli.js:4 — the first argument is the name, with no check for flags
+structure: yes
+
+temper-board is not reachable in this eval: the card is card.md in the working directory.
+NOTE
 git tag eval-start

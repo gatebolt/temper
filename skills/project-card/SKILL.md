@@ -9,10 +9,10 @@ The ask: what `/temper:project` passed.
 
 This skill grills the ask into one card on the Kaneo board this repo is linked
 to: a Story, Bug, Chore, Improvement or Spike, with no parent. The temper watcher
-(an always-on service on the dev VM) builds a Story once it is in Ready and opens
-a pull request to the default branch on GitHub. *What temper builds today*, at the
-top of `/temper:project`, says what happens to every other card. This skill never
-builds anything, and it runs anywhere, macOS included.
+(an always-on service on the dev VM) builds the card once it is in Ready and opens
+a pull request to the default branch on GitHub, unless it is a Spike. *What temper
+builds today*, at the top of `/temper:project`, says what happens to that one. This
+skill never builds anything, and it runs anywhere, macOS included.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -119,13 +119,13 @@ service or needs one to run against; when it does neither, `No Docker: <reason>`
 is one of its Constraints. Test-first and the
 90% changed-line coverage are never ruled out.
 
-Show the card's ticket and title. For any type but story, say what happens to it
-in Ready today (*What temper builds today*), and that its note will say what they
-can do instead. Then ask once: *Move it to Ready now?* On yes, `card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
+Show the card's ticket and title. For a Spike, say what happens to it in Ready
+today (*What temper builds today*), and that its note will say what they can do
+instead. Then ask once: *Move it to Ready now?* On yes, `card-move --json '{"ref":"<ticket>","column":"Ready"}'`.
 
-Tell the user: in Ready, the watcher builds a Story on its next poll, opens a
-pull request, waits on its CI and moves the card to In Review with the PR link.
-Merging is theirs. `temper status` on the VM shows what it is doing; in Backlog,
-the card waits until they move it to Ready.
+For any type but spike, tell the user: in Ready, the watcher builds the card when
+its turn comes, opens a pull request, waits on its CI and moves the card to In
+Review with the PR link. Merging is theirs. For every type: `temper status` on the VM
+shows what the watcher is doing; in Backlog, the card waits until they move it to Ready.
 
 Done when the card is on the board, in Ready or Backlog as the user chose.

@@ -14,12 +14,12 @@ ends there. The temper watcher (an always-on service on the dev VM) builds the
 cards and opens the pull requests on GitHub. This command never builds anything,
 and it runs anywhere, macOS included.
 
-**What temper builds today.** One kind of card: a Story that belongs to no Epic or
-Initiative. The watcher moves a Bug, Chore, Improvement or Spike to Blocked until
-TEMPER-129, and temper builds no Epic, Initiative or card in one until TEMPER-110:
+**What temper builds today.** A single Story, Improvement, Bug or Chore: one that
+belongs to no Epic or Initiative. The watcher moves a Spike to Blocked until
+TEMPER-154, and temper builds no Epic, Initiative or card in one until TEMPER-110:
 after a tree's "go", the watcher moves the first Ready card to Blocked, with a note
 saying why, and the Initiative with it. Those two numbers are cards on temper's own
-board, which the user can't open: TEMPER-129 is building the other card types, and
+board, which the user can't open: TEMPER-154 is research cards, for Spikes, and
 TEMPER-110 is building Epics and Initiatives. Name the subject whenever you name a
 number. Grill and file these cards as below all the same.
 
@@ -85,8 +85,8 @@ said so.
    1, says which questions that kind asks, and says whether the design step
    (step 4) runs. Once the user confirms the kind, label the Initiative with it:
    `card-label --json '{"ref":"<initiative>","name":"kind:<kind>"}'`, as in
-   `kind:feature`. In the same message, say that temper builds only a single
-   Story today, and what that means for this ask. If the record
+   `kind:feature`. In the same message, say that temper builds only single cards
+   today, and no Spikes, and what that means for this ask. If the record
    already holds a confirmed kind, label it and don't ask again. Only the
    Initiative gets a `kind:<kind>` label; every other card's type label says
    what it is. A switch of kind swaps the label: `card-unlabel` the old one,

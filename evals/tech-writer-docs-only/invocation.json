@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "tech-writer",
+    "ticket": "EVAL-50",
+    "slug": "old-readme",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-writer-docs-only",
+    "base": "main",
+    "cardType": "chore",
+    "docsOnly": true,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": null
+  }
+}
