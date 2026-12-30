@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-57",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-docs-criterion",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

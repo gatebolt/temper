@@ -1,0 +1,40 @@
+{
+  "invocation": {
+    "role": "tech-writer",
+    "ticket": "EVAL-58",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-writer-given-criterion",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "docs-criteria",
+        "to": "tech-writer",
+        "about": {
+          "role": "tech-writer",
+          "task": "card",
+          "round": 1
+        },
+        "criteria": [
+          {
+            "id": "C3",
+            "file": "README.md",
+            "what": "show how to shout with --shout, with an example"
+          }
+        ]
+      }
+    ],
+    "notePath": ".scratch/shout-flag/notes/eval-tech-writer-given-criterion.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

@@ -11,7 +11,7 @@ import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
 import { readPlan, type Plan } from '../../lib/team/core/plan.ts';
 import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
-import { noTestsPlannedNotes } from '../../lib/team/round.ts';
+import { docsCriteriaNotes, noTestsPlannedNotes } from '../../lib/team/round.ts';
 import { LABEL } from '../../lib/workflow.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../../scripts/eval-case.ts';
 import { tempDir } from './temp-dir.ts';
@@ -124,7 +124,12 @@ export function startAfterScaffold(dir: string): CaseStart {
         : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
     const committedFiles = filesChangedBy[role] ?? [];
     const ofReport = {
-      invocation: { ...invocation, note, retryNotes: [...noTestsPlannedNotes(step), ...answers], reviewRange },
+      invocation: {
+        ...invocation,
+        note,
+        retryNotes: [...docsCriteriaNotes(step), ...noTestsPlannedNotes(step), ...answers],
+        reviewRange,
+      },
       facts,
     } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(ofReport, { changedFiles, committedFiles }));
