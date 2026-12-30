@@ -20,7 +20,7 @@ const RUNNERS: Record<string, Runner> = {
   pnpx: FIRST,
   pnx: FIRST,
   bunx: FIRST,
-  npm: { starts: new Set(['exec', 'x']), bins: true },
+  npm: { starts: new Set(['exec', 'x']), scripts: new Set(['run', 'run-script']), bins: true },
   pnpm: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run', 'run-script']), bins: true },
   yarn: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run']), bins: true },
   bun: { starts: new Set(['x']), scripts: new Set(['run']), bins: true },
@@ -37,8 +37,10 @@ const CALLS = /^(-c|--call)$/;
 // For pnpm it takes no value.
 const isPlace = (program: string, flag: string) =>
   PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
+const PNPM_ROOT = /^(-w|--workspace-root)$/;
 // For bun, -r names a module to preload.
-const isSwitch = (program: string, flag: string) => SWITCHES.test(flag) && !(flag === '-r' && program === 'bun');
+const isSwitch = (program: string, flag: string) =>
+  (SWITCHES.test(flag) && !(flag === '-r' && program === 'bun')) || (PNPM_ROOT.test(flag) && program === 'pnpm');
 
 // Node's flags whose value is neither run nor loaded.
 const NODE_VALUES =
@@ -63,8 +65,13 @@ function refusePackage(word: string) {
   if (SOURCE.test(word)) refuseName('temper');
 }
 
-// Checks, as the session's own, a shell command line and the words of a simple command.
-export type Recheck = { script: (text: string) => void; words: (words: string[]) => void };
+// Checks, as the session's own, a shell command line, the words of a simple command, and those a package manager runs as
+// a script or a program.
+export type Recheck = {
+  script: (text: string) => void;
+  words: (words: string[]) => void;
+  packageCommand: (words: string[]) => void;
+};
 
 // Refuses the watcher in each word up to the one that is certainly the command, and gives the words from that one on. A
 // word after a flag this doesn't know can be the flag's value or the command, so a temper-board there is rechecked as
@@ -110,6 +117,7 @@ export function checkWatcher(program: string, args: string[], recheck: Recheck) 
   }
   // `pnpm install` is pnpm's own, not the system's install.
   const named = runner.scripts?.has(verb) ? fromCommand(program, rest, recheck) : runner.bins ? words : [];
+  recheck.packageCommand(named);
   if (named.length && (LAUNCHERS.has(path.basename(named[0])) || isBoardCommand(named[0]))) recheck.words(named);
 }
 

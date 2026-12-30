@@ -1447,7 +1447,8 @@ What temper does about it:
   default-branch query, `temper-board` only to read cards, and only in the card's own
   project, no Kaneo API calls but through `temper-board`, no cloud or deploy CLIs, no
   privileged Docker runs, no `temper` command, and writes only inside the card's
-  worktree and the temp folder.
+  worktree and the temp folder. The Engineer's test commands run only by
+  themselves, so that each result is recorded.
 - **Only the watcher pushes**, never forced, and only from its own mirror. All
   its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
   with `gh`'s credential given on the command line. It takes a card's commits

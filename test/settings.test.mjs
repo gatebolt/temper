@@ -141,6 +141,14 @@ test('context file holds the watcher facts', async () => {
     stateDir, safetyNetDir: safetyNet.dir, mirrorsDir: join(base, 'mirrors') });
 });
 
+test('the context file says when test commands run alone', async () => {
+  const file = join(base, 'alone-settings.json');
+  const made = writeSessionSettings({ out: file, clone: loop, projectId: 'p', kaneoUrl: 'http://localhost:1337',
+    stateDir, mirrorsDir: join(base, 'mirrors'), safetyNet, keyFile, contextTokens: 200_000, snapshots: SNAPSHOTS,
+    testsRunAlone: true });
+  assert.equal(JSON.parse(await readFile(made.contextFile, 'utf8')).testsRunAlone, true);
+});
+
 test('settings never contain the token', async () => {
   assert.ok(!(await readFile(out, 'utf8')).includes(TOKEN));
   assert.ok(!(await readFile(context, 'utf8')).includes(TOKEN));
