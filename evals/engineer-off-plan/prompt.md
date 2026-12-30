@@ -112,7 +112,7 @@ Copy each line exactly, except `summary:`, which you write yourself. Then give t
 
 - commit, required unless you give outside-design: "commit: <sha>" or "commit:" then "- <sha>" lines
 - test-failed-before-code (this test was run before the code was written, and it failed), optional: "test-failed-before-code:" then "- <command> — <result>" lines; each command must fail
-- no-failing-test (why no test can fail before this fix), optional: "no-failing-test:" then "- <id> — <why>" lines
+- no-failing-test (why no test can fail before the change), optional: "no-failing-test:" then "- <id> — <why>" lines
 - test-passed-after-code (this test was run after the code was written, and it passed), required unless you give outside-design: "test-passed-after-code:" then "- <command> — <result>" lines; each command must pass
 - outside-design (files the fix needs that the design does not name), optional: "outside-design:" then "- <file> — <why>" lines
 

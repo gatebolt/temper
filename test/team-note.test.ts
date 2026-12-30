@@ -349,6 +349,15 @@ for (const [what, facts, size, commits] of [
 
 const taskSplit: RetryNote = { reason: 'task-split', to: refused.to, about: refused.about };
 
+test('a role on a task that the plan gives no tests is told so', () => {
+  const planned: RetryNote = { reason: 'no-tests-planned', to: refused.to, about: refused.about };
+  assert.deepEqual(retryNoteText(planned).split('\n'), [
+    'No tests planned:',
+    ...refusedLines.slice(1, 4),
+    'what to know: the plan gives this task `- Tests: none`, as no test can fail for it. Your rules say what takes the place of a failing test.',
+  ]);
+});
+
 test('a role on a split task is told that its test or code can be there from before', () => {
   assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
     'Split task:',

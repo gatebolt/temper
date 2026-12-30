@@ -506,7 +506,7 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
       'task 1: lib/other.ts is not in the design'],
     ['that leaves out a criterion', planText({ criteria: 'C1' }), 'no task covers C2'],
     ['with a task that has no tests', planText({ tests: 'none' }),
-      'task 1: only a chore\'s task may have "- Tests: none"'],
+      'no task names a test file: only on a chore may every task have "- Tests: none"'],
   ]) {
     test(`${what} is refused, naming the plan`, async () => {
       const t = cardAtWork();
@@ -522,10 +522,10 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
     assert.deepEqual(plan, [{ ...TASK, tests: [] }]);
   });
 
-  test('may not have a task without tests on an Improvement', async () => {
+  test('may not leave every task without tests on an Improvement', async () => {
     const { result } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [AN_IMPROVEMENT]);
     assert.equal(result.kind, 'refused', JSON.stringify(result));
-    assert.match(result.refused, /only a chore's task may have "- Tests: none"/);
+    assert.match(result.refused, /only on a chore may every task have "- Tests: none"/);
   });
 });
 
@@ -748,6 +748,37 @@ describe('a report that splits a full task', { concurrency: 3 }, () => {
       assert.equal(read, undefined);
     });
   }
+});
+
+describe('a round on a task that the plan gives no tests', { concurrency: 2 }, () => {
+  const WITHOUT_TESTS = [{ ...TASK, files: [CODE], tests: [] }];
+  const stepOn = (plan, events) => nextStep({ plan, events });
+  const reasonsOf = ({ order }) => order.invocation.retryNotes.map(({ reason }) => reason);
+  const REASON = 'no-failing-test:\n- the whole round — it only changes the setup';
+
+  test('is proven by the reason and a command that passes, with no failing test', async () => {
+    const t = cardAtWork();
+    const step = stepOn(WITHOUT_TESTS, READY_TO_BUILD);
+    const report = (order) => exampleFor(order)
+      .replace(/^test-failed-before-code:\n- .*$/m, REASON)
+      .replace(/(?<=^test-passed-after-code:\n)- .*$/m, '- pnpm typecheck — no errors');
+    const { result, round } = await play(t, step, {
+      plan: WITHOUT_TESTS,
+      actionsFor: (order) => [
+        ...loadSkills('engineer'), writeFile(CODE, 'export const setup = true;'), bash('pnpm typecheck'), commitOnly(CODE), ...handOver(order, report(order)),
+      ],
+    });
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(reasonsOf(round), ['no-tests-planned']);
+  });
+
+  test('says so to nobody on a Chore, or on a task with tests', () => {
+    const t = cardAtWork();
+    const chore = stepOn(WITHOUT_TESTS, [A_CHORE, ...READY_TO_BUILD]);
+    for (const step of [chore, stepOn([TASK], READY_TO_BUILD)]) {
+      assert.deepEqual(reasonsOf(orderRound(t.card, step, t.worktree)), []);
+    }
+  });
 });
 
 describe('a round on a split task', { concurrency: 2 }, () => {

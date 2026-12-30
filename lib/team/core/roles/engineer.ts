@@ -3,7 +3,7 @@ import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
 import { findingIdsOf, isFixRound, mayHaveOldTests } from '../note.ts';
 import { proofUnder } from '../proof.ts';
-import { movedWorkToNewCard } from '../retry-note.ts';
+import { isWithoutTests, movedWorkToNewCard } from '../retry-note.ts';
 import type {
   DoneHandoff,
   HandoffFacts,
@@ -34,7 +34,7 @@ export const TEST_PASSED: KeyRule = {
 
 export const WHY_NO_TEST: KeyRule = {
   key: 'no-failing-test',
-  meaning: 'why no test can fail before this fix',
+  meaning: 'why no test can fail before the change',
   shape: 'list',
   required: false,
 };
@@ -66,16 +66,21 @@ const REASON_FOR_ROUND: TextFormat = {
 // A chore changes no behaviour, so it has no test that could fail first.
 function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
   const isChore = cardType === 'chore';
-  if (!mayHaveOldTests({ note, retryNotes })) return [COMMIT, ...(isChore ? [] : [TEST_FAILED]), TEST_PASSED];
-  const testKeys = isChore ? [] : failedOrWhyNot(note);
-  // A split task, and what people ask for on the pull request, are work to do, with no failure to send up or to explain
-  // away.
+  if (!mayExplainNoTest({ note, retryNotes })) return [COMMIT, ...(isChore ? [] : [TEST_FAILED]), TEST_PASSED];
+  const testKeys = isChore ? [] : failedOrWhyNot({ note, retryNotes });
+  // A first build, and what people ask for on the pull request, are work to do, with no failure to send up or to
+  // explain away.
   if (!isFixRound(note) || note?.reason === 'changes-requested') return [COMMIT, ...testKeys, TEST_PASSED];
   return fixRoundKeys(note, retryNotes, testKeys);
 }
 
-function failedOrWhyNot(note: Note | null): KeyRule[] {
+function mayExplainNoTest({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): boolean {
+  return mayHaveOldTests({ note, retryNotes }) || isWithoutTests(retryNotes);
+}
+
+function failedOrWhyNot({ note, retryNotes }: Pick<RoleContext, 'note' | 'retryNotes'>): KeyRule[] {
   const itemFormat = findingIdsOf(note).length > 0 ? REASON_FOR_FINDING : REASON_FOR_ROUND;
+  if (isWithoutTests(retryNotes)) return [{ ...WHY_NO_TEST, required: !isFixRound(note), itemFormat }];
   return [
     { ...TEST_FAILED, required: false },
     { ...WHY_NO_TEST, itemFormat },
@@ -112,7 +117,7 @@ function nothingToFixProblem({ fields }: DoneHandoff, { changedFiles }: HandoffF
 // With a failing test listed, code cannot tell which finding it shows, so the Reviewer looks for the rest.
 function reasonsProblem({ fields, proof }: DoneHandoff, facts: HandoffFacts): string | null {
   const { cardType, note } = facts;
-  if (cardType === 'chore' || !mayHaveOldTests(facts) || fields[COMMIT.key] === undefined) return null;
+  if (cardType === 'chore' || !mayExplainNoTest(facts) || fields[COMMIT.key] === undefined) return null;
   const ids = findingIdsOf(note);
   const subjects = ids.length > 0 ? ids : [WHOLE_ROUND];
   const explained = itemsOf(fields[WHY_NO_TEST.key]).map((item) => item.split(REASON_DASH)[0]);
@@ -162,6 +167,20 @@ const storyHandoff = [
   '- node --test test/export-csv.test.ts — 1 fail, toCsv is not defined',
   'test-passed-after-code:',
   '- node --test test/export-csv.test.ts — 3 pass',
+  'done',
+  '',
+].join('\n');
+
+const noTestsHandoff = [
+  'from: engineer',
+  'to: watcher',
+  'about: task 1, round 1',
+  'summary: Added the export script to the build; the types still check.',
+  'commit: 6e1f8b3',
+  'no-failing-test:',
+  '- the whole round — it only adds a script to the build',
+  'test-passed-after-code:',
+  '- pnpm typecheck — no errors',
   'done',
   '',
 ].join('\n');
@@ -283,6 +302,12 @@ const commentNote: Note = {
   ],
 };
 
+const noTestsPlanned: RetryNote = {
+  reason: 'no-tests-planned',
+  to: 'engineer',
+  about: { role: 'engineer', task: 1, round: 1 },
+};
+
 export const engineer: RoleSpec = {
   role: 'engineer',
   skills: ['superpowers:test-driven-development', 'temper:stack-skills'],
@@ -307,5 +332,6 @@ export const engineer: RoleSpec = {
       round: 2,
     },
     { text: commentHandoff, facts: { ...STORY_FACTS, note: commentNote }, task: 'card', round: 1 },
+    { text: noTestsHandoff, facts: { ...STORY_FACTS, retryNotes: [noTestsPlanned] }, task: 1, round: 1 },
   ],
 };

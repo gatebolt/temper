@@ -147,6 +147,7 @@ for (const [what, facts] of [
     const note: Note = { from, to, about, reason: 'memory-full', task: 2, ...facts };
     const retryNotes: RetryNote[] = [
       { reason: 'task-split', to, about },
+      { reason: 'no-tests-planned', to, about },
       { reason: 'memory-full', to, about, ...facts },
     ];
     const evalCase = { ...architectCase, invocation: { ...invocation, note, retryNotes, notePath: 'n.md' } };

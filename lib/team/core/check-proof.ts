@@ -189,7 +189,7 @@ function oneTestFailedBeforeTheCodeChanged(handoff: DoneHandoff, evidence: Evide
   return needOneRun(
     failures,
     (run) => codeChangedBefore(run, evidence).length === 0,
-    (last) => refusals.codeChangedFirst(last.proof, codeChangedBefore(last, evidence)[0]),
+    (last) => refusals.codeChangedFirst(last.proof, codeChangedBefore(last, evidence)),
   );
 }
 

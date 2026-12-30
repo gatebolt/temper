@@ -12,6 +12,7 @@ import type {
   Invocation,
   LeftDocsOnlyNote,
   NoteFile,
+  NoTestsPlannedNote,
   RetryNote,
   ReviewInput,
   Role,
@@ -154,6 +155,7 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
     ...cardSplitNotes(step),
     ...(decision === null ? [] : [decision]),
     ...taskSplitNotes(step),
+    ...noTestsPlannedNotes(step),
     ...untilLastFailure,
     ...sinceLastFailure,
   ];
@@ -178,6 +180,12 @@ function cardSplitNotes({ role, task, round, cardSplit }: RoleStep): CardSplitNo
 function taskSplitNotes({ role, task, round, note, isFromSplit }: RoleStep): TaskSplitNote[] {
   if (!isFromSplit || (role === 'engineer' && isFixRound(note))) return [];
   return [{ reason: 'task-split', to: role, about: { role, task, round } }];
+}
+
+function noTestsPlannedNotes({ role, task, round, isWithoutTests, builtAs }: RoleStep): NoTestsPlannedNote[] {
+  // No task of a chore needs a failing test.
+  if (!isWithoutTests || builtAs.type === 'chore') return [];
+  return [{ reason: 'no-tests-planned', to: role, about: { role, task, round } }];
 }
 
 function reviewInputFor({ role, reviewed }: RoleStep, slug: string): ReviewInput {

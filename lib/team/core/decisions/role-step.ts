@@ -23,6 +23,7 @@ export type RoleStep = {
   reviewed: AcceptedRound | null;
   answers: readonly (Answered | MemoryFullNote)[]; // oldest first
   isFromSplit: boolean; // of a task that was split as a memory was full
+  isWithoutTests: boolean; // of a task that the plan gives no tests
   cardSplit: ToldOfSplit | null; // null: the card is not split
   builtAs: BuiltAs;
   rootCause: RootCause | null; // null: not a bug, or not found yet
@@ -48,6 +49,7 @@ export const FIRST_SESSION = {
   reviewed: null,
   answers: [],
   isFromSplit: false,
+  isWithoutTests: false,
   cardSplit: null,
   builtAs: AS_STORY,
   rootCause: null,

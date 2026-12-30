@@ -1,5 +1,5 @@
 import { taskText } from '../parties.ts';
-import type { PlanTask } from '../plan.ts';
+import { isPlannedWithoutTests, type PlanTask } from '../plan.ts';
 import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Model, TaskRef } from '../types.ts';
@@ -98,6 +98,7 @@ export function nextStep({ plan, events }: Progress): Step {
     reason,
     answers,
     isFromSplit: isFromSplit(events, step.task),
+    isWithoutTests: isPlannedWithoutTests(plan, step.task),
     cardSplit,
     builtAs: builtAsIn(events),
     rootCause: rootCauseIn(events),

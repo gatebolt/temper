@@ -8,6 +8,7 @@ import type {
   FailedTryNote,
   LeftDocsOnlyNote,
   MemoryFullNote,
+  NoTestsPlannedNote,
   PieceInNote,
   PieceOfCard,
   RetryNote,
@@ -24,6 +25,8 @@ const GO_ON_AND_READ_LITTLE =
   'what to do: go on from its work in the worktree and on the branch, and read only what you need. Put back each file with uncommitted changes that your role may not change. Run again each command that your report gives as proof.';
 const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
+const NO_TEST_CAN_FAIL =
+  'what to know: the plan gives this task `- Tests: none`, as no test can fail for it. Your rules say what takes the place of a failing test.';
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const FAILED_TRY: Record<FailedTryNote['reason'], { title: string; whatToDo: readonly string[] }> = {
   'handoff-refused': { title: 'Handoff refused:', whatToDo: [] },
@@ -47,6 +50,10 @@ export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
 
 export function isOnSplitTask(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some(({ reason }) => reason === 'task-split');
+}
+
+export function isWithoutTests(retryNotes: readonly RetryNote[]): boolean {
+  return retryNotes.some(({ reason }) => reason === 'no-tests-planned');
 }
 
 // For the Architect and the Engineer, who are always told the root cause once it is found.
@@ -81,6 +88,8 @@ export function retryNoteText(note: RetryNote): string {
       return memoryFullText(note);
     case 'task-split':
       return taskSplitText(note);
+    case 'no-tests-planned':
+      return noTestsPlannedText(note);
     case 'card-split':
       return cardSplitText(note);
     case 'root-cause-found':
@@ -106,6 +115,10 @@ function memoryFullText(note: MemoryFullNote): string {
 
 function taskSplitText(note: TaskSplitNote): string {
   return ['Split task:', ...headerLines({ ...note, from: 'watcher' }), MAY_BE_THERE_FROM_BEFORE].join('\n');
+}
+
+function noTestsPlannedText(note: NoTestsPlannedNote): string {
+  return ['No tests planned:', ...headerLines({ ...note, from: 'watcher' }), NO_TEST_CAN_FAIL].join('\n');
 }
 
 export function pieceInWords({ name, criteria, ticket }: PieceOfCard): string {

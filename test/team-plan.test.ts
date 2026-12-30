@@ -194,9 +194,9 @@ for (const [what, markdown, reason] of [
     'task 1: test/a.test.ts is not in the design',
   ],
   [
-    'no tests on a card that is not a chore',
+    'no tests in the whole plan of a card that is not a chore',
     task(1, MODEL, FILES, NO_TESTS, CRITERIA),
-    `task 1: only a chore's task may have "- Tests: none"`,
+    `no task names a test file: only on a chore may every task have "- Tests: none"`,
   ],
   [
     'a test path in backticks',
@@ -357,3 +357,13 @@ test('finishedTaskOutsideDesign: names the finished task and the file that its d
     'task 2 is finished, so the design must keep lib/part-2.ts',
   );
 });
+
+for (const cardType of ['story', 'improvement', 'bug'] as const) {
+  test(`readPlan: a task of a ${cardType} may have no tests when another task has some`, () => {
+    const setup =
+      '### Task 2: the setup\n- Model: Haiku — two lines\n- Files: lib/old.ts\n- Tests: none\n- Criteria: C2';
+    const read = readPlan(`${WHOLE}\n${setup}`, { ...AGAINST, cardType });
+    assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+    assert.deepEqual(read[1].tests, []);
+  });
+}

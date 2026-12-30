@@ -91,6 +91,26 @@ test('Engineer: a failing test on a chore is refused', () => {
   );
 });
 
+const WITHOUT_TESTS: Partial<HandoffFacts> = {
+  retryNotes: [{ reason: 'no-tests-planned', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } }],
+};
+const WHY_NO_TEST = ['no-failing-test:', '- the whole round — it only changes the setup'];
+
+test('Engineer: a task that the plan gives no tests needs a reason and a command that passes', () => {
+  assert.equal('kind' in engineer([COMMIT, ...WHY_NO_TEST, ...TEST_PASSED], WITHOUT_TESTS), true);
+  assertEngineerRefused(
+    engineer([COMMIT, ...TEST_PASSED], WITHOUT_TESTS),
+    'no-failing-test is missing, expected "no-failing-test:" then "- the whole round — <why>" lines',
+  );
+});
+
+test('Engineer: a failing test on a task that the plan gives no tests is refused', () => {
+  assertEngineerRefused(
+    engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], WITHOUT_TESTS),
+    'unknown key test-failed-before-code; the keys are commit, no-failing-test, test-passed-after-code',
+  );
+});
+
 test('Engineer: the old test keys are refused by name', () => {
   const read = engineer([COMMIT, 'red:', FAILING_RUN, 'tests:', PASSING_RUN]);
   assertEngineerRefused(

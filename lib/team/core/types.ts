@@ -165,6 +165,8 @@ export type MemoryFullNote = {
   commits: ReviewRange | null; // null: it committed nothing
 };
 export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
+// Stands on every round of a task with `- Tests: none`, unless the card is a chore.
+export type NoTestsPlannedNote = { reason: 'no-tests-planned'; to: Role; about: About };
 export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
 export type PieceInNote = PieceOfCard & { isLeftOut: boolean };
 // `criteria` are all that count, whatever the card says since it was split.
@@ -187,6 +189,7 @@ export type RetryNote =
   | Answered
   | MemoryFullNote
   | TaskSplitNote
+  | NoTestsPlannedNote
   | CardSplitNote
   | RootCauseNote
   | LeftDocsOnlyNote;

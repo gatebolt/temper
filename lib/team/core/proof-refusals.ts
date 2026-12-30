@@ -78,8 +78,8 @@ export function testNotWrittenFirst({ key, command }: CommandProof, file: string
   return `${key}: ${file} had not changed when ${command} failed: write the test, run it with the code undone so that it fails, then put the code back`;
 }
 
-export function codeChangedFirst({ key, command }: CommandProof, file: string): string {
-  return `${key}: ${file} had already changed when ${command} failed: undo the code, run the test so that it fails, then put the code back`;
+export function codeChangedFirst({ key, command }: CommandProof, files: readonly string[]): string {
+  return `${key}: ${files.join(', ')} had already changed when ${command} failed: undo the code, run the test so that it fails, then put the code back`;
 }
 
 export function commitDiffersFromRun({ key, command }: CommandProof, file: string): string {

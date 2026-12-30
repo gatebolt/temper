@@ -1,7 +1,7 @@
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-format.ts';
-import type { CardType, Model, Refusal } from './types.ts';
+import type { CardType, Model, Refusal, TaskRef } from './types.ts';
 
 export type PlanTask = {
   n: number;
@@ -69,6 +69,15 @@ export function readAcceptedPlan(markdown: string): PlanTask[] | Refusal {
     tasks.push(task);
   }
   return tasks;
+}
+
+export function isPlannedWithoutTests(plan: readonly PlanTask[] | null, task: TaskRef): boolean {
+  const planned = plan?.find(({ n }) => n === task);
+  return planned !== undefined && !hasTests(planned);
+}
+
+function hasTests({ tests }: PlanTask): boolean {
+  return tests.length > 0;
 }
 
 export function changedFinishedTask(finished: readonly PlanTask[], after: readonly PlanTask[]): string | null {
@@ -233,8 +242,9 @@ function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { va
 
 function noTestsProblem(tasks: readonly PlanTask[], cardType: CardType): string | null {
   if (cardType === 'chore') return null;
-  const untested = tasks.find(({ tests }) => tests.length === 0);
-  return untested === undefined ? null : `task ${untested.n}: only a chore's task may have "${NO_TESTS_LINE}"`;
+  return tasks.some(hasTests)
+    ? null
+    : `no task names a test file: only on a chore may every task have "${NO_TESTS_LINE}"`;
 }
 
 function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string | null {
