@@ -69,7 +69,7 @@ export async function listMissingParents(ctx: Ctx, card: Card): Promise<void> {
 // Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
 export async function baseOf(o: CycleOptions, ctx: Ctx, card: Card): Promise<string> {
   if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
-  const startedOn = baseItStartedOn(o, ctx, card);
+  const startedOn = await baseItStartedOn(o, ctx, card);
   if (startedOn !== null) return startedOn;
   await listMissingParents(ctx, card);
   const top = topOf(card, ctx.cards);
@@ -79,11 +79,14 @@ export async function baseOf(o: CycleOptions, ctx: Ctx, card: Card): Promise<str
 const isOpenProject = ({ type, column }: Card): boolean => type === 'initiative' && column !== COLUMN.done;
 
 // The user can move a card to another project while it is built. Its branch has the first one's commits, so it stays.
-function baseItStartedOn(o: CycleOptions, ctx: Ctx, { id }: Card): string | null {
+async function baseItStartedOn(o: CycleOptions, ctx: Ctx, { id }: Card): Promise<string | null> {
   const record = prStore(o.paths.prs).get(id);
   if (record?.kind === 'ticket') return ctx.main;
   if (record?.kind !== 'project-ticket') return null;
   const { base } = record;
-  const isOpen = ctx.cards.some((card) => isOpenProject(card) && isBranchOf(base, card));
-  return isOpen && projectBranchesOnGithub(ctx).includes(base) ? base : null;
+  if (!projectBranchesOnGithub(ctx).includes(base)) return null;
+  const initiativeIn = (cards: Card[]) => cards.find((card) => card.type === 'initiative' && isBranchOf(base, card));
+  // One that the list lacks is gone, or fell between two of its pages, so the board is listed once more.
+  const initiative = initiativeIn(ctx.cards) ?? initiativeIn(await ctx.board.listCards());
+  return initiative !== undefined && isOpenProject(initiative) ? base : null;
 }

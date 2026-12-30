@@ -63,9 +63,9 @@ export type PlaceInTree = 'alone' | 'in-project' | 'epic-without-initiative' | '
 
 const HOLDS_CARDS = new Set<string | null>(['epic', 'initiative']);
 
-// Of a card that is no Epic or Initiative itself.
-export function placeInTree(card: Card, cards: Card[]): PlaceInTree {
-  const above = cardsAbove(card, cards);
+// Of a card that is no Epic or Initiative itself. One that temper split has only sub-tickets under it, and may be built.
+export function placeInTree(card: Card, cards: Card[], subTickets: Card[]): PlaceInTree {
+  const above = cardsAbove(card, [...cards, ...subTickets]);
   const hasChild = cards.some(({ parentId }) => parentId === card.id);
   if (hasChild || above.some(({ type }) => !HOLDS_CARDS.has(type))) return 'under-another-card';
   const epics = above.filter(({ type }) => type === 'epic').length;

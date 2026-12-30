@@ -186,12 +186,22 @@ test("a card's place in the tree: alone, in a project, or somewhere temper canno
     [inInitiative, 'in-project'], [inEpic, 'in-project'], [inDone, 'in-project'],
     [inLostEpic, 'epic-without-initiative'], [inInnerEpic, 'epic-in-epic'],
     [parent, 'under-another-card'], [child, 'under-another-card'],
-  ]) assert.equal(placeInTree(one, cards), place, `card ${cards.indexOf(one)}`);
+  ]) assert.equal(placeInTree(one, cards, []), place, `card ${cards.indexOf(one)}`);
+});
+
+test('a card under a sub-ticket is under another card, and a card that temper split is not', () => {
+  const init = card({ type: 'initiative' });
+  const split = card({ parentId: init.id });
+  const piece = card({ labels: ['sub-ticket'], parentId: split.id });
+  const underPiece = card({ parentId: piece.id });
+  const cards = [init, split, underPiece];
+  assert.equal(placeInTree(underPiece, cards, [piece]), 'under-another-card');
+  assert.equal(placeInTree(split, cards, [piece]), 'in-project');
 });
 
 test('parents that form a circle still give a card a place', () => {
   const [a, b] = [card({ type: 'epic' }), card({ type: 'epic' })];
   [a.parentId, b.parentId] = [b.id, a.id];
   const inCircle = card({ parentId: a.id });
-  assert.equal(placeInTree(inCircle, [a, b, inCircle]), 'epic-in-epic');
+  assert.equal(placeInTree(inCircle, [a, b, inCircle], []), 'epic-in-epic');
 });

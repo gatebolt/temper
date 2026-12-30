@@ -102,7 +102,7 @@ async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<Ca
   try {
     await listMissingParents(ctx, card);
     const { type, labels, column } = card;
-    const notBuildable = whyNotBuildable({ type, labels, column, place: placeInTree(card, ctx.cards) });
+    const notBuildable = whyNotBuildable({ type, labels, column, place: placeInTree(card, ctx.cards, ctx.subTickets) });
     if (notBuildable !== null) return notBuildable;
     const criteria = criteriaOf(card.description);
     if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));

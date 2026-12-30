@@ -40,7 +40,10 @@ function projectRig({ listed, onBoard = listed }: { listed: Card[]; onBoard?: Ca
     post: () => {},
     noteOnce: () => {},
   } as unknown as CycleOptions;
-  const board = { findCard: (id: string) => Promise.resolve(onBoard.find((card) => card.id === id) ?? null) };
+  const board = {
+    findCard: (id: string) => Promise.resolve(onBoard.find((card) => card.id === id) ?? null),
+    listCards: () => Promise.resolve(onBoard),
+  };
   const known = { clone, host, board, main: 'main', projectId: 'p1', cards: listed, subTickets: [] };
   const ctx = known as unknown as Ctx;
   const record = (kind: KindOfTicketPr) =>
@@ -105,6 +108,21 @@ test('a card goes by the board once the project it started on is Done', async ()
   record({ kind: 'project-ticket', base: PROJECT });
   assert.equal(await baseOf(o, ctx, moved), OTHER_PROJECT);
 });
+
+for (const [what, onBoard, base] of [
+  ['open, keeps its base', [INITIATIVE], PROJECT],
+  ['Done, goes by the board', [{ ...INITIATIVE, column: 'Done' }], OTHER_PROJECT],
+  ['gone, goes by the board', [], OTHER_PROJECT],
+] satisfies [string, Card[], string][]) {
+  test(`a moved card whose first Initiative is not listed, and is ${what}`, async () => {
+    const moved = { ...TICKET, parentId: OTHER_INITIATIVE.id };
+    const listed = [OTHER_INITIATIVE, moved];
+    const { o, ctx, record, pushBranch } = projectRig({ listed, onBoard: [...onBoard, ...listed] });
+    pushBranch(PROJECT);
+    record({ kind: 'project-ticket', base: PROJECT });
+    assert.equal(await baseOf(o, ctx, moved), base);
+  });
+}
 
 test('a card goes by the board once the branch it started on is gone', async () => {
   const moved = { ...TICKET, parentId: null };
