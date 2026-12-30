@@ -1464,3 +1464,185 @@ Stop each watcher test at the Architect's start (`[HANG]`): none needs the whole
 #### Corrected after the review: what the user had already answered
 
 The design above lost it. The note `No longer docs-only:` also lists each question that was answered in a round of docs-only time that never ended, with its answer and who gave it, before the question that is still open: `The Tech writer asked: Which Node? Answer: NODE 26`. A question left without an answer has `Answer: none`. A round that ended is not listed, as its report has what came of its answers. temper's own question about a lost place isn't listed either. The list is headed `left from then:`, and the order to design and plan holds only for a job that is a design or a plan.
+
+## Task 6: labels that clash, and what else depends on the type
+
+From the attack on the design (4 serious, 9 minor; `attack-6.md` on the card). The Spike and the unknown type come before the clash.
+
+### 2. Serious findings
+
+**S1. The clash would Block a card that has already started.**
+A Story is being built. The user puts `docs-only` on it, which must change nothing. PROGRESS is lost, or was never written before a kill. `restoreCard` asks `typeProblem`, and with the clash in there the card goes to Blocked for a label that doesn't count any more. Choice B would then turn a half-built Story into a docs-only Chore.
+*Correction:* the clash is a function of its own, `clashProblem`. `whyNotBuildable` asks it. `restored-card.ts` asks it only when the branch is unused, as nothing is built then and asking is right.
+
+**S2. The first choice leads straight into the next stop, on a Spike and on a card without a known type.**
+- Spike with `docs-only`: with the clash first, as the order in the brief has it, the user takes the label off, moves the card to Ready, and is Blocked again because it is a Spike.
+- No type, or `type:task`, with `docs-only`: the only advice is "Give the card the label `type:story`". That makes a clash, and a second stop. Without `docs-only` it is also wrong for a Bug or a Chore, and a `type:story` put beside `type:task` may not count.
+
+*Correction:* the Spike and the unknown type come before the clash, so only Story, Improvement and Bug can clash. The advice for a missing or unknown type names all four types, says "Replace" for an unknown one, and says what `docs-only` goes with. `blockUntyped` passes the card.
+
+**S3. A sub-ticket's type taken from the card's labels is wrong once the user relabels the card.**
+A Chore is started, the user relabels it as a Story while it is Blocked, and then it is split: it is built as a Chore, but its sub-tickets say Story. When temper restarts between two sub-tickets, some have one type and some the other, and one that was half made gets both labels.
+*Correction:* the type comes from `builtAsIn(progress.events)`, as everything else does.
+
+**S4. The brief names one caller for the QA rule, and there are four.**
+With only `claim.ts` and `proven-branch.ts` changed, a docs-only card in a repo without a QA file starts, the Tech writer does the work, and `settingsOnMain` then Blocks it when main is merged. "Sessions" has the right list; the brief doesn't. *Correction:* all four, as in section 4.
+
+### 3. Minor findings
+
+1. The user takes the label off after the poll has read the board, and the card is Blocked for the clash all the same. The comment is then out of date, but moving the card to Ready works. The window is short. Leave it.
+2. `docs-only` put on a plain Chore that the team is already building: the title becomes `docs(…)` although code changed, as the title follows the labels. The agreed rule only thought of the label coming off. Leave it, but task 7's README must not say that putting it on "changes nothing" without adding "but the title".
+3. A docs-only card that lands after the label came off, with nobody having stopped it, gets `refactor(…)`. This follows from the agreed rule.
+4. After the label came off in a repo without a QA file, putting it back doesn't help: the team has begun, and the file is still asked for. The comment says which file.
+5. Two known type labels on one card: Kaneo's first one counts. Older than this work.
+6. A started Story whose branch is gone and that now has `docs-only` is told of the clash first and of the lost branch after that. Rare; both are true.
+7. `docs-only` on a card inside an Epic is told only about the Epic. Right, as that has to be solved first.
+8. The "Then" lines of decision 7 have no full stop, while every other one has, and the template test asks for it. Task 1 settled this in `team-needs-you.test.ts:32`: with a full stop.
+9. `test/skills-text.test.mjs:986` still wants `TEMPER-129` in `commands/project.md`. That is task 7's. Don't touch it here.
+
+### 4. The corrected design
+
+#### `core/decisions/type-stops.ts` (new)
+
+`Ruling:` everything about types moves out of `stops.ts` into this file, so that `stops.ts` gets shorter and one file answers "can this card be built at all?".
+
+Moved without a change: `TREE_TYPES`, `BoardCard`, `columnProblem`, `onTempersBoard`, `notYet`. `LATER_TYPES` goes. Imports: `LABEL`, `COLUMN`, `builtAs`, `BuiltAs`, `WAY_ON`, the choices, `NeedsYou`. `stops.ts` loses the imports that it no longer uses.
+
+```ts
+type LabelledCard = Pick<BoardCard, 'type' | 'labels'>;
+
+export function whyNotBuildable(card: BoardCard): NeedsYou | null {
+  const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
+  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative', 'TEMPER-110') : typeProblem(card);
+  return problem ?? clashProblem(card) ?? columnProblem(card.column);
+}
+
+// Epic or Initiative, Spike, then no type or an unknown one.
+export function typeProblem(card: LabelledCard): NeedsYou | null;
+
+// Null for a card that typeProblem stops.
+export function clashProblem(card: LabelledCard): NeedsYou | null;
+
+export function withoutKnownType(card: LabelledCard): NeedsYou;
+```
+
+The order for the user: Epic, Initiative or part of one; Spike; no type or an unknown one; clash; column; criteria; GitHub and an older branch; Install, Gates, QA file.
+
+`Ruling:` a Spike with `docs-only` is told that it is a Spike, and not about the clash (S2).
+
+**Texts**
+
+`clashProblem`, way on `notBuildable`, in one paragraph:
+`This card has two labels that don't go together. <meaning> docs-only means only text may change.`
+
+| Type | Meaning | Choice A | Then |
+|---|---|---|---|
+| bug | `type:bug means the code must be fixed.` | `Fix the code` | `the team finds the cause and fixes it.` |
+| story | `type:story means that something new is built.` | `Build something new` | `the whole team builds it.` |
+| improvement | `type:improvement means that the product changes.` | `Change the product` | `the whole team builds it.` |
+
+- A: 1. ``Remove the label `docs-only` `` 2. `READY`.
+- B, `Change only text`: 1. ``Replace the label `type:<type>` with `type:chore` `` 2. `READY`. Then: `the Tech writer changes the text.`
+
+`Ruling:` the wants and "Then" lines for Story and Improvement, as decision 7 only has the Bug's.
+
+The Spike, way on `notBuildable`:
+`This card is a Spike: it asks a question, and there is nothing to build. temper can't research one yet. That comes with TEMPER-154, research cards, on temper's own board.`
+- A, `Get the answer now`: 1. `Ask Claude in a normal session` 2. `Move this card to Done`. Then: `temper builds nothing on this card.`
+- B, `Wait until temper can research it`: 1. `Leave the card in Blocked until TEMPER-154 is done` 2. `READY`. Then: `temper starts on the card.`
+
+`Ruling:` B has the move to Ready as a second step, since nothing happens without it.
+
+`withoutKnownType`:
+- `happened` as today. With `docs-only` on the card, this is added: ` It also has the label docs-only, which goes only with type:chore.`
+- A is `buildFromReady([step])`. The step without a type: ``Give the card the label that fits: `type:story`, `type:improvement`, `type:bug` or `type:chore` ``. With an unknown one: ``Replace the label `type:task` with the one that fits: …``, with the same list.
+- B is `BUILD_IT_YOURSELF`, as today.
+
+#### `core/decisions/choices.ts`
+
+```ts
+export function clashChoices(type: Exclude<BuiltAs['type'], 'chore'>): Choices;
+export const SPIKE_CHOICES: Choices;
+```
+- `REMOVE_DOCS_ONLY`, the step, is a constant that `CODE_NEEDED_CHOICES` uses too.
+- `BUILD_AS_STORY` goes.
+- The meanings stand in `type-stops.ts`, the choices here.
+
+#### The other files
+
+| File | Change |
+|---|---|
+| `restored-card.ts` | `problemWithoutPlace(place, card, branch)`: null with a place. Else `typeProblem(card) ?? (branch.isUnused ? clashProblem(card) : null)`. Comment: `Work on the branch shows that the labels went together when the card started.` |
+| `claim.ts` | imports `whyNotBuildable` from the new file; `readRepoSettings(ctx.host, ctx.main, { needsQa: !builtAs(card)?.docsOnly })` |
+| `watch/boards.ts` | `withoutKnownType(card)`, from the new file |
+| `repo-settings.ts` | `readRepoSettings(host: GitHost, main: string, { needsQa }: { needsQa: boolean })`; the last check becomes `if (needsQa && fileOnGithub(QA_FILE) === null)`. No default, so that no caller forgets it |
+| `build-phases.ts` | `settingsOnMain` takes `progress` from the build too: `needsQa: routeIn(progress.events) !== 'docs-only'` |
+| `proven-branch.ts` | `needsQa: routeIn(walk.progress.events) !== 'docs-only'` |
+| `take-up.ts` | `needsQa: true` |
+| `sub-tickets.ts` | the constant `TYPE` goes. `makeSubTicket(build, board, split, n)` takes `o`, `card` and `progress` from the build, and labels with `type:${builtAsIn(progress.events).type}` |
+| `lib/workflow.ts` | `LABELS` gets `LABEL.docsOnly`, last |
+| `lib/conventional.ts` | see below |
+
+```ts
+type Labelled = { type: string | null; labels: readonly string[] };
+
+export const cardType = (card: Labelled) =>
+  builtAs(card)?.docsOnly ? 'docs' : CARD_TYPES[card.type ?? ''] ?? 'chore';
+export function prTitle(card: Labelled & { title: string; ticket: string });
+```
+The three importers of `prTitle` don't change. The rule for docs-only then stands once, in `builtAs`.
+
+No change: `backup.ts`, `land.ts`, `user-moves.ts`, `card-build.ts`, `ways-on.ts` (`notBuildable` fits all new stops), `needs-you.ts` (`wayOnIn` gives `other`, which is right).
+
+#### Order of work
+
+1. `type-stops.ts` and `choices.ts` with their importers. 2. `restored-card.ts`. 3. `needsQa` at all four callers. 4. Titles. 5. Sub-tickets. 6. `LABELS`.
+
+#### Tests
+
+**`test/team-stops.test.ts`**
+- `EVERY_STOP` and "every way a card can stop is looked at here" go through `{ ...stops, ...typeStops }`, and so does the type `StopFunction`. `clashProblem` gets a line of its own with all three types; `typeProblem`, `withoutKnownType` and `whyNotBuildable` get one with `docs-only`. The way on is `none` for all.
+- The clash of each type, whole and word for word.
+- Not a clash: a Chore with `docs-only`, `Docs-Only` on a Bug, and `docs-only` on an Epic, a Spike and a card without a type (each is told the other thing).
+- A clash in Backlog names the clash, not the column. A Bug with `docs-only` inside an Epic names the Epic.
+- The Spike, whole. Its row in the `buildLater` table (983) goes.
+- The table at 1015: the new steps for no type and for `type:task`, each with and without `docs-only`.
+
+**`test/team-claim.test.mjs`**
+- The Spike's text (33) changes to TEMPER-154.
+- New rows: a Bug with `docs-only`; the same in a repo with no Install line and no QA file, where the comment names the clash and not the repo.
+- A docs-only Chore in a repo without a QA file is claimed. A plain Chore there is still Blocked (the row at 42 has a Story, which is enough).
+
+**`test/team-repo-settings.test.mjs`**: `settingsOf` passes `{ needsQa: true }`; with false, a repo without the file is ready, and one without Gates is still refused.
+
+**`test/team-restored-card.test.mjs`**
+- The Spike's text (436).
+- An unused branch and a Story with `docs-only`: the clash, and nothing is written.
+- A branch with the team's reports, no PROGRESS, and a Story that got `docs-only` since: it goes on as a Story. This is the test for S1, and it fails when the clash stands in `typeProblem`.
+- A finished docs-only card in a repo without a QA file is held again after a restart.
+
+**`test/conventional.test.mjs`**: `t` passes `labels`, and so does the call of `cardType`. A Chore with `docs-only` gives `docs(KAN-2): …`; a Bug with it still gives `fix`.
+
+**`test/land.test.mjs`**: a card whose draft says `docs(KAN-1): …` and whose label is off by now lands with the title `refactor(KAN-1): …`. The squash commit of a docs-only Chore in a project starts with `docs(KAN-1): `.
+
+**`test/team-sub-tickets.test.mjs`**: with a `built-as` bug in front of the events, both sub-tickets have `sub-ticket` and `type:bug`, although the card's label says `type:story`. The Story's tests stay as they are.
+
+**`test/board.test.mjs`**: 602 and 606.
+
+**`test/watch-assignment.test.mjs:15`**: the new step.
+
+**`test/watch-docs-only.test.mjs:43`**: `docs(KAN-1): export csv`.
+
+**New watcher tests,** in files of their own. `makeRepo` leaves out entries that are `undefined`, and `cardOfType(type, work, labels, files)` passes `files` on.
+- `test/watch-labels-that-clash.test.mjs`, with a Bug that has `docs-only`:
+  - it is Blocked, no role runs and no branch is made. Label off and Ready: the Investigator starts;
+  - Blocked, temper restarts, `type:bug` becomes `type:chore`, Ready: the Tech writer starts;
+  - `Answer: A` alone: one reply that an answer can't bring it on, still Blocked after three polls, nobody runs;
+  - a Story that is Blocked halfway gets `docs-only`: it goes on where it stopped, with no clash on the card.
+- `test/watch-docs-only-without-qa.test.mjs`, in a repo that never had the file:
+  - a docs-only Chore goes from Ready to In Review. This passes the claim and the merge of main;
+  - the Tech writer asks, the label comes off, the user answers: Blocked with the file's name, and no Architect.
+- `test/watch-split-bug.test.mjs`: a Bug of 8 points, with `TWO_PIECES` and an Investigator who finds the cause. In Review, both sub-tickets have `type:bug`, and `investigator card` ran once.
+
+After these three files the splits have to be fitted again.
+
