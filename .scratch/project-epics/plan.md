@@ -38,7 +38,9 @@ On this card the user's own rules (TEMPER-110, comments of 2026-12-26 to 2026-12
 - Checks inside a task: for each file you change, run only the test files that mention it by path, file name, or the name it's known by; when none do, run no tests; never a gate command or the full suite. A task that adds or changes integration or e2e tests may run the compose e2e once, to see them pass, never twice. This overrides "run the full suite once before committing". The controller runs every gate once, after the last task.
 - On this card, narrower still: run single tests by name (`--test-name-pattern`) while building; each file with new or changed tests once in full just before the commit, and again only when it failed. No wide set and no full suite on the Mac: CI on the draft pull request runs them.
 - Node 26, the real git first on PATH, 14 test files at a time at most.
-- Files in `lib/team/**`, `lib/watch/**` and `lib/githost/**` stay under 400 lines, functions under 60, complexity under 12. No lint disables, no shims, no backward compatibility.
+- **Every file in `lib/team/**`, `lib/watch/**` and `lib/githost/**` stays under 400 lines, existing files included** (user, 2026-12-30), counted by `wc -l`, so blank lines and comments count too. Before a file near the cap grows, something moves out of it, in a commit of its own that changes no behaviour. The closest: `card-worktree.ts`, `rules-beyond-keys.ts` and `ticket/story-changes.ts` (391), `card-build.ts` (382), `githost/github.ts` (381), `quiet-look.ts` (380), `restored-card.ts` (360), `next-step.ts` (334). Task 2 adds `lib/githost/**` to ESLint's caps.
+- Functions under 60 lines, complexity under 12. No lint disables, no shims, no backward compatibility.
+- temper writes a card's description only through `board.rewriteDescription`, which reads it again just before, and changes only its own section.
 - `lib/team/core/**` does no I/O.
 - Code reads without comments; a comment says only what the code cannot.
 - temper never merges into the default branch, never force-pushes, and never rewrites a pushed branch.
@@ -46,11 +48,11 @@ On this card the user's own rules (TEMPER-110, comments of 2026-12-26 to 2026-12
 - Every text that comes from a role, a tool or a person is redacted before it is written anywhere.
 - Every step that writes to Kaneo or GitHub can run twice with the same result, as either may do the work and lose the reply.
 - Commits: subject line only, lowercase, at most 80 characters, `feat(TEMPER-110): <what>`, or `chore(TEMPER-110): <what>` for `.scratch/`. No body, no trailer, no attribution.
-- Exact names: the type `type:qa`; the label `designed`; headings `## Journeys`, `### J1: <title>`, `## Run 1: passed|failed`, `## Earlier tries`; step ids `J1.1`; on the last QA card `KAN-14.J1.1`.
+- Exact names: the type `type:qa`; the label `designed`; headings `## Journeys`, `### J1: <title>`, `## Run 1: passed|failed` at the start of a comment, `## Earlier tries`; step ids `J1.1`; on the last QA card `KAN-14.J1.1`.
 
 ## Review Focus
 
-1. **The user edits a card while temper works on it** (the Journeys table, a Bug card's text): temper goes by what the card says when a run starts, keeps the user's words, and never writes over a section that is not its own. Tasks 3, 8.
+1. **The user edits a card while temper works on it** (the Journeys table, a Bug card's text): temper goes by what the card says when a run starts, and loses none of the user's words. It never writes in the description of a QA card. Tasks 3, 8.
 2. **A card is deleted, or moved out of its Epic, in the middle of a project:** nothing waits for ever for a card that is gone, and the project goes on. Task 3.
 3. **A repo without any GitHub checks:** a ticket's small pull request is merged after two looks that find none, not never. Task 2.
 4. **An Epic whose Journeys table has a `|`, a code fence or an empty last row in it:** the step is read whole, or the exact line is named. Task 3.
@@ -67,7 +69,7 @@ The estimate is 2,570 lines without tests, 5,140 doubled. Decision 13 splits the
 | **Pull request 1: temper builds a project** | 1 to 6 | 1,300 | 2,600 |
 | **Pull request 2: temper tests a project, and the user's comments become tickets** | 7 to 11 | 1,270 | 2,540 |
 
-The user named the comments (task 10) as a good second part. Alone they are 380 lines, which leaves 4,380 doubled in the first. This cut gives two equal parts, and the comments are still in the second. The user chooses at the start line; with the other cut, tasks 7 to 9 move into the first pull request and nothing else changes.
+The user named the comments (task 10) as a good second part. Alone they are 380 lines, which leaves 4,380 doubled in the first. This cut gives two equal parts, and the comments are still in the second. The user chose this cut at the start line (2026-12-30).
 
 - Between the two, temper stops at a QA card and says that it can't run it yet. The user, or the live test, moves it to Done by hand.
 - **Nothing is released between them.**
@@ -113,7 +115,7 @@ The user named the comments (task 10) as a good second part. Alone they are 380 
 | `lib/team/core/project/last-pull-request.ts` | the text of decision 11 | 90 |
 | `lib/watch/project-upkeep.ts` | brings main into the project branch; a conflict or red checks become a ticket | 130 |
 | `lib/team/made-cards.ts` | makes a card once, however often it is asked | 60 |
-| `lib/team/core/project/run-table.ts` | writes and reads a QA card's run sections (decision 6) | 110 |
+| `lib/team/core/project/run-table.ts` | writes and reads the comment of a QA card's run (decision 6) | 120 |
 | `lib/team/core/project/bug-card.ts` | writes and reads the Bug card (decision 6) | 100 |
 | `lib/team/core/project/tries.ts` | how often each test has failed, from the cards | 50 |
 | `lib/team/e2e-run.ts` | what happens after QA has reported on a QA card | 120 |
@@ -126,7 +128,7 @@ The user named the comments (task 10) as a good second part. Alone they are 380 
 1. `OnBase = { clone: string; host: GitHost; projectId: string; base: string }`. Everything that branches, merges, compares or reads settings for a card takes it. Nothing in `lib/team` reads `ctx.main` any more, but for the question whether main's own gates are red.
 2. `PrRecord.kind`: `ticket` (into main), `project-ticket` with its `base` (temper merges it), `project` (the last one, the user merges it).
 3. `treeProblems(cards)` is the one place that says what a project lacks. `workflow.ts` holds cards up by it, `watch/project-tree.ts` asks by it.
-4. **The board is the memory.** Which run failed, which card came from which test and which try it is are read back from the cards' fixed formats, never from a state file. So a restart, or a new computer, loses nothing.
+4. **The board is the memory.** Which run failed, which card came from which test and which try it is are read back from the cards' fixed formats, never from a state file. So a restart, or a new computer, loses nothing. A run is read only from comments that the bot wrote, so nobody's text is taken for a result.
 5. `makeCardOnce(ctx, { marker, … })`: the first line of the description is the marker, and a card with that line is never made again.
 
 **Why it is split this way**
@@ -139,11 +141,11 @@ The user named the comments (task 10) as a good second part. Alone they are 380 
 
 **What goes away:** `mergeProjectCard`, `squash`, `rebaseOnto`, `finishProject`, `alreadyMerged`, `mergedOnTarget`, `pushInitiativeFix`, `fixBase`, `finishInitiativeFix` and `rollUp` in `lib/land.ts`; `projectBlockMove`, `stalledTops`' look at Blocked cards and the Epic's turn in Testing in `lib/workflow.ts`; the label `wrapped`.
 
-**Three choices the spec leaves open, for the user to see at the start line**
+**Three choices the spec left open, settled by the user at the start line (2026-12-30)**
 
 1. **A ticket that changes what Claude Code loads** (`.claude/`, `.mcp.json`) is not merged by temper. Its small pull request goes to In Review, and the user merges it. This is today's safety rule, as such a file changes how the next session behaves. A new app's QA file is one of these, so a new app asks the user for one merge near its start.
 2. **A conflict between main and the project branch** becomes a Chore whose pull request is merged with a merge commit, not squashed. Squashed, git would forget that main is in, and the same conflict would come back.
-3. **Run results go in the QA card's description,** not in comments, so that they stay together, in order and under no length limit of a comment.
+3. **Each run of a QA card is a new comment on it.** (The user's choice, 2026-12-30, in place of the description: rewriting a description can lose hand edits, TEMPER-17.) temper never writes in a QA card's description.
 
 ## How a task is built and tested
 
@@ -157,18 +159,47 @@ The user named the comments (task 10) as a good second part. Alone they are 380 
 
 ## Sessions
 
-Each is a fresh Claude Code session in the worktree with `/temper:work build`, without asking the start line again. When a session's context is compacted: finish the step, write the handover, stop.
+**The user's go was given on 2026-12-30,** with this cut and with the three choices as they stand above. Do not ask the start line again. The chain script (`/Users/agent-zayaan/claude-scripts/temper-chain.sh`) starts each session with `/temper:work build`, with nobody there to answer: a question becomes a ruling, noted in the ledger. Only something irreversible, a security risk, or a step outside this worktree, the two boxes and the practice repos stops the run.
+
+**The chain goes by three things:** a session without a new commit ends it, an error ends it, and a pull request that is ready ends it. So each session commits and pushes its handover, and **the pull request stays a draft until session 4 has finished everything.**
+
+Every session starts by reading "Where it stands", `design-corrections.md` and the ledger `.superpowers/sdd/plan/progress.md`, and ends with:
+- CI green on its last commit;
+- "Where it stands" brought up to date, committed and pushed;
+- a comment on TEMPER-110: what is built, the testing with numbers, the rulings, what was not run, the next step;
+- the user's memory file `temper-110-projects-progress.md` brought up to date.
+
+It does its own tasks and no more. When its context is compacted: finish the step, write the handover, stop; the next session goes on from there.
+
+### Pull request 1
+
+| Session | Work | Ends when |
+|---|---|---|
+| **1** | Copy the helper files (below). Task 1, then the draft pull request, its body ending `Temper-Card: TEMPER-110`. Task 2. | tasks 1 and 2 reviewed, CI green |
+| **2** | Tasks 3 and 4, each starting with the attack on its design | tasks 3 and 4 reviewed, CI green |
+| **3** | Tasks 5 and 6. `live-test-1.md` and its scripts for both boxes are written and tried out as far as they can be without the build | all six tasks reviewed, CI green |
+| **4, final** | In this order: fetch and merge `main` (never force-push); whole-branch review on the most capable model, which also settles the minor findings; one wave of fixes, then `temper:check`; the evals of the changed roles on the Mac and the live test on both boxes, side by side, once the code stands still; faults fixed, with a test for each; CI green on the final push, which is the gates; record on the card; `gh pr edit` with the short description, then `gh pr ready` | the pull request is ready for the user to merge |
+
+- **Helper files:** copy `attack-rules.md`, `builder-rules.md`, `reviewer-rules.md`, `constraints.md`, `ci.sh`, `ci-times.sh`, `compacted.sh`, `card.sh` and `fit/` from `/Users/agent-zayaan/Developer/temper/.claude/worktrees/bugs-chores-spikes/.superpowers/sdd/plan/` into this worktree's `.superpowers/sdd/plan/` (with a `.superpowers/sdd/.gitignore` as there), and change what names the old card, pull request, worktree or live test. The live-test scripts are in `/Users/agent-zayaan/claude-scripts/live-tests/`. Never commit `.superpowers/`.
+- **Slow commands** run in parts side by side in one call, at most 14 test files at a time in all. Every check still runs.
+- **Live test, the user's permission (2026-12-30):** Claude and temper may merge small pull requests into `project/…` branches, **never into `main`**, in `junayed711/temper-rig-ts` and `junayed711/temper-rig-ts-2`, and nowhere else. Each box's settings are put back afterwards, and the box goes back to the temper it had.
+- **The live test asks the user nothing.** A step that needs them is skipped and reported.
+- **Nothing is released.** After pull request 1 the chain stops. The user merges.
+
+### Pull request 2, once the user has merged the first
+
+A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this plan and `decisions.md` brought over.
 
 | Session | Work |
 |---|---|
-| 1 | tasks 1 and 2; draft pull request after task 1's commit, its body ending `Temper-Card: TEMPER-110` |
-| 2 | tasks 3 and 4 |
-| 3 | tasks 5 and 6 |
-| 4, final | merge main; whole-branch review on the most capable model, which also settles the minor findings; one wave of fixes, then `temper:check`; evals on the Mac and the live test side by side; CI green on the final push is the gates; short description, ready |
-| 5 | pull request 2: tasks 7 and 8 |
+| 5 | tasks 7 and 8 |
 | 6 | tasks 9 and 10 |
 | 7 | task 11 |
 | 8, final | as session 4 |
+
+## Where it stands
+
+**2026-12-30, before session 1:** no code. The merge right is proven (task 1, step 1). Nothing is pushed. Next: session 1.
 
 ---
 
@@ -189,7 +220,7 @@ Each is a fresh Claude Code session in the worktree with `/temper:work build`, w
   - `whyNotBuildable({ type, labels, column, place })`, `place: 'alone' | 'in-project' | 'epic-without-initiative' | 'epic-in-epic'`; `placeOf(card, cards)` in `lib/workflow.ts`
 - Renames: `fetchNewestMain` → `fetchNewestBase`, `fetchedMain` → `fetchedBase`, `isAheadOfMain` → `isAheadOfBase`, `mergeNewestMain` → `mergeNewestBase`
 
-- [ ] **Step 1: Prove the merge right on GitHub, before any code.** With the user's yes from the start line, on `snrdev-temper-01` and with the token that `gh` holds there: make `project/PROOF-1-merge` and a branch with one commit in `junayed711/temper-rig-ts`, open a pull request between them, merge it with `gh api -X PUT repos/junayed711/temper-rig-ts/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, then delete both branches. Expected: `"merged": true`. GitHub's docs ask for Contents: write, which the token has. A refusal stops this plan and goes to the user.
+- [x] **Step 1: Prove the merge right on GitHub, before any code.** Done on 2026-12-30, before the build: on `snrdev-temper-01`, with the token that `gh` holds there, pull request 62 of `junayed711/temper-rig-ts` was squash-merged through `PUT /pulls/62/merge` into `project/PROOF-110-merge` (`"merged": true`). `main` stayed at bf898778, and both branches are deleted. Not proven: that GitHub refuses a merge into a protected `main`. The practice repos are private on a free plan, where `main` can't be protected, so temper's own refusal (task 2) is what the tests prove.
 
 - [ ] **Step 2: Write the failing tests**
 
@@ -218,7 +249,7 @@ test('a ticket of a project goes on after a restart, on the same base')
 
 **Files:**
 - Create: `lib/githost/merging.ts`, `test/github-merging.test.ts`, `test/watch-merges-ticket.test.mjs`
-- Modify: `lib/land.ts` (the removals above), `lib/upkeep.ts`, `lib/githost/github.ts`, `lib/watch/landing.ts`, `lib/watch/pr-upkeep.ts`, `lib/watch/pr-comments.ts`, `test/helpers/fake-gh.mjs`, `test/land.test.mjs`, `test/watch-projects.test.mjs`
+- Modify: `lib/land.ts` (the removals above), `lib/upkeep.ts`, `lib/githost/github.ts`, `lib/watch/landing.ts`, `lib/watch/pr-upkeep.ts`, `lib/watch/pr-comments.ts`, `eslint.config.js`, `test/helpers/fake-gh.mjs`, `test/land.test.mjs`, `test/watch-projects.test.mjs`
 
 **Interfaces:**
 - Consumes: `PrRecord`, `baseOfPr`.
@@ -465,14 +496,16 @@ test('no text that QA gets has the word "level"')                               
   - `BuiltAs['type']` gains `'e2e'`; the run's criteria are the ids of its steps
   - `journeysToRun(qaCard: Card, cards: Card[]): Journey[] | Refusal`: its own, and on the last card those of every Epic's QA card with ids such as `KAN-14.J1`
   - `type Run = { n: number; result: 'passed' | 'failed'; tests: { id: string; title: string; failedAt: string | null; expected: string; saw: string; ticket: string | null }[]; commit: string; at: string; screenshots: string[] }`
-  - `withRun(description: string, run: Run): string`, `runsIn(description: string): Run[]`
+  - `runComments(run: Run, room: number): string[]`: one comment, or several when it is over `room`, headed `## Run 1: failed` and `## Run 1: failed (part 2 of 2)`; a cell is cut at 300 characters, as QA's whole report is attached anyway
+  - `runsIn(comments: readonly Comment[], botId: string): Run[]`, oldest first; a run with a part missing is not a run yet
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
 test('it writes the table of decision 6, and reads back what it wrote')
 test('a `|`, a newline or a backtick in what QA saw stays in its cell')
-test('run 2 goes under run 1, and nothing else on the card changes')
+test('a run too long for one comment is read back whole from its parts')
+test('a run quoted by the user, or written by anybody but the bot, is not a run')
 ```
 
 ```js
@@ -481,14 +514,17 @@ test('QA gets the tests, the QA file and the docs, and no design, plan or diff')
 test('the last QA card runs every Epic\'s tests again, then its own')
 test('no branch and no pull request on GitHub for a QA card')
 test('temper ended while QA ran: it runs again from the start, and only one run is on the card')
-test('temper ended after the table and before the move: the card goes to Done with no second QA')
+test('run 2 is a new comment, and run 1 stays as it was')
+test('the description is never written: a hand edit made while QA runs is still there')
+test('Kaneo made the comment and lost the reply: there is one comment for the run')
+test('temper ended after the comment and before the move: the card goes to Done with no second QA')
 test('QA\'s question Blocks the QA card, the answer brings it on, and other Epics go on meanwhile')
 test('a quiet QA on a QA card is looked at like any role')                         // old bug 16
 test('the user edits a test while QA runs: the run counts for the text it started with, and the card says so')
 ```
 
 - [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The table is written before the card moves. A QA card in In Progress whose newest run has no missing cell is finished without a session.
+- [ ] **Step 3: Implement.** The run's comment is written before the card moves. Before it is posted, the card's comments are read for one of the same run. A QA card in In Progress whose newest run has no missing cell is finished without a session.
 - [ ] **Step 4: Run the changed test files once.** Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(TEMPER-110): run an epic's e2e test on its qa card`. Push.
 
@@ -502,7 +538,7 @@ test('the user edits a test while QA runs: the run counts for the text it starte
 - Consumes: `makeCardOnce`, `Run`, `runsIn`.
 - Produces:
   - `bugCardText(facts): string`, whose first line, the marker, is `Found by: KAN-14: <title> (run 1, J1)`; `bugCardIn(description): { qaCard: string; run: number; test: string; try: 1 | 2 } | null`
-  - `triesOf(test: string, qaCard: Card, cards: Card[]): 0 | 1 | 2`, counted since the user's last answer, which the run section records as `Answered: <comment id>`
+  - `triesOf(test: string, qaCard: Card, cards: Card[]): 0 | 1 | 2`, counted from the run comments since the user's last `Answer:`, by the time of the comments
   - `{ reason: 'fix-did-not-help'; test: Journey; runs: [Run, Run]; firstFix: CardLink }` as a note to the Tech lead, answered with the keys `why` and `differently`
 
 - [ ] **Step 1: Write the failing tests**
@@ -510,7 +546,7 @@ test('the user edits a test while QA runs: the run counts for the text it starte
 ```ts
 test('it writes the card of decision 6 and reads back where it came from')
 test('a test that fails for the first time in run 2 is on its first try')
-test('a deleted Bug card still counts, as the run\'s table names it')
+test('a deleted Bug card still counts, as the run\'s comment names it')
 ```
 
 ```js
@@ -526,7 +562,7 @@ test('the user closed a Bug card without a fix: the test runs again, and that tr
 ```
 
 - [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Order, each step found again before it is repeated: the run's table, the cards, the links, the ticket numbers into the table, the move to Ready.
+- [ ] **Step 3: Implement.** Order, each step found again before it is repeated: the run's comment, the cards, the links, the ticket numbers into that comment (temper's own, so it may edit it), the move to Ready.
 - [ ] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(TEMPER-110): make a bug card for each e2e test that fails`. Push.
 

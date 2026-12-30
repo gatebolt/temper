@@ -55,6 +55,7 @@ Start: the app is running, with no links in it
 ### Decision 6: the cards temper writes have a fixed format
 
 - **What:** every run of a QA card is written as the same result table, and every Bug card made from it has the same parts in the same order. Code fills them in from the test and QA's report, so nothing is reworded. A card is always shown as number, title and link.
+- **Where a run goes:** each run is a new comment on the QA card, never in its description (user, 2026-12-30). Rewriting a description can lose the user's hand edits (TEMPER-17).
 - **Example, on the QA card:**
 
 ```
@@ -211,6 +212,15 @@ Left open: none
 - **Example of the cut:** the second part is the user's comments on the project's last pull request (decisions 9 and 10).
 - **Why:** the work is big, and earlier slices came in at 1.5 to 2 times their plan.
 - **Order inside:** building a project is built and proven first, and testing a project on top of it.
+
+### Decision 14: the go, and what was settled with it
+
+- **What:** the user said go on 2026-12-30, with two pull requests: first temper builds a project (tasks 1 to 6), then temper tests a project and the user's comments become tickets (tasks 7 to 11). Nothing is released between them.
+- **A ticket that changes what Claude Code loads** (`.claude/`, `.mcp.json`) is merged by the user, not by temper. A new app needs this once, for its QA file.
+- **A conflict between `main` and the project** is fixed on a ticket whose pull request is merged with a merge commit, so that git keeps `main`'s history and the conflict does not come back.
+- **Every file** in `lib/team`, `lib/watch` and `lib/githost` stays under 400 lines, existing files included.
+- **Merging in the practice repos:** Claude and temper may merge small pull requests into `project/…` branches, never into `main`, in `junayed711/temper-rig-ts` and `junayed711/temper-rig-ts-2`.
+- **Proven before any code:** temper's token merged pull request 62 of `temper-rig-ts` into a project branch. `main` was not touched, and the branches are deleted.
 
 ### Small choices
 

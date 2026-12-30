@@ -174,7 +174,7 @@ After one "go", temper builds the whole project and asks the user only when some
 - Code compares the commands in the report with the session's log, as it does for other roles' proof. A step that has no command, such as one in a browser, needs a screenshot.
 - The words "level 1" go from QA's instructions and its report. The note says plainly what to test. Which QA is meant follows from the card and never from what the report says.
 - A stuck QA or its question is handled as on any card, and never read as a pass or a fail.
-- The result table goes on the QA card. An older run stays above a newer one.
+- Each run's result table is a new comment on the QA card, so older runs stay as they were. temper never writes in a QA card's description, as rewriting one can lose the user's hand edits (TEMPER-17).
 
 **A failed test**
 
