@@ -1973,7 +1973,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       const { result, plan } = await planAnswer([...BUILT, askedAbout('card')], ONLY_C1, DOCS_FOR_C2);
       assert.deepEqual(result, {
         kind: 'refused',
-        refused: `${PLAN_FILE}: C2 is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer", and put that work in your answer`,
+        refused: `${PLAN_FILE}: C2 is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer". If a task had it, name it there again; if not, put that work in your answer`,
       });
       assert.equal(plan, undefined);
     });

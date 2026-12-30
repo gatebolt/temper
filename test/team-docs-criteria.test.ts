@@ -375,7 +375,7 @@ test('an answer about the whole card gives the Tech writer no criterion that the
   const progress = { ...FIRST_FINISHED, plan: planWith(PLAN_OF_THREE.slice(0, 2), docsFor('C3')) };
   const after = planWith(PLAN_OF_THREE.slice(0, 2), docsFor('C1', 'C3', 'C4'));
   const isNew =
-    'is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer", and put that work in your answer';
+    'is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer". If a task had it, name it there again; if not, put that work in your answer';
   assert.deepEqual(ownerProblems(after, progress, ABOUT_CARD), [`C1 ${isNew}`, `C4 ${isNew}`]);
   const aboutTask: Note = { ...ABOUT_CARD, about: { ...ABOUT_CARD.about, task: 2 } };
   assert.deepEqual(ownerProblems(planWith(after.tasks, docsFor('C3', 'C4')), progress, aboutTask), []);
@@ -389,7 +389,7 @@ test('an answer about the whole card gives the Tech writer no new file for a cri
     files.map((file) => ({ ...X, id: 'C3', file })),
   );
   const isNew =
-    'is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer", and put that work in your answer';
+    'is new for the Tech writer, but the question is about the whole card: take it out of "## For the Tech writer". If a task had it, name it there again; if not, put that work in your answer';
   assert.deepEqual(ownerProblems(after, progress, ABOUT_CARD), [
     `C3 — CHANGELOG.md ${isNew}`,
     `C3 — docs/export.md ${isNew}`,

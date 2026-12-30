@@ -38,14 +38,15 @@ function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, pr
   return problem === null ? [] : [problem];
 }
 
-// Once the Tech writer has reported, nobody would tell them of a new file.
+// With a new criterion the Tech writer would be next, and the role that asked would never get its answer. Once the Tech
+// writer has reported, nobody would tell them of a new file.
 function newForWriter(id: string, lines: readonly DocsCriterion[], before: readonly DocsCriterion[]): string[] {
   if (!idsOf(before).includes(id)) return [id];
   return lines.filter((line) => !before.some(isSameAs(line))).map(({ file }) => `${id} — ${file}`);
 }
 
 function newForWriterProblem(what: string): string {
-  return `${what} is new for the Tech writer, but the question is about the whole card: take it out of "${DOCS_SECTION}", and put that work in your answer`;
+  return `${what} is new for the Tech writer, but the question is about the whole card: take it out of "${DOCS_SECTION}". If a task had it, name it there again; if not, put that work in your answer`;
 }
 
 // A line that the plan had before may stay, also when its piece was taken out since.
