@@ -280,6 +280,22 @@ test('a docs-only Chore on which no doc has changed cannot end with docs: none, 
   assert.equal(later.kind, 'accepted', JSON.stringify(later));
 });
 
+test('a docs-only Chore may change a doc for no comment, once the user has spoken about a code finding', async () => {
+  const wrote = roundBy('tech-writer');
+  wrote.handoff.fields.docs = ['README.md'];
+  const comments = [1, 2].map((n) => ({ id: `comment-${n}`, author: 'ana', text: 'Which version?', place: null }));
+  const needsCode = roundBy('tech-writer');
+  needsCode.handoff.round = 2;
+  needsCode.handoff.findings = [{ id: 'W1', severity: 'blocking', location: 'lib/cli.ts:1', text: 'no such flag' }];
+  const answered = { kind: 'user-answered', answer: 'Describe it as it is.', comments: ['m1'] };
+  const events = [DOCS_ONLY, wrote, { kind: 'commented', comments }, needsCode, answered];
+  const commentsExample = 4;
+  const actionsFor = sessionWith((order) => exampleFor(order, commentsExample)
+    .replace('round 2', 'round 3').replace('P1 — change', 'P1 — no change'));
+  const { result } = await play(cardAtWork(), nextStep({ ...NOTHING_DONE, events }), { events, actionsFor });
+  assert.equal(result.kind, 'accepted', JSON.stringify(result));
+});
+
 test('a Chore whose test did not pass before the first change is refused', async () => {
   const events = [A_CHORE, ...READY_TO_BUILD];
   const actionsFor = (order) => [...loadSkills('engineer'), ...testFirst(CODE, TEST), ...handOver(order, exampleFor(order, 1))];
