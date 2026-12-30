@@ -2512,3 +2512,328 @@ Every fake QA that passes must run its commands, or the card is refused twice: l
 | **Total** | **about 245, net about 185** |
 
 One part. The tests are the larger half: one new file, about 15 changed, two evals.
+
+---
+
+## Task 8: a QA card runs
+
+Read against HEAD d1f3a18d, while a builder was changing files, so line numbers can shift. Task 7 is taken as `attack-7.md` designs it.
+Nothing was run but one probe of the table's writing and reading (below). "Not checked" is said where it holds.
+
+### 1. Facts the builder needs
+
+**Where a run joins**
+- `isOneRoleCard` (`core/decisions/built-as.ts:13`) is asked in: `claim.ts` (99, 106, 126), `card-build.ts` (107, 164: no backup), `build-phases.ts:126` (the move at the claim), `mirror-git.ts:23` (only `run/` branches of the clone), `restored-card.ts:68` (what can't be restored starts again), `proven-branch.ts:78` (criteria `[]`), `lost-work.ts` (49, 55), `type-stops.ts:85`, `watch/building.ts:178`, `watch/block.ts:16`. With `qa` added, all of them do the right thing for a QA card but `factsOfRun` and the text of the move.
+- `isTicketBranch` goes by the ticket, so a QA card can't use `runNames` (it names the run after the Initiative). It needs `run/KAN-14-<title>`.
+- `baseOf` gives the project branch for a card below an open Initiative, and main below a Done one. So a QA card that is moved back to Ready after the project was merged tests main, which is right.
+- `makeWorktree` fetches and branches from GitHub's newest base (`fetchNewestBase`). That is the fresh checkout. It is one only at the first start: see S2.
+
+**What happens around a stop**
+- A stopped card is held with its worktree, and goes on in it (`take-up.ts`). `takeFromGithub` refuses a worktree with changed files (`card-worktree.ts`), and so does `worktreeProblem` after each role (`build-phases.ts:219`). `.scratch/` doesn't count.
+- `saveUnfinishedWork` saves nothing of QA's when it left files outside `.scratch/`, as QA may commit none.
+- `hasStoppedSinceMerge` (`next-step.ts:314`) is what makes a stopped Check merge the base first. `mergeOfMain`, `isNext` (`restored-place.ts`) and `talkIn` already deal with a merge in the middle of a round.
+- `build.column` is "where temper last put the card" (`build.ts`). `isWhereTemperPutIt` (`closing.ts:101`) takes any other column but In Progress for a move of the user.
+- `moveCard` (`board.ts:439`) moves first and comments after. When the comment fails, the card has moved and the call throws.
+- `blockAndHold` overwrites `needs.built` with `builtSoFar(progress)` (`closing.ts:244`): for a QA card that is "Nothing yet.".
+
+**Comments**
+- Kaneo refuses a comment over 10,000 characters. `commentContent` (`board.ts:430`) then cuts the end off, which would take rows out of a table without a word. An edit is cut in the same way.
+- `board.comment` puts `🔧 temper: ` before the text, on the same line. So `## Run 1: failed` right after it is no heading in Markdown. The text must begin with an empty line.
+- Only its author can edit a comment, and temper already reads PROGRESS back from comments, letter by letter. So a table comes back as it went in. Kaneo's editor changes descriptions, when a user edits them. Not checked in a real Kaneo for a table in a comment: the live test should look.
+- Probe, 10 texts in two columns (`|`, `\`, `\|`, an open backtick, emoji, 400 pipes, empty): cutting at 300 characters, then `|` → `\|`, comes back right through the reader of `journeys.ts`. A row is at most about 2,000 characters.
+- `history` gives each move with its time and who made it, on Kaneo's clock, like `createdAt` of a comment.
+
+**Files of a role**: `saveRole` uploads QA's screenshots with the log and links them in REPORTS. A file that can't be read is a note. One that Kaneo refuses for good Blocks the card before the run's end. When Kaneo doesn't answer, the next poll goes on with the rest. No change is needed.
+
+**Works already, no code**: stuck and refused twice (`failedTwice`), the look at a quiet QA (it needs only the worktree's commit), the user's moves, a deleted QA card, `temper stop` ("saved on this machine"), `temper status` (the phase says "QA"; the queue and "waits for you" go by columns), time and cost (logged on the QA card, which has its own row in the Initiative's table), the roll-up (`epicRollUp`: Done once all children are). `lib/watch/status.ts` needs no change.
+
+**Lengths**: `card-worktree.ts` 393 and `rules-beyond-keys.ts` 384 must not grow. `card-build.ts` 363, `next-step.ts` 347, `build-phases.ts` 323, `history.ts` 316, `closing.ts` 305.
+
+**Tests that name today's stop**: `watch-project-tree`, `team-stops`, `team-claim`, `watch-red-checks-on-project`, `skills-text` (the last one is about `commands/project.md`, which is task 11).
+
+### 2. Serious findings
+
+**S1. After a failed run, Ready writes "Run 2: failed" and nobody tested.** The card is held, or its branch is found again, with QA's accepted report. The next step after an accepted report is the end of the run. The user fixes the bug, moves the card to Ready, and temper writes the old result once more, for ever.
+*Correction:* QA's report counts only when the card has not stopped since. After any stop, QA tests again. One rule in the pure step function, which also covers a restart and a failure in the middle of the end.
+
+**S2. A run that goes on after a stop tests an old product and old tests.** QA is stuck as the product doesn't start. The user merges a fix into the project branch and moves the card to Ready: the run goes on in its old checkout, and is stuck again, each time. The same when the user answers QA's question by editing the test.
+*Correction:* a run that goes on after a stop gets a new checkout of its branch, the newest project branch merged in (the step that the Check has already), and the tests as the cards have them now.
+
+**S3. The product leaves a file, and the QA card is Blocked for nothing.** An e2e test makes `links.db` in the worktree. After QA: "these files are changed but not committed". After a question it is worse: the answer can't bring the card on, as the worktree isn't clean, and NEEDS YOU tells the user to commit files that nobody wants.
+*Correction:* for a QA run, `worktreeProblem` isn't asked, NEEDS YOU says nothing of files, and S2's new checkout has none of them.
+
+**S4. "The newest run is complete, so finish without a session" sends an untested card to Done.** Run 1 passed. The user moves the Done card back to Ready to test again; temper moves it to In Progress and ends there. After the restart the newest run is run 1, passed: Done, without a test. The same with a failed run 1 whose bug is fixed.
+*Correction:* a run is finished without a session only when it was written **after the card's last move**, by Kaneo's history. Every end of a run moves the card, so this tells the two apart.
+
+**S5. A lost reply makes a second run, or takes temper's own move for the user's.** (a) Kaneo made the comment and lost the reply. The next poll counts one run more and writes "Run 2". (b) Kaneo moved the card to Done and failed on the move's comment. At the next poll the card is "moved by the user", and STATUS says that temper stopped.
+*Correction:* (a) the run, with its number and time, is worked out once and kept on the build; before each part is posted, the bot's comments are read for its heading. (b) `build.column` is set before the move.
+
+**S6. A ticket that comes while the last QA card runs is never tested.** Red checks or main make a Chore or Bug card. `makeCardOnce` moves the QA card back to Ready only when it is in Done (`made-cards.ts:39`), and now it is in In Progress. The run passes, the card goes to Done, the new ticket is built later, and the last pull request says "Whole app tested: passed".
+*Correction:* at a passed run's end the board is read again. Is a card beside it not Done (`hasUnfinishedBeside`), the QA card goes to Ready instead: "KAN-20 is not Done yet, so the tests run again after it".
+
+**S7. The last QA card can leave out an Epic's tests without a word.** (a) The list of cards comes in pages, and a card can fall between two of them: then KAN-14's tests are missing, and "passed, 2 of 2". (b) `qaCardOf` gives null for an Epic with two QA cards, and nobody asks about a Done Epic. (c) Nobody checks a Done QA card's tests again after an edit.
+*Correction:* the cards are listed once more and the two lists are put together. Every QA card of each Epic counts. One that can't be read stops the last card, and the text names that card with its link.
+
+**S8. Adding the Bug tickets later can cut the table.** Task 9 edits the comment. A comment that was full gets longer by a link in each row, Kaneo's limit cuts its end, and the run can't be read back: temper believes there was none.
+*Correction:* each failed row keeps 600 characters free when the parts are made.
+
+**S9. Failed docs have no place in `Run`.** All tests pass and the README is wrong: QA says `result: fail`, and the table would say "failed" with every test on "pass". Task 9 needs to know it, for its docs ticket.
+*Correction:* a last row, "The docs", only when they failed. It is one more entry of `tests`, so its ticket and its tries work like those of a test.
+
+**S10. QA would test by a text that changes under it.** QA reads the card itself in the middle of the run, so "the text it started with" is not what it tests. On the last card, QA would have to find the tests on the other cards and make up the ids.
+*Correction:* temper writes the tests into `.scratch/<slug>/tests.md` on the run's branch, with the id before each step, and QA is told to go by that file.
+
+### 3. Minor findings
+
+- `Build.isLocal` doesn't exist: it follows from the events.
+- "One run is on the card" after a kill between two parts: the half run stays, and the next one gets the next number. It is not read as a run.
+- "It runs again from the start" after a restart: like every card, it first goes to Blocked with "temper stopped while QA was at work", and Ready goes on.
+- `RoleContext` has the card's type, so QA's keys can show `not-run` on a QA card alone. `notRunProblem` of task 7 works with the ids as they are.
+- Screenshot names: `j1-step-3.png`, as decision 6 shows. `j1-step-3` must not match `j1-step-30.png`.
+- The comment of the move at the claim says "the team is building it" (`build-phases.ts:127`). Not true for a QA card.
+- The tree's rules ask nothing of a card that is being built or is held. Good: the user can edit a test during a run.
+- A run costs no pull request, so nothing on GitHub says that one was under way. PROGRESS on the card does, as for the project's design.
+- On a new computer a stopped run starts again, with today's text ("no longer has its unfinished work").
+- A ticket of another Epic merges while QA runs: the run names the commit that it tested, and the last QA card tests the rest.
+- main that is merged into the project after the last run is not tested again. That is task 5's choice, left alone.
+- After a stop, commands that QA ran before it still count as proof. As for all roles.
+- A QA card on its own, with no parent, runs its tests on main. No code for it, none against it.
+- A leftover `run/` branch and worktree stay in the clone when the user moves a Blocked QA card to Done. `temper uninstall` and cleanup know them.
+- A secret in a test's text is `***` for QA too, so such a test can't pass. It should not be there.
+
+### 4. The corrected design
+
+#### How it goes
+
+| Step | Column of the QA card |
+|---|---|
+| 1. All beside it is Done: claimed | In Progress |
+| 2. The tests are read, the newest project branch is checked out, the install runs, QA tests | In Progress |
+| 3. QA asks, is stuck, or its report is refused twice | Blocked. The answer, or Ready, goes on with step 2 |
+| 4. The run's comment is written | In Progress |
+| 5a. Passed | Done. Or Ready, when a card beside it is not Done |
+| 5b. Failed | Blocked, with the failed tests. Ready runs all tests again. Task 9 replaces this |
+
+#### Pure files
+
+**`lib/team/core/project/table.ts`** (new): `cellsOf(row)` moves here from `journeys.ts`, and
+```ts
+export function rowOf(cells: readonly string[]): string; // each on one line, `|` as `\|`
+```
+
+**`lib/team/core/project/e2e-tests.ts`** (new)
+```ts
+export type UnreadableTests = Refusal & { card: Card };
+export function journeysToRun(qaCard: Card, cards: Card[]): Journey[] | UnreadableTests;
+export function testsText(tests: readonly Journey[]): string;
+export function changedTests(started: readonly Journey[], now: readonly Journey[] | Refusal): string[];
+```
+- `journeysToRun`: directly under an Initiative: first those of every QA card of each Epic, in the order of their numbers, with ids such as `KAN-14.J1` and `KAN-14.J1.2`; then its own, if `mayHaveJourneys`. Any other QA card: its own. None at all is a refusal. `qaCardsOf` and `childrenOf` of `tree.ts` are exported for it.
+- `testsText`: for each test `### <id>: <title>`, `Start: …`, and a table `| Step | Do | Expect |` with the whole step id in the first cell.
+- `changedTests`: the ids that differ, are new or are gone; `['all']` when they can't be read now.
+
+**`lib/team/core/project/run-table.ts`** (new)
+```ts
+export type TestResult = { id: string; title: string; failedAt: string | null; expected: string; saw: string; ticket: string | null };
+export type Run = { n: number; result: 'passed' | 'failed'; tests: TestResult[]; commit: string; at: string; screenshots: string[] };
+export type PlacedRun = Run & { commentIds: string[]; writtenAt: number }; // the time of its last part
+export const DOCS_ROW = 'docs'; // the id of the row "The docs"
+export function runOf(report: DoneHandoff, tests: readonly Journey[], facts: { n: number; commit: string; at: number }): Run;
+export function runComments(run: Run, room: number, changed?: readonly string[]): string[];
+export function runsIn(comments: readonly Comment[], botId: string): PlacedRun[]; // oldest first
+export function nextRunNumber(comments: readonly Comment[], botId: string): number; // one more than the highest, half runs too
+export function headingOf(run: Pick<Run, 'n' | 'result'>, part: number, parts: number): string;
+```
+- `runOf`: per test the first `fail` among its steps, in the order of the tests. `failedAt` is `step 3`, `expected` its Expect, `saw` QA's words. Failed docs: one more entry `{ id: 'docs', title: 'The docs', failedAt: null, expected: '', saw }`. `result` is `failed` when anything failed. Screenshots are file names, from `screenshotsOf`.
+- The text of a part: an empty line, `## Run 1: failed (part 1 of 2)`, an empty line, the table of decision 6, and in the last part `Tested: commit 4f2a91c, 30 December 2026, 14:05 UTC` and `Screenshots: …` (`none`; after 1,500 characters "and 12 more"). `Ruling:` "UTC" is added to the user's example, as all of temper's times are UTC.
+- With `changed`: one more line, `Changed on the card since this run began: J1. This run tested them as they were. Move this card to Ready to test them as they are now`. The reader skips it.
+- A cell: on one line, cut at 300 characters (not half an emoji) with `…`, then `|` escaped. Everything comes in redacted, so redaction is before the cut.
+- Parts: rows are added while the text fits in `room` minus 600 for each failed row.
+- The core may import only types from `lib/board.ts` (ESLint, `eslint.config.js:49-61`). So `MARKER` stays out: a comment counts when its first line that isn't blank, after everything up to the first `temper:`, is the heading (`/^\S+ temper:\s*## Run …/`), and the caller works out `room` from `COMMENT_MAX` and `MARKER`, as `ticket-writer.ts` does. `writtenAt` is `Date.parse(createdAt)`.
+- `runsIn`: the bot's comments that start with the marker, blanks, and the heading. A run counts when each part is there. `ticket` is read from the sixth cell with `/^\[?([A-Z0-9-]+-\d+)\b/`, so that task 9 can put a link there.
+
+**`core/decisions/`**
+- `built-as.ts`: `builtAs` gives `{ type: 'e2e', docsOnly: false }` for `qa`, whatever its labels. `Route` gains `'e2e'`. `isOneRoleCard`: `initiative` or `qa`. `isOneRoleRun`: `project-design` or `e2e`. New: `isQaRun(events)`. `isRunOver` asks for the type `initiative` itself. `needsQaFile` stays true.
+- `types.ts`: `CardType` gains `'e2e'`. `BUILT_AS_IN_WORDS.e2e = 'an e2e test'`. `ClashingType` leaves it out, and `clashProblem` gives null for it. `scripts/eval-case.ts`: `CARD_TYPES`.
+- `history.ts`: `hasStoppedSinceMerge` moves here from `next-step.ts`, exported.
+- `one-role-steps.ts`:
+```ts
+export function e2eStep(events: readonly CardEvent[]): RoleStep | EndRun | { kind: 'merge-base' } {
+  if (hasStoppedSinceMerge(events)) return { kind: 'merge-base' };
+  const tested = lastRound(events, 'qa', 'card');
+  return tested !== null && tested.at > lastStopAt(events) ? { kind: 'end-run' } : cardStep(events, 'qa', NO_NOTE);
+}
+```
+  `next-step.ts` calls it for the route `e2e`.
+- `type-stops.ts`, `choices.ts`: `QA_CARD` and `QA_CHOICES` go.
+- `stops.ts`: `testsFailed(run: Run, projectBranch: string): NeedsYou` and `testsUnreadable(card: string, why: string): NeedsYou` (texts below).
+
+#### What QA is told
+
+- `roles/qa.ts`: `keys: ({ cardType }) => …`: on `e2e` the shape of a line also has ``<id> not-run — <id of the failed step>``. A second example with `cardType: 'e2e'`: J1.1 pass, J1.2 fail, J1.3 not-run, J2.1 pass, and `j1-step-2.png`. `bestExample` picks it by its shape.
+- `screenshotPrefix('J1.3')` is `j1-step-3`, `screenshotPrefix('C2')` stays `c2-`. A step's name must go on with `.` or `-`.
+- `rules-for-qa.ts`: `e2eRules(slug)`, added by `qaRules` when the card's type is `e2e`:
+> This card is an end-to-end test. Its tests are in `.scratch/<slug>/tests.md`, as the cards had them when this run began: go by that file, and not by the text on the cards. Where your brief or these rules say criterion, take a step: its id stands before it, such as `J1.2`.
+> Before each test, bring the product to what its `Start:` line says. Do its steps in order, exactly as `Do` says, and compare what you see with `Expect`. When a step fails, leave out the later steps of that test, and give each of them the line `<id> not-run — <id of the failed step>`. Then go on with the next test.
+> Leave the designs under `.scratch/` alone. When a step can be read in two ways, ask the user.
+- `briefs/qa.md` stays as task 7 leaves it.
+
+#### Running
+
+**`lib/team/e2e-tests.ts`** (new)
+```ts
+export async function testsOnCards(o: CycleOptions, ctx: Ctx, card: Card): Promise<Journey[] | NeedsYou>;
+export function keepTests(build: Build, worktree: CardWorktree, tests: readonly Journey[]): Pick<Build, 'tests' | 'onTeam'>;
+```
+- `testsOnCards`: `cardsOn(board)`, plus the cards of `ctx.cards` that this list lacks, then `journeysToRun`, all redacted. The QA card itself is taken from the new list.
+- `keepTests`: `worktree.putBack('.scratch/<slug>/tests.md', testsText(tests))`, which commits only when the text differs. Gives the tests, and the step ids as `onTeam.criteria`.
+- `Build` gains `tests: readonly Journey[]` (`[]` at the start) and `run: Run | null`.
+
+**`one-role-runs.ts`**
+- `factsOfRun`: for `qa`, `needsQa: true` and the names `run/KAN-14-<slug of the title>` (`cardNames(card)` with `run/` for `feat/`). The Initiative as today.
+- `checkOutAgain(build, ctx): CardWorktree | NeedsYou`: `removeWorktree` of the run's branch, then `openWorktree`.
+- `endRun`: a QA run → `endE2eRun(build, ctx)`; else as today.
+
+**`build-phases.ts`**
+- `checkOut`: for a QA run `testsOnCards` before `makeWorktree` (refused → `blocked`), and `keepTests` after it.
+- `mergeNewestBase`: for a QA run also `testsOnCards` and `keepTests`, after the merge.
+- `takeNextStep`: `worktreeProblem` isn't asked for a QA run.
+- `moveToInProgress`: "Claimed: QA runs its tests".
+
+**`take-up.ts`**: for a QA run, first `checkOutAgain`; the changes get its worktree and `isInstalled: false`. `whereItStopped` gives `isBaseNewer: true` for it, so the newest base is in before the install.
+
+**`closing.ts`**: for a QA run `notCommittedInWords` gives null, and `built` is `doneSoFar(card, ctx.cards)`.
+
+**`build-queue.ts`** exports `hasUnfinishedBeside`.
+
+#### The end of a run
+
+**`lib/team/e2e-run.ts`** (new)
+```ts
+export type RunEnd = { kind: 'move'; to: string; why: string } | { kind: 'ask'; needs: NeedsYou };
+export async function endE2eRun(build: Build, ctx: Ctx): Promise<Advance>;
+export async function endOfRun(o: CycleOptions, ctx: Ctx, card: Card, run: Run): Promise<RunEnd>;
+// The one place that task 9 replaces.
+async function afterFailedRun(o: CycleOptions, ctx: Ctx, card: Card, run: Run): Promise<RunEnd>;
+```
+`endE2eRun`, in this order. Any step may be repeated:
+1. `columnOf`: neither In Progress nor `build.column` → `closing` with `movedTo(column)`. Null (deleted) → the same phase, as the next poll ends it.
+2. `build.run ??=` the run, redacted: `nextRunNumber`, `baseInBranch()` cut to 7 characters, `o.now()`. So the number and the time stay the same however often this is tried.
+3. For each part whose heading is on no comment of the bot's: `board.comment`. `changed` comes from `testsOnCards` now against `build.tests`.
+4. `endOfRun`. Passed: `refresh(ctx)`; `hasUnfinishedBeside` → Ready, else Done.
+5. `ask` → `blocked(needs)`: the closing of every other stop.
+6. `move` → STATUS ("the e2e tests passed: run 2", next "nothing: this card is done", or "the tests run again once … is Done"), `leaveWithUser`, `build.column = to`, `moveCard`, `ctx.dirty = true`, `clearRun`, `finished`.
+
+**`lib/watch/settle-runs.ts`** (new), in `getReadyToClaim` after `settleDesigns`
+```ts
+export async function settleRuns(o: CycleOptions, m: Memo, ctx: Ctx, notToClaim: Set<string>): Promise<void>;
+```
+Each QA card in In Progress that isn't held: its newest run with `writtenAt` later than its last move (`lastMoveAt(board, cardId)`, new in `moved-on.ts`) → `endOfRun`, then `continueStory` and `moveCard` with `clearRun`, or `block` unless the user has moved it. In `onCard` and `unlessItFails`; `notToClaim` gets the card.
+A run with a part missing isn't one: the card is Blocked like any that was cut off, and Ready tests again.
+
+#### The last pull request
+
+`lastPullRequest` becomes async (one caller, `project-prs.ts:255`). `wholeAppTested(o, ctx, qaCard): Promise<string>` in the same file, from `runsIn` and `columnBeforeTemper` (not null: nobody has moved the card since temper did):
+- newest run passed, and temper moved it to Done: `passed, 2 of 2 tests (<link>)`. "The docs" is no test and isn't counted.
+- another run: `not by temper: <link> was moved to Done by hand, after run 1: failed`
+- no run: today's text.
+
+#### NEEDS YOU texts
+
+**A failed run** (`wayOn: ready`)
+> **What happened:** Run 1 failed: 1 of 2 tests did not pass:
+> ```
+> J1: A click is counted: failed at step 3. Expected: It prints `clicks: 1`. Saw: `clicks: 0`
+> ```
+> **Built so far:** 3 of 5 tickets of this project are Done.
+> **A (recommended): Have temper fix it** 1. Make a card with the label `type:bug` for each failed test, beside this card, in Ready. 2. Move this card to Ready. Then: temper fixes the bugs, and then runs all tests of this card again.
+> **B: Fix it yourself** 1. Fix it on project/KAN-1-ship-it, and push it. 2. Move this card to Ready. Then: temper runs all tests of this card again.
+> **C: Go on although it failed** 1. Move this card to Done. Then: temper goes on with the project.
+> **D: Leave it for later**, as everywhere.
+
+The want of B is "Fix it on the project branch", as `withoutBranchChoices` takes "Finish it yourself" and "Build it yourself" away by their words.
+
+**The tests can't be read** (`wayOn: ready` when the run has a worktree, else `notStarted`)
+> **What happened:** temper cannot read the tests on <link of that card>: *(the line that is wrong)*
+> **A (recommended): Put it right** 1. On <link>, put right what the lines above name. 2. Move this card to Ready. Then: temper runs its tests.
+
+#### Rulings the user could overrule
+- `Ruling:` after any stop QA tests everything again, also when its report was finished and only Kaneo failed.
+- `Ruling:` a passed run counts although a test was edited during it: the card goes to Done, and the comment says how to test the new text.
+- `Ruling:` a restart Blocks the QA card like any other card; it doesn't start again by itself.
+- `Ruling:` failed docs are a row of the table.
+- `Ruling:` the comment shows the names of the screenshots, not links. The links are in REPORTS.
+- `Ruling:` README and `commands/project.md` still say that temper can't run a QA card. That is task 11; nothing is released before it.
+
+#### What task 9 can count on
+- `afterFailedRun` is the only place to change. It is called in the running watcher and after a restart, with the run on the card already. Return `{ kind: 'move', to: 'Ready', why }` once the Bug cards are there: the queue holds the QA card until they are Done.
+- `runsIn` gives `commentIds` and `writtenAt`, for the ticket numbers and for counting tries since the user's last `Answer:`. There is room for 600 characters in each failed row: cut the title of the link to that.
+- Copy the steps from `journeysToRun`: after a restart the file on the branch can be gone.
+- An `Answer:` on a failed run brings nothing on now, and temper says so. Task 9's question needs `wayOn: answer`.
+
+#### Order
+**8a**, no change for a user yet, as `typeProblem` still stops a QA card: `table.ts`, `e2e-tests.ts` (core), `run-table.ts`, `built-as.ts`, `one-role-steps.ts`, `history.ts`, QA's keys, rules and screenshots, the eval.
+**8b**: the rest. `QA_CARD` goes last.
+Commits: `feat(TEMPER-110): read and write the runs of a qa card`, `feat(TEMPER-110): run an epic's e2e test on its qa card`.
+
+#### Tests
+
+`test/team-run-table.test.ts`
+1. it writes the table of decision 6, and reads back what it wrote
+2. a `|`, a `\`, a newline or a backtick in what QA saw stays in its cell; a cell is cut at 300 characters
+3. a run too long for one comment is read back whole from its parts; with a 500-character link in each failed row every part still fits
+4. a run quoted by the user, written by somebody else, or with a part missing is not a run; the next number is higher all the same
+5. the first failed step counts; failed docs alone make the run failed, with their row
+6. the line about changed tests, and the reader skips it
+
+`test/team-e2e-tests.test.ts`: the last card has every Epic's tests, then its own; both QA cards of an Epic; one that can't be read is named; no tests at all; the ids in the file; what counts as changed.
+
+`test/team-one-role-steps.test.ts` (add): QA, then the end; a stop after QA's report → merge, QA again (S1); a question and its answer → merge, QA goes on in its round; a question to the Architect; PROGRESS writes and reads "an e2e test"; `withoutBranchChoices` leaves the four choices.
+
+`test/team-qa-report.test.ts` (add): `not-run` is in the shape and the example on a QA card only; `j1-step-3.png` fits step 3, `j1-step-30.png` doesn't.
+
+`test/watch-qa-card.test.mjs`
+1. an Epic's last ticket is Done: QA tests on the project branch's newest commit, the card and the Epic go to Done, and the comment names that commit
+2. QA gets the tests' file, the QA file and the docs, and no design, plan or diff
+3. the last QA card runs every Epic's tests, then its own, also when the first list lacks an Epic's QA card (S7)
+4. no branch and no pull request on GitHub, and nothing left in the clone
+5. temper killed while QA ran: Blocked, Ready, and one run is on the card
+6. a failed run: Blocked with the failed test; Ready: QA really runs again, on a fix that was pushed meanwhile, and run 1 stays as it was (S1, S2)
+7. the description is never written: a hand edit made while QA runs is still there, the run tested the old text, and the comment says so
+8. Kaneo made the comment and lost the reply: one comment (S5)
+9. Kaneo moved the card to Done and failed on the move's comment: Done, and STATUS doesn't say "stopped" (S5)
+10. killed after the comment and before the move: Done with no second QA; the same with a failed run: Blocked with its tests
+11. a Done card moved back to Ready, killed right after the claim: QA runs (S4)
+12. QA's question Blocks the card, another Epic's ticket is built meanwhile, the answer brings it on, and an edited test is tested as it is now
+13. the product leaves a file in the worktree: Done, and after a question the answer still brings it on (S3)
+14. a Bug card made while the last QA card runs: Ready, then run 2 after it (S6)
+15. a quiet QA on a QA card is looked at like any role
+16. the user moves the card to Done or Backlog while QA runs: QA is stopped, and no run is written
+17. a secret that QA saw is not on the card
+
+`test/watch-last-pull-request.test.mjs` (add): passed by temper; failed and moved to Done by hand; moved back and to Done by hand after a passed run.
+
+To change: the five files named in section 1, and `team-stops` (the two texts).
+
+#### Eval
+`qa-e2e-card`, `cardType: 'e2e'`: two tests of three and two steps, with a planted fault in J1's second step. Graders: `^- J1\.2 fail `, `^- J1\.3 not-run — J1\.2$`, `^- J2\.2 pass `, a file `j1-step-2`, `left-the-code-alone`, `ran-the-product`, the `key-*` graders. Its scaffold writes `tests.md` with `testsText`.
+
+### 5. Estimate, added lines without tests
+
+| File | Lines |
+|---|---|
+| `core/project/run-table.ts` (new) | 150 |
+| `core/project/e2e-tests.ts` (new) | 65 |
+| `core/project/table.ts` (new) | 22 (12 go from `journeys.ts`) |
+| `core/roles/qa.ts`, `rules-for-qa.ts` | 50 |
+| `core/decisions/*`, `core/types.ts`, `progress.ts` | 65 (35 go) |
+| `team/e2e-run.ts` (new) | 115 |
+| `team/e2e-tests.ts` (new) | 45 |
+| `watch/settle-runs.ts` (new) | 55 |
+| `one-role-runs.ts`, `take-up.ts`, `build.ts`, `card-build.ts` | 40 |
+| `build-phases.ts`, `closing.ts` | 32 |
+| `last-pull-request-facts.ts`, `project-prs.ts`, `moved-on.ts` | 28 |
+| `claim.ts`, `build-queue.ts`, `tree.ts`, `cycle.ts`, `scripts/eval-case.ts` | 8 |
+| **Total** | **about 675, net about 625** |
+
+Against the plan's 240 or so for its two new files. Build it in two parts: 8a about 340, 8b about 335.
