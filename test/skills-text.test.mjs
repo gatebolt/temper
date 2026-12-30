@@ -1053,8 +1053,8 @@ test('the README says who owns a docs-only criterion, from the plan to a failure
   assert.match(team, /2\. The Tech lead [^|]*criterion goes to a task, or to the Tech writer when only docs can meet it\. 3\./);
   assert.match(team, /4\. The Tech writer updates the docs, and meets the criteria that the plan gives them\./);
   assert.match(team, /When a plan is refused, the note lists every problem found in it\./);
-  assert.match(all, /\| QA: the product fails, [^|]*except those given to the Tech writer \| the Engineer \|/);
-  assert.match(all, /\| QA: only the docs fail, [^|]*given to the Tech writer \| the Tech writer \| QA \|/);
+  assert.match(all, /\| QA: a criterion fails that was not given to the Tech writer \| the Engineer \|/);
+  assert.match(all, /\| QA: only the docs fail, or a criterion given to the Tech writer \| the Tech writer \| QA \|/);
 });
 
 test('the README tells one way to go on after a restart or a crash, and what each costs', () => {

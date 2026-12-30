@@ -990,8 +990,8 @@ first time:
 |---|---|---|---|
 | The Reviewer blocks | the Engineer | the Reviewer | the 2nd time in a row if the same finding is still open, or else the 3rd |
 | The Tech writer finds a problem in the code | the Engineer | the Reviewer, the Tech writer | the 2nd time in a row if the same finding is still open, or else the 3rd |
-| QA: the product fails, which is any criterion except those given to the Tech writer | the Engineer | the Reviewer, QA | the 2nd time in a row |
-| QA: only the docs fail, which includes a criterion given to the Tech writer | the Tech writer | QA | the 2nd time in a row |
+| QA: a criterion fails that was not given to the Tech writer | the Engineer | the Reviewer, QA | the 2nd time in a row |
+| QA: only the docs fail, or a criterion given to the Tech writer | the Tech writer | QA | the 2nd time in a row |
 | QA: both fail | the Engineer, then the Tech writer | the Reviewer, QA | the 2nd time in a row |
 | The Check blocks | the Engineer | the Reviewer, QA, the Check | the 2nd time in a row |
 | Landing, CI or a conflict with main | the Engineer | the Reviewer, QA, the Check, landing | the 2nd time in a row |
