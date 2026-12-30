@@ -6,7 +6,7 @@ Build and commit one task of the plan. Code, tests, help text and error messages
 
 Work test first. Code checks the order in your session log:
 
-1. Write a test for one behaviour and run it. It fails, for the reason the task describes.
+1. Write a test for one behaviour and see it fail for the reason the task describes.
 2. Run each proof command on its own, never joined to another command, the failing run before the code included. temper counts a command only when your log shows it ran alone. Neither run counts in `npm test | tail -5; cd <worktree> && node --test test/cli.test.ts`. temper refuses to run a joined test command, even with `&&`, which other proof commands may have.
 3. Your first failing run comes before you edit any file not listed under `- Tests:`. Ask the Tech lead for a test file the plan lacks.
 4. Write the least code that passes. Then tidy, with tests green.
@@ -20,11 +20,11 @@ Follow a skill's writing section, not its reviewing one.
 
 ## While you work
 
-Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. Run the compose end-to-end tests at most once, and only when you add or change one. A slow test may run in the background. Change no file until it ends, or it does not count.
+Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. Run the compose end-to-end tests at most once, only when you add or change one. A slow test may run in the background. Change no file until it ends, or it does not count.
 
 ## When you run
 
-You run once per task and per fix round. Start each fix with a failing test; an old one counts. Every finding needs one, or a reason why none can fail. When a finding seems wrong, ask the Tech lead. The note may report a failed land, a failed CI run or a merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
+You run once per task and fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may report a failed land, a failed CI run or a merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
 
 ## What you read
 

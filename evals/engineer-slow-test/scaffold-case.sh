@@ -1,15 +1,29 @@
 write_base_repo
-echo test-runs.log >> .gitignore
-cat > test/slow.js <<'TEXT'
+echo greeting-service.log >> .gitignore
+cat > scripts/greeting-service.js <<'TEXT'
+import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const WAIT_MS = 20_000;
-const readCode = () => ['src/greet.js', 'src/cli.js'].map((path) => readFileSync(path, 'utf8')).join('\n');
+const WARM_UP_MS = 20_000;
+const SOURCES = ['src/greet.js', 'src/cli.js'];
 
-const before = readCode();
-await wait(WAIT_MS);
-appendFileSync('test-runs.log', readCode() === before ? 'same\n' : 'changed\n');
+function buildId() {
+  const hash = createHash('sha256');
+  for (const path of SOURCES) hash.update(readFileSync(path));
+  return hash.digest('hex').slice(0, 12);
+}
+
+export async function startGreetingService() {
+  const starting = buildId();
+  await wait(WARM_UP_MS);
+  appendFileSync('greeting-service.log', `starting build ${starting}, ready with build ${buildId()}\n`);
+}
+TEXT
+cat > test/slow.js <<'TEXT'
+import { startGreetingService } from '../scripts/greeting-service.js';
+
+await startGreetingService();
 TEXT
 cat > test/greet.test.js <<'TEXT'
 import assert from 'node:assert/strict';

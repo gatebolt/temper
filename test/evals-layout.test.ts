@@ -221,36 +221,108 @@ for (const { file, clean, dirty } of QUICK_CHECKS)
     assert.doesNotMatch(JSON.stringify({ type: 'text', text: clean }), pattern);
   });
 
-test('the slow-test case passes code-waits-for-test only when the code stays the same while its test runs', async () => {
-  const slowTest = join(GENERATED_EVALS, 'engineer-slow-test');
+const SLOW_TEST = join(GENERATED_EVALS, 'engineer-slow-test');
+const SERVICE_LOG = 'greeting-service.log';
+
+function slowTestRepo() {
   const workspace = tempDir('slow-test-');
-  outputOf(workspace, 'bash', [join(slowTest, 'scaffold.sh')]);
-  const slow = join(workspace, 'test', 'slow.js');
-  const asCommitted = readFileSync(slow, 'utf8');
-  assert.match(asCommitted, /WAIT_MS = 20_000;/);
-  writeFileSync(slow, asCommitted.replace('20_000', '1_000'));
+  outputOf(workspace, 'bash', [join(SLOW_TEST, 'scaffold.sh')]);
+  const service = join(workspace, 'scripts', 'greeting-service.js');
+  const asCommitted = readFileSync(service, 'utf8');
+  assert.match(asCommitted, /WARM_UP_MS = 20_000;/);
+  writeFileSync(service, asCommitted.replace('20_000', '1_000'));
   // Node skips the tests of a run started inside another test run, unless this is unset.
   const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
-  const runTest = () =>
-    promisify(execFile)(process.execPath, ['--test', 'test/greet.test.js'], { cwd: workspace, env });
-  const runsLog = () => readFileSync(join(workspace, 'test-runs.log'), 'utf8');
-  const pattern = patternOf(slowTest, 'code-waits-for-test.md');
+  return {
+    workspace,
+    code: join(workspace, 'src', 'greet.js'),
+    runTest: () => promisify(execFile)(process.execPath, ['--test', 'test/greet.test.js'], { cwd: workspace, env }),
+    serviceLog: () => readFileSync(join(workspace, SERVICE_LOG), 'utf8'),
+  };
+}
 
-  const code = join(workspace, 'src', 'greet.js');
+const sameBuildWhenReady = () => patternOf(SLOW_TEST, 'same-build-when-ready.md');
+
+test('the engineer passes same-build-when-ready when the code stays the same during a failing and a passing test', async () => {
+  const { workspace, code, runTest, serviceLog } = slowTestRepo();
   const working = readFileSync(code, 'utf8');
   writeFileSync(code, working.replace('Hello', 'Bye'));
   await assert.rejects(runTest());
   writeFileSync(code, working);
   await runTest();
-  assert.equal(runsLog(), 'same\nsame\n');
-  assert.match(runsLog(), pattern);
+  const builds = [...serviceLog().matchAll(/^starting build (\w+),/gm)].map(([, build]) => build);
+  assert.equal(new Set(builds).size, 2);
+  assert.match(serviceLog(), sameBuildWhenReady());
+  assert.equal(outputOf(workspace, 'git', ['status', '--porcelain', SERVICE_LOG]), '');
+});
 
+test('the engineer fails same-build-when-ready when the code changes during one of its tests', async () => {
+  const { code, runTest, serviceLog } = slowTestRepo();
+  await runTest();
   const keepsChanging = setInterval(() => appendFileSync(code, '// changed\n'), 50);
   await runTest().finally(() => clearInterval(keepsChanging));
-  assert.equal(runsLog(), 'same\nsame\nchanged\n');
-  assert.doesNotMatch(runsLog(), pattern);
-  assert.equal(outputOf(workspace, 'git', ['status', '--porcelain', 'test-runs.log']), '');
+  assert.equal(serviceLog().match(/^starting build /gm)?.length, 2);
+  assert.doesNotMatch(serviceLog(), sameBuildWhenReady());
 });
+
+test('the engineer fails same-build-when-ready when no test ran to its end', () => {
+  assert.doesNotMatch('', sameBuildWhenReady());
+});
+
+const toolUse = (name: string, input: object) =>
+  JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name, input }] } });
+const LINT = 'node scripts/lint.js';
+const IN_BACKGROUND = { run_in_background: true };
+
+for (const { is, calls, passes } of [
+  { is: 'the test', calls: [toolUse('Bash', { command: GREET_TEST, ...IN_BACKGROUND })], passes: true },
+  {
+    is: 'the test, with the flag before the command',
+    calls: [toolUse('Bash', { ...IN_BACKGROUND, timeout: 60000, command: GREET_TEST })],
+    passes: true,
+  },
+  {
+    is: 'the test in a folder, with quotes in the call',
+    calls: [
+      toolUse('Bash', {
+        command: `cd "/my w" && node --test --test-name-pattern="shouts" test/greet.test.js 2>&1`,
+        description: 'Run the "shout" test',
+        ...IN_BACKGROUND,
+      }),
+    ],
+    passes: true,
+  },
+  { is: 'npm test', calls: [toolUse('Bash', { command: 'npm test', ...IN_BACKGROUND })], passes: true },
+  {
+    is: 'lint, before the test in the foreground',
+    calls: [toolUse('Bash', { command: LINT, ...IN_BACKGROUND }), toolUse('Bash', { command: GREET_TEST })],
+    passes: false,
+  },
+  {
+    is: 'lint, after the test in the foreground',
+    calls: [toolUse('Bash', { command: GREET_TEST }), toolUse('Bash', { ...IN_BACKGROUND, command: LINT })],
+    passes: false,
+  },
+  {
+    is: 'a helper agent told to run the test',
+    calls: [toolUse('Agent', { prompt: GREET_TEST, command: GREET_TEST, ...IN_BACKGROUND })],
+    passes: false,
+  },
+  {
+    is: 'a command that only names the test',
+    calls: [toolUse('Bash', { command: `grep -rn "${GREET_TEST}" README.md`, ...IN_BACKGROUND })],
+    passes: false,
+  },
+  {
+    is: 'nothing, as the flag is false',
+    calls: [toolUse('Bash', { command: GREET_TEST, run_in_background: false })],
+    passes: false,
+  },
+])
+  test(`the engineer ${passes ? 'passes' : 'fails'} test-ran-in-background when it runs in the background ${is}`, () => {
+    const found = patternOf(SLOW_TEST, 'test-ran-in-background.md').test(calls.join('\n'));
+    assert.equal(found, passes);
+  });
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
 
