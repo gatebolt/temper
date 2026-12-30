@@ -49,7 +49,14 @@ type WorkEvent = Exclude<
       | 'piece-dropped';
   }
 >;
-type State = { waiting: readonly Waiting[]; goingOn: RoundAtWork; askedAbout: readonly TaskRef[] };
+// What a judge was told before main conflicted with the branch. It hears it when its turn comes again, after the fix.
+type KeptAnswers = { judge: Role; answers: readonly Answer[] };
+type State = {
+  waiting: readonly Waiting[];
+  goingOn: RoundAtWork;
+  askedAbout: readonly TaskRef[];
+  kept: KeptAnswers | null;
+};
 
 export type OpenQuestion = { handoff: QuestionHandoff; askedOf: Expert | 'user'; whyUser: string | null };
 // temper's own, when it lost its place on the card.
@@ -57,21 +64,23 @@ export type PlaceQuestion = { handoff: null; askedOf: 'architect'; questions: Qu
 // temper's own, for the Engineer whose memory was full.
 export type TaskToSplit = { full: MemoryFull; task: number; askedOf: 'tech-lead' };
 export type Open = OpenQuestion | PlaceQuestion | TaskToSplit;
-export type Talk = RoundAtWork & { open: Open | null };
+export type Talk = RoundAtWork & { open: Open | null; kept: KeptAnswers | null };
 
 const NEW_ROUND: RoundAtWork = { asker: null, replies: [], soFar: null, isCutOff: false };
+const NOTHING_SAID: State = { waiting: [], goingOn: NEW_ROUND, askedAbout: [], kept: null };
 
 export function talkIn(events: readonly CardEvent[]): Talk {
-  const { waiting, goingOn } = stateIn(events);
-  return { ...goingOn, open: waiting.at(-1)?.question ?? null };
+  const { waiting, goingOn, kept } = stateIn(events);
+  return { ...goingOn, open: waiting.at(-1)?.question ?? null, kept };
 }
 
 // Oldest first, each with the question that it waits for.
 export function unfinishedRounds(
   events: readonly CardEvent[],
 ): { answers: readonly Answer[]; question: Open | null }[] {
-  const { waiting, goingOn } = stateIn(events);
+  const { waiting, goingOn, kept } = stateIn(events);
   return [
+    { answers: kept?.answers ?? [], question: null },
     ...waiting.map(({ question, asking }) => ({ answers: answersIn(asking), question })),
     { answers: answersIn(goingOn), question: null },
   ];
@@ -106,7 +115,7 @@ export function withoutOpenLook(events: readonly CardEvent[]): readonly CardEven
 }
 
 function stateIn(events: readonly CardEvent[]): State {
-  return events.reduce<State>(stateAfter, { waiting: [], goingOn: NEW_ROUND, askedAbout: [] });
+  return events.reduce<State>(stateAfter, NOTHING_SAID);
 }
 
 // `round` is that of the expert.
@@ -135,13 +144,14 @@ export function wordOfUser(answers: readonly { id: string; text: string }[]): Ca
   return { kind: 'user-answered', answer, comments: answers.map(({ id }) => id) };
 }
 
-export function answersFor(next: Worker, { asker, replies }: Talk): (Answered | MemoryFullNote)[] {
+export function answersFor(next: Worker, { asker, replies, kept }: Talk): (Answered | MemoryFullNote)[] {
   const { role, task, round } = next;
   if (asker !== null && !(asker.role === role && asker.task === task && asker.round === round)) {
     throw new Error(`${roleAtWork(asker)} got an answer, but the next step is for another: ${roleAtWork(next)}`);
   }
   const header = { to: role, about: { role, task, round } };
-  return replies.map((reply) => {
+  const all = kept?.judge === role ? [...kept.answers, ...replies] : replies;
+  return all.map((reply) => {
     if ('reason' in reply) return { ...reply, ...header };
     const { from, questions, answer, notes } = reply;
     return { reason: 'answered', from, questions, answer, notes, ...header };
@@ -168,7 +178,7 @@ function stateAfter(state: State, event: CardEvent): State {
     // worked or waited before the user took `docs-only` off.
     case 'built-as':
     case 'piece-dropped':
-      return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
+      return NOTHING_SAID;
     default:
       return afterWork(state, event);
   }
@@ -192,9 +202,17 @@ function afterWork(state: State, event: WorkEvent): State {
     case 'commented':
       return { ...state, goingOn: NEW_ROUND, askedAbout: [] };
     case 'landing-failed':
+      return { ...state, goingOn: NEW_ROUND, kept: keptThrough(state) };
     case 'ready-to-merge':
       return { ...state, goingOn: NEW_ROUND };
   }
+}
+
+// Main is merged only right before QA or the Check. When nobody asked, the answer is taken for the Check, which has the
+// last word.
+function keptThrough({ goingOn, kept }: State): KeptAnswers | null {
+  const answers = answersIn(goingOn).filter(({ answer }) => answer !== null);
+  return answers.length === 0 ? kept : { judge: goingOn.asker?.role ?? 'check', answers };
 }
 
 function afterStop(atWork: RoundAtWork, stoppedIn: RoundSoFar | null): RoundAtWork {
@@ -210,6 +228,7 @@ function afterQuestion(state: State, { handoff, soFar }: Extract<CardEvent, { ki
   const askedOf = whyUser === null ? whoAnswers(handoff) : 'user';
   const asking = { asker: { role, task, round }, replies: goingOn.replies, soFar, isCutOff: false };
   return {
+    ...state,
     waiting: [...waiting, { question: { handoff, askedOf, whyUser }, asking }],
     goingOn: NEW_ROUND,
     askedAbout: [...askedAbout, task],
@@ -236,14 +255,15 @@ function afterFullMemory(state: State, full: MemoryFull): State {
 }
 
 // The look can take the Architect's next round number, so no round that waits is held to the number it asked in.
-function afterLostPlace({ waiting, goingOn, askedAbout }: State, what: string): State {
+function afterLostPlace(state: State, what: string): State {
+  const { waiting, goingOn } = state;
   const ask = `temper could not tell where this card is. ${what}. What of that step is finished, and what is not?`;
   const question: PlaceQuestion = { handoff: null, askedOf: 'architect', questions: [ask] };
   const all = [...waiting, { question, asking: goingOn }];
   return {
+    ...state,
     waiting: all.map((one) => ({ ...one, asking: { ...one.asking, asker: null } })),
     goingOn: NEW_ROUND,
-    askedAbout,
   };
 }
 
@@ -265,7 +285,8 @@ function whoAnswers({ role, to }: QuestionHandoff): Expert | 'user' {
 
 function afterRound(state: State, { role }: DoneHandoff): State {
   const open = state.waiting.at(-1);
-  if (open === undefined) return { ...state, goingOn: NEW_ROUND };
+  const kept = state.kept?.judge === role ? null : state.kept;
+  if (open === undefined) return { ...state, goingOn: NEW_ROUND, kept };
   throw new Error(`the role ${role} ended its round, but temper was waiting for: ${open.question.askedOf}`);
 }
 

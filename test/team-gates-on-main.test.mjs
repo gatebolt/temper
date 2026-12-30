@@ -29,7 +29,6 @@ const gateLines = (gates) => gates.map((gate) => `- ${gate} — it ran`).join('\
 const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines(gates)],
   ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
-const asked = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const endsWith = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 

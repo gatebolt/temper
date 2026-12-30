@@ -51,6 +51,7 @@ export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
   retried: 'you: moved the card to Ready',
   'claude-back': 'temper: Claude answers again',
 };
+export const MERGED_INTO_ROUND = `${LINES_WITHOUT_FACTS['base-merged']} into a round`;
 export const BUILT_AS_IN_WORDS: Record<BuiltAsEvent['type'], string> = {
   improvement: 'an improvement',
   bug: 'a bug',
@@ -109,6 +110,10 @@ function linesAfterDone(now: Now, because: string, next: string): string[] {
 }
 
 function eventLine(event: CardEvent): string {
+  if (event.kind === 'base-merged' && event.intoRound !== undefined) {
+    const { from, to } = event.intoRound;
+    return `${MERGED_INTO_ROUND}, ${range(from, to)}`;
+  }
   if (isWithoutFacts(event)) return LINES_WITHOUT_FACTS[event.kind];
   switch (event.kind) {
     case 'round':

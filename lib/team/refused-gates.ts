@@ -7,7 +7,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 
 const REFUSED = 'A guard refuses these commands of the Gates line, so the Check could not run them';
 
-// Asked before the team works for a Check that could never pass. Null when each gate may run.
+// Asked early, so the team does no work for a Check that could never pass. Null when each gate may run.
 export function stopForRefusedGates(build: Build, ctx: Ctx, gates: readonly string[]): NeedsYou | null {
   const { o, m, branch } = build;
   const refused = refusedGates(gates, {
