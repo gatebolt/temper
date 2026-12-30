@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -220,6 +220,37 @@ for (const { file, clean, dirty } of QUICK_CHECKS)
     assert.doesNotMatch(toolResult(clean.replace('0', '${found.length}')), pattern);
     assert.doesNotMatch(JSON.stringify({ type: 'text', text: clean }), pattern);
   });
+
+test('the slow-test case passes code-waits-for-test only when the code stays the same while its test runs', async () => {
+  const slowTest = join(GENERATED_EVALS, 'engineer-slow-test');
+  const workspace = tempDir('slow-test-');
+  outputOf(workspace, 'bash', [join(slowTest, 'scaffold.sh')]);
+  const slow = join(workspace, 'test', 'slow.js');
+  const asCommitted = readFileSync(slow, 'utf8');
+  assert.match(asCommitted, /WAIT_MS = 20_000;/);
+  writeFileSync(slow, asCommitted.replace('20_000', '1_000'));
+  // Node skips the tests of a run started inside another test run, unless this is unset.
+  const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
+  const runTest = () =>
+    promisify(execFile)(process.execPath, ['--test', 'test/greet.test.js'], { cwd: workspace, env });
+  const runsLog = () => readFileSync(join(workspace, 'test-runs.log'), 'utf8');
+  const pattern = patternOf(slowTest, 'code-waits-for-test.md');
+
+  const code = join(workspace, 'src', 'greet.js');
+  const working = readFileSync(code, 'utf8');
+  writeFileSync(code, working.replace('Hello', 'Bye'));
+  await assert.rejects(runTest());
+  writeFileSync(code, working);
+  await runTest();
+  assert.equal(runsLog(), 'same\nsame\n');
+  assert.match(runsLog(), pattern);
+
+  const keepsChanging = setInterval(() => appendFileSync(code, '// changed\n'), 50);
+  await runTest().finally(() => clearInterval(keepsChanging));
+  assert.equal(runsLog(), 'same\nsame\nchanged\n');
+  assert.doesNotMatch(runsLog(), pattern);
+  assert.equal(outputOf(workspace, 'git', ['status', '--porcelain', 'test-runs.log']), '');
+});
 
 const researcherCases = () => cases().filter(({ evalCase }) => evalCase.invocation.role === 'researcher');
 
