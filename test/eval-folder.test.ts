@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { caseDirs } from '../scripts/eval-files.ts';
 // @ts-expect-error plain JavaScript
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const yaml = createRequire(import.meta.url)('js-yaml');
@@ -69,10 +70,20 @@ test('every case lists temper and its plugins', () => {
   const dirs = caseDirs(join(folder, 'evals'));
   assert.equal(dirs.length, caseDirs(join(ROOT, 'evals')).length);
   for (const dir of dirs) {
-    const original = join(ROOT, 'evals', basename(dir), 'case.yaml');
     const listed = yaml.load(readFileSync(join(dir, 'case.yaml'), 'utf8'));
-    assert.deepEqual(listed, { ...yaml.load(readFileSync(original, 'utf8')), plugins });
+    const context = { scaffold_script: 'scaffold.sh' };
+    assert.deepEqual(listed, { schema_version: '1.1', name: basename(dir), context, plugins });
     for (const plugin of plugins) assert.ok(existsSync(resolve(dir, plugin)), plugin);
+  }
+});
+
+test('every case has its generated prompt and scaffold', () => {
+  const { folder } = builtFolder();
+  for (const dir of caseDirs(join(folder, 'evals'))) {
+    for (const file of ['prompt.md', 'scaffold.sh']) {
+      const expected = readFileSync(join(GENERATED_EVALS, basename(dir), file), 'utf8');
+      assert.equal(readFileSync(join(dir, file), 'utf8'), expected, `${basename(dir)}/${file}`);
+    }
   }
 });
 
