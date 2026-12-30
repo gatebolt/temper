@@ -370,13 +370,14 @@ test('red CI sends a card that temper holds to its fix with the redacted end of 
   const t = await setup({ column: 'In Review', phase: 'review', runs: [RED_RUN] });
   const sent = [];
   const secret = 'a-long-secret';
+  t.setPr({ runs: [RED_RUN], statuses: [{ context: `ci/${secret}`, state: 'failure' }] });
   // Cut before it is redacted, the log would start in the middle of the secret.
-  const jobLog = () => `the start ${secret}${'x'.repeat(8_990)}the reason`;
+  const jobLog = () => `the start ${secret}${'x'.repeat(8_985)}the reason`;
   const before = t.comments();
   assert.equal(await t.upkeep({ host: { ...t.host, jobLog }, secrets: () => [secret], ...holdingTheCard(sent) }), 'fixing');
   const [[ticket, { reason, commit, checks, log }], ...more] = sent;
-  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test'], []]);
-  assert.equal(log, `${'x'.repeat(8_990)}the reason`);
+  assert.deepEqual([ticket, reason, commit, checks, more], ['KAN-1', 'ci-failed', HEAD, ['CI / test', 'ci/***'], []]);
+  assert.equal(log, `t ***${'x'.repeat(8_985)}the reason`);
   assert.deepEqual(t.comments(), before);
 });
 

@@ -4,7 +4,8 @@ import {
   bash, CODE, commit, FOLLOWS_PROJECT, GATE, HANG, report, teamScript, writeFile,
 } from './helpers/build-rig.mjs';
 import {
-  finishedProject, inReview, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, push, recordOf, restart, setPullRequest,
+  finishedProject, inReview, inRemote, moveToOtherProject, movesOf, openedPullRequest, poll, polls, PROJECT, push, recordOf, restart,
+  setPullRequest, takeOutOfProject,
 } from './helpers/finished-project.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
@@ -17,6 +18,7 @@ import { BOT_PASSWORD, fake, git, ID, leaveOut, leaveToLanding, sessionTickets }
 const BRANCH = 'feat/KAN-4-bring-main-into-the-project';
 const SLUG = 'kan-4-bring-main-into-the-project';
 const BOTH = 'a link, short\n';
+const OUT_OF_PROJECT = /\[KAN-4: Bring main into the project\]\(\S+\) is to bring main into this project, but is not a part of it any more/;
 const tipOf = (t, branch = PROJECT) => t.onRemote(`refs/heads/${branch}`);
 const short = (sha) => sha.slice(0, 12);
 
@@ -88,6 +90,17 @@ describe('main and the project conflict', () => {
     assert.equal((await choresOf(t)).length, 1);
   });
 
+  test('one list lacks the last QA card: it still has its turn after the Chore', async () => {
+    const t = await finishedProject();
+    claimNothing(t);
+    conflictWithMain(t);
+    leaveOut(t, 'lastQa');
+    await poll(t);
+    const [chore] = await choresOf(t);
+    const qaCard = await t.card('lastQa');
+    assert.deepEqual([chore.column, qaCard.column, qaCard.blockedBy.includes(chore.id)], ['Ready', 'Ready', true]);
+  });
+
   for (const [how, instead] of [
     ['does nothing', async () => { throw new TypeError('ECONNREFUSED'); }],
     ['does it, and the answer is lost', async (...request) => {
@@ -117,6 +130,14 @@ describe('main and the project conflict', () => {
   }
 });
 
+function mergeMainByHand(t) {
+  const { seed } = t.repos['o/app'];
+  git(['-C', seed, 'fetch', '-q', 'origin']);
+  git(['-C', seed, 'checkout', '-q', '--detach', `origin/${PROJECT}`]);
+  git([...ID, '-C', seed, 'merge', '-q', '-X', 'ours', '-m', 'merge main', 'origin/main']);
+  git(['-C', seed, 'push', '-q', 'origin', `HEAD:refs/heads/${PROJECT}`]);
+}
+
 const writeAbove = (t) =>
   t.kan.board.rewriteDescription(t.tasks.chore, (text) => `Take care of the short link.\n\n${text}`);
 
@@ -130,16 +151,40 @@ describe('the user changes the Chore by hand', () => {
 
   test('takes it out of the project: it stays out, and at the end the user is asked', async () => {
     const t = await withChore(finishedProject());
-    const { relations } = fake.state;
-    relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks.chore.id), 1);
+    takeOutOfProject(t, 'chore');
     await polls(t, 2);
     assert.deepEqual([(await choresOf(t)).map(({ parentId }) => parentId), t.needsYou('init')], [[null], []]);
     await t.move('lastQa', 'Done');
     await polls(t, 2);
     assert.deepEqual([t.columnNow('init'), t.needsYou('init').length, (await choresOf(t)).length], ['Blocked', 1, 1]);
     const [asked] = t.needsYou('init');
-    assert.match(asked, /\[KAN-4: Bring main into the project\]\(\S+\) is to bring main into this project, but is not a part of it any more/);
+    assert.match(asked, OUT_OF_PROJECT);
     assert.match(asked, /1\. Put that card back under this one, or merge main into `project\/KAN-1-ship-it` and push it\n/);
+  });
+
+  test('moves it to another project: it stays there, there is no second one, and at the end the user is asked', async () => {
+    const t = await withChore(finishedProject());
+    const other = moveToOtherProject(t, 'chore');
+    await t.move('lastQa', 'Done');
+    await polls(t, 3);
+    assert.deepEqual((await choresOf(t)).map(({ parentId }) => parentId), [other]);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init').length, pullRequests(t)], ['Blocked', 1, []]);
+    assert.match(t.needsYou('init')[0], OUT_OF_PROJECT);
+  });
+
+  test('moves it to another project, and main conflicts again once the last pull request is ready: the user is asked', async () => {
+    const t = await withChore(finishedProject());
+    moveToOtherProject(t, 'chore');
+    mergeMainByHand(t);
+    await t.move('lastQa', 'Done');
+    await poll(t);
+    setPullRequest(t, 1, { checks: ['pass'] });
+    await polls(t, 2);
+    assert.deepEqual([pullRequests(t)[0].draft, t.columnNow('init'), t.needsYou('init')], [false, 'In Review', []]);
+    conflictWithMain(t, 'no link\n');
+    await polls(t, 3);
+    assert.deepEqual([(await choresOf(t)).length, t.columnNow('init'), t.needsYou('init').length], [1, 'Blocked', 1]);
+    assert.match(t.needsYou('init')[0], OUT_OF_PROJECT);
   });
 
   test('to Backlog: it stays there, and there is no second one', async () => {
@@ -254,11 +299,7 @@ test('the user merges main while the Chore is only half made: it is let go, and 
   await poll(t).catch(() => {});
   assert.deepEqual((await choresOf(t)).map(({ column }) => column), ['Backlog']);
   t.fetch = globalThis.fetch;
-  const { seed } = t.repos['o/app'];
-  git(['-C', seed, 'fetch', '-q', 'origin']);
-  git(['-C', seed, 'checkout', '-q', '--detach', `origin/${PROJECT}`]);
-  git([...ID, '-C', seed, 'merge', '-q', '-X', 'ours', '-m', 'merge main', 'origin/main']);
-  git(['-C', seed, 'push', '-q', 'origin', `HEAD:refs/heads/${PROJECT}`]);
+  mergeMainByHand(t);
   await poll(t);
   assert.deepEqual((await choresOf(t)).map(({ column }) => column), ['Done']);
   await t.move('lastQa', 'Done');

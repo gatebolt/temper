@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { atEachWrite } from './helpers/each-write.mjs';
 import {
-  addTicket, openedPullRequest, poll, polls, PROJECT, push, recordOf, restart, setPullRequest,
+  addTicket, moveToOtherProject, openedPullRequest, poll, polls, PROJECT, push, recordOf, restart, setPullRequest, takeOutOfProject,
 } from './helpers/finished-project.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import { claimAgain, claimNothing } from './helpers/project-with-main.mjs';
 import { pullRequests } from './helpers/team-watcher.mjs';
 import { pollUntil } from './helpers/typed-cards.mjs';
-import { BOT_PASSWORD, count, fake, leaveToLanding } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, count, fake, leaveOut, leaveToLanding } from './helpers/watch-setup.mjs';
 
 const BUG = /^Red checks on the project's pull request/;
 const FAILED = { status: 'completed', conclusion: 'failure' };
@@ -166,12 +166,57 @@ describe('the checks stay red', () => {
 
 test('the user takes the Bug card out of the project: it stays out, and the user is asked', async () => {
   const t = await withBug();
-  const { relations } = fake.state;
-  relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks.bug.id), 1);
+  takeOutOfProject(t, 'bug');
   await t.move('lastQa', 'Done');
   await polls(t, 3);
   assert.deepEqual([(await bugsOf(t)).map(({ parentId }) => parentId), t.columnNow('init')], [[null], 'Blocked']);
   assert.match(t.needsYou('init')[0], /\[KAN-4: Red checks \S.*\]\(\S+\) is for them, but is not a part of this project any more/);
+});
+
+describe('the user moves the Bug card to another project: it stays there, there is no second one, and the user is asked', () => {
+  for (const [when, change] of [
+    ['on the same commit', () => {}],
+    ['after a new commit', (t) => push(t, { 'more.txt': 'more\n' }, PROJECT)],
+  ]) {
+    test(when, async () => {
+      const t = await withBug();
+      const other = moveToOtherProject(t, 'bug');
+      change(t);
+      await t.move('lastQa', 'Done');
+      await polls(t, 4);
+      assert.deepEqual((await bugsOf(t)).map(({ parentId }) => parentId), [other]);
+      assert.deepEqual([pullRequests(t)[0].draft, t.columnNow('init'), t.needsYou('init').length], [false, 'Blocked', 1]);
+      assert.match(t.needsYou('init')[0], /\[KAN-4: Red checks \S.*\]\(\S+\) is for them, but is not a part of this project any more/);
+    });
+  }
+});
+
+describe('one list lacks a card', () => {
+  test('the last QA card, as the Bug card is made: it still has its turn after it', async () => {
+    const t = await opened();
+    turnRed(t);
+    const host = t.hosts['o/app'];
+    const { jobLog } = host;
+    host.jobLog = (...args) => {
+      leaveOut(t, 'lastQa');
+      return jobLog(...args);
+    };
+    await poll(t);
+    const [bug, ...others] = await bugsOf(t);
+    const qaCard = await t.card('lastQa');
+    assert.deepEqual([others, bug.column, qaCard.column, qaCard.blockedBy.includes(bug.id)], [[], 'Ready', 'Ready', true]);
+  });
+
+  test('the Bug card that is Done: the user is told that the checks are still red after it', async () => {
+    const t = await withBug();
+    await t.move('bug', 'Done');
+    await t.move('lastQa', 'Done');
+    await poll(t);
+    assert.equal(t.columnNow('init'), 'In Progress');
+    leaveOut(t, 'bug');
+    await poll(t);
+    assert.match(t.needsYou('init')[0], /the checks are still red after \[KAN-4: /);
+  });
 });
 
 describe('the user adds a ticket of their own', () => {

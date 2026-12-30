@@ -2,12 +2,12 @@ import type { Card } from '../board.ts';
 import type { PrRecord } from '../prs.ts';
 import type { LandingFailure } from '../team/core/decisions/history.ts';
 import { isRedChecksOn, redChecksText } from '../team/core/project/made-cards.ts';
-import { isProjectOver, qaCardOf } from '../team/core/project/tree.ts';
+import { isProjectOver } from '../team/core/project/tree.ts';
 import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
 import { COLUMN } from '../workflow.ts';
 import { redactedCardLink } from './card-link.ts';
 import { isFollowed, type Sent } from './card-speaker.ts';
-import { refresh } from './sub-tickets.ts';
+import { lastQaCardOf, refresh } from './sub-tickets.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
 type CiFailed = Extract<LandingFailure, { reason: 'ci-failed' }>;
@@ -57,7 +57,7 @@ async function makeBug(
   initiative: Card,
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
 ): Promise<Card> {
-  const blocks = qaCardOf(initiative, ctx.cards);
+  const blocks = await lastQaCardOf(ctx, initiative);
   ctx.dirty = true;
   const wanted = { title, description, isIt, type: 'bug', parent: initiative, blocks, column: COLUMN.ready };
   return makeCardOnce(ctx.board, wanted);

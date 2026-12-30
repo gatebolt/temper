@@ -6,7 +6,7 @@ import { askMain, gatesOnCommit, withItsError } from '../main-gates.ts';
 import { Aborted } from '../scratch-gates.ts';
 import { withDetails } from '../team/core/decisions/stops.ts';
 import { isMainCardOf, mainCardText, type WhyApart } from '../team/core/project/made-cards.ts';
-import { isProjectOver, qaCardOf } from '../team/core/project/tree.ts';
+import { isProjectOver } from '../team/core/project/tree.ts';
 import { isInPlace, makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
 import { branchesOnGithub, mergeCommits } from '../team/mirror-git.ts';
 import { redactedAll } from '../team/session-result.ts';
@@ -15,12 +15,15 @@ import { besideLanding } from './beside-landing.ts';
 import { redactedCardLink } from './card-link.ts';
 import { isFollowed } from './card-speaker.ts';
 import { gateRunner } from './gate-runner.ts';
-import { refresh } from './sub-tickets.ts';
+import { lastQaCardOf, refresh } from './sub-tickets.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
-export type CannotGoOn = { kind: 'cannot'; happened: string; toPutRight: string };
+type ForUser = { happened: string; toPutRight: string };
+export type CannotGoOn = ForUser & { kind: 'cannot' };
+// They conflict or fail a gate together, and no Chore of the project settles it.
+export type KeptApart = ForUser & { kind: 'kept-apart' };
 // 'has-ticket': an open Chore brings it in.
-export type MainIn = { kind: 'in' | 'brought-in' | 'next-poll' | 'has-ticket' } | CannotGoOn;
+export type MainIn = { kind: 'in' | 'brought-in' | 'next-poll' | 'has-ticket' } | CannotGoOn | KeptApart;
 type OnBranch = { o: CycleOptions; m: Memo; ctx: Ctx; initiative: Card; branch: string };
 type Together = { kind: 'green' } | { kind: 'red'; gate: string } | CannotGoOn;
 
@@ -49,7 +52,8 @@ export async function bringMainIn(on: OnBranch, isOver: boolean): Promise<MainIn
   const before = m.mainNotIn.get(initiative.id);
   if (before?.commits === commits) return before.why;
   const answer = await mergeMain(on, sides);
-  if (answer.kind === 'cannot') m.mainNotIn.set(initiative.id, { commits, why: answer });
+  if (answer.kind === 'cannot' || answer.kind === 'kept-apart')
+    m.mainNotIn.set(initiative.id, { commits, why: answer });
   return answer;
 }
 
@@ -137,12 +141,12 @@ async function makeChore(on: OnBranch, mainCommit: string, why: WhyApart): Promi
   if (done !== undefined) {
     const what = `${redactedCardLink(o, ctx, done)} is Done, but ${main} still does not go into this project`;
     const happened = withDetails(what, why.kind === 'conflict' ? why.files : [why.gate]);
-    return { kind: 'cannot', happened, toPutRight: `Merge ${main} into \`${branch}\`, and push it` };
+    return { kind: 'kept-apart', happened, toPutRight: `Merge ${main} into \`${branch}\`, and push it` };
   }
   const text = mainCardText(redactedAll({ initiative: ticket, main, branch, mainCommit, why }, o));
   // Whatever its commit, one that is open is for the same trouble: main can move before it is found again.
   const isIt = (card: Card) => isForCommit(card) || (isMainCardOf(ticket, card) && card.column !== COLUMN.done);
-  const chore = await makeCardOnce(ctx.board, wantedChore(on, { ...text, isIt }));
+  const chore = await makeCardOnce(ctx.board, await wantedChore(on, { ...text, isIt }));
   ctx.dirty = true;
   o.post(`${ticket} watch: ${main} and ${branch} don't go together — ${chore.ticket} settles it`);
   return { kind: 'has-ticket' };
@@ -151,13 +155,13 @@ async function makeChore(on: OnBranch, mainCommit: string, why: WhyApart): Promi
 async function finishChore(on: OnBranch, chore: Card): Promise<MainIn> {
   const { o, ctx, initiative, branch } = on;
   if (mayBeHalfMade(chore)) {
-    await makeCardOnce(ctx.board, wantedChore(on, { ...chore, isIt: ({ id }) => id === chore.id }));
+    await makeCardOnce(ctx.board, await wantedChore(on, { ...chore, isIt: ({ id }) => id === chore.id }));
     await refresh(ctx);
   }
   if (!isProjectOver(initiative, ctx.cards)) return { kind: 'has-ticket' };
   // An open card of the project would keep it from being over.
   return {
-    kind: 'cannot',
+    kind: 'kept-apart',
     happened: `${redactedCardLink(o, ctx, chore)} is to bring ${ctx.main} into this project, but is not a part of it any more.`,
     toPutRight: `Put that card back under this one, or merge ${ctx.main} into \`${branch}\` and push it`,
   };
@@ -170,10 +174,10 @@ async function letGoOfHalfMade(ctx: Ctx, chore: Card): Promise<void> {
   ctx.dirty = true;
 }
 
-function wantedChore(
+async function wantedChore(
   { ctx, initiative }: OnBranch,
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
-): WantedCard {
-  const blocks = qaCardOf(initiative, ctx.cards);
+): Promise<WantedCard> {
+  const blocks = await lastQaCardOf(ctx, initiative);
   return { title, description, isIt, type: 'chore', parent: initiative, blocks, column: COLUMN.ready };
 }

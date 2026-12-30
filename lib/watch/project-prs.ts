@@ -24,7 +24,7 @@ import { isForbidden, onCard, unlessItFails } from './forbidden.ts';
 import { lastPullRequest } from './last-pull-request-facts.ts';
 import { failedAgain, isLasting } from './lasting-failure.ts';
 import { nameOfProjectBranch, projectBranchOf } from './project-branch.ts';
-import { bringMainIn, isProjectToFollow, pushRefused } from './project-upkeep.ts';
+import { bringMainIn, isProjectToFollow, pushRefused, type CannotGoOn, type KeptApart } from './project-upkeep.ts';
 import { finishBugOfRedChecks } from './red-checks-card.ts';
 import { refresh } from './sub-tickets.ts';
 import { firstLine } from './text.ts';
@@ -89,7 +89,7 @@ async function lookAtProject(on: OnProject): Promise<void> {
 
 // False when an open Chore or the next poll settles it, or the user was asked.
 async function isMainSettled(on: OnProject, branch: string, isOver: boolean): Promise<boolean> {
-  const { o, m, ctx, prs, initiative } = on;
+  const { o, ctx, prs, initiative } = on;
   const mainIn = await bringMainIn({ ...on, branch }, isOver);
   const rec = prs.get(initiative.id);
   const isFollowed = rec !== null && isNoLongerTeamsDraft(rec);
@@ -107,15 +107,26 @@ async function isMainSettled(on: OnProject, branch: string, isOver: boolean): Pr
       if (rec !== null) await holdBack(on, rec);
       return false;
     case 'cannot':
-      if (isOver && !isFollowed) {
-        // So that it is tried again once the user moves the card back.
-        m.mainNotIn.delete(initiative.id);
-        await ask(on, projectCannotGoOn(mainIn.happened, mainIn.toPutRight));
-        return false;
-      }
-      o.noteOnce(`${initiative.ticket} watch: note — ${inOneLine(mainIn.happened)}`);
-      return true;
+    case 'kept-apart':
+      return goesOnWithoutMain(on, mainIn, { isOver, isFollowed });
   }
+}
+
+// The user can merge a ready pull request without main's newest commit, unless the two conflict or fail a gate together.
+async function goesOnWithoutMain(
+  on: OnProject,
+  { kind, happened, toPutRight }: CannotGoOn | KeptApart,
+  { isOver, isFollowed }: { isOver: boolean; isFollowed: boolean },
+): Promise<boolean> {
+  const { o, m, initiative } = on;
+  if (isOver && (!isFollowed || kind === 'kept-apart')) {
+    // So that it is tried again once the user moves the card back.
+    m.mainNotIn.delete(initiative.id);
+    await ask(on, projectCannotGoOn(happened, toPutRight));
+    return false;
+  }
+  o.noteOnce(`${initiative.ticket} watch: note — ${inOneLine(happened)}`);
+  return true;
 }
 
 // One list can lack a card that is not Done, or the last QA card. Null when the user has moved the Initiative away.

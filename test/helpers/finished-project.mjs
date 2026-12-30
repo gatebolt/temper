@@ -85,3 +85,17 @@ export function addTicket(t, { column = 'Backlog', title = 'Count the clicks', d
   fake.state.addRelation(t.tasks.init.id, late.id, 'subtask');
   t.tasks.late = Object.assign(late, { projectId });
 }
+
+export function takeOutOfProject(t, key) {
+  const { relations } = fake.state;
+  relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks[key].id), 1);
+}
+
+// Of an Initiative that waits in Backlog.
+export function moveToOtherProject(t, key) {
+  takeOutOfProject(t, key);
+  const { id: projectId } = t.kan.project;
+  const other = fake.state.addTask({ projectId, title: 'Another project', column: 'Backlog', labels: ['type:initiative'] });
+  fake.state.addRelation(other.id, t.tasks[key].id, 'subtask');
+  return other.id;
+}
