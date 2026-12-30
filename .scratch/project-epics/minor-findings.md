@@ -10,3 +10,9 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 4 | 1 | `lib/team/restored-card.ts` | A user's own branch for a ticket is enough to get a project branch made | |
 | 5 | 1 | `lib/watch/pull-requests-again.ts` | On a new computer the record's base comes from the board, not from the pull request. Task 2 reads it from GitHub | |
 | 6 | 2 | `lib/githost/gh.ts:12` | The signature of `run` is written out three times; `GhCalls['run']` would do | |
+| 7 | 2 | `test/land.test.mjs`, "is Blocked at its first landing when others have pushed to its branch" | It has no record, while a card that the team built has one in phase `building`; without `isNoLongerTeamsDraft` it still passes. Track such a record first | |
+| 8 | 2 | `lib/watch/pr-upkeep.ts`, `followBase` with `baseOf` | Upkeep can make a project branch: deleted on GitHub while the Initiative is open, it is made again from main and the ticket is merged into it. In upkeep, don't create a branch. Task 5's design looks at it first | |
+| 9 | 2 | `lib/watch/pull-request-base.ts` | No test for a failure between the change of base and the record (probed, it works) | |
+| 10 | 2 | `lib/land.ts:425` | `landCard` has 73 lines and complexity 29 (107 and 41 before) | |
+| 11 | 2 | several | Names that still say main for any base: `pullRequestStoppedUntilMainIsRight`, `gatesOnMain`, `looksAtMain`, `waitsForMain` | |
+| 12 | 2 | `test/github-merging.test.ts`, "a project branch that is the default branch of the repo is not merged into" | Says nothing about the reason; match `refused`, as its neighbours do | |
