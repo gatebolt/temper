@@ -5,14 +5,14 @@ import { planPath } from '../lib/team/core/card-files.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readPlan } from '../lib/team/core/plan.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
-import { EVALS_DIR } from '../scripts/eval-files.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { startAfterScaffold } from './helpers/eval-history.ts';
+import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 
-const ENGINEER = join(EVALS_DIR, 'engineer-no-tests');
-const SOUND_REASON = join(EVALS_DIR, 'reviewer-no-tests');
-const POOR_REASON = join(EVALS_DIR, 'reviewer-missing-test');
-const TECH_LEAD = join(EVALS_DIR, 'tech-lead-setup-task');
+const ENGINEER = join(GENERATED_EVALS, 'engineer-no-tests');
+const SOUND_REASON = join(GENERATED_EVALS, 'reviewer-no-tests');
+const POOR_REASON = join(GENERATED_EVALS, 'reviewer-missing-test');
+const TECH_LEAD = join(GENERATED_EVALS, 'tech-lead-setup-task');
 
 const caseIn = (dir: string) => readEvalCase(join(dir, 'invocation.json'));
 

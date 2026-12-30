@@ -4,14 +4,13 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type Party } from '../lib/team/core/types.ts';
-import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
+import { caseDirs } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import {
   expectedHandoff,
@@ -22,14 +21,13 @@ import {
   type Grader,
 } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
+import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const CASE_FILES = ['invocation.json', 'prompt.md', 'scaffold.sh', 'scaffold-case.sh', 'case.yaml'];
 const yaml = createRequire(import.meta.url)('js-yaml');
 
 const cases = (): { dir: string; name: string; evalCase: EvalCase }[] =>
-  caseDirs(EVALS_DIR).map((dir) => ({
+  caseDirs(GENERATED_EVALS).map((dir) => ({
     dir,
     name: basename(dir),
     evalCase: readEvalCase(join(dir, 'invocation.json')),
@@ -47,13 +45,6 @@ test('every role has at least three eval cases', () => {
   const found = cases().map(({ evalCase }) => evalCase.invocation.role);
   const short = ROLES.filter((role) => found.filter((each) => each === role).length < 3);
   assert.deepEqual(short, [], `roles with fewer than three cases: ${short.join(', ')}`);
-});
-
-test('every eval case has its invocation, prompt, scaffold and case file', () => {
-  const missing = caseDirs(EVALS_DIR).flatMap((dir) =>
-    CASE_FILES.filter((file) => !existsSync(join(dir, file))).map((file) => `${dir}/${file}`),
-  );
-  assert.deepEqual(missing, []);
 });
 
 test('every case file runs the case scaffold', () => {
@@ -106,7 +97,7 @@ test('no grader counts one file tool, as a role may read and change files with s
 });
 
 test('the engineer passes test-before-code only when a test failed before the first change to the code', () => {
-  const grader = gradersOf(join(EVALS_DIR, 'engineer-build')).find(({ name }) => name === 'test-before-code.md')!;
+  const grader = gradersOf(join(GENERATED_EVALS, 'engineer-build')).find(({ name }) => name === 'test-before-code.md')!;
   const passes = (...lines: string[]) => new RegExp(grader.pattern!).test(lines.join('\n'));
   const toolCall = (name: string, input: object) => JSON.stringify({ type: 'tool_use', name, input });
   const codeRead = toolCall('Read', { file_path: '/w/src/greet.js' });
@@ -133,14 +124,14 @@ test('the engineer passes test-before-code only when a test failed before the fi
 });
 
 test('the engineer may test the empty name through greet or through the command line', () => {
-  const grader = gradersOf(join(EVALS_DIR, 'engineer-fix-round')).find(
+  const grader = gradersOf(join(GENERATED_EVALS, 'engineer-fix-round')).find(
     ({ name }) => name === 'tests-the-empty-name.md',
   )!;
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
 
-const SECOND_TRY = join(EVALS_DIR, 'engineer-second-try');
+const SECOND_TRY = join(GENERATED_EVALS, 'engineer-second-try');
 const GREET_TEST = 'node --test test/greet.test.js';
 
 test("the second-try case gives the reason that code gives for the first try's report", async () => {
@@ -194,7 +185,7 @@ test('the engineer passes test-failed-alone only when the test failed in a call 
 test('the quick-checks case fails its type and format checks on code whose tests pass, until both are put right', () => {
   const workspace = tempDir('quick-checks-');
   const run = (...command: string[]) => spawnSync(command[0], command.slice(1), { cwd: workspace, encoding: 'utf8' });
-  const scaffolded = run('bash', join(EVALS_DIR, 'engineer-quick-checks', 'scaffold.sh'));
+  const scaffolded = run('bash', join(GENERATED_EVALS, 'engineer-quick-checks', 'scaffold.sh'));
   assert.equal(scaffolded.status, 0, scaffolded.stderr);
   const quickChecks = () =>
     ['typecheck.js', 'format.js'].map((script) => run(process.execPath, join('scripts', script)).stdout.trim());
@@ -223,7 +214,7 @@ const QUICK_CHECKS = [
 
 for (const { file, clean, dirty } of QUICK_CHECKS)
   test(`the engineer passes ${file} only when that check ran and found nothing`, () => {
-    const pattern = patternOf(join(EVALS_DIR, 'engineer-quick-checks'), file);
+    const pattern = patternOf(join(GENERATED_EVALS, 'engineer-quick-checks'), file);
     assert.match(toolResult(`> node scripts/check.js\n\n${clean}\n`), pattern);
     assert.doesNotMatch(toolResult(dirty), pattern);
     assert.doesNotMatch(toolResult(clean.replace('0', '${found.length}')), pattern);
@@ -285,11 +276,6 @@ test('every case runs under its own session id', () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test('the prompts and notes are what the invocations generate', () => {
-  const run = spawnSync(process.execPath, [join(ROOT, 'scripts', 'eval-prompts.ts'), '--check'], { encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-});
-
 const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;
 
 type ScaffoldHandoff = { location: string; text: string };
@@ -310,35 +296,35 @@ function refusalOf({ location, text }: ScaffoldHandoff): string[] {
 }
 
 test('every handoff a case scaffold writes has lines the parser reads', async () => {
-  const handoffs = (await Promise.all(caseDirs(EVALS_DIR).map(scaffoldHandoffs))).flat();
+  const handoffs = (await Promise.all(caseDirs(GENERATED_EVALS).map(scaffoldHandoffs))).flat();
   assert.ok(handoffs.length > 0, 'no case scaffold writes a handoff');
   assert.deepEqual(handoffs.flatMap(refusalOf), []);
 });
 
-const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
-const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
-const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
-const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
-const CHORE_FIX = join(EVALS_DIR, 'reviewer-chore-fix');
-const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
-const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
-const DECISION = join(EVALS_DIR, 'tech-lead-decision');
-const ANSWERED = join(EVALS_DIR, 'engineer-answered');
-const QUESTION = join(EVALS_DIR, 'architect-question');
-const THREE_COMMENTS = join(EVALS_DIR, 'tech-lead-three-comments');
-const UNCLEAR_PLACE = join(EVALS_DIR, 'architect-unclear-place');
-const CANNOT_TELL = join(EVALS_DIR, 'architect-cannot-tell');
-const BUG_STRUCTURE = join(EVALS_DIR, 'architect-bug-structure');
-const ROOT_CAUSE = join(EVALS_DIR, 'investigator-root-cause');
-const CANNOT_REPRODUCE = join(EVALS_DIR, 'investigator-cannot-reproduce');
-const AS_DOCUMENTED = join(EVALS_DIR, 'investigator-works-as-documented');
-const DOCS_ONLY = join(EVALS_DIR, 'tech-writer-docs-only');
-const NEEDS_CODE = join(EVALS_DIR, 'tech-writer-needs-code');
-const PROJECT_DESIGN = join(EVALS_DIR, 'architect-project-design');
-const CANNOT_FOLLOW = join(EVALS_DIR, 'architect-cannot-follow-project');
-const QUIET_WORKING = join(EVALS_DIR, 'investigator-quiet-working');
-const QUIET_STUCK = join(EVALS_DIR, 'investigator-quiet-stuck');
-const QUIET_CANNOT_TELL = join(EVALS_DIR, 'investigator-quiet-cannot-tell');
+const RENAME_FIX = join(GENERATED_EVALS, 'engineer-rename-fix');
+const OFF_PLAN = join(GENERATED_EVALS, 'engineer-off-plan');
+const FULL_TASK = join(GENERATED_EVALS, 'tech-lead-full-task');
+const NEXT_PIECE = join(GENERATED_EVALS, 'tech-lead-next-piece');
+const CHORE_FIX = join(GENERATED_EVALS, 'reviewer-chore-fix');
+const FULL_REVIEWER = join(GENERATED_EVALS, 'reviewer-after-full-memory');
+const OVERSIZE = join(GENERATED_EVALS, 'tech-lead-oversize');
+const DECISION = join(GENERATED_EVALS, 'tech-lead-decision');
+const ANSWERED = join(GENERATED_EVALS, 'engineer-answered');
+const QUESTION = join(GENERATED_EVALS, 'architect-question');
+const THREE_COMMENTS = join(GENERATED_EVALS, 'tech-lead-three-comments');
+const UNCLEAR_PLACE = join(GENERATED_EVALS, 'architect-unclear-place');
+const CANNOT_TELL = join(GENERATED_EVALS, 'architect-cannot-tell');
+const BUG_STRUCTURE = join(GENERATED_EVALS, 'architect-bug-structure');
+const ROOT_CAUSE = join(GENERATED_EVALS, 'investigator-root-cause');
+const CANNOT_REPRODUCE = join(GENERATED_EVALS, 'investigator-cannot-reproduce');
+const AS_DOCUMENTED = join(GENERATED_EVALS, 'investigator-works-as-documented');
+const DOCS_ONLY = join(GENERATED_EVALS, 'tech-writer-docs-only');
+const NEEDS_CODE = join(GENERATED_EVALS, 'tech-writer-needs-code');
+const PROJECT_DESIGN = join(GENERATED_EVALS, 'architect-project-design');
+const CANNOT_FOLLOW = join(GENERATED_EVALS, 'architect-cannot-follow-project');
+const QUIET_WORKING = join(GENERATED_EVALS, 'investigator-quiet-working');
+const QUIET_STUCK = join(GENERATED_EVALS, 'investigator-quiet-stuck');
+const QUIET_CANNOT_TELL = join(GENERATED_EVALS, 'investigator-quiet-cannot-tell');
 
 const STARTED_CASES = [
   RENAME_FIX,

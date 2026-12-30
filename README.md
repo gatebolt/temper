@@ -2086,7 +2086,7 @@ temper/
 │   ├── team/                the team that builds a card: its order, briefs, handoffs, comments
 │   └── vm/                  the temper command: install, status, update and the rest
 ├── bin/                     temper, and the helpers temper-board, temper-gates and others
-├── evals/                   role evals: a small repo, a prompt and its checks for each case
+├── evals/                   role evals: a small repo, an invocation and its checks for each case
 ├── scripts/                 the npm build, the version bump for a release, and the role evals' tools
 └── test/                    node --test suites for lib/, bin/, scripts/ and these docs
     └── live/                the bot's path against a real Kaneo in Docker, opt-in
@@ -2128,8 +2128,16 @@ You need Node 26 (`fnm use`), temper's four plugins, and Claude Code logged in t
 claude.ai subscription. The command ignores any API key, and the sessions count towards
 your plan's limits. The evals' sandbox stays on, and nothing on your machine is changed.
 
-The report is in `evals/results/`, in a folder named after the time of the run. After a
-change to a brief, `node scripts/eval-prompts.ts` writes the prompts again.
+The report is in `evals/results/`, in a folder named after the time of the run.
+
+Git keeps only what is written by hand: each eval's `invocation.json`,
+`scaffold-case.sh` and graders, and the `scaffold-base.sh` they share. `pnpm evals`
+generates each `prompt.md`, `scaffold.sh` and `case.yaml` in the temporary folder it runs
+from, so a changed brief needs no other step. To read what a role is told in one eval:
+
+```
+pnpm evals:prompt engineer-build
+```
 
 `.github/workflows/evals.yml` is disabled. Its first lines say how to enable it, which
 needs the `ANTHROPIC_API_KEY` secret and API credits.

@@ -183,7 +183,7 @@ function taskSplitNotes({ role, task, round, note, isFromSplit }: RoleStep): Tas
   return [{ reason: 'task-split', to: role, about: { role, task, round } }];
 }
 
-function noTestsPlannedNotes({ role, task, round, isWithoutTests, builtAs }: RoleStep): NoTestsPlannedNote[] {
+export function noTestsPlannedNotes({ role, task, round, isWithoutTests, builtAs }: RoleStep): NoTestsPlannedNote[] {
   // No task of a chore needs a failing test.
   if (!isWithoutTests || builtAs.type === 'chore') return [];
   return [{ reason: 'no-tests-planned', to: role, about: { role, task, round } }];
