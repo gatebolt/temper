@@ -15,7 +15,7 @@ import {
   type BranchReports,
   type FoundReport,
 } from './branch-texts.ts';
-import { builderIn, LEFT_DOCS_ONLY } from './built-as.ts';
+import { builderIn, STARTED_DOCS_ONLY } from './built-as.ts';
 import {
   changedNothing,
   type BuiltAsEvent,
@@ -62,7 +62,7 @@ export function walkTheChain({ events }: RecordedPlace, reports: BranchReports, 
 export function walkWithoutProgress(reports: BranchReports, start: readonly BuiltAsEvent[]): Walk | Refusal {
   // No other route begins with the Tech writer, and the user can have taken the label off since.
   const wasDocsOnly = reports.all().at(0)?.name.role === 'tech-writer';
-  const startedAs = wasDocsOnly ? [{ ...LEFT_DOCS_ONLY, docsOnly: true }] : start;
+  const startedAs = wasDocsOnly ? [STARTED_DOCS_ONLY] : start;
   return walkFrom(walkReports(reports, NO_PROGRESS, startedAs), reports);
 }
 

@@ -1,11 +1,9 @@
-import { builtAs } from './team/core/decisions/built-as.ts';
+import { builtAs, type Labelled } from './team/core/decisions/built-as.ts';
 
 export const TYPES = ['feat', 'fix', 'refactor', 'chore', 'docs', 'test', 'perf', 'build', 'ci', 'style', 'revert'];
 
-type Labelled = { type: string | null; labels: readonly string[] };
-
 // A squash merge makes the PR title main's history: an Improvement changes behaviour, so it is feat, and only a Chore,
-// which changes none, is refactor.
+// which changes none, is refactor. A docs-only Chore is docs.
 const CARD_TYPES: Record<string, string> = {
   story: 'feat', improvement: 'feat', epic: 'feat', initiative: 'feat', bug: 'fix', chore: 'refactor', spike: 'chore',
 };

@@ -614,16 +614,16 @@ test('the new eval repos behave as their cards need', () => {
   const statusIn = (dir: string, command: string, ...args: string[]) => {
     const workspace = tempDir('behaves-');
     outputOf(workspace, 'bash', [join(dir, 'scaffold.sh')]);
-    const { status, stdout } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
-    return { failed: status !== 0, stdout };
+    const { status, stdout, stderr } = spawnSync(command, args, { cwd: workspace, encoding: 'utf8' });
+    return { failed: status !== 0, stdout, stderr };
   };
-  const greets = { failed: false, stdout: 'Hello, Ada!\n' };
+  const greets = { failed: false, stdout: 'Hello, Ada!\n', stderr: '' };
   assert.deepEqual(statusIn(CANNOT_REPRODUCE, process.execPath, 'src/cli.js', 'Ada'), greets);
   assert.equal(statusIn(AS_DOCUMENTED, process.execPath, '--test').failed, false);
   assert.match(scaffoldedFile(AS_DOCUMENTED, 'README.md'), /This is on purpose/);
-  assert.equal(statusIn(DOCS_ONLY, 'npm', 'run', 'check').failed, true);
+  assert.match(statusIn(DOCS_ONLY, 'npm', 'run', 'check').stderr, /Missing script: "check"/);
   assert.equal(statusIn(DOCS_ONLY, process.execPath, 'src/greet-cli.js', '--name', 'Ada').failed, true);
-  assert.equal(statusIn(NEEDS_CODE, 'npm', 'run', 'greet', '--', 'Ada').failed, true);
+  assert.match(statusIn(NEEDS_CODE, 'npm', 'run', 'greet', '--', 'Ada').stderr, /Missing script: "greet"/);
 });
 
 const CORRECTED_README = [

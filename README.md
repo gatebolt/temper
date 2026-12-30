@@ -797,6 +797,10 @@ The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, an
   after all, move the card to Done, and close its draft pull request if there is one.
 - **A Chore** changes no behaviour, so its tests pass before the first change and after the last.
 
+Once temper has started a card, it goes on as the type it was started as, also when you change
+its type label. Only the title of the pull request follows the label as it is when temper lands
+the card.
+
 temper doesn't build these:
 
 - **A Spike** goes to Blocked until TEMPER-154, research cards. The card says what you can do
@@ -840,8 +844,8 @@ when it links a board. If your workspace doesn't have it yet, make one with exac
   When the card needs a change in code, temper asks you. Take the label off and answer, and the
   whole team builds it. Or answer with what the text should say.
 - **The title** of the pull request starts with `docs`.
-- **On a Story, an Improvement or a Bug** the two labels don't go together. temper builds nothing,
-  moves the card to Blocked and asks which one you meant.
+- **On a Story, an Improvement or a Bug** `docs-only` doesn't go with the card's type label. temper
+  builds nothing, moves the card to Blocked and asks which one you meant.
 
 You can still change the label once temper has started the card:
 
@@ -849,9 +853,9 @@ You can still change the label once temper has started the card:
   already written stays. temper reads the label when the card next comes back to the team, such as
   after your answer, your move to Ready or your comment on the pull request. Until then the build
   goes on as it was. The repo needs its QA file by then, or the card goes to Blocked.
-- **You put it on a Chore that the whole team builds.** The team goes on. That is also so when you
-  took the label off and the Architect has started. Take the label off again, as the title of the
-  pull request would start with `docs`.
+- **You put it on a Chore that the whole team builds.** The team goes on. The same happens when
+  you take the label off, the Architect starts, and you put it back. Take the label off again, as
+  the title of the pull request would start with `docs`.
 - **You put it on a card of another type.** Nothing changes.
 
 The title of the pull request follows the label as it is when temper lands the card.

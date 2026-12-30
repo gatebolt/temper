@@ -1,11 +1,12 @@
 import { LABEL } from '../../../workflow.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
-export type Route = 'team' | 'bug' | 'docs-only';
-type Labelled = { type: string | null; labels: readonly string[] };
+type Route = 'team' | 'bug' | 'docs-only';
+export type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
 export const AS_STORY: BuiltAs = { type: 'story', docsOnly: false };
+export const STARTED_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: true };
 export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 
 // Null: a type that temper doesn't build.

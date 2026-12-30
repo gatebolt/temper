@@ -1,6 +1,6 @@
 import { asPlainText } from '../team/core/markdown.ts';
 
-export type LinkedCard = { id: string; ticket: string; title: string };
+type LinkedCard = { id: string; ticket: string; title: string };
 type BoardAddress = { url: string; workspaceId: string; projectId: string };
 
 const LONGEST_TITLE = 200;

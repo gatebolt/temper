@@ -1,6 +1,6 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
-import { builtAs } from './built-as.ts';
+import { builtAs, type Labelled } from './built-as.ts';
 import {
   BUILD_IT_YOURSELF,
   buildFromReady,
@@ -11,8 +11,7 @@ import {
 } from './choices.ts';
 import { WAY_ON } from './ways-on.ts';
 
-type BoardCard = { type: string | null; labels: readonly string[]; isAlone: boolean; column: string };
-type LabelledCard = Pick<BoardCard, 'type' | 'labels'>;
+type BoardCard = Labelled & { isAlone: boolean; column: string };
 
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
@@ -38,7 +37,7 @@ export function whyNotBuildable(card: BoardCard): NeedsYou | null {
   return problem ?? clashProblem(card) ?? columnProblem(card.column);
 }
 
-export function typeProblem(card: LabelledCard): NeedsYou | null {
+export function typeProblem(card: Labelled): NeedsYou | null {
   const treeType = TREE_TYPES.get(card.type ?? '');
   if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
   if (card.type === 'spike') return SPIKE;
@@ -46,7 +45,7 @@ export function typeProblem(card: LabelledCard): NeedsYou | null {
 }
 
 // Null too for a card that typeProblem stops.
-export function clashProblem(card: LabelledCard): NeedsYou | null {
+export function clashProblem(card: Labelled): NeedsYou | null {
   const type = builtAs(card)?.type;
   if (type === undefined || type === 'chore' || !hasDocsOnly(card)) return null;
   return {
@@ -56,7 +55,7 @@ export function clashProblem(card: LabelledCard): NeedsYou | null {
   };
 }
 
-export function withoutKnownType(card: LabelledCard): NeedsYou {
+export function withoutKnownType(card: Labelled): NeedsYou {
   const { type } = card;
   const problem = type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`;
   const alsoDocsOnly = hasDocsOnly(card) ? ' It also has the label docs-only, which goes only with type:chore.' : '';
@@ -71,7 +70,7 @@ export function withoutKnownType(card: LabelledCard): NeedsYou {
   };
 }
 
-const hasDocsOnly = ({ labels }: LabelledCard): boolean => labels.includes(LABEL.docsOnly);
+const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);
 
 function columnProblem(column: string): NeedsYou | null {
   if (column === COLUMN.ready) return null;

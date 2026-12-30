@@ -51,6 +51,7 @@ const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
+
 type WentWrong = { stop: Stop; happened: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {

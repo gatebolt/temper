@@ -6,7 +6,7 @@ type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
 export type ClashingType = Exclude<BuiltAs['type'], 'chore'>;
 
-export const READY = `Move the card to ${COLUMN.ready}`;
+const READY = `Move the card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
 export const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
 export const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
