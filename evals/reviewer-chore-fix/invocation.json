@@ -1,0 +1,38 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-52",
+    "slug": "rename-greeting",
+    "task": 1,
+    "round": 2,
+    "sessionId": "eval-reviewer-chore-fix",
+    "base": "main",
+    "cardType": "chore",
+    "docsOnly": false,
+    "note": {
+      "from": "reviewer",
+      "to": "reviewer",
+      "about": { "role": null, "task": 1, "round": 2 },
+      "reason": "review-blocking",
+      "task": 1,
+      "round": 1,
+      "findings": [
+        {
+          "id": "R1",
+          "severity": "blocking",
+          "location": "src/greet.js:5",
+          "text": "the old name greet is still exported and src/cli.js calls it, though C1 has every caller use greeting"
+        }
+      ]
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/rename-greeting/notes/eval-reviewer-chore-fix.md",
+    "reviewRange": "review-from..review-to",
+    "engineerHandoff": ".scratch/rename-greeting/handoffs/1.engineer.r2.scaffold.md",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}

@@ -447,6 +447,25 @@ test('a Reviewer of a fix is told that the commit before it may have tests, and 
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
 });
 
+const REVIEW_OF_A_CHORE =
+  'This card is a Chore: its behaviour stays the same. So its tasks and fixes have no failing test and no reason for that, and neither is a finding, whatever your brief says about failing tests. The listed tests passed before the first change and after the last.';
+const SECOND_ROUND = '.scratch/export-csv/handoffs/2.engineer.r2.s6.md';
+
+test('a Reviewer of a Chore is told in every round that a missing failing test is no finding', () => {
+  const fix = rulesBlock(reviewOf(SECOND_ROUND, { round: 2, cardType: 'chore' }));
+  for (const block of [rulesBlock(invocation('reviewer', { cardType: 'chore' })), fix])
+    assert.ok(block.includes(REVIEW_OF_A_CHORE), block);
+  assert.match(fix, /notes\/2\.engineer\.r2\.s6\.md`\. Each thing it lists must be put right\./);
+  assert.doesNotMatch(fix, /needs a failing test|see the tests of this fix fail|has only reasons/);
+});
+
+test('a Reviewer of a fix on a Story is still told to look for a failing test or a reason', () => {
+  const block = rulesBlock(reviewOf(SECOND_ROUND, { round: 2 }));
+  assert.match(block, /notes\/2\.engineer\.r2\.s6\.md`\. Each thing it lists needs a failing test or a reason\.\n\n/);
+  assert.match(block, /see the tests of this fix fail\. A fix that has only reasons has none to see fail\./);
+  assert.doesNotMatch(block, /Chore/);
+});
+
 test('the Engineer and the Reviewer of the whole card are told what stands in for their task', () => {
   const engineer = rulesBlock(invocation('engineer', { task: 'card' }));
   assert.match(
@@ -921,6 +940,20 @@ test('an Engineer who solves a conflict is told, and shown, that this alone need
   const [, example] = block.split('A finished handoff looks like this:');
   assert.match(example, /^no-failing-test:\n- the whole round — only the conflict was solved$/m);
   assert.doesNotMatch(example, /test-failed-before-code/);
+});
+
+const FIX_ON_A_CHORE =
+  'This card is a Chore, so a fix needs no failing test and no reason for that, whatever your brief says. test-failed-before-code and no-failing-test are no keys on this card, also when the example shows them.';
+
+test('an Engineer who fixes a Chore is told that it gives no failing test and no reason', () => {
+  const findings: Note = { ...reviewNote, to: 'engineer' };
+  for (const note of [conflictNote, findings]) {
+    const block = rulesBlock(invocation('engineer', { ...withConflict, note, cardType: 'chore' }));
+    assert.ok(block.includes(FIX_ON_A_CHORE), block);
+    assert.doesNotMatch(block, /give a no-failing-test line|run its failing test/);
+    assert.ok(!rulesBlock(invocation('engineer', { ...withConflict, note })).includes('Chore'));
+  }
+  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(FIX_ON_A_CHORE));
 });
 
 test('no other note tells the Engineer to merge', () => {

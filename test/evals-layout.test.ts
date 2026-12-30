@@ -319,6 +319,7 @@ const RENAME_FIX = join(EVALS_DIR, 'engineer-rename-fix');
 const OFF_PLAN = join(EVALS_DIR, 'engineer-off-plan');
 const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
 const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
+const CHORE_FIX = join(EVALS_DIR, 'reviewer-chore-fix');
 const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
 const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
 const DECISION = join(EVALS_DIR, 'tech-lead-decision');
@@ -349,6 +350,7 @@ const STARTED_CASES = [
   OVERSIZE,
   FULL_TASK,
   NEXT_PIECE,
+  CHORE_FIX,
   FULL_REVIEWER,
   BUG_STRUCTURE,
   ROOT_CAUSE,

@@ -2,7 +2,7 @@ import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
-import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
+import { findingIdsOf, isFixRound, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
@@ -152,10 +152,14 @@ function paragraphs(...rules: string[]): string {
 
 type Review = Extract<Invocation, { role: 'reviewer' }>;
 
+const REVIEW_OF_CHORE_RULE =
+  'This card is a Chore: its behaviour stays the same. So its tasks and fixes have no failing test and no reason for that, and neither is a finding, whatever your brief says about failing tests. The listed tests passed before the first change and after the last.';
+
 function reviewerRules(review: Review): string {
   const { reviewRange, engineerHandoff, base } = review;
   return paragraphs(
     `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
+    review.cardType === 'chore' ? REVIEW_OF_CHORE_RULE : '',
     reviewOfFixRules(review),
     movedWorkRule(review),
     review.task === 'card' ? changesAskedForRule(review) : '',
@@ -163,14 +167,18 @@ function reviewerRules(review: Review): string {
   );
 }
 
-function reviewOfFixRules({ task, slug, engineerHandoff }: Review): string {
+function reviewOfFixRules({ task, slug, engineerHandoff, cardType }: Review): string {
   const engineer = parseHandoffName(engineerHandoff);
   if ('refused' in engineer) throw new Error(engineer.refused);
   if (task !== 'card' && engineer.round === 1) return '';
+  const isChore = cardType === 'chore';
+  const toLookFor = isChore ? 'must be put right' : 'needs a failing test or a reason';
   return paragraphs(
-    `The note that the Engineer worked from is at \`${notePathFor({ slug, ...engineer })}\`. Each thing it lists needs a failing test or a reason.`,
+    `The note that the Engineer worked from is at \`${notePathFor({ slug, ...engineer })}\`. Each thing it lists ${toLookFor}.`,
     task === 'card' ? 'This fix is for the whole card. Where your brief says the task, take what that note lists.' : '',
-    'The commit before the range may already have tests. Copy in the test files as the range leaves them, and see the tests of this fix fail. A fix that has only reasons has none to see fail.',
+    isChore
+      ? ''
+      : 'The commit before the range may already have tests. Copy in the test files as the range leaves them, and see the tests of this fix fail. A fix that has only reasons has none to see fail.',
   );
 }
 
@@ -183,12 +191,14 @@ function mergeRule(base: string): string {
   return `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`;
 }
 
-function conflictRule({ note, base }: Invocation): string {
+const CONFLICT_WITHOUT_TEST_RULE = `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.`;
+
+function conflictRule({ note, base, cardType }: Invocation): string {
   if (note?.reason !== 'conflict') return '';
   return [
     mergeRule(base),
     `You may put right a file that was changed both on this card and on \`${base}\`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.`,
-    `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.`,
+    ...(cardType === 'chore' ? [] : [CONFLICT_WITHOUT_TEST_RULE]),
   ].join(' ');
 }
 
@@ -224,10 +234,14 @@ function outsideDesignRule(invocation: Invocation): string {
   return `${whenNeeded}, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
 }
 
+const FIX_ON_CHORE_RULE = `This card is a Chore, so a fix needs no failing test and no reason for that, whatever your brief says. ${TEST_FAILED.key} and ${WHY_NO_TEST.key} are no keys on this card, also when the example shows them.`;
+const PASSED_BEFORE_RULE =
+  'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+
 function testOrderRules(invocation: Invocation): string {
   const { note, task } = invocation;
   if (!hasKey(invocation, TEST_FAILED)) {
-    return 'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+    return isFixRound(note) ? `${FIX_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
   }
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
