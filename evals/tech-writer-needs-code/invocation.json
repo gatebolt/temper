@@ -9,7 +9,6 @@
     "base": "main",
     "cardType": "chore",
     "docsOnly": true,
-    "projectDesign": null,
     "note": null,
     "retryNotes": [],
     "notePath": null,

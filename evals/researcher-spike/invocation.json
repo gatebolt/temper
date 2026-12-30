@@ -9,7 +9,6 @@
     "base": "main",
     "cardType": "spike",
     "docsOnly": false,
-    "projectDesign": null,
     "note": null,
     "retryNotes": [],
     "notePath": null,

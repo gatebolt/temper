@@ -55,13 +55,16 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   gates: TEXT_LIST,
 };
 
+// Only a ticket of a project has a project design, so the other cases leave it out.
+const INVOCATION_DEFAULTS: Pick<Invocation, 'projectDesign'> = { projectDesign: null };
+
 const FACTS_CHECKS: Record<keyof CaseFacts, Check> = {
   criteria: TEXT_LIST,
   designFiles: { test: orNull(isTextList), is: 'null or a list of paths' },
 };
 
 export function readEvalCase(file: string): EvalCase {
-  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  const parsed = withDefaults(JSON.parse(readFileSync(file, 'utf8')));
   const problem = caseProblem(parsed);
   if (problem !== null) throw new Error(`${file}: ${problem}`);
   return parsed as EvalCase;
@@ -84,6 +87,11 @@ export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles):
     ...files,
     changedByCardAndMain: [],
   };
+}
+
+function withDefaults(value: unknown): unknown {
+  if (!isObject(value) || !isObject(value.invocation)) return value;
+  return { ...value, invocation: { ...INVOCATION_DEFAULTS, ...value.invocation } };
 }
 
 function caseProblem(value: unknown): string | null {

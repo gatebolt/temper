@@ -9,7 +9,6 @@
     "base": "main",
     "cardType": "story",
     "docsOnly": false,
-    "projectDesign": null,
     "note": {
       "reason": "question",
       "from": "watcher",
