@@ -3,6 +3,8 @@ import { commandInFolder, hidesItsResult, OWN_RESULT_WORDING } from './own-resul
 import { pathFrom } from './paths.ts';
 import type { CommandProof, Refusal } from './types.ts';
 
+export type BadProofItem = Refusal & { item: string };
+
 export const PROOF_ITEM_SHAPE = '<command> — <result>';
 export const LOCATION_ITEM_SHAPE = '<file>:<line> — <what>';
 
@@ -10,14 +12,12 @@ const PROOF_ITEM = new RegExp(`^(.*?) ${DASH} (.*)$`);
 const LOCATION_ITEM = new RegExp(`^${LOCATION} ${DASH} .+$`);
 const STARTS_WITH_LOCATION = new RegExp(`^${LOCATION}`);
 
-export function readProofItem(item: string): { command: string; result: string } | Refusal {
+export function readProofItem(item: string): { command: string; result: string } | BadProofItem {
   const match = PROOF_ITEM.exec(item.trim());
-  if (!match) return { refused: `a proof item is ${PROOF_ITEM_SHAPE}: ${item}` };
+  if (!match) return { refused: `a proof item is ${PROOF_ITEM_SHAPE}`, item };
   const [command, result] = [match[1].trim(), match[2].trim()];
   if (hidesItsResult(command)) {
-    return {
-      refused: `a proof command must show its own result, so it is ${OWN_RESULT_WORDING}: ${command}`,
-    };
+    return { refused: `a proof command must show its own result, so it is ${OWN_RESULT_WORDING}`, item: command };
   }
   return { command, result };
 }

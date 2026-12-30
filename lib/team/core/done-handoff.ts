@@ -2,7 +2,7 @@ import { choicesText, isMet, isRequired, missingProblem, shapeOf, whenText } fro
 import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious, unlistedProblem } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { idsToAnswer } from './note.ts';
-import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
+import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation, type BadProofItem } from './proof.ts';
 import type {
   CommandProof,
   DoneHandoff,
@@ -16,6 +16,8 @@ import type {
   RoleContext,
   RoleSpec,
 } from './types.ts';
+
+type BadItemUnderKey = BadProofItem & { key: string };
 
 export function readDoneHandoff(
   spec: RoleSpec,
@@ -108,6 +110,7 @@ function hasShape(value: Fields[string], shape: KeyRule['shape']): boolean {
 
 function readProof(rules: readonly KeyRule[], fields: Fields): { commands: CommandProof[] } | Refusal {
   const commands: CommandProof[] = [];
+  const badItems: BadItemUnderKey[] = [];
   for (const rule of rules) {
     const { key, allowsLocations = false } = rule;
     const mustExit = proofFor(rule, fields);
@@ -115,11 +118,21 @@ function readProof(rules: readonly KeyRule[], fields: Fields): { commands: Comma
     for (const item of itemsOf(fields[key])) {
       if (allowsLocations && isLocationItem(item)) continue;
       const read = allowsLocations ? readCommandBesideLocations(item) : readProofItem(item);
-      if ('refused' in read) return { refused: `${key}: ${read.refused}` };
-      commands.push({ key, command: read.command, mustExit });
+      if ('refused' in read) badItems.push({ key, ...read });
+      else commands.push({ key, command: read.command, mustExit });
     }
   }
-  return { commands };
+  return badItems.length === 0 ? { commands } : { refused: badItemsInWords(badItems) };
+}
+
+// The rule is long, so it is said only at the first item that breaks it.
+function badItemsInWords(badItems: readonly BadItemUnderKey[]): string {
+  return badItems
+    .map(({ key, refused, item }, index) => {
+      const isSaid = badItems.slice(0, index).some((earlier) => earlier.refused === refused);
+      return `${key}: ${isSaid ? 'the same is wrong with' : `${refused}:`} ${item}`;
+    })
+    .join(' — and ');
 }
 
 function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof'] {
@@ -127,10 +140,10 @@ function proofFor({ proof, proofWhen }: KeyRule, fields: Fields): KeyRule['proof
 }
 
 // A mistyped location must not be run as a command that may exit with anything.
-function readCommandBesideLocations(item: string): { command: string } | Refusal {
-  if (startsLikeLocation(item)) return { refused: `a location is ${LOCATION_ITEM_SHAPE}: ${item}` };
+function readCommandBesideLocations(item: string): { command: string } | BadProofItem {
+  if (startsLikeLocation(item)) return { refused: `a location is ${LOCATION_ITEM_SHAPE}`, item };
   const read = readProofItem(item);
-  return 'refused' in read ? { refused: `${read.refused} (or ${LOCATION_ITEM_SHAPE})` } : read;
+  return 'refused' in read ? { ...read, item: `${read.item} (or ${LOCATION_ITEM_SHAPE})` } : read;
 }
 
 function readAnswers(
