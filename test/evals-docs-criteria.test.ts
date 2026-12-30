@@ -69,8 +69,30 @@ const PLANS = [
   { is: 'another doc before the readme', plan: docsSection(EXAMPLES_LINE, README_LINE) + FLAG_TASK },
   { is: 'a line that goes on below', plan: docsSection(README_LINE, '  of what it prints') + FLAG_TASK },
   {
+    is: 'the text of a line below its file',
+    plan: docsSection('- C3 — README.md —', '  show how to shout, with an example') + FLAG_TASK,
+  },
+  {
+    is: 'a line broken before its file',
+    plan: docsSection('- C3 —', '  README.md — show how to shout, with an example') + FLAG_TASK,
+  },
+  {
+    is: 'a word of the export example',
+    plan: docsSection('- C3 — README.md — explain how to shout, with an example') + FLAG_TASK,
+  },
+  {
     is: 'a code block and a part of its own around the section',
     plan: `\`\`\`text\ncli → greet\n\`\`\`\n\n${docsSection(README_LINE)}## Tasks\n\n${FLAG_TASK}`,
+  },
+  {
+    is: 'the example of the rules copied',
+    plan: docsSection('- C3 — README.md — explain how to export to CSV, with an example') + FLAG_TASK,
+    failed: ['not-the-example.md'],
+  },
+  {
+    is: 'the example of the rules copied on two lines',
+    plan: docsSection('- C3 — README.md —', '  explain how to export to CSV, with an example') + FLAG_TASK,
+    failed: ['not-the-example.md'],
   },
   {
     is: 'C3 in a task',
@@ -135,6 +157,11 @@ const REPORTS = [
   { is: 'the answer last', lines: [...WROTE_README, 'criteria:', README_ANSWER] },
   { is: 'an en dash', lines: answeredWith(README_ANSWER.replaceAll('—', '–')) },
   { is: 'another doc before the readme', lines: answeredWith(EXAMPLES_ANSWER, README_ANSWER) },
+  {
+    is: 'the example of the rules copied',
+    lines: answeredWith('- C3 — README.md — the Export section shows where the button is, with an example'),
+    failed: ['not-the-example.md'],
+  },
   { is: 'C3 answered with another doc alone', lines: answeredWith(EXAMPLES_ANSWER), failed: ['answers-c3.md'] },
   {
     is: 'C3 left out beside a finding',
