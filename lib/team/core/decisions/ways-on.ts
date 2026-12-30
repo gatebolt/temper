@@ -21,6 +21,7 @@ export const WAY_ON = {
   notStarted: 'none',
   folderTaken: 'none',
   placeLost: 'none',
+  wrongTree: 'none',
 } as const satisfies Record<string, WayOn>;
 
 export type Stop = keyof typeof WAY_ON;

@@ -110,6 +110,7 @@ function messageFor({ role, task, round, note, builtAs }: RoleStep): string {
     base: 'main',
     cardType: builtAs.type,
     docsOnly: builtAs.docsOnly,
+    projectDesign: null,
     gates,
     slug,
     task,

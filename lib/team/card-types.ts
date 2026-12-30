@@ -14,6 +14,8 @@ export type CardOnTeam = {
   criteria: string[];
   gates: string[];
   designFiles: string[] | null;
+  // The path of its project's design, once that is in its branch.
+  projectDesign: string | null;
 };
 export type CardNames = { ticket: string; slug: string; branch: string };
 export type NotTaken = { cannot: string; isBranchGone: boolean };
@@ -58,9 +60,9 @@ export type CardWorktree = {
   filesAt(commit: string): Set<string>;
   // In bytes. Plain files only, so no links, and no nested repos.
   fileSizesAt(commit: string): Map<string, number>;
-  // The newest main commit in the branch, or in the branch as it was at that commit. The mirror says what main is, as a
-  // role can move the clone's refs.
-  mainInBranch(at?: string): string;
+  // The newest commit of the base in the branch, or in the branch as it was at that commit. The mirror says what the base
+  // is, as a role can move the clone's refs.
+  baseInBranch(at?: string): string;
 };
 // The newest commit of the card's branch. Unknown when the clone could not be read.
 export type BranchTip = { commit: string | null };

@@ -19,7 +19,7 @@ export type EvalCase = { invocation: Invocation; facts: CaseFacts };
 
 type Check = { test: Test; is: string };
 
-const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike'];
+const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike', 'project'];
 const REVIEW_RANGE = /^\S+\.\.\S+$/;
 
 const orNull =
@@ -40,6 +40,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
   docsOnly: { test: isOneOf([true, false]), is: 'true or false' },
+  projectDesign: { test: orNull(isText), is: 'null or a path' },
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
   retryNotes: {
     test: isRetryNoteList,
@@ -54,25 +55,29 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   gates: TEXT_LIST,
 };
 
+// Only a ticket of a project has a project design, so the other cases leave it out.
+const INVOCATION_DEFAULTS: Pick<Invocation, 'projectDesign'> = { projectDesign: null };
+
 const FACTS_CHECKS: Record<keyof CaseFacts, Check> = {
   criteria: TEXT_LIST,
   designFiles: { test: orNull(isTextList), is: 'null or a list of paths' },
 };
 
 export function readEvalCase(file: string): EvalCase {
-  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  const parsed = withDefaults(JSON.parse(readFileSync(file, 'utf8')));
   const problem = caseProblem(parsed);
   if (problem !== null) throw new Error(`${file}: ${problem}`);
   return parsed as EvalCase;
 }
 
 export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
-  const { slug, cardType, docsOnly, round, note, retryNotes, reviewRange, gates } = invocation;
+  const { slug, cardType, docsOnly, projectDesign, round, note, retryNotes, reviewRange, gates } = invocation;
   return {
     ...facts,
     slug,
     cardType,
     docsOnly,
+    projectDesign,
     mustChangeDocs: docsOnly && round === 1,
     isAfterCodeFinding: false,
     note,
@@ -82,6 +87,11 @@ export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles):
     ...files,
     changedByCardAndMain: [],
   };
+}
+
+function withDefaults(value: unknown): unknown {
+  if (!isObject(value) || !isObject(value.invocation)) return value;
+  return { ...value, invocation: { ...INVOCATION_DEFAULTS, ...value.invocation } };
 }
 
 function caseProblem(value: unknown): string | null {

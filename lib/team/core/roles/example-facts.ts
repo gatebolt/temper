@@ -10,6 +10,7 @@ export const STORY_FACTS: HandoffFacts = {
   note: null,
   retryNotes: [],
   designFiles: ['lib/export/csv.ts', 'lib/export/rows.ts', 'test/export-csv.test.ts'],
+  projectDesign: null,
   changedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
   committedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
   changedByCardAndMain: [],

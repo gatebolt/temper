@@ -44,8 +44,7 @@ The grill can end the run:
 
 - **Too wide** — a change fanning out across the codebase, where no single run can
   land it with the tests green. Stop, and recommend `/temper:project`, which plans
-  it as an Initiative with Chores. Say in the same message that temper builds only
-  single cards today, so the watcher will not build that Initiative yet.
+  it as an Initiative with Chores for the watcher to build.
 - **Not a refactor** — the cleanup turns up a bug or a missing feature. Stop, and
   recommend `/temper:work` first, as a bug or a feature, so the refactor lands
   against behaviour that's settled: tell them to run `/temper:work <ask>`

@@ -4,22 +4,25 @@ import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
-export type ClashingType = Exclude<BuiltAs['type'], 'chore'>;
+export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project'>;
 
 const READY = `Move the card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
 export const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
 export const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
 const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth git-credential'`;
-// On GitHub, HEAD is the main branch, whatever its name. From the merge base, so that what main has changed in
-// .scratch/ since then does not conflict.
-const SCRATCH_AS_ON_MAIN =
-  'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+// On GitHub, HEAD is the main branch, whatever its name.
+const MAIN_ON_GITHUB = 'HEAD';
+// From the merge base, so that what the base has changed in .scratch/ since then does not conflict.
+const scratchAsOn = (base: string): string =>
+  `git fetch origin ${base} && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch`;
+export const FINISH_YOURSELF = 'Finish it yourself';
 const REMOVE_DOCS_ONLY = `Remove the label \`${LABEL.docsOnly}\``;
 const TEAM_BUILDS_IT = 'the whole team builds it.';
 const STARTS_ON_CARD = 'temper starts on the card.';
 const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
+const GOES_ON_WITH_PROJECT = 'temper goes on with the project.';
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
 export const FOR_LATER: Choice = {
@@ -75,6 +78,18 @@ export const SPIKE_CHOICES: Choices = [
   { ...waitUntil('TEMPER-154 is done'), want: 'Wait until temper can research it' },
 ];
 
+export const QA_CHOICES: Choices = [
+  {
+    want: 'Run its tests yourself',
+    steps: [
+      'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
+      `When they pass, move this card to ${COLUMN.done}`,
+    ],
+    then: GOES_ON_WITH_PROJECT,
+  },
+  { ...waitUntil('the second part of TEMPER-110 is done'), want: 'Wait until temper can run it' },
+];
+
 const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
   bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },
   story: { want: 'Build something new', then: TEAM_BUILDS_IT },
@@ -92,16 +107,23 @@ export function clashChoices(type: ClashingType): Choices {
   ];
 }
 
-export const PUT_RIGHT_ON_MAIN: Choice = {
-  want: 'Put it right on main',
-  steps: ['Put it right on main', READY],
-  then: 'temper merges main into the branch and follows the pull request again.',
-};
+export function putRightOn(base: string): Choice {
+  const want = `Put it right on ${base}`;
+  return {
+    want,
+    steps: [want, READY],
+    then: `temper merges ${base} into the branch and follows the pull request again.`,
+  };
+}
 export const FOLLOW_AGAIN: Choice = {
   want: 'Go on with the pull request',
   steps: ['Put that right', READY],
   then: FOLLOWED_AGAIN,
 };
+
+export function goOnWithProject(first: string): Choice {
+  return { want: 'Go on with the project', steps: [first, READY], then: GOES_ON_WITH_PROJECT };
+}
 
 export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choice, ...Choice[]] {
   return [
@@ -150,20 +172,22 @@ export function fixOnBranch(branch: string): Choice {
 
 export function finishYourself(branch: string): Choice {
   return {
-    want: 'Finish it yourself',
+    want: FINISH_YOURSELF,
     steps: [`Finish the work on the branch ${branch} in your own clone. temper's README says how`],
     then: 'temper builds nothing more on this card.',
   };
 }
 
-export function finishFrom(branch: string): Choice {
+// `projectBranch` is null for a card that lands on main.
+export function finishFrom(branch: string, projectBranch: string | null): Choice {
+  const intoProject = projectBranch === null ? '' : ` into ${projectBranch}`;
   return {
-    want: 'Finish it yourself',
+    want: FINISH_YOURSELF,
     steps: [
       `Take the branch ${branch} in your own clone, not on the watcher's machine, ${ROLES_CAN_WRITE_HOOKS}`,
-      `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on main: run \`${SCRATCH_AS_ON_MAIN}\`, then commit and push`,
+      `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on ${projectBranch ?? 'main'}: run \`${scratchAsOn(projectBranch ?? MAIN_ON_GITHUB)}\`, then commit and push`,
       'Finish the work, commit it and push it',
-      'If the pull request is a draft, mark it ready. If there is no open pull request, open one',
+      `If the pull request is a draft, mark it ready. If there is no open pull request, open one${intoProject}`,
       `Merge it, and leave the card in ${COLUMN.blocked}. If you opened the pull request yourself, move the card to ${COLUMN.done} instead`,
     ],
     then: `temper moves the card to ${COLUMN.done} when you merge a pull request that it knows.`,

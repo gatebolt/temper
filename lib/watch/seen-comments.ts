@@ -1,4 +1,4 @@
-import { HostError } from '../githost/github.ts';
+import { HostError } from '../githost/host-error.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { isToldOf, withWaiting } from '../team/core/pull-request/new-comments.ts';
 import { seenReply, type Start } from '../team/core/pull-request/replies.ts';

@@ -1,7 +1,7 @@
 import { LABEL } from '../../../workflow.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
-type Route = 'team' | 'bug' | 'docs-only';
+type Route = 'team' | 'bug' | 'docs-only' | 'project-design';
 export type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
@@ -9,8 +9,12 @@ export const AS_STORY: BuiltAs = { type: 'story', docsOnly: false };
 export const STARTED_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: true };
 export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 
+// Has its own run, of one role and without a pull request.
+export const isOneRoleCard = ({ type }: Pick<Labelled, 'type'>): boolean => type === 'initiative';
+
 // Null: a type that temper doesn't build.
 export function builtAs(card: Labelled): BuiltAs | null {
+  if (card.type === 'initiative') return { type: 'project', docsOnly: false };
   const type = TYPES.find((known) => known === card.type);
   if (type === undefined) return null;
   return { type, docsOnly: type === 'chore' && card.labels.includes(LABEL.docsOnly) };
@@ -29,7 +33,18 @@ export function builtAsIn(events: readonly CardEvent[]): BuiltAs {
 export function routeIn(events: readonly CardEvent[]): Route {
   const { type, docsOnly } = builtAsIn(events);
   if (docsOnly) return 'docs-only';
+  if (type === 'project') return 'project-design';
   return type === 'bug' ? 'bug' : 'team';
+}
+
+export const isOneRoleRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'project-design';
+
+export const isRunOver = ({ type, labels }: Labelled): boolean =>
+  isOneRoleCard({ type }) && labels.includes(LABEL.designed);
+
+export function needsQaFile(events: readonly CardEvent[]): boolean {
+  const route = routeIn(events);
+  return route !== 'docs-only' && route !== 'project-design';
 }
 
 // Whose work the pull request shows.

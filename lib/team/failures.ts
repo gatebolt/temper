@@ -1,4 +1,4 @@
-import { HostError } from '../githost/github.ts';
+import { HostError } from '../githost/host-error.ts';
 import { ClaudeMissing } from '../watch/refusals.ts';
 import { waitsFor } from './core/ticket/story-changes.ts';
 import { RoleNotStarted } from './role-session.ts';

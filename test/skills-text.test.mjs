@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { TYPES } from '../lib/conventional.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
 import { clashProblem } from '../lib/team/core/decisions/type-stops.ts';
+import { JOURNEYS_EXAMPLE, journeysOf } from '../lib/team/core/project/journeys.ts';
 import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { installValue } from '../lib/temper-md.ts';
@@ -27,16 +28,21 @@ test('check keeps the full panel as its default and offers a light one', () => {
 
 const project = () => command('project').replace(/\n\s*/g, ' ');
 
-test('the grill writes Constraints and Out of scope on every story, bug and chore', () => {
-  const a = project();
-  for (const type of ['Story', 'Bug', 'Chore']) {
-    const start = a.indexOf(`**${type}:**`);
-    assert.ok(start >= 0, type);
-    const ends = [a.indexOf('- **', start + 4), a.indexOf('. Constraints are', start)].filter((i) => i > 0);
-    const entry = a.slice(start, Math.min(...ends));
-    assert.match(entry, /Out of scope/, type);
-    assert.match(entry, /Constraints/, type);
+function contentsOf(type) {
+  const text = project();
+  const lists = text.slice(text.indexOf("Fill each card's contents"), text.indexOf('Constraints are the grill decisions'));
+  const entry = lists.split(/ - (?=\*\*)/).find((item) => item.split(':**')[0].includes(`**${type}`));
+  return entry ?? assert.fail(`no contents for ${type}`);
+}
+
+test('the grill writes acceptance criteria, Constraints and Out of scope on every ticket but a Spike', () => {
+  for (const type of ['Story', 'Improvement', 'Bug', 'Chore']) {
+    assert.match(contentsOf(type), /acceptance criteria/, type);
+    assert.match(contentsOf(type), /Out of scope/, type);
+    assert.match(contentsOf(type), /Constraints/, type);
   }
+  const a = project();
+  assert.match(a, /under `## Acceptance criteria`[^.]* on every ticket but a Spike\./);
   assert.match(a, /Constraints[^.]*copied word for word from the Initiative's grill record/);
 });
 
@@ -56,9 +62,7 @@ test('the grill can rule out a standard, but never test-first or coverage', () =
 
 test('the Epic card carries Constraints, and the service decision is settled for every ask', () => {
   const a = project();
-  const start = a.indexOf('**Epic:**');
-  const entry = a.slice(start, a.indexOf('- **Story:**', start));
-  assert.match(entry, /Constraints/);
+  assert.match(contentsOf('Epic'), /Constraints/);
   assert.match(a, /For every ask, a new app or an existing repo, the grill settles and records one decision first/);
   assert.match(a, /For a new app, the first epic is Foundations/);
 });
@@ -162,13 +166,13 @@ test('no command or skill mentions /temper:auto', () => {
 
 const readme = () => readFileSync(join(ROOT, 'README.md'), 'utf8').replace(/\n\s*/g, ' ');
 
-test('project makes the gates card and the Docker card Stories, and Record the design a Chore', () => {
+test('project makes the gates card and the Docker card Stories, and Record the architecture a Chore', () => {
   const a = command('project').replace(/\s+/g, ' ');
   assert.match(a, /its first card is the gates Story/);
   assert.match(a, /add the gates Story first/);
   assert.match(a, /a Docker Story, only when the app runs a service or needs one/);
   assert.doesNotMatch(a, /gates Chore|Docker Chore/);
-  assert.match(a, /a Chore titled `Record the design`/);
+  assert.match(a, /a Chore titled `Record the architecture`/);
   const r = readme().replace(/\s+/g, ' ');
   assert.match(r, /An existing repo gets that Story too/);
 });
@@ -619,11 +623,11 @@ test('project-card and project load the kinds skill first', () => {
   for (const name of ['project-card', 'project']) assert.match(doc(name), /Load `temper:kinds`/);
 });
 
-test('project asks Design OK? before drafting cards, and records the design first', () => {
+test('project asks Design OK? before drafting cards, and records the architecture last', () => {
   const p = command('project').replace(/\n\s*/g, ' ');
   assert.match(p, /\*Design OK\?\*/);
   assert.match(p, /no cards are drafted until yes/i);
-  assert.match(p, /`Record the design`/);
+  assert.match(p, /the tree's last ticket is a Chore titled `Record the architecture`[^.]*the label `docs-only`/);
   assert.match(p, /`docs\/architecture\.md`/);
   assert.match(p, /`kind:<kind>`/);
 });
@@ -994,13 +998,13 @@ test('the criteria examples are ones temper reads', () => {
 
 test('project says once which cards temper builds and which not yet, and project-card points to it', () => {
   const [, said, rest] = project().match(/\*\*What temper builds today\.\*\*(.*?)(Load `temper:progress`.*)$/s);
-  assert.match(said, /^ A single Story, Improvement, Bug or Chore: one that belongs to no Epic or Initiative\./);
-  assert.match(said, /a Spike to Blocked until TEMPER-154/);
-  assert.match(said, /Epic, Initiative or card in one until TEMPER-110/);
+  assert.match(said, /^ A single Story, Improvement, Bug or Chore, and a whole tree\./);
+  assert.match(said, /temper opens one pull request to main for all of it/);
+  assert.match(said, /a Spike to Blocked until TEMPER-154, and a QA card until the second part of TEMPER-110/);
   assert.match(rest.slice(rest.indexOf('## 3. The "go"')), /\*What temper builds today\*.* ask once: \*Go\?\*/);
   const card = skill('project-card').replace(/\n\s*/g, ' ');
   for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-1(10|54)/);
-  assert.match(card, /\*What temper builds today\*[^.]*ask once: \*Grill it as an Initiative tree instead\?\*/);
+  assert.match(card, /say so, and ask once: \*Grill it as an Initiative tree instead\?\*/);
   assert.match(card, /For a Spike, say what happens to it in Ready today \(\*What temper builds today\*\)/);
 });
 
@@ -1009,6 +1013,7 @@ test('the README tells who builds each card type, and nothing temper ships waits
   const today = all.slice(all.indexOf('#### What temper builds today'), all.indexOf('#### Docs-only Chores'));
   for (const row of ['| Story, Improvement or Chore |', '| Bug | the Investigator', '| Chore with the label `docs-only` |']) assert.ok(today.includes(row), row);
   assert.match(today, /\*\*A Spike\*\* goes to Blocked until TEMPER-154/);
+  assert.match(today, /\*\*A QA card\*\* goes to Blocked until the second part of TEMPER-110/);
   const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n').filter(Boolean);
   assert.deepEqual(shipped.filter((f) => /TEMPER-129/.test(readFileSync(join(ROOT, f), 'utf8'))), []);
@@ -1061,13 +1066,11 @@ test('the README tells one way to go on after a restart or a crash, and what eac
   assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until|temper has restarted/);
 });
 
-test('whoever is sent to /temper:project hears at once that only single cards are built today', () => {
-  const only = 'temper builds only single cards today';
+test("whoever is sent to /temper:project with research hears that temper can't answer a Spike yet", () => {
   const work = command('work').replace(/\n\s*/g, ' ');
-  assert.ok(work.indexOf(only) > work.indexOf('A new app is a project: use /temper:project.'), 'work');
-  const refactor = skill('work-refactor').replace(/\n\s*/g, ' ');
-  assert.match(refactor, new RegExp(`\\*\\*Too wide\\*\\*[^*]*${only}`));
-  const said = project().indexOf(only);
+  const answer = work.indexOf("For research, add that temper can't answer a Spike yet");
+  assert.ok(answer > work.indexOf('A new app is a project: use /temper:project.'), 'work');
+  const said = project().indexOf('When the ask is research, say in the same message what happens to a Spike today');
   assert.ok(said > project().indexOf('Once the user confirms the kind') && said < project().indexOf('**One card or a tree.**'), 'project');
 });
 
@@ -1088,4 +1091,58 @@ test('nothing temper ships names the deleted card skill or temper-review-plan', 
   assert.ok(shipped.length > 0);
   const hits = shipped.filter((f) => /temper:card|skills\/card|temper-review-plan/.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, []);
+});
+
+test('the test on a QA card that project shows is the one that temper reads', () => {
+  const example = exampleWith(command('project'), '## Journeys').trimEnd();
+  assert.equal(example, JOURNEYS_EXAMPLE);
+  assert.deepEqual(journeysOf(example).map(({ id }) => id), ['J1']);
+});
+
+test('the QA file that project writes is a skill that Claude Code can load', () => {
+  assert.match(exampleWith(command('project'), 'name: qa'), /^---\nname: qa\ndescription: \S.*\n---\n/);
+});
+
+test('the README section that the QA file points to is written in a repo that lacks it', () => {
+  const [section] = exampleWith(command('project'), 'name: qa').match(/`## [^`]+`(?= in `README\.md`)/);
+  const existingRepo = project().match(/In an existing repo[^.]*whose README[^.]*\./)[0];
+  assert.ok(existingRepo.includes(`has no ${section}`), existingRepo);
+  assert.match(existingRepo, /a second criterion/);
+});
+
+test('project says which goes first of the Docker Story and the gates Story', () => {
+  assert.match(project(), /the Docker Story blocks the gates Story/);
+});
+
+test('project asks about every vague word in a test, and checks the tree before the go', () => {
+  const text = project();
+  const qaCards = text.slice(text.indexOf('9. **The QA cards.**'), text.indexOf('Done when the user has no more answers'));
+  const asked = qaCards.slice(qaCards.indexOf('Ask about every vague word'));
+  for (const word of ['works', 'correctly', 'properly', 'as expected', 'successfully', 'fast', 'test that', 'check that', 'etc.']) {
+    assert.ok(asked.includes(`*${word}*`), word);
+  }
+  const checked = text.indexOf('Run `tree-check --json');
+  assert.ok(checked > text.indexOf('## 3. The "go"') && checked < text.indexOf('ask once: *Go?*'));
+});
+
+const OUTDATED = /Record the design|single cards today|pauses (its|the whole) project/;
+const SECOND_PART = /second part of TEMPER-110|- TEMPER-110: its second part/g;
+const shippedDocs = () => DOCS.map((file) => [file, readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ')]);
+
+test('no command, skill or the README says that a project is not built, but for its QA cards', () => {
+  for (const [file, text] of shippedDocs()) {
+    assert.doesNotMatch(text, OUTDATED, file);
+    assert.doesNotMatch(text.replace(SECOND_PART, '').replace('TEMPER-110 and the other numbers like it', ''), /TEMPER-110/, file);
+  }
+});
+
+test('the README tells how a project is built, by whom, and what the user does', () => {
+  const all = readme();
+  const section = all.slice(all.indexOf('#### How a project is built'), all.indexOf('#### Docs-only Chores'));
+  const rows = [...section.matchAll(/\| ([^|]+) \| [^|]+ \|/g)].map(([, first]) => first).join('\n');
+  for (const type of ['Initiative', 'Epic', 'Story', 'Improvement', 'Bug', 'Chore', '`type:qa`']) assert.ok(rows.includes(type), type);
+  assert.match(section, /With the label `Paused` on the Initiative/);
+  assert.match(section, /temper doesn't read comments on it yet/);
+  assert.match(section, /temper never merges anything into main/);
+  assert.match(all, /keep both "Allow squash merging" and "Allow merge commits" on/);
 });

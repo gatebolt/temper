@@ -78,12 +78,12 @@ export function rig({ files, repo } = {}) {
   const context = { options, safetyNetDir: fakeSafetyNet(base), clone, projectId: 'p_1' };
 
   const orderFor = ({
-    role = 'engineer', note = null, retryNotes = [], engineerHandoff = ENGINEER_HANDOFF_PATH, cardType = 'story', docsOnly = false, gates = ['pnpm test'],
+    role = 'engineer', note = null, retryNotes = [], engineerHandoff = ENGINEER_HANDOFF_PATH, cardType = 'story', docsOnly = false, projectDesign = null, gates = ['pnpm test'],
     reviewRange = '9b2e0d1..4f1c2ab', slug = 'export-csv', task = 1, round = 1,
   } = {}) => {
     const named = { slug, task, role, round, sessionId: randomUUID() };
     const invocation = {
-      ...named, ticket: 'KAN-12', base: 'main', cardType, docsOnly, gates,
+      ...named, ticket: 'KAN-12', base: 'main', cardType, docsOnly, projectDesign, gates,
       reviewRange: role === 'reviewer' ? reviewRange : null,
       engineerHandoff: role === 'reviewer' ? engineerHandoff : null,
       note, retryNotes, notePath: null,

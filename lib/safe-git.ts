@@ -98,6 +98,13 @@ export function globalGitConfig(key: string, env: NodeJS.ProcessEnv = process.en
 
 export const safeGit = (cwd: string, args: string[]) => runGit(['-C', requireRepoPath(cwd), ...args]).trim();
 
+export function userIdentity(clone: string) {
+  const local = (key: string) => { try { return safeGit(clone, ['config', '--local', '--get', key]); } catch { return ''; } };
+  const get = (key: string) => globalGitConfig(key) || local(key);
+  return [['user.name', get('user.name')], ['user.email', get('user.email')]]
+    .filter(([, v]) => v).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
+}
+
 // For output that can be long when only its start is needed: past HEAD_BYTES git is stopped and `cut` is set.
 const HEAD_BYTES = 64 * 1024;
 export function gitHead(dir: string, args: string[], env?: NodeJS.ProcessEnv) {

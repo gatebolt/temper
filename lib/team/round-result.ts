@@ -52,7 +52,7 @@ function factsOf(
   const { plan, events } = progress;
   return {
     startCommit,
-    main: { atStart: mainAtStart, now: worktree.mainInBranch() },
+    main: { atStart: mainAtStart, now: worktree.baseInBranch() },
     byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: earlierSessions,
@@ -65,7 +65,7 @@ function factsOf(
 }
 
 function reviewedWork({ startCommit: from, endCommit: to }: AcceptedRound, worktree: CardWorktree) {
-  return { from, to, main: { atStart: worktree.mainInBranch(from), now: worktree.mainInBranch(to) } };
+  return { from, to, main: { atStart: worktree.baseInBranch(from), now: worktree.baseInBranch(to) } };
 }
 
 function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {

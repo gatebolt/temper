@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { MirrorRefusal } from '../lib/githost/github.ts';
+import { MirrorRefusal } from '../lib/githost/mirror.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { HANG } from './helpers/build-rig.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, git, leaveBranch, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { count, fake, git, leaveBranch, MIN, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 const BRANCH = 'feat/KAN-1-export-csv';
 const urlOf = (number) => `https://github.com/o/app/pull/${number}`;
@@ -122,12 +122,17 @@ describe('a card whose moves Kaneo refuses for good', () => {
   };
   const epic = (key, column) => ({ key, type: 'epic', column });
   const initiative = (key, column) => ({ key, type: 'initiative', column });
+  const minutePasses = async (t) => {
+    await runCycle(t.opts);
+    writeFileSync(t.clockFile, String(MIN));
+  };
   const child = (key, parent, column) => ({ key, type: 'story', parent, column });
 
   // Of `cards`, Kaneo refuses to move the first.
-  async function withRefused(cards) {
+  async function withRefused(cards, beforeItGoesOn = () => {}) {
     const t = await setup({ cards, other: [story({ key: 'o' })], script: ARCHITECT_WORKS });
     refuseMovesOf(t, cards[0].key);
+    await beforeItGoesOn(t);
     await pollUntilTheOtherIsBuilt(t, 'APP-1');
     const note = 'KAN-1 watch: note — Kaneo fails on this card, so temper goes on with the others: the card is broken\n';
     assert.equal(count(t.events(), note), 1, t.events());
@@ -138,7 +143,7 @@ describe('a card whose moves Kaneo refuses for good', () => {
   test('an Epic to be rolled up: the next Epic is, and another card is built', async () => {
     const t = await withRefused([epic('e1', 'In Progress'), epic('e2', 'In Progress'),
       ...['a', 'b'].map((key) => child(key, 'e1', 'Done')), ...['c', 'd'].map((key) => child(key, 'e2', 'Done'))]);
-    assert.equal(t.columnNow('e2'), 'Testing');
+    assert.equal(t.columnNow('e2'), 'Done');
   });
 
   test('an Initiative in Ready: the next one is picked up, and another card is built', async () => {
@@ -146,11 +151,11 @@ describe('a card whose moves Kaneo refuses for good', () => {
     assert.equal(t.columnNow('i2'), 'In Progress');
   });
 
-  test('an Initiative to be Blocked: the next one is, temper frees that later, and another card is built', async () => {
+  test('an Initiative without a last QA card: the next one is Blocked, temper frees that later, and another card is built', async () => {
     const t = await withRefused([initiative('i1', 'In Progress'), initiative('i2', 'In Progress'),
-      child('a', 'i1', 'Blocked'), child('b', 'i2', 'Blocked')]);
+      child('a', 'i1', 'Ready'), child('b', 'i2', 'Ready')], minutePasses);
     assert.equal(t.columnNow('i2'), 'Blocked');
-    await t.move('b', 'Done');
+    await t.move('b', 'Backlog');
     await runCycle(t.opts);
     assert.equal(t.columnNow('i2'), 'In Progress');
   });

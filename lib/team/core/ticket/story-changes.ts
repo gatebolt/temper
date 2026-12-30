@@ -65,8 +65,6 @@ type EventInFixedWords = Exclude<
 
 const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
-const THE_USER_MERGES = 'you merge the pull request';
-const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
 const CLAIMED = 'temper has claimed the card';
 const WHY_AFTER: Record<EventInFixedWords, string> = {
   'gate-in-doubt': 'a gate failed in the Check',
@@ -99,6 +97,8 @@ export function turnInWords(step: Step): string {
       return 'temper waits for a move of a sub-ticket';
     case 'land':
       return 'temper runs the gates';
+    case 'end-run':
+      return 'temper finishes this run';
     case 'ask-user':
       return 'temper asks you how to go on';
     case 'ask-question':
@@ -207,29 +207,6 @@ export function goesOnSoon(isAnswered: boolean, building: string | null): Pick<C
   return { now, next: 'temper goes on where it stopped' };
 }
 
-export function runsTheGates(): Pick<CardStory, 'now' | 'next'> {
-  return { now: 'the team is done, and temper runs the gates', next: THE_USER_MERGES };
-}
-
-export function looksAtMain(main: string): Pick<CardStory, 'now' | 'next'> {
-  const now = `a gate failed, and temper runs the gates on ${main} to see whether it fails there too`;
-  return { now, next: FIX_UNLESS_MAIN_FAILS };
-}
-
-export function waitsForMain(check: string, main: string): Pick<CardStory, 'now' | 'next'> {
-  const now = `the check ${check} failed on the pull request, and temper waits for the same check on ${main}`;
-  return { now, next: FIX_UNLESS_MAIN_FAILS };
-}
-
-export function waitsForChecks(prUrl: string): Pick<CardStory, 'now' | 'next' | 'prUrl' | 'isTooEarlyToMerge'> {
-  const now = 'the pull request is ready, and temper waits for its checks';
-  return { now, next: THE_USER_MERGES, prUrl, isTooEarlyToMerge: false };
-}
-
-export function readyToMerge(): Pick<CardStory, 'now' | 'next'> {
-  return { now: 'the pull request is ready to merge', next: THE_USER_MERGES };
-}
-
 export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, 'now' | 'next'> {
   return { now: backInWords(work, next), next: turnInWords(next) };
 }
@@ -259,12 +236,6 @@ function outcomeInWords(handoff: DoneHandoff): string {
   if (!isFailing(handoff)) return 'has finished';
   const ids = blockingIn(handoff.findings).map(({ id }) => id);
   return `found ${ids.join(', ') || 'something that fails'}`;
-}
-
-export function pullRequestEnded(state: 'merged' | 'closed'): Pick<CardStory, 'now' | 'next' | 'isTooEarlyToMerge'> {
-  const isTooEarlyToMerge = false;
-  if (state === 'closed') return { ...temperStopped('as its pull request was closed'), isTooEarlyToMerge };
-  return { now: 'the pull request is merged', next: null, isTooEarlyToMerge };
 }
 
 export function waitsFor(what: string, reason: string): string {

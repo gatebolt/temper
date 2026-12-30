@@ -4,7 +4,7 @@ import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import { subTicketsBehind } from './core/ticket/split-story.ts';
-import { runsTheGates } from './core/ticket/story-changes.ts';
+import { runsTheGates } from './core/ticket/pull-request-story.ts';
 import { newStory, type CardStory } from './core/ticket/story.ts';
 import { cardTickets } from './card-tickets.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -102,10 +102,11 @@ function saveStory(options: Options, ticket: string, story: CardStory): void {
 export function beginStoryAgain(
   options: Options,
   { ticket }: Card,
+  base: string,
   known: Pick<CardStory, 'prUrl' | 'progress'>,
 ): void {
   if (savedStory(options, ticket) !== null) return;
-  saveStory(options, ticket, { ...newStory(options.now()), ...runsTheGates(), ...known });
+  saveStory(options, ticket, { ...newStory(options.now()), ...runsTheGates(base), ...known });
 }
 
 // For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all

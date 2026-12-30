@@ -1,21 +1,31 @@
 import type { Card } from '../board.ts';
-import { COLUMN, epicRollUp, firstStarted } from '../workflow.ts';
+import { epicRollUp, firstStarted } from '../team/core/project/roll-up.ts';
+import { COLUMN } from '../workflow.ts';
 import { onCard } from './forbidden.ts';
+import { cardsOn } from './sub-tickets.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
-// Land rolls an epic up to Testing after its last story; this catches Spikes and hand moves.
 export async function rollUps(o: CycleOptions, ctx: Ctx) {
   for (const epic of ctx.cards.filter((c) => c.type === 'epic')) {
-    const children = ctx.cards.filter((c) => c.parentId === epic.id);
-    const to = epicRollUp(epic, children);
-    if (!to) continue;
+    const to = epicRollUp(epic, ctx.cards);
+    if (to === null) continue;
     ctx.dirty = true;
-    await onCard(o, epic.ticket, () => ctx.board.moveCard(epic.id, to, whyItRollsUp(to, children)));
+    await onCard(o, epic.ticket, async () => {
+      if (to === COLUMN.done && !(await isDoneInNewList(ctx, epic))) return;
+      await ctx.board.moveCard(epic.id, to, whyItRollsUp(to, epic, ctx.cards));
+    });
   }
 }
 
-function whyItRollsUp(to: string, children: Card[]): string {
-  if (to === COLUMN.testing) return 'Every child card is Done';
-  if (to === COLUMN.done) return 'Every child card is Done; one child, so no whole-flow cycle';
+// One list can lack the only card that isn't Done, and nothing opens a Done Epic again.
+async function isDoneInNewList({ board }: Ctx, { id }: Card): Promise<boolean> {
+  const { cards } = await cardsOn(board);
+  const epic = cards.find((card) => card.id === id);
+  return epic !== undefined && epicRollUp(epic, cards) === COLUMN.done;
+}
+
+function whyItRollsUp(to: string, epic: Card, cards: Card[]): string {
+  if (to === COLUMN.done) return 'Every card in it is Done';
+  const children = cards.filter(({ parentId }) => parentId === epic.id);
   return `Rolled up: #${(firstStarted(children) as Card).number} has started`;
 }

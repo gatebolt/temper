@@ -1,30 +1,37 @@
+import type { Card } from '../board.ts';
 import { assignBot } from '../watch/assignment.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, topOf } from '../workflow.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
-import { routeIn } from './core/decisions/built-as.ts';
+import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
-import { nextStep } from './core/decisions/next-step.ts';
+import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { talkIn } from './core/decisions/questions.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { looksAtMain, turnInWords } from './core/ticket/story-changes.ts';
+import { looksAtMain } from './core/ticket/pull-request-story.ts';
+import { turnInWords } from './core/ticket/story-changes.ts';
 import { dropPiece } from './drop-piece.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import type { MainQuestion } from './main-question.ts';
+import { mainMergedIn } from './mirror-git.ts';
 import { makeNewCard } from './new-card.ts';
+import { onBase } from './on-base.ts';
+import { endRun } from './one-role-runs.ts';
 import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
+import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { stopForRefusedGates } from './refused-gates.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
-import { reasonOf } from './session-result.ts';
+import { reasonOf, redacted } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
@@ -49,14 +56,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return takeNextStep(build, ctx, phase);
     case 'asking-main':
       return lookAtMain(build, phase);
-    case 'handing-over':
-      return handOver(build, ctx);
-    case 'closing':
-      return close(build, ctx);
-    case 'finished':
-      return { phase };
     default:
-      return advanceRole(build, ctx, phase, isLastChance);
+      return advanceEndOrRole(build, ctx, phase, isLastChance);
   }
 }
 
@@ -72,6 +73,28 @@ type RolePhase = PhaseOf<
   | 'making-card'
   | 'making-sub-tickets'
 >;
+
+type EndPhase = PhaseOf<'handing-over' | 'ending-run' | 'closing' | 'finished'>;
+
+async function advanceEndOrRole(
+  build: Build,
+  ctx: Ctx,
+  phase: EndPhase | RolePhase,
+  isLastChance: boolean,
+): Promise<Advance> {
+  switch (phase.kind) {
+    case 'handing-over':
+      return handOver(build, ctx);
+    case 'ending-run':
+      return endRun(build, ctx);
+    case 'closing':
+      return close(build, ctx);
+    case 'finished':
+      return { phase };
+    default:
+      return advanceRole(build, ctx, phase, isLastChance);
+  }
+}
 
 async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChance: boolean): Promise<Advance> {
   switch (phase.kind) {
@@ -99,7 +122,10 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
 }
 
 async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> {
-  await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+  // An Initiative goes there when the user says go, and not at its claim.
+  if (!isOneRoleCard(card) || card.column !== COLUMN.inProgress) {
+    await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+  }
   // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
   await assignBot(o, ctx, card);
@@ -109,42 +135,54 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
-  const worktree = makeWorktree(ctx, build.names);
+  const on = onBase(ctx, build.onTeam.base);
+  const { o, card, names } = build;
+  const inMessage = { main: ctx.main, ticket: card.ticket, redacted: (text: string) => redacted(text, o) };
+  const worktree = bringsMainIn(card, ctx)
+    ? makeWorktree(on, names, mainMergedIn(on, inMessage))
+    : makeWorktree(on, names);
   return {
-    phase: { kind: 'checked-out', isMainNewer: false },
+    phase: { kind: 'checked-out', isBaseNewer: false },
     changes: { worktree, backup: build.startBackup(worktree, false) },
   };
 }
 
-async function prepareWorktree(build: Build, ctx: Ctx, { isMainNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
-  if (isMainNewer) return takeMainForInstall(build);
-  const settings = settingsOnMain(build, ctx);
+// The Chore that temper made as main and its project don't go together.
+function bringsMainIn(card: Card, { cards }: Ctx): boolean {
+  const top = topOf(card, cards);
+  return top.type === 'initiative' && isMainCardOf(top.ticket, card);
+}
+
+async function prepareWorktree(build: Build, ctx: Ctx, { isBaseNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
+  if (isBaseNewer) return takeBaseForInstall(build);
+  const settings = settingsOnBase(build, ctx);
   if ('happened' in settings) return blocked(settings);
   const { phase, changes } = await install({ ...build, ...settings });
   return { phase, changes: { ...settings, ...changes } };
 }
 
-// A lockfile, the Install line or the gates can have changed on main.
-function takeMainForInstall(build: Build): Advance {
+// A lockfile, the Install line or the gates can have changed on the base.
+function takeBaseForInstall(build: Build): Advance {
   const { branch, onTeam } = build;
   const { conflicts } = worktreeOf(build).mergeBase();
   if (conflicts.length > 0) {
     const what = `temper could not merge ${onTeam.base} into the branch before the install, as these files conflict`;
     return blocked(stopped(withDetails(what, conflicts), branch));
   }
-  return { phase: { kind: 'checked-out', isMainNewer: false } };
+  return { phase: { kind: 'checked-out', isBaseNewer: false } };
 }
 
-// So that the team works only with gates that main has now and that it may run.
-function settingsOnMain(build: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
+// So that the team works only with gates that its base has now and that it may run, and with the project's design that
+// its branch has.
+function settingsOnBase(build: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
   const { branch, onTeam, progress } = build;
-  const needsQa = routeIn(progress.events) !== 'docs-only';
-  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa });
+  const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa: needsQaFile(progress.events) });
   if ('refused' in settings) {
     return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }
   const { install: installCommand, gates } = settings;
-  return stopForRefusedGates(build, ctx, gates) ?? { installCommand, onTeam: { ...onTeam, gates } };
+  const projectDesign = projectDesignFor(onBase(ctx, onTeam.base), worktreeOf(build));
+  return stopForRefusedGates(build, ctx, gates) ?? { installCommand, onTeam: { ...onTeam, gates, projectDesign } };
 }
 
 async function install(build: Build): Promise<Advance> {
@@ -180,7 +218,10 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
   const worktree = worktreeOf(build);
   const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
-  const step = nextStep(progress);
+  return takeStep(build, ctx, worktree, nextStep(progress));
+}
+
+async function takeStep(build: Build, ctx: Ctx, worktree: CardWorktree, step: Step): Promise<Advance> {
   switch (step.kind) {
     case 'run':
       return orderRole(build, step);
@@ -193,6 +234,8 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
       return dropFromBranch(build, step);
     case 'land':
       return { phase: { kind: 'handing-over' } };
+    case 'end-run':
+      return { phase: { kind: 'ending-run' } };
     case 'ask-user':
     case 'ask-question':
     case 'wait-for-sub-ticket':
@@ -237,7 +280,7 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   const { base } = build.onTeam;
   const [conflict, ...others] = worktree.mergeBase().conflicts;
   if (conflict === undefined) {
-    const settings = settingsOnMain(build, ctx);
+    const settings = settingsOnBase(build, ctx);
     if ('happened' in settings) return blocked(settings);
     const event = mergeOfMain(build.progress, worktree);
     const { phase, changes } = await finishOwnStep(build, event, `temper merged ${base} into the branch`);

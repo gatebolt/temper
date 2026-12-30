@@ -53,7 +53,17 @@ test('a Story that a person put under a card is still Blocked, as temper builds 
   const t = await setup({ cards: [story({ column: 'In Review' }), story({ key: 'child', parent: 's' })] });
   await poll(t);
   assert.equal(t.columnNow('child'), 'Blocked');
-  assert.match(t.needsYou('child')[0], /part of an Epic or an Initiative/);
+  assert.match(t.needsYou('child')[0], /This card is above or below another card that is no Epic or Initiative/);
+  assert.deepEqual(t.calls(), []);
+});
+
+test('a Story that a person put under a sub-ticket is Blocked, and not built on main', async () => {
+  const t = await setup({ cards: [story({ column: 'In Review' }), story({ key: 'child' })] });
+  addSubTicket(t, 'piece', 'Ready');
+  fake.state.addRelation(t.tasks.piece.id, t.tasks.child.id, 'subtask');
+  await poll(t);
+  assert.equal(t.columnNow('child'), 'Blocked');
+  assert.match(t.needsYou('child')[0], /This card is above or below another card that is no Epic or Initiative/);
   assert.deepEqual(t.calls(), []);
 });
 

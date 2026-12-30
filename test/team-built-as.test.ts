@@ -23,6 +23,7 @@ for (const [what, card, expected] of [
   ['a Chore with docs-only', labelled('chore', 'type:chore', 'docs-only'), { type: 'chore', docsOnly: true }],
   ['a Chore with the label Docs-Only', labelled('chore', 'Docs-Only'), { type: 'chore', docsOnly: false }],
   ['an Improvement with docs-only', labelled('improvement', 'docs-only'), { type: 'improvement', docsOnly: false }],
+  ['an Initiative', labelled('initiative'), { type: 'project', docsOnly: false }],
   ['a Spike', labelled('spike'), null],
   ['an Epic', labelled('epic'), null],
   ['a card with an unknown type', labelled('task'), null],
@@ -50,9 +51,10 @@ test('the newest of two events wins, though rounds stand between them', () => {
   assert.deepEqual(builtAsIn([docsOnly, ...rounds, withCode, ...rounds]), { type: 'chore', docsOnly: false });
 });
 
-test('a Bug and a docs-only Chore take another route than a Story', () => {
+test('a Bug, a docs-only Chore and an Initiative take another route than a Story', () => {
   assert.equal(routeIn(eventsAtStart(labelled('chore', 'docs-only'))), 'docs-only');
   assert.equal(routeIn(eventsAtStart(labelled('bug'))), 'bug');
+  assert.equal(routeIn(eventsAtStart(labelled('initiative'))), 'project-design');
   assert.equal(routeIn(eventsAtStart(labelled('chore'))), 'team');
   assert.equal(routeIn(eventsAtStart(labelled('story'))), 'team');
 });
