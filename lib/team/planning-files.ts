@@ -21,6 +21,7 @@ import {
   readPlan,
   renumberedStartedTask,
   splitTaskProblem,
+  type Plan,
   type PlanTask,
 } from './core/plan.ts';
 import { isAboutPlace, isAnswered, isQuestionAboutCard } from './core/roles/answer.ts';
@@ -30,7 +31,7 @@ import type { Round } from './round.ts';
 
 type PlanningFile = { key: 'design' | 'plan'; owner: Role; file: string };
 type KnownText = { commit: string; when: string; mayChange: boolean };
-export type PlanningRead = { designFiles?: string[]; plan?: PlanTask[] };
+export type PlanningRead = { designFiles?: string[]; plan?: Plan };
 
 const COMMIT_IT = 'commit it with git add -f';
 
@@ -130,7 +131,7 @@ function readCardPlan(
   handoff: DoneHandoff,
   progress: Progress,
   worktree: CardWorktree,
-): PlanTask[] | Refusal {
+): Plan | Refusal {
   const made = piecesIn(handoff);
   const cannotSplit = made === null ? null : splitProblem(made, { criteria: card.criteria, progress });
   if (cannotSplit !== null) return { refused: cannotSplit };
@@ -141,36 +142,41 @@ function readCardPlan(
   return readCommitted(worktree, planPath(card.slug), (text) => {
     const plan = readPlan(text, { cardType, designFiles: card.designFiles, criteria, mustCover });
     if ('refused' in plan) return plan;
+    const { tasks } = plan;
     const problem =
-      changedPlanProblem(plan, note, handoff, progress) ?? (pieces === null ? null : pieceTasksProblem(plan, pieces));
+      changedPlanProblem(tasks, note, handoff, progress) ?? (pieces === null ? null : pieceTasksProblem(tasks, pieces));
     return unlessProblem(plan, problem);
   });
 }
 
 function changedPlanProblem(
-  plan: readonly PlanTask[],
+  tasks: readonly PlanTask[],
   note: Note | null,
   { fields }: DoneHandoff,
   progress: Progress,
 ): string | null {
   const started = startedTasks(progress);
-  const before = progress.plan ?? [];
+  const before = progress.plan?.tasks ?? [];
   const split = splitOf(note, fields);
   return (
-    changedFinishedTask(finishedTasks(progress), plan) ??
-    changedDroppedTask(droppedTasks(progress.events), before, plan) ??
-    droppedStartedTask(started, plan) ??
-    renumberedStartedTask(started, plan) ??
-    (isQuestionAboutCard(note) ? addedTask(before, plan) : null) ??
-    (split === null ? null : splitTaskProblem(before, plan, split))
+    changedFinishedTask(finishedTasks(progress), tasks) ??
+    changedDroppedTask(droppedTasks(progress.events), before, tasks) ??
+    droppedStartedTask(started, tasks) ??
+    renumberedStartedTask(started, tasks) ??
+    (isQuestionAboutCard(note) ? addedTask(before, tasks) : null) ??
+    (split === null ? null : splitTaskProblem(before, tasks, split))
   );
 }
 
-function unlessProblem<T>(read: T[], problem: string | null): T[] | Refusal {
+function unlessProblem<T extends object>(read: T, problem: string | null): T | Refusal {
   return problem === null ? read : { refused: problem };
 }
 
-function readCommitted<T>(worktree: CardWorktree, file: string, parse: (text: string) => T[] | Refusal): T[] | Refusal {
+function readCommitted<T extends object>(
+  worktree: CardWorktree,
+  file: string,
+  parse: (text: string) => T | Refusal,
+): T | Refusal {
   const text = worktree.read(file);
   const parsed = text === null ? { refused: `it is not committed: ${COMMIT_IT}` } : parse(text);
   return 'refused' in parsed ? { refused: `${file}: ${parsed.refused}` } : parsed;

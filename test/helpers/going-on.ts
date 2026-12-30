@@ -206,7 +206,7 @@ function writtenAndRead(events: readonly CardEvent[]): RecordedPlace {
 export function cardOnBranch({ plan, events }: Progress): CardOnBranch {
   const written: Written[] = [];
   const real = events.map((event, index) => realEvent(event, index, written));
-  const text = plan === null ? null : planText(plan);
+  const text = plan === null ? null : planText(plan.tasks);
   const readPlan = text === null ? null : readAcceptedPlan(text);
   assert.ok(readPlan === null || !('refused' in readPlan), JSON.stringify(readPlan));
   const answers = real.flatMap((event): [string, string][] =>

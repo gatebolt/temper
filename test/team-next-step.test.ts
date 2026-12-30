@@ -36,6 +36,7 @@ import {
   testedAs,
   twoTasks,
   type Walk,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { startLines } from './helpers/handoff-text.ts';
@@ -141,7 +142,10 @@ test('after an answer that splits the card, the Engineer that asked goes on in i
 });
 
 test('what follows the last task of a piece is the Tech lead, and what follows that Tech lead is not known', () => {
-  const before = (name: string): Progress => ({ plan: FIRST_PIECE, events: eventsBefore(name, followSplit()) });
+  const before = (name: string): Progress => ({
+    plan: planWith(FIRST_PIECE),
+    events: eventsBefore(name, followSplit()),
+  });
   const during = before('reviewer 2 r1');
   const after = turnAfter(during, nextStep(during));
   assert.equal(after !== null && nameOf(after), 'tech-lead card r2');
@@ -151,11 +155,11 @@ test('what follows the last task of a piece is the Tech lead, and what follows t
 
 test('a Tech lead that asks while it plans the next piece goes on planning it', () => {
   const events = eventsBefore('tech-lead card r2', followSplit());
-  const techLead = roleAfter({ plan: FIRST_PIECE, events });
+  const techLead = roleAfter({ plan: planWith(FIRST_PIECE), events });
   const asked = [...events, asks(techLead, 'architect')];
-  const answered = [...asked, answers(roleAfter({ plan: FIRST_PIECE, events: asked }))];
-  assertGoesOnTheSame({ plan: FIRST_PIECE, events: answered });
-  const goesOn = roleAfter({ plan: FIRST_PIECE, events: answered });
+  const answered = [...asked, answers(roleAfter({ plan: planWith(FIRST_PIECE), events: asked }))];
+  assertGoesOnTheSame({ plan: planWith(FIRST_PIECE), events: answered });
+  const goesOn = roleAfter({ plan: planWith(FIRST_PIECE), events: answered });
   assert.deepEqual([nameOf(goesOn), goesOn.note], ['tech-lead card r2', techLead.note]);
 });
 
@@ -320,7 +324,7 @@ test('the review of a split task starts where its Engineer began, before the spl
   const before = follow(oneTask);
   const events: CardEvent[] = before.events.slice(0, before.order.indexOf('engineer 1 r1'));
   const run = (): RoleStep => {
-    const step = nextStep({ plan: twoTasks, events });
+    const step = nextStep({ plan: planWith(twoTasks), events });
     assert.ok(step.kind === 'run', step.kind);
     return step;
   };
@@ -352,7 +356,7 @@ test('the tasks of a split are known as such, and the one after them is not', ()
   const soFar: RoundSoFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'x' };
   const beforeSplit = [design, plan, ...events.slice(2, 4)];
   const full: CardEvent = { kind: 'memory-full', worker, soFar, tip: 'b', tokens: null, next: 'split' };
-  const techLead = nextStep({ plan: twoTasks, events: [...beforeSplit, full] });
+  const techLead = nextStep({ plan: planWith(twoTasks), events: [...beforeSplit, full] });
   assert.ok(techLead.kind === 'run');
   const split: CardEvent = {
     kind: 'answered',
@@ -499,7 +503,7 @@ for (const [what, answer, findings, shown] of [
     const report = readHandoff(name, lines.join('\n'), { ...STORY_FACTS, changedFiles: [], committedFiles: [], note });
     assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
     const rounds = { ...DOCS_FAILED_AFTER_MINOR_FINDING, 'tech-writer card r2': report };
-    const record = reviewRecord({ plan: twoTasks, events: follow(twoTasks, { rounds }).events }).split('\n');
+    const record = reviewRecord({ plan: planWith(twoTasks), events: follow(twoTasks, { rounds }).events }).split('\n');
     assert.deepEqual(
       record.filter((line) => line.includes('W1')),
       shown,
@@ -604,7 +608,10 @@ test("the Reviewer's reason compares its model with the Engineer's", () => {
 
 test('what follows a step when it passes is known before the step is done', () => {
   const { order, events } = follow(twoTasks);
-  const during = (name: string): Progress => ({ plan: twoTasks, events: events.slice(0, order.indexOf(name)) });
+  const during = (name: string): Progress => ({
+    plan: planWith(twoTasks),
+    events: events.slice(0, order.indexOf(name)),
+  });
   const nameAfter = (progress: Progress) => {
     const after = turnAfter(progress, nextStep(progress));
     return after === null ? null : nameOf(after);
@@ -624,7 +631,7 @@ test('what follows the Tech lead is not known before there is a plan', () => {
 test('after a fix comes its review, and then the judge that asked for it', () => {
   const script = { rounds: { 'tech-writer card r1': found(blockingFinding('W1')) } };
   const { order, events } = follow(twoTasks, script);
-  const progress = { plan: twoTasks, events: events.slice(0, order.indexOf('reviewer card r1')) };
+  const progress = { plan: planWith(twoTasks), events: events.slice(0, order.indexOf('reviewer card r1')) };
   const after = turnAfter(progress, nextStep(progress));
   assert.equal(after !== null && nameOf(after), 'tech-writer card r2');
 });
@@ -638,7 +645,7 @@ test('a finished Tech lead with no plan is a mistake in temper', () => {
 
 test('nothing follows a pull request that is ready to merge', () => {
   const { events } = follow(oneTask);
-  assert.throws(() => nextStep({ plan: oneTask, events }), {
+  assert.throws(() => nextStep({ plan: planWith(oneTask), events }), {
     message: 'the pull request is ready to merge, so there is no next step',
   });
 });
@@ -956,11 +963,11 @@ test('a landing that fails after the decision asks the user, whatever failed bef
 
 test('what follows a decision is the fix, and nothing follows a question to the user', () => {
   const twice = follow(oneTask, SAME_FINDING_TWICE);
-  const deciding = { plan: oneTask, events: twice.events.slice(0, twice.order.indexOf('tech-lead card r2')) };
+  const deciding = { plan: planWith(oneTask), events: twice.events.slice(0, twice.order.indexOf('tech-lead card r2')) };
   const after = turnAfter(deciding, nextStep(deciding));
   assert.equal(after !== null && nameOf(after), 'engineer 1 r3');
   const { events } = follow(oneTask, { landings: [GATE_FAILED, GATE_FAILED, GATE_FAILED] });
-  const asking = { plan: oneTask, events };
+  const asking = { plan: planWith(oneTask), events };
   assert.equal(turnAfter(asking, nextStep(asking)), null);
 });
 
@@ -1070,7 +1077,7 @@ for (const [judge, task, id, sentUp, nothingLeft, looksAgain] of [
   test(`what follows each step is known when the ${judge}'s finding went to a new card`, () => {
     const { events } = follow(oneTask, { rounds });
     for (const at of events.keys()) {
-      const progress = { plan: oneTask, events: events.slice(0, at) };
+      const progress = { plan: planWith(oneTask), events: events.slice(0, at) };
       assert.doesNotThrow(() => turnAfter(progress, nextStep(progress)));
     }
   });

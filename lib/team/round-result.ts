@@ -58,7 +58,7 @@ function factsOf(
     earlierSessionIds: earlierSessions,
     criteria: criteriaThatCount(progress, card.criteria),
     designFiles: card.designFiles,
-    testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
+    testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan?.tasks ?? null) : [],
     mustChangeDocs: mustChangeDocs(events),
     isAfterCodeFinding: isAfterCodeFinding(events),
   };

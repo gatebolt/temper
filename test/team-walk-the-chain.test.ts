@@ -46,6 +46,7 @@ import {
   STILL_R1,
   twoTasks,
   type Script,
+  planWith,
 } from './helpers/follow-card.ts';
 import {
   assertGoesOnFrom,
@@ -75,7 +76,8 @@ function eventsBefore(name: string, script: Script = {}): CardEvent[] {
   return events.slice(0, order.indexOf(name));
 }
 
-const cardWith = (events: readonly CardEvent[], plan: PlanTask[] | null = twoTasks) => cardOnBranch({ plan, events });
+const cardWith = (events: readonly CardEvent[], plan: PlanTask[] | null = twoTasks) =>
+  cardOnBranch({ plan: plan && planWith(plan), events });
 const cardBefore = (name: string, script: Script = {}) => cardWith(eventsBefore(name, script));
 
 function walked({ recorded, reports, elsewhere }: CardOnBranch, changed: Partial<BranchReports> = {}): Walk {
@@ -148,7 +150,7 @@ const soFarOf = ({ model, reason }: RoleStep, startCommit: string): RoundSoFar =
 
 const REVIEWED = eventsBefore('engineer 2 r1');
 const ON_REVIEWED = cardWith(REVIEWED);
-const ENGINEER_2 = nextStep({ plan: twoTasks, events: REVIEWED }) as RoleStep;
+const ENGINEER_2 = nextStep({ plan: planWith(twoTasks), events: REVIEWED }) as RoleStep;
 const STOPPED = cardWith([
   ...REVIEWED,
   { kind: 'stopped', soFar: soFarOf(ENGINEER_2, 'the start') },
@@ -182,7 +184,7 @@ const FULL = cardWith([
   },
 ]);
 const ASKS_ARCHITECT = asks(ENGINEER_2, 'architect');
-const EXPERT = nextStep({ plan: twoTasks, events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
+const EXPERT = nextStep({ plan: planWith(twoTasks), events: [...REVIEWED, ASKS_ARCHITECT] }) as RoleStep;
 const ANSWERED: CardEvent = { kind: 'answered', ...accepted(EXPERT, { fields: { answer: ANSWER } }) };
 const DROPPED = cardWith([
   ...REVIEWED,
@@ -427,13 +429,13 @@ test('the plan and the design are those of the newest report that gave one', () 
   const { progress, designFiles, unclear } = walked(card, { plan, design });
   assert.equal(unclear, null);
   assert.deepEqual(
-    progress.plan?.map(({ reason }) => reason),
+    progress.plan?.tasks.map(({ reason }) => reason),
     ['decided', 'later'],
   );
   assert.deepEqual(designFiles, ['lib/designed.ts']);
   const before = cardBefore('tech-lead card r2', failsTwice);
   assert.deepEqual(
-    walked(before, { plan, design }).progress.plan?.map(({ reason }) => reason),
+    walked(before, { plan, design }).progress.plan?.tasks.map(({ reason }) => reason),
     ['at first'],
   );
 });
@@ -443,7 +445,7 @@ test('a card whose criteria were edited keeps its finished tasks', () => {
   const walk = walked(cardWith(REVIEWED, plan));
   assert.equal(walk.unclear, null);
   assert.equal(nameOf(nextAfter(walk)), 'engineer 2 r1');
-  assert.deepEqual(walk.progress.plan?.[0].criteria, ['C7']);
+  assert.deepEqual(walk.progress.plan?.tasks[0].criteria, ['C7']);
 });
 
 const TASK_2_BUILT = cardBefore('reviewer 2 r1');
@@ -505,7 +507,7 @@ for (const [task, before] of [
   [2, REVIEWED],
 ] as const) {
   test(`code of the Engineer of task ${task} drops nothing while the role it asked waits for another`, () => {
-    const at = (events: CardEvent[]) => nextStep({ plan: twoTasks, events }) as RoleStep;
+    const at = (events: CardEvent[]) => nextStep({ plan: planWith(twoTasks), events }) as RoleStep;
     const engineer = at(before);
     const asked = [...before, asks(engineer, 'tech-lead')];
     const askedOn = [...asked, asks(at(asked), 'researcher')];
@@ -524,13 +526,16 @@ for (const [task, before] of [
 
 test('a plan and a design that a dropped answer changed are kept, so the task it added is built', () => {
   const built = eventsBefore('reviewer 1 r1');
-  const reviewer = nextStep({ plan: twoTasks, events: built }) as RoleStep;
+  const reviewer = nextStep({ plan: planWith(twoTasks), events: built }) as RoleStep;
   const asked = [...built, asks(reviewer, 'tech-lead')];
-  const planner = nextStep({ plan: twoTasks, events: asked }) as RoleStep;
+  const planner = nextStep({ plan: planWith(twoTasks), events: asked }) as RoleStep;
   const wider = [...twoTasks, planned(3, 'Sonnet')];
   const answered = [...asked, answerOf(planner, { plan: 'plan.md' })];
-  const askedAgain = [...answered, asks(nextStep({ plan: wider, events: answered }) as RoleStep, 'architect')];
-  const designer = nextStep({ plan: wider, events: askedAgain }) as RoleStep;
+  const askedAgain = [
+    ...answered,
+    asks(nextStep({ plan: planWith(wider), events: answered }) as RoleStep, 'architect'),
+  ];
+  const designer = nextStep({ plan: planWith(wider), events: askedAgain }) as RoleStep;
   const both = [...askedAgain, answerOf(designer, { design: 'design.md', files: '1' })];
   const card = cardWith([...both, { kind: 'round', ...accepted(reviewer) }], wider);
   const isAnswered = (at: string, step: RoleStep) => at === commitOf(`after ${nameOf(step)}`);
@@ -541,7 +546,7 @@ test('a plan and a design that a dropped answer changed are kept, so the task it
     design: (at) => `## Files\n\n- lib/${isAnswered(at, designer) ? 'wider' : 'first'}.ts — new — it\n`,
   });
   assert.deepEqual(kindsAndNames(walk).at(-1), 'round engineer 1 r1');
-  assert.deepEqual([walk.progress.plan?.map(({ n }) => n), walk.designFiles], [[1, 2, 3], ['lib/wider.ts']]);
+  assert.deepEqual([walk.progress.plan?.tasks.map(({ n }) => n), walk.designFiles], [[1, 2, 3], ['lib/wider.ts']]);
   assert.equal(walk.planText, planText(wider));
   assert.equal(walk.designText, '## Files\n\n- lib/wider.ts — new — it\n');
   assert.deepEqual(playedOn(walk).slice(0, 6), [
@@ -557,11 +562,11 @@ test('a plan and a design that a dropped answer changed are kept, so the task it
 test('a split whose answer is dropped is kept with its plan, so the second piece is still planned', () => {
   const built = [
     ...TASK_1_FINISHED,
-    eventAfter(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), {}, undefined),
+    eventAfter(roleAfter({ plan: planWith(PLAN_OF_THREE), events: TASK_1_FINISHED }), {}, undefined),
   ];
-  const reviewer = roleAfter({ plan: PLAN_OF_THREE, events: built });
+  const reviewer = roleAfter({ plan: planWith(PLAN_OF_THREE), events: built });
   const asked = [...built, asks(reviewer, 'tech-lead')];
-  const split = answerOf(roleAfter({ plan: PLAN_OF_THREE, events: asked }), SPLIT_REST);
+  const split = answerOf(roleAfter({ plan: planWith(PLAN_OF_THREE), events: asked }), SPLIT_REST);
   const firstPiece = PLAN_OF_THREE.slice(0, 2);
   const card = cardWith([...asked, split, { kind: 'round', ...accepted(reviewer) }], firstPiece);
   const walk = walked(card, { ...withoutLastReport(card), ...CODE });
@@ -579,11 +584,11 @@ test('a split whose answer is dropped is kept with its plan, so the second piece
 test('sub-tickets that are dropped with the newest code are to be made again for the same split', () => {
   const built = [
     ...TASK_1_FINISHED,
-    eventAfter(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), {}, undefined),
+    eventAfter(roleAfter({ plan: planWith(PLAN_OF_THREE), events: TASK_1_FINISHED }), {}, undefined),
   ];
-  const reviewer = roleAfter({ plan: PLAN_OF_THREE, events: built });
+  const reviewer = roleAfter({ plan: planWith(PLAN_OF_THREE), events: built });
   const asked = [...built, asks(reviewer, 'tech-lead')];
-  const split = answerOf(roleAfter({ plan: PLAN_OF_THREE, events: asked }), SPLIT_REST);
+  const split = answerOf(roleAfter({ plan: planWith(PLAN_OF_THREE), events: asked }), SPLIT_REST);
   const made = withSplitMade([...asked, split], ['KAN-41', 'KAN-42']);
   const card = cardWith([...made, { kind: 'round', ...accepted(reviewer) }], PLAN_OF_THREE.slice(0, 2));
   assert.equal(splitToMake(card.progress.events), null);
@@ -594,9 +599,9 @@ test('sub-tickets that are dropped with the newest code are to be made again for
 test('a dropped answer that only changed the plan is not kept as a piece of its own', () => {
   const { order, events } = followSplit();
   const built = events.slice(0, order.indexOf('reviewer 2 r1'));
-  const reviewer = roleAfter({ plan: FIRST_PIECE, events: built });
+  const reviewer = roleAfter({ plan: planWith(FIRST_PIECE), events: built });
   const asked = [...built, asks(reviewer, 'tech-lead')];
-  const answered = answerOf(roleAfter({ plan: FIRST_PIECE, events: asked }), { plan: 'plan.md' });
+  const answered = answerOf(roleAfter({ plan: planWith(FIRST_PIECE), events: asked }), { plan: 'plan.md' });
   const card = cardWith([...asked, answered, { kind: 'round', ...accepted(reviewer) }], FIRST_PIECE);
   const walk = walked(card, { ...withoutLastReport(card), ...CODE });
   assert.equal(kindsAndNames(walk).at(-1), 'round engineer 2 r1');
@@ -1053,7 +1058,7 @@ for (const [how, walk] of [
 
 const UNCLEAR: CardEvent = { kind: 'place-unclear', what: 'The Engineer (task 2, round 1): its report is gone' };
 const LOOKING: CardEvent[] = [...REVIEWED, UNCLEAR];
-const LOOK = nextStep({ plan: twoTasks, events: LOOKING }) as RoleStep;
+const LOOK = nextStep({ plan: planWith(twoTasks), events: LOOKING }) as RoleStep;
 
 test('stopped during the look, the Architect goes on with it', () => {
   const stopped: CardEvent[] = [{ kind: 'stopped', soFar: soFarOf(LOOK, 'the look') }, { kind: 'retried' }];

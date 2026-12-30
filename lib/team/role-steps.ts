@@ -12,7 +12,7 @@ import type { AcceptedRound, MemoryFull, Progress } from './core/decisions/histo
 import { memoryFullAgain, stopped, withDetails } from './core/decisions/stops.ts';
 import { noteFileText } from './core/note.ts';
 import { atLineStart } from './core/parties.ts';
-import type { PlanTask } from './core/plan.ts';
+import type { Plan } from './core/plan.ts';
 import { screenshotsIn } from './core/roles/qa.ts';
 import { researchNotesIn } from './core/roles/researcher.ts';
 import { notAcceptedLine, sessionEnding } from './core/ticket/comments.ts';
@@ -67,7 +67,7 @@ export type EndedRole = {
   estimates: string | null; // of the tasks in its new plan
   trouble: Trouble | null; // with Claude, and not with what the role did
   designFiles?: string[];
-  plan?: PlanTask[];
+  plan?: Plan;
 };
 // `place` is empty when PROGRESS stays as it is.
 export type StepOnCard = { next: string | null; place: Partial<Pick<CardStory, 'progress' | 'pieces'>> };

@@ -1,4 +1,4 @@
-import type { PlanTask } from '../plan.ts';
+import type { Plan, PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
@@ -91,7 +91,7 @@ export type CardEvent =
 export type PieceBack = PieceMoved & { to: 'back' };
 // What sends a finished card back to the team.
 export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }> | PieceBack;
-export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
+export type Progress = { plan: Plan | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
 export type PlacedRound = { at: number; round: AcceptedRound };
@@ -212,7 +212,7 @@ export function workerIn(event: CardEvent): Worker | null {
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => isStarted(events, n));
+  return (plan?.tasks ?? []).filter(({ n }) => isStarted(events, n));
 }
 
 export function isStarted(events: readonly CardEvent[], task: number): boolean {
@@ -229,7 +229,7 @@ function workerThatPaused(event: CardEvent): Worker | null {
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => {
+  return (plan?.tasks ?? []).filter(({ n }) => {
     const reviewed = lastRound(events, 'reviewer', n);
     return reviewed !== null && !isFailing(reviewed.round.handoff);
   });

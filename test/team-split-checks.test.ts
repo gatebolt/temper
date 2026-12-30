@@ -5,7 +5,7 @@ import { pieceTasksProblem, piecesPlannedBy, splitProblem } from '../lib/team/co
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
-import { accepted, ANSWER, follow } from './helpers/follow-card.ts';
+import { accepted, ANSWER, follow, planWith } from './helpers/follow-card.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 import {
   BOTH_PIECES,
@@ -26,13 +26,13 @@ import {
 
 const ON_CARD = ['C1', 'C2', 'C3'];
 const UNPLANNED: Progress = { plan: null, events: [] };
-const ONE_FINISHED: Progress = { plan: PLAN_OF_THREE, events: TASK_1_FINISHED };
+const ONE_FINISHED: Progress = { plan: planWith(PLAN_OF_THREE), events: TASK_1_FINISHED };
 const ONE_STARTED: Progress = {
-  plan: PLAN_OF_THREE,
+  plan: planWith(PLAN_OF_THREE),
   events: eventsBefore('reviewer 2 r1', follow(PLAN_OF_THREE)),
 };
 const SHARED_PLAN = [taskFor(1, 'C1', 'C2'), taskFor(2, 'C3'), taskFor(3, 'C2')];
-const SHARED: Progress = { plan: SHARED_PLAN, events: TASK_1_FINISHED };
+const SHARED: Progress = { plan: planWith(SHARED_PLAN), events: TASK_1_FINISHED };
 
 const piece = (name: string, ...criteria: string[]): SplitPiece => ({ points: 3, name, criteria });
 
@@ -140,17 +140,17 @@ function reportWith(fields: Fields): DoneHandoff {
 const PLAN_REPORT = reportWith({ plan: 'plan.md' });
 const ANSWER_REPORT = reportWith({ answer: ANSWER, plan: 'plan.md' });
 
-const FIRST_BUILT: Progress = { plan: FIRST_PIECE, events: eventsBefore('tech-lead card r2', SPLIT_WALK) };
-const SECOND_PLANNED: Progress = { plan: BOTH_PIECES, events: eventsBefore('engineer 3 r1', SPLIT_WALK) };
-const DOCS_BEGUN: Progress = { plan: BOTH_PIECES, events: eventsBefore('merge-base', SPLIT_WALK) };
-const ALL_AFTER_DOCS = [...SPLIT_AFTER_DOCS.plan, taskFor(3, 'C2')];
+const FIRST_BUILT: Progress = { plan: planWith(FIRST_PIECE), events: eventsBefore('tech-lead card r2', SPLIT_WALK) };
+const SECOND_PLANNED: Progress = { plan: planWith(BOTH_PIECES), events: eventsBefore('engineer 3 r1', SPLIT_WALK) };
+const DOCS_BEGUN: Progress = { plan: planWith(BOTH_PIECES), events: eventsBefore('merge-base', SPLIT_WALK) };
+const ALL_AFTER_DOCS = [...SPLIT_AFTER_DOCS.plan.tasks, taskFor(3, 'C2')];
 const WALK_AFTER_DOCS = follow(
   SPLIT_AFTER_DOCS.plan,
   { newPlans: { 'tech-lead card r4': ALL_AFTER_DOCS } },
   SPLIT_AFTER_DOCS.events,
 );
 const FIX_BEGUN = {
-  plan: ALL_AFTER_DOCS,
+  plan: planWith(ALL_AFTER_DOCS),
   events: WALK_AFTER_DOCS.events.slice(
     0,
     SPLIT_AFTER_DOCS.events.length + WALK_AFTER_DOCS.order.indexOf('reviewer card r2'),
@@ -252,7 +252,7 @@ for (const [what, after, handoff, note, progress, problem] of [
   ],
   [
     'a task over two pieces once a fix of the whole card has begun, with no docs since the split',
-    [...FIX_BEGUN.plan, taskFor(4, 'C1', 'C2')],
+    [...FIX_BEGUN.plan.tasks, taskFor(4, 'C1', 'C2')],
     ANSWER_REPORT,
     QUESTION,
     FIX_BEGUN,
@@ -260,7 +260,7 @@ for (const [what, after, handoff, note, progress, problem] of [
   ],
   [
     'a task over two pieces, when only the work on the whole card from before the split is there',
-    [...SPLIT_AFTER_DOCS.plan, taskFor(3, 'C1', 'C2')],
+    [...SPLIT_AFTER_DOCS.plan.tasks, taskFor(3, 'C1', 'C2')],
     ANSWER_REPORT,
     QUESTION,
     SPLIT_AFTER_DOCS,
@@ -294,11 +294,11 @@ for (const covered of [['C1', 'C2'], ['C2']]) {
     const split: CardEvent = { kind: 'round', handoff: reportWith(SHARED_SPLIT), startCommit: 'c1', endCommit: 'c2' };
     const events = [...TASK_1_FINISHED, split];
     for (const name of ['engineer', 'reviewer']) {
-      const step = roleAfter({ plan, events });
+      const step = roleAfter({ plan: planWith(plan), events });
       assert.equal(step.role, name);
       events.push({ kind: 'round', ...accepted(step) });
     }
-    const progress = { plan, events };
+    const progress = { plan: planWith(plan), events };
     assert.equal(problemOf(plan, PLAN_REPORT, PLAN_PIECE, progress), 'no task of the piece Quoting covers C2');
     assert.equal(problemOf([...plan, taskFor(3, 'C2')], PLAN_REPORT, PLAN_PIECE, progress), null);
   });

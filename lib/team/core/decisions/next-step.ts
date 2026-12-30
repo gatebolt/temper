@@ -98,7 +98,7 @@ export function nextStep({ plan, events }: Progress): Step {
     reason,
     answers,
     isFromSplit: isFromSplit(events, step.task),
-    isWithoutTests: isPlannedWithoutTests(plan, step.task),
+    isWithoutTests: isPlannedWithoutTests(plan?.tasks ?? null, step.task),
     cardSplit,
     builtAs: builtAsIn(events),
     rootCause: rootCauseIn(events),
@@ -122,12 +122,13 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   const planning = planningStep(events);
   if (planning !== null) return planning;
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
+  const { tasks } = plan;
   return (
     commentsStep(events) ??
-    taskStep(plan, events) ??
+    taskStep(tasks, events) ??
     pieceStep({ plan, events }) ??
-    changesStep(plan, events) ??
-    cardFixStep(plan, events) ??
+    changesStep(tasks, events) ??
+    cardFixStep(tasks, events) ??
     docsStep(events) ??
     qaStep(events) ??
     checkStep(events) ?? { kind: 'land' }
@@ -166,9 +167,9 @@ function commentsStep(events: Events): Step | null {
   };
 }
 
-function taskStep(plan: readonly PlanTask[], events: Events): Step | null {
+function taskStep(tasks: readonly PlanTask[], events: Events): Step | null {
   const dropped = droppedTasks(events);
-  for (const planned of plan.filter(({ n }) => !dropped.has(n))) {
+  for (const planned of tasks.filter(({ n }) => !dropped.has(n))) {
     const step =
       lastRound(events, 'engineer', planned.n) === null
         ? engineerStep(events, planned.n, taskEngineer(planned), NO_NOTE)
@@ -183,14 +184,14 @@ function pieceStep(progress: Progress): Step | null {
   return piece === null ? null : cardStep(progress.events, 'tech-lead', (round) => planPieceNote(piece, round));
 }
 
-function changesStep(plan: readonly PlanTask[], events: Events): Step | null {
+function changesStep(tasks: readonly PlanTask[], events: Events): Step | null {
   const asked = changesToMake(events);
   if (asked === null || !isLater(asked, lastRound(events, 'engineer', 'card'))) return null;
-  return engineerStep(events, 'card', cardEngineer(plan), (round) => changesNote(asked, round));
+  return engineerStep(events, 'card', cardEngineer(tasks), (round) => changesNote(asked, round));
 }
 
-function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
-  return fixOrReviewStep(events, 'card', cardEngineer(plan));
+function cardFixStep(tasks: readonly PlanTask[], events: Events): Step | null {
+  return fixOrReviewStep(events, 'card', cardEngineer(tasks));
 }
 
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {

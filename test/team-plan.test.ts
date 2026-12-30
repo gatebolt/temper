@@ -13,6 +13,7 @@ import {
   splitTaskProblem,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
+import { planWith } from './helpers/follow-card.ts';
 
 const AGAINST = {
   cardType: 'story',
@@ -35,7 +36,7 @@ const WHOLE = task(1, MODEL, FILES, TESTS, CRITERIA);
 test('readPlan: a task heading in an HTML comment is skipped', () => {
   const read = readPlan(`<!-- ### Task 2: later -->\n${WHOLE}\n<!--\nTask two: later\n-->`, AGAINST);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.equal(read.length, 1);
+  assert.equal(read.tasks.length, 1);
 });
 
 test('readPlan: each task is read, with free text around its fixed lines', () => {
@@ -58,33 +59,36 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
     '- Criteria: C2',
     '',
   ].join('\n');
-  assert.deepEqual(readPlan(markdown, AGAINST), [
-    {
-      n: 1,
-      name: 'the writer',
-      model: 'Haiku',
-      reason: 'one small file',
-      files: ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts'],
-      tests: ['test/csv.test.ts'],
-      criteria: ['C1'],
-    },
-    {
-      n: 2,
-      name: 'the button',
-      model: 'Opus',
-      reason: 'the hard part',
-      files: ['lib/csv.ts', 'test/csv.test.ts'],
-      tests: ['test/csv.test.ts'],
-      criteria: ['C2'],
-    },
-  ]);
+  assert.deepEqual(
+    readPlan(markdown, AGAINST),
+    planWith([
+      {
+        n: 1,
+        name: 'the writer',
+        model: 'Haiku',
+        reason: 'one small file',
+        files: ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts'],
+        tests: ['test/csv.test.ts'],
+        criteria: ['C1'],
+      },
+      {
+        n: 2,
+        name: 'the button',
+        model: 'Opus',
+        reason: 'the hard part',
+        files: ['lib/csv.ts', 'test/csv.test.ts'],
+        tests: ['test/csv.test.ts'],
+        criteria: ['C2'],
+      },
+    ]),
+  );
 });
 
 test('readAcceptedPlan: an accepted plan is read, whatever the design and the criteria are by now', () => {
   const accepted = task(1, MODEL, '- Files: not/in/the/design.ts', NO_TESTS, '- Criteria: C9');
   const read = readAcceptedPlan(accepted);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual([read[0].files, read[0].criteria], [['not/in/the/design.ts'], ['C9']]);
+  assert.deepEqual([read.tasks[0].files, read.tasks[0].criteria], [['not/in/the/design.ts'], ['C9']]);
   assert.ok('refused' in readAcceptedPlan('# Plan'));
 });
 
@@ -92,15 +96,15 @@ test('readPlan: a card with no design takes any file', () => {
   const anywhere = task(1, MODEL, '- Files: any/where.ts', '- Tests: any/where.ts', CRITERIA);
   const read = readPlan(anywhere, { ...AGAINST, designFiles: null });
   assert.ok(!('refused' in read));
-  assert.deepEqual(read[0].files, ['any/where.ts']);
+  assert.deepEqual(read.tasks[0].files, ['any/where.ts']);
 });
 
 test("readPlan: a test file named only under Tests is one of the task's files", () => {
   const plan = task(1, MODEL, '- Files: src/cli.ts', '- Tests: test/cli.test.ts', CRITERIA);
   const read = readPlan(plan, { ...AGAINST, designFiles: ['src/cli.ts', 'test/cli.test.ts'] });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual(read[0].files, ['src/cli.ts', 'test/cli.test.ts']);
-  assert.deepEqual(read[0].tests, ['test/cli.test.ts']);
+  assert.deepEqual(read.tasks[0].files, ['src/cli.ts', 'test/cli.test.ts']);
+  assert.deepEqual(read.tasks[0].tests, ['test/cli.test.ts']);
 });
 
 test('readPlan: fenced lines and prose about a task are ignored', () => {
@@ -116,7 +120,7 @@ test('readPlan: fenced lines and prose about a task are ignored', () => {
   ];
   const read = readPlan(task(1, MODEL, FILES, TESTS, CRITERIA, ...fenced, 'Task 1 writes the rows.'), AGAINST);
   assert.ok(!('refused' in read));
-  assert.deepEqual([read.length, read[0].files], [1, ['lib/csv.ts', 'test/csv.test.ts']]);
+  assert.deepEqual([read.tasks.length, read.tasks[0].files], [1, ['lib/csv.ts', 'test/csv.test.ts']]);
 });
 
 const HEADING = 'a task heading is "### Task N: <name>"';
@@ -218,7 +222,7 @@ test('readPlan: a criterion that a task may name need not be covered', () => {
   const onlyFirst = task(1, MODEL, FILES, TESTS, '- Criteria: C1');
   const read = readPlan(onlyFirst, { ...AGAINST, mustCover: ['C1'] });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual(read[0].criteria, ['C1']);
+  assert.deepEqual(read.tasks[0].criteria, ['C1']);
 });
 
 test('readPlan: an unclosed code block is refused, not silently skipped', () => {
@@ -230,7 +234,7 @@ test('readPlan: an unclosed code block is refused, not silently skipped', () => 
 test("readPlan: a chore's task with no tests reads as an empty list", () => {
   const read = readPlan(task(1, MODEL, FILES, NO_TESTS, CRITERIA), { ...AGAINST, cardType: 'chore' });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual(read[0].tests, []);
+  assert.deepEqual(read.tasks[0].tests, []);
 });
 
 test('readPlan: the lines the Tech lead is shown are read once filled in', () => {
@@ -241,7 +245,7 @@ test('readPlan: the lines the Tech lead is shown are read once filled in', () =>
     .replace('<test file>, <test file>', 'test/csv.test.ts');
   const read = readPlan(filled, AGAINST);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-  assert.deepEqual(read[0].files, ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts']);
+  assert.deepEqual(read.tasks[0].files, ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts']);
 });
 
 function planned(n: number, changes: Partial<PlanTask> = {}): PlanTask {
@@ -364,6 +368,6 @@ for (const cardType of ['story', 'improvement', 'bug'] as const) {
       '### Task 2: the setup\n- Model: Haiku — two lines\n- Files: lib/old.ts\n- Tests: none\n- Criteria: C2';
     const read = readPlan(`${WHOLE}\n${setup}`, { ...AGAINST, cardType });
     assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-    assert.deepEqual(read[1].tests, []);
+    assert.deepEqual(read.tasks[1].tests, []);
   });
 }

@@ -16,6 +16,7 @@ import { commitFiles, git } from './helpers/card-repo.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { eventsBefore, FIRST_PIECE, followSplit, splitInto } from './helpers/split-card.ts';
 import { waitFor } from './helpers/wait-for.mjs';
+import { planWith } from './helpers/follow-card.ts';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -297,7 +298,7 @@ test('a secret in a landing failure is not in PROGRESS, also when the text is cu
 
 const ON_CARD = { o: { secrets: () => [SECRET] }, card: { ticket: 'KAN-1' }, branch: BRANCH };
 const piecesAfter = (events) =>
-  placeOnCard(ON_CARD, { progress: { plan: FIRST_PIECE, events }, now: { kind: 'temper' }, next: null }).pieces;
+  placeOnCard(ON_CARD, { progress: { plan: planWith(FIRST_PIECE), events }, now: { kind: 'temper' }, next: null }).pieces;
 
 test('the sub-tickets are on the card once they are made, and a card that is not split has none', () => {
   const walk = followSplit();

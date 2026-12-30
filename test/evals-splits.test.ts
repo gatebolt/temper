@@ -260,13 +260,14 @@ function refusalOf(dir: string, { progress }: Started, { report, plan }: Work): 
   const pieces = piecesPlannedBy(handoff, invocation.note, progress);
   const criteria = criteriaOfPlan(progress, facts.criteria);
   const mustCover = pieces === null ? criteria : [];
-  const tasks = readPlan(plan, { cardType: 'story', designFiles: facts.designFiles, criteria, mustCover });
-  if ('refused' in tasks) return tasks.refused;
+  const read = readPlan(plan, { cardType: 'story', designFiles: facts.designFiles, criteria, mustCover });
+  if ('refused' in read) return read.refused;
+  const { tasks } = read;
   const split = splitOf(invocation.note, handoff.fields);
   return (
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
-    (split === null ? null : splitTaskProblem(progress.plan ?? [], tasks, split)) ??
+    (split === null ? null : splitTaskProblem(progress.plan?.tasks ?? [], tasks, split)) ??
     (pieces === null ? null : pieceTasksProblem(tasks, pieces))
   );
 }

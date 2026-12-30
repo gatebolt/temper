@@ -4,7 +4,7 @@ import type { ContextSize } from './core/context-size.ts';
 import { droppedTasks, finishedTasks } from './core/decisions/history.ts';
 import { percentOf, warnsAt } from './core/memory-limit.ts';
 import { atLineStart } from './core/parties.ts';
-import type { PlanTask } from './core/plan.ts';
+import type { Plan } from './core/plan.ts';
 import { splitOf } from './core/roles/tech-lead.ts';
 import { estimatesInWords } from './core/task-estimate.ts';
 import {
@@ -94,14 +94,14 @@ function blockOf(
 export function estimatesFor(
   { o, card }: RoleWork,
   { progress, worktree }: OnTeam,
-  plan: readonly PlanTask[] | undefined,
+  plan: Plan | undefined,
 ): string | null {
   if (plan === undefined) return null;
   try {
     const { events } = progress;
     const finished = finishedTasks({ plan, events });
     const dropped = droppedTasks(events);
-    const toBuild = plan.filter((task) => !finished.includes(task) && !dropped.has(task.n));
+    const toBuild = plan.tasks.filter((task) => !finished.includes(task) && !dropped.has(task.n));
     return estimatesInWords(toBuild, worktree.fileSizesAt('HEAD'), o.limits.contextTokens);
   } catch (err) {
     o.post(`${card.ticket} watch: note — the size of its tasks is not on the card: ${reasonOf(err, o)}`);

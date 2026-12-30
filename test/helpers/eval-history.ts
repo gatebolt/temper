@@ -9,7 +9,7 @@ import { splitToMake } from '../../lib/team/core/decisions/pieces.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
-import { readPlan, type PlanTask } from '../../lib/team/core/plan.ts';
+import { readPlan, type Plan } from '../../lib/team/core/plan.ts';
 import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
 import { noTestsPlannedNotes } from '../../lib/team/round.ts';
 import { LABEL } from '../../lib/workflow.ts';
@@ -79,7 +79,7 @@ function subTicketsOf(evalCase: EvalCase): string[] {
 }
 
 // The plan of a split card covers only the pieces that are planned.
-function planIn(workspace: string, evalCase: EvalCase): PlanTask[] | null {
+function planIn(workspace: string, evalCase: EvalCase): Plan | null {
   const { invocation, facts } = evalCase;
   const file = join(workspace, '.scratch', invocation.slug, 'plan.md');
   if (!existsSync(file)) return null;
@@ -106,7 +106,7 @@ export function startAfterScaffold(dir: string): CaseStart {
     engineer: facts.designFiles!,
     'tech-writer': ['README.md'],
   };
-  let known: PlanTask[] | null = null;
+  let known: Plan | null = null;
   const labels = invocation.docsOnly ? [LABEL.docsOnly] : [];
   const events: CardEvent[] = eventsAtStart({ type: invocation.cardType, labels });
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {

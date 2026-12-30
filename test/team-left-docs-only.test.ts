@@ -27,6 +27,7 @@ import {
   twoTasks,
   type Outcome,
   type Script,
+  planWith,
 } from './helpers/follow-card.ts';
 import { answers, asks } from './helpers/split-card.ts';
 
@@ -231,7 +232,7 @@ test('red CI and a comment after it are both told, the failure first', () => {
 
 test('every step of the team has what stood open, also after a later comment', () => {
   const { events, roleSteps } = goOn([...CHECK_BLOCKED, LEFT]);
-  const again = roleAfter([...events, commented(WHY)], twoTasks);
+  const again = roleAfter([...events, commented(WHY)], planWith(twoTasks));
   assert.equal(nameOf(again), 'tech-lead card r2');
   const open = leftOpenIn([...CHECK_BLOCKED, LEFT]);
   assert.equal(open?.length, 1);

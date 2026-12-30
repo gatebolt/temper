@@ -1,7 +1,7 @@
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
 import { DASH, repoPath } from './line-format.ts';
-import type { CardType, Model, Refusal, TaskRef } from './types.ts';
+import type { CardType, DocsCriterion, Model, Refusal, TaskRef } from './types.ts';
 
 export type PlanTask = {
   n: number;
@@ -12,6 +12,8 @@ export type PlanTask = {
   tests: string[];
   criteria: string[];
 };
+
+export type Plan = { tasks: readonly PlanTask[]; docsCriteria: readonly DocsCriterion[] };
 
 // Tasks may name any of `criteria`, and together must cover those in `mustCover`.
 type PlanAgainst = {
@@ -45,19 +47,20 @@ const MARKUP = /[`*]/;
 const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
-export function readPlan(markdown: string, against: PlanAgainst): PlanTask[] | Refusal {
-  const tasks = readAcceptedPlan(markdown);
-  if ('refused' in tasks) return tasks;
+export function readPlan(markdown: string, against: PlanAgainst): Plan | Refusal {
+  const plan = readAcceptedPlan(markdown);
+  if ('refused' in plan) return plan;
+  const { tasks } = plan;
   const problem =
     noTestsProblem(tasks, against.cardType) ??
     designProblem(tasks, against.designFiles) ??
     unknownCriterionProblem(tasks, against.criteria) ??
     coverageProblem(tasks, against.mustCover);
-  return problem === null ? tasks : { refused: problem };
+  return problem === null ? plan : { refused: problem };
 }
 
 // The card can have changed since a plan was accepted, so it is not held against the card again.
-export function readAcceptedPlan(markdown: string): PlanTask[] | Refusal {
+export function readAcceptedPlan(markdown: string): Plan | Refusal {
   const sections = readSections(markdown);
   if ('refused' in sections) return sections;
   const numbering = numberingProblem(sections);
@@ -68,7 +71,7 @@ export function readAcceptedPlan(markdown: string): PlanTask[] | Refusal {
     if ('refused' in task) return task;
     tasks.push(task);
   }
-  return tasks;
+  return { tasks, docsCriteria: [] };
 }
 
 export function isPlannedWithoutTests(plan: readonly PlanTask[] | null, task: TaskRef): boolean {

@@ -215,7 +215,7 @@ function settledTasks(progress: Progress): ReadonlySet<number> {
 function tasksOf({ plan, events }: Progress, split: CardSplit, index: number, { plannedAt }: Track): PlanTask[] {
   if (plannedAt === null) return [];
   const end = endOf(events, plannedAt);
-  const tasks = end === null ? (plan ?? []) : startedTasks({ plan, events: events.slice(0, end) });
+  const tasks = end === null ? (plan?.tasks ?? []) : startedTasks({ plan, events: events.slice(0, end) });
   const before = new Set(finishedTasks({ plan, events: events.slice(0, split.at) }).map(({ n }) => n));
   return tasks.filter(({ n, criteria }) => !before.has(n) && isWithin(criteria, split.pieces[index]));
 }

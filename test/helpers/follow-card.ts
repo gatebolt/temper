@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import type { AcceptedRound, BuiltAsEvent, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
-import type { PlanTask } from '../../lib/team/core/plan.ts';
+import type { Plan, PlanTask } from '../../lib/team/core/plan.ts';
 import type {
   Answered,
   CommentAnswer,
+  DocsCriterion,
   DoneHandoff,
   Fields,
   Finding,
@@ -16,11 +17,12 @@ import type {
 } from '../../lib/team/core/types.ts';
 import { assertGoesOnTheSame } from './going-on.ts';
 
+export type Planned = Plan | readonly PlanTask[];
 export type Outcome = Partial<Pick<DoneHandoff, 'fields' | 'findings' | 'previous'>>;
 export type Script = {
   rounds?: Record<string, Outcome>;
   landings?: LandingFailure[];
-  newPlans?: Record<string, PlanTask[]>;
+  newPlans?: Record<string, Planned>;
 };
 export type AskUser = Extract<Step, { kind: 'ask-user' }>;
 type ForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'wait-for-sub-ticket' }>;
@@ -30,6 +32,12 @@ export function planned(n: number, model: Model): PlanTask {
   const file = `lib/part-${n}.ts`;
   return { n, name: `Part ${n}`, model, reason: `why task ${n} gets ${model}`, files: [file], tests: [], criteria: [] };
 }
+
+export function planWith(tasks: readonly PlanTask[], docsCriteria: readonly DocsCriterion[] = []): Plan {
+  return { tasks, docsCriteria };
+}
+
+const asPlan = (planned: Planned): Plan => ('tasks' in planned ? planned : planWith(planned));
 
 export const oneTask = [planned(1, 'Sonnet')];
 export const twoTasks = [planned(1, 'Haiku'), planned(2, 'Opus')];
@@ -157,9 +165,9 @@ export function eventAfter(
 
 // The script says what a round or a landing came to, if it did not pass, and which decision changed the plan.
 // `before` is what the card has been through already, which is not in the order.
-export function follow(plan: PlanTask[], script: Script = {}, before: readonly CardEvent[] = []): Walk {
+export function follow(plan: Planned, script: Script = {}, before: readonly CardEvent[] = []): Walk {
   const landings = [...(script.landings ?? [])];
-  let newestPlan = plan;
+  let newestPlan = asPlan(plan);
   const walk: Walk = { order: [], roleSteps: [], events: [...before], asked: null };
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
@@ -173,7 +181,7 @@ export function follow(plan: PlanTask[], script: Script = {}, before: readonly C
     assert.ok(step.kind !== 'ask-question', 'no role of a script asks a question');
     if (step.kind === 'run') walk.roleSteps.push(step);
     walk.events.push(eventAfter(step, script, step.kind === 'land' ? landings.shift() : undefined));
-    newestPlan = script.newPlans?.[nameOf(step)] ?? newestPlan;
+    newestPlan = asPlan(script.newPlans?.[nameOf(step)] ?? newestPlan);
   }
   return walk;
 }

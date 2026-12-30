@@ -32,6 +32,7 @@ import {
   testedAs,
   twoTasks,
   type Script,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
@@ -60,7 +61,7 @@ function after(events: readonly CardEvent[], plan: Progress['plan']): Step {
   assertGoesOnTheSame({ plan, events });
   return step;
 }
-function roleAfter(events: readonly CardEvent[], plan: Progress['plan'] = twoTasks): RoleStep {
+function roleAfter(events: readonly CardEvent[], plan: Progress['plan'] = planWith(twoTasks)): RoleStep {
   const step = after(events, plan);
   assert.ok(step.kind === 'run', step.kind);
   return step;
@@ -404,7 +405,7 @@ test('no finished task is opened again for a change', () => {
 });
 
 test('the Engineer is said to be next while the Tech lead reads the comments', () => {
-  const next = turnAfter({ plan: twoTasks, events: BEFORE_TECH_LEAD }, roleAfter(BEFORE_TECH_LEAD));
+  const next = turnAfter({ plan: planWith(twoTasks), events: BEFORE_TECH_LEAD }, roleAfter(BEFORE_TECH_LEAD));
   assert.ok(next?.kind === 'run');
   assert.equal(nameOf(next), 'engineer card r1');
 });

@@ -13,6 +13,7 @@ import { cardOnBranch } from './helpers/going-on.ts';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
 import { eventsBefore, FIRST_PIECE, followSplit, splitInto } from './helpers/split-card.ts';
 import { tempDir } from './helpers/temp-dir.ts';
+import { planWith } from './helpers/follow-card.ts';
 
 const TOKEN = 'tok-owner';
 const SECRET = 'hunter2-secret';
@@ -33,7 +34,7 @@ afterEach(() => Promise.all(open.splice(0).map((fake) => fake.close())));
 // The Tech lead's report is accepted, and the Engineer has not started. Another name of a piece is another split.
 function justSplit(...pieces) {
   const script = pieces.length === 0 ? {} : { rounds: { 'tech-lead card r1': { fields: splitInto(...pieces) } } };
-  return cardOnBranch({ plan: FIRST_PIECE, events: eventsBefore('engineer 1 r1', followSplit(script)) }).progress;
+  return cardOnBranch({ plan: planWith(FIRST_PIECE), events: eventsBefore('engineer 1 r1', followSplit(script)) }).progress;
 }
 
 function splitAgain() {

@@ -37,7 +37,7 @@ function criteriaProblem(pieces: readonly SplitPiece[], { criteria, progress }: 
 // Finished once every task that covers it is.
 function finishedCriteria(progress: Progress): Set<string> {
   const finished = finishedTasks(progress);
-  const open = new Set((progress.plan ?? []).filter((task) => !finished.includes(task)).flatMap(criteriaOfTask));
+  const open = new Set((progress.plan?.tasks ?? []).filter((task) => !finished.includes(task)).flatMap(criteriaOfTask));
   return new Set(finished.flatMap(criteriaOfTask).filter((id) => !open.has(id)));
 }
 
