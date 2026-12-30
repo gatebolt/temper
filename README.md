@@ -2015,7 +2015,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 49 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 53 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2024,7 +2024,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 147 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 159 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

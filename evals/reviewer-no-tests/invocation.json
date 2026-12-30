@@ -1,0 +1,33 @@
+{
+  "invocation": {
+    "role": "reviewer",
+    "ticket": "EVAL-54",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-reviewer-no-tests",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "no-tests-planned",
+        "to": "reviewer",
+        "about": {
+          "role": "reviewer",
+          "task": 1,
+          "round": 1
+        }
+      }
+    ],
+    "notePath": ".scratch/shout-flag/notes/eval-reviewer-no-tests.md",
+    "reviewRange": "review-from..review-to",
+    "engineerHandoff": ".scratch/shout-flag/handoffs/1.engineer.r1.scaffold.md",
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["package.json", "src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}
