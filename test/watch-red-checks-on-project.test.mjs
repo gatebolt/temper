@@ -164,6 +164,16 @@ describe('the checks stay red', () => {
   });
 });
 
+test('the user takes the Bug card out of the project: it stays out, and the user is asked', async () => {
+  const t = await withBug();
+  const { relations } = fake.state;
+  relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks.bug.id), 1);
+  await t.move('lastQa', 'Done');
+  await polls(t, 3);
+  assert.deepEqual([(await bugsOf(t)).map(({ parentId }) => parentId), t.columnNow('init')], [[null], 'Blocked']);
+  assert.match(t.needsYou('init')[0], /\[KAN-4: Red checks \S.*\]\(\S+\) is for them, but is not a part of this project any more/);
+});
+
 describe('the user adds a ticket of their own', () => {
   test('after the question, and moves the Initiative to Ready: a draft until it is Done, and no second question', async () => {
     const t = await withBug();

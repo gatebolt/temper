@@ -164,6 +164,27 @@ describe('while the gates run', () => {
     });
   }
 
+  for (const [state, column] of [['MERGED', 'Done'], ['CLOSED', 'Backlog']]) {
+    test(`the last pull request is ${state.toLowerCase()} and its branch deleted: the branch is not made again`, async () => {
+      const t = await overProject();
+      await poll(t);
+      const ranBefore = t.gatesRan();
+      push(t, { 'main.txt': 'main\n' }, 'main');
+      const real = t.fetch;
+      let isDone = false;
+      t.fetch = async (...request) => {
+        if (t.gatesRan() > ranBefore && !isDone) {
+          isDone = true;
+          setPullRequest(t, 1, { state });
+          inRemote(t, 'update-ref', '-d', `refs/heads/${PROJECT}`);
+        }
+        return real(...request);
+      };
+      await polls(t, 3);
+      assert.deepEqual([isDone, tipOf(t), t.columnNow('init')], [true, null, column]);
+    });
+  }
+
   test('temper is stopped: nothing is pushed, and it tries again after the start', async () => {
     const t = await runningProject();
     push(t, { 'main.txt': 'main\n' }, 'main');

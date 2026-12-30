@@ -110,12 +110,30 @@ describe('what the user changes by hand stays', () => {
     assert.deepEqual([await t.columnOf(id), await t.columnOf(t.ids.qa)], ['Backlog', 'Done']);
   });
 
-  test('its type', async () => {
+  test('its type, its parent and its link, each taken off or changed', async () => {
     const t = await project();
     const { id } = await t.make();
     await t.usersBoard.unlabel(id, 'type:chore');
+    fake.state.relations.splice(0);
+    await t.make();
+    const [{ type, parentId }, ...others] = await t.made();
+    assert.deepEqual([type, parentId, others], [null, null, []]);
+    assert.deepEqual((await t.usersBoard.getCard(t.ids.qa)).blockedBy, []);
     await t.usersBoard.label(id, 'type:bug');
     await t.make();
     assert.deepEqual((await t.made()).map(({ labels }) => labels), [['type:bug']]);
+  });
+
+  test('the column of a half-made card, which still gets its type and its links', async () => {
+    const t = await project();
+    atEachWrite(t, async () => { throw new TypeError('ECONNREFUSED'); });
+    while ((await t.made()).length === 0) await t.make().catch(() => {});
+    t.fetch = globalThis.fetch;
+    const [{ id }] = await t.made();
+    await t.usersBoard.moveCard(id, 'Grilling');
+    fake.state.activity.findLast(({ type }) => type === 'status_changed').userId = 'u_alice';
+    await t.make();
+    const [{ type, parentId, column }] = await t.made();
+    assert.deepEqual([type, parentId, column], ['chore', t.ids.init, 'Grilling']);
   });
 });

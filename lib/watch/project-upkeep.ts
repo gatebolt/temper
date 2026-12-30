@@ -5,10 +5,10 @@ import { commitOf, hasTwoParents, isInBranch } from '../githost/mirror.ts';
 import { askMain, gatesOnCommit, withItsError } from '../main-gates.ts';
 import { Aborted } from '../scratch-gates.ts';
 import { withDetails } from '../team/core/decisions/stops.ts';
-import { isMainCardOf, mainCardText, mainMarker, markerIn, type WhyApart } from '../team/core/project/made-cards.ts';
-import { qaCardOf } from '../team/core/project/tree.ts';
-import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
-import { mergeCommits } from '../team/mirror-git.ts';
+import { isMainCardOf, mainCardText, type WhyApart } from '../team/core/project/made-cards.ts';
+import { isProjectOver, qaCardOf } from '../team/core/project/tree.ts';
+import { isInPlace, makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
+import { branchesOnGithub, mergeCommits } from '../team/mirror-git.ts';
 import { redactedAll } from '../team/session-result.ts';
 import { COLUMN, isInPausedTree } from '../workflow.ts';
 import { besideLanding } from './beside-landing.ts';
@@ -36,8 +36,11 @@ export async function bringMainIn(on: OnBranch, isOver: boolean): Promise<MainIn
   // GitHub can have merged a ticket since the poll began.
   host.fetch();
   const { mirror } = host;
-  if (isInBranch(mirror, main, branch)) return { kind: 'in' };
   const chore = ctx.cards.find((card) => isMainCardOf(initiative.ticket, card) && card.column !== COLUMN.done);
+  if (isInBranch(mirror, main, branch)) {
+    if (chore !== undefined) await letGoOfHalfMade(ctx, chore);
+    return { kind: 'in' };
+  }
   if (chore !== undefined) return finishChore(on, chore);
   const hasNothingNew = hasTwoParents(mirror, branch) || isInBranch(mirror, branch, main);
   if (!isOver && hasNothingNew) return { kind: 'in' };
@@ -71,10 +74,7 @@ async function mergeMain(on: OnBranch, sides: { mine: string; newest: string }):
     if (err instanceof Aborted) return { kind: 'next-poll' };
     throw err;
   }
-  // The gates can run for long, and the user may have paused the project or taken it back.
-  await refresh(ctx);
-  const newest = ctx.cards.find(({ id }) => id === initiative.id);
-  if (newest === undefined || !isProjectToFollow(newest, ctx.cards)) return { kind: 'next-poll' };
+  if (!(await isAsBefore(on, sides.mine))) return { kind: 'next-poll' };
   switch (together.kind) {
     case 'green':
       return pushMerge(on, merge.commit);
@@ -83,6 +83,16 @@ async function mergeMain(on: OnBranch, sides: { mine: string; newest: string }):
     case 'cannot':
       return together;
   }
+}
+
+// The gates can run for long. The user may have paused the project, taken it back or merged it, and a push to a branch
+// that is gone would make it again.
+async function isAsBefore({ ctx, initiative, branch }: OnBranch, tip: string): Promise<boolean> {
+  await refresh(ctx);
+  const newest = ctx.cards.find(({ id }) => id === initiative.id);
+  if (newest === undefined || !isProjectToFollow(newest, ctx.cards)) return false;
+  ctx.host.fetch();
+  return branchesOnGithub(ctx).includes(branch) && commitOf(ctx.host.mirror, branch) === tip;
 }
 
 async function gatesTogether({ o, ctx, initiative, branch }: OnBranch, commit: string): Promise<Together> {
@@ -122,7 +132,7 @@ async function makeChore(on: OnBranch, mainCommit: string, why: WhyApart): Promi
   const { o, ctx, initiative, branch } = on;
   const { cards, main } = ctx;
   const { ticket } = initiative;
-  const isForCommit = (card: Card) => markerIn(card.description) === mainMarker(ticket, mainCommit);
+  const isForCommit = (card: Card) => isMainCardOf(ticket, card, mainCommit);
   const done = cards.find((card) => isForCommit(card) && card.column === COLUMN.done);
   if (done !== undefined) {
     const what = `${redactedCardLink(o, ctx, done)} is Done, but ${main} still does not go into this project`;
@@ -139,11 +149,25 @@ async function makeChore(on: OnBranch, mainCommit: string, why: WhyApart): Promi
 }
 
 async function finishChore(on: OnBranch, chore: Card): Promise<MainIn> {
+  const { o, ctx, initiative, branch } = on;
   if (mayBeHalfMade(chore)) {
-    await makeCardOnce(on.ctx.board, wantedChore(on, { ...chore, isIt: ({ id }) => id === chore.id }));
-    on.ctx.dirty = true;
+    await makeCardOnce(ctx.board, wantedChore(on, { ...chore, isIt: ({ id }) => id === chore.id }));
+    await refresh(ctx);
   }
-  return { kind: 'has-ticket' };
+  if (!isProjectOver(initiative, ctx.cards)) return { kind: 'has-ticket' };
+  // An open card of the project would keep it from being over.
+  return {
+    kind: 'cannot',
+    happened: `${redactedCardLink(o, ctx, chore)} is to bring ${ctx.main} into this project, but is not a part of it any more.`,
+    toPutRight: `Put that card back under this one, or merge ${ctx.main} into \`${branch}\` and push it`,
+  };
+}
+
+// Somebody else has brought main in, and the project would wait for ever for a card that never starts.
+async function letGoOfHalfMade(ctx: Ctx, chore: Card): Promise<void> {
+  if (!mayBeHalfMade(chore) || (await isInPlace(ctx.board, chore))) return;
+  await ctx.board.moveCard(chore.id, COLUMN.done, `Nothing is left to do: ${ctx.main} is in the project already`);
+  ctx.dirty = true;
 }
 
 function wantedChore(

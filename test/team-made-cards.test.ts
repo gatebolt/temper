@@ -6,9 +6,6 @@ import {
   isMainCardOf,
   isRedChecksOn,
   mainCardText,
-  mainMarker,
-  markerIn,
-  redChecksMarker,
   redChecksText,
   type WhyApart,
 } from '../lib/team/core/project/made-cards.ts';
@@ -20,19 +17,31 @@ const textOf = (why: WhyApart) =>
 const landed = (description: string) => `PR: https://github.com/o/app/pull/7\n\n${description}`;
 
 describe('the marker of a card that temper made', () => {
-  test('is its first line, also once the link of its pull request stands above it', () => {
-    const { description } = textOf(CONFLICT);
-    for (const text of [description, landed(description), `\n\n${description}`])
-      assert.equal(markerIn(text), 'Main into KAN-1, at 1a2b3c4d5e6f');
-    assert.equal(mainMarker('KAN-1', COMMIT), markerIn(description));
-    assert.equal(markerIn(''), '');
+  const { description } = textOf(CONFLICT);
+  const log = 'Main into KAN-1, at 1a2b3c4d5e6f';
+
+  test('is found with other text above it, and with a code block that is never closed', () => {
+    const texts = [
+      description,
+      landed(description),
+      `Take care of the short link.\n\n${description}`,
+      `${description}\n\n\`\`\`\nmy notes`,
+      `${description}\n\n~~~\nmy notes`,
+    ];
+    for (const text of texts) {
+      assert.equal(isMainCardOf('KAN-1', { description: text }), true, text);
+      assert.equal(isMainCardOf('KAN-1', { description: text }, COMMIT), true, text);
+      assert.equal(isMainCardOf('KAN-1', { description: text }, 'f'.repeat(40)), false, text);
+    }
   });
 
   test('is of one project only', () => {
-    const { description } = textOf(CONFLICT);
-    assert.equal(isMainCardOf('KAN-1', { description: landed(description) }), true);
     for (const other of ['KAN-11', 'KAN', 'APP-1']) assert.equal(isMainCardOf(other, { description }), false);
-    assert.equal(isMainCardOf('KAN-1', { description: `See this:\n${description}` }), false);
+  });
+
+  test('does not count inside a log, a quote or a sentence', () => {
+    for (const text of ['', `\`\`\`text\n${log}\n\`\`\``, `~~~\n${log}`, `> ${log}`, `See "${log}"`, `${log}7`])
+      assert.equal(isMainCardOf('KAN-1', { description: text }), false, text);
   });
 });
 
@@ -119,7 +128,10 @@ describe('the Bug card of red checks on the last pull request', () => {
     const { description } = textOfRed();
     const card = { description: landed(description) };
     assert.deepEqual([isRedChecksOn(44, card), isRedChecksOn(4, card), isRedChecksOn(444, card)], [true, false, false]);
-    assert.equal(markerIn(card.description), redChecksMarker(44, COMMIT));
+    assert.deepEqual([isRedChecksOn(44, card, COMMIT), isRedChecksOn(44, card, 'f'.repeat(40))], [true, false]);
+    assert.equal(isRedChecksOn(44, { description: `My note.\n\n${description}` }), true);
+    const quoted = { description: 'A card.\n\n```text\nRed checks on pull request 44, at 1a2b3c4d5e6f\n```' };
+    assert.deepEqual([isRedChecksOn(44, quoted), isBugMadeByTemper(quoted)], [false, false]);
     assert.equal(isBugMadeByTemper(card), true);
     assert.equal(isBugMadeByTemper({ description: 'Red checks on my machine' }), false);
     assert.equal(isBugMadeByTemper(textOf(CONFLICT)), false);

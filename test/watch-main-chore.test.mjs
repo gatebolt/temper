@@ -12,7 +12,7 @@ import { choresOf, claimAgain, claimNothing, fileOn, hasAllOfMain, parentsOf } f
 import { pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
 import { pollUntil } from './helpers/typed-cards.mjs';
 import { atEachWrite } from './helpers/each-write.mjs';
-import { BOT_PASSWORD, fake, git, leaveOut, leaveToLanding, sessionTickets } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake, git, ID, leaveOut, leaveToLanding, sessionTickets } from './helpers/watch-setup.mjs';
 
 const BRANCH = 'feat/KAN-4-bring-main-into-the-project';
 const SLUG = 'kan-4-bring-main-into-the-project';
@@ -117,7 +117,31 @@ describe('main and the project conflict', () => {
   }
 });
 
-describe('the user moves the Chore by hand', () => {
+const writeAbove = (t) =>
+  t.kan.board.rewriteDescription(t.tasks.chore, (text) => `Take care of the short link.\n\n${text}`);
+
+describe('the user changes the Chore by hand', () => {
+  test('writes above its text: no second one', async () => {
+    const t = await withChore(finishedProject());
+    await writeAbove(t);
+    await polls(t, 2);
+    assert.equal((await choresOf(t)).length, 1);
+  });
+
+  test('takes it out of the project: it stays out, and at the end the user is asked', async () => {
+    const t = await withChore(finishedProject());
+    const { relations } = fake.state;
+    relations.splice(relations.findIndex(({ targetTaskId }) => targetTaskId === t.tasks.chore.id), 1);
+    await polls(t, 2);
+    assert.deepEqual([(await choresOf(t)).map(({ parentId }) => parentId), t.needsYou('init')], [[null], []]);
+    await t.move('lastQa', 'Done');
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init').length, (await choresOf(t)).length], ['Blocked', 1, 1]);
+    const [asked] = t.needsYou('init');
+    assert.match(asked, /\[KAN-4: Bring main into the project\]\(\S+\) is to bring main into this project, but is not a part of it any more/);
+    assert.match(asked, /1\. Put that card back under this one, or merge main into `project\/KAN-1-ship-it` and push it\n/);
+  });
+
   test('to Backlog: it stays there, and there is no second one', async () => {
     const t = await withChore(finishedProject());
     await t.move('chore', 'Backlog');
@@ -186,8 +210,9 @@ describe('the team settles the conflict', () => {
     assert.deepEqual([t.needsYou('chore'), t.needsYou('init')], [[], []]);
   });
 
-  test('its first role starts from main and the project together', async () => {
+  test('its first role starts from main and the project together, also when the user wrote above its text', async () => {
     const t = await withChore(finishedProject({ script: { '*': [HANG] } }));
+    await writeAbove(t);
     claimAgain(t);
     await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
     assert.deepEqual(sessionTickets(t), ['KAN-4']);
@@ -215,6 +240,31 @@ for (const [where, goThere] of [['here', () => {}], ['after a restart', restart]
     assert.deepEqual([(await choresOf(t)).length, t.needsYou('chore'), t.needsYou('init')], [1, [], []]);
   });
 }
+
+test('the user merges main while the Chore is only half made: it is let go, and the project goes on', async () => {
+  const t = await finishedProject();
+  claimNothing(t);
+  conflictWithMain(t);
+  // Kaneo fails at the last step, the move of the Chore to Ready.
+  t.fetch = async (url, init) => {
+    const chore = fake.state.tasks.find(({ title }) => title.startsWith('Bring main'));
+    if (init?.method === 'PUT' && String(url).endsWith(`/task/status/${chore?.id}`)) throw new TypeError('ECONNREFUSED');
+    return globalThis.fetch(url, init);
+  };
+  await poll(t).catch(() => {});
+  assert.deepEqual((await choresOf(t)).map(({ column }) => column), ['Backlog']);
+  t.fetch = globalThis.fetch;
+  const { seed } = t.repos['o/app'];
+  git(['-C', seed, 'fetch', '-q', 'origin']);
+  git(['-C', seed, 'checkout', '-q', '--detach', `origin/${PROJECT}`]);
+  git([...ID, '-C', seed, 'merge', '-q', '-X', 'ours', '-m', 'merge main', 'origin/main']);
+  git(['-C', seed, 'push', '-q', 'origin', `HEAD:refs/heads/${PROJECT}`]);
+  await poll(t);
+  assert.deepEqual((await choresOf(t)).map(({ column }) => column), ['Done']);
+  await t.move('lastQa', 'Done');
+  await polls(t, 2);
+  assert.deepEqual([pullRequests(t).length, t.needsYou('init')], [1, []]);
+});
 
 test('a second conflict later makes a second Chore', async () => {
   const t = await withChore(finishedProject());

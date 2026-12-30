@@ -1,8 +1,8 @@
 import type { Card } from '../board.ts';
 import type { PrRecord } from '../prs.ts';
 import type { LandingFailure } from '../team/core/decisions/history.ts';
-import { isRedChecksOn, markerIn, redChecksMarker, redChecksText } from '../team/core/project/made-cards.ts';
-import { qaCardOf } from '../team/core/project/tree.ts';
+import { isRedChecksOn, redChecksText } from '../team/core/project/made-cards.ts';
+import { isProjectOver, qaCardOf } from '../team/core/project/tree.ts';
 import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
 import { COLUMN } from '../workflow.ts';
 import { redactedCardLink } from './card-link.ts';
@@ -25,7 +25,7 @@ export async function makeBugOfRedChecks(
 ): Promise<Sent> {
   if (!isFollowed(initiative)) return { isSent: false, whyNot: null };
   await refresh(ctx);
-  const isOfCommit = ({ description }: Card) => markerIn(description) === redChecksMarker(number, commit);
+  const isOfCommit = (card: Card) => isRedChecksOn(number, card, commit);
   const made = ctx.cards.filter((card) => isRedChecksOn(number, card));
   if (!made.some(isOpen) && (made.some(isOfCommit) || made.length >= MOST_BUG_CARDS)) {
     const links = made.map((card) => redactedCardLink(o, ctx, card)).join(', ');
@@ -34,6 +34,12 @@ export async function makeBugOfRedChecks(
   // Whatever its commit, one that is open is for the same trouble.
   const isIt = (card: Card) => isRedChecksOn(number, card) && (isOpen(card) || isOfCommit(card));
   const bug = await makeBug(ctx, initiative, { ...redChecksText({ number, url, commit, checks, log }), isIt });
+  await refresh(ctx);
+  // An open card of the project would keep it from being over.
+  if (isProjectOver(initiative, ctx.cards)) {
+    const why = `${redactedCardLink(o, ctx, bug)} is for them, but is not a part of this project any more`;
+    return { isSent: false, whyNot: why };
+  }
   o.post(`${initiative.ticket} watch: the checks of ${url} are red — ${bug.ticket} fixes them`);
   return { isSent: true, whyNot: null };
 }

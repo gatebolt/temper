@@ -1,7 +1,7 @@
 // The cards that temper makes in a project on its own, and how it finds each again. Every text comes in redacted.
 import type { Card } from '../../../board.ts';
 import { oneLine } from '../../../watch/text.ts';
-import { asPlainText, fencedText } from '../markdown.ts';
+import { asPlainText, fencedText, withoutFencedBlocksOrComments } from '../markdown.ts';
 
 export type WhyApart = { kind: 'conflict'; files: readonly string[] } | { kind: 'gate'; gate: string };
 type MainCard = { initiative: string; main: string; branch: string; mainCommit: string; why: WhyApart };
@@ -11,27 +11,45 @@ type Described = Pick<Card, 'description'>;
 
 const MOST_NAMES = 50;
 const LONGEST_CHECK_IN_TITLE = 100;
-// Landing puts it above everything else.
-const PR_LINE = 'PR: ';
 
 const shortCommit = (commit: string): string => commit.slice(0, 12);
 
-export function markerIn(description: string): string {
-  const lines = description.split('\n').map((line) => line.trim());
-  return lines.find((line) => line !== '' && !line.startsWith(PR_LINE)) ?? '';
+type Marker = { of: string; commit: string };
+
+const MAIN_MARKER = /^Main into (\S+), at ([0-9a-f]{12})$/;
+const RED_CHECKS_MARKER = /^Red checks on pull request (\d+), at ([0-9a-f]{12})$/;
+
+// A whole line of its own, wherever the user has moved it to. Null in a log or another code block, as anything can stand there.
+function markerIn(description: string, form: RegExp): Marker | null {
+  for (const line of linesOutsideCode(description)) {
+    const [, of, commit] = form.exec(line.trim()) ?? [];
+    if (of !== undefined) return { of, commit };
+  }
+  return null;
 }
 
-const startOfMainMarker = (initiative: string): string => `Main into ${initiative}, at `;
+// A code block that the user never closed ends with the text.
+function linesOutsideCode(description: string): string[] {
+  const lines = description.split('\n');
+  const closers = ['`', '~'].map((mark) => mark.repeat(description.length + 3));
+  for (const end of [[], ...closers.map((closer) => [closer])]) {
+    const outside = withoutFencedBlocksOrComments([...lines, ...end]);
+    if (!('refused' in outside)) return outside;
+  }
+  return [];
+}
 
-export const mainMarker = (initiative: string, mainCommit: string): string =>
-  `${startOfMainMarker(initiative)}${shortCommit(mainCommit)}`;
+function isMarked(marker: Marker | null, of: string, commit?: string): boolean {
+  return marker?.of === of && (commit === undefined || marker.commit === shortCommit(commit));
+}
 
-export const isMainCardOf = (initiative: string, { description }: Described): boolean =>
-  markerIn(description).startsWith(startOfMainMarker(initiative));
+// With a commit, only the card that was made for that commit of main.
+export const isMainCardOf = (initiative: string, { description }: Described, mainCommit?: string): boolean =>
+  isMarked(markerIn(description, MAIN_MARKER), initiative, mainCommit);
 
 export function mainCardText({ initiative, main, branch, mainCommit, why }: MainCard): CardText {
   const description = [
-    mainMarker(initiative, mainCommit),
+    `Main into ${initiative}, at ${shortCommit(mainCommit)}`,
     '',
     `\`${main}\` and \`${branch}\` don't go together as they are. temper merges \`${main}\` into this card's branch before the team starts, so git needs no merge from you. ${whatIsLeft(why, main)} What came from \`${main}\` as it is, is not this card's work.`,
     '',
@@ -75,22 +93,17 @@ function firstCriterion({ kind }: WhyApart, main: string): string {
     : `what ${main} changed and what the project changed both work, in every file in conflict`;
 }
 
-const startOfRedChecksMarker = (pullRequest: number): string => `Red checks on pull request ${pullRequest}, at `;
-
-export const redChecksMarker = (pullRequest: number, commit: string): string =>
-  `${startOfRedChecksMarker(pullRequest)}${shortCommit(commit)}`;
-
-export const isRedChecksOn = (pullRequest: number, { description }: Described): boolean =>
-  markerIn(description).startsWith(startOfRedChecksMarker(pullRequest));
-
-const RED_CHECKS_MARKER = /^Red checks on pull request \d+, at [0-9a-f]+$/;
+// With a commit, only the card that was made for the checks of that commit.
+export const isRedChecksOn = (pullRequest: number, { description }: Described, commit?: string): boolean =>
+  isMarked(markerIn(description, RED_CHECKS_MARKER), String(pullRequest), commit);
 
 // Those that the last pull request lists as found and fixed on the way.
-export const isBugMadeByTemper = ({ description }: Described): boolean => RED_CHECKS_MARKER.test(markerIn(description));
+export const isBugMadeByTemper = ({ description }: Described): boolean =>
+  markerIn(description, RED_CHECKS_MARKER) !== null;
 
 export function redChecksText({ number, url, commit, checks, log }: RedChecks): CardText {
   const description = [
-    redChecksMarker(number, commit),
+    `Red checks on pull request ${number}, at ${shortCommit(commit)}`,
     '',
     '## Steps to reproduce',
     '',
