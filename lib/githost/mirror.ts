@@ -50,6 +50,20 @@ export function mirrorProblem(mirror: string) {
   return null;
 }
 
+// Whether all of `base` is in `branch`, as the mirror last fetched them from GitHub: never the clone's refs, which a
+// card can write. A branch missing there counts as moved.
+export function isInBranch(mirror: string, base: string, branch: string) {
+  try {
+    runGit(['--git-dir', mirror, 'merge-base', '--is-ancestor', `refs/remotes/origin/${base}`,
+      `refs/remotes/origin/${branch}`]);
+    return true;
+  } catch { return false; }
+}
+
+// The branch's commit as the mirror last fetched it from GitHub.
+export const commitOf = (mirror: string, branch: string) =>
+  runGit(['--git-dir', mirror, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`]).trim();
+
 export type MirrorGit = ReturnType<typeof mirrorGit>;
 
 export function mirrorGit({ mirror, env }: { mirror: string; env: NodeJS.ProcessEnv }) {

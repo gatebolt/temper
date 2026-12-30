@@ -406,13 +406,25 @@ describe('on a new computer', () => {
     });
   });
 
-  test('a finished ticket of a project is recorded with its base again', async () => {
-    const t = await readyCard({ others: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }] });
-    fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
-    await goToNewComputer(t);
-    await poll(t);
-    assert.partialDeepStrictEqual(recordOf(t), { kind: 'project-ticket', base: 'project/KAN-2-ship-it', phase: 'review' });
-  });
+  for (const [base, record] of [
+    ['project/KAN-2-ship-it', { kind: 'project-ticket', base: 'project/KAN-2-ship-it' }],
+    ['project/KAN-9-other', { kind: 'project-ticket', base: 'project/KAN-9-other' }],
+    ['main', { kind: 'ticket' }],
+  ]) {
+    test(`a ticket whose pull request goes into ${base} is recorded so, whatever project its card is in now`, async () => {
+      const t = await readyCard({ others: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }] });
+      fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
+      setPullRequest(t, { base });
+      await goToNewComputer(t);
+      // Upkeep can follow it to another base in the same poll.
+      const { retarget } = t.hosts['o/app'];
+      const turned = [];
+      t.hosts['o/app'].retarget = (number, to) => { turned.push(recordOf(t)); retarget(number, to); };
+      await poll(t);
+      const { kind, ...rest } = turned[0] ?? recordOf(t);
+      assert.deepEqual({ kind, ...(rest.base && { base: rest.base }) }, record);
+    });
+  }
 
   test("a user's own branch for the ticket, with a pull request, gets no record", async () => {
     const t = await readyCard();

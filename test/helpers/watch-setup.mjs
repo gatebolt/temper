@@ -61,10 +61,11 @@ const stopRoles = ({ home, opts }) => reapLeftovers({ paths: statePaths(home), l
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
 // The bot is AI Snr Dev, a member of ws1 with exactly the agreed rights. `appIn: 'ws2'` puts APP in a second
-// workspace, where the bot is no member until the test says (`t.giveBot`).
+// workspace, where the bot is no member until the test says (`t.giveBot`). `mergesOnGithub`: the fake gh reads and merges
+// pull requests in the bare repo.
 export async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
-  appIn = 'ws1', files = {},
+  appIn = 'ws1', files = {}, mergesOnGithub = false,
 } = {}) {
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
   // limit is lifted with it.
@@ -110,7 +111,7 @@ export async function setup({
         ...files } });
     git(['-C', seed, 'push', '-q', 'origin', 'main']);
     const stateFile = join(base, 'github', `gh-${i}.json`);
-    const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
+    const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile, mergesOnGithub ? { remote } : {});
     repos[repo] = { remote, stateFile, seed };
     hosts[repo] = githubHost({ repo, remote, gh, mirror: mirrorDir(home, repo),
       env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
@@ -283,19 +284,22 @@ export const uploadedText = ({ contentType, bytes }) =>
   (contentType === 'application/gzip' ? gunzipSync(bytes) : bytes).toString('utf8');
 export const sessionTickets = (t) => t.calls().map(({ env }) => env.TEMPER_CARD);
 
-export function leaveBranch(t, branch, repo = 'o/app') {
+export function leaveBranch(t, branch, repo = 'o/app', files = { 'built.txt': `${branch}\n` }) {
   const clone = t.clone(repo);
   const worktree = join(t.base, 'left-branch');
   git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, 'origin/main']);
-  writeFileSync(join(worktree, 'built.txt'), `${branch}\n`);
-  git(['-C', worktree, 'add', 'built.txt']);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(worktree, name)), { recursive: true });
+    writeFileSync(join(worktree, name), text);
+  }
+  git(['-C', worktree, 'add', '-f', ...Object.keys(files)]);
   git([...ID, '-C', worktree, 'commit', '-q', '-m', 'feat: build it']);
   git(['-C', clone, 'worktree', 'remove', worktree]);
 }
 
 // As the team leaves a card that it has finished.
-export async function leaveToLanding(t, key, branch) {
-  leaveBranch(t, branch);
+export async function leaveToLanding(t, key, branch, files) {
+  leaveBranch(t, branch, 'o/app', files);
   await t.move(key, 'In Progress');
   await t.kan.board.assign(t.tasks[key].id, 'u_bot');
   await t.kan.board.label(t.tasks[key].id, 'ready-to-land');

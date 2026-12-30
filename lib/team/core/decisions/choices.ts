@@ -92,11 +92,14 @@ export function clashChoices(type: ClashingType): Choices {
   ];
 }
 
-export const PUT_RIGHT_ON_MAIN: Choice = {
-  want: 'Put it right on main',
-  steps: ['Put it right on main', READY],
-  then: 'temper merges main into the branch and follows the pull request again.',
-};
+export function putRightOn(base: string): Choice {
+  const want = `Put it right on ${base}`;
+  return {
+    want,
+    steps: [want, READY],
+    then: `temper merges ${base} into the branch and follows the pull request again.`,
+  };
+}
 export const FOLLOW_AGAIN: Choice = {
   want: 'Go on with the pull request',
   steps: ['Put that right', READY],

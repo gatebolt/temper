@@ -8,7 +8,11 @@ const PRS_SEARCHED = 100;
 export type FoundPr = { number: number; url: string; state: string; isDraft: boolean };
 export type NewPr = { head: string; base: string; title: string; body: string; draft?: boolean };
 
-export function pullRequestsOn(repo: string, { run, json }: GhCalls) {
+export const prBase = (gh: GhCalls, repo: string, number: number) =>
+  gh.run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.base.ref']).trim();
+
+export function pullRequestsOn(repo: string, gh: GhCalls) {
+  const { run, json } = gh;
   const runForDraft = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => {
     try {
       return run(args, input, kindOf);
@@ -20,6 +24,9 @@ export function pullRequestsOn(repo: string, { run, json }: GhCalls) {
     const args = ['pr', 'create', '--repo', repo, '--head', head, '--base', base, '--title', title, '--body-file', '-'];
     return draft ? runForDraft([...args, '--draft'], body) : run(args, body);
   };
+
+  const changePr = (number: number) =>
+    ['api', `repos/${repo}/pulls/${number}`, '--method', 'PATCH', '--silent', '--input', '-'];
 
   const headSha = (number: number | string) => {
     const sha = run(['api', `repos/${repo}/pulls/${number}`, '--jq', '.head.sha']).trim();
@@ -46,8 +53,11 @@ export function pullRequestsOn(repo: string, { run, json }: GhCalls) {
     },
     // Through the REST API, which needs no more than a fine-grained token's Pull requests permission.
     describePr(number: number, { title, body }: { title: string; body: string }) {
-      run(['api', `repos/${repo}/pulls/${number}`, '--method', 'PATCH', '--silent', '--input', '-'],
-        JSON.stringify({ title, body }));
+      run(changePr(number), JSON.stringify({ title, body }));
+    },
+    prBase: (number: number) => prBase(gh, repo, number),
+    retarget(number: number, base: string) {
+      gh.write(changePr(number), JSON.stringify({ base }));
     },
     markReady(number: number) {
       run(['pr', 'ready', String(number), '--repo', repo]);

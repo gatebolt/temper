@@ -13,6 +13,7 @@ import { loadCardState } from './card-state.ts';
 import { cardSpeaker } from './card-speaker.ts';
 import { logTime, refreshTimeAndCost } from './time-entries.ts';
 import { baseOf } from './project-branch.ts';
+import { followBase } from './pull-request-base.ts';
 
 // What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
 function landingOutcome(result?: { ok: boolean; reason?: string; skip?: boolean; aborted?: boolean } | null) {
@@ -49,6 +50,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
       return logged;
     }
     const target = await baseOf(o, ctx, card);
+    await followBase({ m, ctx, prs }, card, target);
     const landStart = o.now();
     setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
     const landing = {
@@ -57,6 +59,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
       clone: ctx.clone,
       host: ctx.host,
       target,
+      isInProject: target !== ctx.main,
       projectId: ctx.projectId,
       prs,
       sessions: loadCardState(o, card).sessions,

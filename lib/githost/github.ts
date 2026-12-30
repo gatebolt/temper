@@ -10,7 +10,8 @@ import type { Ci, FailedCheck } from './checks.ts';
 import { ciOn } from './ci.ts';
 import { ensureClone } from './clone.ts';
 import { conversationOn, type Conversation } from './conversation.ts';
-import { ghCalls } from './gh.ts';
+import { defaultBranchOf, ghCalls } from './gh.ts';
+import { mergePr, type MergeAnswer, type MergeWanted } from './merging.ts';
 import { mirrorGit } from './mirror.ts';
 import { pullRequestsOn, type FoundPr, type NewPr } from './pull-requests.ts';
 
@@ -32,6 +33,9 @@ export type GitHost = {
   describePr(number: number, text: { title: string; body: string }): void;
   markReady(number: number): void;
   markDraft(number: number): void;
+  prBase(number: number): string;
+  retarget(number: number, base: string): void;
+  mergePr(number: number, wanted: MergeWanted): MergeAnswer;
   prState(number: number | string): 'open' | 'merged' | 'closed';
   checks(headSha: string): 'red' | 'pending' | 'green' | 'none';
   failedChecks(sha: string): FailedCheck[];
@@ -53,10 +57,11 @@ export function githubHost({
     repo,
     remote,
     mirror,
-    defaultBranch: () => calls.run(['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']).trim(),
+    defaultBranch: () => defaultBranchOf(calls, repo),
     ...branches,
     ensureClone: (dir, main) => ensureClone({ git: gitOfMirror.git, fetchInto: branches.fetchInto, remote }, dir, main),
     ...pullRequestsOn(repo, calls),
+    mergePr: (number, wanted) => mergePr(calls, repo, number, wanted),
     ...ciOn(repo, calls),
     conversation: conversationOn(repo, calls),
   };

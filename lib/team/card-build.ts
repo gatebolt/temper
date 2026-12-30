@@ -236,7 +236,7 @@ async function finishIfCardIsGone(build: Build, ctx: Ctx, columnNow = columnOnBo
   const { card, phase, ticket } = build;
   const listed = ctx.cards.find(({ id }) => id === card.id);
   if (phase.kind === 'handing-over' && listed !== undefined && isHandedOver(listed)) {
-    await sayHandedOver(ticket);
+    await sayHandedOver(ticket, build.onTeam.base);
     enter(build, { phase: { kind: 'finished' } });
     return true;
   }

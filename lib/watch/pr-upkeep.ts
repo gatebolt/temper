@@ -1,11 +1,16 @@
-import { isNoLongerTeamsDraft, prStore } from '../prs.ts';
+import { baseOfPr, isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import { cleanUp, leftBranches, type LeftBranch } from '../branch-clean-up.ts';
+import { redact } from '../events.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
+import { withJsonForms } from '../transcripts.ts';
 import type { UpkeepResult } from '../upkeep.ts';
 import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts';
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
+import { cardLink } from './card-link.ts';
+import { baseOf } from './project-branch.ts';
+import { followBase } from './pull-request-base.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -91,6 +96,9 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     events: o.post,
     secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
+    followBase: async (card) => followBase({ m, ctx, prs }, card, await baseOf(o, ctx, card)),
+    whoWaits: (card) => whoWaits(o, ctx, card),
+    now: o.now,
     async stopBuild(why) {
       const { build } = m;
       if (build?.card.id !== rec.cardId) return;
@@ -111,6 +119,14 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
   ctx.dirty = true;
   // The PR moved its card, and the section shows each card's status.
   await refreshTimeAndCost(o, m, ctx, { id: rec.cardId });
+}
+
+function whoWaits(o: CycleOptions, ctx: Ctx, { id }: Card): string {
+  const waiting = ctx.cards.filter(({ blockedBy, column }) => blockedBy.includes(id) && column !== COLUMN.done);
+  if (waiting.length === 0) return '';
+  const forms = withJsonForms(o.secrets());
+  const linkTo = (card: Card) => cardLink({ ...card, title: redact(card.title, forms) }, { ...ctx, url: o.kaneo.url });
+  return `These cards wait for it: ${waiting.map(linkTo).join(', ')}`;
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.
@@ -206,7 +222,7 @@ function isToFollowAgain({ cards }: Ctx, rec: PrRecord): boolean {
 async function followAgain(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord): Promise<PrRecord> {
   const card = await ctx.board.findCard(rec.cardId);
   if (card === null || !(isFollowed(card) || isBackInReady(card))) return rec;
-  await cardSpeaker(o, m, ctx).tell(card, waitsForChecks(rec.url));
+  await cardSpeaker(o, m, ctx).tell(card, waitsForChecks(rec.url, baseOfPr(rec, ctx.main)));
   o.post(`${card.ticket} watch: following ${rec.url} again — the card was moved to ${card.column}`);
   const followed = prs.update(rec.cardId, { phase: 'ci', noneSeen: 0, failure: undefined }) as PrRecord;
   // Last: a card that is still in Ready brings upkeep back here when Kaneo fails.

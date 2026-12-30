@@ -8,6 +8,9 @@ export type GhCalls = {
   everyPage<T>(route: string): T[];
 };
 
+export const defaultBranchOf = (gh: GhCalls, repo: string) =>
+  gh.run(['repo', 'view', repo, '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']).trim();
+
 export function ghCalls(gh: string, env: NodeJS.ProcessEnv): GhCalls {
   const run = (args: string[], input?: string, kindOf?: (err: unknown) => HostErrorKind) => hostCall(() =>
     execFileSync(gh, args, { encoding: 'utf8', env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }), kindOf);

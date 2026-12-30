@@ -41,8 +41,8 @@ function commitFile(dir, file, text, message) {
   git(['-C', dir, 'commit', '-q', '-m', message]);
 }
 
-// A bare repo stands in for GitHub; the clone is the watcher's. `kind` 'ticket' is a parentless card with its own
-// PR; 'project' is a story under an epic under Initiative KAN-1, whose branch is PROJECT.
+// A bare repo stands in for GitHub; the clone is the watcher's. `kind` 'ticket' is a parentless card with a PR to
+// main; 'project' is a story under an epic under Initiative KAN-1, whose branch is PROJECT.
 async function setup({ gates = 'true', kind = 'ticket', column = 'In Progress' } = {}) {
   const lines = [];
   const booted = await bootBoard(TOKEN, { prefix: 'temper-land-', events: (l) => lines.push(l) });
@@ -112,12 +112,13 @@ process.exit(r.status ?? 1);
     isHeld: () => true,
   };
   const land = (over = {}) => getCard().then((c) => landCard({
-    card: c, board, clone, host, target, projectId: project.id, home, prs, events: (l) => lines.push(l),
+    card: c, board, clone, host, target, isInProject: kind === 'project', projectId: project.id, home, prs, events: (l) => lines.push(l),
     secrets: () => [], ...onTheCard, ...over }));
   const upkeep = () => {
     host.fetch();
     return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
-      secrets: () => [], ...onTheCard });
+      secrets: () => [], ...onTheCard, hasOpenComments: () => false, followBase: async () => false, whoWaits: () => '',
+      now: Date.now });
   };
   const ghCalls = () => (existsSync(`${stateFile}.calls`)
     ? readFileSync(`${stateFile}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
@@ -607,16 +608,6 @@ test('a labelled ticket in Done or Blocked is skipped and unlabelled', async () 
   }
 });
 
-test("a project card's squash commit is conventional and lists every session", async () => {
-  const t = await setup({ kind: 'project' });
-  const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
-  const result = await t.land({ sessions: ['s1', 's2'] });
-  assert.equal(result.ok, true, result.reason);
-  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%s', PROJECT]), 'feat(KAN-3): add thing');
-  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%(trailers:only,unfold)', PROJECT]),
-    `Temper-Card: KAN-3\nTemper-Sessions: s1, s2\nTemper-Branch-Tip: ${tip}`);
-});
-
 test('a card with no recorded sessions gets no Temper-Sessions line', async () => {
   const t = await setup();
   const result = await t.land();
@@ -648,91 +639,6 @@ test('a draft from before docs-only came off gets the title of a Chore', async (
   assert.deepEqual(t.ghState().prs.map(({ title }) => title), ['refactor(KAN-1): add thing']);
 });
 
-test("a docs-only Chore's squash commit in a project is docs", async () => {
-  const t = await setup({ kind: 'project' });
-  await labelAsChore(t, 'docs-only');
-  const result = await t.land();
-  assert.equal(result.ok, true, result.reason);
-  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%s', PROJECT]), 'docs(KAN-3): add thing');
-});
-
-test('a project card is squash-merged onto the project branch and goes to Done', async () => {
-  const t = await setup({ kind: 'project' });
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
-  const tip = git(['-C', t.clone, 'rev-parse', t.branch]);
-  const result = await t.land();
-  assert.equal(result.ok, true, result.reason);
-
-  assert.deepEqual(git(['--git-dir', t.remote, 'log', '--format=%s', `${before}..${PROJECT}`]).split('\n'),
-    ['feat(KAN-3): add thing']);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), result.merged);
-  assert.equal(git(['--git-dir', t.remote, 'rev-parse', `${PROJECT}^`]), before, 'a fast-forward of the branch');
-  assert.match(git(['--git-dir', t.remote, 'log', '-1', '--format=%b', PROJECT]), /Adds the thing\./);
-  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%(trailers:only,unfold)', PROJECT]),
-    `Temper-Card: KAN-3\nTemper-Branch-Tip: ${tip}`);
-  assert.equal(git(['--git-dir', t.remote, 'show', `${PROJECT}:thing.txt`]), 'one\ntwo');
-  assert.equal(t.onRemote('refs/heads/main'), before, 'main is untouched');
-  assert.equal(t.onRemote(`refs/heads/${t.branch}`), null, 'the card branch is never pushed');
-  assert.deepEqual(t.prCreates(), []);
-  assert.deepEqual(t.prs.all(), []);
-
-  const card = await t.getCard();
-  assert.equal(card.column, 'Done');
-  assert.ok(!card.labels.includes('ready-to-land'));
-  assert.ok(card.description.includes(`Merged as ${result.merged.slice(0, 7)} on ${PROJECT}`), card.description);
-  assert.equal((await t.board.getCard(t.epic.id)).column, 'Done', 'the epic of one child rolls up to Done');
-  assert.equal(existsSync(t.worktree), false, 'the card worktree is removed');
-  assert.throws(() => git(['-C', t.clone, 'rev-parse', '--verify', '-q', `refs/heads/${t.branch}`]));
-  assert.equal(git(['-C', t.clone, 'rev-parse', `origin/${PROJECT}`]), result.merged, 'the clone has fetched it');
-  assert.equal(t.scratchLeft(), false);
-});
-
-test('a project card already merged is finished, not merged twice', async () => {
-  const t = await setup({ kind: 'project' });
-  const down = { ...t.board, moveCard: async () => { throw new Error('Kaneo is down'); } };
-  await assert.rejects(t.land({ board: down }), /Kaneo is down/);
-  const merged = t.onRemote(`refs/heads/${PROJECT}`);
-  const card = await t.getCard();
-  assert.equal(card.column, 'In Progress');
-  assert.ok(card.labels.includes('ready-to-land'));
-
-  const result = await t.land();
-  assert.equal(result.ok, true, result.reason);
-  assert.equal(result.merged, merged);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), merged, 'merged once');
-  assert.equal((await t.getCard()).column, 'Done');
-  assert.throws(() => git(['-C', t.clone, 'rev-parse', '--verify', '-q', `refs/heads/${t.branch}`]));
-});
-
-test('a rebase conflict with the project branch Blocks the card', async () => {
-  const t = await setup({ kind: 'project' });
-  git(['-C', t.seed, 'fetch', '-q', 'origin']);
-  git(['-C', t.seed, 'checkout', '-q', '-b', 'p', `origin/${PROJECT}`]);
-  commitFile(t.seed, 'thing.txt', 'other\n', 'another card');
-  git(['-C', t.seed, 'push', '-q', 'origin', `p:refs/heads/${PROJECT}`]);
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
-  const result = await t.land();
-  assert.equal(result.ok, false);
-  assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => c.includes(`rebase conflict with ${PROJECT}`)),
-    t.comments().join('\n'));
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
-  assert.ok(existsSync(t.worktree), 'the card keeps its worktree for the fix');
-  assert.deepEqual(t.askedToFix, []);
-});
-
-test('a project card that changes a file Claude Code loads is Blocked, the project branch untouched', async () => {
-  const t = await setup({ kind: 'project' });
-  commitFile(t.worktree, '.claude/settings.json', '{}\n', 'add claude config');
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
-  const result = await t.land();
-  assert.equal(result.ok, false);
-  assert.equal((await t.getCard()).column, 'Blocked');
-  assert.ok(t.comments().some((c) => c.includes('the card changes .claude/settings.json')),
-    t.comments().join('\n'));
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
-});
-
 // The user moves the card to Backlog while the gates run.
 const movedToBacklog = ({ board }) => ({
   ...board,
@@ -742,49 +648,14 @@ const movedToBacklog = ({ board }) => ({
   },
 });
 
-test('a project card that is moved away while its gates run is not merged', async () => {
-  const t = await setup({ kind: 'project' });
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
+test('a card that is moved away while its gates run is not pushed', async () => {
+  const t = await setup();
   const result = await t.land({ board: movedToBacklog(t) });
   assert.deepEqual([result.ok, result.skip], [false, true]);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
+  assert.deepEqual([t.pushes(), t.prCreates()], [[], []]);
   const { column, labels } = await t.getCard();
   assert.deepEqual([column, labels.includes('ready-to-land')], ['Backlog', false]);
   assert.equal(t.told.at(-1), 'temper has stopped, as the card was moved to Backlog');
-});
-
-async function initiativeWithFix() {
-  const t = await setup({ kind: 'project' });
-  await t.board.label(t.initiative.id, 'ready-to-land');
-  git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
-  const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
-  git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
-  commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
-  return { t, fix };
-}
-
-test('an Initiative that is moved away while the gates of its fix run gets no push', async () => {
-  const { t } = await initiativeWithFix();
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
-  const result = await t.land({ card: await t.board.getCard(t.initiative.id), board: movedToBacklog(t) });
-  assert.deepEqual([result.ok, result.skip], [false, true]);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before);
-  assert.equal((await t.board.getCard(t.initiative.id)).column, 'Backlog');
-});
-
-test('an Initiative fix is gated and pushed onto its project branch', async () => {
-  const { t, fix } = await initiativeWithFix();
-  t.prs.track({ cardId: t.initiative.id, projectId: t.project.id, repo: 'o/app', number: 9,
-    url: 'https://github.com/o/app/pull/9', branch: PROJECT, kind: 'project' });
-  t.prs.update(t.initiative.id, { phase: 'review' });
-
-  const initiative = await t.board.getCard(t.initiative.id);
-  const result = await t.land({ card: initiative });
-  assert.equal(result.ok, true, result.reason);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), git(['-C', fix, 'rev-parse', 'HEAD']));
-  assert.ok(!(await t.board.getCard(t.initiative.id)).labels.includes('ready-to-land'));
-  assert.equal(t.prs.get(t.initiative.id).phase, 'ci');
-  assert.deepEqual(t.prCreates(), []);
 });
 
 test('openProjectPr opens one PR from the project branch to main', async () => {
@@ -804,6 +675,97 @@ test('openProjectPr opens one PR from the project branch to main', async () => {
     host: t.host, branch: PROJECT, prs: t.prs, projectId: t.project.id });
   assert.equal(again.number, 1);
   assert.equal(t.prCreates().length, 1, 'one PR');
+});
+
+describe("a project's ticket", () => {
+  const NOT_THEIRS = 'test ! -f theirs.txt';
+  async function landedOnce(options) {
+    const t = await setup({ kind: 'project', ...options });
+    const result = await t.land();
+    assert.equal(result.ok, true, result.reason);
+    return t;
+  }
+  const tipOnGithub = (t) => t.onRemote(`refs/heads/${t.branch}`);
+  async function landAgain(t) {
+    await t.board.label(t.card.id, 'ready-to-land');
+    return t.land();
+  }
+
+  test("is gated by the project branch's gates, and gets its pull request there", async () => {
+    const t = await setup({ kind: 'project', gates: 'false' });
+    git(['-C', t.seed, 'checkout', '-q', '-b', 'p']);
+    commitFile(t.seed, '.claude/temper.md', '# temper\n\n- Gates: true\n', 'the gates of the project');
+    git(['-C', t.seed, 'push', '-q', 'origin', `p:refs/heads/${PROJECT}`]);
+    git(['-C', t.worktree, 'fetch', '-q', 'origin']);
+    git(['-C', t.worktree, 'merge', '-q', '--no-edit', `origin/${PROJECT}`]);
+    const before = t.onRemote(`refs/heads/${PROJECT}`);
+    const result = await t.land({ sessions: ['s1'] });
+    assert.equal(result.ok, true, result.reason);
+    const [{ head, base, title, body }] = t.ghState().prs;
+    assert.deepEqual([head, base, title], [t.branch, PROJECT, 'feat(KAN-3): add thing']);
+    assert.match(body, /\n\nTemper-Card: KAN-3\nTemper-Sessions: s1\n$/);
+    assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before, 'landing merges nothing');
+    assert.partialDeepStrictEqual(t.prs.get(t.card.id),
+      { kind: 'project-ticket', base: PROJECT, gatedHead: tipOnGithub(t), phase: 'ci' });
+    assert.equal((await t.getCard()).column, 'In Progress');
+  });
+
+  test('that lands again has its gates run on the newest commit on GitHub', async () => {
+    const t = await landedOnce();
+    pushSomebodysCommit(t);
+    const theirs = tipOnGithub(t);
+    assert.notEqual(theirs, t.tipInClone());
+    const result = await landAgain(t);
+    assert.equal(result.ok, true, result.reason);
+    assert.deepEqual([tipOnGithub(t), t.prs.get(t.card.id).gatedHead], [theirs, theirs]);
+  });
+
+  test('that lands again is stopped by a gate that is red on the newest commit on GitHub', async () => {
+    const t = await landedOnce({ gates: NOT_THEIRS });
+    pushSomebodysCommit(t);
+    const result = await landAgain(t);
+    assert.equal(result.reason, `gate failed: ${NOT_THEIRS}`);
+  });
+
+  test("that lands again on a computer without its branch takes GitHub's", async () => {
+    const t = await landedOnce();
+    git(['-C', t.clone, 'worktree', 'remove', '--force', t.worktree]);
+    git(['-C', t.clone, 'branch', '-q', '-D', t.branch]);
+    const result = await landAgain(t);
+    assert.equal(result.ok, true, result.reason);
+    assert.equal(t.prs.get(t.card.id).gatedHead, tipOnGithub(t));
+  });
+
+  test('is Blocked at its first landing when others have pushed to its branch', async () => {
+    const t = await setup({ kind: 'project' });
+    pushFromClone(t);
+    pushSomebodysCommit(t);
+    const result = await t.land();
+    assert.match(result.reason, /the branch on GitHub has commits that temper does not have/);
+  });
+});
+
+test('an Initiative with the label is Blocked, and its project branch is not taken for a branch of its own', async () => {
+  const t = await setup({ kind: 'project' });
+  git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
+  await t.board.label(t.initiative.id, 'ready-to-land');
+  const result = await t.land({ card: await t.board.getCard(t.initiative.id), target: PROJECT });
+  assert.equal(result.reason, 'an Initiative has no work of its own to land');
+  const { column, labels } = await t.board.getCard(t.initiative.id);
+  assert.deepEqual([column, labels.includes('ready-to-land')], ['Blocked', false]);
+  assert.deepEqual([t.pushes(), t.prCreates()], [[], []]);
+});
+
+test('what the user writes on the card while the gates run is kept', async () => {
+  const t = await setup();
+  const tell = async (_card, { now }) => {
+    if (now.endsWith('runs the gates')) await t.board.updateCard(t.card.id, { description: `${REVIEW}\n\nMy own words.` });
+  };
+  const result = await t.land({ tell });
+  assert.equal(result.ok, true, result.reason);
+  const { description } = await t.getCard();
+  assert.match(description, /^PR: https:\/\/github\.com\/o\/app\/pull\/1\n/);
+  assert.match(description, /My own words\./);
 });
 
 test('pushes are never forced', async () => {
@@ -833,26 +795,13 @@ function plantHooks(clone, ran) {
 }
 
 test('a card\'s commits reach GitHub only from the host\'s mirror, and no hook in the clone runs', async () => {
-  for (const kind of ['ticket', 'project', 'initiative']) {
-    const t = await setup({ kind: kind === 'ticket' ? 'ticket' : 'project' });
-    let card;
-    let want;
-    if (kind === 'initiative') {
-      await t.board.label(t.initiative.id, 'ready-to-land');
-      git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
-      const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
-      git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
-      commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
-      card = await t.board.getCard(t.initiative.id);
-      want = git(['-C', fix, 'rev-parse', 'HEAD']);
-    }
+  for (const kind of ['ticket', 'project']) {
+    const t = await setup({ kind });
     const ran = join(t.base, 'hooks-ran');
     plantHooks(t.clone, ran);
-    const result = await t.land(card ? { card } : {});
+    const result = await t.land();
     assert.equal(result.ok, true, `${kind}: ${result.reason}`);
-    if (kind === 'ticket') assert.equal(t.onRemote(`refs/heads/${t.branch}`), git(['-C', t.clone, 'rev-parse', t.branch]));
-    if (kind === 'project') assert.equal(t.onRemote(`refs/heads/${PROJECT}`), result.merged);
-    if (kind === 'initiative') assert.equal(t.onRemote(`refs/heads/${PROJECT}`), want);
+    assert.equal(t.onRemote(`refs/heads/${t.branch}`), git(['-C', t.clone, 'rev-parse', t.branch]));
     const pushes = t.pushes().filter((argv) => argv.includes('--no-verify'));
     assert.equal(pushes.length, 1, kind);
     for (const argv of t.pushes()) {
@@ -869,46 +818,14 @@ test('a card\'s commits reach GitHub only from the host\'s mirror, and no hook i
 test('a gate that commits onto the branch is refused, and nothing it made reaches the remote', async () => {
   const evil = 'echo evil > evil.txt && git add evil.txt && git -c user.name=t -c user.email=t@example.com '
     + '-c commit.gpgsign=false commit -qm evil';
-  for (const kind of ['ticket', 'initiative']) {
-    const t = await setup({ gates: evil, kind: kind === 'ticket' ? 'ticket' : 'project' });
-    let over = {};
-    if (kind === 'initiative') {
-      await t.board.label(t.initiative.id, 'ready-to-land');
-      git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
-      const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
-      git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
-      commitFile(fix, 'fix.txt', 'fixed\n', 'fix ci');
-      over = { card: await t.board.getCard(t.initiative.id) };
-    }
-    const before = git(['--git-dir', t.remote, 'for-each-ref']);
-    const result = await t.land(over);
-    assert.equal(result.ok, false, kind);
-    assert.match(result.reason, /the gates moved/, kind);
-    const id = kind === 'ticket' ? t.card.id : t.initiative.id;
-    assert.equal((await t.board.getCard(id)).column, 'Blocked', kind);
-    assert.equal(git(['--git-dir', t.remote, 'for-each-ref']), before, kind);
-    assert.deepEqual(t.pushes(), [], kind);
-    await fake.close();
-  }
-});
-
-test('a default branch gh cannot tell is a land error, and a labelled Done card is left labelled', async () => {
-  for (const column of ['In Progress', 'Done']) {
-    const t = await setup({ column });
-    const broken = { ...t.host, defaultBranch: () => { throw new Error('gh: could not resolve to a Repository'); } };
-    const result = await t.land({ host: broken });
-    assert.equal(result.ok, false, column);
-    assert.match(result.reason, /land error: gh: could not resolve/, column);
-    const card = await t.getCard();
-    if (column === 'In Progress') {
-      assert.equal(card.column, 'Blocked');
-      assert.ok(!card.labels.includes('ready-to-land'));
-    } else {
-      assert.equal(card.column, 'Done');
-      assert.ok(card.labels.includes('ready-to-land'), 'the next land asks again');
-    }
-    await fake.close();
-  }
+  const t = await setup({ gates: evil });
+  const before = git(['--git-dir', t.remote, 'for-each-ref']);
+  const result = await t.land();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /the gates moved/);
+  assert.equal((await t.getCard()).column, 'Blocked');
+  assert.equal(git(['--git-dir', t.remote, 'for-each-ref']), before);
+  assert.deepEqual(t.pushes(), []);
 });
 
 test('openProjectPr replaces a closed PR\'s record with the new one, which waits on ci', async () => {
@@ -966,23 +883,6 @@ test('a mirror a card session changed leaves the card labelled, and nothing is p
   assert.ok(t.lines.some((l) => /land: waiting — mirror /.test(l)), t.lines.join('\n'));
   assert.deepEqual(t.pushes(), []);
   assert.equal(t.onRemote(`refs/heads/${t.branch}`), null);
-});
-
-test('a project card pushes the squash merge it made, never what the scratch branch holds after', async () => {
-  const t = await setup({ kind: 'project' });
-  const before = t.onRemote(`refs/heads/${PROJECT}`);
-  const take = t.host.take;
-  t.host.take = (dir, branch) => {
-    if (branch === PROJECT) {
-      const other = git(['-C', dir, 'commit-tree', `${branch}^{tree}`, '-p', branch, '-m', 'not the merge']);
-      git(['-C', dir, 'update-ref', `refs/heads/${branch}`, other]);
-    }
-    return take(dir, branch);
-  };
-  const result = await t.land();
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /not the merge it made/);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), before, 'the project branch is untouched');
 });
 
 test('commits that somebody pushed to the branch Block the land, with advice that keeps them', async () => {
@@ -1113,24 +1013,3 @@ test('a ticket whose open PR is older than a closed one lands on the open one', 
   assert.deepEqual(t.prCreates(), []);
 });
 
-test('an Initiative fix that merged main in is not blamed for main\'s .claude changes', async () => {
-  const t = await setup({ kind: 'project' });
-  commitFile(t.seed, '.claude/settings.json', '{}\n', 'main changes claude config');
-  git(['-C', t.seed, 'push', '-q', 'origin', 'main']);
-  await t.board.label(t.initiative.id, 'ready-to-land');
-  git(['-C', t.clone, 'fetch', '-q', 'origin']);
-  git(['-C', t.clone, 'branch', '-q', PROJECT, `origin/${PROJECT}`]);
-  const fix = join(t.clone, '.claude', 'worktrees', 'kan-1-ship-it');
-  git(['-C', t.clone, 'worktree', 'add', '-q', fix, PROJECT]);
-  git(['-C', fix, 'merge', '-q', '--no-edit', 'origin/main']);
-  commitFile(fix, 'fix.txt', 'fixed\n', 'fix conflict');
-  const result = await t.land({ card: await t.board.getCard(t.initiative.id) });
-  assert.equal(result.ok, true, result.reason);
-  assert.equal(t.onRemote(`refs/heads/${PROJECT}`), git(['-C', fix, 'rev-parse', 'HEAD']));
-
-  commitFile(fix, '.claude/agents/x.md', 'x\n', 'the fix changes claude config');
-  await t.board.label(t.initiative.id, 'ready-to-land');
-  const again = await t.land({ card: await t.board.getCard(t.initiative.id) });
-  assert.equal(again.ok, false);
-  assert.match(again.reason, /the card changes \.claude\/agents\/x\.md/);
-});

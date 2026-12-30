@@ -102,10 +102,11 @@ function saveStory(options: Options, ticket: string, story: CardStory): void {
 export function beginStoryAgain(
   options: Options,
   { ticket }: Card,
+  base: string,
   known: Pick<CardStory, 'prUrl' | 'progress'>,
 ): void {
   if (savedStory(options, ticket) !== null) return;
-  saveStory(options, ticket, { ...newStory(options.now()), ...runsTheGates(), ...known });
+  saveStory(options, ticket, { ...newStory(options.now()), ...runsTheGates(base), ...known });
 }
 
 // For a card that no build holds. The ticket goes first: when it fails, the older story puts it back as it was, and all

@@ -22,7 +22,7 @@ import {
   GIT_WITHOUT_HOOKS,
   keepBothChoices,
   keepBothSteps,
-  PUT_RIGHT_ON_MAIN,
+  putRightOn,
   readyChoices,
   rootCauseChoices,
   ROLES_CAN_WRITE_HOOKS,
@@ -169,11 +169,11 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   };
 }
 
-export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
+export function pullRequestStoppedUntilMainIsRight(happened: string, base: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.pullRequest,
-    choices: [PUT_RIGHT_ON_MAIN, CLOSE_PULL_REQUEST],
+    choices: [putRightOn(base), CLOSE_PULL_REQUEST],
   };
 }
 

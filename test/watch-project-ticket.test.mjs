@@ -50,15 +50,18 @@ test('a ticket of a project is branched from the project branch, and its draft o
   assert.deepEqual({ kind, base, phase }, { kind: 'project-ticket', base: PROJECT, phase: 'building' });
 });
 
-test("the second ticket has the first one's work, and main is not in the comparison", async () => {
-  const second = story({ key: 'second', title: 'Import csv', parent: 'init' });
+test("a ticket that waits for another has that one's work, and main is not in the comparison", async () => {
+  const second = story({ key: 'second', title: 'Import csv', parent: 'init', blockedBy: ['s'] });
   const t = await projectSetup({
     cards: [second],
+    mergesOnGithub: true,
     script: { ...teamScript('KAN-1'), 'KAN-3 architect card': LEAVES_WORK },
   });
   watch(t);
   await waitFor(() => projectBranches(t) === PROJECT, 'the project branch');
   push(t, { 'main-only.txt': 'of main\n' }, 'main');
+  await waitFor(() => recordOf(t)?.phase === 'ci', 'the first ticket to land');
+  t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, checks: ['pass'] })) });
   await inColumn(t, 'Done');
   await waitFor(() => pullRequests(t).some(({ head }) => head === SECOND_BRANCH), 'the second draft');
   assert.deepEqual(rolesThatRan(t), [...TEAM, 'architect card']);

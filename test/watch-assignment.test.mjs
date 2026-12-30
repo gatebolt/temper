@@ -102,8 +102,9 @@ test('a project card goes back to whoever said go on the project', async () => {
   assert.equal(t.assignee('a'), 'u_alice');
 });
 
-test('a project card landed to Done is handed back to whoever said go', async () => {
+test('a project card that temper merged is handed back to whoever said go', async () => {
   const t = await setup({
+    mergesOnGithub: true,
     cards: [
       { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it' },
       { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot', title: 'a', column: 'Backlog' },
@@ -111,6 +112,8 @@ test('a project card landed to Done is handed back to whoever said go', async ()
   assert.equal(await runCycle(t.opts), 'idle');
   await t.moveAsAlice('init', 'Ready');
   await leaveToLanding(t, 'a', 'feat/KAN-2-a');
+  await runCycle(t.opts);
+  t.setGh({ prs: t.ghState().prs.map((pr) => ({ ...pr, checks: ['pass'] })) });
   await runCycle(t.opts);
   assert.equal(await t.column('a'), 'Done');
   assert.equal(t.assignee('a'), 'u_alice');

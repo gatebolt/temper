@@ -36,7 +36,7 @@ export function branchProblem(worktree: CardWorktree, lastAtWork: string): strin
 export async function handToLanding(o: Options, m: Memo, ctx: Ctx, { card, ticket, prUrl, finished }: HandOver) {
   const { names, tipAtHandOver } = finished;
   const { progress } = finished;
-  const stage = runsTheGates();
+  const stage = runsTheGates(finished.onTeam.base);
   const place = placeOnCard(
     { o, card, branch: names.branch },
     { progress, now: { kind: 'done', tip: tipAtHandOver.commit }, next: stage.next },
@@ -53,4 +53,5 @@ export async function handToLanding(o: Options, m: Memo, ctx: Ctx, { card, ticke
 // Kaneo made the label and its answer was lost: the card is landing's already, wherever landing put it.
 export const isHandedOver = ({ labels }: Card): boolean => labels.includes(LABEL.readyToLand);
 
-export const sayHandedOver = (ticket: CardTicket): Promise<boolean> => ticket.tryToWrite(runsTheGates());
+export const sayHandedOver = (ticket: CardTicket, base: string): Promise<boolean> =>
+  ticket.tryToWrite(runsTheGates(base));

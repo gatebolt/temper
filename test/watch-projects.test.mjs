@@ -112,19 +112,14 @@ test('several project branches for one Initiative are noted once, and the first 
     + 'project/kan-1-a-first, project/kan-1-b-later; using project/kan-1-a-first\n'), 1);
 });
 
-test('a project card is landed onto its project branch', async () => {
+test("a project's ticket gets its pull request on the project branch", async () => {
   const t = await setup({ cards: onlyA({ column: 'Backlog' }) });
   assert.equal(await runCycle(t.opts), 'idle');
-  mkdirSync(join(t.state, 'cards'), { recursive: true });
-  writeFileSync(join(t.state, 'cards', 'KAN-3.json'), JSON.stringify({ sessions: ['s1'] }));
   await leaveToLanding(t, 'a', 'feat/KAN-3-a');
   assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(await t.column('a'), 'Done');
-  const { remote } = t.repos['o/app'];
-  assert.equal(git(['--git-dir', remote, 'log', '-1', '--format=%s', 'project/KAN-1-ship-it']), 'feat(KAN-3): a');
-  assert.match(git(['--git-dir', remote, 'log', '-1', '--format=%(trailers:only,unfold)', 'project/KAN-1-ship-it']),
-    /^Temper-Card: KAN-3\nTemper-Sessions: s1\nTemper-Branch-Tip: [0-9a-f]+$/);
-  assert.deepEqual(t.ghState().prs, [], 'no PR per project card');
+  assert.deepEqual(t.ghState().prs.map(({ base, head }) => ({ base, head })), [{ base: 'project/KAN-1-ship-it', head: 'feat/KAN-3-a' }]);
+  assert.equal(await t.column('a'), 'In Progress');
+  assert.equal(t.onRemote('refs/heads/project/KAN-1-ship-it'), t.onRemote('refs/heads/main'), 'landing merges nothing');
 });
 
 test('a gap card under a Done Initiative is landed as a ticket, with its own PR to main', async () => {

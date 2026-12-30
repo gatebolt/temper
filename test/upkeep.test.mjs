@@ -107,6 +107,10 @@ process.exit(r.status ?? 1);
     finishSending: async () => false,
     takeNewComments: async () => 'none',
     takeMoreComments: async () => {},
+    hasOpenComments: () => false,
+    followBase: async () => false,
+    whoWaits: () => '',
+    now: Date.now,
   };
   return {
     board, card, base, home, told, clone, remote, seed, branch, worktree, lines, prs, left, setPr, setGh, host,
@@ -751,6 +755,34 @@ for (const column of ['In Review', 'In Progress']) {
     assert.equal(t.scratchLeft(), false);
   });
 }
+
+describe("a project's ticket", () => {
+  // Its pull request goes into the project branch, on which `onProject` is a commit.
+  async function ofProject(options, onProject = {}) {
+    const t = await setup(options);
+    git(['-C', t.seed, 'checkout', '-q', '-b', 'p']);
+    for (const [file, text] of Object.entries(onProject)) commitFile(t.seed, file, text, 'another ticket');
+    git(['-C', t.seed, 'push', '-q', 'origin', `p:refs/heads/${PROJECT}`]);
+    t.setPr({ base: PROJECT });
+    t.prs.track({ cardId: t.card.id, kind: 'project-ticket', base: PROJECT, phase: 'ci' });
+    return t;
+  }
+  const needsYouOf = (t) => t.comments().find((text) => text.includes('NEEDS YOU'));
+
+  test('that conflicts with the project branch names that branch', async () => {
+    const t = await ofProject({}, { 'thing.txt': 'other\n' });
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.ok(needsYouOf(t).includes(`Merging ${PROJECT} into ${t.branch} conflicts in these files`), needsYouOf(t));
+  });
+
+  test('whose check is red on the project branch too names that branch', async () => {
+    const t = await ofProject({ runs: [RED_RUN] });
+    t.setGh({ commits: { [t.onRemote(`refs/heads/${PROJECT}`)]: { runs: [{ ...RED_RUN, id: 5 }] } } });
+    assert.equal(await t.upkeep(), 'blocked');
+    assert.ok(needsYouOf(t).includes(`and it fails on ${PROJECT} too`), needsYouOf(t));
+    assert.ok(needsYouOf(t).includes(`Put it right on ${PROJECT}`), needsYouOf(t));
+  });
+});
 
 test('a draft still being built is not checked, and main is not merged into it', async () => {
   const t = await setup({ phase: 'building', checks: ['fail'] });

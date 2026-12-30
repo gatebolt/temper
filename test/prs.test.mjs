@@ -47,7 +47,8 @@ test('a draft is tracked as building, and tracking it again without a phase wait
 
 test('a record that becomes a ticket on its own keeps no base', () => {
   const prs = prStore(file);
-  prs.track(rec({ kind: 'project-ticket', base: 'project/KAN-1-x' }));
+  prs.track(rec({ kind: 'project-ticket', base: 'project/KAN-1-x', gatedHead: 'abc' }));
+  prs.update('c1', { noneSeen: 1, noneSince: 5 });
   assert.equal(prs.track(rec({ kind: 'project-ticket', base: 'project/KAN-1-x' })).base, 'project/KAN-1-x');
   assert.deepEqual(prs.track(rec()), { ...rec(), phase: 'ci' });
 });

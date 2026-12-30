@@ -849,7 +849,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   notStarted: ['none', [stops.notStarted('It failed.')]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
-  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.')]],
+  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.', 'main')]],
   othersPushed: [
     'ready',
     [
@@ -1166,12 +1166,13 @@ test('what is to be put right before temper starts, or follows the pull request,
     { want: 'Fix it yourself', steps: [`Fix it on the branch ${BRANCH} and push it`, READY], then },
     stopThisChange,
   ]);
-  assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.').choices, [
-    {
-      want: 'Put it right on main',
-      steps: ['Put it right on main', READY],
-      then: 'temper merges main into the branch and follows the pull request again.',
-    },
-    stopThisChange,
-  ]);
+  for (const base of ['main', 'project/KAN-1-x'])
+    assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.', base).choices, [
+      {
+        want: `Put it right on ${base}`,
+        steps: [`Put it right on ${base}`, READY],
+        then: `temper merges ${base} into the branch and follows the pull request again.`,
+      },
+      stopThisChange,
+    ]);
 });

@@ -21,6 +21,8 @@ export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug',
 // Testing is the epic's: its stories are Done and the epic's own flow is proved there. In Review means a PR is open,
 // waiting on the human; only temper moves a card there.
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
+// A finished card's pull request is followed in these.
+export const FOLLOWED_IN = new Set<string>([COLUMN.inProgress, COLUMN.inReview]);
 // A finished card stays in these, as only the user puts it there while its pull request is open.
 export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
 // A sub-ticket in one of these is to be built with its parent.
@@ -58,6 +60,8 @@ function cardsAbove(card: Card, cards: Card[]): Card[] {
 }
 
 export const topOf = (card: Card, cards: Card[]): Card => cardsAbove(card, cards).at(-1) ?? card;
+
+export const isProjectBranch = (branch: string) => /^project\/./.test(branch);
 
 export type PlaceInTree = 'alone' | 'in-project' | 'epic-without-initiative' | 'epic-in-epic' | 'under-another-card';
 
