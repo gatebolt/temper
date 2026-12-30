@@ -43,6 +43,7 @@ export type RoundFacts = {
   designFiles: string[] | null;
   testFiles: readonly string[];
   mustChangeDocs: boolean;
+  isAfterCodeFinding: boolean;
 };
 
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;

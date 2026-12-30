@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mustChangeDocs } from '../lib/team/core/decisions/docs-only-steps.ts';
+import { isAfterCodeFinding, mustChangeDocs } from '../lib/team/core/decisions/docs-only-steps.ts';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
@@ -11,6 +11,7 @@ import {
   answersTo,
   blockingFinding,
   CI_FAILED,
+  commented,
   CONFLICT,
   DOCS_ONLY,
   follow,
@@ -221,4 +222,17 @@ test('a docs-only Chore must change a doc until a round of the Tech writer has',
   assert.equal(mustChangeDocs(wrote), false);
   assert.equal(mustChangeDocs([...wrote, round({ fields: { docs: 'none — the runner had no disk space' } })]), false);
   assert.equal(mustChangeDocs(follow(oneTask).events), false);
+});
+
+test('a round of the Tech writer is after a code finding only when its last accepted report has one', () => {
+  const round = (outcome: Outcome): CardEvent => ({ kind: 'round', ...accepted(roleAfter([DOCS_ONLY]), outcome) });
+  const comment = { id: 'comment-1', author: 'ana', text: 'Name the version', place: null };
+  const onComment = [DOCS_ONLY, round(WROTE_README), commented(comment)];
+  const stopped: CardEvent = { kind: 'stopped', soFar: null };
+  for (const word of [ANSWERED, RETRIED]) {
+    assert.equal(isAfterCodeFinding([...onComment, round(NEEDS_CODE), word]), true, word.kind);
+    assert.equal(isAfterCodeFinding([...onComment, stopped, word]), false, word.kind);
+  }
+  assert.equal(isAfterCodeFinding([...onComment, round(NEEDS_CODE), ANSWERED, round(WROTE_README)]), false);
+  assert.equal(isAfterCodeFinding([DOCS_ONLY]), false);
 });

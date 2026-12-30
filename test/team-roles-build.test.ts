@@ -685,21 +685,26 @@ test('Tech writer: a doc that did not change is refused as such, also when no co
   );
 });
 
-test('Tech writer: a doc may change for the card or for an answer of the user, though no comment asks for it', () => {
+test('Tech writer: a doc may change for the card or after a code finding, though no comment asks for it', () => {
+  for (const otherReason of [{ mustChangeDocs: true }, { isAfterCodeFinding: true }]) {
+    const lines = [...answersTwo('no change — it is named'), ...README_CHANGED];
+    const read = writer(lines, ['README.md'], { ...ON_COMMENTS, ...otherReason });
+    assert.equal('kind' in read, true, JSON.stringify(read));
+  }
+});
+
+test('Tech writer: an answer of the user to its refused reports lets no false "no change" through', () => {
   const answered: RetryNote = {
     ...toWriter,
     about: { role: 'tech-writer', task: 'card', round: 2 },
     reason: 'answered',
     from: 'user',
     questions: null,
-    answer: 'Leave the code, and describe it as it is.',
+    answer: 'Go on, and keep to what the card asks for.',
     notes: null,
   };
-  for (const otherReason of [{ mustChangeDocs: true }, { retryNotes: [answered] }]) {
-    const lines = [...answersTwo('no change — it is named'), ...README_CHANGED];
-    const read = writer(lines, ['README.md'], { ...ON_COMMENTS, ...otherReason });
-    assert.equal('kind' in read, true, JSON.stringify(read));
-  }
+  const lines = ['comments:', '- P1 — no change — the example is there', ...EXAMPLE_COMMITTED];
+  assertWriterRefused(writer(lines, ['README.md'], { ...ON_ONE_COMMENT, retryNotes: [answered] }), ALREADY_THERE);
 });
 
 test('Tech writer: without comments in its note, the key comments is unknown', () => {

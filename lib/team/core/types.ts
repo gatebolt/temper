@@ -105,6 +105,7 @@ export type HandoffFacts = {
   cardType: CardType;
   docsOnly: boolean;
   mustChangeDocs: boolean; // a docs-only chore on which no doc has changed yet
+  isAfterCodeFinding: boolean; // the Tech writer's last accepted report has a blocking finding
   criteria: string[];
   note: Note | null;
   retryNotes: readonly RetryNote[]; // oldest first

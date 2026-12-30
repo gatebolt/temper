@@ -314,6 +314,7 @@ function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, end
     designFiles: null,
     testFiles: [],
     mustChangeDocs: false,
+    isAfterCodeFinding: false,
   });
 }
 

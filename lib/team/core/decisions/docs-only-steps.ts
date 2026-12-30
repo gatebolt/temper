@@ -16,6 +16,11 @@ export function mustChangeDocs(events: Events): boolean {
   return routeIn(events) === 'docs-only' && !hasWritten;
 }
 
+export function isAfterCodeFinding(events: Events): boolean {
+  const written = lastRound(events, 'tech-writer', 'card');
+  return written !== null && isFailing(written.round.handoff);
+}
+
 // Null: the Tech writer is done, and temper's own steps, the Check and landing come next.
 export function docsOnlyStep(events: Events): RoleStep | AskUser | null {
   const written = lastRound(events, 'tech-writer', 'card');

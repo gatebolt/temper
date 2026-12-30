@@ -313,6 +313,15 @@ test('Investigator: bad proof items that break different rules are each refused 
   );
 });
 
+test('Investigator: a rule is said again when an item that breaks another one stands in between', () => {
+  const read = rootCause(BAD_REPRODUCE, ['src/cli.ts:19-20 — the check', `${BAD_EVIDENCE} — fails`]);
+  assertRefused(
+    read,
+    'investigator',
+    `reproduce: ${HIDES_RESULT}: ${BAD_REPRODUCE} — and evidence: a location is <file>:<line> — <what>: src/cli.ts:19-20 — the check — and evidence: ${HIDES_RESULT}: ${BAD_EVIDENCE} (or <file>:<line> — <what>)`,
+  );
+});
+
 test('Investigator: with one bad proof item, only that one is named', () => {
   assertRefused(
     rootCause(GOOD_REPRODUCE, [`${BAD_EVIDENCE} — fails`]),

@@ -125,11 +125,11 @@ function readProof(rules: readonly KeyRule[], fields: Fields): { commands: Comma
   return badItems.length === 0 ? { commands } : { refused: badItemsInWords(badItems) };
 }
 
-// The rule is long, so it is said only at the first item that breaks it.
+// A rule is long, so it is said once for items in a row that break it.
 function badItemsInWords(badItems: readonly BadItemUnderKey[]): string {
   return badItems
     .map(({ key, refused, item }, index) => {
-      const isSaid = badItems.slice(0, index).some((earlier) => earlier.refused === refused);
+      const isSaid = badItems[index - 1]?.refused === refused;
       return `${key}: ${isSaid ? 'the same is wrong with' : `${refused}:`} ${item}`;
     })
     .join(' — and ');

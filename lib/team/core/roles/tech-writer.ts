@@ -2,7 +2,6 @@ import { missingProblem } from '../conditional-keys.ts';
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
-import { hasWordOfUser } from '../retry-note.ts';
 import type {
   BlockingFinding,
   DoneHandoff,
@@ -56,11 +55,14 @@ function unmadeChangeProblem(handoff: DoneHandoff): string | null {
   return `${COMMENTS.key}: P${change.n} says change, but docs says that nothing changed`;
 }
 
-function unsaidChangeProblem(handoff: DoneHandoff, { mustChangeDocs, retryNotes }: HandoffFacts): string | null {
+function unsaidChangeProblem(
+  handoff: DoneHandoff,
+  { mustChangeDocs, isAfterCodeFinding }: HandoffFacts,
+): string | null {
   const { docs } = handoff.fields;
   const answers = commentAnswersIn(handoff);
   const isChangeSaid = answers.some(({ kind }) => kind === 'change');
-  const hasOtherReason = mustChangeDocs || hasWordOfUser(retryNotes);
+  const hasOtherReason = mustChangeDocs || isAfterCodeFinding;
   if (answers.length === 0 || typeof docs === 'string' || isChangeSaid || hasOtherReason) return null;
   return `${COMMENTS.key}: docs says that ${docs[0]} changed in this round, so say change for the comment that it answers`;
 }

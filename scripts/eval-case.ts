@@ -74,6 +74,7 @@ export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles):
     cardType,
     docsOnly,
     mustChangeDocs: docsOnly && round === 1,
+    isAfterCodeFinding: false,
     note,
     retryNotes,
     reviewRange,
