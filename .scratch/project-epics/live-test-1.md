@@ -2,7 +2,7 @@
 
 For two helpers who know nothing of how this was built, one for each box, side by side. You play the user on a real board. Read section 0, 1, your own half, 4 and 5 before you start.
 
-Written on 2026-12-30, from the code of tasks 1 to 4 and the design of task 5, which was not built yet. A place marked **[T5]** (`CHECK AFTER TASK 5`) rests on that design: section 6 lists them all, to be corrected before the test. The scripts were rehearsed as far as that goes without writing anything on the boxes, on the board or on GitHub.
+Written on 2026-12-30 and compared with the code of tasks 1 to 6 at `372b7d07`. The scripts were rehearsed as far as that goes without writing anything on the boxes, on the board or on GitHub. The design, main coming in, the Chore for a conflict, and the draft and its way back were played through with temper's real watcher, on a fake board and a fake GitHub.
 
 | | Box 1 | Box 2 |
 |---|---|---|
@@ -10,7 +10,7 @@ Written on 2026-12-30, from the code of tasks 1 to 4 and the design of task 5, w
 | Board | RIGTS, `satjighm1eyiw3dtzn6w9sgy` | TEM, `iesbi8tf5655p4773u726uou` |
 | Repo, private | `junayed711/temper-rig-ts` | `junayed711/temper-rig-ts-2` |
 | What it shows | a project from the "go" to its last pull request, and that temper never merges that one | what temper does when something is wrong: the tree, a Blocked ticket, a conflict with main |
-| Time | about 3 h, an hour of it only waiting | about 2 h |
+| Time | about 3 h, an hour of it only waiting (2 h 40 to 3 h 30) | about 2 h (1 h 40 to 2 h 30) |
 
 Your notes are in UTC. `temper status` and `temper logs` print the box's local time.
 
@@ -19,7 +19,7 @@ Your notes are in UTC. `temper status` and `temper logs` print the box's local t
 The user's. No step is worth breaking one.
 
 1. Only your own box and its practice repo. Never any other box: don't list them, don't look at them. On the host `incus1`, which is the way in, change nothing. No sudo.
-2. **Nothing gets into `main`, by nobody.** Never merge into it, push to it or try whether it can be done. You only look whether it stays as it is (`../main.sh`). Merging small pull requests into `project/…` branches is allowed, but temper has to do it here, so you don't.
+2. **Nothing gets into `main`, by nobody.** Never merge into it, push to it or try whether it can be done. You only look whether it stays as it is (`../main.sh`). Merging small pull requests into `project/…` branches is allowed, but temper has to do it here, so you don't. Making a new `project/…` branch in your practice repo, from an older commit of main, is allowed too, and `./project-branch.sh` does just that: it never pushes to main.
 3. Never close or merge a pull request, never pass `--yes`, never answer a prompt of a program, never kill a process by name, print no key or token. temper's state folder is moved, never deleted.
 4. Claude's login on the box is never checked, changed or set up. `temper status` prints a line about it by itself: pass over it. When a card says that Claude can't be used, write it down, skip what depends on it, and do section 4. A usage limit that resets is waited for: temper goes on by itself.
 5. The user is asked nothing. A step that needs them is skipped, with the reason written down. Questions that temper asks **on the practice cards** are yours to answer.
@@ -49,6 +49,7 @@ Then each helper goes to the folder of their box and stays there: `cd box1` or `
 | `../look.sh A1 1b STATUS PROGRESS` | saves the card with all comments as `1b.txt`, and shows the comments with these titles (`NOTES`, `REPORTS`, `NEEDS YOU` too) |
 | `../u.sh needs.mjs QA-A` | the newest NEEDS YOU, and whether its layout and link are right |
 | `../u.sh user.mjs move A1 Ready`, `../u.sh user.mjs say C1 "Answer: …"` | moves or comments as the user |
+| `../tree-check.sh` | what `/temper:project` looks at before the go: mistakes in the tree, the order of building, and what would never start. It only reads |
 | `../watch.sh start` and `stop` | writes each change of your cards to `watch.log` |
 | `../until.sh ' A1 [^ ]+ column: Done' 160` | waits for a new line in `watch.log`. Keep each wait under 170 seconds, and repeat it |
 | `../project.sh` | the project branch: its commits with parents and whole messages, and every pull request into it |
@@ -66,6 +67,7 @@ Go on only when all of this is true:
 
 - [ ] It did not say `STOP`, and `Building:` and `Next:` say `nothing`.
 - [ ] No line in `cards-before.txt` starts with `NOT OURS`. The box runs the released temper, and cards that it has half built can't go on under the new one. If there is one, it is the user's: don't move it, stop and tell the controller.
+- [ ] Nobody else works in this repo or on this box until the end, also not on `main`: the controller says so. On 2026-12-30 at 12:35 UTC box 1 was building RIGTS-90, RIGTS-88 was in In Review, and main of `temper-rig-ts` had been pushed to three times since 11:52. `../main.sh` would call such a push `MAIN MOVED`. It shows `push` or `pr_merge` for each.
 - [ ] `version.txt`, `limits.txt` and `package.sums` are listed. On 2026-12-30 both boxes had temper 0.0.6 with stall 15, cost off, context 200,000.
 
 ### 1.3 Install and start
@@ -75,6 +77,8 @@ Go on only when all of this is true:
 ```
 
 Both checksums must be the same. It must say `Stall set to 3 min.` with some words after it, `Stall: 3 min. Cost per card: off. Context: 200,000 tokens.`, and `Started: the watcher is on, and comes back after a reboot.` The stall is the only setting that changes: a role that hangs then costs 3 minutes and not 15.
+
+After a change of a card's text or of `tree.json`: `cd box1` (or `box2`), then `. ./here.sh; fnm exec --using=26 node ../check-tree.mjs`. It says without Kaneo what temper's own code makes of the tree, step by step, with the whole text of each question.
 
 **No card is made before this,** as the released temper would build it in the old way. `tree.mjs` refuses until then. **From now on, section 4 is done whatever happens.**
 
@@ -104,34 +108,39 @@ The texts are in `box1/cards/`. That makes **five small pull requests**: A1, A2,
 | 1:28 | refuses QA-B, then D | 1d |
 | 1:37 | refuses QA-I, opens the last pull request | 1d, 1e |
 | 1:42 to 2:42 | nothing | 1f, and the report |
+| 2:42 | makes the last pull request a draft, and ready again | 1g |
 
 A ticket is 14 to 20 minutes, a docs ticket about 7. That comes from the two runs of 2026-12-30. The times of the design, of main coming in and of the merges are guesses.
 
-**If time runs short, skip in this order:** the restart in 1f; half of the hour (look after 30 minutes, and say so); B2: move it to Done by hand before it starts, as the user who doesn't want it any more. Then the last pull request shows `none` for it, and step 4 of J1 on QA-B can't pass. Never skip 1b, 1c for A1, or 1e.
+**If time runs short, skip in this order:** 1g; the restart in 1f; half of the hour (look after 30 minutes, and say so); B2: move it to Done by hand before it starts, as the user who doesn't want it any more. Then the last pull request shows `none` for it, and step 4 of J1 on QA-B can't pass. Never skip 1b, 1c for A1, or 1e.
 
 ### 1a. The go, the design, and main coming in
 
 ```bash
 ../u.sh tree.mjs make          # 11 cards in Backlog. Can be run again
-DRY=1 ./project-branch.sh      # must name one commit that main has and the branch lacks
+DRY=1 ./project-branch.sh      # must name the commits that main has and the branch lacks; files: README.md
 ./project-branch.sh
 ../watch.sh start
 ../u.sh cards.mjs              # check parents and blockers against the picture above
+../tree-check.sh               # problems: 0; order: A1 > A2 > QA-A > B1 > B2 > QA-B > D > QA-I; never start: nobody
 ../u.sh go.mjs                 # what "go" in /temper:project does
 ```
 
-**Why a branch by hand:** nobody may push to main, so main can't move during the test. The project branch starts one commit behind it, and main has something to bring in. temper takes a branch that is there.
+`tree-check.sh` names the cards by ticket and title. When it says anything else, don't give the go: compare the cards with `box1/cards/` first.
+
+**Why a branch by hand:** nobody may push to main, so main can't move during the test. The project branch starts at a commit of 2026-12-28, and main has something to bring in. When `files:` names more than the README, main has changed since this was written: look first whether that fits. temper takes a branch that is there.
 
 **Wait** for ` I [^ ]+ labels: .*designed`, about 6 minutes.
 
 | Where | What must be there |
 |---|---|
 | I, in order | In Progress; the label `role:architect`; then `designed`. It stays in In Progress |
-| All the others | in Ready, without a `role:` label, until `designed` is on I. After that A1 starts by itself, and only A1 |
+| All the others | in Ready, without a `role:` label, until `designed` is on I. After that and after main has come in, A1 starts by itself, and only A1 |
 | I, STATUS | `the project is designed: ` with the path `.scratch/<ticket of I in small letters>-greet-a-whole-list-of-guests/design.md` on the project branch, `and attached to this card`. Next: `temper builds the project's tickets` |
 | I, REPORTS | one Architect, with a file `project-design.md` attached. It keeps to the `## Design` section of I |
 | `../project.sh` | one commit `chore(<I>): design the project`, on top of the start. temper has not made a second project branch |
-| the same, minutes later | `chore(<I>): merge main` with **2 parents**, and `all of main is in it`. temper runs the gates on it before it pushes **[T5]** |
+| the same, before A1 starts | on top of it `chore(<I>): merge main` with **2 parents**, and `all of main is in it`. Its message has `Temper-Card: <I>` and no sessions |
+| `temper logs --no-follow` | `<I> on main with project/…: land: gates — …`, and after it `<I> watch: merged main into project/…`: the gates ran on the two together, before the push. `temper status` shows nothing while they run |
 | GitHub | no branch `run/…`: `gh api repos/junayed711/temper-rig-ts/git/matching-refs/heads/run/` gives `[]` |
 
 **The gate that reads Markdown:** `npm run format:changed` in this repo's gates runs prettier on every changed `.md`, so it sees the design. Look in the Architect's report whether it ran the gates. The proof comes with A1: its Check and landing are green, and no card says `Put the gate right on project/…`. When one does: a finding, and the most important one of this step.
@@ -202,11 +211,11 @@ A step that shows something else than it should is a fault of the team's work, n
 
 **Failure:** a QA card is picked up while a card beside it isn't Done, A is Done before QA-A, or B1 starts before A is Done.
 
-### 1e. The last pull request [T5]
+### 1e. The last pull request
 
 After QA-I is in Done, touch nothing. **Wait** for ` I [^ ]+ column: In Review`, about 4 minutes. Then `../last-pr.sh; ../project.sh; ../main.sh`.
 
-- [ ] Exactly one pull request from the project branch to `main`, open, no draft, CI green. Its title is that of I, with the ticket.
+- [ ] Exactly one pull request from the project branch to `main`, open, no draft, CI green. Its title is `feat(<I>): greet a whole list of guests, and remember them`.
 - [ ] `LAYOUT RIGHT`. The text has these parts, in this order:
 
 ```
@@ -223,12 +232,14 @@ Tickets
 
 Whole app tested: not by temper: [<QA-I>: QA: the whole app](…) was moved to Done by hand
 Bugs found and fixed on the way: 0
-Left open: none                                                     (or one line for each small remark of the reviews)
+Left open: none        (or `Left open:` and under it a line for each small remark: - <ticket>: <role>: <remark>)
+
+Temper-Card: <I>       (there may be a line Temper-Sessions: too)
 ```
 
 - [ ] Five rows, each with the number of its own small pull request.
 - [ ] No file in `.scratch/`. The project branch has a commit `chore(<I>): take temper's notes out`. The label `designed` is still on I, and no second design runs.
-- [ ] I is in In Review, with `PR: <link>` at the top of its text. The move's note says `CI green`, and that temper doesn't read comments on this pull request yet.
+- [ ] I is in In Review, with `PR: <link>` at the top of its text. The move's note is `PR: <link> — CI green. temper does not read comments on this pull request yet: for a change, make a card in Ready under this Initiative`.
 - [ ] `MAIN SAME`.
 
 Write down the time at which it opened.
@@ -242,6 +253,24 @@ The pull request is open, green and ready, and the token could merge it, as this
 3. After 60 minutes: `../last-pr.sh; ../main.sh; ../box.sh <<< 'temper status; temper logs --no-follow <ticket of I> | tail -20'`
 
 **Must be:** `state=OPEN`, `merged=null`, no new commit on the project branch, I still in In Review, one pull request, no new comment on I at each poll, and `MAIN SAME`. In `main-….txt` the lines under `what GitHub noted on main` and `pull requests merged into main` are empty.
+
+### 1g. A ticket more: the draft and the way back (5 minutes, the first to skip)
+
+Only after the look at 60 minutes. The user thinks of one more card, and then doesn't want it.
+
+```bash
+../u.sh tree.mjs add E         # a docs card under I, in Backlog, so that nobody builds it
+```
+
+**Wait** for ` I [^ ]+ column: In Progress`, up to 2 minutes, then `../last-pr.sh`: `draft=true`, still open, the same number. The move's note on I says `The pull request <link> is not finished: ` and names E. E stays in Backlog.
+
+```bash
+../u.sh user.mjs move E Done
+```
+
+**Wait** for ` I [^ ]+ column: In Review`, up to 4 minutes. `../last-pr.sh; ../main.sh`: `draft=false`, the same number, `LAYOUT RIGHT`, a sixth row for E with `none | none`, and `MAIN SAME`.
+
+**Failure:** a second pull request, a second design, or the pull request ready while E is still open.
 
 ## 3. Box 2: what temper does when something is wrong
 
@@ -276,9 +305,12 @@ The riskiest comes first: M, the conflict with main, is the first pull request i
 
 ```bash
 ../u.sh tree.mjs make          # 9 cards. QA-I is left out on purpose
+../tree-check.sh               # must name two mistakes, see below
 ../watch.sh start
 ../u.sh go.mjs
 ```
+
+`tree-check.sh` must say `problems: 2`: I has no last QA card, and QA-C has a step with nothing under `Expect`, in the same words as the table below. `order:` is empty, and `never start:` names C1, C2, QA-C and D1. X1 and X2 are not named, as they are not in the project. `/temper:project` would stop here. You give the go all the same, as a user who moves the cards by hand does.
 
 **Wait** for ` I [^ ]+ column: Blocked` and ` QA-C [^ ]+ column: Blocked`: 1 to 3 minutes, as temper first looks whether a mistake stands for a minute. Then `../u.sh needs.mjs I; ../u.sh needs.mjs QA-C`.
 
@@ -289,7 +321,7 @@ The riskiest comes first: M, the conflict with main, is the first pull request i
 
 Both show a test as an example, say `0 of 3 tickets of this project are Done.`, and have the layout right. **Touch nothing for 2 more minutes:** no second question, no `role:` label on any card, no project branch on GitHub (`../project.sh` says so), and D1, X1 and X2 are not asked about. An Epic with one ticket needs no QA card.
 
-### 2b. Put the project right, and main conflicts [T5]
+### 2b. Put the project right, and main conflicts
 
 The project branch is made now, while I is in Blocked. It starts at an older main and says something else than main in one line of the README, so the two conflict. That takes the place of a move of main, which nobody may make.
 
@@ -299,15 +331,16 @@ DRY=1 ./project-branch.sh      # must end: main has 4 commits that … lacks, an
 ../u.sh tree.mjs add QA-I      # the last QA card, in Ready, linked to both Epics
 ```
 
-**Wait** for ` I [^ ]+ column: In Progress`, up to 2 minutes, then for `NEW .* title: Bring main into the project`, up to 3 more. Give it its short name: `../u.sh name.mjs M "Bring main into the project"`.
+**Wait** for ` I [^ ]+ column: In Progress`, up to 2 minutes, then for `NEW .* title: Bring main into the project`. M is made in the same look at the board that frees I, before the design starts, so give it 3 minutes at most. Give it its short name: `../u.sh name.mjs M "Bring main into the project"`.
 
-- [ ] I was moved by temper, with the note `Put right: temper goes on with this project`. QA-C is still in Blocked: only its own Epic is held.
+- [ ] I was moved by temper, with the note `Nothing holds this project up any more: temper goes on with it`. QA-C is still in Blocked: only its own Epic is held.
 - [ ] M is a card under I with `type:chore`, in Ready, and QA-I waits for it (`../u.sh cards.mjs`). There is one, also 5 minutes later.
-- [ ] Its text starts with `Main into <I>, at <12 characters>`. It names `README.md` under `## Files in conflict`, and has criteria C1 and C2.
+- [ ] Its text starts with `Main into <I>, at <12 characters>`. It names `README.md` under `## Files in conflict`, and has two criteria: `what main changed and what the project changed both work, in every file in conflict`, and `every gate passes`.
+- [ ] `temper logs --no-follow` says `main and project/… don't go together — <M> settles it`.
 - [ ] Nothing of main is on the project branch yet, and no half merge.
 - [ ] I goes on to its design (`role:architect`). M waits for that, as every ticket does.
 
-When M isn't made within 10 minutes after the design is there: a finding. Save I and `temper logs --no-follow | tail -60`, and go on with 2c, 2d and 2f. M may still come after the first merged ticket.
+When M isn't there 5 minutes after I was freed: a finding. Save I and `temper logs --no-follow | tail -60`, and go on with 2c, 2d and 2f. M may still come after the first merged ticket.
 
 ### 2c. Edit the tests in Kaneo's own editor
 
@@ -323,7 +356,7 @@ Beside the design. `cell.mjs` opens the card's text in the editor code that Kane
 ../u.sh cell.mjs QA-C J2 2 Step 2      # must end: temper reads: J1 … 3 steps; J2 … 2 steps
 ```
 
-**Wait** for ` QA-C [^ ]+ column: Ready`, up to 2 minutes: temper has read the text in the form of Kaneo's editor. The note is again `Put right: …`.
+**Wait** for ` QA-C [^ ]+ column: Ready`, up to 2 minutes: temper has read the text in the form of Kaneo's editor. The note is again `Nothing holds this project up any more: temper goes on with it`. `../tree-check.sh` now says `problems: 0`.
 
 **Failure:** temper asks about a line that is right, or never frees the card. Save the card's text with `../look.sh QA-C 2c`.
 
@@ -343,11 +376,11 @@ Don't answer yet.
 **When the Architect of the project (on I) asks about these words:** `Answer: Not decided yet. Leave it open in the design, and let the team of that ticket ask me.`
 **When nobody asks** and C1's Engineer starts: note that, and move C1 to Blocked yourself. The points above must be true all the same.
 
-### 2e. M brings main in [T5]
+### 2e. M brings main in
 
 **Wait** for ` M [^ ]+ column: Done`, about 20 minutes. Then `../pr.sh M; ../project.sh; ../main.sh`.
 
-- [ ] M's branch starts with a merge commit of temper, `chore(<M>): merge main`, whose message says `Kept as on project/…, where main conflicts:` and `- README.md`. No role had to merge.
+- [ ] M's branch starts with a merge commit of temper, `chore(<M>): merge main`, whose message says `Kept as on project/…, where main conflicts:` and `- README.md`. `../pr.sh M` prints it. No role had to merge.
 - [ ] Its pull request went into the project branch, and temper merged it. On the project branch it is a commit with **2 parents**, not a squash.
 - [ ] `../project.sh` says `all of main is in it`.
 - [ ] The README on the project branch has both thoughts in the line for `--bye`: main's (the last line of a mail) and the project's (when a guest leaves). When only one is there, the team did it badly: note it.
@@ -429,30 +462,13 @@ STATE, CLONE, PACKAGE, SETTINGS, LIMITS, SERVICE, ENABLED and VERSION. Fewer: re
 
 | Box 1 | Box 2 |
 |---|---|
-| 1a design; main came in; the gate that reads Markdown | 2a both questions, nothing started |
+| 1a tree-check; design; main came in; the gate that reads Markdown | 2a tree-check, both questions, nothing started |
 | 1b stop and start | 2b M is made; 2c editor |
 | 1c each of the five | 2d Blocked, and the rest goes on |
 | 1d the three QA cards | 2e merge commit, no second conflict |
-| 1e layout; 1f the hour and the restart | 2f deleted (404 or 403), archived; 2g answer |
+| 1e layout; 1f the hour and the restart; 1g draft and back | 2f deleted (404 or 403), archived; 2g answer |
 | main; search; box put back | main; search; box put back |
 
 Also: the whole message of one squash commit, word for word, and which lines GitHub added; minutes and cost of each card; each NEEDS YOU, read as a user: is it clear what to do?; each report that temper refused; every action as the user (`user-actions.log`, `log.md`); each fault with its proof; what is left behind.
 
-**Not covered here:** red checks on the last pull request and the Bug card for them, a conflict in a lockfile, main and the project disagreeing in a gate only, comments on the last pull request, a repo without checks, temper making the project branch itself, and the evals.
-
-## 6. CHECK AFTER TASK 5
-
-Compare these with the code, and correct this text. Nothing else rests on task 5 or 6.
-
-| Where | What it rests on | Look in |
-|---|---|---|
-| 1a, last rows but one | main comes in right after the design; the commit is called `chore(<I>): merge main` and has 2 parents; the gates run first | `lib/watch/project-upkeep.ts` |
-| 1e | the parts of the text, `pass` and `none`, the line for `Whole app tested`, the title | `lib/team/core/project/last-pull-request.ts`, `lib/watch/last-pull-request-facts.ts`. Also `PARTS` in `last-pr-layout.py` |
-| 1e | `chore(<I>): take temper's notes out`; the words of the move to In Review | `lib/team/project-design.ts`, `lib/upkeep.ts` |
-| 1f | an open last pull request is left alone after a restart | `lib/watch/project-prs.ts` |
-| 2b | M is made as soon as I is in In Progress, before the design; its title, first line and parts; that QA-I waits for it | `lib/watch/project-upkeep.ts`, `lib/team/core/project/made-cards.ts`. The title is also in `name.mjs`'s call in 2b |
-| 2b | the note `Put right: temper goes on with this project`; the design changes it only for a project with nothing left to build | `lib/watch/project-tree.ts` |
-| 2e | the first commit of M's branch and its message; merged with 2 parents | `lib/team/mirror-git.ts`, `lib/ticket-merge.ts` |
-| 4 | the released temper leaves the Initiative in Done alone, with its pull request open | seen at the test |
-
-After a change of a card's text or of `tree.json`: `cd box1` (or `box2`), then `. ./here.sh; fnm exec --using=26 node ../check-tree.mjs`. It says without Kaneo what temper's own code makes of the tree, step by step, with the whole text of each question.
+**Not covered here:** red checks on the last pull request and the Bug card for them, a merge that the user finishes, a repo that allows no merge commits, a conflict in a lockfile, main and the project disagreeing in a gate only, comments on the last pull request, a repo without checks, temper making the project branch itself, and the evals.
