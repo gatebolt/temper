@@ -17,3 +17,5 @@
 | 13 | 3 | a Bug without a design | When the Check blocks later on a file that a decision allowed, the Architect is asked once more. It ends well | |
 | 14 | 3 | `rules.ts`, `questionRule` | The Investigator reads "one item for each thing you tried" and "one question each, on one line": they pull against each other. Code takes both | |
 | 15 | 3 | `roles/engineer.ts:50` | The key list still explains `outside-design` as "files the fix needs that the design does not name", also on a Bug without a design. Goes with 12 | |
+| 16 | 4 | `ticket/story.ts:49` | A new docs-only card's STATUS says "next: the Architect" until the first role starts. Older than this work, and already wrong for a Bug. `turnInWords(nextStep(...))` of the events at the start would be right | |
+| 17 | 4 | `team-docs-only-steps.test.ts` | No case has a gate in doubt on the docs-only route. A probe showed that it works | |
