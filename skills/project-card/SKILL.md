@@ -72,8 +72,7 @@ Keep a grill record as you go: each decision, with its reason.
 
 **Too big for one card.** When the kind always needs a tree (its `temper:kinds`
 table row is a tree alone, or its design step runs), or the answers show the ask
-fails `temper:kinds`' one-card test, say so, say what happens to a tree today
-(*What temper builds today*), and ask once:
+fails `temper:kinds`' one-card test, say so, and ask once:
 *Grill it as an Initiative tree instead?*
 
 - **Yes:** reuse the Initiative `/temper:project` passed. Move it back to Grilling:

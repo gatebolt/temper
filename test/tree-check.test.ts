@@ -1,25 +1,22 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { Card } from '../lib/board.ts';
 import { JOURNEYS_EXAMPLE } from '../lib/team/core/project/journeys.ts';
 import { checkTree } from '../lib/tree-check.ts';
 
-const SHOWN_TREE = `
-KAN-1 Short links (Initiative)
-  KAN-2 Say how to start and try the app (Chore, docs-only)
-  KAN-3 Foundations (Epic) after KAN-2
-    KAN-4 Bring the gates up to standard (Story)
-  KAN-5 Links (Epic) after KAN-2, KAN-3
-    KAN-6 Add a link (Story)
-    KAN-7 Open a link (Story) after KAN-6
-    KAN-8 QA: e2e test of Links (QA) after KAN-6, KAN-7
-  KAN-9 Record the architecture (Chore, docs-only) after KAN-2, KAN-3, KAN-5
-  KAN-10 QA: e2e test of the whole project (QA) after KAN-2, KAN-3, KAN-5, KAN-9
-`;
+const PROJECT_COMMAND = readFileSync(join(import.meta.dirname, '..', 'commands', 'project.md'), 'utf8');
+const SHOWN_TREE = shownTreeIn(PROJECT_COMMAND);
 const CARD_LINE = /^( *)KAN-(\d+) (.+) \(([^()]+)\)(?: after (.+))?$/;
 const WHAT_YOU_GET = '## What you get\n\n- Short links that count their clicks';
 const CRITERIA = '## Acceptance criteria\n\n- [ ] C1: `linkctl add <url>` prints the short code';
 const LINKS_TESTS = JOURNEYS_EXAMPLE.replace(/^Cards: .*$/m, 'Cards: KAN-6, KAN-7');
+
+function shownTreeIn(text: string): string {
+  const [, indent, tree] = /^( *)```\n( *KAN-1 [\s\S]*?)^\1```/m.exec(text) ?? assert.fail('the command shows no tree');
+  return tree.replaceAll(new RegExp(`^${indent}`, 'gm'), '');
+}
 
 const idOf = (ticket: string): string => ticket.replace('KAN-', 'id-');
 
@@ -70,7 +67,7 @@ const check = (cards: Card[]) => checkTree(cards, cards[0]);
 const ticketsIn = (names: string[]) => names.map((name) => name.split(':')[0]);
 const IN_ORDER = ['KAN-2', 'KAN-4', 'KAN-6', 'KAN-7', 'KAN-8', 'KAN-9', 'KAN-10'];
 
-test('a tree with all it needs has no problem, and shows the order in which it is built', () => {
+test('the tree that the command shows has no problem, and is built in that order', () => {
   const { problems, order, neverStart } = check(planned());
   assert.deepEqual(problems, []);
   assert.deepEqual(neverStart, []);
