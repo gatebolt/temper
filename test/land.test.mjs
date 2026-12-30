@@ -632,6 +632,29 @@ test('a bug card\'s PR is a fix', async () => {
   assert.match(t.ghState().prs[0].title, /^fix\(KAN-1\): /);
 });
 
+async function labelAsChore(t, ...labels) {
+  await t.board.unlabel(t.card.id, 'type:story');
+  for (const label of ['type:chore', ...labels]) await t.board.label(t.card.id, label);
+}
+
+test('a draft from before docs-only came off gets the title of a Chore', async () => {
+  const t = await setup();
+  trackDraft(t);
+  setDraft(t, { title: 'docs(KAN-1): add thing' });
+  await labelAsChore(t);
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.deepEqual(t.ghState().prs.map(({ title }) => title), ['refactor(KAN-1): add thing']);
+});
+
+test("a docs-only Chore's squash commit in a project is docs", async () => {
+  const t = await setup({ kind: 'project' });
+  await labelAsChore(t, 'docs-only');
+  const result = await t.land();
+  assert.equal(result.ok, true, result.reason);
+  assert.equal(git(['--git-dir', t.remote, 'log', '-1', '--format=%s', PROJECT]), 'docs(KAN-3): add thing');
+});
+
 test('a project card is squash-merged onto the project branch and goes to Done', async () => {
   const t = await setup({ kind: 'project' });
   const before = t.onRemote(`refs/heads/${PROJECT}`);

@@ -134,6 +134,14 @@ test('makes one sub-ticket for each piece, in order, and each is in Ready only o
   assert.deepEqual(t.phase, THEN);
 });
 
+test('gives each sub-ticket the type that the card was started as, whatever its label says now', async () => {
+  const { plan, events } = justSplit();
+  const t = await rig({ plan, events: [{ kind: 'built-as', type: 'bug', docsOnly: false }, ...events] });
+  assert.equal(t.card.type, 'story');
+  await t.makeAll();
+  assert.deepEqual((await t.subTickets()).map(({ labels }) => labels), [['sub-ticket', 'type:bug'], ['sub-ticket', 'type:bug']]);
+});
+
 test('says on the card what it was split into, and PROGRESS and the notes name the sub-tickets', async () => {
   const t = await rig();
   await t.makeAll();

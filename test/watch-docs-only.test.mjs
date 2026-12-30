@@ -40,7 +40,7 @@ describe('a docs-only Chore is built by the Tech writer and judged by the Check'
     await inReview(t);
     assert.deepEqual(rolesThatRan(t), BOTH);
     assert.match(progressOf(t), /^done:\n- temper: builds it as a docs-only chore\n- tech-writer, /m);
-    assert.deepEqual(pullRequests(t).map(({ title }) => title), ['refactor(KAN-1): export csv']);
+    assert.deepEqual(pullRequests(t).map(({ title }) => title), ['docs(KAN-1): export csv']);
     assert.deepEqual(filesChanged(t), ['README.md']);
     assert.deepEqual(t.needsYou('s'), []);
   });

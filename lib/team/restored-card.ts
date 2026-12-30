@@ -21,7 +21,8 @@ import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
 import { eventsAtStart } from './core/decisions/built-as.ts';
 import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from './core/decisions/restored-place.ts';
-import { leftToUser, notStarted, typeProblem } from './core/decisions/stops.ts';
+import { leftToUser, notStarted } from './core/decisions/stops.ts';
+import { clashProblem, typeProblem } from './core/decisions/type-stops.ts';
 import { walkTheChain, walkWithoutProgress, type Elsewhere, type Walk } from './core/decisions/walk-the-chain.ts';
 import { CANNOT_TELL } from './core/ticket/built-so-far.ts';
 import { wayOnIn, type NeedsYou } from './core/ticket/needs-you.ts';
@@ -73,7 +74,7 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
   const { names, isInClone, isOnGithub } = branch;
   const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
   if (pullRequest?.isOpen === false) return null;
-  const problem = problemWithoutPlace(place, card);
+  const problem = problemWithoutPlace(place, card, branch);
   if (problem !== null) return { cannot: problem };
   const found = {
     names,
@@ -92,8 +93,10 @@ export async function restoreCard(o: CycleOptions, ctx: Ctx, card: Card): Promis
 }
 
 // PROGRESS says what the card was started as. Without it, only the labels do.
-function problemWithoutPlace(place: RecordedPlace | null, card: Card): NeedsYou | null {
-  return place === null ? typeProblem(card) : null;
+function problemWithoutPlace(place: RecordedPlace | null, card: Card, { isUnused }: BranchOfCard): NeedsYou | null {
+  if (place !== null) return null;
+  // Work on the branch shows that the labels went together when the card started.
+  return typeProblem(card) ?? (isUnused ? clashProblem(card) : null);
 }
 
 // Null when the branch has work, as nothing says then where the card is.

@@ -1,7 +1,10 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import { ANSWER_STEP, type Choice, type Choices } from '../ticket/needs-you.ts';
+import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
+// The types that docs-only does not go with.
+export type ClashingType = Exclude<BuiltAs['type'], 'chore'>;
 
 export const READY = `Move the card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
@@ -12,6 +15,8 @@ const GIT_WITH_GH_LOGIN = `${GIT_WITHOUT_HOOKS} -c credential.helper='!gh auth g
 // .scratch/ since then does not conflict.
 const SCRATCH_AS_ON_MAIN =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+const REMOVE_DOCS_ONLY = `Remove the label \`${LABEL.docsOnly}\``;
+const TEAM_BUILDS_IT = 'the whole team builds it.';
 const STARTS_ON_CARD = 'temper starts on the card.';
 const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
@@ -33,11 +38,6 @@ export const FROM_NEW_CARD: Choice = {
   steps: START_AGAIN.steps,
   then: 'temper builds the new card, which gets a folder of its own.',
 };
-export const BUILD_AS_STORY: Choice = {
-  want: 'Build it as a Story',
-  steps: ['Give the card the label `type:story`, if it is a Story', READY],
-  then: STARTS_ON_CARD,
-};
 export const BUILD_IT_YOURSELF: Choice = {
   want: 'Build it yourself',
   steps: ['Run /temper:work in your own clone'],
@@ -52,7 +52,7 @@ export const CLOSE_PULL_REQUEST: Choice = {
 export const CODE_NEEDED_CHOICES: Choices = [
   {
     want: 'Let the whole team build it',
-    steps: [`Remove the label \`${LABEL.docsOnly}\``, ANSWER_STEP],
+    steps: [REMOVE_DOCS_ONLY, ANSWER_STEP],
     then: 'the whole team builds the card with your answer, starting with the Architect.',
   },
   {
@@ -62,6 +62,32 @@ export const CODE_NEEDED_CHOICES: Choices = [
   },
   FOR_LATER,
 ];
+
+export const SPIKE_CHOICES: Choices = [
+  {
+    want: 'Get the answer now',
+    steps: ['Ask Claude in a normal session', `Move this card to ${COLUMN.done}`],
+    then: BUILDS_NOTHING,
+  },
+  { ...waitUntilDone('TEMPER-154'), want: 'Wait until temper can research it' },
+];
+
+const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
+  bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },
+  story: { want: 'Build something new', then: TEAM_BUILDS_IT },
+  improvement: { want: 'Change the product', then: TEAM_BUILDS_IT },
+};
+
+export function clashChoices(type: ClashingType): Choices {
+  return [
+    { ...WITHOUT_DOCS_ONLY[type], steps: [REMOVE_DOCS_ONLY, READY] },
+    {
+      want: 'Change only text',
+      steps: [`Replace the label \`type:${type}\` with \`type:chore\``, READY],
+      then: 'the Tech writer changes the text.',
+    },
+  ];
+}
 
 export const PUT_RIGHT_ON_MAIN: Choice = {
   want: 'Put it right on main',

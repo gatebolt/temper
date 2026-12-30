@@ -9,9 +9,10 @@ import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts'
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
 import { criteriaOf } from './core/criteria.ts';
-import { builtAsIn } from './core/decisions/built-as.ts';
+import { builtAs, builtAsIn } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
-import { leftToUser, notStarted, whyNotBuildable, withDetails } from './core/decisions/stops.ts';
+import { leftToUser, notStarted, withDetails } from './core/decisions/stops.ts';
+import { whyNotBuildable } from './core/decisions/type-stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
@@ -114,7 +115,7 @@ function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts
   ctx.host.fetch();
   const branch = existingBranch(ctx, card.ticket);
   if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
-  const settings = readRepoSettings(ctx.host, ctx.main);
+  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa: !builtAs(card)?.docsOnly });
   if ('refused' in settings) return notStarted(withDetails('The repo is not ready for temper', [settings.refused]));
   return { names: cardNames(card), criteria, settings };
 }

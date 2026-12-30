@@ -26,11 +26,18 @@ async function assertNotBuilt(t, reason) {
   assert.deepEqual(t.ran(), []);
 }
 
+const QA_FILE = '.claude/skills/qa/SKILL.md';
+const NO_QA_FILE = { [QA_FILE]: undefined };
 const temperMd = (text) => ({ '.claude/temper.md': text });
+const DOCS_ONLY_BUG = { labels: ['type:bug', 'docs-only'] };
+const CLASH = /This card has two labels that don't go together\. type:bug means the code must be fixed\./;
 
 describe('a card that temper cannot build goes to Blocked, with nothing made', { concurrency: 4 }, () => {
   for (const [what, options, reason] of [
-    ['a Spike', { card: { labels: ['type:spike'] } }, /This card is a Spike, .* until TEMPER-129 is done/],
+    ['a Spike', { card: { labels: ['type:spike'] } }, /This card is a Spike: .* That comes with TEMPER-154, research cards/],
+    ['a Bug with docs-only', { card: DOCS_ONLY_BUG }, CLASH],
+    ['a Bug with docs-only in a repo that is not ready', { card: DOCS_ONLY_BUG,
+      files: { ...temperMd('- Gates: none\n'), ...NO_QA_FILE } }, CLASH],
     ['a Story under an Epic', { others: [{ title: 'epic', column: 'Ready', labels: ['type:epic'] }], under: 1 },
       /part of an Epic or an Initiative/],
     ['a Story with cards under it', { others: [{ title: 'child', column: 'Backlog', labels: ['type:story'], parent: 0 }] },
@@ -39,13 +46,19 @@ describe('a card that temper cannot build goes to Blocked, with nothing made', {
       /the acceptance criteria are numbered in order from C1/],
     ['a repo with no install line', { files: temperMd('- Gates: none\n') }, /no "- Install:" line/],
     ['a repo with an empty gates line', { files: temperMd('- Install: none\n- Gates:\n') }, /write "- Gates: none" for no gates/],
-    ['a repo with no QA file', { files: { '.claude/skills/qa/SKILL.md': undefined } }, /no \.claude\/skills\/qa\/SKILL\.md/],
+    ['a repo with no QA file', { files: NO_QA_FILE }, /no \.claude\/skills\/qa\/SKILL\.md/],
   ]) {
     test(what, async () => {
       const t = await buildRig(options);
       await assertNotBuilt(t, reason);
     });
   }
+});
+
+test('a docs-only Chore is claimed in a repo with no QA file', async () => {
+  const t = await buildRig({ card: { labels: ['type:chore', 'docs-only'] }, files: NO_QA_FILE });
+  assert.notEqual(await t.claim(), null);
+  assert.deepEqual(t.needsYou(), []);
 });
 
 test('a card that already has a branch on GitHub is Blocked, and the branch is left as it was', async () => {

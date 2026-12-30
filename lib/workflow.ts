@@ -16,7 +16,7 @@ export const LABEL = Object.freeze({
 export const ROLE_LABEL = 'role:';
 // The labels a linked project gets up front.
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
-  'type:improvement', LABEL.paused];
+  'type:improvement', LABEL.paused, LABEL.docsOnly];
 
 // Testing is the epic's: its stories are Done and the epic's own flow is proved there. In Review means a PR is open,
 // waiting on the human; only temper moves a card there.

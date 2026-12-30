@@ -3,19 +3,13 @@ import { describe, test } from 'node:test';
 import { memoOf } from '../lib/watch/options.ts';
 import { bash, cleanReview, CODE, GATE, HANG, report } from './helpers/build-rig.mjs';
 import { setPullRequest } from './helpers/finished-card.mjs';
-import { asksUser, cleanCheckOf, fix, session } from './helpers/fix-sessions.mjs';
+import { asksUser, cleanCheckOf, FINDS_CAUSE, fix, REPRODUCE, session } from './helpers/fix-sessions.mjs';
 import { kill, pullRequests, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import {
   cardOfType, inReview, pollUntil, polls, progressOf, promptsOf, restart, timesRan, untilRole, untilStopped,
 } from './helpers/typed-cards.mjs';
 
 const INVESTIGATOR = 'investigator card';
-const REPRODUCE = 'node missing.js';
-const EVIDENCE = 'git log --oneline -1';
-const FINDS_CAUSE = session(bash(REPRODUCE), bash(EVIDENCE), report(0,
-  ['node --test test/export-csv.test.ts', REPRODUCE],
-  ['- lib/export/csv.ts:12 — the fields are joined as they are\n', ''],
-  ['git log --oneline -1 -- lib/export/csv.ts', EVIDENCE]));
 const ASKS = session(asksUser('investigator', 'Which file did you export?'));
 const ASKS_THEN_FINDS = { [INVESTIGATOR]: [ASKS, FINDS_CAUSE], 'tech-lead card': [HANG] };
 const ANSWER = 'The one with a comma in a name.';

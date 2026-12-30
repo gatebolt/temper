@@ -11,6 +11,7 @@ import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
+import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -43,7 +44,8 @@ import { sealProcessEnv } from './helpers/hermetic.mjs';
 
 before(sealProcessEnv);
 
-const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried, whyNotBuildable } = stops;
+const { questionForUser, failedTwice, memoryFullAgain, stopAfter, stopped, whatWasTried } = stops;
+const { clashProblem, typeProblem, whyNotBuildable, withoutKnownType } = typeStops;
 const BRANCH = 'feat/TEMPER-7-export';
 const PLAN = 'plan: .scratch/export-csv/plan.md';
 const DIED: SettledResult = { kind: 'died', isCrash: false };
@@ -817,7 +819,8 @@ const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
-type StopFunction = Exclude<keyof typeof stops, (typeof TEXTS)[number]>;
+const WITH_DOCS_ONLY = { labels: ['docs-only'] };
+type StopFunction = Exclude<keyof typeof stops | keyof typeof typeStops, (typeof TEXTS)[number]>;
 type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
 const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
@@ -848,15 +851,24 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
-  withoutKnownType: ['none', [stops.withoutKnownType(null)]],
+  withoutKnownType: [
+    'none',
+    [
+      { type: null, labels: [] },
+      { type: null, ...WITH_DOCS_ONLY },
+      { type: 'task', ...WITH_DOCS_ONLY },
+    ].map(withoutKnownType),
+  ],
   typeProblem: [
     'none',
     [
       { type: 'epic', labels: [] },
       { type: 'spike', labels: [] },
       { type: null, labels: [] },
-    ].map(stops.typeProblem),
+      { type: 'spike', ...WITH_DOCS_ONLY },
+    ].map(typeProblem),
   ],
+  clashProblem: ['none', ['bug', 'story', 'improvement'].map((type) => clashProblem({ type, ...WITH_DOCS_ONLY }))],
   whyNotBuildable: [
     'none',
     [
@@ -866,6 +878,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
       { ...READY_TO_BUILD, isAlone: false },
       { ...READY_TO_BUILD, column: 'Backlog' },
       { ...READY_TO_BUILD, column: 'In Progress' },
+      { ...READY_TO_BUILD, ...WITH_DOCS_ONLY },
     ].map(whyNotBuildable),
   ],
   subTicketNeeded: ['sub-ticket', [subTicketNeeded(HELD), subTicketNeeded([])]],
@@ -879,7 +892,7 @@ function putRightFor(kind: 'login' | 'billing'): NeedsYou | null {
 }
 
 test('every way a card can stop is looked at here', () => {
-  const exported = Object.keys(stops).filter((name) => !TEXTS.some((text) => text === name));
+  const exported = Object.keys({ ...stops, ...typeStops }).filter((name) => !TEXTS.some((text) => text === name));
   assert.deepEqual(
     exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
     [],
@@ -959,6 +972,7 @@ for (const [what, type, ...labels] of [
   ['a Chore', 'chore'],
   ['a Chore with docs-only', 'chore', 'docs-only'],
   ['a Bug', 'bug'],
+  ['a Bug with a label that only looks like docs-only', 'bug', 'Docs-Only'],
 ]) {
   test(`${what} in Ready that stands alone can be built`, () => {
     assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`, ...labels] }), null);
@@ -980,7 +994,6 @@ const BUILD_WITH_TEMPER: Choice = {
 };
 
 for (const [what, card, reason, ticket] of [
-  ['a Spike', { type: 'spike', isAlone: true }, 'This card is a Spike', 'TEMPER-129'],
   ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
   ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],
   [
@@ -992,6 +1005,18 @@ for (const [what, card, reason, ticket] of [
   [
     'a Bug inside an Epic',
     { type: 'bug', isAlone: false },
+    'This card is part of an Epic or an Initiative',
+    'TEMPER-110',
+  ],
+  [
+    'an Epic with docs-only',
+    { type: 'epic', labels: ['docs-only'], isAlone: true },
+    'This card is an Epic',
+    'TEMPER-110',
+  ],
+  [
+    'a Bug with docs-only inside an Epic',
+    { type: 'bug', labels: ['docs-only'], isAlone: false },
     'This card is part of an Epic or an Initiative',
     'TEMPER-110',
   ],
@@ -1011,22 +1036,82 @@ for (const [what, card, reason, ticket] of [
   });
 }
 
-for (const [type, happened] of [
-  [null, 'This card has no type label.'],
-  ['task', 'temper does not know the type label type:task.'],
-] satisfies [string | null, string][]) {
-  test(`a card with the type ${type} needs a type label`, () => {
-    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type }), {
-      happened,
+for (const labels of [[], ['docs-only']]) {
+  test(`a Spike with the labels [${labels.join()}] is not built, and says how to get its answer`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'spike', labels }), {
+      happened:
+        "This card is a Spike: it asks a question, and there is nothing to build. temper can't research one yet. " +
+        "That comes with TEMPER-154, research cards, on temper's own board.",
       wayOn: 'none',
       choices: [
         {
-          want: 'Build it as a Story',
-          steps: ['Give the card the label `type:story`, if it is a Story', READY],
+          want: 'Get the answer now',
+          steps: ['Ask Claude in a normal session', 'Move this card to Done'],
+          then: 'temper builds nothing on this card.',
+        },
+        {
+          want: 'Wait until temper can research it',
+          steps: ['Leave the card in Blocked until TEMPER-154 is done', READY],
           then: 'temper starts on the card.',
         },
-        BUILD_IT_YOURSELF,
       ],
+    });
+  });
+}
+
+for (const [type, meaning, want, then] of [
+  ['bug', 'type:bug means the code must be fixed.', 'Fix the code', 'the team finds the cause and fixes it.'],
+  ['story', 'type:story means that something new is built.', 'Build something new', 'the whole team builds it.'],
+  [
+    'improvement',
+    'type:improvement means that the product changes.',
+    'Change the product',
+    'the whole team builds it.',
+  ],
+]) {
+  for (const column of ['Ready', 'Backlog']) {
+    test(`docs-only on a card in ${column} with type:${type} is asked about`, () => {
+      const labels = [`type:${type}`, 'docs-only'];
+      assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type, labels, column }), {
+        happened: `This card has two labels that don't go together. ${meaning} docs-only means only text may change.`,
+        wayOn: 'none',
+        choices: [
+          { want, steps: ['Remove the label `docs-only`', READY], then },
+          {
+            want: 'Change only text',
+            steps: [`Replace the label \`type:${type}\` with \`type:chore\``, READY],
+            then: 'the Tech writer changes the text.',
+          },
+        ],
+      });
+    });
+  }
+}
+
+for (const type of ['chore', 'epic', 'spike', 'task', null]) {
+  test(`docs-only does not clash with the type ${type}`, () => {
+    assert.equal(clashProblem({ type, labels: ['docs-only'] }), null);
+  });
+}
+
+const ALL_TYPES = '`type:story`, `type:improvement`, `type:bug` or `type:chore`';
+const NO_TYPE = 'This card has no type label.';
+const UNKNOWN_TYPE = 'temper does not know the type label type:task.';
+const ALSO_DOCS_ONLY = ' It also has the label docs-only, which goes only with type:chore.';
+const GIVE_TYPE = `Give the card the label that fits: ${ALL_TYPES}`;
+const REPLACE_TYPE = `Replace the label \`type:task\` with the one that fits: ${ALL_TYPES}`;
+
+for (const [type, labels, happened, step] of [
+  [null, [], NO_TYPE, GIVE_TYPE],
+  [null, ['docs-only'], NO_TYPE + ALSO_DOCS_ONLY, GIVE_TYPE],
+  ['task', [], UNKNOWN_TYPE, REPLACE_TYPE],
+  ['task', ['docs-only'], UNKNOWN_TYPE + ALSO_DOCS_ONLY, REPLACE_TYPE],
+] satisfies [string | null, string[], string, string][]) {
+  test(`a card with the type ${type} and the labels [${labels.join()}] needs a type that temper builds`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type, labels }), {
+      happened,
+      wayOn: 'none',
+      choices: [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF],
     });
   });
 }

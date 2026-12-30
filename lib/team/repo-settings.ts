@@ -8,7 +8,11 @@ export type RepoSettings = { install: string | null; gates: string[] };
 const TEMPER_MD = '.claude/temper.md';
 const QA_FILE = '.claude/skills/qa/SKILL.md';
 
-export function readRepoSettings(host: GitHost, main: string): RepoSettings | Refusal {
+export function readRepoSettings(
+  host: GitHost,
+  main: string,
+  { needsQa }: { needsQa: boolean },
+): RepoSettings | Refusal {
   const fileOnGithub = (file: string) => committedFile(host.mirror, `refs/remotes/origin/${main}`, file);
   const refuse = (missing: string): Refusal => ({ refused: `${host.repo} has no ${missing} on ${main}` });
 
@@ -22,6 +26,6 @@ export function readRepoSettings(host: GitHost, main: string): RepoSettings | Re
   if (commands === null) {
     return { refused: `${host.repo}: the "- Gates:" line in ${TEMPER_MD} on ${main} ${NAMES_NO_COMMAND}` };
   }
-  if (fileOnGithub(QA_FILE) === null) return refuse(QA_FILE);
+  if (needsQa && fileOnGithub(QA_FILE) === null) return refuse(QA_FILE);
   return { install: install === 'none' ? null : install, gates: commands };
 }

@@ -6,13 +6,15 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
+import { finishedAgain } from '../lib/team/finished-again.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { restoreCard, whyNothingIsLeft } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
 import { reapLeftovers } from '../lib/watch/leftovers.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
-  BRANCH, buildRig, closeBuildRigs, CODE, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan, teamScript,
+  BRANCH, buildRig, closeBuildRigs, CODE, commit, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan,
+  teamScript, writeFile,
 } from './helpers/build-rig.mjs';
 import { commitFiles, git } from './helpers/card-repo.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
@@ -433,7 +435,8 @@ describe('a card with a branch that is not used yet, and no PROGRESS,', { concur
   });
 
   for (const [what, labels, reason] of [
-    ['a Spike', ['type:spike'], /^This card is a Spike, and temper cannot build that until TEMPER-129 is done/],
+    ['a Spike', ['type:spike'], /^This card is a Spike: .* That comes with TEMPER-154, research cards/],
+    ['a Story with docs-only', ['type:story', 'docs-only'], /^This card has two labels that don't go together\. type:story means/],
     ['a card without a type', [], /^This card has no type label\.$/],
   ]) {
     test(`is not taken for a Story when it is ${what}, and nothing is written on it`, async () => {
@@ -443,6 +446,29 @@ describe('a card with a branch that is not used yet, and no PROGRESS,', { concur
       assert.deepEqual(t.comments(), []);
     });
   }
+});
+
+test('a started Story that got docs-only since goes on as a Story from its reports, without PROGRESS', async () => {
+  const t = await stoppedCard(ENGINEER_DIES);
+  editOnCard(t, 'PROGRESS', (text) => text.replace('card: KAN-1', 'card: KAN-2'));
+  rmSync(t.storyFile);
+  await t.usersBoard.label(t.task.id, 'docs-only');
+  const { stopped } = await restored(t);
+  assert.deepEqual(nextStep(stopped.progress).builtAs, { type: 'story', docsOnly: false });
+});
+
+test('a finished docs-only card in a repo without a QA file is held again', async () => {
+  const writes = session(writeFile('README.md', '# a repo\n\nInstall it.'), commit('README.md'), report(3));
+  const t = await claimed({
+    card: { labels: ['type:chore', 'docs-only'] }, files: { '.claude/skills/qa/SKILL.md': undefined },
+    work: { 'tech-writer card': writes },
+  });
+  await t.finish();
+  t.ctx.host.fetch();
+  const [card] = await t.ctx.board.listCards();
+  const { finished, cannot } = await finishedAgain(t.o, t.ctx, card);
+  assert.equal(cannot, undefined);
+  assert.deepEqual(kindsOf(finished).slice(0, 1), ['built-as']);
 });
 
 test('a card with no branch of the team is not restored, and nothing is written on it', async () => {

@@ -78,7 +78,7 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
 // The whole team needs all of the settings, and nobody has looked at them since the card was claimed.
 function whyRepoIsNotReady({ progress, branch }: Build, ctx: Ctx): NeedsYou | null {
   if (!hasLeftDocsOnly(progress.events)) return null;
-  const settings = readRepoSettings(ctx.host, ctx.main);
+  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa: true });
   if (!('refused' in settings)) return null;
   return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
 }

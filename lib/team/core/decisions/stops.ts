@@ -7,11 +7,9 @@ import { MOST_POINTS } from '../split.ts';
 import { CANNOT_TELL } from '../ticket/built-so-far.ts';
 import { cutTo, cutToEnd, type NeedsYou } from '../ticket/needs-you.ts';
 import type { DoneHandoff, FailedHow, FailedTry, Handoff, SettledResult } from '../types.ts';
-import { builtAs } from './built-as.ts';
 import {
   afterSteps,
   answerChoices,
-  BUILD_AS_STORY,
   BUILD_IT_YOURSELF,
   buildFromReady,
   CLOSE_PULL_REQUEST,
@@ -29,7 +27,6 @@ import {
   rootCauseChoices,
   ROLES_CAN_WRITE_HOOKS,
   START_AGAIN,
-  waitUntilDone,
   withBothKept,
 } from './choices.ts';
 import type { OpenQuestion } from './questions.ts';
@@ -50,17 +47,11 @@ const HOW_IT_FAILED: Record<FailedHow, string> = {
 const LONGEST_TRIES = 6_250;
 const USUAL_TRIES = 5;
 const LONGEST_QUESTION = 6_000;
-const TREE_TYPES = new Map([
-  ['epic', 'an Epic'],
-  ['initiative', 'an Initiative'],
-]);
-const LATER_TYPES = new Map([['spike', 'a Spike']]);
 const FULL_BEFORE_SPLIT =
   "A session's memory was full before on this task, or on the task it was split from. The Engineer has made no commit since this round began, or since its memory was last full in it.";
 const GO_ON_WITH_LESS = 'Your answer can say how to do it with less, or that it goes on as it is.';
 const MAKE_IT_SMALLER = 'Your answer can say how to make it smaller, or that it goes on as it is.';
 type WentWrong = { stop: Stop; happened: string };
-type BoardCard = { type: string | null; labels: readonly string[]; isAlone: boolean; column: string };
 
 export function stopAfter(step: RoleStep, result: SettledResult, errorText: string, branch: string): NeedsYou | null {
   const wrong = whatWentWrong(whoStopped(step), result, errorText);
@@ -244,50 +235,6 @@ export function pullRequestNotFollowed(happened: string): NeedsYou {
 // `whyNot`: why temper could not go on with a card that the team built. Null when there is nothing to add.
 export function notGivenToTeam(happened: string, whyNot: string | null): string {
   return whyNot === null ? happened : `${happened}\ntemper could not give it to the team: ${whyNot}`;
-}
-
-export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
-  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative', 'TEMPER-110') : typeProblem(card);
-  return problem ?? columnProblem(card.column);
-}
-
-export function typeProblem(card: Pick<BoardCard, 'type' | 'labels'>): NeedsYou | null {
-  const { type } = card;
-  const treeType = TREE_TYPES.get(type ?? '');
-  if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
-  const laterType = LATER_TYPES.get(type ?? '');
-  if (laterType !== undefined) return notYet(laterType, 'TEMPER-129');
-  return builtAs(card) === null ? withoutKnownType(type) : null;
-}
-
-export function withoutKnownType(type: string | null): NeedsYou {
-  return {
-    happened: type === null ? 'This card has no type label.' : `temper does not know the type label type:${type}.`,
-    wayOn: WAY_ON.notBuildable,
-    choices: [BUILD_AS_STORY, BUILD_IT_YOURSELF],
-  };
-}
-
-function columnProblem(column: string): NeedsYou | null {
-  if (column === COLUMN.ready) return null;
-  return {
-    happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
-    wayOn: WAY_ON.notBuildable,
-    choices: [buildFromReady([]), BUILD_IT_YOURSELF],
-  };
-}
-
-function onTempersBoard(ticket: string): string {
-  return `${ticket} is done (a card on temper's own board)`;
-}
-
-function notYet(what: string, ticket: string): NeedsYou {
-  return {
-    happened: `This card is ${what}, and temper cannot build that until ${onTempersBoard(ticket)}.`,
-    wayOn: WAY_ON.notBuildable,
-    choices: [BUILD_IT_YOURSELF, waitUntilDone(ticket)],
-  };
 }
 
 function whoStopped(step: RoleStep): string {

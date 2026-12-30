@@ -12,11 +12,19 @@ test('a card in Ready without a type label is Blocked once, told to get one, and
   assert.equal(await runCycle(t.opts), 'idle');
   const told = fake.state.comments.filter(({ content }) => content.includes('**NEEDS YOU**'));
   assert.deepEqual(told.map(({ taskId }) => taskId), [mine.id]);
-  assert.match(told[0].content, /This card has no type label\.[^]*\n1\. Give the card the label `type:story`, if it is a Story\n2\. Move the card to Ready\n/);
+  assert.match(told[0].content, /This card has no type label\.[^]*\n1\. Give the card the label that fits: `type:story`, `type:improvement`, `type:bug` or `type:chore`\n2\. Move the card to Ready\n/);
   assert.equal((await t.kan.board.getCard(mine.id)).column, 'Blocked');
   assert.equal((await t.kan.board.getCard(later.id)).column, 'Backlog');
   assert.equal(mine.assigneeId, 'u_alice');
   assert.equal(t.calls().length, 0);
+});
+
+test('a card in Ready with docs-only and no type is told what docs-only goes with', async () => {
+  const t = await setup();
+  fake.state.addTask({ projectId: t.kan.project.id, title: 'by hand', column: 'Ready', labels: ['docs-only'] });
+  assert.equal(await runCycle(t.opts), 'idle');
+  const [told] = fake.state.comments.filter(({ content }) => content.includes('**NEEDS YOU**'));
+  assert.match(told.content, /It also has the label docs-only, which goes only with type:chore\./);
 });
 
 test('an Epic in Ready stays there', async () => {

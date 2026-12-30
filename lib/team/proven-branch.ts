@@ -6,6 +6,7 @@ import { openWorktree } from './card-worktree.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { criteriaOf } from './core/criteria.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
+import { routeIn } from './core/decisions/built-as.ts';
 import { criteriaThatCount, splitIn } from './core/decisions/pieces.ts';
 import { leftToUser, stopped, withDetails } from './core/decisions/stops.ts';
 import type { Walk } from './core/decisions/walk-the-chain.ts';
@@ -61,7 +62,8 @@ export function provenBranch(
   if ('refused' in criteria) {
     return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
   }
-  const settings = readRepoSettings(ctx.host, ctx.main);
+  const needsQa = routeIn(walk.progress.events) !== 'docs-only';
+  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa });
   if ('refused' in settings) {
     return { cannot: stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch) };
   }

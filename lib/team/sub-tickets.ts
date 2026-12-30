@@ -2,6 +2,7 @@ import type { Board, Card } from '../board.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN, LABEL, TO_BE_BUILT } from '../workflow.ts';
 import type { Advance, Build, PhaseOf } from './build.ts';
+import { builtAsIn } from './core/decisions/built-as.ts';
 import { splitToMake, withSplitMade, type SplitToMake } from './core/decisions/pieces.ts';
 import { firstLineIn, firstLineOf, isPieceOf, splitInWords, subTicketText } from './core/ticket/sub-ticket.ts';
 import { failureForTheWatcher } from './failures.ts';
@@ -10,7 +11,6 @@ import { reasonOf, redacted, redactedAll } from './session-result.ts';
 
 type SubTicket = Pick<Card, 'id' | 'ticket' | 'parentId'>;
 
-const TYPE = 'story';
 const SUBTASK = 'subtask';
 
 // One sub-ticket for each call. A call that failed is made again, and finds what is there.
@@ -25,7 +25,7 @@ export async function makeSubTickets(
   if (toMake === null) throw new Error('the card has no sub-tickets to make');
   const split = redactedAll(toMake, o);
   if (made.length < split.pieces.length) {
-    const newest = await makeSubTicket(o, board, card, split, made.length + 1);
+    const newest = await makeSubTicket(build, board, split, made.length + 1);
     return { phase: { ...phase, made: [...made, newest] } };
   }
   await putStrayOnesAway(o, board, card, made);
@@ -36,16 +36,15 @@ export async function makeSubTickets(
 }
 
 async function makeSubTicket(
-  o: CycleOptions,
+  { o, card, progress }: Build,
   board: Board,
-  card: Card,
   split: SplitToMake,
   n: number,
 ): Promise<string> {
   const { id, ticket, parentId } = await foundOrMade(o, board, card, split, n);
   // First, so that it never looks like a card of its own.
   await board.label(id, LABEL.subTicket);
-  await board.label(id, `type:${TYPE}`);
+  await board.label(id, `type:${builtAsIn(progress.events).type}`);
   if (parentId === null) await board.link(card.id, id, SUBTASK);
   // One that was moved before is in Ready already, or where the user put it.
   const wasMoved = (await board.history(id)).some(({ type }) => type === 'status_changed');

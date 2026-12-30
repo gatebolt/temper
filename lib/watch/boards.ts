@@ -1,7 +1,7 @@
 import { createBoard, listSeen } from '../board.ts';
 import type { LinkedBoard } from '../board.ts';
 import { redact } from '../events.ts';
-import { withoutKnownType } from '../team/core/decisions/stops.ts';
+import { withoutKnownType } from '../team/core/decisions/type-stops.ts';
 import { letGoOfUnwatchedCards } from '../team/stopped-cards.ts';
 import { resolveWatchList } from '../watch-list.ts';
 import { COLUMN } from '../workflow.ts';
@@ -16,7 +16,7 @@ import { cardsOn } from './sub-tickets.ts';
 
 export async function blockUntyped(o: CycleOptions, ctx: Ctx): Promise<void> {
   for (const card of ctx.cards.filter(({ type, column }) => type === null && column === COLUMN.ready)) {
-    const isBlocked = await onCard(o, card.ticket, () => block(o, ctx, card, withoutKnownType(null)));
+    const isBlocked = await onCard(o, card.ticket, () => block(o, ctx, card, withoutKnownType(card)));
     if (isBlocked) card.column = COLUMN.blocked;
   }
 }

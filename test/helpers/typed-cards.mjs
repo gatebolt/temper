@@ -23,8 +23,10 @@ export const promptsOf = (t, worker) => t.prompts().filter((_, i) => rolesThatRa
 export const takeDocsOnlyOff = (t) => t.kan.board.unlabel(t.tasks.s.id, 'docs-only');
 export const putDocsOnlyBack = (t) => t.kan.board.label(t.tasks.s.id, 'docs-only');
 
-export async function cardOfType(type, work = {}, labels = []) {
-  const t = await setup({ cards: [story({ type, labels })], gates: GATE, script: teamScript('KAN-1', { work }) });
+export async function cardOfType(type, work = {}, labels = [], files = {}) {
+  const t = await setup({
+    cards: [story({ type, labels })], gates: GATE, files, script: teamScript('KAN-1', { work }),
+  });
   t.fetch = globalThis.fetch;
   t.opts.fetch = (...request) => t.fetch(...request);
   return t;
