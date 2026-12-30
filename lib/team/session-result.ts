@@ -243,9 +243,11 @@ function runOf(
     : { command, exit, folder, problem: 'the handoff does not list it' };
 }
 
-function changesAround(tree: string, { worktree, round }: Session): Changes {
+function changesAround(tree: string, { invocation, worktree, round }: Session): Changes {
   const { startCommit, main, byOthers } = round;
-  const sinceStart = changesOfRole(worktree, { from: startCommit, to: tree }, main, byOthers);
+  // Sent to solve a conflict, a role is told that what it solves counts as changed code.
+  const changesSince = invocation.note?.reason === 'conflict' ? ownChanges : changesOfRole;
+  const sinceStart = changesSince(worktree, { from: startCommit, to: tree }, main, byOthers);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

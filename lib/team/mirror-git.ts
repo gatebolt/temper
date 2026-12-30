@@ -5,12 +5,11 @@ import { oneLine } from '../watch/text.ts';
 import { isRunBranch } from '../workflow.ts';
 import type { NotTaken } from './card-types.ts';
 import { isOneRoleCard } from './core/decisions/built-as.ts';
+import { mergedTree, type Sides } from './merged-tree.ts';
 import type { ClonedRepo, OnBase } from './on-base.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
 export type NewestBranch = { commit: string } | NotTaken;
-
-const CONFLICTED = 1;
 
 export function branchesOnGithub(repo: ClonedRepo): string[] {
   return inMirror(repo, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/').split('\n');
@@ -109,11 +108,9 @@ export function mergeNewestBase(on: OnBase, branch: string, message: string): Me
   return merge;
 }
 
-type Sides = { mine: string; newest: string };
-
 // The commit is only in the mirror.
 export function mergeCommits(repo: ClonedRepo, sides: Sides, message: string): Merge {
-  const { tree, conflicts } = mergedTree(repo, sides);
+  const { tree, conflicts } = mergedTree(gitIn(repo), sides);
   return conflicts.length > 0 ? { conflicts } : { commit: commitOfMerge(repo, sides, tree, message) };
 }
 
@@ -127,8 +124,8 @@ export function mainMergedIn(
   const newest = inMirror(on, 'rev-parse', '--verify', `refs/remotes/origin/${main}^{commit}`).trim();
   if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return mine;
   const sides = { mine, newest };
-  const { conflicts } = mergedTree(on, sides);
-  const { tree } = mergedTree(on, sides, '-X', 'ours');
+  const { conflicts } = mergedTree(gitIn(on), sides);
+  const { tree } = mergedTree(gitIn(on), sides, '-X', 'ours');
   const kept = [
     `Kept as on ${on.base}, where ${main} conflicts:`,
     ...conflicts.map((file) => `- ${oneLine(redacted(file))}`),
@@ -144,38 +141,6 @@ function commitOfMerge(repo: ClonedRepo, { mine, newest }: Sides, tree: string, 
   return inMirror(repo, ...userIdentity(repo.clone), ...commit).trim();
 }
 
-function mergedTree(
-  repo: ClonedRepo,
-  { mine, newest }: Sides,
-  ...options: string[]
-): { tree: string; conflicts: string[] } {
-  // The .gitattributes of the base on GitHub say how a file merges: a role could say its own always merge.
-  const mergeTree = [`--attr-source=${newest}`, 'merge-tree', '--write-tree', '-z', '--name-only', ...options];
-  try {
-    const [tree] = nulSeparated(inMirror(repo, ...mergeTree, mine, newest));
-    return { tree, conflicts: [] };
-  } catch (err) {
-    const { status, stdout } = err as { status: unknown; stdout: unknown };
-    if (status !== CONFLICTED) throw err;
-    const [tree] = String(stdout).split('\0');
-    return { tree, conflicts: conflictsIn(String(stdout)) };
-  }
-}
-
-// The tree and the conflicted files, an empty field, then the messages. A folder that was split conflicts in no file.
-function conflictsIn(output: string): string[] {
-  const filesEnd = output.indexOf('\0\0');
-  const [, ...files] = output.slice(0, filesEnd).split('\0');
-  return files.length > 0 ? files : [conflictMessages(output.slice(filesEnd)).join('; ')];
-}
-
-// Each message follows its type, and ends in a newline.
-function conflictMessages(output: string): string[] {
-  const fields = output.split('\0');
-  const isMessage = (field: string, i: number) => field.endsWith('\n') && fields[i - 1].startsWith('CONFLICT');
-  return fields.filter(isMessage).map((message) => message.trim());
-}
-
 function inMirror({ host }: ClonedRepo, ...args: string[]): string {
   return runGit(['--git-dir', host.mirror, ...args], { maxBuffer: Infinity });
 }
@@ -183,3 +148,8 @@ function inMirror({ host }: ClonedRepo, ...args: string[]): string {
 export function nulSeparated(output: string): string[] {
   return output.split('\0').filter(Boolean);
 }
+
+const gitIn =
+  (repo: ClonedRepo) =>
+  (...args: string[]) =>
+    inMirror(repo, ...args);

@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runGit } from '../safe-git.ts';
 import type { CommitRange } from './core/decisions/history.ts';
+import { mergedTree } from './merged-tree.ts';
 import { changesBetween, type FileChange } from './worktree-snapshots.ts';
 
 // The newest main commit in the branch: at the start of the work, and at its end.
@@ -58,11 +62,27 @@ function mergesOfMain(worktree: string, { from, to }: CommitRange, main: string)
     .map(([merge, before, merged]) => ({ from: before, to: merge, merged }));
 }
 
-// The files that changed in the merge, and that main did not change.
+// What is not as git itself merges the two sides. A conflict is the role's to solve.
 function addedToMerge(worktree: string, { from, to, merged }: OwnMerge): string[] {
-  const metAt = runGit(['-C', worktree, 'merge-base', from, merged]).trim();
-  const byMain = filesChanged(worktree, metAt, merged);
-  return [...filesChanged(worktree, from, to)].filter((file) => !byMain.has(file));
+  return inEmptyRepo(worktree, (repo) => {
+    const git = (...args: string[]) => runGit(['--git-dir', repo, ...args], { maxBuffer: Infinity });
+    const { tree, conflicts } = mergedTree(git, { mine: from, newest: merged });
+    return [...filesChanged(repo, tree, to)].filter((file) => !conflicts.includes(file));
+  });
+}
+
+// It has the commits of the worktree, and none of its config or attributes: a role could name a program there that git
+// runs to merge.
+function inEmptyRepo<T>(worktree: string, look: (repo: string) => T): T {
+  const repo = mkdtempSync(join(tmpdir(), 'temper-merge-'));
+  try {
+    runGit(['init', '-q', '--bare', repo]);
+    const objects = runGit(['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', 'objects']);
+    writeFileSync(join(repo, 'objects', 'info', 'alternates'), objects);
+    return look(repo);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 }
 
 type ToUndo = { own: string[]; shared: string[] };

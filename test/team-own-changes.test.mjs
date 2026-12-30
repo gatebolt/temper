@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { changedByCardAndMain, changesOfRole, mainChangesNotTaken, ownChanges } from '../lib/team/own-changes.ts';
@@ -211,6 +211,38 @@ describe('what the role did itself in a round in which it merged main', () => {
     role('add', 'hidden.ts');
     role('commit', '-q', '--amend', '--no-edit');
     assert.deepEqual(byRole(), ['hidden.ts']);
+  });
+
+  test('is also what it added in the merge to a file that main changed too', () => {
+    const { worktree, mergeMain, role, byRole } = roundWithMerges();
+    mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
+    writeFileSync(join(worktree.path, 'a.ts'), textWith({ one: 'mine', three: 'by the role', five: 'theirs' }));
+    role('commit', '-aq', '--amend', '--no-edit');
+    assert.deepEqual(byRole(), ['a.ts']);
+  });
+
+  test('is nothing when the card had moved a file that main changed', () => {
+    const { worktree, atStart, pushToMain, role } = roundAtWork();
+    role('mv', 'a.ts', 'moved.ts');
+    role('commit', '-qm', 'move it');
+    const start = worktree.head();
+    pushToMain({ 'a.ts': textWith({ five: 'theirs' }) });
+    role('merge', '-q', '--no-edit', 'origin/main');
+    const main = { atStart, now: worktree.baseInBranch() };
+    assert.deepEqual(changesOfRole(worktree.path, { from: start, to: 'HEAD' }, main, []), []);
+  });
+
+  test('is looked for without running a merge program that a role set up', () => {
+    const { worktree, from, atStart, mergeMain, role } = roundWithMerges();
+    mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
+    const main = { atStart, now: worktree.baseInBranch() };
+    const ran = join(worktree.path, '..', 'ran');
+    role('config', 'merge.own.driver', `touch '${ran}'`);
+    const attributes = role('rev-parse', '--path-format=absolute', '--git-path', 'info/attributes').trim();
+    mkdirSync(dirname(attributes), { recursive: true });
+    writeFileSync(attributes, '* merge=own\n');
+    assert.deepEqual(changesOfRole(worktree.path, { from, to: 'HEAD' }, main, []), []);
+    assert.equal(existsSync(ran), false);
   });
 
   test('is also what it merged from a branch of its own', () => {
