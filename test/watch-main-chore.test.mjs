@@ -255,6 +255,17 @@ describe('the team settles the conflict', () => {
     assert.deepEqual([t.needsYou('chore'), t.needsYou('init')], [[], []]);
   });
 
+  test('a secret in the name of a file is not in the message of that merge', async () => {
+    const t = await finishedProject({ script: { '*': [HANG] } });
+    push(t, { [`${BOT_PASSWORD}.txt`]: 'of the project\n' }, PROJECT);
+    push(t, { [`${BOT_PASSWORD}.txt`]: 'of main\n' }, 'main');
+    await withChore(t);
+    claimAgain(t);
+    await pollUntil(t, () => rolesThatRan(t).length === 1, 'the Architect to start');
+    const message = git(['-C', t.clone(), 'log', '-1', '--format=%B', BRANCH]);
+    assert.match(message, /where main conflicts:\n- \*\*\*\.txt\n- link\.txt\n/);
+  });
+
   test('its first role starts from main and the project together, also when the user wrote above its text', async () => {
     const t = await withChore(finishedProject({ script: { '*': [HANG] } }));
     await writeAbove(t);

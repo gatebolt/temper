@@ -119,14 +119,20 @@ export function mergeCommits(repo: ClonedRepo, sides: Sides, message: string): M
 
 // A commit on top of the base that has all of main, in the clone too. Where the two conflict it keeps the base's side,
 // and its message names the files. The base's own commit when main is in there already.
-export function mainMergedIn(on: OnBase, main: string, ticket: string): string {
+export function mainMergedIn(
+  on: OnBase,
+  { main, ticket, redacted }: { main: string; ticket: string; redacted: (text: string) => string },
+): string {
   const mine = fetchNewestBase(on);
   const newest = inMirror(on, 'rev-parse', '--verify', `refs/remotes/origin/${main}^{commit}`).trim();
   if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return mine;
   const sides = { mine, newest };
   const { conflicts } = mergedTree(on, sides);
   const { tree } = mergedTree(on, sides, '-X', 'ours');
-  const kept = [`Kept as on ${on.base}, where ${main} conflicts:`, ...conflicts.map((file) => `- ${oneLine(file)}`)];
+  const kept = [
+    `Kept as on ${on.base}, where ${main} conflicts:`,
+    ...conflicts.map((file) => `- ${oneLine(redacted(file))}`),
+  ];
   const what = [`chore(${ticket}): merge ${main}`, ...(conflicts.length > 0 ? ['', ...kept] : [])].join('\n');
   const commit = commitOfMerge(on, sides, tree, withTrailers(what, { card: ticket, sessions: [] }));
   on.host.fetchInto(on.clone, [commit]);

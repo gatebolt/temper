@@ -1,7 +1,6 @@
-// Which cards may be built, and in what order.
 import type { Card } from './board.ts';
 import { ticketsBelow, treeProblems } from './team/core/project/tree.ts';
-import { cardsAbove, COLUMN, COLUMNS, doneIds, holdsCards, isPaused, LABEL, ON_HOLD, TO_BE_BUILT } from './workflow.ts';
+import { cardsAbove, COLUMN, COLUMNS, doneIds, holdsCards, isPaused, LABEL, ON_HOLD, TO_BE_BUILT, treeOf } from './workflow.ts';
 
 // Its own run designs the project, before the first ticket below it.
 export function awaitsDesign(initiative: Card, cards: Card[]): boolean {
@@ -27,10 +26,13 @@ function holdsUp(cards: Card[], awaiting: ReadonlySet<string>): (card: Card) => 
 const stopsAllBelow = ({ type, column }: Card): boolean =>
   column === COLUMN.blocked || (type === 'initiative' && ON_HOLD.has(column));
 
-// Linked or not, as a ticket can be added after the QA card.
-const hasUnfinishedBeside = ({ parentId }: Card, cards: Card[]): boolean =>
-  parentId !== null &&
-  cards.some((card) => card.parentId === parentId && card.type !== 'qa' && card.column !== COLUMN.done);
+// Linked or not, as a ticket can be added after the QA card, also to an Epic that is Done.
+function hasUnfinishedBeside({ parentId }: Card, cards: Card[]): boolean {
+  const parent = cards.find(({ id }) => id === parentId);
+  if (parent === undefined) return false;
+  const [, ...below] = treeOf(parent, cards);
+  return below.some(({ type, column }) => type !== 'qa' && column !== COLUMN.done);
+}
 
 // The cards that may be built, per tier, each in column order: lowest position (the top of the column), then number.
 // Tiers: In Progress (resume), then Ready.

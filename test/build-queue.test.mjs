@@ -97,6 +97,12 @@ describe('what holds a card up', () => {
     assert.deepEqual(queued(project({ ...started, b: DONE })), ['qa', 'c', 'd']);
   });
 
+  test('for the last QA card, a ticket that the user adds to an Epic that is Done', () => {
+    const allDone = Object.fromEntries(['epic', 'a', 'b', 'qa', 'epic2', 'c', 'd', 'qa2'].map((id) => [id, DONE]));
+    assert.deepEqual(queued(project({ ...allDone, b: { column: 'Ready' } })), ['b']);
+    assert.deepEqual(queued(project({ ...allDone, b: { column: 'In Review' } })), []);
+  });
+
   test('a QA card that stands alone waits for no other card that does', () => {
     const ticket = card({});
     const qa = card({ type: 'qa' });

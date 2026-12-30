@@ -31,7 +31,7 @@ import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { stopForRefusedGates } from './refused-gates.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
-import { reasonOf } from './session-result.ts';
+import { reasonOf, redacted } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
@@ -136,9 +136,10 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
   const on = onBase(ctx, build.onTeam.base);
-  const { card, names } = build;
+  const { o, card, names } = build;
+  const inMessage = { main: ctx.main, ticket: card.ticket, redacted: (text: string) => redacted(text, o) };
   const worktree = bringsMainIn(card, ctx)
-    ? makeWorktree(on, names, mainMergedIn(on, ctx.main, card.ticket))
+    ? makeWorktree(on, names, mainMergedIn(on, inMessage))
     : makeWorktree(on, names);
   return {
     phase: { kind: 'checked-out', isBaseNewer: false },
