@@ -79,6 +79,8 @@ const ALLOWED = [
   'npx jest --listTests | head',
   'npx playwright test --list | head',
   'node scripts/a.mjs --test | tail',
+  'node -e "run()" --test | tail',
+  'node --no-warnings a.mjs --test | tail',
   'make test | tail',
   'unknown-runner a.test.ts | tail',
 ];
