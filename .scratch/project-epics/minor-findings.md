@@ -23,3 +23,4 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 17 | 3 | `lib/watch/project-tree.ts` | Each partial repair counts as a new mistake: linking five tickets with over a minute between them gives a new question after each. It ends by itself | |
 | 18 | 3 | `lib/watch/project-tree.ts` | A question over 7,000 characters is asked once more after each restart; an archived card that temper had Blocked costs one request at each poll | |
 | 19 | 3 | `lib/watch/status.ts` | `temper status` can leave out a card with an archived blocker while another is built | |
+| 20 | 3 | `lib/watch/project-tree.ts` | A Blocked card with a mistake that the user moves back to Backlog unchanged is asked about again after a minute, as its tickets are in Ready. "Leave it for later" as a choice on a QA card would settle it | |
