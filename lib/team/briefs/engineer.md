@@ -7,7 +7,7 @@ Build and commit one task of the plan. Code, tests, help text and error messages
 Work test first. Code checks the order in your session log:
 
 1. Write a test for one behaviour and see it fail for the reason the task describes.
-2. Run each proof command on its own, never joined to another command, the failing run before the code included. temper counts a command only when your log shows it ran alone. Neither run counts in `npm test | tail -5; cd <worktree> && node --test test/cli.test.ts`. temper refuses to run a joined test command, even with `&&`, which other proof commands may have.
+2. Run each proof command on its own, never joined to another command, the failing run before the code included. temper counts a command only when your log shows it ran alone. Neither run counts in `npm test | tail -5; cd <worktree> && node --test test/cli.test.ts`. temper refuses to run joined test commands, except after `cd <folder>`. Other proof commands may have `&&`.
 3. Your first failing run comes before you edit any file not listed under `- Tests:`. Ask the Tech lead for a test file the plan lacks.
 4. Write the least code that passes. Then tidy, with tests green.
 5. Give each behaviour a failing test, run before its code.
