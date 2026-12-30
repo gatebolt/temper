@@ -653,6 +653,55 @@ test('Tech writer: a comment answered with change needs a changed doc', () => {
   );
 });
 
+const ON_ONE_COMMENT: Partial<HandoffFacts> = {
+  ...DOCS_ONLY,
+  note: {
+    ...toWriter,
+    from: 'user',
+    reason: 'changes-requested',
+    comments: [
+      { n: 1, author: 'junayed711', text: 'Please add an example with two words', place: null, decided: null },
+    ],
+  },
+};
+const EXAMPLE_COMMITTED = ['commit: fcfa666', 'docs:', '- README.md'];
+const ALREADY_THERE =
+  'comments: docs says that README.md changed in this round, so say change for the comment that it answers';
+
+test('Tech writer: a doc changed in the round needs a comment answered with change', () => {
+  const onComment = (answer: string) =>
+    writer(['comments:', `- P1 — ${answer}`, ...EXAMPLE_COMMITTED], ['README.md'], ON_ONE_COMMENT);
+  const itIsThere = 'the README usage block already has `npx greet "Ada Lovelace"` with quotes';
+  assertWriterRefused(onComment(`no change — ${itIsThere}`), ALREADY_THERE);
+  assertWriterRefused(onComment('unclear — which block do you mean?'), ALREADY_THERE);
+  const corrected = onComment('change — the README usage block now has `npx greet "Ada Lovelace"`');
+  assert.equal('kind' in corrected, true, JSON.stringify(corrected));
+});
+
+test('Tech writer: a doc that did not change is refused as such, also when no comment says change', () => {
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is named'), ...README_CHANGED]),
+    'docs: README.md is not among the changed files',
+  );
+});
+
+test('Tech writer: a doc may change for the card or for an answer of the user, though no comment asks for it', () => {
+  const answered: RetryNote = {
+    ...toWriter,
+    about: { role: 'tech-writer', task: 'card', round: 2 },
+    reason: 'answered',
+    from: 'user',
+    questions: null,
+    answer: 'Leave the code, and describe it as it is.',
+    notes: null,
+  };
+  for (const otherReason of [{ mustChangeDocs: true }, { retryNotes: [answered] }]) {
+    const lines = [...answersTwo('no change — it is named'), ...README_CHANGED];
+    const read = writer(lines, ['README.md'], { ...ON_COMMENTS, ...otherReason });
+    assert.equal('kind' in read, true, JSON.stringify(read));
+  }
+});
+
 test('Tech writer: without comments in its note, the key comments is unknown', () => {
   const lines = [...answersTwo('change — it is named'), ...README_CHANGED];
   assertWriterRefused(

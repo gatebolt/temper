@@ -285,6 +285,7 @@ const WRITER_ANSWERS_COMMENTS_RULE = [
   ANSWER_EACH_COMMENT,
   'Say change when a doc must change: make that change now, and say what the result is.',
   'Say no change when nothing must change or when it is on the branch already, and give the reason.',
+  'A change that an earlier session of this round has committed counts as made now, so say change for it.',
   WHEN_UNCLEAR,
   `When a comment needs a change in code, change nothing, leave ${COMMENTS.key} out, and give one blocking finding for each such comment: temper asks the user, and you then get all the comments again.`,
   'When your note also has an answer of the user, it is about the findings in your last report.',
