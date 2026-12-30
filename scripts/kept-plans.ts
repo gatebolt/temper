@@ -6,10 +6,10 @@ import {
   piecesPlannedBy,
   pieceTasksProblems,
   refusedPlan,
-  splitProblem,
+  splitProblems,
 } from '../lib/team/core/decisions/split-checks.ts';
 import { isOnSplitCard } from '../lib/team/core/note.ts';
-import { planProblems, readAcceptedPlan, readPlanLines, splitTaskProblem, type Plan } from '../lib/team/core/plan.ts';
+import { planProblems, readAcceptedPlan, readPlanLines, splitTaskProblems, type Plan } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import type { DoneHandoff, Invocation } from '../lib/team/core/types.ts';
 import type { EvalCase } from './eval-case.ts';
@@ -23,10 +23,10 @@ export function keptPlanProblem(repo: string, handoff: DoneHandoff, evalCase: Ev
   if (handoff.role !== 'tech-lead' || handoff.fields.plan === undefined) return null;
   const { criteria } = evalCase.facts;
   const pieces = piecesIn(handoff);
-  const cannotSplit = pieces === null ? null : splitProblem(pieces, { criteria, progress: NOTHING_BUILT });
-  const problems = keptPlanProblems(repo, handoff, evalCase, cannotSplit !== null);
-  if (cannotSplit === null && problems.length === 0) return null;
-  return refusedPlan(planPath(evalCase.invocation.slug), cannotSplit, problems).refused;
+  const ofSplit = pieces === null ? [] : splitProblems(pieces, { criteria, progress: NOTHING_BUILT });
+  const problems = keptPlanProblems(repo, handoff, evalCase, ofSplit.length > 0);
+  if (ofSplit.length + problems.length === 0) return null;
+  return refusedPlan(planPath(evalCase.invocation.slug), ofSplit, problems).refused;
 }
 
 function keptPlanProblems(
@@ -44,18 +44,17 @@ function keptPlanProblems(
   const planned = isSplitWrong ? null : piecesPlannedBy(handoff, invocation.note, NOTHING_BUILT);
   return [
     ...planProblems(plan, { cardType: invocation.cardType, ...facts, mustCover }),
-    ...splitTaskProblems(repo, plan, handoff, invocation),
+    ...taskSplitProblems(repo, plan, handoff, invocation),
     ...(planned === null ? [] : pieceTasksProblems(plan.tasks, planned)),
   ];
 }
 
-function splitTaskProblems(repo: string, plan: Plan, handoff: DoneHandoff, invocation: Invocation): string[] {
+function taskSplitProblems(repo: string, plan: Plan, handoff: DoneHandoff, invocation: Invocation): string[] {
   const split = splitOf(invocation.note, handoff.fields);
   if (split === null) return [];
   const before = readAcceptedPlan(committedText(repo, EVAL_START, planPath(invocation.slug)) ?? '');
   if ('refused' in before) return [`at ${EVAL_START}, ${before.refused}`];
-  const problem = splitTaskProblem(before.tasks, plan.tasks, split);
-  return problem === null ? [] : [problem];
+  return splitTaskProblems(before.tasks, plan.tasks, split);
 }
 
 function committedText(repo: string, commit: string, file: string): string | null {

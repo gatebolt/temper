@@ -11,7 +11,7 @@ import {
   readPlan,
   refusalOf,
   renumberedStartedTask,
-  splitTaskProblem,
+  splitTaskProblems,
   type PlanTask,
 } from '../lib/team/core/plan.ts';
 import { planWith } from './helpers/follow-card.ts';
@@ -253,6 +253,11 @@ for (const [what, markdown, refused] of [
       '(4) task 1: "- Files:" lists lib/a.ts twice',
   ],
   [
+    'with one path in backticks twice hears of the markup once',
+    task(1, MODEL, '- Files: `lib/csv.ts`, `lib/csv.ts`', TESTS, CRITERIA),
+    'task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`',
+  ],
+  [
     'with a wrong number and a missing line hears of both',
     `${WHOLE}\n${task(3, MODEL, FILES, TESTS)}`,
     '2 problems: (1) tasks are numbered in order from 1: expected Task 2, got Task 3; ' +
@@ -417,10 +422,19 @@ for (const [what, after, into, problem] of [
     'task 3 comes after the split task, so the plan must have it as task 4, under the same name: Part 3',
   ],
 ] satisfies [string, PlanTask[], number, string | null][]) {
-  test(`splitTaskProblem: task 2 of 3 split into ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
-    assert.equal(splitTaskProblem([planned(1), planned(2), planned(3)], after, { task: 2, into }), problem);
+  test(`splitTaskProblems: task 2 of 3 split into ${what} is ${problem === null ? 'fine' : 'refused'}`, () => {
+    const problems = splitTaskProblems([planned(1), planned(2), planned(3)], after, { task: 2, into });
+    assert.deepEqual(problems, problem === null ? [] : [problem]);
   });
 }
+
+test('splitTaskProblems: every later task with a wrong place is named', () => {
+  const before = [planned(1), planned(2), planned(3)];
+  const after = [planned(1), planned(2), planned(3), planned(4, { name: 'New' })];
+  const rule = (n: number) =>
+    `task ${n} comes after the split task, so the plan must have it as task ${n + 1}, under the same name: Part ${n}`;
+  assert.deepEqual(splitTaskProblems(before, after, { task: 1, into: 2 }), [rule(2), rule(3)]);
+});
 
 test('addedTask: names the first task that the plan did not have', () => {
   const before = [planned(1), planned(2)];

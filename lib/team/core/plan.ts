@@ -141,20 +141,22 @@ export function addedTask(before: readonly PlanTask[], after: readonly PlanTask[
     : `task ${added.n} is new, but the question is about the whole card: keep the plan's tasks, and put the work in your answer`;
 }
 
-export function splitTaskProblem(
+export function splitTaskProblems(
   before: readonly PlanTask[],
   after: readonly PlanTask[],
   { task, into }: { task: number; into: number },
-): string | null {
+): string[] {
   const added = into - 1;
   const expected = before.length + added;
   if (after.length !== expected) {
-    return `split-into is ${into}, so the plan must have ${expected} tasks, but it has ${after.length}`;
+    return [`split-into is ${into}, so the plan must have ${expected} tasks, but it has ${after.length}`];
   }
-  const lost = before.find(({ n, name }) => n > task && taskNumbered(n + added, after)?.name !== name);
-  return lost === undefined
-    ? null
-    : `task ${lost.n} comes after the split task, so the plan must have it as task ${lost.n + added}, under the same name: ${lost.name}`;
+  return before
+    .filter(({ n, name }) => n > task && taskNumbered(n + added, after)?.name !== name)
+    .map(
+      ({ n, name }) =>
+        `task ${n} comes after the split task, so the plan must have it as task ${n + added}, under the same name: ${name}`,
+    );
 }
 
 export function finishedTaskOutsideDesign(
@@ -232,23 +234,17 @@ function readList(n: number, lines: readonly string[], key: ListKey): { entries:
   const line = readFixedLine(n, lines, key);
   if ('unreadable' in line) return line;
   const written = line.value.split(',').map((entry) => entry.trim());
-  const entries = key === 'Criteria' ? written : written.map(repoPath);
+  const marked = key === 'Criteria' ? [] : written.filter((entry) => MARKUP.test(entry));
+  const plain = written.filter((entry) => !marked.includes(entry));
+  const entries = key === 'Criteria' ? plain : plain.map(repoPath);
   const problems = [
-    ...emptyEntryProblems(written),
-    ...(key === 'Criteria' ? [] : markupProblems(written)),
+    ...(written.includes('') ? ['is a comma-separated list with no empty entry'] : []),
+    ...[...new Set(marked)].map((entry) => `takes plain paths, not markup: ${entry}`),
     ...repeatProblems(entries),
   ];
   return problems.length === 0
     ? { entries }
     : { unreadable: problems.map((problem) => `task ${n}: "- ${key}:" ${problem}`) };
-}
-
-function emptyEntryProblems(entries: readonly string[]): string[] {
-  return entries.includes('') ? ['is a comma-separated list with no empty entry'] : [];
-}
-
-function markupProblems(entries: readonly string[]): string[] {
-  return entries.filter((entry) => MARKUP.test(entry)).map((entry) => `takes plain paths, not markup: ${entry}`);
 }
 
 function repeatProblems(entries: readonly string[]): string[] {

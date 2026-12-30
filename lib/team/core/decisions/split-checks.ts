@@ -2,36 +2,59 @@ import { refusedFor, type PlanTask } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
 import type { DoneHandoff, Note, Refusal } from '../types.ts';
 import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
-import { hasWholeCardWorkStarted, isWithin, piecesIn, plannedPieces, splitIn, type CardSplit } from './pieces.ts';
+import {
+  criteriaOfSplit,
+  hasWholeCardWorkStarted,
+  isWithin,
+  piecesIn,
+  plannedPieces,
+  splitIn,
+  type CardSplit,
+} from './pieces.ts';
+
+const TOO_FEW_PIECES = 'split: a card is split into two pieces or more';
 
 type Before = { criteria: readonly string[]; progress: Progress };
 type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
 
 // `criteria` are those on the card, and `progress` is from before the split.
-export function splitProblem(pieces: readonly SplitPiece[], before: Before): string | null {
-  return sizeProblem(pieces) ?? criteriaProblem(pieces, before) ?? startedTaskProblem(pieces, before);
+export function splitProblems(pieces: readonly SplitPiece[], before: Before): string[] {
+  if (pieces.length === 0) return [TOO_FEW_PIECES];
+  const hasTooFew = pieces.length === 1;
+  return [
+    ...(hasTooFew ? [TOO_FEW_PIECES] : []),
+    ...sizeProblems(pieces),
+    ...criterionProblems(pieces, before),
+    ...(hasTooFew ? [] : leftOutProblems(pieces, before)),
+    ...startedTaskProblems(pieces, before),
+  ];
 }
 
-function sizeProblem(pieces: readonly SplitPiece[]): string | null {
-  if (pieces.length < 2) return 'split: a card is split into two pieces or more';
-  const big = pieces.find(({ points }) => points > MOST_POINTS);
-  return big === undefined
-    ? null
-    : `split: the piece ${big.name} has ${big.points} points, and a piece has ${MOST_POINTS} at most`;
+function sizeProblems(pieces: readonly SplitPiece[]): string[] {
+  return pieces
+    .filter(({ points }) => points > MOST_POINTS)
+    .map(({ name, points }) => `split: the piece ${name} has ${points} points, and a piece has ${MOST_POINTS} at most`);
 }
 
-function criteriaProblem(pieces: readonly SplitPiece[], { criteria, progress }: Before): string | null {
+// One problem for each criterion: the one that also settles the others once it is put right.
+function criterionProblems(pieces: readonly SplitPiece[], { criteria, progress }: Before): string[] {
   const inPieces = pieces.flatMap((piece) => piece.criteria);
-  const twice = inPieces.find((id, index) => inPieces.indexOf(id) !== index);
-  if (twice !== undefined) return `split: ${twice} is there twice, and each criterion is in one piece`;
-  const unknown = inPieces.find((id) => !criteria.includes(id));
-  if (unknown !== undefined) return `split: ${unknown} is not a criterion on the card`;
   const finished = finishedCriteria(progress);
-  const again = inPieces.find((id) => finished.has(id));
-  if (again !== undefined) return `split: ${again} is finished already, so it goes in no piece`;
-  const left = criteria.filter((id) => !finished.has(id) && !inPieces.includes(id));
-  if (left.length === 0) return null;
-  return `split: ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} not finished and in no piece`;
+  return [...new Set(inPieces)].flatMap((id) => {
+    if (!criteria.includes(id)) return [`split: ${id} is not a criterion on the card`];
+    if (finished.has(id)) return [`split: ${id} is finished already, so it goes in no piece`];
+    const isThereTwice = inPieces.indexOf(id) !== inPieces.lastIndexOf(id);
+    return isThereTwice ? [`split: ${id} is there twice, and each criterion is in one piece`] : [];
+  });
+}
+
+// What a started task covers must be in the first piece, and its own problem says so.
+function leftOutProblems(pieces: readonly SplitPiece[], before: Before): string[] {
+  const finished = finishedCriteria(before.progress);
+  const placed = [...pieces, ...tasksBeingBuilt(before.progress)].flatMap(({ criteria }) => criteria);
+  const left = before.criteria.filter((id) => !finished.has(id) && !placed.includes(id));
+  if (left.length === 0) return [];
+  return [`split: ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} not finished and in no piece`];
 }
 
 // Finished once every task that covers it is.
@@ -43,26 +66,32 @@ function finishedCriteria(progress: Progress): Set<string> {
 
 const criteriaOfTask = ({ criteria }: PlanTask): string[] => criteria;
 
-function startedTaskProblem([first]: readonly SplitPiece[], { criteria, progress }: Before): string | null {
-  const finished = finishedTasks(progress);
-  for (const task of startedTasks(progress).filter((one) => !finished.includes(one))) {
+function startedTaskProblems([first]: readonly SplitPiece[], { criteria, progress }: Before): string[] {
+  return tasksBeingBuilt(progress).flatMap((task) => {
     const outside = task.criteria.filter((id) => criteria.includes(id) && !first.criteria.includes(id));
-    if (outside.length > 0) {
-      return `split: task ${task.n} has been started, so the first piece must have ${outside.join(', ')} too`;
-    }
-  }
-  return null;
+    if (outside.length === 0) return [];
+    return [`split: task ${task.n} has been started, so the first piece must have ${outside.join(', ')} too`];
+  });
+}
+
+function tasksBeingBuilt(progress: Progress): PlanTask[] {
+  const finished = finishedTasks(progress);
+  return startedTasks(progress).filter((task) => !finished.includes(task));
 }
 
 // What is wrong with the split is about the report, so beside it each problem of the plan names the plan.
-export function refusedPlan(file: string, cannotSplit: string | null, problems: readonly string[]): Refusal {
-  if (cannotSplit !== null) return refusedFor([cannotSplit, ...problems.map((problem) => `${file}: ${problem}`)]);
+export function refusedPlan(file: string, ofSplit: readonly string[], problems: readonly string[]): Refusal {
+  if (ofSplit.length > 0) return refusedFor([...ofSplit, ...problems.map((problem) => `${file}: ${problem}`)]);
   return { refused: `${file}: ${refusedFor(problems).refused}` };
 }
 
+// A criterion that nobody knows is a problem of the plan already, so a task is judged by its other ones.
 export function pieceTasksProblems(tasks: readonly PlanTask[], pieces: PlannedPieces): string[] {
   const dropped = droppedTasks(pieces.progress.events);
-  const after = tasks.filter(({ n }) => !dropped.has(n));
+  const known = criteriaOfSplit(pieces.progress, pieces.split);
+  const after = tasks
+    .filter(({ n }) => !dropped.has(n))
+    .map((task) => ({ ...task, criteria: task.criteria.filter((id) => known.includes(id)) }));
   const mixed = mixedTasks(after, pieces);
   return [...mixed.map(mixedTaskProblem), ...uncoveredPieceProblems(after, mixed, pieces)];
 }

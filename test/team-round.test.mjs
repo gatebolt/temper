@@ -858,14 +858,14 @@ describe('a report that splits the card', { concurrency: 4 }, () => {
   });
 
   for (const [what, tasks, pieces, refused] of [
-    ['its pieces have a criterion twice', [FIRST_OF_TWO], ['3 points — Export — C1', '1 point — Rows — C1'],
+    ['its pieces have a criterion twice', [FIRST_OF_TWO], ['3 points — Export — C1, C2', '1 point — Rows — C1'],
       'split: C1 is there twice, and each criterion is in one piece'],
     ['its plan has a task of the second piece', [FIRST_OF_TWO, SECOND_TASK], PIECES,
       inPlanFile('task 2: its criteria C2 must all be of one piece that is planned by now')],
     ['its plan has a file outside the design', [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/other.ts'] }], PIECES,
       inPlanFile('task 1: lib/other.ts is not in the design')],
     ['its pieces have a criterion twice and its plan has two files outside the design',
-      [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/a.ts', 'lib/b.ts'] }], ['3 points — Export — C1', '1 point — Rows — C1'],
+      [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/a.ts', 'lib/b.ts'] }], ['3 points — Export — C1, C2', '1 point — Rows — C1'],
       `3 problems: (1) split: C1 is there twice, and each criterion is in one piece; (2) ${
         inPlanFile('task 1: lib/a.ts is not in the design')}; (3) ${inPlanFile('task 1: lib/b.ts is not in the design')}`],
     ['its pieces break a rule and its plan has a task of the second piece, which the pieces are not checked for',

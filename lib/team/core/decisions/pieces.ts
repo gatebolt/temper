@@ -135,9 +135,12 @@ export function criteriaThatCount(progress: Progress, onCard: readonly string[])
 }
 
 // Those that a task may name: of the split and of the work before it, or those on the card when it is not split.
-export function criteriaOfPlan({ plan, events }: Progress, onCard: readonly string[]): string[] {
-  const split = splitIn(events);
-  if (split === null) return [...onCard];
+export function criteriaOfPlan(progress: Progress, onCard: readonly string[]): string[] {
+  const split = splitIn(progress.events);
+  return split === null ? [...onCard] : criteriaOfSplit(progress, split);
+}
+
+export function criteriaOfSplit({ plan, events }: Progress, split: CardSplit): string[] {
   const before = startedTasks({ plan, events: events.slice(0, split.at) });
   const all = [...before, ...split.pieces].flatMap(({ criteria }) => criteria);
   return [...new Set(all)].sort((one, other) => numberOf(one) - numberOf(other));

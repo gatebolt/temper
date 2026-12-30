@@ -6,14 +6,14 @@ import { test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import { criteriaOfPlan, piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { finishedTasks, startedTasks } from '../lib/team/core/decisions/history.ts';
-import { piecesPlannedBy, pieceTasksProblems, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
+import { piecesPlannedBy, pieceTasksProblems, splitProblems } from '../lib/team/core/decisions/split-checks.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import {
   changedFinishedTask,
   readPlan,
   refusalOf,
   renumberedStartedTask,
-  splitTaskProblem,
+  splitTaskProblems,
 } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
@@ -260,8 +260,8 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
   if ('refused' in handoff) return handoff.refused;
   assert.ok(handoff.kind === 'done', handoff.kind);
   const made = piecesIn(handoff);
-  const cannotSplit = made === null ? null : splitProblem(made, { criteria: facts.criteria, progress });
-  if (cannotSplit !== null) return cannotSplit;
+  const cannotSplit = refusalOf(made === null ? [] : splitProblems(made, { criteria: facts.criteria, progress }));
+  if (cannotSplit !== null) return cannotSplit.refused;
   if (handoff.fields.plan === undefined) return null;
   const pieces = piecesPlannedBy(handoff, invocation.note, progress);
   const criteria = criteriaOfPlan(progress, facts.criteria);
@@ -273,7 +273,7 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
   return (
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
-    (split === null ? null : splitTaskProblem(progress.plan?.tasks ?? [], tasks, split)) ??
+    (split === null ? null : refusalOf(splitTaskProblems(progress.plan?.tasks ?? [], tasks, split))?.refused) ??
     (pieces === null ? null : refusalOf(pieceTasksProblems(tasks, pieces))?.refused) ??
     null
   );
@@ -384,6 +384,12 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
       '3 problems: (1) split: C6 is not finished and in no piece; ' +
       `(2) ${planOf(OVERSIZE)}: task 1: src/other.js is not in the design; ` +
       `(3) ${planOf(OVERSIZE)}: task 1: src/more.js is not in the design`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a split that lost a criterion and has one that is not on the card',
+    change: inReport('C3, C5, C6', 'C3, C5, C9'),
+    refused: '2 problems: (1) split: C9 is not a criterion on the card; (2) split: C6 is not finished and in no piece',
   },
   {
     dir: FULL_TASK,

@@ -10,7 +10,7 @@ import {
 } from './core/decisions/history.ts';
 import { criteriaOfPlan, piecesIn } from './core/decisions/pieces.ts';
 import type { RoleStep } from './core/decisions/role-step.ts';
-import { piecesPlannedBy, pieceTasksProblems, refusedPlan, splitProblem } from './core/decisions/split-checks.ts';
+import { piecesPlannedBy, pieceTasksProblems, refusedPlan, splitProblems } from './core/decisions/split-checks.ts';
 import { readDesign, type DesignFile } from './core/design.ts';
 import {
   addedTask,
@@ -21,7 +21,7 @@ import {
   planProblems,
   readPlanLines,
   renumberedStartedTask,
-  splitTaskProblem,
+  splitTaskProblems,
   type Plan,
   type PlanTask,
 } from './core/plan.ts';
@@ -135,21 +135,21 @@ function readCardPlan(
   worktree: CardWorktree,
 ): Plan | Refusal {
   const made = piecesIn(handoff);
-  const cannotSplit = made === null ? null : splitProblem(made, { criteria: card.criteria, progress });
+  const ofSplit = made === null ? [] : splitProblems(made, { criteria: card.criteria, progress });
   const pieces = piecesPlannedBy(handoff, note, progress);
   const file = planPath(card.slug);
   const text = worktree.read(file);
   const plan = text === null ? { unreadable: [NOT_COMMITTED] } : readPlanLines(text);
-  if ('unreadable' in plan) return refusedPlan(file, cannotSplit, plan.unreadable);
+  if ('unreadable' in plan) return refusedPlan(file, ofSplit, plan.unreadable);
   const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
   const cardType = builtAsIn(progress.events).type;
   const problems = [
     ...planProblems(plan, { cardType, designFiles: card.designFiles, criteria, mustCover }),
     ...changedPlanProblems(plan.tasks, note, handoff, progress),
-    ...(pieces === null || cannotSplit !== null ? [] : pieceTasksProblems(plan.tasks, pieces)),
+    ...(pieces === null || ofSplit.length > 0 ? [] : pieceTasksProblems(plan.tasks, pieces)),
   ];
-  return cannotSplit === null && problems.length === 0 ? plan : refusedPlan(file, cannotSplit, problems);
+  return ofSplit.length + problems.length === 0 ? plan : refusedPlan(file, ofSplit, problems);
 }
 
 function changedPlanProblems(
@@ -163,7 +163,7 @@ function changedPlanProblems(
   return [
     ...before.map((task) => changedTaskProblem(task, tasks, progress)),
     ...(isQuestionAboutCard(note) ? tasks.map((task) => addedTask(before, [task])) : []),
-    split === null ? null : splitTaskProblem(before, tasks, split),
+    ...(split === null ? [] : splitTaskProblems(before, tasks, split)),
   ].filter((problem) => problem !== null);
 }
 

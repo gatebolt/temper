@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
-import { pieceTasksProblems, piecesPlannedBy, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
+import { pieceTasksProblems, piecesPlannedBy, splitProblems } from '../lib/team/core/decisions/split-checks.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
@@ -109,7 +109,74 @@ const SPLITS: [string, SplitPiece[], Progress, string | null, string[]?][] = [
 
 for (const [what, pieces, progress, problem, criteria = ON_CARD] of SPLITS) {
   test(`${what}: ${problem === null ? 'allowed' : 'refused'}`, () => {
-    assert.equal(splitProblem(pieces, { criteria, progress }), problem);
+    assert.deepEqual(splitProblems(pieces, { criteria, progress }), problem === null ? [] : [problem]);
+  });
+}
+
+const big = (name: string, ...criteria: string[]): SplitPiece => ({ ...piece(name, ...criteria), points: 8 });
+const TOO_BIG = 'has 8 points, and a piece has 5 at most';
+const PLAN_OF_FOUR = [taskFor(1, 'C1'), taskFor(2, 'C2'), taskFor(3, 'C3'), taskFor(4, 'C4')];
+const TWO_FINISHED: Progress = {
+  plan: planWith(PLAN_OF_FOUR),
+  events: eventsBefore('engineer 3 r1', follow(PLAN_OF_FOUR)),
+};
+
+const WRONG_SPLITS: [string, SplitPiece[], Progress, string[], string[]?][] = [
+  [
+    'two pieces that are too big',
+    [big('A', 'C1', 'C2'), big('B', 'C3')],
+    UNPLANNED,
+    [`split: the piece A ${TOO_BIG}`, `split: the piece B ${TOO_BIG}`],
+  ],
+  [
+    'one piece, which is too big and leaves out criteria for the piece that is missing',
+    [big('A', 'C1')],
+    UNPLANNED,
+    ['split: a card is split into two pieces or more', `split: the piece A ${TOO_BIG}`],
+  ],
+  [
+    'two criteria that are there twice, two unknown ones and one left out',
+    [piece('A', 'C1', 'C2', 'C8'), piece('B', 'C1', 'C2', 'C9')],
+    UNPLANNED,
+    [
+      'split: C1 is there twice, and each criterion is in one piece',
+      'split: C2 is there twice, and each criterion is in one piece',
+      'split: C8 is not a criterion on the card',
+      'split: C9 is not a criterion on the card',
+      'split: C3 is not finished and in no piece',
+    ],
+  ],
+  [
+    'an unknown criterion that is there twice',
+    [EXPORT, piece('B', 'C3', 'C9', 'C9')],
+    UNPLANNED,
+    ['split: C9 is not a criterion on the card'],
+  ],
+  [
+    'two finished criteria, one of them there twice',
+    [piece('A', 'C1', 'C3'), piece('B', 'C1', 'C2', 'C4')],
+    TWO_FINISHED,
+    ['split: C1 is finished already, so it goes in no piece', 'split: C2 is finished already, so it goes in no piece'],
+    [...ON_CARD, 'C4'],
+  ],
+  [
+    'a started task whose criterion is in no piece',
+    [piece('A', 'C3'), piece('B', 'C4')],
+    ONE_STARTED,
+    ['split: task 2 has been started, so the first piece must have C2 too'],
+    [...ON_CARD, 'C4'],
+  ],
+  [
+    'a piece that is too big and a started task outside the first piece',
+    [big('A', 'C3'), piece('B', 'C2')],
+    ONE_STARTED,
+    [`split: the piece A ${TOO_BIG}`, 'split: task 2 has been started, so the first piece must have C2 too'],
+  ],
+];
+
+for (const [what, pieces, progress, problems, criteria = ON_CARD] of WRONG_SPLITS) {
+  test(`every fault of a split is named once: ${what}`, () => {
+    assert.deepEqual(splitProblems(pieces, { criteria, progress }), problems);
   });
 }
 
@@ -295,6 +362,20 @@ test('a plan with two tasks over two pieces: each is named, and what they cover 
   assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1'), taskFor(2, 'C2', 'C3'), taskFor(3, 'C1', 'C3')), [
     `task 2: its criteria C2, C3 ${NOT_IN_ONE_PIECE}`,
     `task 3: its criteria C1, C3 ${NOT_IN_ONE_PIECE}`,
+  ]);
+});
+
+test('a task with a criterion that is on no card is judged by its other ones, as the plan check names that one', () => {
+  assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1', 'C2', 'C9'), taskFor(2, 'C3')), []);
+  assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1', 'C2'), taskFor(2, 'C2', 'C3', 'C9')), [
+    `task 2: its criteria C2, C3 ${NOT_IN_ONE_PIECE}`,
+  ]);
+});
+
+test('a task with a criterion from before the split and one of a piece is over two pieces', () => {
+  const plan = [taskFor(1, 'C1'), taskFor(2, 'C1', 'C2')];
+  assert.deepEqual(problemsOf(plan, ANSWER_REPORT, QUESTION, SPLIT_IN_ANSWER), [
+    `task 2: its criteria C1, C2 ${NOT_IN_ONE_PIECE}`,
   ]);
 });
 
