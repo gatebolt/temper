@@ -66,6 +66,17 @@ test('the last QA card is Done: one pull request into main, and In Review once i
   assert.deepEqual(t.calls(), []);
 });
 
+test('its tickets stand in the order of their numbers, whether in an Epic or directly under the Initiative', async () => {
+  const done = { column: 'Done' };
+  const t = await openedPullRequest({ cards: [
+    { key: 'epic', type: 'epic', parent: 'init', title: 'Links', ...done },
+    { key: 'inEpic', type: 'story', parent: 'epic', title: 'Open a link', ...done },
+    { key: 'direct', type: 'chore', parent: 'init', title: 'Tell of the links', ...done },
+  ] });
+  const [{ body }] = pullRequests(t);
+  assert.deepEqual([...body.matchAll(/^\| \[(KAN-\d+):/gm)].map(([, ticket]) => ticket), ['KAN-2', 'KAN-5', 'KAN-6']);
+});
+
 test("secrets on the cards don't reach the pull request, and a docs-only ticket is not called tested", async () => {
   const record = REVIEW_RECORD.replace('rename rows', `rename ${BOT_PASSWORD}`);
   const t = await openedPullRequest({

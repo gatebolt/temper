@@ -17,7 +17,7 @@ export function lastPullRequest(o: CycleOptions, ctx: Ctx, initiative: Card): { 
   const { cards, host } = ctx;
   const forms = withJsonForms(o.secrets());
   const redacted = (text: string) => redact(text, forms);
-  const tickets = ticketsBelow(initiative, cards);
+  const tickets = ticketsBelow(initiative, cards).toSorted((a, b) => a.number - b.number);
   const asTicket = (card: Card): ProjectTicket => ({
     card: redactedCardLink(o, ctx, card),
     pullRequest: numberInPrLine(card, host.repo),
