@@ -827,9 +827,11 @@ branch. When something is missing, the card goes to Blocked before anything is b
 
 #### Docs-only Chores
 
-Give a Chore the label `docs-only` when only text has to change. You add it by hand, in Kaneo:
-temper never puts it on a card or takes it off. `/temper:setup` makes the label when it links a
-board. If your workspace doesn't have it yet, make one with exactly that name.
+Give a Chore the label `docs-only` when only text has to change. You add it by hand, in Kaneo,
+before you move the card to Ready: once the whole team has started, the label comes too late. So
+when `/temper:project` asks whether to move the card to Ready, say no, add the label, and then move
+the card yourself. temper never puts the label on a card or takes it off. `/temper:setup` makes it
+when it links a board. If your workspace doesn't have it yet, make one with exactly that name.
 
 - **Who works on it.** The Tech writer makes the change. temper merges the newest main and takes
   out the `.scratch/` files. The Check judges the branch, gates included, and temper lands it.
@@ -1161,7 +1163,8 @@ These stop a card:
   the card elsewhere or delete it, temper tries the next one.
 - **The work:** the Tech lead sizes one part of a [split card](#when-a-card-is-too-big) above
   5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong). On a
-  docs-only Chore: a fix fails twice, or a change in code is needed.
+  docs-only Chore: the Check, landing, CI or a merge with main fails for the 2nd time in a row, or a
+  change in code is needed.
 - **A sub-ticket:** you put the part that is being built on hold, only parts on hold are left, or
   you took out parts until no criterion is left to test.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
