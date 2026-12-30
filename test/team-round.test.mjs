@@ -798,6 +798,39 @@ describe('a round on a task that the plan gives no tests', { concurrency: 2 }, (
   });
 });
 
+describe('a round of the Tech writer with criteria of their own', { concurrency: 3 }, () => {
+  const criteria = [{ id: 'C2', file: 'README.md', what: 'explain the export' }];
+  const plan = planWith([{ ...TASK, criteria: ['C1'] }], criteria);
+  const events = [...BUILT, review(1)];
+  const step = nextStep({ plan, events });
+  const NOTE = { reason: 'docs-criteria', to: 'tech-writer', about: { role: 'tech-writer', task: 'card', round: 1 }, criteria };
+  const notesOf = ({ order }) => order.invocation.retryNotes;
+
+  test('lists them in its note, also on a second try after a refused report', () => {
+    const t = cardAtWork();
+    const round = orderRound(t.card, { ...step, decision: DECISION }, t.worktree);
+    assert.deepEqual(notesOf(round), [NOTE, DECISION]);
+    const again = secondTry(round, asRefused('criteria: C2 has no line'), t.worktree);
+    assert.deepEqual(notesOf(again).map(({ reason }) => reason), ['docs-criteria', 'decision', 'handoff-refused']);
+  });
+
+  test('lists them again when the round goes on after a stop', () => {
+    const t = cardAtWork();
+    const stopped = { kind: 'stopped', soFar: soFarOf(orderRound(t.card, step, t.worktree)) };
+    const goesOn = nextStep({ plan, events: [...events, stopped, { kind: 'retried' }] });
+    assert.equal(goesOn.soFar?.sessions.length, 1);
+    const [first] = notesOf(orderRound(t.card, goesOn, t.worktree));
+    assert.deepEqual(first, NOTE);
+  });
+
+  test('says nothing of them to another role, or when there are none', () => {
+    const t = cardAtWork();
+    const others = [nextStep({ plan, events: BUILT }), nextStep({ ...PLANNED, events })];
+    assert.deepEqual(others.map(({ role }) => role), ['reviewer', 'tech-writer']);
+    for (const other of others) assert.deepEqual(notesOf(orderRound(t.card, other, t.worktree)), []);
+  });
+});
+
 describe('a round on a split task', { concurrency: 2 }, () => {
   const step = { ...ENGINEER, isFromSplit: true };
   const TASK_SPLIT = { reason: 'task-split', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } };

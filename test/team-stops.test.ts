@@ -121,6 +121,7 @@ function stepOf(role: Role): RoleStep {
     answers: [],
     isFromSplit: false,
     isWithoutTests: false,
+    docsCriteria: [],
     cardSplit: null,
     builtAs: AS_STORY,
     rootCause: null,

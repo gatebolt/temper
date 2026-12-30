@@ -1,12 +1,12 @@
 import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
-import { NO_NEW_DOCS_CRITERION_RULE, PLAN_DOCS_RULE } from './docs-criteria.ts';
+import { docsAnswersRule, NO_NEW_DOCS_CRITERION_RULE, PLAN_DOCS_RULE } from './docs-criteria.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { hasNoDesign, isCutOff, isWithoutTests, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
+import { docsCriteriaIn, hasNoDesign, isCutOff, isWithoutTests, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import { COMMENTS } from './roles/comment-answers.ts';
 import {
@@ -364,6 +364,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     if (invocation.docsOnly) return docsOnlyWriterRules(invocation);
     return paragraphs(
       criteriaRule(invocation.retryNotes),
+      docsAnswersRule(docsCriteriaIn(invocation.retryNotes)),
       changesAskedForRule(invocation),
       movedWorkRule(invocation),
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,

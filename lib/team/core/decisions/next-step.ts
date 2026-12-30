@@ -7,6 +7,7 @@ import { bugStep, rootCauseIn } from './bug-steps.ts';
 import { builtAsIn, ofThisRoute, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import { docsOnlyStep } from './docs-only-steps.ts';
+import { docsCriteriaFor, hasDocsToAnswer } from './docs-to-answer.ts';
 import {
   changedNothing,
   droppedTasks,
@@ -33,7 +34,7 @@ import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
-import { cardSplitIn, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
+import { cardSplitIn, docsCriteriaThatCount, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
   answersFor,
   isLookOpen,
@@ -99,6 +100,7 @@ export function nextStep({ plan, events }: Progress): Step {
     answers,
     isFromSplit: isFromSplit(events, step.task),
     isWithoutTests: isPlannedWithoutTests(plan?.tasks ?? null, step.task),
+    docsCriteria: docsCriteriaFor(step.role, { plan, events }),
     cardSplit,
     builtAs: builtAsIn(events),
     rootCause: rootCauseIn(events),
@@ -123,13 +125,14 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
   if (planning !== null) return planning;
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
   const { tasks } = plan;
+  const progress = { plan, events };
   return (
     commentsStep(events) ??
-    taskStep(tasks, events) ??
-    pieceStep({ plan, events }) ??
+    taskStep(tasks, progress) ??
+    pieceStep(progress) ??
     changesStep(tasks, events) ??
-    cardFixStep(tasks, events) ??
-    docsStep(events) ??
+    cardFixStep(tasks, progress) ??
+    docsStep(progress) ??
     qaStep(events) ??
     checkStep(events) ?? { kind: 'land' }
   );
@@ -167,13 +170,14 @@ function commentsStep(events: Events): Step | null {
   };
 }
 
-function taskStep(tasks: readonly PlanTask[], events: Events): Step | null {
+function taskStep(tasks: readonly PlanTask[], progress: Progress): Step | null {
+  const { events } = progress;
   const dropped = droppedTasks(events);
   for (const planned of tasks.filter(({ n }) => !dropped.has(n))) {
     const step =
       lastRound(events, 'engineer', planned.n) === null
         ? engineerStep(events, planned.n, taskEngineer(planned), NO_NOTE)
-        : fixOrReviewStep(events, planned.n, taskEngineer(planned));
+        : fixOrReviewStep(progress, planned.n, taskEngineer(planned));
     if (step !== null) return step;
   }
   return null;
@@ -190,16 +194,17 @@ function changesStep(tasks: readonly PlanTask[], events: Events): Step | null {
   return engineerStep(events, 'card', cardEngineer(tasks), (round) => changesNote(asked, round));
 }
 
-function cardFixStep(tasks: readonly PlanTask[], events: Events): Step | null {
-  return fixOrReviewStep(events, 'card', cardEngineer(tasks));
+function cardFixStep(tasks: readonly PlanTask[], progress: Progress): Step | null {
+  return fixOrReviewStep(progress, 'card', cardEngineer(tasks));
 }
 
-function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
+function fixOrReviewStep(progress: Progress, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
+  const { events } = progress;
   const built = lastRound(events, 'engineer', task);
   const failure = ofThisRoute(events, lastFailureToFix(events, task));
   if (failure !== null && isFixOwed(failure, built)) {
     const fix = engineerStep(events, task, choose, (round) => fixNote(failure.event, 'engineer', round));
-    return stepAfterFailure(events, judgeOf(failure.event), fix);
+    return stepAfterFailure(progress, judgeOf(failure.event), fix);
   }
   if (built === null || isLater(lastRound(events, 'reviewer', task), built)) return null;
   if (changedNothing(built.round) && !isForReviewer(events, failure, task)) return null;
@@ -231,26 +236,32 @@ function toldOfMovedWork(events: Events, judge: Judge, step: RoleStep): RoleStep
   return movedWork(streak.decision) ? { ...step, decision: decisionFor(streak, step) } : step;
 }
 
-function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
+function stepAfterFailure(progress: Progress, judge: Judge, fix: RoleStep): Step {
+  const { events } = progress;
   const streak = streakOf(events, judge, fix.task);
   switch (whatNow(events, judge, fix.task)) {
     case 'fix':
       return { ...fix, decision: decisionFor(streak, fix) };
     case 'decide':
-      return decisionStep(events, streak, fix);
+      return decisionStep(progress, streak, fix);
     case 'ask-user':
       return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak), needsCode: false };
   }
 }
 
-function decisionStep(events: Events, streak: Streak, fix: RoleStep): RoleStep {
+function decisionStep(progress: Progress, streak: Streak, fix: RoleStep): RoleStep {
+  const docsCriteria = docsCriteriaThatCount(progress);
   const isForArchitect = waitsForArchitect(streak);
   const decider = isForArchitect ? 'architect' : LOOPS[streak.judge].decider(streak.last.event);
   const reason = isForArchitect ? WHY_ARCHITECT : WHY_DECIDE;
-  return { ...cardStep(events, decider, () => decisionNeededNote(streak, decider, fix)), reason };
+  return {
+    ...cardStep(progress.events, decider, () => decisionNeededNote(streak, decider, fix, docsCriteria)),
+    reason,
+  };
 }
 
-function docsStep(events: Events): Step | null {
+function docsStep(progress: Progress): Step | null {
+  const { events } = progress;
   const written = ofThisRoute(events, lastRound(events, 'tech-writer', 'card'));
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
@@ -258,10 +269,11 @@ function docsStep(events: Events): Step | null {
   const last = written.round.handoff;
   if (failures.length > 0) {
     const fix = cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
-    return stepAfterFailure(events, 'qa', fix);
+    return stepAfterFailure(progress, 'qa', fix);
   }
   if (!isFailing(last)) {
-    return isPiecePlannedAfter(events, written.at) ? cardStep(events, 'tech-writer', NO_NOTE) : null;
+    const hasMoreToWrite = isPiecePlannedAfter(events, written.at) || hasDocsToAnswer(progress, written);
+    return hasMoreToWrite ? cardStep(events, 'tech-writer', NO_NOTE) : null;
   }
   const again = cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round));
   return toldOfMovedWork(events, 'tech-writer', again);

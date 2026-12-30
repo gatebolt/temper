@@ -4,7 +4,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
-import type { HandoffFacts, Note, RetryNote } from '../lib/team/core/types.ts';
+import type { DocsCriterion, HandoffFacts, Note, RetryNote } from '../lib/team/core/types.ts';
 import { startLines } from './helpers/handoff-text.ts';
 
 const facts: HandoffFacts = {
@@ -747,4 +747,107 @@ test('Engineer: a fix on a task that the plan gives no tests gives a reason for 
   assert.equal('kind' in engineer([COMMIT, ...reasons, ...TEST_PASSED], inFix), true);
   const withFailingTest = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], inFix);
   assert.match('refused' in withFailingTest ? withFailingTest.refused : '', /unknown key test-failed-before-code/);
+});
+
+const docsNote = (...criteria: DocsCriterion[]): Partial<HandoffFacts> => ({
+  retryNotes: [
+    { reason: 'docs-criteria', to: 'tech-writer', about: { role: 'tech-writer', task: 'card', round: 1 }, criteria },
+  ],
+});
+const C3: DocsCriterion = { id: 'C3', file: 'README.md', what: 'explain the export' };
+const WITH_C3 = docsNote(C3);
+const MET = '- C3 — README.md — the Export section shows it';
+const MINOR = ['findings:', '- minor: W1 a typo'];
+const NO_LINE = 'C3 has no line: say where in the docs it is met';
+
+for (const [what, lines, given] of [
+  ['with a changed doc', ['criteria:', MET, ...README_CHANGED], WITH_C3],
+  ['that the docs met already', ['criteria:', MET, NOTHING], WITH_C3],
+  ['written with ./', ['criteria:', '- C3 — ./README.md — the Export section', NOTHING], WITH_C3],
+  ['in another doc than the plan names', ['criteria:', '- C3 — docs/export.md — all of it', NOTHING], WITH_C3],
+  ['once for two files', ['criteria:', MET, NOTHING], docsNote(C3, { ...C3, file: 'CHANGELOG.md' })],
+  ['beside a minor finding', ['criteria:', MET, NOTHING, ...MINOR], WITH_C3],
+] satisfies [string, string[], Partial<HandoffFacts>][]) {
+  test(`Tech writer: a criterion of theirs is answered ${what}`, () => {
+    const read = writer(lines, lines.includes(NOTHING) ? [] : ['README.md'], given);
+    assert.equal('kind' in read, true, JSON.stringify(read));
+  });
+}
+
+for (const [what, lines, reason, given] of [
+  [
+    'left out without any finding',
+    [NOTHING],
+    'criteria is missing, expected "criteria:" then "- <criterion> — <doc file> — <what>" lines, unless you give findings',
+  ],
+  ['left out beside a minor finding', [NOTHING, ...MINOR], `criteria: ${NO_LINE}`],
+  [
+    'left out while another is answered',
+    ['criteria:', MET.replace('C3', 'C4'), NOTHING],
+    `criteria: ${NO_LINE}`,
+    docsNote(C3, { ...C3, id: 'C4' }),
+  ],
+  [
+    'left out together with another',
+    [NOTHING, 'findings: none'],
+    `criteria: ${NO_LINE}; ${NO_LINE.replace('C3', 'C4')}`,
+    docsNote(C3, { ...C3, file: 'CHANGELOG.md' }, { ...C3, id: 'C4' }),
+  ],
+  [
+    'that is not theirs',
+    ['criteria:', MET, '- C1 — README.md — it is there', NOTHING],
+    'criteria: C1 is not one of the criteria given to you',
+  ],
+  [
+    'in a file that is no doc',
+    ['criteria:', '- C3 — src/a.ts — a comment', NOTHING],
+    'criteria: src/a.ts is not a doc',
+  ],
+  [
+    'in a file with markup',
+    ['criteria:', '- C3 — `README.md` — the Export section', NOTHING],
+    'criteria: C3 takes a plain path, not markup',
+  ],
+  [
+    'in two files on one line',
+    ['criteria:', '- C3 — README.md, CHANGELOG.md — the export', NOTHING],
+    'criteria: C3 takes one path without spaces, and a line of its own for each file',
+  ],
+  [
+    'without what meets it',
+    ['criteria:', '- C3 — README.md', NOTHING],
+    'criteria: expected "criteria:" then "- <criterion> — <doc file> — <what>" lines: C3 — README.md',
+  ],
+  [
+    'in a list, though the card gives them none',
+    ['criteria:', MET, NOTHING],
+    'unknown key criteria; the keys are commit, docs, findings',
+    {},
+  ],
+] satisfies [string, string[], string, Partial<HandoffFacts>?][]) {
+  test(`Tech writer: a criterion ${what} is refused`, () => {
+    assertWriterRefused(writer(lines, [], given ?? WITH_C3), reason);
+  });
+}
+
+test('Tech writer: a criterion may be left out beside a blocking finding, but not given with a wrong file', () => {
+  assert.equal('kind' in writer([NOTHING, ...CODE_IS_WRONG], [], WITH_C3), true);
+  assertWriterRefused(
+    writer(['criteria:', '- C3 — src/a.ts — a comment', NOTHING, ...CODE_IS_WRONG], [], WITH_C3),
+    'criteria: src/a.ts is not a doc',
+  );
+});
+
+test('Tech writer: a fix round answers the criteria again', () => {
+  const note: Note = {
+    ...toWriter,
+    from: 'tech-writer',
+    reason: 'docs-blocking',
+    findings: [{ id: 'W1', ...foundIn }],
+  };
+  const inFix = { ...WITH_C3, note };
+  const fixed = ['previous:', '- W1 fixed'];
+  assert.equal('kind' in writer(['criteria:', MET, ...README_CHANGED, ...fixed], ['README.md'], inFix), true);
+  const read = writer([...README_CHANGED, ...fixed], ['README.md'], inFix);
+  assert.match('refused' in read ? read.refused : '', /criteria is missing/);
 });

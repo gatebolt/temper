@@ -316,6 +316,31 @@ test('a Reviewer of a task without tests is told to judge the reason, and only t
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
 });
 
+function withDocsCriteria(...ids: string[]): Invocation {
+  const about = { role: 'tech-writer', task: 'card', round: 1 } as const;
+  const criteria = ids.map((id) => ({ id, file: 'README.md', what: 'explain the export' }));
+  const docsCriteria: RetryNote = { reason: 'docs-criteria', to: 'tech-writer', about, criteria };
+  return invocation('tech-writer', { task: 'card', note: null, retryNotes: [docsCriteria], notePath: 'n.md' });
+}
+
+test('the Tech writer is told which criteria are theirs and how to answer them', () => {
+  const block = rulesBlock(withDocsCriteria('C3', 'C4', 'C3'));
+  assert.match(block, /Its first line is `Criteria for you:`\./);
+  assert.match(
+    block,
+    /^- criteria, required unless you give findings: .*"- <criterion> — <doc file> — <what>" lines$/m,
+  );
+  assert.match(block, /The plan gives you these criteria: C3, C4\. /);
+  assert.match(block, /\ncriteria:\n- C3 — README\.md — /, 'the example has them');
+});
+
+test('a Tech writer with no criteria of their own is told nothing of them', () => {
+  assert.doesNotMatch(
+    rulesBlock(invocation('tech-writer', { task: 'card' })),
+    /^- criteria|\ncriteria:|gives you these/m,
+  );
+});
+
 test('an Engineer on a split task may give a reason in place of a failing test, and sends no file up', () => {
   const block = rulesBlock(onSplitTask('engineer'));
   assert.match(block, /^- commit, required: /m);

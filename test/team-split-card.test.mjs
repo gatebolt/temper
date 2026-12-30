@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import { FAILS, HANG, report, workOnTwoTasks } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
-  building, PLANNED, pollUntil, progressOf, SLUG, timesRan, untilBlocked, untilRole,
+  building, changeCriteria, inReview, notesOf, PLANNED, progressOf, promptOf, temperStartsAgain, timesRan, untilBlocked, untilRole,
 } from './helpers/full-memory.mjs';
 import { LAST, plansSecond, PLANS_PIECE, splits, TWO_PIECES } from './helpers/split-card-work.mjs';
 import { pullRequests, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
-import { BOT_PASSWORD, fake, sessionIdOf } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake } from './helpers/watch-setup.mjs';
 
 const COUNTED = 'The card was split, and these are all its criteria: C1, C2. They count, whatever the card lists now.';
 const PIECES = ['Export to CSV', 'Import from CSV'];
@@ -18,26 +16,7 @@ const TO_LANDING = ['engineer 2', 'reviewer 2', 'tech-writer card', 'qa card', '
 
 afterEach(stopWatchers);
 
-const inReview = (t) => pollUntil(t, () => t.columnNow('s') === 'In Review', 'the card to be in review');
-const promptOf = (t, worker) => t.prompts()[rolesThatRan(t).lastIndexOf(worker)];
-const temperStartsAgain = (t) => { t.opts = { ...t.opts }; };
-
-function notesOf(t, worker) {
-  const folder = join(t.clone(), '.claude', 'worktrees', SLUG);
-  return t.calls().filter((_, i) => rolesThatRan(t)[i] === worker).map((call) => {
-    const [file] = globSync(`.scratch/${SLUG}/notes/*.${sessionIdOf(call)}.md`, { cwd: folder });
-    return file === undefined ? null : readFileSync(join(folder, file), 'utf8');
-  });
-}
-
 const titlesOfSubTickets = (t) => fake.state.tasks.filter(({ id }) => id !== t.tasks.s.id).map(({ title }) => title);
-
-function changeCriteria(t, edit) {
-  const card = fake.state.tasks.find(({ id }) => id === t.tasks.s.id);
-  const changed = edit(card.description);
-  assert.notEqual(changed, card.description);
-  card.description = changed;
-}
 
 describe('a card that the Tech lead splits', { concurrency: 1 }, () => {
   test('is built piece by piece, and ends in one pull request', async () => {

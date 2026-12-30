@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { AcceptedRound, BuiltAsEvent, CardEvent, LandingFailure } from '../../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
+import { docsCriterionLine } from '../../lib/team/core/docs-criteria.ts';
 import type { Plan, PlanTask } from '../../lib/team/core/plan.ts';
 import type {
   Answered,
@@ -108,7 +109,8 @@ export function answersTo({ answers }: RoleStep): Answered[] {
 
 export const nameOf = (step: Step) => (step.kind === 'run' ? `${step.role} ${step.task} r${step.round}` : step.kind);
 
-function fieldsOf({ role, note }: RoleStep): Fields {
+function fieldsOf({ role, note, docsCriteria }: RoleStep): Fields {
+  if (docsCriteria.length > 0) return { criteria: docsCriteria.map(docsCriterionLine) };
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
   if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
   if (note?.reason === 'root-cause') return ROOT_CAUSE;

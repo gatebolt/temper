@@ -168,6 +168,13 @@ export type MemoryFullNote = {
 export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
 // Stands on every round of a task with `- Tests: none`, unless the card is a chore.
 export type NoTestsPlannedNote = { reason: 'no-tests-planned'; to: Role; about: About };
+// Stands on every round of the Tech writer when the plan gives them criteria.
+export type DocsCriteriaNote = {
+  reason: 'docs-criteria';
+  to: Role;
+  about: About;
+  criteria: readonly DocsCriterion[];
+};
 export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
 export type PieceInNote = PieceOfCard & { isLeftOut: boolean };
 // `criteria` are all that count, whatever the card says since it was split.
@@ -191,6 +198,7 @@ export type RetryNote =
   | MemoryFullNote
   | TaskSplitNote
   | NoTestsPlannedNote
+  | DocsCriteriaNote
   | CardSplitNote
   | RootCauseNote
   | LeftDocsOnlyNote;
