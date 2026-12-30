@@ -357,6 +357,25 @@ function questionOn(cards: Card[]) {
   return questionAbout(first, cards, linkTo);
 }
 
+test('a project with thirty mistakes names ten of them, says how many more there are, and keeps both choices', () => {
+  const epics = Array.from({ length: 30 }, (_, at) => card(100 + at, 'epic', { parentId: 'id-1' }));
+  const tickets = epics.flatMap((epic) =>
+    [100, 200].map((more) => card(epic.number + more, 'story', { parentId: epic.id })),
+  );
+  const last = card(6, 'qa', {
+    parentId: 'id-1',
+    blockedBy: epics.map(({ id }) => id),
+    description: testsOf('KAN-200'),
+  });
+  const question = questionOn([card(1, 'initiative', { column: 'In Progress' }), ...epics, ...tickets, last]);
+  const text = needsYouText(question, { card: 'KAN-1', builtSoFar: question.built });
+  assert.equal(question.choices[0].steps.length, 11);
+  assert.match(question.happened, /And 20 more\.$/);
+  assert.match(text, /Then come 20 more, which temper names once these are right/);
+  assert.match(text, /\*\*B: Leave the project for later\*\*/);
+  assert.ok(text.length < 9_900, `${text.length} characters`);
+});
+
 for (const [what, cards, happened, choices, also] of [
   [
     'an Epic without its QA card',

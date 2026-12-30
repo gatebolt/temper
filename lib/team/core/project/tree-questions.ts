@@ -12,6 +12,7 @@ type Wording = { linkById: (id: string) => string; tested: 'Epic' | 'project' };
 
 export const PROJECT_GOES_ON = 'temper goes on with this project by itself.';
 const EXAMPLE = `A test looks like this:\n${fencedText(JOURNEYS_EXAMPLE)}`;
+const MOST_MISTAKES = 10;
 const SHOWS_EXAMPLE = new Set<Mistake['kind']>(['no-qa-card', 'no-last-qa-card', 'wrong-tests']);
 
 const LEAVE_PROJECT: Choice = {
@@ -47,17 +48,26 @@ export function questionAbout(
     linkById: (id) => linkTo(cardById(id)),
     tested: cardById(holdsId).type === 'epic' ? 'Epic' : 'project',
   };
-  const [first, ...others] = mistakes;
+  const [first, ...others] = mistakes.slice(0, MOST_MISTAKES);
+  const more = mistakes.length - MOST_MISTAKES;
   const { happened, step } = inWords(first, wording);
   const othersInWords = others.map((mistake) => inWords(mistake, wording));
   const putRight: Choice = {
     want: 'Put it right',
-    steps: [step, ...othersInWords.map((other) => other.step)],
+    steps: [
+      step,
+      ...othersInWords.map((other) => other.step),
+      ...(more > 0 ? [`Then come ${more} more, which temper names once these are right`] : []),
+    ],
     then: PROJECT_GOES_ON,
   };
   const otherChoice = OTHER_CHOICE[first.kind];
   return {
-    happened: [happened, ...othersInWords.map((other) => other.happened)].join('\n\n'),
+    happened: [
+      happened,
+      ...othersInWords.map((other) => other.happened),
+      ...(more > 0 ? [`And ${more} more.`] : []),
+    ].join('\n\n'),
     wayOn: WAY_ON.wrongTree,
     also: mistakes.some(({ kind }) => SHOWS_EXAMPLE.has(kind)) ? [EXAMPLE] : [],
     built: doneSoFar(cardById(cardId), cards),
