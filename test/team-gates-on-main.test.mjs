@@ -5,7 +5,7 @@ import { assertStopped, claimed, WHY } from './helpers/build-checks.mjs';
 import {
   bash, cleanReview, closeBuildRigs, CODE, GATE, openBuildRigs, report, rolesThatRan, SECRET,
 } from './helpers/build-rig.mjs';
-import { assertReadyToLand, cleanCheckOf, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
+import { assertReadyToLand, cleanCheckOf, edit, fix, noteFileOf, session, sessionsBy } from './helpers/fix-sessions.mjs';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -26,6 +26,8 @@ const gateLines = (gates) => gates.map((gate) => `- ${gate} — it ran`).join('\
 const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines(gates)],
   ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
+const asked = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
+const endsWith = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 
 const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
@@ -161,6 +163,20 @@ describe('a card that stopped as a gate fails on main', { concurrency: 2 }, () =
     assert.match(t.needsYou()[1], /this gate fails on main too/);
     assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
   });
+});
+
+test('a Check that got stuck on a bad gate goes on with the Gates line that was put right on main', async () => {
+  const cannotRun = endsWith('check', `command: ${RED}\nstuck: this gate may not run here`);
+  const t = await withCheck(RED_ON_BOTH, [GATE, RED], [session(bash(RED), cannotRun), session(bash(GATE), report(0,
+    ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', gateLines([GATE])]))]);
+  await assertBlocked(t, /The Check \(the whole card, round 1\) got stuck/);
+  t.pushFiles({ '.claude/temper.md': temperMd(GATE) });
+  await t.usersBoard.moveCard(t.task.id, 'In Progress');
+  assert.notEqual(await t.claim(), null);
+  await t.finish();
+  assert.equal(t.needsYou().length, 1);
+  assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
+  assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, 'check card']);
 });
 
 test('from the end of the Check until main has answered, STATUS never promises the Engineer', async () => {

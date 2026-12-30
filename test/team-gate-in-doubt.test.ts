@@ -105,7 +105,7 @@ test('code that others commit during a Check that ends with a gate in doubt is t
   const { model, reason } = roleAfter(before);
   const soFar = { startCommit: 'c0', sessions: ['s1'] as const, failedTries: [], model, reason };
   const byOthers: CardEvent = { kind: 'others-committed', from: 'c1', to: 'c2' };
-  const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers]);
+  const doubted = withDoubt([...before, { kind: 'stopped', soFar }, { kind: 'retried' }, byOthers, MERGED]);
   const order = ['merge-base', 'qa card r2', 'clear-scratch', 'check card r2', 'land'];
   assert.deepEqual(orderUntilLanding([...doubted, ...STOPPED]), order);
 });
@@ -129,7 +129,21 @@ test('main that conflicts before the landing gets a fix', () => {
   assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r2', 'land']);
 });
 
-test('a card that stopped before its last Check lands without another merge', () => {
-  const before = eventsBefore('check card r1');
-  assert.deepEqual(orderUntilLanding([...before, ...STOPPED]), ['check card r1', 'land']);
+const BEFORE_CHECK = eventsBefore('check card r1');
+
+test('a card that stopped at its Check merges main once before the Check goes on', () => {
+  assert.deepEqual(orderUntilLanding(BEFORE_CHECK), ['check card r1', 'land']);
+  assert.deepEqual(orderUntilLanding([...BEFORE_CHECK, ...STOPPED]), ['merge-base', 'check card r1', 'land']);
+  assert.deepEqual(orderUntilLanding([...BEFORE_CHECK, ...STOPPED, MERGED]), ['check card r1', 'land']);
+});
+
+test('a card that stopped before QA merges main once, and not again for the Check', () => {
+  const before = eventsBefore('qa card r1').slice(0, -1);
+  const order = ['merge-base', 'qa card r1', 'clear-scratch', 'check card r1', 'land'];
+  assert.deepEqual(orderUntilLanding([...before, ...STOPPED]), order);
+});
+
+test('main that conflicts before the Check of a stopped card gets a fix', () => {
+  const order = orderUntilLanding([...BEFORE_CHECK, ...STOPPED, CONFLICTS]);
+  assert.deepEqual(order, [...FROM_THE_FIX_TO_QA, 'check card r1', 'land']);
 });
