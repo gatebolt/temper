@@ -868,9 +868,10 @@ Improvement or a Chore:
 
 1. The Architect designs the change and names every file it touches.
 2. The Tech lead splits it into tasks and sizes the card. One above 5 points
-   [becomes a parent with sub-tickets](#when-a-card-is-too-big).
+   [becomes a parent with sub-tickets](#when-a-card-is-too-big). Each acceptance criterion
+   goes to a task, or to the Tech writer when only docs can meet it.
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
-4. The Tech writer updates the docs.
+4. The Tech writer updates the docs, and meets the criteria that the plan gives them.
 5. temper merges the newest main into the branch.
 6. QA tries the product against each criterion.
 7. temper takes the run's `.scratch/` files out of the branch.
@@ -890,8 +891,8 @@ label is on the sub-ticket whose part is planned or built, and on the parent for
 
 When temper can't accept a role's report, or a role ends without one, temper starts that
 role once more in a new session. Its note says why, and the files of the first try are
-still there. If the second report isn't accepted either, the card goes to Blocked with
-both reasons.
+still there. When a plan is refused, the note lists every problem found in it. If the
+second report isn't accepted either, the card goes to Blocked with both reasons.
 
 A role that has a question asks the colleague who can answer it, such as the Architect or
 the Researcher. The answer goes back to the role, and STATUS shows both. You are asked
@@ -989,8 +990,8 @@ first time:
 |---|---|---|---|
 | The Reviewer blocks | the Engineer | the Reviewer | the 2nd time in a row if the same finding is still open, or else the 3rd |
 | The Tech writer finds a problem in the code | the Engineer | the Reviewer, the Tech writer | the 2nd time in a row if the same finding is still open, or else the 3rd |
-| QA: the product fails | the Engineer | the Reviewer, QA | the 2nd time in a row |
-| QA: only the docs fail | the Tech writer | QA | the 2nd time in a row |
+| QA: the product fails, which is any criterion except those given to the Tech writer | the Engineer | the Reviewer, QA | the 2nd time in a row |
+| QA: only the docs fail, which includes a criterion given to the Tech writer | the Tech writer | QA | the 2nd time in a row |
 | QA: both fail | the Engineer, then the Tech writer | the Reviewer, QA | the 2nd time in a row |
 | The Check blocks | the Engineer | the Reviewer, QA, the Check | the 2nd time in a row |
 | Landing, CI or a conflict with main | the Engineer | the Reviewer, QA, the Check, landing | the 2nd time in a row |
