@@ -102,7 +102,7 @@ The rule behind every choice here is clarity: no role has to guess who owns a cr
 
 - The section covers criteria of the piece that is planned now, by the same rule as tasks.
 - It may not name a criterion of a piece that is not planned yet.
-- A piece whose criteria are all docs-only is refused, with a message that says to put them in a piece with code.
+- The Tech lead is told to put a docs-only criterion in a piece that also has code. A later piece that turns out to be all docs is still accepted: the split can't change by then, so refusing it would leave the card stuck.
 - Criteria of a piece the user took out are not given to the Tech writer.
 
 ### The Tech writer
