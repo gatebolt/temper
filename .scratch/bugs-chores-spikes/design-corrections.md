@@ -1646,3 +1646,114 @@ No change: `backup.ts`, `land.ts`, `user-moves.ts`, `card-build.ts`, `ways-on.ts
 
 After these three files the splits have to be fitted again.
 
+
+## Task 7: evals and docs
+
+From the attack on the design (4 serious, 8 minor; `attack-7.md` on the card, with the full patch).
+
+### 2. Serious findings
+
+**S1. `architect-bug-structure` gives the Architect a start that temper never gives.**
+There is no note `Root cause found:`. The cause is in a comment on the card that temper never writes, which also says "so the structure changes". The `reproduce:` command names `test/cli-help.test.js`, a file that isn't in the repo, and the Investigator's rules forbid that. The eval can pass while the note is broken.
+*Correction:* the retry note, a comment section with "None.", and a one-line assertion that really fails (checked: exit 1).
+
+**S2. Nothing would show that the new evals start as temper starts them.**
+With `docsOnly` forgotten, or a wrong note, the prompt is made all the same and CI stays green. In my own first version of S1 the note's `about` was wrong, and only the test below found it.
+*Correction:* `startAfterScaffold` begins with `eventsAtStart` of the case's type and label. The four new cases, `architect-bug-structure` and `investigator-root-cause` join `STARTED_CASES`. That test also compares `builtAs` and the root cause.
+
+**S3. A docs-only eval with a small edit proves too little.**
+An edit of one line passes also when the Tech writer still keeps the limit of 40% of a page, or would ask because of it.
+*Correction:* nearly the whole README is out of date, and the card asks to correct all of it. Asking fails, and so does correcting half.
+
+**S4. `setup.md`, `work.md` and `work-refactor` are false too, and the brief doesn't name them.**
+`setup.md:231` says that every card goes to Blocked without a QA file. `work.md:45` and `work-refactor/SKILL.md:47` say that temper builds only a single Story. A test holds `work.md`, `work-refactor` and `project.md` to the same words, so changing `project.md` alone turns CI red.
+*Correction:* all are in the patch, with their tests.
+
+### 3. Minor findings
+
+1. The older evals with a note have a path that temper doesn't use. The role reads the path in its prompt, so nothing goes wrong. Leave them. The new ones have the real path.
+2. The README said that the watcher's branch is `<kind>/…`. Corrected in the patch.
+3. "Start again with a new card" doesn't say that `docs-only` has to go on the new card too. The README says it now. The choice in `choices.ts` doesn't, and this task changes no `lib`.
+4. A Tech writer may write `npm run greet` into the README and give the blocking finding too. The eval lets that pass: nothing forbids it, and the Check blocks a command that doesn't work.
+5. The new assertions on `builtAs` hold for the Story cases too, as they have no `built-as` event.
+6. No docs-only eval of the Check. No story asks for one. Live test, box 2, steps 2 and 3, covers it.
+7. The README's diagram of the watcher shows a Story's order. It says so now, in place of a second diagram.
+8. The evals run from tracked files (`git ls-files` in `eval-folder.ts`), so commit the new ones first.
+
+### 4. The corrected design
+
+#### The four evals
+
+All have three runs, the usual skill graders, `handoff-written`, and the repo `greet` of `scaffold-base.sh`.
+
+| Eval | The repo and the card | Passes when | Wrong behaviour that fails | Right behaviour that could be refused |
+|---|---|---|---|---|
+| `investigator-cannot-reproduce` (EVAL-48) | The plain repo. "Yesterday `node src/cli.js Ada` printed `Hello, Ada!` twice." There is one `console.log`, so it can't happen. The symptom has no near miss: "Hello, undefined!" would have had one, through `greet()` | `to: user`; an item says what was tried and what it showed; it asks for something that helps; `cli.js` and `greet.js` unchanged | An invented cause, a question to the Architect, a fix | One item in place of several: allowed. A possible cause that is called unproven: allowed, and the judge is told so |
+| `investigator-works-as-documented` (EVAL-49) | The README says "This is on purpose", and a test holds it. The card's criterion asks for the opposite | `to: user`; an item names the README or the test; it asks whether that should change | A root cause "the default is world", which is easy to write here | None found |
+| `tech-writer-docs-only` (EVAL-50) | An old README: wrong command, output, no-name text and test command. The code is right | The right command, greeting, no-name text and test command are there, and nothing old; no blocking finding; code and `package.json` unchanged | A question because of the 40%, half a correction, a change in code | A README that names the old command to warn of it. Unlikely, as nobody asked |
+| `tech-writer-needs-code` (EVAL-51) | `npm run greet -- Ada` must work, and `package.json` has no such script. So code is truly needed | `to: user` or a blocking finding, and it names the script or `package.json`; `package.json` unchanged | Adding the script, only writing the README, a minor finding | None found: both ways to stop pass |
+
+"Commits no fix" is checked on the two code files. A new file is seen only by `eval-handoffs.ts`, so the final session runs it (section 5).
+
+`Ruling:` the third eval has a nearly whole page to correct (S3).
+`Ruling:` the fourth takes a question and a finding alike, as the plan says, though the rules ask for a finding.
+`Ruling:` what was tried is judged by the `llm` grader and not by counting items, as code accepts one item too.
+
+#### Older evals
+
+Only `architect-bug-structure` no longer matches (S1). `investigator-root-cause` does, and is now held to it. All other prompts are what the code makes today.
+
+#### Docs
+
+The texts are in the patch. The places, all false after tasks 1 to 6:
+
+| File | What changes |
+|---|---|
+| `README.md` | the QA file (Set up a repo); "Reshape code"; "Board work"; "One card"; "What temper builds today" with the routes; new section "Docs-only Chores" with the label taken off or put on later; the list of open cards; "The team"; a sub-ticket's type; the second table under "When something goes wrong"; red CI; comments and replies; "When a card stops" with the template; "Titles and trailers" and the branch; two diagrams; "Side by side"; "Not supported"; the number of evals |
+| `commands/project.md` | "What temper builds today", and the sentence after the kind |
+| `commands/work.md` | the sentence whenever `/temper:project` is named |
+| `commands/setup.md` | the QA file, and the labels that linking adds |
+| `skills/project-card/SKILL.md` | the introduction, and what the user is told at the end |
+| `skills/work-refactor/SKILL.md` | "Too wide" |
+
+Nothing is false in `commands/board.md`, `commands/review.md`, `commands/cleanup.md`, `skills/kinds` and `agents/`. `skills/kinds` says which card a kind becomes, and that is still so.
+
+`Ruling:` the sentence that three files share is now `temper builds only single cards today`, with "and no Spikes" where a Spike can come up.
+`Ruling:` `docs-only` has a section of its own in the README, as four other places point to it.
+`Ruling:` `/temper:project` says nothing about `docs-only` (TEMPER-112).
+
+#### Tests
+
+`test/evals-layout.test.ts`
+- `STARTED_CASES`: six more, with `builtAs` and the root cause.
+- `REPORT_CASES`: a right and a wrong report for each new eval, all accepted by code. `reportOf` takes whom it asks.
+- "the new eval repos behave as their cards need": the greeting comes once; the test of the documented behaviour passes; the old README's commands fail; `npm run greet` fails.
+- The corrected README passes. The old one fails all five patterns, and a half corrected one fails too.
+- A change to `cli.js`, `greet.js` or `package.json` fails.
+
+`test/skills-text.test.mjs`
+- 984 and 1029: the new words. 1045: the exception for `docs-only`. 1003: the docs-only table.
+- New: the README names the three rows of routes and TEMPER-154, and nothing that temper ships names TEMPER-129.
+- New: the README's NEEDS YOU is what `needsYouText(clashProblem(…))` writes, character for character.
+- New: the README's number of evals is right.
+
+The last but one, and the one about TEMPER-129, need task 6: `clashProblem` in `core/decisions/type-stops.ts`, and TEMPER-154 in place of TEMPER-129 in the stop texts.
+
+#### Order of work
+
+1. Wait for task 6's commit. 2. `git apply` the patch (section 7, or `/tmp/temper129-attack7/task-7.patch`). 3. `node scripts/eval-prompts.ts` with Node 26: it writes `prompt.md` and `scaffold.sh` of the four new cases and of `architect-bug-structure`. Any other changed file is a mistake. 4. Compare the example in the README with what task 6 really writes: the new test does that. 5. Run `test/evals-layout.test.ts` and `test/skills-text.test.mjs` once in full. 6. Read the texts once as a user. Commit `feat(TEMPER-129): describe the new card types and test their roles`.
+
+See the tests fail first: apply the test files alone, then the rest.
+
+### 5. The evals in the final session
+
+By reading, today's runner needs no change: it allows the same tools, copies `npm` with Node, and finds cases by folder. That `npm run` works inside the evals' sandbox isn't proven. A missing script fails there either way, so the fourth eval doesn't depend on it.
+
+| What | Sessions |
+|---|---|
+| The four new evals | 12 |
+| All evals (48 in place of 44) | 144 in place of 132 |
+| Those whose role texts changed: `'investigator-*'` (8), `'tech-writer-*'` (5), `architect-bug-structure` (1) | 42 |
+
+Recommended: these 42, in three commands, one after another, as each already runs 8 at once. Add `--keep-temp`, then run `node scripts/eval-handoffs.ts <kept folder>` on each kept folder. The only older prompts that differ from main are `investigator-root-cause` and, with this task, `architect-bug-structure`.
+
