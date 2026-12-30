@@ -1,0 +1,24 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-53",
+    "slug": "remember-people",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-architect-project-design",
+    "base": "project/EVAL-53-remember-people",
+    "cardType": "project",
+    "docsOnly": false,
+    "projectDesign": null,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": [],
+    "designFiles": null
+  }
+}

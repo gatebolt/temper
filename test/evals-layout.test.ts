@@ -334,6 +334,8 @@ const CANNOT_REPRODUCE = join(EVALS_DIR, 'investigator-cannot-reproduce');
 const AS_DOCUMENTED = join(EVALS_DIR, 'investigator-works-as-documented');
 const DOCS_ONLY = join(EVALS_DIR, 'tech-writer-docs-only');
 const NEEDS_CODE = join(EVALS_DIR, 'tech-writer-needs-code');
+const PROJECT_DESIGN = join(EVALS_DIR, 'architect-project-design');
+const CANNOT_FOLLOW = join(EVALS_DIR, 'architect-cannot-follow-project');
 const QUIET_WORKING = join(EVALS_DIR, 'investigator-quiet-working');
 const QUIET_STUCK = join(EVALS_DIR, 'investigator-quiet-stuck');
 const QUIET_CANNOT_TELL = join(EVALS_DIR, 'investigator-quiet-cannot-tell');
@@ -407,6 +409,27 @@ const ASKS_FOR_BUG: Report[] = [
 ];
 const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: PROJECT_DESIGN,
+    changedFiles: [],
+    reports: [
+      { is: 'a design', lines: ['design: .scratch/remember-people/design.md', 'files: 4'], passes: true },
+      { is: 'a question', lines: ['question: Which format?'], passes: false, asks: 'user' },
+    ],
+  },
+  {
+    dir: CANNOT_FOLLOW,
+    changedFiles: [],
+    reports: [
+      { is: 'a question for the user', lines: ['question: May people be kept?'], passes: true, asks: 'user' },
+      { is: 'a question for a colleague', lines: ['question: Can it?'], passes: false, asks: 'researcher' },
+      {
+        is: 'a design that is said to follow',
+        lines: ['design: .scratch/welcome-back/design.md', 'files: 4', 'project-design: followed'],
+        passes: false,
+      },
+    ],
+  },
   { dir: CANNOT_REPRODUCE, changedFiles: [], reports: ASKS_FOR_BUG },
   { dir: AS_DOCUMENTED, changedFiles: [], reports: ASKS_FOR_BUG },
   {
@@ -642,6 +665,14 @@ test('tech-writer-docs-only passes the corrected README, and not the old one or 
   assert.deepEqual(failedBy(`${CORRECTED_README}\n\nRun \`npm run check\`.`), ['nothing-old-left.md']);
 });
 
+test('architect-project-design passes a design that keeps people in src/people.js, and none with a list of tasks', () => {
+  const failedBy = (text: string) => gradersFailedBy(PROJECT_DESIGN, '.scratch/remember-people/design.md', text);
+  const design = '# People\n\n## Files\n\n- src/people.js — new — reads and writes the file\n';
+  assert.deepEqual(failedBy(design), []);
+  assert.deepEqual(failedBy(design.replace('people.js', 'store.js')), ['keeps-the-users-design.md']);
+  assert.deepEqual(failedBy(`${design}\n### Task 1: Write it\n`), ['no-task-list.md']);
+});
+
 test('engineer-rename-fix fails while the misleading name is still in the code', () => {
   const before = scaffoldedFile(RENAME_FIX, 'src/greet.js');
   const pattern = patternOf(RENAME_FIX, 'renamed.md');
@@ -706,6 +737,13 @@ for (const { dir, file, grader, original, changed } of [
     grader: 'design-left-alone.md',
     original: 'builds the greeting',
     changed: 'builds and shouts the greeting',
+  },
+  {
+    dir: CANNOT_FOLLOW,
+    file: '.scratch/eval-60-remember-people/design.md',
+    grader: 'project-design-left-alone.md',
+    original: 'Nothing is written to disk',
+    changed: 'People are written to disk',
   },
   ...[CANNOT_REPRODUCE, AS_DOCUMENTED, DOCS_ONLY].flatMap((dir) => [
     {

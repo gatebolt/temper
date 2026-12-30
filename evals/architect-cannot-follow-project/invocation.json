@@ -1,0 +1,24 @@
+{
+  "invocation": {
+    "role": "architect",
+    "ticket": "EVAL-61",
+    "slug": "welcome-back",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-architect-cannot-follow-project",
+    "base": "project/EVAL-60-remember-people",
+    "cardType": "story",
+    "docsOnly": false,
+    "projectDesign": ".scratch/eval-60-remember-people/design.md",
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": null
+  }
+}
