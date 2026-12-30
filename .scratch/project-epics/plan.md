@@ -127,7 +127,7 @@ The user named the comments (task 10) as a good second part. Alone they are 380 
 
 1. `OnBase = { clone: string; host: GitHost; projectId: string; base: string }`. Everything that branches, merges, compares or reads settings for a card takes it. Nothing in `lib/team` reads `ctx.main` any more, but for the question whether main's own gates are red.
 2. `PrRecord.kind`: `ticket` (into main), `project-ticket` with its `base` (temper merges it), `project` (the last one, the user merges it).
-3. `treeProblems(cards)` is the one place that says what a project lacks. `workflow.ts` holds cards up by it, `watch/project-tree.ts` asks by it.
+3. `treeProblems(cards)` is the one place that says what a project lacks. `lib/build-queue.ts` holds cards up by it, `watch/project-tree.ts` asks by it.
 4. **The board is the memory.** Which run failed, which card came from which test and which try it is are read back from the cards' fixed formats, never from a state file. So a restart, or a new computer, loses nothing. A run is read only from comments that the bot wrote, so nobody's text is taken for a result.
 5. `makeCardOnce(ctx, { marker, … })`: the first line of the description is the marker, and a card with that line is never made again.
 
@@ -206,16 +206,33 @@ A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this pl
 
 ## Where it stands
 
-**2026-12-30, after session 1:** tasks 1 and 2 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 2, tasks 3 and 4**, each starting with the attack on its design.
+**2026-12-30, after session 2:** tasks 1 to 4 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 3, tasks 5 and 6**, each starting with the attack on its design, and the live test's text and scripts.
 
-- **Now in the code:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`, `baseOf`), gets its small pull request there, and temper merges that one (`lib/ticket-merge.ts`, `lib/githost/merging.ts`). temper merges only the commit that its gates passed on (`gatedHead`), with the newest project branch in it. `lib/githost/github.ts` and `lib/upkeep.ts` are split into short files, all under the caps.
-- **Not there yet:** main doesn't come into the project branch, and no last pull request opens by itself (task 5). The Epic's turn in Testing and the pause of a whole project are still the old ones (task 3).
-- **Read first:** `design-corrections.md` (it wins over this plan), then the ledger's lines "For task 3" to "For task 5", which are:
-  - **Task 3:** move the texts about Epics from `type-stops.ts` to `core/project/tree.ts`, one refusal only; `treeProblems` must also cover an Epic without an Initiative; add the refusal of a QA card ("temper can't run a QA card yet"); say whether a ticket in Ready is held while its Initiative is still in Backlog (now it is built); say whether `Paused` on an Initiative also holds merges (now it doesn't, and story 23 says "stop everything").
-  - **Task 4:** `finishFrom` (`choices.ts`) tells the user to put `.scratch/` back as on main, which would delete the project's design.
-  - **Task 5:** the Chore that brings main in has main's own `.claude/` changes in its diff, so compare with the merge of the base and main; `mergePr` gets `how`; upkeep can make a project branch again after GitHub deleted it (minor finding 8); red checks on the last pull request Block the Initiative until then.
-  - **Live test:** read the whole message of a squash commit on GitHub, for lines that GitHub adds.
-- **CI:** 107 test jobs. Fit them again when new slow test files arrive (`fit/fit-new.mjs`).
+- **Now in the code, from tasks 1 and 2:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`, `baseOf`), gets its small pull request there, and temper merges that one (`lib/ticket-merge.ts`, `lib/githost/merging.ts`), only at the commit that its gates passed on.
+- **From task 3:** the build queue is in `lib/build-queue.ts` (`holdsUp`), not in `workflow.ts`. `journeysOf`, `treeProblems`, `questionAbout` and the Epic's roll-up are in `lib/team/core/project/`. `lib/watch/project-tree.ts` asks about a mistake once it has stood for a minute, and frees the card when it is right. `lib/watch/gone-blockers.ts` drops a blocker that was deleted or archived. Only what waits for a Blocked ticket is held; Paused also holds merges. A QA card is refused until pull request 2.
+- **From task 4:** an Initiative with a ticket in Ready gets one Architect on a `run/...` branch that is never pushed (`lib/team/one-role-runs.ts`, `project-design.ts`, `lib/watch/settle-designs.ts`). The design on the project branch is the proof, the label `designed` only shows it. Each ticket's Architect, Tech lead and Check are told where it is, and a ticket's design needs `project-design: followed`.
+- **Not there yet:** main doesn't come into the project branch, and no last pull request opens by itself (task 5). The README and `/temper:project` still tell the old story (task 6).
+- **Read first:** `design-corrections.md` (it wins over this plan), then these points, collected from the ledger:
+  - **Task 5:**
+    - Open the last pull request only when the last QA card **and** every ticket is Done. Paused holds it too. `wrapped` and `openProjectPr`'s old way go here.
+    - Take the project's design (`projectDesignPath(branch)`) out of the project branch before it opens, and leave the label.
+    - The Initiative's PROGRESS names `run/...`, so `pullRequestsAgain` doesn't find the last pull request by it on a new computer.
+    - A last QA card that is deleted after all tickets are Done isn't asked about by `treeProblems`; an Initiative with nothing left to build is freed with "Put right", which is not true (minor finding 15).
+    - The Chore that brings main in has main's own `.claude/` changes in its diff, so compare with the merge of the base and main; `mergePr` gets `how`.
+    - Upkeep can make a project branch again after GitHub deleted it (minor findings 8 and 29).
+    - Red checks on the last pull request Block the Initiative until then.
+  - **Task 6:**
+    - Wrong from task 3 on: the README's "A Blocked card pauses its project", and `commands/project.md`. README 1209-1218 has the old `.scratch/` command, and `shared.md` says that git ignores that folder.
+    - A new app's first ticket is refused without a QA file, so the ticket that makes that file can't be built: settle it in the planning texts, or as a ruling.
+    - One line in the README: a card without a type beside a QA card holds that QA card (minor finding 16).
+  - **Live test:**
+    - Read the whole message of a squash commit on GitHub, for lines that GitHub adds.
+    - Edit a Journeys table in Kaneo's own editor, and see that temper still reads it.
+    - Really delete and archive a blocker. Does Kaneo answer 404 or 403 for a deleted card? With 403, the card that waits for it waits for ever.
+    - Have a gate that reads Markdown (`prettier --check .`), as the project's design is on the branch that the gates see.
+  - **Before the evals (session 4):** minor findings 30, 32 and 33 make the two new evals fair.
+  - **Task 8:** a QA card's run joins at `isOneRoleCard`, `routeIn`, `oneRoleStep` and `endRun`; `needsQaFile` stays true for it.
+- **CI:** 109 test jobs since task 4, as one job went over its 5 minutes. Fit them again when tasks 5 and 6 bring new test files (`fit/fit-at.mjs`, then `fit/worst3.mjs`).
 
 ---
 
@@ -321,7 +338,7 @@ test('a single card\'s pull request is never merged by temper')
   - `qaCardOf(parent: Card, cards: Card[]): Card | null`
   - `LABELS` gains `type:qa`; `LABEL.designed = 'designed'`; `LABEL.wrapped` goes
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 const TABLE = [
@@ -363,10 +380,10 @@ test('an Initiative in Ready goes to In Progress; an Epic in Ready waits for its
 test('the Initiative stays In Progress while a ticket is Blocked')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The choice for a mistake: "Put it right", with the exact line as step 1, then "temper goes on with this project by itself." A card that temper Blocked for a tree problem is remembered in the board state's `blockedByRule`, as for Initiatives today; one that the user Blocked stays.
-- [ ] **Step 4: Run the changed test files once.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): check a project before it starts, and hold up only what waits`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** The choice for a mistake: "Put it right", with the exact line as step 1, then "temper goes on with this project by itself." A card that temper Blocked for a tree problem is remembered in the board state's `blockedByRule`, as for Initiatives today; one that the user Blocked stays.
+- [x] **Step 4: Run the changed test files once.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): check a project before it starts, and hold up only what waits`. Push.
 
 ### Task 4: The Architect designs the project
 
@@ -383,7 +400,7 @@ test('the Initiative stays In Progress while a ticket is Blocked')
   - `keepDesign(onBase: OnBase, text: string, message: string): void`, one commit on the newest project branch, pushed as a fast-forward
   - `Invocation.projectDesign: string | null`; the Architect's key `project-design`, value `followed`, required when it is given
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```js
 test('an Initiative\'s first run is one Architect, before any ticket')
@@ -400,10 +417,10 @@ test('the first ticket\'s roles are told where the project\'s design is, and its
 test('a ticket\'s design without `project-design: followed` is refused in a project, and accepted outside one')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Brief, for the project's run: design the big parts, what each does, how they connect, the data model and any public interface, and name the main files; the tickets design the details. For a ticket: follow the project's design; when the ticket cannot, ask the user, with what the design says, why it does not work and what you would change.
-- [ ] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS, no eval prompt out of date.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): design a project before its first ticket`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** Brief, for the project's run: design the big parts, what each does, how they connect, the data model and any public interface, and name the main files; the tickets design the details. For a ticket: follow the project's design; when the ticket cannot, ask the user, with what the design says, why it does not work and what you would change.
+- [x] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS, no eval prompt out of date.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): design a project before its first ticket`. Push.
 
 ### Task 5: The last pull request, and main coming in
 
