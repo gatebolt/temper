@@ -1,36 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildQueue } from '../lib/build-queue.ts';
-import { epicRollUp, goMoves, placeInTree, projectBlockMove, separateSubTickets } from '../lib/workflow.ts';
+import { goMoves, isInPausedTree, isUnderAnotherCard, separateSubTickets } from '../lib/workflow.ts';
 
 let n = 0;
 const card = (over) => ({
   id: `t${++n}`, number: n, type: 'story', column: 'Ready', labels: [], blockedBy: [], parentId: null, ...over });
-
-test('an epic rolls up to In Progress when a child starts and to Testing when every child is Done', () => {
-  const epic = card({ type: 'epic', column: 'Ready' });
-  assert.equal(epicRollUp(epic, [card({ column: 'Ready' })]), null);
-  assert.equal(epicRollUp(epic, [card({ column: 'In Progress' }), card({})]), 'In Progress');
-  assert.equal(epicRollUp(epic, [card({ column: 'Done' }), card({ column: 'Done' })]), 'Testing');
-  assert.equal(epicRollUp(epic, [card({ column: 'Done' })]), 'Done');
-  assert.equal(epicRollUp({ ...epic, column: 'In Progress' }, [card({ column: 'Done' }), card({ column: 'Ready' })]), null);
-  assert.equal(epicRollUp({ ...epic, column: 'In Progress' }, [card({ column: 'Blocked' })]), null);
-  assert.equal(epicRollUp({ ...epic, column: 'Testing' }, [card({ column: 'Done' }), card({ column: 'Done' })]), null);
-  assert.equal(epicRollUp(card({ type: 'story' }), [card({ column: 'Done' })]), null);
-});
-
-test('projectBlockMove blocks then frees the initiative', () => {
-  const init = card({ type: 'initiative', column: 'In Progress' });
-  const story = card({ column: 'Blocked', parentId: init.id });
-  assert.deepEqual(projectBlockMove([init, story]),
-    [{ id: init.id, to: 'Blocked', note: `Paused: #${story.number} is Blocked` }]);
-  const paused = { ...init, column: 'Blocked' };
-  const cleared = { ...story, column: 'In Progress' };
-  assert.deepEqual(projectBlockMove([paused, story]), []);
-  assert.deepEqual(projectBlockMove([paused, cleared]), []);
-  assert.deepEqual(projectBlockMove([paused, cleared], new Set([init.id])).map((m) => [m.id, m.to]),
-    [[init.id, 'In Progress']]);
-});
 
 test('goMoves readies only the Backlog cards of the Initiative\'s own tree, and starts it only before a go', () => {
   const initiative = card({ type: 'initiative', column: 'Grilling' });
@@ -91,29 +66,16 @@ test('a card that waits for a sub-ticket is free once that is Done, unless it wa
   assert.deepEqual(queueWith('Done'), ['waits']);
 });
 
-test("a card's place in the tree: alone, in a project, or somewhere temper cannot build it", () => {
+test('a card that is above or below another card is under it, and one in an Epic or an Initiative is not', () => {
   const init = card({ type: 'initiative' });
-  const done = card({ type: 'initiative', column: 'Done' });
   const epic = card({ type: 'epic', parentId: init.id });
-  const lostEpic = card({ type: 'epic' });
-  const innerEpic = card({ type: 'epic', parentId: epic.id });
-  const plain = card({});
-  const inInitiative = card({ parentId: init.id });
-  const inEpic = card({ parentId: epic.id });
-  const inDone = card({ parentId: done.id });
-  const inLostEpic = card({ parentId: lostEpic.id });
-  const inInnerEpic = card({ parentId: innerEpic.id });
+  const [plain, inInitiative, inEpic] = [card({}), card({ parentId: init.id }), card({ parentId: epic.id })];
   const parentIsGone = card({ parentId: 'deleted' });
   const parent = card({ parentId: epic.id });
   const child = card({ parentId: parent.id });
-  const cards = [init, done, epic, lostEpic, innerEpic, plain, inInitiative, inEpic, inDone, inLostEpic, inInnerEpic,
-    parentIsGone, parent, child];
-  for (const [one, place] of [
-    [plain, 'alone'], [parentIsGone, 'alone'],
-    [inInitiative, 'in-project'], [inEpic, 'in-project'], [inDone, 'in-project'],
-    [inLostEpic, 'epic-without-initiative'], [inInnerEpic, 'epic-in-epic'],
-    [parent, 'under-another-card'], [child, 'under-another-card'],
-  ]) assert.equal(placeInTree(one, cards, []), place, `card ${cards.indexOf(one)}`);
+  const cards = [init, epic, plain, inInitiative, inEpic, parentIsGone, parent, child];
+  assert.deepEqual(cards.filter((one) => !['epic', 'initiative'].includes(one.type) && isUnderAnotherCard(one, cards, [])),
+    [parent, child]);
 });
 
 test('a card under a sub-ticket is under another card, and a card that temper split is not', () => {
@@ -122,13 +84,26 @@ test('a card under a sub-ticket is under another card, and a card that temper sp
   const piece = card({ labels: ['sub-ticket'], parentId: split.id });
   const underPiece = card({ parentId: piece.id });
   const cards = [init, split, underPiece];
-  assert.equal(placeInTree(underPiece, cards, [piece]), 'under-another-card');
-  assert.equal(placeInTree(split, cards, [piece]), 'in-project');
+  assert.equal(isUnderAnotherCard(underPiece, cards, [piece]), true);
+  assert.equal(isUnderAnotherCard(split, cards, [piece]), false);
 });
 
-test('parents that form a circle still give a card a place', () => {
+test('Epics that form a circle still give an answer about a card in them', () => {
   const [a, b] = [card({ type: 'epic' }), card({ type: 'epic' })];
   [a.parentId, b.parentId] = [b.id, a.id];
   const inCircle = card({ parentId: a.id });
-  assert.equal(placeInTree(inCircle, [a, b, inCircle], []), 'epic-in-epic');
+  assert.equal(isUnderAnotherCard(inCircle, [a, b, inCircle], []), false);
+});
+
+test('Paused on an Epic or an Initiative pauses its tree, and on a ticket it does not', () => {
+  const inTree = (paused) => {
+    const init = card({ type: 'initiative', labels: paused === 'init' ? ['Paused'] : [] });
+    const epic = card({ type: 'epic', parentId: init.id, labels: paused === 'epic' ? ['Paused'] : [] });
+    const ticket = card({ parentId: epic.id, labels: paused === 'ticket' ? ['Paused'] : [] });
+    const cards = [init, epic, ticket];
+    return cards.map((one) => isInPausedTree(one, cards));
+  };
+  assert.deepEqual(inTree('init'), [true, true, true]);
+  assert.deepEqual(inTree('epic'), [false, true, true]);
+  assert.deepEqual(inTree('ticket'), [false, false, false]);
 });

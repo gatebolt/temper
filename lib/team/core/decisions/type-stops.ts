@@ -1,23 +1,18 @@
-import { COLUMN, LABEL, type PlaceInTree } from '../../../workflow.ts';
+import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { builtAs, type Labelled } from './built-as.ts';
 import {
   BUILD_IT_YOURSELF,
   buildFromReady,
   clashChoices,
+  QA_CHOICES,
   SPIKE_CHOICES,
-  waitUntil,
   type ClashingType,
 } from './choices.ts';
 import { WAY_ON } from './ways-on.ts';
 
-type BoardCard = Labelled & { place: PlaceInTree; column: string };
+type BoardCard = Labelled & { isUnderAnotherCard: boolean; column: string };
 
-const TREE_TYPES = new Map([
-  ['epic', 'an Epic'],
-  ['initiative', 'an Initiative'],
-]);
-const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
 const TYPES_TO_CHOOSE = '`type:story`, `type:improvement`, `type:bug` or `type:chore`';
 const MEANS: Record<ClashingType, string> = {
   bug: 'type:bug means the code must be fixed.',
@@ -32,40 +27,29 @@ const SPIKE: NeedsYou = {
   choices: SPIKE_CHOICES,
 };
 
-const WRONG_PLACES: Record<Exclude<PlaceInTree, 'alone' | 'in-project'>, { happened: string; step: string }> = {
-  'epic-without-initiative': {
-    happened: 'The Epic of this card is in no Initiative, and temper builds an Epic only as part of one.',
-    step: 'Put its Epic under an Initiative',
-  },
-  'epic-in-epic': {
-    happened:
-      'The Epic of this card is inside another Epic, and temper builds an Epic only directly under an Initiative.',
-    step: 'Move its Epic out of the other Epic, to directly under the Initiative',
-  },
-  'under-another-card': {
-    happened:
-      'This card is above or below another card that is no Epic or Initiative, ' +
-      "and temper can't tell which of them to build.",
-    step: 'Take away the link between this card and the card above or below it',
-  },
+const QA_CARD: NeedsYou = {
+  happened:
+    "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
+    "testing a project, on temper's own board.",
+  wayOn: WAY_ON.notBuildable,
+  choices: QA_CHOICES,
+};
+const UNDER_ANOTHER_CARD: NeedsYou = {
+  happened:
+    'This card is above or below another card that is no Epic or Initiative, ' +
+    "and temper can't tell which of them to build.",
+  wayOn: WAY_ON.notBuildable,
+  choices: [buildFromReady(['Take away the link between this card and the card above or below it']), BUILD_IT_YOURSELF],
 };
 
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  const isTree = TREE_TYPES.has(card.type ?? '');
-  const wrongPlace = isTree ? null : placeProblem(card.place);
-  return wrongPlace ?? typeProblem(card) ?? clashProblem(card) ?? columnProblem(card.column);
-}
-
-function placeProblem(place: PlaceInTree): NeedsYou | null {
-  if (place === 'alone' || place === 'in-project') return null;
-  const { happened, step } = WRONG_PLACES[place];
-  return { happened, wayOn: WAY_ON.notBuildable, choices: [buildFromReady([step]), BUILD_IT_YOURSELF] };
+  if (card.isUnderAnotherCard) return UNDER_ANOTHER_CARD;
+  return typeProblem(card) ?? clashProblem(card) ?? columnProblem(card.column);
 }
 
 export function typeProblem(card: Labelled): NeedsYou | null {
-  const treeType = TREE_TYPES.get(card.type ?? '');
-  if (treeType !== undefined) return notYet(treeType);
   if (card.type === 'spike') return SPIKE;
+  if (card.type === 'qa') return QA_CARD;
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
 
@@ -103,13 +87,5 @@ function columnProblem(column: string): NeedsYou | null {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,
     choices: [buildFromReady([]), BUILD_IT_YOURSELF],
-  };
-}
-
-function notYet(what: string): NeedsYou {
-  return {
-    happened: `This card is ${what}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
-    wayOn: WAY_ON.notBuildable,
-    choices: [BUILD_IT_YOURSELF, waitUntil(TREES_ARE_BUILT)],
   };
 }

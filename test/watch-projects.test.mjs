@@ -6,11 +6,12 @@ import { MOVE_MARKER } from '../lib/board.ts';
 import { mirrorDir } from '../lib/paths.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import {
-  ID, blockedNote, buildNextCard, count, fake, git, landingCard, leaveToLanding, project, sessionTickets, setup, story,
+  ID, buildNextCard, count, fake, git, landingCard, lastQaCard, leaveToLanding, project, sessionTickets, setup, story,
 } from './helpers/watch-setup.mjs';
 
 const withA = (over) => project().map((card) => (card.key === 'a' ? { ...card, ...over } : card));
-const onlyA = (over) => withA(over).filter(({ key }) => key !== 'b');
+// One ticket needs no QA card in its Epic, and then the last one has a test of its own.
+const onlyA = (over) => [...withA(over).filter(({ key }) => ['init', 'epic', 'a'].includes(key)), lastQaCard(['epic'], { tests: ['a'] })];
 
 async function waitsToLand() {
   const targets = [];
@@ -148,49 +149,6 @@ test('a Paused initiative\'s tree is skipped; another project still builds', asy
   assert.deepEqual(t.status().paused, ['KAN-1']);
 });
 
-test('a Blocked project card blocks its initiative; other tickets build', async () => {
-  const t = await setup({ cards: [...withA({ column: 'Blocked' }), story({ key: 't' })] });
-  await buildNextCard(t.opts);
-  assert.equal(await t.column('init'), 'Blocked');
-  assert.ok(blockedNote(t, 'init', 'Paused: #3 is Blocked'), t.comments('init').join('\n'));
-  assert.deepEqual(sessionTickets(t), ['KAN-5']);
-  assert.equal(await t.column('b'), 'Ready');
-  await t.move('a', 'Ready');
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.equal(await t.column('init'), 'In Progress', 'freed once nothing in its tree is Blocked');
-});
-
-test('an initiative the watcher blocked is freed after a restart, one the user blocked is not', async () => {
-  const t = await setup({ cards: withA({ column: 'Blocked' }) });
-  assert.equal(await runCycle(t.opts), 'idle');
-  assert.equal(await t.column('init'), 'Blocked');
-  await t.move('a', 'Ready');
-  // A new watcher: a fresh options object, so nothing is remembered in memory.
-  assert.equal(await runCycle({ ...t.opts }), 'ran');
-  assert.equal(await t.column('init'), 'In Progress');
-  await t.move('init', 'Blocked');
-  assert.equal(await runCycle({ ...t.opts }), 'idle');
-  assert.equal(await t.column('init'), 'Blocked');
-});
-
-for (const status of [503, 403]) {
-  test(`an initiative is freed although Kaneo answered ${status} to the comment of its move to Blocked`, async () => {
-    const t = await setup({ cards: onlyA({ column: 'Blocked' }) });
-    let refusals = 0;
-    t.opts.fetch = async (url, init) => {
-      if (refusals > 0 || !String(init?.body).includes('Moved to Blocked')) return globalThis.fetch(url, init);
-      refusals += 1;
-      return new Response(JSON.stringify({ message: 'not now' }), { status });
-    };
-    await runCycle(t.opts);
-    assert.deepEqual([refusals, await t.column('init')], [1, 'Blocked']);
-    await runCycle(t.opts);
-    await t.move('a', 'Done');
-    await runCycle(t.opts);
-    assert.equal(await t.column('init'), 'In Progress');
-  });
-}
-
 test('a hand-written comment on a Done card becomes one Backlog follow-up', async () => {
   const t = await setup({ cards: [{ key: 's', type: 'story', column: 'Done', title: 'Health endpoint' }] });
   fake.state.comments.push({ id: 'm_ours', taskId: t.tasks.s.id, content: `${MOVE_MARKER} Moved to Done` });
@@ -205,14 +163,11 @@ test('a hand-written comment on a Done card becomes one Backlog follow-up', asyn
   assert.ok(followUps[0].blockedBy.includes(t.tasks.s.id));
 });
 
-test('an epic whose children are all Done is rolled up to Testing, and then Blocked, as no team builds it yet', async () => {
+test('an Epic whose cards are all Done goes to Done', async () => {
   const t = await setup({
     cards: [{ key: 'epic', type: 'epic', column: 'Ready' }, { key: 's1', type: 'spike', column: 'Done', parent: 'epic' },
       { key: 's2', type: 'spike', column: 'Done', parent: 'epic' }],
   });
-  assert.equal(await runCycle(t.opts), 'ran');
-  assert.ok(t.comments('epic').some((c) => c.startsWith(`${MOVE_MARKER} Moved to Testing`)));
-  assert.equal(await t.column('epic'), 'Blocked');
-  assert.match(t.needsYou('epic')[0], /until TEMPER-110, building Epics and Initiatives, is done/);
-  assert.deepEqual(t.calls(), []);
+  assert.equal(await runCycle(t.opts), 'idle');
+  assert.deepEqual([await t.column('epic'), t.comments('epic')], ['Done', [`${MOVE_MARKER} Moved to Done\n\nEvery card in it is Done`]]);
 });

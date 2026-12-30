@@ -6,8 +6,8 @@ import { sessionEntry } from '../lib/time-cost.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { FAILS, teamScript } from './helpers/build-rig.mjs';
 import {
-  TOKEN, blockedPr, buildNextCard, count, entriesOf, fake, finishCard, initEvent, landingCard, pluginOf, sessionIdOf, sessionTickets,
-  setup, story,
+  TOKEN, blockedPr, buildNextCard, count, entriesOf, fake, finishCard, initEvent, landingCard, lastQaCard, pluginOf, sessionIdOf,
+  sessionTickets, setup, story,
 } from './helpers/watch-setup.mjs';
 
 const landing = (land) => setup({ cards: [landingCard], land });
@@ -113,6 +113,8 @@ test("the Initiative's description adds up the time and cost of its whole tree",
       { key: 'epic', type: 'epic', column: 'Backlog', title: 'Checkout', parent: 'init' },
       { key: 'a', type: 'story', title: 'Pay', parent: 'epic' },
       { key: 'b', type: 'story', column: 'Done', title: 'Refund', parent: 'epic' },
+      { key: 'qa', type: 'qa', column: 'Done', parent: 'epic' },
+      lastQaCard(['epic'], { column: 'Backlog', tests: undefined }),
     ],
     land: async ({ card, board }) => {
       writeFileSync(t.clockFile, '45000');
@@ -127,7 +129,7 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   logSession(t, 'a', 60, costing(1));
   assert.equal(await runCycle(t.opts), 'ran');
   assert.equal(await runCycle(t.opts), 'idle');
-  assert.deepEqual([await t.column('a'), await t.column('init')], ['Blocked', 'Blocked']);
+  assert.deepEqual([await t.column('a'), await t.column('init')], ['Blocked', 'In Progress']);
   const atFirst = tableOf(await description());
   assert.deepEqual(pick(atFirst, 'KAN-3'), ['Blocked', '1', '1,000 / 10', '$1.00']);
   assert.equal(atFirst['**Total**'][3], '1');
@@ -139,13 +141,13 @@ test("the Initiative's description adds up the time and cost of its whole tree",
   await t.move('a', 'In Progress');
   await t.kan.board.label(t.tasks.a.id, 'ready-to-land');
   // A new watcher, which has read no time entry yet.
-  assert.equal(await runCycle({ ...t.opts }), 'ran');
+  assert.equal(await runCycle({ ...t.opts }), 'idle');
   const text = await description();
   const table = tableOf(text);
-  assert.deepEqual(Object.keys(table), ['KAN-2', 'KAN-3', 'KAN-4', 'KAN-1', '**Total**']);
+  assert.deepEqual(Object.keys(table), ['KAN-2', 'KAN-3', 'KAN-4', 'KAN-5', 'KAN-6', 'KAN-1', '**Total**']);
   assert.deepEqual(pick(table, 'KAN-3'), ['Done', '2 + 1 landing', '2,000 / 20', '$1.50']);
   assert.deepEqual(pick(table, 'KAN-4'), ['Done', '1', 'unknown', 'unknown']);
-  assert.deepEqual(pick(table, 'KAN-2'), ['Blocked', '4 + 1 landing', '3,000 / 30 + 1 unknown', '$1.75 + 1 unknown']);
+  assert.deepEqual(pick(table, 'KAN-2'), ['In Progress', '4 + 1 landing', '3,000 / 30 + 1 unknown', '$1.75 + 1 unknown']);
   assert.deepEqual(pick(table, 'KAN-1').slice(1), ['1', '1,000 / 10', '$0.10']);
   assert.deepEqual(pick(table, '**Total**').slice(1), ['5 + 1 landing', '4,000 / 40 + 1 unknown', '$1.85 + 1 unknown']);
   const seconds = fake.state.timeEntries.reduce((sum, e) => sum + e.duration, 0);
@@ -163,7 +165,7 @@ test("the Initiative's description adds up the time and cost of its whole tree",
 
 describe('a card of an Initiative that is Blocked at its claim', () => {
   const claimed = () => setup({ cards: [{ key: 'init', type: 'initiative', column: 'In Progress', description: 'The ask.' },
-    { key: 's', type: 'story', parent: 'init' }] });
+    { key: 's', type: 'story', parent: 'init' }, lastQaCard(['s'])] });
 
   test('is Blocked in the time and cost table too, with no land', async () => {
     const t = await claimed();
@@ -197,7 +199,8 @@ describe('a card of an Initiative that is Blocked at its claim', () => {
 });
 
 test('a build that finishes brings the table of its Initiative up to date', async () => {
-  const t = await setup({ cards: [story({ position: 1, parent: 'init' }), { key: 'init', type: 'initiative', column: 'Backlog' }] });
+  const t = await setup({ cards: [story({ position: 1, parent: 'init' }),
+    { key: 'init', type: 'initiative', column: 'In Progress' }, lastQaCard(['s'])] });
   assert.equal(await runCycle(t.opts), 'ran');
   await finishCard(t.opts);
   assert.equal(await t.column('s'), 'Blocked');
@@ -207,7 +210,8 @@ test('a build that finishes brings the table of its Initiative up to date', asyn
 
 test('time and cost that cannot be read is a note, and the card goes on', async () => {
   const t = await setup({
-    cards: [{ key: 'init', type: 'initiative', column: 'In Progress', description: 'The ask.' }, { ...landingCard, parent: 'init' }],
+    cards: [{ key: 'init', type: 'initiative', column: 'In Progress', description: 'The ask.' }, { ...landingCard, parent: 'init' },
+      lastQaCard(['s'], { column: 'Backlog' })],
     land: async ({ card, board }) => { await board.moveCard(card.id, 'Done'); return { ok: true }; },
   });
   fake.state.refuseTimeEntryReads = true;

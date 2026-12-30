@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { BRANCH } from './helpers/build-rig.mjs';
-import { buildNextCard, count, fake, leaveToLanding, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { buildNextCard, count, fake, lastQaCard, leaveToLanding, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 test('a card in Ready without a type label is Blocked once, told to get one, and never run', async () => {
   const t = await setup();
@@ -95,6 +95,7 @@ test('a project card goes back to whoever said go on the project', async () => {
     cards: [
       { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it', createdBy: 'u_owner' },
       { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot' },
+      lastQaCard(['a']),
     ] });
   await t.moveAsAlice('init', 'Ready');
   assert.equal(await runCycle(t.opts), 'ran');
@@ -108,6 +109,7 @@ test('a project card that temper merged is handed back to whoever said go', asyn
     cards: [
       { key: 'init', type: 'initiative', column: 'Backlog', title: 'Ship it' },
       { key: 'a', type: 'story', parent: 'init', createdBy: 'u_bot', title: 'a', column: 'Backlog' },
+      lastQaCard(['a']),
     ] });
   assert.equal(await runCycle(t.opts), 'idle');
   await t.moveAsAlice('init', 'Ready');

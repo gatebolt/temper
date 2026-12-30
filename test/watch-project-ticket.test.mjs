@@ -8,7 +8,7 @@ import { commitFiles } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { filesAt, inColumn, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { git, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { git, lastQaCard, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 const PROJECT = 'project/KAN-2-ship-it';
 const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' };
@@ -34,8 +34,8 @@ function push(t, files, from, to = from) {
   return sha;
 }
 
-const projectSetup = ({ cards = [], ...options } = {}) =>
-  setup({ cards: [story({ parent: 'init' }), INITIATIVE, ...cards], gates: GATE, ...options });
+const projectSetup = ({ cards = [], tickets = ['s'], ...options } = {}) =>
+  setup({ cards: [story({ parent: 'init' }), INITIATIVE, ...cards, lastQaCard(tickets)], gates: GATE, ...options });
 const architectLeavesWork = () => teamScript('KAN-1', { work: { 'architect card': LEAVES_WORK } });
 const draftOpened = (t) => waitFor(() => pullRequests(t).length === 1, 'the draft to be opened');
 
@@ -54,6 +54,7 @@ test("a ticket that waits for another has that one's work, and main is not in th
   const second = story({ key: 'second', title: 'Import csv', parent: 'init', blockedBy: ['s'] });
   const t = await projectSetup({
     cards: [second],
+    tickets: ['s', 'second'],
     mergesOnGithub: true,
     script: { ...teamScript('KAN-1'), 'KAN-3 architect card': LEAVES_WORK },
   });
@@ -113,7 +114,7 @@ test('a project branch that GitHub declines Blocks the ticket, and the other boa
 });
 
 test('a Spike in an Initiative is refused before a project branch is made', async () => {
-  const t = await projectSetup({ cards: [{ key: 'spike', type: 'spike', parent: 'init', position: -1 }] });
+  const t = await projectSetup({ cards: [{ key: 'spike', type: 'spike', parent: 'init', position: -1 }], tickets: ['s', 'spike'] });
   writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, '{}');
   await t.move('s', 'Backlog');
   watch(t);

@@ -32,6 +32,14 @@ export async function columnByTemper({ keys }: CycleOptions, board: Board, cardI
   return columnOfLastMove(board, cardId, ({ userId }) => userId === botId);
 }
 
+// Where the card was before temper moved it, when nobody has moved it since. Null otherwise.
+export async function columnBeforeTemper({ keys }: CycleOptions, board: Board, cardId: string): Promise<string | null> {
+  const lastMove = await lastMoveOf(board, cardId);
+  const oldStatus = lastMove?.eventData?.oldStatus;
+  if (oldStatus === undefined || lastMove?.userId !== keys.botUser()!.id) return null;
+  return (await namesOfSlugs(board))(oldStatus);
+}
+
 async function columnOfLastMove(
   board: Board,
   cardId: string,

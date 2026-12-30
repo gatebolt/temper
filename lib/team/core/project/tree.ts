@@ -1,6 +1,6 @@
 // What the tree of a project lacks before temper can build and test it.
 import type { Card } from '../../../board.ts';
-import { COLUMN, holdsCards, STARTED, TO_BE_BUILT, topOf, treeOf } from '../../../workflow.ts';
+import { COLUMN, holdsCards, ON_HOLD, STARTED, TO_BE_BUILT, topOf, treeOf } from '../../../workflow.ts';
 import { journeysOf, mayHaveJourneys } from './journeys.ts';
 
 export type Mistake =
@@ -14,8 +14,6 @@ export type Mistake =
 // `cardId`: where the user is asked. `holdsId`: that card and all below it wait.
 export type TreeProblem = { cardId: string; holdsId: string; mistakes: [Mistake, ...Mistake[]] };
 type Tested = { mustWaitFor: Card[]; mayName: Card[]; hasStarted: boolean };
-
-const BEFORE_GO = new Set<string>([COLUMN.grilling, COLUMN.backlog]);
 
 // No condition here may depend on a column that temper's own question changes, or the question comes again and again.
 export function treeProblems(cards: Card[]): TreeProblem[] {
@@ -100,7 +98,7 @@ function linkMistakes({ blockedBy }: Card, { mustWaitFor, hasStarted }: Tested):
 
 function misplaced(epic: Card, cards: Card[]): Mistake[] {
   const top = topOf(epic, cards);
-  if (top.type === 'initiative' && BEFORE_GO.has(top.column)) return [];
+  if (top.type === 'initiative' && ON_HOLD.has(top.column)) return [];
   const parent = parentOf(epic, cards);
   if (parent?.type === 'initiative') return [];
   return [{ kind: parent?.type === 'epic' ? 'epic-in-epic' : 'epic-without-initiative' }];
@@ -118,7 +116,7 @@ function hasWork(top: Card, cards: Card[]): boolean {
 
 const hasStarted = (top: Card, cards: Card[]): boolean =>
   ticketsBelow(top, cards).some(({ column }) => STARTED.has(column));
-const isInGo = (card: Card): boolean => !BEFORE_GO.has(card.column) && isNotDone(card);
+const isInGo = (card: Card): boolean => !ON_HOLD.has(card.column) && isNotDone(card);
 const isNotDone = ({ column }: Card): boolean => column !== COLUMN.done;
 const isQaCard = ({ type }: Card): boolean => type === 'qa';
 const isTicket = (card: Card): boolean => card.type !== null && !isQaCard(card) && !holdsCards(card);

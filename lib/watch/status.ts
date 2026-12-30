@@ -73,11 +73,10 @@ function boardLists(o: Options, m: Memo): Pick<StatusFile, 'queue' | 'prs' | 'bl
   };
 }
 
-// Without the Initiatives that are only Blocked because of their cards.
 function waitsForUser(o: Options, ctx: Ctx): NonNullable<StatusFile['waitsForUser']> {
-  const { blockedByRule = [], waysOn = {} } = loadBoardState(o, ctx);
+  const { waysOn = {} } = loadBoardState(o, ctx);
   return ctx.cards
-    .filter(({ id, column }) => column === COLUMN.blocked && !blockedByRule.includes(id))
+    .filter(({ column }) => column === COLUMN.blocked)
     .map(({ id, ticket }) => ({ ticket, needs: waysOn[id] ?? null }));
 }
 

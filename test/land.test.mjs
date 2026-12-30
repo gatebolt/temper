@@ -117,7 +117,8 @@ process.exit(r.status ?? 1);
   const upkeep = () => {
     host.fetch();
     return upkeepPr({ rec: prs.get(card.id), board, host, clone, prs, home, events: (l) => lines.push(l),
-      secrets: () => [], ...onTheCard, hasOpenComments: () => false, followBase: async () => false, whoWaits: () => '',
+      secrets: () => [], ...onTheCard, hasOpenComments: () => false, followBase: async () => false, isPaused: async () => false,
+      whoWaits: () => '',
       now: Date.now });
   };
   const ghCalls = () => (existsSync(`${stateFile}.calls`)

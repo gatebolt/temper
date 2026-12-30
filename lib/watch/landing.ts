@@ -13,7 +13,7 @@ import { setCurrent } from './status.ts';
 import { loadCardState } from './card-state.ts';
 import { cardSpeaker, type CardSpeaker } from './card-speaker.ts';
 import { logTime, refreshTimeAndCost } from './time-entries.ts';
-import { baseOf } from './project-branch.ts';
+import { baseOf, isInPausedProject } from './project-branch.ts';
 import { followBase } from './pull-request-base.ts';
 
 // What a land's time entry says, or null for one that never really ran (skipped, or waiting on GitHub).
@@ -66,6 +66,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
     await logTime(o, m, ctx, card, start, o.now(), landingEntry(how));
   };
   try {
+    if (await isInPausedProject(ctx, card)) return logged;
     if (await speaker.finishSending(card)) {
       ctx.dirty = true;
       return logged;

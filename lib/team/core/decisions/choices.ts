@@ -75,6 +75,18 @@ export const SPIKE_CHOICES: Choices = [
   { ...waitUntil('TEMPER-154 is done'), want: 'Wait until temper can research it' },
 ];
 
+export const QA_CHOICES: Choices = [
+  {
+    want: 'Run its tests yourself',
+    steps: [
+      'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
+      `When they pass, move this card to ${COLUMN.done}`,
+    ],
+    then: 'temper goes on with the project.',
+  },
+  { ...waitUntil('the second part of TEMPER-110 is done'), want: 'Wait until temper can run it' },
+];
+
 const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
   bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },
   story: { want: 'Build something new', then: TEAM_BUILDS_IT },

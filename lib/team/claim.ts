@@ -3,9 +3,9 @@ import { answersIn } from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
-import { baseOf, listMissingParents } from '../watch/project-branch.ts';
+import { baseOf } from '../watch/project-branch.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN, LABEL, placeInTree } from '../workflow.ts';
+import { COLUMN, LABEL, isUnderAnotherCard } from '../workflow.ts';
 import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
@@ -100,9 +100,9 @@ async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise
 
 async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   try {
-    await listMissingParents(ctx, card);
     const { type, labels, column } = card;
-    const notBuildable = whyNotBuildable({ type, labels, column, place: placeInTree(card, ctx.cards, ctx.subTickets) });
+    const place = { column, isUnderAnotherCard: isUnderAnotherCard(card, ctx.cards, ctx.subTickets) };
+    const notBuildable = whyNotBuildable({ type, labels, ...place });
     if (notBuildable !== null) return notBuildable;
     const criteria = criteriaOf(card.description);
     if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));

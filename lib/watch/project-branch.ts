@@ -1,7 +1,7 @@
 import type { Card } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { cloneRefusal, distrustedConfig, runGit } from '../safe-git.ts';
-import { COLUMN, topOf } from '../workflow.ts';
+import { COLUMN, isInPausedTree, topOf } from '../workflow.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
 export const slugOf = (title: string, fallback: string) =>
@@ -63,6 +63,11 @@ export async function listMissingParents(ctx: Ctx, card: Card): Promise<void> {
     if (parent === null) return;
     ctx.cards = [...ctx.cards, parent];
   }
+}
+
+export async function isInPausedProject(ctx: Ctx, card: Card): Promise<boolean> {
+  await listMissingParents(ctx, card);
+  return isInPausedTree(card, ctx.cards);
 }
 
 // Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done

@@ -233,14 +233,6 @@ test('next prefers an interrupted In Progress card', async () => {
   assert.equal((await ok('next')).number, t2.number);
 });
 
-test('next returns an epic in Testing', async () => {
-  await seedColumns();
-  seed('Backlog');
-  const t2 = seed('Testing', ['type:epic']);
-  seed('Testing', ['type:story', 'ready-to-land']);
-  assert.equal((await ok('next')).number, t2.number);
-});
-
 test('next resumes In Progress before Ready and never picks In Review', async () => {
   await seedColumns();
   const t1 = seed('Ready');
@@ -255,7 +247,7 @@ test('next treats a card as blocked while its epic has a blocker that is not Don
   await seedColumns();
   const foundations = seed('Ready', ['type:chore']);
   const epic = seed('Ready', ['type:epic']);
-  const story = seed('Ready');
+  const story = seed('In Progress');
   fake.state.addRelation(epic.id, story.id, 'subtask');
   fake.state.addRelation(foundations.id, epic.id, 'blocks');
   assert.equal((await ok('next')).number, foundations.number);
@@ -263,24 +255,14 @@ test('next treats a card as blocked while its epic has a blocker that is not Don
   assert.equal((await ok('next')).number, story.number);
 });
 
-test('next never picks the Initiative or an epic before Testing', async () => {
+test('next never picks the Initiative or an Epic', async () => {
   await seedColumns();
   seed('In Progress', ['type:initiative']);
-  seed('Ready', ['type:epic']);
-  const t3 = seed('Ready');
-  assert.equal((await ok('next')).number, t3.number);
-  t3.status = cols().Done;
+  for (const column of ['Ready', 'In Progress', 'Testing']) seed(column, ['type:epic']);
+  const ticket = seed('Ready');
+  assert.equal((await ok('next')).number, ticket.number);
+  ticket.status = cols().Done;
   assert.equal(await ok('next'), null);
-});
-
-test('next skips an epic In Progress while a child is unfinished, and resumes it once they are Done', async () => {
-  await seedColumns();
-  const epic = seed('In Progress', ['type:epic']);
-  const story = seed('Blocked');
-  fake.state.addRelation(epic.id, story.id, 'subtask');
-  assert.equal(await ok('next'), null);
-  story.status = cols().Done;
-  assert.equal((await ok('next')).number, epic.number);
 });
 
 test('the workspace verbs take the workspace from --project when --workspace is left out', async () => {

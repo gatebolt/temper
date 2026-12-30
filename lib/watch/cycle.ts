@@ -28,7 +28,9 @@ import { landAll } from './landing.ts';
 import { takeUpStoppedCards } from './user-moves.ts';
 import { followUps } from './follow-ups.ts';
 import { rollUps } from './roll-ups.ts';
-import { projectBlocks, resumeInitiatives } from './initiatives.ts';
+import { forgetWaysOn, resumeInitiatives } from './initiatives.ts';
+import { dropGoneBlockers } from './gone-blockers.ts';
+import { askAboutTrees } from './project-tree.ts';
 import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
@@ -58,7 +60,8 @@ async function respondToBoardMoves(o: CycleOptions, m: Memo, ctx: Ctx) {
   await takeUpStoppedCards(o, m, ctx);
   await blockUntyped(o, ctx);
   await resumeInitiatives(o, ctx);
-  await projectBlocks(o, ctx);
+  await askAboutTrees(o, m, ctx);
+  forgetWaysOn(o, ctx);
   await takeOldRolesOff(o, m, ctx);
   await followParents(o, m, ctx);
   await sendPiecesBack(o, m, ctx);
@@ -87,7 +90,10 @@ async function getReadyToClaim(
   notToClaim: Set<string>,
 ): Promise<boolean> {
   stopIfUpdated(o, m);
-  await eachBoard((ctx) => blockCutOffCards(o, m, ctx, notToClaim));
+  await eachBoard(async (ctx) => {
+    await dropGoneBlockers(o, m, ctx);
+    await blockCutOffCards(o, m, ctx, notToClaim);
+  });
   if (o.signal?.aborted) return false;
   m.isEachBoardLookedAt = true;
   writeStatus(o, m);

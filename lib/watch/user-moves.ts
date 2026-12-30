@@ -16,7 +16,7 @@ import {
   standingWayOn,
   waitsFor,
 } from '../team/restored-card.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, holdsCards } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, type Answers } from './answers.ts';
 import { ticketBeingBuilt, USERS_PAUSE } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
@@ -30,7 +30,8 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   // A card with no type is never picked.
   const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id && !m.notLookedAt.has(id));
-  const isUnknownInReady = (c: Card) => c.column === COLUMN.ready && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
+  const isUnknownInReady = (c: Card) =>
+    c.column === COLUMN.ready && !holdsCards(c) && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
   for (const card of cards.filter(isUnknownInReady)) {
     m.notLookedAt.add(card.id);
     await onCard(o, card.ticket, () =>
@@ -121,7 +122,7 @@ async function canStillMove(ctx: Ctx, card: Card): Promise<boolean> {
 
 // One for each poll, to spare Kaneo's rate limit.
 async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: readonly Card[]): Promise<void> {
-  const notHeld = cards.filter((c) => c.column === COLUMN.blocked && c.type !== 'initiative' && !isHeld(m, c));
+  const notHeld = cards.filter((c) => c.column === COLUMN.blocked && !isHeld(m, c));
   if (notHeld.length === 0) return;
   const cursor = (m.blockedCursor.get(ctx.projectId) ?? 0) % notHeld.length;
   // First, so that a card that Kaneo fails on does not keep the others from their turn.

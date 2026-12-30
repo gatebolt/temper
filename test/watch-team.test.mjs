@@ -10,7 +10,7 @@ import { memoOf } from '../lib/watch/options.ts';
 import { alive } from './helpers/alive.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 import { BRANCH, CODE, COST, FAILS, GATE, HANG, teamScript } from './helpers/build-rig.mjs';
-import { MIN, ROOT, count, entriesOf, fake, git, landingCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
+import { MIN, ROOT, count, entriesOf, fake, git, landingCard, lastQaCard, pluginOf, setup, sleep, story } from './helpers/watch-setup.mjs';
 import {
   filesAt, inColumn, now, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch,
 } from './helpers/team-watcher.mjs';
@@ -406,6 +406,7 @@ describe('what is offered to the team', () => {
       { key: 'init', type: 'initiative', column: 'In Progress' },
       { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
       story({ parent: 'epic' }),
+      lastQaCard(['epic'], { tests: ['s'] }),
     ] });
     watch(t);
     await inColumn(t, 'In Progress', 'epic');
@@ -428,6 +429,7 @@ test('a card of an Initiative that waits to land goes to its project branch, whi
   const targets = [];
   const t = await setup({ gates: GATE, cards: [
     { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }, { ...landingCard, parent: 'init' },
+    lastQaCard(['s']),
   ], land: async ({ target }) => { targets.push(target); return { ok: false, skip: true, reason: 'not now' }; } });
   assert.equal(await runCycle(t.opts), 'idle');
   assert.deepEqual(targets, ['project/KAN-1-ship-it']);

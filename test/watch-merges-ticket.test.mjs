@@ -10,7 +10,7 @@ import { commitFiles } from './helpers/card-repo.mjs';
 import { PROJECT as PROJECT_OF_HELD } from './helpers/finished-card.mjs';
 import { answersComments, commentedCard, comments, momentsOn } from './helpers/pr-conversation.mjs';
 import { filesAt, now, pullRequests } from './helpers/team-watcher.mjs';
-import { count, git, leaveToLanding, MIN, sessionTickets, setup } from './helpers/watch-setup.mjs';
+import { count, git, lastQaCard, leaveOut, leaveToLanding, MIN, sessionTickets, setup } from './helpers/watch-setup.mjs';
 
 const PROJECT = 'project/KAN-1-ship-it';
 const FIRST = 'feat/KAN-2-first';
@@ -51,6 +51,7 @@ async function landed({ both = false, work = { 'first.txt': 'first\n' }, second 
       { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
       { key: 'first', type: 'story', column: 'Backlog', parent: 'init', title: 'First' },
       { key: 'second', type: 'story', column: 'Backlog', parent: 'init', title: 'Second', ...second },
+      lastQaCard(['first', 'second']),
     ],
     ...options,
   });
@@ -94,6 +95,52 @@ describe('without checks', () => {
     passMinutes(t, 5);
     await poll(t);
     assert.equal(mergesAsked(t), 0);
+  });
+});
+
+describe('a project that is Paused', () => {
+  const pause = (t) => t.kan.board.label(t.tasks.init.id, 'Paused');
+  const unpause = (t) => t.kan.board.unlabel(t.tasks.init.id, 'Paused');
+
+  test('its green ticket is merged only once the label is off', async () => {
+    const t = await landed();
+    checksPass(t);
+    await pause(t);
+    for (let i = 0; i < 2; i += 1) await poll(t);
+    assert.deepEqual([mergesAsked(t), await t.column('first')], [0, 'In Progress']);
+    await unpause(t);
+    await poll(t);
+    assert.deepEqual([mergesAsked(t), await t.column('first')], [1, 'Done']);
+  });
+
+  test('its green ticket is not merged when the list lacks the Initiative', async () => {
+    const t = await landed();
+    checksPass(t);
+    await pause(t);
+    leaveOut(t, 'init');
+    await poll(t);
+    assert.deepEqual([mergesAsked(t), await t.column('first')], [0, 'In Progress']);
+  });
+
+  test('a ticket that the user merges goes to Done', async () => {
+    const t = await landed();
+    await pause(t);
+    setPr(t, 1, { state: 'MERGED' });
+    await poll(t);
+    assert.equal(await t.column('first'), 'Done');
+  });
+
+  test('its ticket lands only once the label is off', async () => {
+    const t = await landed();
+    await pause(t);
+    await t.kan.board.label(t.tasks.first.id, 'ready-to-land');
+    for (let i = 0; i < 2; i += 1) await poll(t);
+    assert.equal(hasLandedTimes(t, 'KAN-2'), 1);
+    assert.ok(t.labelsNow('first').includes('ready-to-land'));
+    await unpause(t);
+    await poll(t);
+    assert.ok(!t.labelsNow('first').includes('ready-to-land'));
+    assert.equal(hasLandedTimes(t, 'KAN-2'), 2);
   });
 });
 

@@ -20,6 +20,7 @@ import { keyNames } from '../../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
 import { githubHost } from '../../lib/githost/github.ts';
 import { mirrorDir, statePaths } from '../../lib/paths.ts';
+import { JOURNEYS_EXAMPLE } from '../../lib/team/core/project/journeys.ts';
 import { SAFETY_NET_VERSION } from '../../lib/safety-net.ts';
 import { runWatcher } from '../../lib/watch.ts';
 import { runCycle } from '../../lib/watch/cycle.ts';
@@ -60,6 +61,7 @@ const stopRoles = ({ home, opts }) => reapLeftovers({ paths: statePaths(home), l
 
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
+// `tests`: the keys of the tickets that the test on a QA card names.
 // The bot is AI Snr Dev, a member of ws1 with exactly the agreed rights. `appIn: 'ws2'` puts APP in a second
 // workspace, where the bot is no member until the test says (`t.giveBot`). `mergesOnGithub`: the fake gh reads and merges
 // pull requests in the bare repo.
@@ -120,9 +122,10 @@ export async function setup({
 
   const tasks = {};
   for (const { project, list } of boards) {
+    const ticketOf = (key) => `${project.slug.toUpperCase()}-${list.findIndex((c) => c.key === key) + 1}`;
     for (const c of list) {
       tasks[c.key] = fake.state.addTask({ projectId: project.id, title: c.title ?? c.key, column: c.column ?? 'Ready',
-        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
+        description: c.description ?? (c.tests ? testsNaming(c.tests.map(ticketOf)) : ''), labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
         userId: c.createdBy });
       tasks[c.key].projectId = project.id;
     }
@@ -220,11 +223,33 @@ export const blockedPr = (t, key, phase = 'blocked') => {
 
 export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, contextTokens, uploadLimitBytes, watch, autoUpdate)';
 
+// The next `times` lists that the watcher gets lack the card. For a test whose `t.opts.fetch` asks `t.fetch`.
+export function leaveOut(t, key, times = 1) {
+  let left = times;
+  t.fetch = async (url, init) => {
+    const answer = await globalThis.fetch(url, init);
+    if (left === 0 || !String(url).includes('/task/tasks/')) return answer;
+    left -= 1;
+    const page = await answer.json();
+    for (const column of page.data.columns) column.tasks = column.tasks.filter(({ id }) => id !== t.tasks[key].id);
+    return Response.json(page);
+  };
+}
+
+// What a QA card says, with one test that names these tickets.
+export const testsNaming = (tickets) => JOURNEYS_EXAMPLE.replace(/^Cards: .*$/m, `Cards: ${tickets.join(', ')}`);
+// Of an Initiative whose tickets are in no Epic.
+export const lastQaCard = (tickets, over = {}) =>
+  ({ key: 'lastQa', type: 'qa', title: 'Test the project', parent: 'init', blockedBy: tickets, tests: tickets, ...over });
+
+// KAN-1 to KAN-6, and `extra` from KAN-7 on.
 export const project = (extra = []) => [
   { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
   { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
   { key: 'a', type: 'story', parent: 'epic' },
   { key: 'b', type: 'story', parent: 'epic' },
+  { key: 'qa', type: 'qa', title: 'Test the Epic', parent: 'epic', blockedBy: ['a', 'b'], tests: ['a', 'b'] },
+  lastQaCard(['epic'], { tests: undefined }),
   ...extra,
 ];
 

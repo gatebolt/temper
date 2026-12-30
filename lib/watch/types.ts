@@ -138,6 +138,11 @@ export type Memo = {
   // By card id: what its STATUS says it waits for, the user's pause, the ticket of a hold, or what temper
   // said before it started. It can outlast each.
   toldToWait: Map<string, string>;
+  // By card id: the mistakes in a project's tree that are to be asked about on that card, as JSON, and since when temper
+  // has seen them.
+  treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>;
+  // The ids of blockers that are not on the board any more, so that Kaneo is asked once.
+  goneBlockers: Set<string>;
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.
   blockedCursor: Map<string, number>;
@@ -173,6 +178,7 @@ export type CardState = {
   sessions: string[];
 };
 export type BoardState = {
+  // By card id: those that temper Blocked for a mistake in a project's tree.
   blockedByRule?: string[];
   handledComments?: string[];
   doneCards?: string[];

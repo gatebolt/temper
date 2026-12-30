@@ -9,7 +9,7 @@ import { BRANCH, CODE, GATE, HANG, teamScript, TEST } from './build-rig.mjs';
 import { commitFiles } from './card-repo.mjs';
 import { pullRequests, TEAM } from './team-watcher.mjs';
 import { waitFor } from './wait-for.mjs';
-import { setup, story } from './watch-setup.mjs';
+import { lastQaCard, setup, story } from './watch-setup.mjs';
 
 // The project of a finished card that is held `inProject`.
 export const PROJECT = 'project/KAN-2-ship-it';
@@ -32,7 +32,7 @@ export async function heldCard({
   work = { 'engineer card': [HANG] }, inProject = false,
 } = {}) {
   const base = inProject ? PROJECT : 'main';
-  const cards = inProject ? [story({ parent: 'init', ...card }), INITIATIVE, ...others] : [story(card), ...others];
+  const cards = inProject ? [story({ parent: 'init', ...card }), INITIATIVE, ...others, lastQaCard(['s'])] : [story(card), ...others];
   const t = await setup({ cards, gates, files, mergesOnGithub: inProject,
     script: teamScript('KAN-1', { work }) });
   t.fetch = globalThis.fetch;

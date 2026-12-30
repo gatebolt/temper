@@ -17,7 +17,7 @@ import { commentedCard, comments } from './helpers/pr-conversation.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import { kill, pullRequests, rolesThatRan, TEAM } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { count, fake, git, ID, setup, story } from './helpers/watch-setup.mjs';
+import { count, fake, git, ID, lastQaCard, setup, story } from './helpers/watch-setup.mjs';
 
 const BUTTON = 'The button should say "Download"';
 const READY_TO_MERGE = 'the pull request is ready to merge';
@@ -412,7 +412,9 @@ describe('on a new computer', () => {
     ['main', { kind: 'ticket' }],
   ]) {
     test(`a ticket whose pull request goes into ${base} is recorded so, whatever project its card is in now`, async () => {
-      const t = await readyCard({ others: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }] });
+      const t = await readyCard({ others: [
+        { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }, lastQaCard(['s']),
+      ] });
       fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
       setPullRequest(t, { base });
       await goToNewComputer(t);

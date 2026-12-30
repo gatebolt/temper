@@ -7,7 +7,7 @@ import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { redactedCardLink } from './card-link.ts';
-import { baseOf } from './project-branch.ts';
+import { baseOf, isInPausedProject } from './project-branch.ts';
 import { followBase } from './pull-request-base.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
@@ -95,6 +95,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
     secrets: o.secrets,
     handBack: (card) => handBack(o, ctx, card),
     followBase: async (card) => followBase({ m, ctx, prs }, card, await baseOf(o, ctx, card)),
+    isPaused: (card) => isInPausedProject(ctx, card),
     whoWaits: (card) => whoWaits(o, ctx, card),
     now: o.now,
     async stopBuild(why) {

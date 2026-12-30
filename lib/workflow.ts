@@ -6,7 +6,6 @@ export const COLUMN = Object.freeze({
   grilling: 'Grilling', backlog: 'Backlog', ready: 'Ready', inProgress: 'In Progress', testing: 'Testing',
   inReview: 'In Review', done: 'Done', blocked: 'Blocked',
 });
-type ColumnName = (typeof COLUMN)[keyof typeof COLUMN];
 // In the board's order.
 export const COLUMNS = Object.values(COLUMN);
 export const LABEL = Object.freeze({
@@ -18,8 +17,8 @@ export const ROLE_LABEL = 'role:';
 export const LABELS = ['type:initiative', 'type:epic', 'type:story', 'type:bug', 'type:spike', 'type:chore',
   'type:improvement', 'type:qa', LABEL.paused, LABEL.docsOnly];
 
-// Testing is the epic's: its stories are Done and the epic's own flow is proved there. In Review means a PR is open,
-// waiting on the human; only temper moves a card there.
+// Nothing moves a card to Testing any more. In Review means a PR is open, waiting on the human; only temper moves a
+// card there.
 export const LANDABLE = new Set<string>([COLUMN.inProgress, COLUMN.testing]);
 // A finished card's pull request is followed in these.
 export const FOLLOWED_IN = new Set<string>([COLUMN.inProgress, COLUMN.inReview]);
@@ -27,9 +26,10 @@ export const FOLLOWED_IN = new Set<string>([COLUMN.inProgress, COLUMN.inReview])
 export const KEPT_BY_USER = new Set<string>([COLUMN.backlog, COLUMN.done]);
 // A sub-ticket in one of these is to be built with its parent.
 export const TO_BE_BUILT = new Set<string>([COLUMN.ready, COLUMN.inProgress]);
-// A child in one of these has started, so its epic rolls up to In Progress.
+// An Initiative in one of these is not to be built: the user has not said go, or has taken that back.
+export const ON_HOLD = new Set<string>([COLUMN.grilling, COLUMN.backlog]);
+// A child in one of these has started, so its Epic rolls up to In Progress.
 export const STARTED = new Set<string>([COLUMN.inProgress, COLUMN.inReview, COLUMN.testing, COLUMN.blocked, COLUMN.done]);
-const EPIC_OPEN = new Set<string>([COLUMN.backlog, COLUMN.ready, COLUMN.inProgress]);
 
 export const doneIds = (cards: Card[]) => new Set(cards.filter((c) => c.column === COLUMN.done).map((c) => c.id));
 
@@ -63,21 +63,20 @@ export const topOf = (card: Card, cards: Card[]): Card => cardsAbove(card, cards
 
 export const isProjectBranch = (branch: string) => /^project\/./.test(branch);
 
-export type PlaceInTree = 'alone' | 'in-project' | 'epic-without-initiative' | 'epic-in-epic' | 'under-another-card';
-
 // Cards go under one of these, and it is never built itself.
 export const holdsCards = ({ type }: Pick<Card, 'type'>): boolean => type === 'epic' || type === 'initiative';
 
 // Of a card that is no Epic or Initiative itself. One that temper split has only sub-tickets under it, and may be built.
-export function placeInTree(card: Card, cards: Card[], subTickets: Card[]): PlaceInTree {
-  const above = cardsAbove(card, [...cards, ...subTickets]);
+export function isUnderAnotherCard(card: Card, cards: Card[], subTickets: Card[]): boolean {
   const hasChild = cards.some(({ parentId }) => parentId === card.id);
-  if (hasChild || above.some((parent) => !holdsCards(parent))) return 'under-another-card';
-  const epics = above.filter(({ type }) => type === 'epic').length;
-  if (epics > 1) return 'epic-in-epic';
-  if (above.at(-1)?.type === 'initiative') return 'in-project';
-  return epics === 1 ? 'epic-without-initiative' : 'alone';
+  return hasChild || cardsAbove(card, [...cards, ...subTickets]).some((parent) => !holdsCards(parent));
 }
+
+export const isPaused = ({ labels }: Card): boolean => labels.includes(LABEL.paused);
+
+// Whether an Epic or an Initiative is Paused, the card itself included.
+export const isInPausedTree = (card: Card, cards: Card[]): boolean =>
+  [card, ...cardsAbove(card, cards)].some((one) => holdsCards(one) && isPaused(one));
 
 export function treeOf(top: Card, cards: Card[]) {
   const tree = [top];
@@ -85,34 +84,7 @@ export function treeOf(top: Card, cards: Card[]) {
   return tree;
 }
 
-export function epicRollUp(epic: Card | undefined, children: Card[]) {
-  if (epic?.type !== 'epic' || !EPIC_OPEN.has(epic.column)) return null;
-  // An epic of fewer than 2 children has no flow of its own to prove: it goes straight to Done.
-  if (children.length && children.every((c) => c.column === COLUMN.done)) {
-    return children.length < 2 ? COLUMN.done : COLUMN.testing;
-  }
-  if (epic.column !== COLUMN.inProgress && children.some((c) => STARTED.has(c.column))) return COLUMN.inProgress;
-  return null;
-}
-export const firstStarted = (children: Card[]) => children.find((c) => STARTED.has(c.column));
-
-// Moves that pause and free an Initiative around a Blocked card in its tree. A Blocked Initiative whose tree holds
-// no Blocked card is freed only when `blockedByRule` (initiative ids the watcher paused with a note starting
-// `Paused: #<n> is Blocked`) names it, so one the user Blocked stays Blocked.
-export function projectBlockMove(cards: Card[], blockedByRule = new Set<string>()) {
-  const moves: { id: string; to: ColumnName; note: string }[] = [];
-  for (const init of cards.filter((c) => c.type === 'initiative' && c.column !== COLUMN.done)) {
-    const blocked = treeOf(init, cards).find((c) => c !== init && c.column === COLUMN.blocked);
-    if (blocked && init.column !== COLUMN.blocked) {
-      moves.push({ id: init.id, to: COLUMN.blocked, note: `Paused: #${blocked.number} is Blocked` });
-    } else if (!blocked && init.column === COLUMN.blocked && blockedByRule.has(init.id)) {
-      moves.push({ id: init.id, to: COLUMN.inProgress, note: 'Resumed: no card in the project is Blocked' });
-    }
-  }
-  return moves;
-}
-
-const BEFORE_GO = new Set<string>([COLUMN.grilling, COLUMN.backlog, COLUMN.ready]);
+const BEFORE_GO = new Set<string>([...ON_HOLD, COLUMN.ready]);
 
 // The Initiative's tree, and every card of temper's that blocks one in it: a Chore made without a parent (an
 // attached repo's gates Story, say) left in Backlog would hold up the tree for ever.

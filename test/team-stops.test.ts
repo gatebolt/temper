@@ -36,7 +36,6 @@ import type {
   SettledResult,
   TaskRef,
 } from '../lib/team/core/types.ts';
-import type { PlaceInTree } from '../lib/workflow.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -827,7 +826,7 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', labels: [], place: 'alone' as PlaceInTree, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], isUnderAnotherCard: false, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
@@ -875,7 +874,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   typeProblem: [
     'none',
     [
-      { type: 'epic', labels: [] },
+      { type: 'qa', labels: [] },
       { type: 'spike', labels: [] },
       { type: null, labels: [] },
       { type: 'spike', ...WITH_DOCS_ONLY },
@@ -885,12 +884,10 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whyNotBuildable: [
     'none',
     [
-      { ...READY_TO_BUILD, type: 'epic' },
+      { ...READY_TO_BUILD, type: 'qa' },
       { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
-      { ...READY_TO_BUILD, place: 'epic-without-initiative' as const },
-      { ...READY_TO_BUILD, place: 'epic-in-epic' as const },
-      { ...READY_TO_BUILD, place: 'under-another-card' as const },
+      { ...READY_TO_BUILD, isUnderAnotherCard: true },
       { ...READY_TO_BUILD, column: 'Backlog' },
       { ...READY_TO_BUILD, column: 'In Progress' },
       { ...READY_TO_BUILD, ...WITH_DOCS_ONLY },
@@ -994,63 +991,48 @@ for (const [what, type, ...labels] of [
   });
 }
 
-const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
-const BUILD_LATER: Choice[] = [
-  BUILD_IT_YOURSELF,
-  {
-    want: 'Wait until temper can build it',
-    steps: [`Leave the card in Blocked until ${TREES_ARE_BUILT}`, READY],
-    then: 'temper starts on the card.',
-  },
-];
 const BUILD_WITH_TEMPER: Choice = {
   want: 'Build it with temper',
   steps: [READY],
   then: 'temper starts on the card.',
 };
 
-for (const [what, card, reason] of [
-  ['an Epic', { type: 'epic' }, 'This card is an Epic'],
-  ['an Initiative', { type: 'initiative' }, 'This card is an Initiative'],
-  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'] }, 'This card is an Epic'],
-] satisfies [string, { type: string; labels?: string[] }, string][]) {
-  test(`${what} cannot be built yet, and the reason names the card that must be done first`, () => {
-    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
-      happened: `${reason}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
+test('a card above or below another one is not built, whatever its type, and says how to put that right', () => {
+  const step = 'Take away the link between this card and the card above or below it';
+  const choices: Choice[] = [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF];
+  const happened =
+    "This card is above or below another card that is no Epic or Initiative, and temper can't tell which of them to build.";
+  for (const card of [{}, { type: 'spike' }, { type: 'qa' }, WITH_DOCS_ONLY]) {
+    const problem = whyNotBuildable({ ...READY_TO_BUILD, ...card, isUnderAnotherCard: true });
+    assert.deepEqual(problem, { happened, wayOn: 'none', choices });
+  }
+});
+
+for (const labels of [[], ['docs-only']]) {
+  test(`a QA card with the labels [${labels.join()}] cannot be run yet, and says how the project goes on`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), {
+      happened:
+        "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
+        "testing a project, on temper's own board.",
       wayOn: 'none',
-      choices: BUILD_LATER,
+      choices: [
+        {
+          want: 'Run its tests yourself',
+          steps: [
+            'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
+            'When they pass, move this card to Done',
+          ],
+          then: 'temper goes on with the project.',
+        },
+        {
+          want: 'Wait until temper can run it',
+          steps: ['Leave the card in Blocked until the second part of TEMPER-110 is done', READY],
+          then: 'temper starts on the card.',
+        },
+      ],
     });
   });
 }
-
-for (const [place, happened, step] of [
-  [
-    'epic-without-initiative',
-    'The Epic of this card is in no Initiative, and temper builds an Epic only as part of one.',
-    'Put its Epic under an Initiative',
-  ],
-  [
-    'epic-in-epic',
-    'The Epic of this card is inside another Epic, and temper builds an Epic only directly under an Initiative.',
-    'Move its Epic out of the other Epic, to directly under the Initiative',
-  ],
-  [
-    'under-another-card',
-    "This card is above or below another card that is no Epic or Initiative, and temper can't tell which of them to build.",
-    'Take away the link between this card and the card above or below it',
-  ],
-] satisfies [PlaceInTree, string, string][]) {
-  test(`a card in the place ${place} is not built, whatever its type, and says how to put that right`, () => {
-    const choices: Choice[] = [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF];
-    for (const card of [{}, { type: 'spike' }, WITH_DOCS_ONLY]) {
-      assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card, place }), { happened, wayOn: 'none', choices });
-    }
-  });
-}
-
-test('a card in a project is built as one on its own is', () => {
-  assert.equal(whyNotBuildable({ ...READY_TO_BUILD, place: 'in-project' }), null);
-});
 
 for (const labels of [[], ['docs-only']]) {
   test(`a Spike with the labels [${labels.join()}] is not built, and says how to get its answer`, () => {
