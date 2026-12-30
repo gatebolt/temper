@@ -658,8 +658,14 @@ describe('a decision with a changed plan', { concurrency: 4 }, () => {
   const FIRST_KEPT = 'task 1 is finished, so the plan must keep it as it is';
   for (const [what, tasks, problem, before] of [
     ['that changes a finished task', [{ ...TASK, model: 'Opus' }, SECOND_TASK], FIRST_KEPT],
-    ['that drops a finished task', [{ ...SECOND_TASK, n: 1, criteria: ['C1', 'C2'] }], FIRST_KEPT],
-    ['that renumbers a finished task', [{ ...SECOND_TASK, n: 1 }, { ...TASK, n: 2 }], FIRST_KEPT],
+    ['that drops a finished task', [{ ...SECOND_TASK, n: 1, criteria: ['C1', 'C2'] }],
+      `2 problems: (1) ${FIRST_KEPT}; (2) task 2 has been started, so the plan must still have a task 2`],
+    ['that renumbers a finished task', [{ ...SECOND_TASK, n: 1 }, { ...TASK, n: 2 }],
+      `2 problems: (1) ${FIRST_KEPT}; (2) task 2 has been started, so it must keep its number: the plan now has it as task 1`],
+    ['that changes a finished task and leaves out a criterion',
+      [{ ...TASK, criteria: ['C1'] }, { ...SECOND_TASK, criteria: ['C1'] }], `2 problems: (1) no task covers C2; (2) ${FIRST_KEPT}`],
+    ['that changes two finished tasks', [{ ...TASK, model: 'Opus' }, changedSecond],
+      `2 problems: (1) ${FIRST_KEPT}; (2) task 2 is finished, so the plan must keep it as it is`, allFinished],
     ['that changes a task finished after a fix', [TASK, changedSecond],
       'task 2 is finished, so the plan must keep it as it is', allFinished],
     ['that drops the task being fixed', [TASK], 'task 2 has been started, so the plan must still have a task 2'],
@@ -858,6 +864,13 @@ describe('a report that splits the card', { concurrency: 4 }, () => {
       inPlanFile('task 2: its criteria C2 must all be of one piece that is planned by now')],
     ['its plan has a file outside the design', [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/other.ts'] }], PIECES,
       inPlanFile('task 1: lib/other.ts is not in the design')],
+    ['its pieces have a criterion twice and its plan has two files outside the design',
+      [{ ...FIRST_OF_TWO, files: [CODE, TEST, 'lib/a.ts', 'lib/b.ts'] }], ['3 points — Export — C1', '1 point — Rows — C1'],
+      `3 problems: (1) split: C1 is there twice, and each criterion is in one piece; (2) ${
+        inPlanFile('task 1: lib/a.ts is not in the design')}; (3) ${inPlanFile('task 1: lib/b.ts is not in the design')}`],
+    ['its pieces break a rule and its plan has a task of the second piece, which the pieces are not checked for',
+      [FIRST_OF_TWO, SECOND_TASK], ['3 points — Export — C1', '3 points — Rows — C2', '1 point — Head — C2'],
+      'split: C2 is there twice, and each criterion is in one piece'],
   ]) {
     test(`is refused when ${what}`, async () => {
       const { result, plan } = await splitCard(tasks, pieces);

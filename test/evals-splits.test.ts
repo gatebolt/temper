@@ -6,9 +6,15 @@ import { test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import { criteriaOfPlan, piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { finishedTasks, startedTasks } from '../lib/team/core/decisions/history.ts';
-import { piecesPlannedBy, pieceTasksProblem, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
+import { piecesPlannedBy, pieceTasksProblems, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { changedFinishedTask, readPlan, renumberedStartedTask, splitTaskProblem } from '../lib/team/core/plan.ts';
+import {
+  changedFinishedTask,
+  readPlan,
+  refusalOf,
+  renumberedStartedTask,
+  splitTaskProblem,
+} from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { readCases } from '../scripts/eval-files.ts';
@@ -246,7 +252,7 @@ const CASES: PlanningCase[] = [
 type Started = ReturnType<typeof startAfterScaffold>;
 
 // Every check that temper has for a split or a plan after a full memory, on the case's own card.
-function refusalOf(dir: string, { progress }: Started, { report, plan }: Work): string | null {
+function whyRefused(dir: string, { progress }: Started, { report, plan }: Work): string | null {
   const evalCase = readEvalCase(invocationFile(dir));
   const { invocation, facts } = evalCase;
   const text = reportOf(evalCase, report);
@@ -268,7 +274,8 @@ function refusalOf(dir: string, { progress }: Started, { report, plan }: Work): 
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
     (split === null ? null : splitTaskProblem(progress.plan?.tasks ?? [], tasks, split)) ??
-    (pieces === null ? null : pieceTasksProblem(tasks, pieces))
+    (pieces === null ? null : refusalOf(pieceTasksProblems(tasks, pieces))?.refused) ??
+    null
   );
 }
 
@@ -293,7 +300,7 @@ for (const { dir, right, wrong } of CASES) {
 
   test(`${name} passes a right answer, and temper takes it`, () => {
     const { started, answer } = start();
-    assert.equal(refusalOf(dir, started, answer), null);
+    assert.equal(whyRefused(dir, started, answer), null);
     assert.deepEqual(failedBy(dir, answer), []);
   });
 
@@ -301,7 +308,7 @@ for (const { dir, right, wrong } of CASES) {
     test(`${name} fails ${is}${refused === null ? '' : ', which temper refuses'}`, () => {
       const { started, answer } = start();
       const work = change(answer);
-      assert.equal(refusalOf(dir, started, work), refused);
+      assert.equal(whyRefused(dir, started, work), refused);
       assert.deepEqual(failedBy(dir, work), failed);
     });
 }
@@ -370,6 +377,25 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
   },
   {
     dir: OVERSIZE,
+    is: 'a split that lost a criterion, with a plan that has a file outside the design',
+    change: (right) =>
+      inReport('C3, C5, C6', 'C3, C5')(inPlan('- Files: ', '- Files: src/other.js, src/more.js, ')(right)),
+    refused:
+      '3 problems: (1) split: C6 is not finished and in no piece; ' +
+      `(2) ${planOf(OVERSIZE)}: task 1: src/other.js is not in the design; ` +
+      `(3) ${planOf(OVERSIZE)}: task 1: src/more.js is not in the design`,
+  },
+  {
+    dir: FULL_TASK,
+    is: 'a plan that lost a criterion and has the wrong number of tasks',
+    change: (right) =>
+      inReport('split-into: 2', 'split-into: 4')(inPlan('- Criteria: C5, C6', '- Criteria: C5')(right)),
+    refused:
+      `${planOf(FULL_TASK)}: 2 problems: (1) no task covers C6; ` +
+      '(2) split-into is 4, so the plan must have 6 tasks, but it has 4',
+  },
+  {
+    dir: OVERSIZE,
     is: 'a plan for more than the first piece',
     change: ({ report, plan }) => ({
       report,
@@ -381,7 +407,9 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     dir: OVERSIZE,
     is: 'a plan for the second piece',
     change: inPlan('- Criteria: C1, C2, C4', '- Criteria: C3, C5, C6'),
-    refused: `${planOf(OVERSIZE)}: task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now`,
+    refused:
+      `${planOf(OVERSIZE)}: 2 problems: (1) task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now; ` +
+      '(2) no task of the piece Greet in twelve languages covers C1, C2, C4',
   },
 ];
 

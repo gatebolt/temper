@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
-import { pieceTasksProblem, piecesPlannedBy, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
+import { pieceTasksProblems, piecesPlannedBy, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
@@ -199,10 +199,10 @@ test('a card that is not split has no pieces that are planned', () => {
 
 const SHARED_SPLIT = splitInto('2 points — Import — C3', '3 points — Quoting — C2');
 
-function problemOf(after: PlanTask[], handoff: DoneHandoff, note: Note | null, progress: Progress): string | null {
+function problemsOf(after: PlanTask[], handoff: DoneHandoff, note: Note | null, progress: Progress): string[] {
   const pieces = piecesPlannedBy(handoff, note, progress);
   assert.ok(pieces !== null);
-  return pieceTasksProblem(after, pieces);
+  return pieceTasksProblems(after, pieces);
 }
 
 const NOT_IN_ONE_PIECE = 'must all be of one piece that is planned by now';
@@ -284,9 +284,26 @@ for (const [what, after, handoff, note, progress, problem] of [
   ],
 ] satisfies [string, PlanTask[], DoneHandoff, Note | null, Progress, string | null][]) {
   test(`a plan with ${what}: ${problem === null ? 'allowed' : 'refused'}`, () => {
-    assert.equal(problemOf(after, handoff, note, progress), problem);
+    assert.deepEqual(problemsOf(after, handoff, note, progress), problem === null ? [] : [problem]);
   });
 }
+
+const nextPieceOnNothing = (...tasks: PlanTask[]) =>
+  problemsOf(tasks, PLAN_REPORT, PLAN_PIECE, { ...FIRST_BUILT, plan: planWith([]) });
+
+test('a plan with two tasks over two pieces: each is named, and what they cover is not said to be uncovered', () => {
+  assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1'), taskFor(2, 'C2', 'C3'), taskFor(3, 'C1', 'C3')), [
+    `task 2: its criteria C2, C3 ${NOT_IN_ONE_PIECE}`,
+    `task 3: its criteria C1, C3 ${NOT_IN_ONE_PIECE}`,
+  ]);
+});
+
+test('a plan that leaves out a criterion of two pieces: both pieces are named', () => {
+  assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1')), [
+    'no task of the piece Export covers C2',
+    'no task of the piece Import covers C3',
+  ]);
+});
 
 for (const covered of [['C1', 'C2'], ['C2']]) {
   test(`a later piece needs a task of its own for C2, though task 1 from before the split has ${covered.join(' and ')}`, () => {
@@ -299,27 +316,26 @@ for (const covered of [['C1', 'C2'], ['C2']]) {
       events.push({ kind: 'round', ...accepted(step) });
     }
     const progress = { plan: planWith(plan), events };
-    assert.equal(problemOf(plan, PLAN_REPORT, PLAN_PIECE, progress), 'no task of the piece Quoting covers C2');
-    assert.equal(problemOf([...plan, taskFor(3, 'C2')], PLAN_REPORT, PLAN_PIECE, progress), null);
+    assert.deepEqual(problemsOf(plan, PLAN_REPORT, PLAN_PIECE, progress), ['no task of the piece Quoting covers C2']);
+    assert.deepEqual(problemsOf([...plan, taskFor(3, 'C2')], PLAN_REPORT, PLAN_PIECE, progress), []);
   });
 }
 
 const IMPORT_HALF_BUILT = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
 const IMPORT_OUT = upTo('tech-lead card r3', moved(IMPORT_HALF_BUILT, 'KAN-3', 'left-out'));
 const WITH_IMPORT = IMPORT_PLANNED['tech-lead card r2'];
-const planNext = (after: PlanTask[], progress: Progress) => problemOf(after, PLAN_REPORT, PLAN_PIECE, progress);
+const planNext = (after: PlanTask[], progress: Progress) => problemsOf(after, PLAN_REPORT, PLAN_PIECE, progress);
 
 test('the plan of the piece after one that was taken out keeps the tasks of that one', () => {
-  assert.equal(planNext([...WITH_IMPORT, taskFor(4, 'C4')], IMPORT_OUT), null);
-  assert.equal(planNext(WITH_IMPORT, IMPORT_OUT), 'no task of the piece Print covers C4');
-  assert.equal(
-    planNext([...WITH_IMPORT, taskFor(4, 'C3'), taskFor(5, 'C4')], IMPORT_OUT),
+  assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C4')], IMPORT_OUT), []);
+  assert.deepEqual(planNext(WITH_IMPORT, IMPORT_OUT), ['no task of the piece Print covers C4']);
+  assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C3'), taskFor(5, 'C4')], IMPORT_OUT), [
     `task 4: its criteria C3 ${NOT_IN_ONE_PIECE}`,
-  );
+  ]);
 });
 
 test('a piece that is back needs a new task for what a dropped task covered', () => {
   const back = moved(IMPORT_OUT, 'KAN-3', 'back');
-  assert.equal(planNext(WITH_IMPORT, back), 'no task of the piece Import covers C3');
-  assert.equal(planNext([...WITH_IMPORT, taskFor(4, 'C3')], back), null);
+  assert.deepEqual(planNext(WITH_IMPORT, back), ['no task of the piece Import covers C3']);
+  assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C3')], back), []);
 });

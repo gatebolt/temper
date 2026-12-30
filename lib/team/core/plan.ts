@@ -23,8 +23,9 @@ type PlanAgainst = {
   mustCover: readonly string[];
 };
 type Section = { n: number; name: string; lines: string[] };
-type PathsKey = 'Files' | 'Tests';
-type FixedKey = 'Model' | PathsKey | 'Criteria';
+type ListKey = 'Files' | 'Tests' | 'Criteria';
+type FixedKey = 'Model' | ListKey;
+type Unreadable = { unreadable: readonly string[] };
 
 export const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
@@ -48,30 +49,43 @@ const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
 export function readPlan(markdown: string, against: PlanAgainst): Plan | Refusal {
-  const plan = readAcceptedPlan(markdown);
-  if ('refused' in plan) return plan;
-  const { tasks } = plan;
-  const problem =
-    noTestsProblem(tasks, against.cardType) ??
-    designProblem(tasks, against.designFiles) ??
-    unknownCriterionProblem(tasks, against.criteria) ??
-    coverageProblem(tasks, against.mustCover);
-  return problem === null ? plan : { refused: problem };
+  const plan = readPlanLines(markdown);
+  if ('unreadable' in plan) return refusedFor(plan.unreadable);
+  return refusalOf(planProblems(plan, against)) ?? plan;
 }
 
 // The card can have changed since a plan was accepted, so it is not held against the card again.
 export function readAcceptedPlan(markdown: string): Plan | Refusal {
+  const plan = readPlanLines(markdown);
+  return 'unreadable' in plan ? refusedFor(plan.unreadable) : plan;
+}
+
+export function readPlanLines(markdown: string): Plan | Unreadable {
   const sections = readSections(markdown);
-  if ('refused' in sections) return sections;
-  const numbering = numberingProblem(sections);
-  if (numbering !== null) return { refused: numbering };
-  const tasks: PlanTask[] = [];
-  for (const section of sections) {
-    const task = readTask(section);
-    if ('refused' in task) return task;
-    tasks.push(task);
-  }
-  return { tasks, docsCriteria: [] };
+  if ('unreadable' in sections) return sections;
+  const read = sections.map(readTask);
+  const unreadable = [...numberingProblems(sections), ...read.flatMap(unreadableIn)];
+  if (unreadable.length > 0) return { unreadable };
+  return { tasks: read.flatMap((task) => ('unreadable' in task ? [] : [task])), docsCriteria: [] };
+}
+
+export function planProblems({ tasks }: Plan, against: PlanAgainst): string[] {
+  return [
+    ...noTestsProblems(tasks, against.cardType),
+    ...designProblems(tasks, against.designFiles),
+    ...unknownCriterionProblems(tasks, against.criteria),
+    ...coverageProblems(tasks, against.mustCover),
+  ];
+}
+
+export function refusalOf(problems: readonly string[]): Refusal | null {
+  return problems.length === 0 ? null : refusedFor(problems);
+}
+
+export function refusedFor(problems: readonly string[]): Refusal {
+  if (problems.length === 1) return { refused: problems[0] };
+  const numbered = problems.map((problem, index) => `(${index + 1}) ${problem}`);
+  return { refused: `${problems.length} problems: ${numbered.join('; ')}` };
 }
 
 export function isPlannedWithoutTests(plan: readonly PlanTask[] | null, task: TaskRef): boolean {
@@ -147,79 +161,59 @@ export function finishedTaskOutsideDesign(
   finished: readonly PlanTask[],
   designFiles: readonly string[],
 ): string | null {
-  const outside = firstFileOutsideDesign(finished, designFiles);
-  return outside === null ? null : `task ${outside.n} is finished, so the design must keep ${outside.file}`;
+  const [outside] = filesOutsideDesign(finished, designFiles);
+  return outside === undefined ? null : `task ${outside.n} is finished, so the design must keep ${outside.file}`;
 }
 
 function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | undefined {
   return tasks.find(({ n }) => n === wanted);
 }
 
-function readSections(markdown: string): Section[] | Refusal {
-  const sections: Section[] = [];
+function readSections(markdown: string): Section[] | Unreadable {
   const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
-  if ('refused' in lines) return lines;
+  if ('refused' in lines) return { unreadable: [lines.refused] };
+  const sections: Section[] = [];
+  const badHeadings: string[] = [];
   for (const line of lines.map((raw) => raw.trimEnd())) {
     const heading = TASK_HEADING.exec(line);
     if (heading) sections.push({ n: Number(heading[1]), name: heading[2], lines: [] });
-    else if (MEANT_AS_TASK_HEADING.test(line)) return { refused: `${HEADING_SHAPE}: ${line}` };
+    else if (MEANT_AS_TASK_HEADING.test(line)) badHeadings.push(line);
     else sections.at(-1)?.lines.push(line);
   }
-  return sections.length === 0 ? { refused: `the plan has no task; ${HEADING_SHAPE}` } : sections;
+  if (badHeadings.length > 0) return { unreadable: badHeadings.map((line) => `${HEADING_SHAPE}: ${line}`) };
+  return sections.length === 0 ? { unreadable: [`the plan has no task; ${HEADING_SHAPE}`] } : sections;
 }
 
-function numberingProblem(sections: readonly Section[]): string | null {
+function numberingProblems(sections: readonly Section[]): string[] {
   const wrong = sections.findIndex(({ n }, index) => n !== index + 1);
   return wrong === -1
-    ? null
-    : `tasks are numbered in order from 1: expected Task ${wrong + 1}, got Task ${sections[wrong].n}`;
+    ? []
+    : [`tasks are numbered in order from 1: expected Task ${wrong + 1}, got Task ${sections[wrong].n}`];
 }
 
-function readTask({ n, name, lines }: Section): PlanTask | Refusal {
+function readTask({ n, name, lines }: Section): PlanTask | Unreadable {
   const model = readModel(n, lines);
-  if ('refused' in model) return model;
-  const files = readPaths(n, lines, 'Files');
-  if ('refused' in files) return files;
+  const files = readList(n, lines, 'Files');
   const tests = readTests(n, lines);
-  if ('refused' in tests) return tests;
   const criteria = readList(n, lines, 'Criteria');
-  if ('refused' in criteria) return criteria;
-  const problem =
-    repeatProblem(n, 'Files', files.entries) ??
-    repeatProblem(n, 'Tests', tests.entries) ??
-    repeatProblem(n, 'Criteria', criteria.entries);
-  if (problem !== null) return { refused: problem };
+  if ('unreadable' in model || 'unreadable' in files || 'unreadable' in tests || 'unreadable' in criteria) {
+    return { unreadable: [model, files, tests, criteria].flatMap(unreadableIn) };
+  }
   const taskFiles = [...new Set([...files.entries, ...tests.entries])];
   return { n, name, ...model, files: taskFiles, tests: tests.entries, criteria: criteria.entries };
 }
 
-function readPaths(n: number, lines: readonly string[], key: PathsKey): { entries: string[] } | Refusal {
-  const paths = readList(n, lines, key);
-  if ('refused' in paths) return paths;
-  const marked = paths.entries.find((entry) => MARKUP.test(entry));
-  if (marked !== undefined) return { refused: `task ${n}: "- ${key}:" takes plain paths, not markup: ${marked}` };
-  return { entries: paths.entries.map(repoPath) };
+function unreadableIn(read: object | Unreadable): readonly string[] {
+  return 'unreadable' in read ? read.unreadable : [];
 }
 
-function readTests(n: number, lines: readonly string[]): { entries: string[] } | Refusal {
-  const tests = readPaths(n, lines, 'Tests');
-  if ('refused' in tests) return tests;
-  const saysNone = tests.entries.length === 1 && tests.entries[0] === NO_TESTS;
-  return saysNone ? { entries: [] } : tests;
-}
-
-function repeatProblem(n: number, key: FixedKey, entries: readonly string[]): string | null {
-  const repeated = entries.find((entry, index) => entries.indexOf(entry) !== index);
-  return repeated === undefined ? null : `task ${n}: "- ${key}:" lists ${repeated} twice`;
-}
-
-function readModel(n: number, lines: readonly string[]): { model: Model; reason: string } | Refusal {
+function readModel(n: number, lines: readonly string[]): { model: Model; reason: string } | Unreadable {
   const line = readFixedLine(n, lines, 'Model');
-  if ('refused' in line) return line;
+  if ('unreadable' in line) return line;
   const match = MODEL_VALUE.exec(line.value);
   const model = match?.[1];
   if (!match || !isModel(model))
-    return { refused: `task ${n}: the model line is "${MODEL_LINE}": - Model: ${line.value}` };
+    return { unreadable: [`task ${n}: the model line is "${MODEL_LINE}": - Model: ${line.value}`] };
   return { model, reason: match[2] };
 }
 
@@ -227,55 +221,75 @@ function isModel(name: string | undefined): name is Model {
   return MODELS.some((model) => model === name);
 }
 
-function readList(n: number, lines: readonly string[], key: FixedKey): { entries: string[] } | Refusal {
-  const line = readFixedLine(n, lines, key);
-  if ('refused' in line) return line;
-  const entries = line.value.split(',').map((entry) => entry.trim());
-  if (entries.includes('')) return { refused: `task ${n}: "- ${key}:" is a comma-separated list with no empty entry` };
-  return { entries };
+function readTests(n: number, lines: readonly string[]): { entries: string[] } | Unreadable {
+  const tests = readList(n, lines, 'Tests');
+  if ('unreadable' in tests) return tests;
+  const saysNone = tests.entries.length === 1 && tests.entries[0] === NO_TESTS;
+  return saysNone ? { entries: [] } : tests;
 }
 
-function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { value: string } | Refusal {
+function readList(n: number, lines: readonly string[], key: ListKey): { entries: string[] } | Unreadable {
+  const line = readFixedLine(n, lines, key);
+  if ('unreadable' in line) return line;
+  const written = line.value.split(',').map((entry) => entry.trim());
+  const entries = key === 'Criteria' ? written : written.map(repoPath);
+  const problems = [
+    ...emptyEntryProblems(written),
+    ...(key === 'Criteria' ? [] : markupProblems(written)),
+    ...repeatProblems(entries),
+  ];
+  return problems.length === 0
+    ? { entries }
+    : { unreadable: problems.map((problem) => `task ${n}: "- ${key}:" ${problem}`) };
+}
+
+function emptyEntryProblems(entries: readonly string[]): string[] {
+  return entries.includes('') ? ['is a comma-separated list with no empty entry'] : [];
+}
+
+function markupProblems(entries: readonly string[]): string[] {
+  return entries.filter((entry) => MARKUP.test(entry)).map((entry) => `takes plain paths, not markup: ${entry}`);
+}
+
+function repeatProblems(entries: readonly string[]): string[] {
+  const repeated = entries.filter((entry, index) => entry !== '' && entries.indexOf(entry) !== index);
+  return [...new Set(repeated)].map((entry) => `lists ${entry} twice`);
+}
+
+function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { value: string } | Unreadable {
   const start = `- ${key}:`;
   const [found, second] = lines.filter((line) => line.startsWith(start));
-  if (found === undefined) return { refused: `task ${n} has no "${start}" line` };
-  if (second !== undefined) return { refused: `task ${n} has two "${start}" lines` };
+  if (found === undefined) return { unreadable: [`task ${n} has no "${start}" line`] };
+  if (second !== undefined) return { unreadable: [`task ${n} has two "${start}" lines`] };
   return { value: found.slice(start.length).trim() };
 }
 
-function noTestsProblem(tasks: readonly PlanTask[], cardType: CardType): string | null {
-  if (cardType === 'chore') return null;
-  return tasks.some(hasTests)
-    ? null
-    : `no task names a test file: only on a chore may every task have "${NO_TESTS_LINE}"`;
+function noTestsProblems(tasks: readonly PlanTask[], cardType: CardType): string[] {
+  if (cardType === 'chore' || tasks.some(hasTests)) return [];
+  return [`no task names a test file: only on a chore may every task have "${NO_TESTS_LINE}"`];
 }
 
-function designProblem(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string | null {
-  const outside = firstFileOutsideDesign(tasks, designFiles);
-  return outside === null ? null : `task ${outside.n}: ${outside.file} is not in the design`;
+function designProblems(tasks: readonly PlanTask[], designFiles: readonly string[] | null): string[] {
+  return filesOutsideDesign(tasks, designFiles).map(({ n, file }) => `task ${n}: ${file} is not in the design`);
 }
 
-function firstFileOutsideDesign(
+function filesOutsideDesign(
   tasks: readonly PlanTask[],
   designFiles: readonly string[] | null,
-): { n: number; file: string } | null {
-  for (const { n, files } of tasks) {
-    const file = fileOutsideDesign(files, designFiles);
-    if (file !== undefined) return { n, file };
-  }
-  return null;
+): { n: number; file: string }[] {
+  return tasks.flatMap(({ n, files }) =>
+    files.filter((file) => fileOutsideDesign([file], designFiles) !== undefined).map((file) => ({ n, file })),
+  );
 }
 
-function unknownCriterionProblem(tasks: readonly PlanTask[], onCard: readonly string[]): string | null {
-  for (const { n, criteria } of tasks) {
-    const unknown = criteria.find((id) => !onCard.includes(id));
-    if (unknown !== undefined) return `task ${n}: ${unknown} is not a criterion on the card`;
-  }
-  return null;
+function unknownCriterionProblems(tasks: readonly PlanTask[], onCard: readonly string[]): string[] {
+  return tasks.flatMap(({ n, criteria }) =>
+    criteria.filter((id) => !onCard.includes(id)).map((id) => `task ${n}: ${id} is not a criterion on the card`),
+  );
 }
 
-function coverageProblem(tasks: readonly PlanTask[], mustCover: readonly string[]): string | null {
+function coverageProblems(tasks: readonly PlanTask[], mustCover: readonly string[]): string[] {
   const covered = new Set(tasks.flatMap(({ criteria }) => criteria));
   const uncovered = mustCover.filter((id) => !covered.has(id));
-  return uncovered.length === 0 ? null : `no task covers ${uncovered.join(', ')}`;
+  return uncovered.length === 0 ? [] : [`no task covers ${uncovered.join(', ')}`];
 }

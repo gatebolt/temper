@@ -1,6 +1,6 @@
-import type { PlanTask } from '../plan.ts';
+import { refusedFor, type PlanTask } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
-import type { DoneHandoff, Note } from '../types.ts';
+import type { DoneHandoff, Note, Refusal } from '../types.ts';
 import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
 import { hasWholeCardWorkStarted, isWithin, piecesIn, plannedPieces, splitIn, type CardSplit } from './pieces.ts';
 
@@ -54,33 +54,47 @@ function startedTaskProblem([first]: readonly SplitPiece[], { criteria, progress
   return null;
 }
 
-export function pieceTasksProblem(tasks: readonly PlanTask[], pieces: PlannedPieces): string | null {
-  const dropped = droppedTasks(pieces.progress.events);
-  const after = tasks.filter(({ n }) => !dropped.has(n));
-  return mixedTaskProblem(after, pieces) ?? uncoveredPieceProblem(after, pieces);
+// What is wrong with the split is about the report, so beside it each problem of the plan names the plan.
+export function refusedPlan(file: string, cannotSplit: string | null, problems: readonly string[]): Refusal {
+  if (cannotSplit !== null) return refusedFor([cannotSplit, ...problems.map((problem) => `${file}: ${problem}`)]);
+  return { refused: `${file}: ${refusedFor(problems).refused}` };
 }
 
-function mixedTaskProblem(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): string | null {
-  if (hasWholeCardWorkStarted(progress.events, split)) return null;
+export function pieceTasksProblems(tasks: readonly PlanTask[], pieces: PlannedPieces): string[] {
+  const dropped = droppedTasks(pieces.progress.events);
+  const after = tasks.filter(({ n }) => !dropped.has(n));
+  const mixed = mixedTasks(after, pieces);
+  return [...mixed.map(mixedTaskProblem), ...uncoveredPieceProblems(after, mixed, pieces)];
+}
+
+function mixedTasks(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): PlanTask[] {
+  if (hasWholeCardWorkStarted(progress.events, split)) return [];
   const finished = numbersOf(finishedTasks(progress));
   const isInOnePiece = ({ criteria }: PlanTask) =>
     planned.some((piece) => isWithin(criteria, piece)) || !criteria.some((id) => isInPiece(id, split));
-  const mixed = after.find((task) => !finished.has(task.n) && !isInOnePiece(task));
-  if (mixed === undefined) return null;
-  return `task ${mixed.n}: its criteria ${mixed.criteria.join(', ')} must all be of one piece that is planned by now`;
+  return after.filter((task) => !finished.has(task.n) && !isInOnePiece(task));
 }
 
-function uncoveredPieceProblem(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): string | null {
+function mixedTaskProblem({ n, criteria }: PlanTask): string {
+  return `task ${n}: its criteria ${criteria.join(', ')} must all be of one piece that is planned by now`;
+}
+
+// A mixed task is a problem already, so what it names is not called uncovered as well.
+function uncoveredPieceProblems(
+  after: readonly PlanTask[],
+  mixed: readonly PlanTask[],
+  { split, planned, progress }: PlannedPieces,
+): string[] {
   const { plan, events } = progress;
   const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
-  for (const piece of planned) {
+  const named = mixed.flatMap(criteriaOfTask);
+  return planned.flatMap((piece) => {
     const covered = after
       .filter((task) => !before.has(task.n) && isWithin(task.criteria, piece))
       .flatMap(criteriaOfTask);
-    const left = piece.criteria.filter((id) => !covered.includes(id));
-    if (left.length > 0) return `no task of the piece ${piece.name} covers ${left.join(', ')}`;
-  }
-  return null;
+    const left = piece.criteria.filter((id) => !covered.includes(id) && !named.includes(id));
+    return left.length === 0 ? [] : [`no task of the piece ${piece.name} covers ${left.join(', ')}`];
+  });
 }
 
 const numbersOf = (tasks: readonly PlanTask[]): ReadonlySet<number> => new Set(tasks.map(({ n }) => n));
