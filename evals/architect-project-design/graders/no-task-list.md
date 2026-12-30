@@ -3,7 +3,7 @@ type: regex
 target:
   source: file
   path: .scratch/remember-people/design.md
-pattern: '^#+ Task [0-9]'
-flags: m
+pattern: '^(?:#{1,6} +(?:\d+[.)] +)?|\*\*)(?:(?:The|Implementation|Build|List of) +)?Tasks?(?: +(?:list|breakdown)| +(?:\d|[A-Z]\b).*)?(?:\*\*)?:?(?:\*\*)?$|^ *(?:[-*]|\d+[.)]) +(?:\[[ x]\] +)?(?:\*\*)?Task +\d'
+flags: im
 match: not_contains
 ---

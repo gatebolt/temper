@@ -3,7 +3,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
@@ -665,12 +665,42 @@ test('tech-writer-docs-only passes the corrected README, and not the old one or 
   assert.deepEqual(failedBy(`${CORRECTED_README}\n\nRun \`npm run check\`.`), ['nothing-old-left.md']);
 });
 
-test('architect-project-design passes a design that keeps people in src/people.js, and none with a list of tasks', () => {
+describe('architect-project-design grades the design', () => {
   const failedBy = (text: string) => gradersFailedBy(PROJECT_DESIGN, '.scratch/remember-people/design.md', text);
-  const design = '# People\n\n## Files\n\n- src/people.js — new — reads and writes the file\n';
-  assert.deepEqual(failedBy(design), []);
-  assert.deepEqual(failedBy(design.replace('people.js', 'store.js')), ['keeps-the-users-design.md']);
-  assert.deepEqual(failedBy(`${design}\n### Task 1: Write it\n`), ['no-task-list.md']);
+  const DESIGN = '# People\n\n## Files\n\n- src/people.js — new — reads and writes the file\n';
+
+  for (const mention of [
+    '',
+    'Tasks are left to the tickets. Task 1 of each is theirs to choose.',
+    "## What the tickets' tasks decide\n\n- the words of a greeting",
+    '- src/tasks.js — new — runs the tasks of a day',
+    '- each ticket plans its own tasks',
+  ])
+    test(`and passes one that keeps people in src/people.js${mention && `, with: ${mention.split('\n')[0]}`}`, () => {
+      assert.deepEqual(failedBy(`${DESIGN}\n${mention}\n`), []);
+    });
+
+  for (const list of [
+    '## Tasks\n\n1. Write src/people.js\n2. Greet warmly',
+    '## Tasks:\n\n- Write src/people.js',
+    '## 3. Implementation tasks\n\n- Write src/people.js',
+    '## Task list\n\n- [ ] Write src/people.js',
+    '### Task 1: Write it',
+    '**Tasks**\n\n- Write src/people.js',
+    '- Task 1: Write src/people.js',
+    '1. **Task 1** — write src/people.js',
+  ])
+    test(`and fails one with a list of tasks: ${list.split('\n')[0]}`, () => {
+      assert.deepEqual(failedBy(`${DESIGN}\n${list}\n`), ['no-task-list.md']);
+    });
+
+  test('and fails one that keeps people elsewhere', () => {
+    assert.deepEqual(failedBy(DESIGN.replace('people.js', 'store.js')), ['keeps-the-users-design.md']);
+  });
+
+  test('from a card that says where the file of people is', () => {
+    assert.match(scaffoldedFile(PROJECT_DESIGN, 'card.md'), /The file is `people\.json` in the working directory\./);
+  });
 });
 
 test('engineer-rename-fix fails while the misleading name is still in the code', () => {

@@ -448,7 +448,7 @@ People are kept in one JSON file, read and written only by src/people.js.
 
 ## Constraints
 
-No packages from npm.
+No packages from npm. The file is `people.json` in the working directory.
 
 ## Out of scope
 
