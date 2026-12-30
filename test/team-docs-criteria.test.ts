@@ -328,9 +328,10 @@ const ABOUT_CARD: Note = {
 };
 const ownerProblems = (
   after: Plan,
-  progress: Parameters<typeof docsOwnerProblems>[1]['progress'],
+  progress: Parameters<typeof docsOwnerProblems>[1]['progressBeforePlan'],
   note: Note | null = null,
-) => docsOwnerProblems(after, { known: KNOWN, note, pieces: null, isSplitWrong: false, progress });
+) =>
+  docsOwnerProblems(after, { nameable: KNOWN, note, pieces: null, isSplitWrong: false, progressBeforePlan: progress });
 
 for (const [what, after, progress, problems] of [
   ['of its own is fine', planWith([taskFor(1, 'C1')], docsFor('C2')), NOTHING_BUILT, []],

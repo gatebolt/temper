@@ -8,8 +8,8 @@ export function docsCriteriaFor(role: Role, progress: Progress): readonly DocsCr
   return role === 'tech-writer' ? docsCriteriaThatCount(progress) : [];
 }
 
-// Those that the plan gives them now, and those that they had answered before QA, unless a task for it had begun by then.
-// A decision can move a failed criterion to a new task, and its old failure is still not for the Engineer.
+// The Tech writer's now, plus any they answered before that QA round with no task for it started by then: a criterion
+// moved to a new task later keeps its old failure off the Engineer.
 export function criteriaOfTechWriter(progress: Progress): OfTechWriter {
   const { events } = progress;
   const given = idsOf(docsCriteriaThatCount(progress));
@@ -24,12 +24,12 @@ export function criteriaOfTechWriter(progress: Progress): OfTechWriter {
   };
 }
 
-// Whether the plan gives the Tech writer more than their last report answers.
-export function hasDocsToAnswer(progress: Progress, { at, round }: PlacedRound): boolean {
+export function hasDocsToAnswer(progress: Progress, { at, round: lastReport }: PlacedRound): boolean {
   const docsCriteria = docsCriteriaThatCount(progress);
-  if (unansweredIn(round.handoff, docsCriteria).length > 0) return true;
+  if (unansweredIn(lastReport.handoff, docsCriteria).length > 0) return true;
+  // An answer may name another doc than the plan does, so files are compared only once there is a newer plan.
   if (!progress.events.slice(at + 1).some(isRoundWithPlan)) return false;
-  const answers = docsAnswersIn(round.handoff);
+  const answers = docsAnswersIn(lastReport.handoff);
   return docsCriteria.some((criterion) => !answers.some(isSameAs(criterion)));
 }
 

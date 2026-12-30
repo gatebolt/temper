@@ -278,7 +278,7 @@ function problemsWithDocs(after: Plan, handoff: DoneHandoff, note: Note | null, 
   assert.ok(pieces !== null);
   const known = criteriaOfSplit(progress, pieces.split);
   return [
-    ...docsOwnerProblems(after, { known, note, pieces, isSplitWrong: false, progress }),
+    ...docsOwnerProblems(after, { nameable: known, note, pieces, isSplitWrong: false, progressBeforePlan: progress }),
     ...pieceTasksProblems(withNothingRefused(after), pieces, note),
   ];
 }
@@ -486,7 +486,7 @@ test('what a later piece still has open may go to the Tech writer, though a task
 test('a split that breaks a rule does not say which pieces are planned, so no docs line is refused for its piece', () => {
   const report = reportWith(SPLIT_IN_TWO);
   const pieces = piecesPlannedBy(report, null, UNPLANNED);
-  const against = { known: ON_CARD, note: null, pieces, isSplitWrong: true, progress: UNPLANNED };
+  const against = { nameable: ON_CARD, note: null, pieces, isSplitWrong: true, progressBeforePlan: UNPLANNED };
   assert.deepEqual(docsOwnerProblems(planWith([taskFor(1, 'C1', 'C2')], [docsFor('C2'), docsFor('C3')]), against), [
     'C2 is given to task 1 and to the Tech writer: keep one',
   ]);

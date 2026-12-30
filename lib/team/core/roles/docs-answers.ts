@@ -11,7 +11,6 @@ export const DOCS_ANSWERS = {
   itemFormat: DOCS_CRITERION,
 } as const;
 
-// Names the criteria, for the start message and for a report without the key.
 export function docsAnswersKey(given: readonly DocsCriterion[]): KeyRule {
   return { ...DOCS_ANSWERS, required: { unlessGiven: [FINDINGS_KEY], items: idsOf(given) } };
 }

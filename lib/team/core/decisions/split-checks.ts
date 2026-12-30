@@ -119,7 +119,7 @@ function mixedTaskProblem({ n, criteria }: PlanTask): string {
   return `task ${n}: its criteria ${criteria.join(', ')} must all be of one piece that is planned by now`;
 }
 
-// `elsewhere` are those of the Tech writer, and those of a mixed task or a refused line, which are problems already.
+// `elsewhere`: criteria of the Tech writer, or already reported through a mixed task or a refused line.
 function uncoveredPieceProblem(
   piece: SplitPiece,
   owners: readonly PlanTask[],

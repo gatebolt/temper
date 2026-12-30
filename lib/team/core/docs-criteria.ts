@@ -42,7 +42,6 @@ const CRITERION_ID = /\bC\d+\b/g;
 const INDENTED = /^\s+\S/;
 const STARTS_WITH_CRITERION = new RegExp(`^C\\d+ +${DASH}`);
 
-// Empty when the Tech writer has none.
 export function docsAnswersRule(docsCriteria: readonly DocsCriterion[]): string {
   if (docsCriteria.length === 0) return '';
   return `The plan gives you these criteria: ${idsOf(docsCriteria).join(', ')}. ${DOCS_ANSWERS_RULE}`;
@@ -63,7 +62,7 @@ export function readDocsCriterion(item: string): DocsCriterion | Refusal {
   return criterion;
 }
 
-// As it is written, whatever is wrong with its file. Null when the line has another shape.
+// As it is written, whatever is wrong with its file.
 export function writtenDocsCriterion(item: string): DocsCriterion | null {
   const match = DOCS_CRITERION.pattern.exec(item);
   if (match === null) return null;
@@ -134,7 +133,6 @@ function aboveFirstTask(lines: readonly string[]): readonly string[] {
   return firstTask === -1 ? lines : lines.slice(0, firstTask);
 }
 
-// An indented line goes on with the line right above it.
 function linesUnder(lines: readonly string[], isHeading: (line: string) => boolean): string[] {
   const inSection: string[] = [];
   let isInSection = false;

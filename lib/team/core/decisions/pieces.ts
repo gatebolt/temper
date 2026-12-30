@@ -151,8 +151,7 @@ export function owningTasks(progress: Progress): PlanTask[] {
   return tasksThatOwn(plan?.tasks ?? [], pieces);
 }
 
-// Each with only the criteria that it owns. Nobody builds a dropped task. What a piece still had open at the split is
-// not owned by a task that was finished before it.
+// What a piece still had open at the split is not owned by a task that was finished before it.
 export function tasksThatOwn(tasks: readonly PlanTask[], pieces: PlannedPieces | null): PlanTask[] {
   if (pieces === null) return [...tasks];
   const { split, planned, progress } = pieces;

@@ -47,7 +47,13 @@ function keptPlanProblems(
   const against = { cardType: invocation.cardType, ...facts, mustCover, note };
   const plan = readPlan(text, against, (written) => [
     ...taskSplitProblems(before, written, handoff, note),
-    ...docsOwnerProblems(written, { known: facts.criteria, note, pieces, isSplitWrong, progress }),
+    ...docsOwnerProblems(written, {
+      nameable: facts.criteria,
+      note,
+      pieces,
+      isSplitWrong,
+      progressBeforePlan: progress,
+    }),
     ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(written, pieces, note)),
   ]);
   return 'problems' in plan ? plan.problems : [];

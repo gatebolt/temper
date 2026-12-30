@@ -149,7 +149,13 @@ function readCardPlan(
       ? { problems: [NOT_COMMITTED] }
       : readPlan(text, against, (written) => [
           ...changedPlanProblems(written.tasks, note, handoff, progress),
-          ...docsOwnerProblems(written, { known: criteria, note, pieces, isSplitWrong, progress }),
+          ...docsOwnerProblems(written, {
+            nameable: criteria,
+            note,
+            pieces,
+            isSplitWrong,
+            progressBeforePlan: progress,
+          }),
           ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(written, pieces, note)),
         ]);
   if ('problems' in plan) return refusedPlan(file, ofSplit, plan.problems);

@@ -138,7 +138,13 @@ function refusalOfPlan(plan: string): string | null {
   const read = readPlan(plan, { cardType, ...facts, mustCover: criteria, note });
   if ('refused' in read) return read.refused;
   const { progress } = startAfterScaffold(TECH_LEAD);
-  const problems = docsOwnerProblems(read, { known: criteria, note, pieces: null, isSplitWrong: false, progress });
+  const problems = docsOwnerProblems(read, {
+    nameable: criteria,
+    note,
+    pieces: null,
+    isSplitWrong: false,
+    progressBeforePlan: progress,
+  });
   return refusalOf(problems)?.refused ?? null;
 }
 

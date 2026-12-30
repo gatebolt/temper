@@ -98,7 +98,7 @@ export function decisionNeededNote(
   };
 }
 
-// What keeps the Tech writer from a criterion of theirs is part of the card.
+// What keeps the Tech writer from a criterion of theirs is part of this card, so it cannot move to a new one.
 function isMovable({ judge, last }: Streak, docsCriteria: readonly DocsCriterion[]): boolean {
   if (!FINDS_MOVABLE_WORK.includes(judge)) return false;
   if (judge !== 'tech-writer' || last.event.kind !== 'round') return true;

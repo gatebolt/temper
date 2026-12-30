@@ -18,7 +18,7 @@ export type PlanTask = {
 
 export type Plan = { tasks: readonly PlanTask[]; docsCriteria: readonly DocsCriterion[] };
 
-// With what is wrong with its section for the Tech writer. That stops no other check.
+// Problems in the Tech writer's section stop no other check.
 export type WrittenPlan = Plan & { section: Pick<DocsSection, 'problems' | 'refusedIds'> };
 
 // Tasks may name any of `criteria`, and together must cover those in `mustCover`.
@@ -51,15 +51,14 @@ const MARKUP = /[`*]/g;
 const NO_TESTS = 'none';
 const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 
-// `moreProblems` are the checks that need the card's progress. They run only when every task line can be read.
 export function readPlan(
   markdown: string,
   against: PlanAgainst,
-  moreProblems: (plan: WrittenPlan) => readonly string[],
+  checksNeedingProgress: (plan: WrittenPlan) => readonly string[],
 ): Plan | { problems: readonly string[] } {
   const plan = readPlanLines(markdown);
   if ('unreadable' in plan) return { problems: plan.unreadable };
-  const problems = [...planProblems(plan, against), ...moreProblems(plan)];
+  const problems = [...planProblems(plan, against), ...checksNeedingProgress(plan)];
   const { tasks, docsCriteria } = plan;
   return problems.length > 0 ? { problems } : { tasks, docsCriteria };
 }
@@ -328,7 +327,6 @@ function coverageProblems(covered: readonly string[], { mustCover, note }: PlanA
   return uncovered.length === 0 ? [] : [nobodyCovers(uncovered.join(', '), note)];
 }
 
-// An answer about the whole card adds nothing to the plan.
 export function nobodyCovers(what: string, note: Note | null): string {
   if (isQuestionAboutCard(note)) {
     return `nobody covers ${what}, but the question is about the whole card: keep what the plan had for it, or else put the plan back as it was, and put that work in your answer`;
