@@ -16,3 +16,5 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 10 | 2 | `lib/land.ts:425` | `landCard` has 73 lines and complexity 29 (107 and 41 before) | |
 | 11 | 2 | several | Names that still say main for any base: `pullRequestStoppedUntilMainIsRight`, `gatesOnMain`, `looksAtMain`, `waitsForMain` | |
 | 12 | 2 | `test/github-merging.test.ts`, "a project branch that is the default branch of the repo is not merged into" | Says nothing about the reason; match `refused`, as its neighbours do | |
+| 13 | 3 | `lib/team/core/project/tree-questions.ts:55` | The steps of a question are never cut: with 30 Epics without QA cards the text has 18,217 characters, Kaneo takes 10,000, and the choices can be lost (20 Epics fit). Name the first ten and "and N more" | |
+| 14 | 3 | `test/team-project-tree.test.ts`, `test/team-journeys.test.ts` | About 15 rules that can be taken out with all tests green (the list is Minor 3 of the review of 3a: a Done Epic's `not-linked`, a card without a type, a ticket in lower case, `:---:` in the separator, and others) | |
