@@ -94,9 +94,9 @@ The written rules already forbid joined commands, and roles still slip. More wor
 
 - A background run counts only when the worktree's files were the same from its start to its end. Ignored files and
   temper's own scratch folder do not count, as in today's snapshots.
-- temper already saves the files before each Bash call. It also needs to know them after calls that can change files, so
-  that an edit during the run is seen whichever tool made it. The order of lines in the log says which calls overlap the
-  run. A call that began before the run ended counts as overlapping.
+- temper already saves the files before each Bash call. It now also saves them before calls that edit files, with the
+  time. What a call changed shows in the next snapshot, so an edit during the run is seen whichever tool made it. A call
+  that began before the run ended counts as overlapping.
 - When temper cannot tell whether files changed, the run does not count.
 - A run that is ignored is not an error of temper's: the role gets a refusal that names the changed files and asks it to
   run the test again and wait for it to end before editing.
@@ -140,7 +140,10 @@ Three existing seams are used, and no new one:
 
 The proof rules' table of accepted and refused cases gains the new refusals, and loses the one for background runs.
 
-The changed brief is checked with the Engineer's role evals, run locally, as for any change to a brief.
+The changed rules are checked with role evals, run locally: those of the three roles that get the shared rule on proof
+commands (Engineer, Check and Investigator), and one new case, in which a slow test runs in the background and the
+Engineer must not change code until it ends. The guard and the end check are not part of an eval, so the tests above
+prove those.
 
 ## Out of Scope
 
