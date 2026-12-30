@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { EVALS_DIR } from '../scripts/eval-files.ts';
 
 const WRITTEN_FILES = ['invocation.json', 'scaffold-case.sh'];
-const GENERATED_FILES = ['scaffold.sh', 'prompt.md', 'case.yaml'];
+const GENERATED_FILES = ['scaffold.sh', 'prompt.md', 'case.yaml', 'graders/handoff-written.md', 'graders/skill-*.md'];
 const NOT_EVALS = ['shared', 'results'];
 
 const gitInEvals = (...args: string[]) => spawnSync('git', args, { cwd: EVALS_DIR, encoding: 'utf8' });
@@ -27,7 +27,7 @@ test('git holds no generated eval file', () => {
 });
 
 test('git ignores the generated eval files', () => {
-  const paths = GENERATED_FILES.map((file) => `engineer-build/${file}`);
+  const paths = GENERATED_FILES.map((file) => `engineer-build/${file.replace('*', 'stack-skills')}`);
   assert.deepEqual(
     gitInEvals('check-ignore', ...paths)
       .stdout.trim()
