@@ -30,7 +30,7 @@ const RUNNERS: Record<string, Runner> = {
 const LAUNCHERS = new Set([...NODES, ...SHELLS, ...Object.keys(RUNNERS), 'env', 'cross-env', 'cross-env-shell']);
 
 // Flags that take no value, so what follows is the command.
-const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offline|--prefer-offline|--parallel|-r|--no-.+)$/;
+const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offline|--prefer-offline|--parallel|-r|--recursive|--workspaces|--if-present|--no-.+)$/;
 // Flags whose value is a folder or a workspace, which can have any name.
 const PLACES = /^(--prefix|-C|--dir|--cwd|-F|--filter|--workspace|--cache|--userconfig|--registry)$/;
 const CALLS = /^(-c|--call)$/;

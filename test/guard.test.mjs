@@ -542,6 +542,7 @@ test('denies the watcher to a card session, however it is started', async () => 
     'pnpm exec temper stop',
     'pnpm temper stop',
     'pnpm -w temper stop',
+    'npm run temper stop',
     'yarn run temper stop',
     'pnpx @gatebolt/temper stop',
     'yarn dlx @gatebolt/temper stop',
