@@ -131,6 +131,25 @@ describe('a project that temper designed, with nothing left to build', () => {
     assert.deepEqual(treeProblems(cards), [problem('id-1', 'id-1', mistake)]);
   });
 
+  const EPIC_OPEN = { ...LAST_DONE, ...DESIGNED, 2: { column: 'In Progress' } };
+
+  for (const column of ['Ready', 'Blocked']) {
+    test(`is asked about on an Epic without cards in ${column}, as that is never Done`, () => {
+      const cards = [...project({ ...LAST_DONE, ...DESIGNED }), card(7, 'epic', { parentId: 'id-1', column })];
+      assert.deepEqual(treeProblems(cards), [problem('id-7', 'id-7', { kind: 'empty-epic' })]);
+    });
+  }
+
+  test('is asked about when an Epic with two tickets has no QA card', () => {
+    const mistake: Mistake = { kind: 'no-qa-card', epicId: 'id-2' };
+    assert.deepEqual(treeProblems(without(project(EPIC_OPEN), 5)), [problem('id-1', 'id-1', mistake)]);
+    assert.deepEqual(treeProblems(without(project({ ...EPIC_OPEN, 1: { column: 'In Progress' } }), 5)), []);
+  });
+
+  test('has no problem with an Epic that goes to Done by itself', () => {
+    assert.deepEqual(treeProblems(project(EPIC_OPEN)), []);
+  });
+
   test('has no problem with its one last QA card, or without any ticket', () => {
     assert.deepEqual(treeProblems(project({ ...LAST_DONE, ...DESIGNED })), []);
     assert.deepEqual(treeProblems([card(1, 'initiative', DESIGNED[1])]), []);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { HostError } from '../lib/githost/host-error.ts';
@@ -6,11 +7,11 @@ import { readVersion } from '../lib/version.ts';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import {
   callsToGh, DESIGN, finishedProject, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, projectAtItsEnd, push,
-  recordOf, restart, setPullRequest,
+  recordOf, restart, REVIEW_RECORD, setPullRequest,
 } from './helpers/finished-project.mjs';
 import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 import { filesAt, pullRequests } from './helpers/team-watcher.mjs';
-import { fake, git, leaveOut, ROOT } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake, git, leaveOut, MIN, ROOT } from './helpers/watch-setup.mjs';
 
 const URL = 'https://github.com/o/app/pull/1';
 const LATER = choiceText('B', 'Leave it for later', ['Move this card to Backlog'],
@@ -63,6 +64,22 @@ test('the last QA card is Done: one pull request into main, and In Review once i
   assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. temper does not read comments on this pull request yet: ` +
     'for a change, make a card in Ready under this Initiative'));
   assert.deepEqual(t.calls(), []);
+});
+
+test("secrets on the cards don't reach the pull request, and a docs-only ticket is not called tested", async () => {
+  const record = REVIEW_RECORD.replace('rename rows', `rename ${BOT_PASSWORD}`);
+  const t = await openedPullRequest({
+    init: { title: `Ship it ${BOT_PASSWORD}`, description: `## What you get\n\n- A link with ${BOT_PASSWORD}` },
+    first: { title: `Add ${BOT_PASSWORD}`, description: record },
+    cards: [{ key: 'docs', type: 'chore', labels: ['docs-only'], column: 'Done', parent: 'init', title: 'Say how', description: REVIEW_RECORD }],
+  });
+  const [{ title, body }] = pullRequests(t);
+  assert.equal(title, 'feat(KAN-1): ship it ***');
+  assert.equal(body.includes(BOT_PASSWORD), false, body);
+  assert.ok(body.includes(`\n- A link with \\*\\*\\*\n`), body);
+  assert.ok(body.includes('minor: R1 rename \\*\\*\\*\n'), body);
+  assert.match(body, /\| \[KAN-2: Add \\\*\\\*\\\*\]\(\S+\) \| none \| pass \|/);
+  assert.match(body, /\| \[KAN-4: Say how\]\(\S+\) \| none \| none \|/);
 });
 
 describe('no pull request is opened while', () => {
@@ -200,6 +217,25 @@ describe('GitHub refuses', () => {
     await polls(t, 2);
     assert.deepEqual([t.columnNow('init'), t.needsYou('init')], ['In Progress', []]);
     assert.match(t.events(), /KAN-1 watch: note — GitHub fails on this card.*502/);
+  });
+
+  test('to be reached for 15 minutes: the user is asked once, with the last error', async () => {
+    const t = await finishedProject();
+    t.setGh({ openSays: 'HTTP 502: Bad Gateway' });
+    await polls(t, 6);
+    assert.deepEqual(t.needsYou('init'), []);
+    writeFileSync(t.clockFile, String(15 * MIN));
+    await polls(t, 6);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init').length], ['Blocked', 1]);
+    const [asked] = t.needsYou('init');
+    assert.match(asked, /temper could not go on with the pull request of this project: it failed 7 times in a row/);
+    assert.ok(asked.includes('HTTP 502: Bad Gateway') && asked.includes(goOn('Put that right')), asked);
+    await t.move('init', 'Ready');
+    await poll(t);
+    assert.deepEqual([t.columnNow('init'), t.needsYou('init').length], ['In Progress', 1]);
+    t.setGh({ openSays: null });
+    await poll(t);
+    await assertOneFollowed(t);
   });
 
   test('a push to the project branch: the user is asked, and nothing is opened', async () => {

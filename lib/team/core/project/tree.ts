@@ -18,7 +18,7 @@ type Tested = { mustWaitFor: Card[]; mayName: Card[]; hasStarted: boolean };
 // No condition here may depend on a column that temper's own question changes, or the question comes again and again.
 export function treeProblems(cards: Card[]): TreeProblem[] {
   const projects = cards.filter(
-    (card) => card.type === 'initiative' && isInGo(card) && (hasWork(card, cards) || endsWithoutQaCard(card, cards)),
+    (card) => card.type === 'initiative' && isInGo(card) && (hasWork(card, cards) || canNeverEnd(card, cards)),
   );
   const epics = cards.filter((card) => card.type === 'epic' && hasWork(card, cards));
   return [
@@ -121,10 +121,13 @@ function hasWork(top: Card, cards: Card[]): boolean {
   );
 }
 
-// It would never be over, and nobody would hear of it.
-function endsWithoutQaCard(initiative: Card, cards: Card[]): boolean {
+// Without a question, nobody would hear of it once all of its work is done.
+function canNeverEnd(initiative: Card, cards: Card[]): boolean {
   const isDesigned = initiative.labels.includes(LABEL.designed);
-  return isDesigned && ticketsBelow(initiative, cards).length > 0 && qaCardOf(initiative, cards) === null;
+  if (!isDesigned || ticketsBelow(initiative, cards).length === 0) return false;
+  const epics = childrenOf(initiative, cards).filter((card) => card.type === 'epic' && isNotDone(card));
+  const isNeverDone = (epic: Card) => cardsBelow(epic, cards).length === 0 || lacksQaCard(epic, cards);
+  return qaCardOf(initiative, cards) === null || epics.some(isNeverDone);
 }
 
 const hasStarted = (top: Card, cards: Card[]): boolean =>

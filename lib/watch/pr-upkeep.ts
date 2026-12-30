@@ -9,6 +9,7 @@ import { COLUMN, LABEL } from '../workflow.ts';
 import { redactedCardLink } from './card-link.ts';
 import { baseOnGithub, isInPausedProject } from './project-branch.ts';
 import { followBase } from './pull-request-base.ts';
+import { failedAgain, isLasting, type Failure } from './lasting-failure.ts';
 import { firstLine } from './text.ts';
 import type { PullRequestOptions } from './options.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
@@ -21,13 +22,6 @@ import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { postReplies, prComments } from './pr-comments.ts';
 import { answerSeenComments } from './seen-comments.ts';
 import { refreshTimeAndCost } from './time-entries.ts';
-
-// The same upkeep failure this many times in a row, over at least this long, Blocks the PR's card: a token that
-// can't read what upkeep needs never heals itself, and a GitHub outage this long is worth a look anyway.
-const UPKEEP_TRIES = 5;
-const UPKEEP_FAILING_MS = 15 * 60_000;
-
-type Failure = NonNullable<PrRecord['failure']>;
 
 // Each PR and each land is on its own: an error anywhere in one (gh, git, a card gone from Kaneo) is noted, and the
 // cycle goes on to the next.
@@ -176,12 +170,9 @@ const isBeingBuilt = ({ build }: Memo, rec: PrRecord) => build?.card.id === rec.
 const waitsForTeam = ({ finishedCards, stoppedCards }: Memo, { cardId, phase }: PrRecord) =>
   phase === 'building' && (finishedCards.has(cardId) || stoppedCards.has(cardId));
 
-const isLasting = ({ count, since }: Failure, now: number) => count >= UPKEEP_TRIES && now - since >= UPKEEP_FAILING_MS;
-
 // Noted once for each streak: the record has the count.
 async function upkeepFailed(o: CycleOptions, m: Memo, ctx: Ctx, prs: PrStore, rec: PrRecord, message: string) {
-  const before = rec.failure?.message === message ? rec.failure : { count: 0, since: o.now() };
-  const failure = { message, count: before.count + 1, since: before.since, blocked: !!rec.failure?.blocked };
+  const failure = { ...failedAgain(rec.failure, message, o.now()), blocked: !!rec.failure?.blocked };
   prs.update(rec.cardId, { failure });
   if (failure.blocked) return;
   if (failure.count === 1) o.post(`watch: note — upkeep of ${rec.url} failed: ${message}`);

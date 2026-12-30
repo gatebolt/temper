@@ -13,6 +13,7 @@ import type { PrComment } from '../team/core/types.ts';
 import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
+import type { Failure } from './lasting-failure.ts';
 import type { WatchSettings } from './settings.ts';
 import type { StopSteps } from './stop-steps.ts';
 
@@ -141,6 +142,8 @@ export type Memo = {
   // By card id: the mistakes in a project's tree that are to be asked about on that card, as JSON, and since when temper
   // has seen them.
   treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>;
+  // By card id of an Initiative: the failure of its last looks, which keeps it from its pull request into main.
+  projectFailures: Map<string, Failure>;
   // The ids of blockers that were deleted or archived, so that Kaneo is asked once.
   goneBlockers: Set<string>;
   claudeMissingSince: number | null;

@@ -182,6 +182,7 @@ export function memoOf(opts: WatchOptions): Memo {
       claudeHold: null,
       toldToWait: new Map(),
       treeMistakes: new Map(),
+      projectFailures: new Map(),
       goneBlockers: new Set(),
       claudeMissingSince: null,
       blockedCursor: new Map(),

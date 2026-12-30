@@ -21,10 +21,12 @@ import { COLUMN, isInPausedTree, treeOf } from '../workflow.ts';
 import { block } from './block.ts';
 import { redactedCardLink } from './card-link.ts';
 import { isFollowed } from './card-speaker.ts';
-import { onCard, unlessItFails } from './forbidden.ts';
+import { isForbidden, onCard, unlessItFails } from './forbidden.ts';
 import { lastPullRequest } from './last-pull-request-facts.ts';
+import { failedAgain, isLasting } from './lasting-failure.ts';
 import { nameOfProjectBranch, projectBranchOf } from './project-branch.ts';
 import { refresh } from './sub-tickets.ts';
+import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type OnProject = { o: CycleOptions; m: Memo; ctx: Ctx; prs: PrStore; initiative: Card };
@@ -40,8 +42,24 @@ export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx): Promise<vo
   for (const initiative of ctx.cards.filter((card) => isToLookAt(card, ctx.cards))) {
     if (o.signal?.aborted) return;
     await onCard(o, initiative.ticket, () =>
-      unlessItFails(o, initiative, () => lookAtProject({ o, m, ctx, prs, initiative })),
+      unlessItFails(o, initiative, () => askIfItLasts({ o, m, ctx, prs, initiative }, lookAtProject)),
     );
+  }
+}
+
+async function askIfItLasts(on: OnProject, look: (on: OnProject) => Promise<void>): Promise<void> {
+  const { o, m, initiative } = on;
+  try {
+    await look(on);
+    m.projectFailures.delete(initiative.id);
+  } catch (err) {
+    if (isForbidden(err)) throw err;
+    const failure = failedAgain(m.projectFailures.get(initiative.id), firstLine(err), o.now());
+    m.projectFailures.set(initiative.id, failure);
+    if (!isLasting(failure, o.now())) throw err;
+    const what = `temper could not go on with the pull request of this project: it failed ${failure.count} times in a row`;
+    await ask(on, projectCannotGoOn(withDetails(what, [failure.message]), 'Put that right'));
+    m.projectFailures.delete(initiative.id);
   }
 }
 
@@ -76,18 +94,27 @@ async function listedAgain(on: OnProject): Promise<{ again: OnProject; isOver: b
 // temper may have opened it and never heard so, or have lost its record of it.
 async function followAgain(on: OnProject, isOver: boolean): Promise<PrRecord | 'ended' | null> {
   const { m, initiative } = on;
-  const lookedIn = m.lookedForPullRequest.get(initiative.id);
-  const isLookedAt = lookedIn === null || lookedIn === initiative.column;
-  if (!isOver && (isLookedAt || !hasPrLine(initiative))) return null;
+  if (!isOver && !mayHavePullRequest(on)) return null;
   const found = pullRequestOnGithub(on);
-  if (found === null || (found.state !== 'open' && (await isEndDealtWith(on, found)))) {
-    if (lookedIn !== null) m.lookedForPullRequest.set(initiative.id, initiative.column);
-    return null;
+  if (found?.state === 'open') return follow(on, found, phaseOf(found, initiative));
+  // Before the project is over, one without temper's link was the user's own, and its end is not the project's.
+  const mayEndProject = isOver || hasPrLine(initiative);
+  if (found !== null && mayEndProject && !(await isEndDealtWith(on, found))) {
+    remember(on, found, 'ci');
+    return 'ended';
   }
-  if (found.state === 'open') return follow(on, found, phaseOf(found, initiative));
-  remember(on, found, 'ci');
-  return 'ended';
+  if (!isEndKnown(on)) m.lookedForPullRequest.set(initiative.id, initiative.column);
+  return null;
 }
+
+// Once for each column, as this is asked at every poll.
+function mayHavePullRequest(on: OnProject): boolean {
+  const { o, m, ctx, initiative } = on;
+  if (isEndKnown(on) || m.lookedForPullRequest.get(initiative.id) === initiative.column) return false;
+  return hasPrLine(initiative) || projectBranchOf(o, ctx, initiative) !== null;
+}
+
+const isEndKnown = ({ m, initiative }: OnProject): boolean => m.lookedForPullRequest.get(initiative.id) === null;
 
 function pullRequestOnGithub({ o, ctx, initiative }: OnProject): Found | null {
   const { host } = ctx;
@@ -104,8 +131,9 @@ function pullRequestOnGithub({ o, ctx, initiative }: OnProject): Found | null {
 }
 
 // The Initiative has moved for it already: what the user then does with the card is a new start.
-async function isEndDealtWith({ o, m, ctx, initiative }: OnProject, { state, url }: Found): Promise<boolean> {
-  if (m.lookedForPullRequest.get(initiative.id) === null) return true;
+async function isEndDealtWith(on: OnProject, { state, url }: Found): Promise<boolean> {
+  if (isEndKnown(on)) return true;
+  const { o, ctx, initiative } = on;
   const note = endedNote(state === 'merged' ? 'merged' : 'closed', url);
   const comments = await ctx.board.comments(initiative);
   return comments.some(({ userId, content }) => userId === botId(o) && content.split('\n').includes(note));
@@ -173,8 +201,10 @@ async function openOrMarkReady(
   branch: string,
   rec: PrRecord | null,
 ): Promise<Pick<PrRecord, 'number' | 'url'> | null> {
-  const { ctx, initiative } = on;
+  const { m, ctx, initiative } = on;
   const { host, main } = ctx;
+  // So that it is looked for again when its reply is lost, also when a card is added before the next poll.
+  if (rec === null) m.lookedForPullRequest.delete(initiative.id);
   const text = lastPullRequest(on.o, ctx, initiative);
   try {
     if (rec === null) return host.openPr({ head: branch, base: main, ...text });
@@ -200,12 +230,12 @@ const isStillOpen = (host: GitHost, rec: PrRecord | null): boolean =>
 // The record comes before the move: from then on upkeep does not bring the Initiative back to In Review.
 async function holdBack(on: OnProject, rec: PrRecord): Promise<void> {
   if (!isNoLongerTeamsDraft(rec) && on.initiative.column !== COLUMN.inReview) return;
-  const { number, url } = rec;
+  const { url } = rec;
   const listed = await listedAgain(on);
   if (listed === null || listed.isOver) return;
   const { o, ctx, prs } = on;
   const { initiative } = listed.again;
-  makeDraft(ctx.host, number);
+  makeDraft(listed.again, rec);
   prs.update(initiative.id, { phase: 'building', noneSeen: 0 });
   ctx.dirty = true;
   if (initiative.column === COLUMN.inReview) {
@@ -215,11 +245,14 @@ async function holdBack(on: OnProject, rec: PrRecord): Promise<void> {
   await continueStory(o, ctx.board, initiative, projectNotFinished(url));
 }
 
-function makeDraft(host: GitHost, number: number): void {
+// One that GitHub leaves ready is held back too: then only the card says that it is not finished.
+function makeDraft({ o, ctx, initiative }: OnProject, rec: PrRecord): void {
   try {
-    host.markDraft(number);
+    ctx.host.markDraft(rec.number);
   } catch (err) {
-    if (!(err instanceof DraftsUnavailable)) throw err;
+    if (err instanceof DraftsUnavailable) return;
+    if (!(err instanceof HostError) || err.kind !== 'refused' || !isStillOpen(ctx.host, rec)) throw err;
+    o.noteOnce(`${initiative.ticket} watch: note — GitHub did not make ${rec.url} a draft: ${err.message}`);
   }
 }
 
