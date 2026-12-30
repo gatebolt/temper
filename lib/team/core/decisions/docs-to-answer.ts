@@ -1,21 +1,26 @@
 import { idsOf, isSameAs } from '../docs-criteria.ts';
 import { docsAnswersIn, unansweredIn } from '../roles/docs-answers.ts';
 import type { DocsCriterion, Role } from '../types.ts';
-import { roundsOf, type CardEvent, type OfTechWriter, type PlacedRound, type Progress } from './history.ts';
-import { docsCriteriaThatCount } from './pieces.ts';
+import { isStarted, roundsOf, type CardEvent, type OfTechWriter, type PlacedRound, type Progress } from './history.ts';
+import { docsCriteriaThatCount, owningTasks } from './pieces.ts';
 
 export function docsCriteriaFor(role: Role, progress: Progress): readonly DocsCriterion[] {
   return role === 'tech-writer' ? docsCriteriaThatCount(progress) : [];
 }
 
-// Those that the plan gives them now, and those that they had answered before QA: a decision can move a failed criterion
-// to a new task, and its old failure is still not for the Engineer.
+// Those that the plan gives them now, and those that they had answered before QA, unless a task for it had begun by then.
+// A decision can move a failed criterion to a new task, and its old failure is still not for the Engineer.
 export function criteriaOfTechWriter(progress: Progress): OfTechWriter {
+  const { events } = progress;
   const given = idsOf(docsCriteriaThatCount(progress));
-  const written = roundsOf(progress.events, 'tech-writer', 'card');
+  const tasks = owningTasks(progress);
+  const written = roundsOf(events, 'tech-writer', 'card');
   return (testedAt) => {
-    const answered = written.findLast(({ at }) => at < testedAt)?.round.handoff;
-    return answered === undefined ? given : [...given, ...idsOf(docsAnswersIn(answered))];
+    const last = written.findLast(({ at }) => at < testedAt);
+    const answered = last === undefined ? [] : idsOf(docsAnswersIn(last.round.handoff));
+    const before = events.slice(0, testedAt);
+    const ofTasks = tasks.filter(({ n }) => isStarted(before, n)).flatMap(({ criteria }) => criteria);
+    return [...given, ...answered.filter((id) => !ofTasks.includes(id))];
   };
 }
 

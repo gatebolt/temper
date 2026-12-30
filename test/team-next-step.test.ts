@@ -50,6 +50,7 @@ import {
   followSplit,
   IMPORT,
   roleAfter,
+  SPLIT_AFTER_DOCS,
   SPLIT_IN_ANSWER,
 } from './helpers/split-card.ts';
 
@@ -1336,7 +1337,7 @@ test('a failed criterion that a decision moves from the Tech writer to a new tas
 
 const ANSWERED_BY_USER: CardEvent = { kind: 'user-answered', answer: 'Go on.', comments: ['m1'] };
 
-test('a criterion that fails QA again once it is of a task goes to the Engineer', () => {
+test('a criterion that a decision moved to a task goes to the Engineer when it fails QA after a Tech writer round', () => {
   const failsAgain = { ...C2_MOVES_TO_TASK_3.rounds, 'qa card r3': testedAs('fail', 'pass') };
   const { asked, events } = follow(WRITER_HAS_C2, { ...C2_MOVES_TO_TASK_3, rounds: failsAgain });
   assert.ok(asked);
@@ -1351,4 +1352,56 @@ test('the user is shown every criterion that failed QA, whoever had to fix it', 
   const failures = asked?.tried.filter(({ text }) => text.startsWith('QA'));
   assert.equal(failures?.length, 3);
   for (const { text } of failures) assert.ok(text.endsWith(`:\n${C1_FAILS}\n${C2_FAILS}`), text);
+});
+
+const CHECK_BLOCKS_AND_PLAN_CHANGES: Record<string, Outcome> = {
+  'check card r1': asksFor('tech-lead', 'K1'),
+  'check card r2': asksFor('tech-lead', 'K2'),
+  'tech-lead card r2': CHANGES_PLAN,
+  'qa card r3': testedAs('fail', 'pass'),
+};
+
+test('a criterion that fails QA once its new task is built goes to the Engineer, though the Tech writer answered it', () => {
+  const walk = follow(WRITER_HAS_C2, {
+    rounds: CHECK_BLOCKS_AND_PLAN_CHANGES,
+    newPlans: { 'tech-lead card r2': C2_IN_TASK_3 },
+  });
+  assert.deepEqual(orderAfter('tech-lead card r2', walk).slice(0, 2), ['engineer 3 r1', 'reviewer 3 r1']);
+  assert.deepEqual(orderAfter('qa card r3', walk).slice(0, 3), ['engineer card r3', 'reviewer card r3', 'merge-base']);
+  assert.deepEqual(qaFailuresIn(stepNamed('engineer card r3', walk)), [C2_FAILS]);
+});
+
+test('an old failure stays with the Tech writer when a later decision moves it, whatever plan came before it', () => {
+  const rounds = {
+    ...CHECK_BLOCKS_AND_PLAN_CHANGES,
+    'qa card r4': testedAs('fail', 'pass'),
+    'tech-lead card r3': CHANGES_PLAN,
+  };
+  const newPlans = { 'tech-lead card r2': WRITER_HAS_C2, 'tech-lead card r3': C2_IN_TASK_3 };
+  assert.deepEqual(orderAfter('tech-lead card r3', follow(WRITER_HAS_C2, { rounds, newPlans })).slice(0, 5), [
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r3',
+    'merge-base',
+    'qa card r5',
+  ]);
+});
+
+test('an old failure stays with the Tech writer when a task from before the split names the criterion too', () => {
+  const { plan, events } = SPLIT_AFTER_DOCS;
+  const tasks = [...plan.tasks, planned(3, 'Sonnet')];
+  const failed = testedAs('fail', 'pass');
+  const script: Script = {
+    rounds: { 'qa card r3': failed, 'qa card r4': failed, 'tech-lead card r5': CHANGES_PLAN },
+    newPlans: {
+      'tech-lead card r4': planWith(tasks, [forWriter('C2')]),
+      'tech-lead card r5': planWith([...tasks, { ...planned(4, 'Sonnet'), criteria: ['C2'] }]),
+    },
+  };
+  assert.deepEqual(orderAfter('tech-lead card r5', follow(plan, script, events)).slice(0, 4), [
+    'engineer 4 r1',
+    'reviewer 4 r1',
+    'tech-writer card r4',
+    'merge-base',
+  ]);
 });

@@ -139,12 +139,16 @@ export function criteriaThatCount(progress: Progress, onCard: readonly string[])
 // Those that the Tech writer owns. An older plan can have text that only looks like the section for them, so a task that
 // is still built keeps what it names.
 export function docsCriteriaThatCount(progress: Progress): readonly DocsCriterion[] {
+  const ofTasks = owningTasks(progress).flatMap(({ criteria }) => criteria);
+  const elsewhere = [...ofTasks, ...criteriaLeftOut(progress)];
+  return (progress.plan?.docsCriteria ?? []).filter(({ id }) => !elsewhere.includes(id));
+}
+
+export function owningTasks(progress: Progress): PlanTask[] {
   const { plan, events } = progress;
   const split = splitIn(events);
   const pieces = split && { split, planned: plannedPieces(events, split, { withNext: false }), progress };
-  const ofTasks = tasksThatOwn(plan?.tasks ?? [], pieces).flatMap(({ criteria }) => criteria);
-  const elsewhere = [...ofTasks, ...criteriaLeftOut(progress)];
-  return (plan?.docsCriteria ?? []).filter(({ id }) => !elsewhere.includes(id));
+  return tasksThatOwn(plan?.tasks ?? [], pieces);
 }
 
 // Each with only the criteria that it owns. Nobody builds a dropped task. What a piece still had open at the split is
