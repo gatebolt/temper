@@ -60,7 +60,7 @@ describe('a card that the Tech lead splits', { concurrency: 1 }, () => {
     });
     await untilRole(t, 'engineer 1');
     const [, second] = notesOf(t, 'tech-lead card');
-    assert.match(second, /^Handoff refused:\n[^]*\nwhy: split: C1 is there twice, and each criterion is in one piece$/);
+    assert.match(second, /^Handoff refused:\n[^]*\nwhy: 2 problems: \(1\) split: C1 is there twice, and each criterion is in one piece; \(2\) split: C2 is not finished and in no piece$/);
     assert.match(progressOf(t), /- tech-lead, the whole card, round 1: /);
     assert.deepEqual([timesRan(t, 'tech-lead card'), t.needsYou('s').length], [2, 0]);
   });
