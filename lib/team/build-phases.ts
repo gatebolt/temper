@@ -23,6 +23,7 @@ import { onBase } from './on-base.ts';
 import { endRun } from './one-role-runs.ts';
 import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
+import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
@@ -129,10 +130,12 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
-  const worktree = makeWorktree(onBase(ctx, build.onTeam.base), build.names);
+  const on = onBase(ctx, build.onTeam.base);
+  const worktree = makeWorktree(on, build.names);
+  const onTeam = { ...build.onTeam, projectDesign: projectDesignFor(on, worktree) };
   return {
     phase: { kind: 'checked-out', isBaseNewer: false },
-    changes: { worktree, backup: build.startBackup(worktree, false) },
+    changes: { worktree, onTeam, backup: build.startBackup(worktree, false) },
   };
 }
 
@@ -153,16 +156,15 @@ function takeBaseForInstall(build: Build, ctx: Ctx): Advance {
   return { phase: { kind: 'checked-out', isBaseNewer: false }, changes: settings };
 }
 
-// For each merge of the base, so that the team works with the gates that its branch then has.
-function settingsOnBase(
-  { branch, onTeam, progress }: Build,
-  ctx: Ctx,
-): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
+// For each merge of the base, so that the team works with the gates and the project's design that its branch then has.
+function settingsOnBase(build: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
+  const { branch, onTeam, progress } = build;
   const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa: needsQaFile(progress.events) });
   if ('refused' in settings) {
     return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }
-  return { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates } };
+  const projectDesign = projectDesignFor(onBase(ctx, onTeam.base), worktreeOf(build));
+  return { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates, projectDesign } };
 }
 
 async function install(build: Build): Promise<Advance> {

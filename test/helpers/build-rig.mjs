@@ -55,6 +55,8 @@ export const bash = (command) => ({ bash: command });
 export const writeFile = (file, text) => ({ sh: `mkdir -p "$(dirname '${file}')" && cat > '${file}' <<'EOF'\n${text}\nEOF` });
 export const commit = (...files) => bash(`git add -f ${files.join(' ')} && git commit -qm 'feat: work'`);
 export const report = (example = 0, ...edits) => ({ report: example, edits });
+// The Architect's example on a ticket whose project has a design.
+export const FOLLOWS_PROJECT = ROLE_SPECS.architect.examples.findIndex(({ facts }) => facts.projectDesign !== null);
 const skillsOf = (role) => ROLE_SPECS[role].skills.map((skill) => ({ skill }));
 
 export const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `### Task ${i + 1}: Write ${code}

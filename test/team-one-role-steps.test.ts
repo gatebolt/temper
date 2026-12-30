@@ -258,7 +258,7 @@ describe('the ways on that temper offers for a run without a pull request', () =
     ['something to put right', stopped('It broke.', RUN), GO_ON],
     ['a run that could not start', notStarted('No repo.'), ['Build it with temper']],
     ['a folder in the way', worktreeFolderTaken('/a/folder'), ['Build it with temper']],
-    ['a place that is lost', leftToUser('It is gone.', RUN), ['Build it with temper']],
+    ['a place that is lost', leftToUser('It is gone.', RUN, null), ['Build it with temper']],
   ] as const) {
     test(`after ${what}: none needs its branch or a new card`, () => {
       const offered = withoutBranchChoices(needs);
@@ -287,6 +287,7 @@ describe('what the Architect of a project is told', () => {
       base: 'project/KAN-1-ship-it',
       cardType: 'project',
       docsOnly: false,
+      projectDesign: null,
       note: null,
       notePath: null,
       retryNotes: [],

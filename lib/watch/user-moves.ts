@@ -152,7 +152,7 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
   const branch = place?.branch ?? cardNames(card).branch;
-  const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(card, branch);
+  const cannot = (await whyNothingIsLeft(o, ctx, card, comments)) ?? (await noWorkOfTeam(o, ctx, card, branch));
   await holdOrBlock(o, m, ctx, card, { cannot });
 }
 
@@ -162,7 +162,7 @@ function canSubTicketFree({ subTickets, cards }: Ctx, card: Card, wayOn: ReturnT
 
 // For a card that stopped and was never told why.
 async function sayNothingIsLeft(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, comments: readonly Comment[]) {
-  const cannot = whyNothingIsLeft(o, ctx, card, comments);
+  const cannot = await whyNothingIsLeft(o, ctx, card, comments);
   if (cannot === null) return;
   await endLastBuild(o, ctx, card);
   await holdOrBlock(o, m, ctx, card, { cannot });

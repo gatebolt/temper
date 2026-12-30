@@ -9,6 +9,11 @@ export function onBase({ clone, host, projectId, main }: Ctx, base: string): OnB
   return { clone, host, projectId, base, isInProject: base !== main };
 }
 
+// Null when the card lands on main.
+export function projectBranchIn({ base, isInProject }: Pick<OnBase, 'base' | 'isInProject'>): string | null {
+  return isInProject ? base : null;
+}
+
 export function kindOfPr({ base, isInProject }: Pick<OnBase, 'base' | 'isInProject'>): KindOfTicketPr {
   return isInProject ? { kind: 'project-ticket', base } : { kind: 'ticket' };
 }

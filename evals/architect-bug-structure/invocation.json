@@ -9,6 +9,7 @@
     "base": "main",
     "cardType": "bug",
     "docsOnly": false,
+    "projectDesign": null,
     "note": null,
     "retryNotes": [
       {

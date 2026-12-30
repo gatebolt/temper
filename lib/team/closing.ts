@@ -28,7 +28,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
-import { onBase } from './on-base.ts';
+import { onBase, projectBranchIn } from './on-base.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { workerOf, type AtWork } from './round.ts';
@@ -83,15 +83,17 @@ function folderToKeepThemIn({ worktree }: Build): string | null {
   return worktree?.trustedPath() ?? null;
 }
 
-function withCommitsKept(build: Build, needs: NeedsYou): NeedsYou {
+function withCommitsKept(build: Build, ctx: Ctx, needs: NeedsYou): NeedsYou {
   switch (needs.wayOn) {
     case 'answer':
       return keepBothFirst(needs, build.branch, folderToKeepThemIn(build));
     case 'ready':
     case 'sub-ticket':
       return keepEverybodysCommits(build, needs.happened, needs.toPutRight);
-    case 'none':
-      return othersPushedAndLeftToUser(needs.happened, build.branch, folderToKeepThemIn(build));
+    case 'none': {
+      const projectBranch = projectBranchIn(onBase(ctx, build.onTeam.base));
+      return othersPushedAndLeftToUser(needs.happened, build.branch, folderToKeepThemIn(build), projectBranch);
+    }
   }
 }
 
@@ -222,7 +224,7 @@ async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: 
   const { needs: stop, pieces } = ending;
   const { o, m, card, ticket, unsaved, steps } = build;
   const { prUrl } = lastPush;
-  const needs = lastPush.othersPushed ? withCommitsKept(build, stop) : stop;
+  const needs = lastPush.othersPushed ? withCommitsKept(build, ctx, stop) : stop;
   // Once: at a later try the question can be on the card already, and its answer too.
   if (needs.wayOn === 'answer') {
     build.answersBefore ??= answersNow(await ctx.board.comments(card), o.keys.botUser()!.id);

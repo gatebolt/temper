@@ -128,8 +128,9 @@ export function stopped(happened: string, branch: string, first?: readonly strin
 }
 
 // For a card whose place temper has not kept, or will not keep.
-export function leftToUser(happened: string, branch: string): NeedsYou {
-  return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices: [finishFrom(branch), START_AGAIN] };
+export function leftToUser(happened: string, branch: string, projectBranch: string | null): NeedsYou {
+  const choices = [finishFrom(branch, projectBranch), START_AGAIN] as const;
+  return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices };
 }
 
 export function stoppedUntilMainIsRight(happened: string, branch: string, base: string): NeedsYou {
@@ -239,11 +240,16 @@ function cleanUpFirst(files: string, worktree: string, wayOn: Exclude<WayOn, 'no
   );
 }
 
-export function othersPushedAndLeftToUser(happened: string, branch: string, worktree: string | null): NeedsYou {
+export function othersPushedAndLeftToUser(
+  happened: string,
+  branch: string,
+  worktree: string | null,
+  projectBranch: string | null,
+): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.placeLost,
-    choices: [afterSteps(keepBothSteps(branch, worktree), finishFrom(branch))],
+    choices: [afterSteps(keepBothSteps(branch, worktree), finishFrom(branch, projectBranch))],
   };
 }
 

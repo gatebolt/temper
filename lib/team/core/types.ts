@@ -110,6 +110,7 @@ export type HandoffFacts = {
   note: Note | null;
   retryNotes: readonly RetryNote[]; // oldest first
   designFiles: string[] | null;
+  projectDesign: string | null; // the path of the design that the ticket's project has
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
   committedFiles: string[];
@@ -117,7 +118,10 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'note' | 'retryNotes' | 'gates'>;
+export type RoleContext = Pick<
+  HandoffFacts,
+  'cardType' | 'docsOnly' | 'projectDesign' | 'note' | 'retryNotes' | 'gates'
+>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyAbsence = { unlessGiven: readonly string[] };
@@ -206,7 +210,7 @@ export type NoteFile =
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'gates'> &
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'projectDesign' | 'gates'> &
   NoteFile &
   ReviewInput & {
     ticket: string;

@@ -165,7 +165,7 @@ function newBuild(
         ? null
         : backup(onBase(ctx, base), card, worktree, prStore(o.paths.prs), o.secrets, wasOnGithub),
     phase: { kind: 'claiming' },
-    onTeam: { ticket, slug, base, criteria, gates: settings.gates, designFiles: null },
+    onTeam: { ticket, slug, base, criteria, gates: settings.gates, designFiles: null, projectDesign: null },
     progress: { plan: null, events: [] },
     openRound: null,
     isWorkSaved: false,

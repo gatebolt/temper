@@ -102,7 +102,7 @@ export function workerOf({ step, failedTries }: AtWork): string {
 }
 
 function invocationFor(
-  { ticket, slug, base, gates }: CardOnTeam,
+  { ticket, slug, base, gates, projectDesign }: CardOnTeam,
   step: RoleStep,
   failedTries: readonly PlacedTry[],
 ): Invocation {
@@ -117,6 +117,7 @@ function invocationFor(
     gates,
     cardType: step.builtAs.type,
     docsOnly: step.builtAs.docsOnly,
+    projectDesign,
     task,
     round,
     sessionId,

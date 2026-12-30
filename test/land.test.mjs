@@ -941,6 +941,19 @@ describe('a card that temper no longer holds, as after a restart, is left to the
     });
   }
 
+  test("on a project's ticket, for the project branch", async () => {
+    const t = await setup({ kind: 'project', gates: CARD_ONLY });
+    assert.ok((await needsYouOf(t)).includes(`open one into ${PROJECT}\n`));
+  });
+
+  test("on a project's ticket too when others have pushed", async () => {
+    const t = await setup({ kind: 'project' });
+    pushFromClone(t);
+    pushSomebodysCommit(t);
+    commitFile(t.worktree, 'ours.txt', 'ours\n', 'our last commit');
+    assert.ok((await needsYouOf(t)).includes(`open one into ${PROJECT}\n`));
+  });
+
   test('when others have pushed, after the commands that keep both', async () => {
     const t = await setup();
     pushFromClone(t);

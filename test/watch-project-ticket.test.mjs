@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, test } from 'node:test';
+import { afterEach, describe, test } from 'node:test';
 import { prStore } from '../lib/prs.ts';
-import { BRANCH, commit, GATE, HANG, teamScript, writeFile } from './helpers/build-rig.mjs';
+import { bash, BRANCH, commit, FAILS, FOLLOWS_PROJECT, GATE, GOOD_WORK, HANG, report, teamScript, writeFile } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
+import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { filesAt, inColumn, pullRequests, rolesThatRan, roleStarted, stopWatchers, TEAM, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { git, lastQaCard, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
+import { fake, git, lastQaCard, sessionTickets, setup, story } from './helpers/watch-setup.mjs';
 
 const PROJECT = 'project/KAN-2-ship-it';
 const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] };
@@ -121,4 +122,133 @@ test('a Spike in an Initiative is refused before a project branch is made', asyn
   await inColumn(t, 'Blocked', 'spike');
   assert.match(t.needsYou('spike')[0], /This card is a Spike/);
   assert.equal(projectBranches(t), '');
+});
+
+describe('a ticket that temper leaves to the user is finished on the project branch', { concurrency: 1 }, () => {
+  const ON_PROJECT = `If there is no open pull request, open one into ${PROJECT}\n`;
+  const NOTES_OUT = `git fetch origin ${PROJECT} && git restore `;
+  const isTold = (t, count) => waitFor(() => t.needsYou('s').length === count, `NEEDS YOU ${count}`);
+  function assertOnProject(t, reason) {
+    const needsYou = t.needsYou('s').at(-1);
+    assert.match(needsYou, reason);
+    assert.ok(needsYou.includes(ON_PROJECT) && needsYou.includes(NOTES_OUT), needsYou);
+  }
+  async function stoppedTicket(work) {
+    const t = await projectSetup({ script: teamScript('KAN-1', { work }) });
+    const watcher = watch(t);
+    await isTold(t, 1);
+    await watcher.stop();
+    t.opts = { ...t.opts };
+    return t;
+  }
+  function takeProgressOff(t) {
+    const { comments } = fake.state;
+    comments.splice(comments.findIndex(({ taskId, content }) => taskId === t.tasks.s.id && content.includes('**PROGRESS**')), 1);
+  }
+  function deleteBranchEverywhere(t) {
+    const clone = t.clone();
+    git(['-C', clone, 'worktree', 'remove', '--force', join(clone, '.claude', 'worktrees', 'kan-1-export-csv')]);
+    git(['-C', clone, 'branch', '-D', BRANCH]);
+    if (t.onRemote(BRANCH) !== null) inRemote(t, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+    writeFileSync(join(t.state, 'prs.json'), '[]');
+    t.setGh({ prs: [] });
+  }
+
+  test('when it has a branch from earlier work', async () => {
+    const t = await projectSetup();
+    push(t, { 'mine.txt': 'mine\n' }, 'main', 'feat/KAN-1-mine');
+    watch(t);
+    await isTold(t, 1);
+    assertOnProject(t, /already has the branch feat\/KAN-1-mine/);
+  });
+
+  test("when its branch is gone, with the team's work", async () => {
+    const t = await stoppedTicket({ 'tech-lead card': [FAILS] });
+    deleteBranchEverywhere(t);
+    await t.move('s', 'Ready');
+    watch(t);
+    await isTold(t, 2);
+    assertOnProject(t, /is gone, and the team's work with it/);
+  });
+
+  test('when it is answered, and there is nothing to go on from', async () => {
+    const t = await stoppedTicket({ 'architect card': session(asksUser('architect')) });
+    deleteBranchEverywhere(t);
+    takeProgressOff(t);
+    await t.say('s', 'Answer: all of them');
+    watch(t);
+    await isTold(t, 2);
+    assertOnProject(t, /no work of the team to go on from/);
+  });
+
+  test('when its steps cannot be proven', async () => {
+    const report = '.scratch/kan-1-export-csv/handoffs/lost.md';
+    const work = [writeFile(NOTES, 'half done'), writeFile(report, 'x'), commit(NOTES, report), FAILS];
+    const t = await stoppedTicket({ 'architect card': work });
+    takeProgressOff(t);
+    rmSync(join(t.state, 'cards', 'KAN-1.story.json'));
+    await t.move('s', 'Ready');
+    watch(t);
+    await isTold(t, 2);
+    assertOnProject(t, /temper could not go on with the card: the branch has code, but no step/);
+  });
+});
+
+describe("a ticket of a project that has a design", { concurrency: 1 }, () => {
+  const DESIGN = '.scratch/kan-2-ship-it/design.md';
+  const DESIGN_TEXT = 'People are kept in one file.\n';
+  const DESIGNS = [...GOOD_WORK['architect card'].slice(0, -1), report(FOLLOWS_PROJECT)];
+  const toldTo = (t) => rolesThatRan(t).filter((_, i) => t.prompts()[i].includes(`The project's design is at \`${DESIGN}\`.`));
+  async function ticketOf(work, files = { [DESIGN]: DESIGN_TEXT }) {
+    const t = await projectSetup({ script: teamScript('KAN-1', { work }) });
+    push(t, { 'project.txt': 'of the project\n', ...files }, 'main', PROJECT);
+    return t;
+  }
+  async function restarted(t, watcher) {
+    await watcher.stop();
+    t.opts = { ...t.opts };
+    await t.move('s', 'Ready');
+    watch(t);
+  }
+
+  test("is built by it: a change of it is refused once, and the pull request doesn't show it", async () => {
+    const changesIt = session(...DESIGNS.slice(0, -1), writeFile(DESIGN, 'People are kept in memory.'), commit(DESIGN), DESIGNS.at(-1));
+    const putsItBack = session(bash(`git checkout -q origin/${PROJECT} -- ${DESIGN} && git commit -qm 'docs: put it back'`), DESIGNS.at(-1));
+    const t = await ticketOf({ 'architect card': [changesIt, putsItBack] });
+    watch(t);
+    await waitFor(() => recordOf(t)?.phase === 'ci', 'the ticket to land');
+    assert.deepEqual(rolesThatRan(t), ['architect card', ...TEAM]);
+    assert.deepEqual(toldTo(t), ['architect card', 'architect card', 'tech-lead card', 'check card']);
+    assert.match(t.comment('s', 'NOTES'), /it changed, but a ticket leaves the project's design as it is/);
+    assert.equal(inRemote(t, 'show', `${BRANCH}:${DESIGN}`), DESIGN_TEXT.trim());
+    assert.doesNotMatch(inRemote(t, 'diff', '--name-only', `${PROJECT}...${BRANCH}`), /\.scratch/);
+  });
+
+  test('hears of it once the project branch is merged in, when it started before', async () => {
+    const t = await ticketOf({ 'check card': [HANG] }, {});
+    watch(t);
+    await roleStarted(t, 'tech-lead card');
+    push(t, { [DESIGN]: DESIGN_TEXT }, PROJECT);
+    await roleStarted(t, 'check card');
+    assert.deepEqual(toldTo(t), ['check card']);
+  });
+
+  test('hears of it after a restart in the middle of its first step', async () => {
+    const t = await ticketOf({ 'architect card': LEAVES_WORK }, {});
+    const watcher = watch(t);
+    await draftOpened(t);
+    push(t, { [DESIGN]: DESIGN_TEXT }, PROJECT);
+    await restarted(t, watcher);
+    await waitFor(() => rolesThatRan(t).length === 2, 'the Architect to go on');
+    assert.deepEqual(toldTo(t), ['architect card']);
+  });
+
+  test('still knows it after a restart later on', async () => {
+    const t = await ticketOf({ 'architect card': session(...DESIGNS), 'tech-lead card': [HANG] });
+    const watcher = watch(t);
+    await roleStarted(t, 'tech-lead card');
+    await restarted(t, watcher);
+    await waitFor(() => rolesThatRan(t).length === 3, 'the Tech lead to go on');
+    assert.deepEqual(toldTo(t), ['architect card', 'tech-lead card', 'tech-lead card']);
+  });
 });

@@ -32,6 +32,7 @@ function invocation(role: Role, noteFile: NoteFile): Invocation {
     base: 'main',
     cardType: 'story',
     docsOnly: false,
+    projectDesign: null,
     gates: STORY_FACTS.gates,
     ...noteFile,
   };

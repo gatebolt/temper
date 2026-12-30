@@ -1,4 +1,4 @@
-import { designPath } from '../card-files.ts';
+import { designPath, projectDesignPath } from '../card-files.ts';
 import { DASH } from '../line-format.ts';
 import { hasNoDesign, NEW_CARD } from '../retry-note.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, Note, RoleContext, RoleSpec } from '../types.ts';
@@ -12,6 +12,7 @@ const KEYS: readonly KeyRule[] = [
   { key: 'design', shape: 'value', required: true },
   { key: 'files', shape: 'value', required: true, valueFormat: COUNT },
 ];
+const PROJECT_DESIGN: KeyRule = { key: 'project-design', shape: 'value', required: true, choices: ['followed'] };
 
 const TITLE_AND_WORK = new RegExp(`^(.+?) ${DASH} (.+)$`);
 const NEW_CARD_KEY: KeyRule = {
@@ -28,9 +29,10 @@ export function newCardIn({ role, fields }: Pick<DoneHandoff, 'role' | 'fields'>
 }
 
 function keys(context: RoleContext): readonly KeyRule[] {
-  const { note } = context;
+  const { note, projectDesign } = context;
   if (isAboutPlace(note)) return [ANSWER];
-  const answerKeys = isAnswered(note) && hasNoDesign(context) ? [ANSWER] : withAnswer(KEYS, note);
+  const designKeys = projectDesign === null ? KEYS : [...KEYS, PROJECT_DESIGN];
+  const answerKeys = isAnswered(note) && hasNoDesign(context) ? [ANSWER] : withAnswer(designKeys, note);
   return note?.reason === 'decision-needed' && note.mayMakeCard ? [...answerKeys, NEW_CARD_KEY] : answerKeys;
 }
 
@@ -38,6 +40,12 @@ function keys(context: RoleContext): readonly KeyRule[] {
 function halfDesignProblem({ design, files }: Fields): string | null {
   if ((design === undefined) === (files === undefined)) return null;
   return `${design === undefined ? 'design' : 'files'} is missing: give design and files together, or neither`;
+}
+
+// Only an answer may leave it out, so only an answer can give a design without it.
+function unsaidProblem({ design, 'project-design': followed }: Fields, { projectDesign }: HandoffFacts): string | null {
+  if (projectDesign === null || design === undefined || followed !== undefined) return null;
+  return 'project-design is missing: give "project-design: followed" with the design, or ask the user';
 }
 
 const designFacts: HandoffFacts = {
@@ -58,6 +66,19 @@ const designHandoff = [
   'done',
   '',
 ].join('\n');
+
+const designInProjectHandoff = [
+  'from: architect',
+  'to: watcher',
+  'about: the whole card, round 1',
+  "summary: Designed the CSV export: four files, with the rows read through the project's store.",
+  `design: ${designPath('export-csv')}`,
+  'files: 4',
+  'project-design: followed',
+  'done',
+  '',
+].join('\n');
+const inProjectFacts: HandoffFacts = { ...designFacts, projectDesign: projectDesignPath('project/KAN-1-ship-it') };
 
 const designQuestion: Note = {
   from: 'engineer',
@@ -187,7 +208,7 @@ export const architect: RoleSpec = {
   skills: ['mattpocock-skills:codebase-design'],
   findingPrefix: null,
   keys,
-  validate: ({ fields }) => halfDesignProblem(fields),
+  validate: ({ fields }, facts) => halfDesignProblem(fields) ?? unsaidProblem(fields, facts),
   examples: [
     { text: designHandoff, facts: designFacts, task: 'card', round: 1 },
     { text: answerHandoff, facts: { ...designFacts, note: designQuestion }, task: 'card', round: 1 },
@@ -197,5 +218,6 @@ export const architect: RoleSpec = {
     { text: placeHandoff, facts: { ...designFacts, note: placeQuestion }, task: 'card', round: 3 },
     { text: answerOnBugHandoff, facts: { ...bugFacts, note: questionOnBug }, task: 'card', round: 1 },
     { text: decisionOnBugHandoff, facts: { ...bugFacts, note: fileNeededOnBug }, task: 'card', round: 2 },
+    { text: designInProjectHandoff, facts: inProjectFacts, task: 'card', round: 1 },
   ],
 };

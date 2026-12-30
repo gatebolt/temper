@@ -6,7 +6,7 @@ import { HostError } from '../lib/githost/host-error.ts';
 import { readStopSteps } from '../lib/watch/stop-steps.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
-import { bash, commit, GATE, HANG, report, writeFile } from './helpers/build-rig.mjs';
+import { bash, commit, FOLLOWS_PROJECT, GATE, HANG, report, writeFile } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { fakeBin } from './helpers/fake-bin.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
@@ -146,7 +146,7 @@ describe('an Initiative is designed before its first ticket', { concurrency: 1 }
     const ownDesign = '.scratch/kan-3-export-csv/design.md';
     const t = await designed({ script: {
       'KAN-1 architect card': [DESIGNS],
-      'KAN-3 architect card': [session(writeFile(ownDesign, designText('x')), commit(ownDesign), report())],
+      'KAN-3 architect card': [session(writeFile(ownDesign, designText('x')), commit(ownDesign), report(FOLLOWS_PROJECT))],
       'KAN-3 tech-lead card': [HANG],
     } });
     await pollUntil(t, () => sessionTickets(t).length === 3, 'the Tech lead of the ticket to start');
@@ -203,6 +203,7 @@ describe('an Initiative is designed before its first ticket', { concurrency: 1 }
     const t = await designed({ cards });
     assert.deepEqual(sessionTickets(t), ['KAN-3']);
     assert.equal(designOnGithub(t), null);
+    assert.doesNotMatch(t.prompts()[0], /project's design|project-design/);
   });
 });
 

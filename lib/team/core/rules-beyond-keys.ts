@@ -4,7 +4,7 @@ import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
-import { projectDesignRules } from './project/design-rules.ts';
+import { keepToProjectRule, projectDesignRules } from './project/design-rules.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
@@ -296,6 +296,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     if (isAboutPlace(invocation.note)) return lookRule(invocation);
     return paragraphs(
       ...(invocation.cardType === 'project' ? projectDesignRules(invocation) : []),
+      keepToProjectRule('architect', invocation),
       isAnswered(invocation.note) && hasNoDesign(invocation) ? ANSWER_WITHOUT_DESIGN_RULE : designRules(invocation),
       decisionRule(invocation),
       changesForAnswerRule(invocation),
@@ -304,6 +305,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
   'tech-lead': (invocation) =>
     paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
+      keepToProjectRule('tech-lead', invocation),
       isAboutFullTask(invocation.note)
         ? SPLIT_TASK_RULE
         : answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
@@ -346,9 +348,10 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       levelAndShots,
     );
   },
-  check: ({ gates, base, retryNotes, slug, docsOnly }) =>
+  check: ({ gates, base, retryNotes, slug, docsOnly, projectDesign }) =>
     paragraphs(
       docsOnly ? CHECK_OF_DOCS_ONLY_RULE : '',
+      keepToProjectRule('check', { projectDesign, docsOnly }),
       criteriaRule(retryNotes),
       changesAskedForRule({ slug, docsOnly }),
       movedWorkRule({ retryNotes }),

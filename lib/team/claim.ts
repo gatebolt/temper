@@ -18,6 +18,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { lostBranch } from './lost-work.ts';
+import { onBase, projectBranchIn } from './on-base.ts';
 import { factsOfRun } from './one-role-runs.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { endLastBuild, holdOrBlock, restoreCard } from './restored-card.ts';
@@ -96,7 +97,7 @@ async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promis
 async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   const facts = await factsOrProblem(o, ctx, card);
   if ('happened' in facts || isOneRoleCard(card)) return facts;
-  return lostBranch(o, ctx, card, await ctx.board.comments(card)) ?? facts;
+  return (await lostBranch(o, ctx, card, await ctx.board.comments(card))) ?? facts;
 }
 
 async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
@@ -123,9 +124,12 @@ async function repoFactsOrProblem(
 ): Promise<CardFacts | NeedsYou> {
   ctx.host.fetch();
   if (isOneRoleCard(card)) return factsOfRun(o, ctx, card);
-  const branch = existingBranch(ctx, card);
-  if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
   const base = await baseOf(o, ctx, card);
+  const branch = existingBranch(ctx, card);
+  if (branch !== null) {
+    const happened = `This card already has the branch ${branch}, from earlier work.`;
+    return leftToUser(happened, branch, projectBranchIn(onBase(ctx, base)));
+  }
   const settings = readRepoSettings(ctx.host, base, { needsQa: !builtAs(card)?.docsOnly });
   if ('refused' in settings) return notStarted(withDetails('The repo is not ready for temper', [settings.refused]));
   return { names: cardNames(card), criteria, settings, base };

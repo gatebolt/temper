@@ -13,7 +13,8 @@ import type { Walk } from './core/decisions/walk-the-chain.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Refusal } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
-import type { OnBase } from './on-base.ts';
+import { projectBranchIn, type OnBase } from './on-base.ts';
+import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
 
@@ -53,7 +54,9 @@ export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromG
   if (takesFromGithub) worktree.takeFromGithub();
   const reports = branchReports(worktree, slug);
   const walk = walkBy(reports);
-  if ('refused' in walk) return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch) };
+  if ('refused' in walk) {
+    return { cannot: leftToUser(`${CANNOT_GO_ON}: ${walk.refused}.`, branch, projectBranchIn(on)) };
+  }
   // A split card keeps the criteria that it was split by, whatever the card says since then.
   const isSplit = splitIn(walk.progress.events) !== null;
   const criteria = isSplit ? criteriaThatCount(walk.progress, []) : criteriaOnCard(card);
@@ -66,7 +69,9 @@ export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromG
   }
   putPlanningBack(worktree, names, walk);
   const { gates, install: installCommand } = settings;
-  const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles: walk.designFiles };
+  const { designFiles } = walk;
+  const projectDesign = projectDesignFor(on, worktree);
+  const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles, projectDesign };
   return { onTeam, worktree, walk, reports, installCommand };
 }
 

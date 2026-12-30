@@ -63,6 +63,7 @@ const START_AGAIN: Choice = {
 };
 const NOTES_OUT =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+const PROJECT = 'project/KAN-1-ship-it';
 const FINISH_FROM: Choice = {
   want: 'Finish it yourself',
   steps: [
@@ -633,8 +634,8 @@ test('a session that died with no error says so', () => {
   );
 });
 
-function runFirstCommand(folder: string): void {
-  const [{ steps }] = stops.leftToUser('It failed.', BRANCH).choices;
+function runFirstCommand(folder: string, projectBranch: string | null = null): void {
+  const [{ steps }] = stops.leftToUser('It failed.', BRANCH, projectBranch).choices;
   const command = /`(git [^`]*)`/.exec(steps[1])?.[1] ?? '';
   execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
 }
@@ -675,6 +676,35 @@ test('a file that main has since moved out of .scratch/ does not conflict once t
   git(clone, 'commit', '-q', '-m', 'take the notes out');
   git(clone, 'merge', '-q', '-m', 'merge main', 'FETCH_HEAD');
   assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD'), 'later.txt\nplan.md');
+});
+
+test("on a project's ticket the command leaves the project's design there, and takes only temper's notes out", () => {
+  const design = '.scratch/kan-1-ship-it/design.md';
+  const { clone, pushFiles } = cardRepo();
+  pushFiles({ [design]: 'the design\n' }, PROJECT);
+  git(clone, 'fetch', '-q', 'origin', PROJECT);
+  git(clone, 'checkout', '-q', '-b', BRANCH, 'FETCH_HEAD');
+  commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', [design]: 'ours\n' });
+  pushFiles({ 'later.txt': 'later\n' }, PROJECT);
+  runFirstCommand(clone, PROJECT);
+  git(clone, 'commit', '-q', '-m', 'take the notes out');
+  assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch'), design);
+  assert.equal(git(clone, 'show', `HEAD:${design}`), 'the design');
+});
+
+const FINISH_FROM_PROJECT: Choice = {
+  ...FINISH_FROM,
+  steps: [
+    FINISH_FROM.steps[0],
+    `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on ${PROJECT}: run \`git fetch origin ${PROJECT} && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch\`, then commit and push`,
+    'Finish the work, commit it and push it',
+    `If the pull request is a draft, mark it ready. If there is no open pull request, open one into ${PROJECT}`,
+    ...FINISH_FROM.steps.slice(4),
+  ],
+};
+
+test("a project's ticket is finished by hand on the project branch, not on main", () => {
+  assert.deepEqual(stops.leftToUser('No.', BRANCH, PROJECT).choices, [FINISH_FROM_PROJECT, START_AGAIN]);
 });
 
 const WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
@@ -745,11 +775,17 @@ test('a stop that the user can answer keeps its choices when others have pushed,
 });
 
 test('commits of others on a card whose place is lost are kept, and the rest is done in your own clone', () => {
-  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt'), {
+  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt', null), {
     happened: 'No.',
     wayOn: 'none',
     choices: [startingWith(KEEP_BOTH_IN_WORKTREE, FINISH_FROM)],
   });
+});
+
+test("commits of others on a project's ticket are kept, and the rest goes into the project branch", () => {
+  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt', PROJECT).choices, [
+    startingWith(KEEP_BOTH_IN_WORKTREE, FINISH_FROM_PROJECT),
+  ]);
 });
 
 test('any other stop has the same choices', () => {
@@ -780,7 +816,7 @@ for (const [what, stop, first] of [
 }
 
 test('a card whose place is lost is finished by hand or started again', () => {
-  assert.deepEqual(stops.leftToUser('No.', BRANCH), {
+  assert.deepEqual(stops.leftToUser('No.', BRANCH, null), {
     happened: 'No.',
     wayOn: 'none',
     built: CANNOT_TELL,
@@ -841,7 +877,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
-  leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
+  leftToUser: ['none', [null, PROJECT].map((project) => stops.leftToUser('It failed.', BRANCH, project))],
   stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH, 'main')]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
@@ -860,7 +896,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   ],
   othersPushedAndLeftToUser: [
     'none',
-    [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
+    [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt, PROJECT)),
   ],
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],

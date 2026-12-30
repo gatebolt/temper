@@ -9,6 +9,7 @@
     "base": "main",
     "cardType": "chore",
     "docsOnly": false,
+    "projectDesign": null,
     "note": {
       "from": "reviewer",
       "to": "reviewer",

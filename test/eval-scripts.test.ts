@@ -25,6 +25,7 @@ const invocation: Invocation = {
   base: 'main',
   cardType: 'story',
   docsOnly: false,
+  projectDesign: null,
   note: null,
   notePath: null,
   retryNotes: [],

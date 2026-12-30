@@ -29,6 +29,8 @@ const READS: Record<Role, readonly CardFile[]> = {
   investigator: [],
 };
 
+const READS_PROJECT_DESIGN: readonly Role[] = ['architect', 'tech-lead', 'check'];
+
 const WRITES: Partial<Record<Role, CardFile>> = { researcher: 'research', architect: 'design', 'tech-lead': 'plan' };
 
 export function scratchDir(slug: string): string {
@@ -83,10 +85,16 @@ const WRITE_PATHS: Record<CardFile, (slug: string) => string> = {
   research: (slug) => researchNotePath(slug, '<short-name>'),
 };
 
-export function cardFilesSection({ role, slug, docsOnly }: Pick<Invocation, 'role' | 'slug' | 'docsOnly'>): string {
+type ToldOfFiles = Pick<Invocation, 'role' | 'slug' | 'docsOnly' | 'projectDesign'>;
+
+export function cardFilesSection({ role, slug, docsOnly, projectDesign }: ToldOfFiles): string {
   const written = WRITES[role];
   const toRead = docsOnly ? [] : READS[role];
   const reads = toRead.map((file) => WHERE_TO_FIND[file](READ_PATHS[file](slug)));
   const writes = written === undefined ? [] : [WHERE_TO_WRITE[written](WRITE_PATHS[written](slug))];
-  return [...writes, ...reads].join(' ');
+  const isToldOfProject = projectDesign !== null && !docsOnly && READS_PROJECT_DESIGN.includes(role);
+  const ofProject = isToldOfProject
+    ? [`This card is part of a project. The project's design is at \`${projectDesign}\`.`]
+    : [];
+  return [...writes, ...reads, ...ofProject].join(' ');
 }

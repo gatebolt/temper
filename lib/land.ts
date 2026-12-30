@@ -33,7 +33,7 @@ import { temperStopped, waitsFor } from './team/core/ticket/story-changes.ts';
 import type { CardStory } from './team/core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './team/failures.ts';
 import { makeBranchFromGithub } from './team/mirror-git.ts';
-import { kindOfPr } from './team/on-base.ts';
+import { kindOfPr, projectBranchIn } from './team/on-base.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
 import { LABEL, LANDABLE } from './workflow.ts';
 import { prTitle, withTrailers } from './conventional.ts';
@@ -66,7 +66,7 @@ const firstLine = (err: unknown) => String((err as Failure).stderr || (err as Fa
 // `failure` is what the team can fix, or null.
 class Refusal extends Error {
   declare whatToDo: typeof stopped;
-  declare whatToDoAlone: typeof stopped;
+  declare whatToDoAlone: typeof leftToUser;
   declare failure: LandingFailure | null;
   constructor(
     reason: string, whatToDo = stopped, failure: LandingFailure | null = null, whatToDoAlone = leftToUser,
@@ -400,13 +400,15 @@ async function finishTicket(land: Land, branch: string, { pr, tip }: Pushed): Pr
 async function leaveToUser(
   land: Land, refusal: Refusal, branch: string | null, whyNotSent: string | null,
 ): Promise<LandResult> {
-  const { board, card, secrets, step } = land;
+  const { board, card, secrets, step, target, isInProject } = land;
   const reason = redact(refusal.message, withJsonForms(secrets()));
   const happened = notGivenToTeam(withDetails('temper could not land the card', [reason]), whyNotSent);
-  const whatToDo = land.isHeld(card) ? refusal.whatToDo : refusal.whatToDoAlone;
+  const whatToDo = (on: string) => (land.isHeld(card)
+    ? refusal.whatToDo(happened, on)
+    : refusal.whatToDoAlone(happened, on, projectBranchIn({ base: target, isInProject })));
   // Before the card is Blocked: when Kaneo fails at that, the next poll follows the pull request again and lands it.
   leaveToUserFromNowOn(land.prs, card.id);
-  await land.block(card, branch === null ? notStarted(happened) : whatToDo(happened, branch));
+  await land.block(card, branch === null ? notStarted(happened) : whatToDo(branch));
   await board.unlabel(card.id, LABEL.readyToLand);
   step('blocked', reason);
   return { ok: false, reason };
@@ -443,7 +445,8 @@ function landFailure(err: unknown, worktree: string | null):
   if (!(err instanceof HostError)) return { refusal: new Refusal(`land error: ${firstLine(err)}`) };
   if (err.kind === 'declined') return { refusal: new Refusal(`land error: ${err.message}`) };
   const keepThem = (happened: string, branch: string) => othersPushed(happened, branch, worktree);
-  const keepThemAlone = (happened: string, branch: string) => othersPushedAndLeftToUser(happened, branch, worktree);
+  const keepThemAlone = (happened: string, branch: string, projectBranch: string | null) =>
+    othersPushedAndLeftToUser(happened, branch, worktree, projectBranch);
   const reason = 'the branch on GitHub has commits that temper does not have';
   return { refusal: new Refusal(reason, keepThem, null, keepThemAlone) };
 }

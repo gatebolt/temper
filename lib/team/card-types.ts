@@ -14,6 +14,8 @@ export type CardOnTeam = {
   criteria: string[];
   gates: string[];
   designFiles: string[] | null;
+  // The path of its project's design, once that is in its branch.
+  projectDesign: string | null;
 };
 export type CardNames = { ticket: string; slug: string; branch: string };
 export type NotTaken = { cannot: string; isBranchGone: boolean };

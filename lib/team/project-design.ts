@@ -10,9 +10,10 @@ import { runGit, safeGitEnv } from '../safe-git.ts';
 import { leaveWithUser } from '../watch/block.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { LABEL } from '../workflow.ts';
+import { isRunBranch, LABEL } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build } from './build.ts';
 import { committedFile } from './card-branch.ts';
+import type { CardWorktree } from './card-types.ts';
 import { designPath, projectDesignPath } from './core/card-files.ts';
 import { stopped, withDetails } from './core/decisions/stops.ts';
 import { onBase, type ClonedRepo, type OnBase } from './on-base.ts';
@@ -27,6 +28,13 @@ function designOnGithub({ mirror }: GitHost, projectBranch: string): string | nu
 
 export function hasDesign({ host }: ClonedRepo, projectBranch: string): boolean {
   return designOnGithub(host, projectBranch) !== null;
+}
+
+// Null too for the project's own run, whose draft has the same path.
+export function projectDesignFor({ base, isInProject }: OnBase, worktree: CardWorktree): string | null {
+  if (!isInProject || isRunBranch(worktree.branch)) return null;
+  const file = projectDesignPath(base);
+  return worktree.filesAt(worktree.baseInBranch()).has(file) ? file : null;
 }
 
 // 'moved': somebody else pushed to the project branch first, so it is to be done again on the newest one.

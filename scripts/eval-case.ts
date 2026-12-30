@@ -40,6 +40,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
   docsOnly: { test: isOneOf([true, false]), is: 'true or false' },
+  projectDesign: { test: orNull(isText), is: 'null or a path' },
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
   retryNotes: {
     test: isRetryNoteList,
@@ -67,12 +68,13 @@ export function readEvalCase(file: string): EvalCase {
 }
 
 export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
-  const { slug, cardType, docsOnly, round, note, retryNotes, reviewRange, gates } = invocation;
+  const { slug, cardType, docsOnly, projectDesign, round, note, retryNotes, reviewRange, gates } = invocation;
   return {
     ...facts,
     slug,
     cardType,
     docsOnly,
+    projectDesign,
     mustChangeDocs: docsOnly && round === 1,
     isAfterCodeFinding: false,
     note,

@@ -96,6 +96,8 @@ export function readPlanning(
   worktree: CardWorktree,
 ): PlanningRead | Refusal {
   const { role, fields } = handoff;
+  const changed = role === 'architect' ? changedProjectDesign(card, worktree) : null;
+  if (changed !== null) return { refused: changed };
   // An Architect whose answer leaves the design as it is writes no design.
   if (role === 'architect' && fields.design !== undefined) {
     // Main has none of the card's own files, so a file that a task has made is still new.
@@ -108,6 +110,14 @@ export function readPlanning(
     return 'refused' in plan ? plan : { plan };
   }
   return {};
+}
+
+// Compared with the base that the branch has now, as that can have a newer design than when the round began.
+function changedProjectDesign({ projectDesign: file }: CardOnTeam, worktree: CardWorktree): string | null {
+  if (file === null) return null;
+  const ofProject = worktree.lastText(file, worktree.baseInBranch());
+  if (worktree.read(file) === ofProject && worktree.readOnDisk(file) === ofProject) return null;
+  return `${file}: it changed, but a ticket leaves the project's design as it is: put it back, and commit that`;
 }
 
 function readCardDesign(
