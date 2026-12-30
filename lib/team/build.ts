@@ -30,8 +30,8 @@ export type Phase =
   // A finished card that broke, or a stopped card, before anything is done to it.
   | { kind: 'taking-up'; what: 'fix' | 'change' | 'card' }
   | { kind: 'claimed' }
-  // `isMainNewer`: the install failed before, and what the user put right can be on main.
-  | { kind: 'checked-out'; isMainNewer: boolean }
+  // `isBaseNewer`: the install failed before, and what the user put right can be on the base.
+  | { kind: 'checked-out'; isBaseNewer: boolean }
   | { kind: 'installing'; install: Install }
   // `mayHaveFiles`: a fresh session of the same role goes on with what the last one left uncommitted.
   | { kind: 'between'; lastAtWork: string; mayHaveFiles?: true }

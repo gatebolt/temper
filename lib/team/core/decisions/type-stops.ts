@@ -1,4 +1,4 @@
-import { COLUMN, LABEL } from '../../../workflow.ts';
+import { COLUMN, LABEL, type PlaceInTree } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { builtAs, type Labelled } from './built-as.ts';
 import {
@@ -11,7 +11,7 @@ import {
 } from './choices.ts';
 import { WAY_ON } from './ways-on.ts';
 
-type BoardCard = Labelled & { isAlone: boolean; column: string };
+type BoardCard = Labelled & { place: PlaceInTree; column: string };
 
 const TREE_TYPES = new Map([
   ['epic', 'an Epic'],
@@ -32,10 +32,34 @@ const SPIKE: NeedsYou = {
   choices: SPIKE_CHOICES,
 };
 
+const WRONG_PLACES: Record<Exclude<PlaceInTree, 'alone' | 'in-project'>, { happened: string; step: string }> = {
+  'epic-without-initiative': {
+    happened: 'The Epic of this card is in no Initiative, and temper builds an Epic only as part of one.',
+    step: 'Put its Epic under an Initiative',
+  },
+  'epic-in-epic': {
+    happened:
+      'The Epic of this card is inside another Epic, and temper builds an Epic only directly under an Initiative.',
+    step: 'Move its Epic out of the other Epic, to directly under the Initiative',
+  },
+  'under-another-card': {
+    happened:
+      'This card is above or below another card that is no Epic or Initiative, ' +
+      "and temper can't tell which of them to build.",
+    step: 'Take away the link between this card and the card above or below it',
+  },
+};
+
 export function whyNotBuildable(card: BoardCard): NeedsYou | null {
-  const isPartOfTree = !card.isAlone && !TREE_TYPES.has(card.type ?? '');
-  const problem = isPartOfTree ? notYet('part of an Epic or an Initiative') : typeProblem(card);
-  return problem ?? clashProblem(card) ?? columnProblem(card.column);
+  const isTree = TREE_TYPES.has(card.type ?? '');
+  const wrongPlace = isTree ? null : placeProblem(card.place);
+  return wrongPlace ?? typeProblem(card) ?? clashProblem(card) ?? columnProblem(card.column);
+}
+
+function placeProblem(place: PlaceInTree): NeedsYou | null {
+  if (place === 'alone' || place === 'in-project') return null;
+  const { happened, step } = WRONG_PLACES[place];
+  return { happened, wayOn: WAY_ON.notBuildable, choices: [buildFromReady([step]), BUILD_IT_YOURSELF] };
 }
 
 export function typeProblem(card: Labelled): NeedsYou | null {

@@ -401,19 +401,18 @@ describe('what is offered to the team', () => {
     assert.match(t.events(), /watch: waiting — KAN \(o\/app\): mirror .* remove the mirror/);
   });
 
-  test('no Epic or Initiative that is only rolled up; a card inside one is Blocked, and they are paused and moved as before', async () => {
-    const t = await setup({ gates: GATE, cards: [
+  test('a card inside an Epic, and no Epic or Initiative that is only rolled up', async () => {
+    const t = await setup({ gates: GATE, script: { 'KAN-3 architect card': [HANG] }, cards: [
       { key: 'init', type: 'initiative', column: 'In Progress' },
       { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
       story({ parent: 'epic' }),
     ] });
-    for (let i = 0; i < 4; i++) await runCycle(t.opts);
-    assert.match(t.needsYou('s')[0], /part of an Epic or an Initiative, .* until TEMPER-110, building Epics and Initiatives, is done/);
-    assert.deepEqual([...t.needsYou('epic'), ...t.needsYou('init')], []);
-    assert.equal(t.columnNow('epic'), 'In Progress');
-    assert.equal(t.columnNow('init'), 'Blocked');
-    assert.ok(t.comments('init').some((text) => text.includes('Paused: #3 is Blocked')));
-    assert.equal(t.calls().length, 0);
+    watch(t);
+    await inColumn(t, 'In Progress', 'epic');
+    await roleStarted(t, 'architect card');
+    assert.deepEqual(t.calls().map(({ env }) => env.TEMPER_CARD), ['KAN-3']);
+    assert.deepEqual(['s', 'epic', 'init'].map((key) => t.columnNow(key)), ['In Progress', 'In Progress', 'In Progress']);
+    assert.deepEqual(['s', 'epic', 'init'].flatMap((key) => t.needsYou(key)), []);
   });
 
   test('no card that waits to land', async () => {

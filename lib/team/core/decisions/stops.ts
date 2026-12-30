@@ -131,8 +131,8 @@ export function leftToUser(happened: string, branch: string): NeedsYou {
   return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices: [finishFrom(branch), START_AGAIN] };
 }
 
-export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
-  return goesOn('redOnMain', happened, 'temper', branch, ['Put the gate right on main']);
+export function stoppedUntilMainIsRight(happened: string, branch: string, base: string): NeedsYou {
+  return goesOn('redOnMain', happened, 'temper', branch, [`Put the gate right on ${base}`]);
 }
 
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {

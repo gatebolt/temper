@@ -251,7 +251,7 @@ describe('a card whose landing stopped as main was red', { concurrency: 3 }, () 
   async function stoppedAtLanding(options) {
     const t = await finishedWithNoSessions(options);
     const card = await t.ctx.board.getCard(t.task.id);
-    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH));
+    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH, 'main'));
     return t;
   }
   async function goesOn(t) {

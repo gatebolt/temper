@@ -97,7 +97,7 @@ async function noteCommittedAfter(events) {
   const committed = [];
   const build = buildWith(events);
   Object.assign(build.worktree, {
-    path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', mainInBranch: () => 'm',
+    path: '/w', commitNote: (invocation) => committed.push(invocation), head: () => 'c', baseInBranch: () => 'm',
   });
   build.card = { ticket: 'KAN-1' };
   build.onTeam = { base: 'main', ticket: 'KAN-1', slug: 'kan-1', gates: [] };

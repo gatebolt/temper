@@ -53,7 +53,7 @@ test('a Story that a person put under a card is still Blocked, as temper builds 
   const t = await setup({ cards: [story({ column: 'In Review' }), story({ key: 'child', parent: 's' })] });
   await poll(t);
   assert.equal(t.columnNow('child'), 'Blocked');
-  assert.match(t.needsYou('child')[0], /part of an Epic or an Initiative/);
+  assert.match(t.needsYou('child')[0], /This card is above or below another card that is no Epic or Initiative/);
   assert.deepEqual(t.calls(), []);
 });
 

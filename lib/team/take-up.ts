@@ -76,9 +76,9 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
 }
 
 // The whole team needs all of the settings, and nobody has looked at them since the card was claimed.
-function whyRepoIsNotReady({ progress, branch }: Build, ctx: Ctx): NeedsYou | null {
+function whyRepoIsNotReady({ progress, branch, onTeam }: Build, ctx: Ctx): NeedsYou | null {
   if (!hasLeftDocsOnly(progress.events)) return null;
-  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa: true });
+  const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa: true });
   if (!('refused' in settings)) return null;
   return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
 }
@@ -92,10 +92,10 @@ function withCodeOfOthers({ progress, tipAtLastStop }: Build, worktree: CardWork
   return { plan: progress.plan, events: [...progress.events, { kind: 'others-committed', from, to }] };
 }
 
-// Once a round has ended, main is merged only where the steps say so.
+// Once a round has ended, the base is merged only where the steps say so.
 function whereItStopped(build: Build): Phase {
   if (build.isInstalled) return betweenSteps(build, "temper's own step");
-  return { kind: 'checked-out', isMainNewer: !build.progress.events.some((event) => 'handoff' in event) };
+  return { kind: 'checked-out', isBaseNewer: !build.progress.events.some((event) => 'handoff' in event) };
 }
 
 export function draftAgain(host: GitHost, pullRequest: PrRecord | null): PullRequestNow {

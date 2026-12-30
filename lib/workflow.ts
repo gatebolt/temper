@@ -46,17 +46,33 @@ export function separateSubTickets(all: Card[]): { cards: Card[]; subTickets: Ca
 const isSubTicket = ({ labels, type, description }: Card) =>
   labels.includes(LABEL.subTicket) || (type === null && isTextOfSubTicket(description));
 
-export function topOf(card: Card, cards: Card[]) {
+// From its parent up. Ends too when the parents form a circle.
+function cardsAbove(card: Card, cards: Card[]): Card[] {
   const byId = new Map(cards.map((c) => [c.id, c]));
-  let top = card;
-  for (const seen = new Set([top.id]); byId.has(top.parentId as string) && !seen.has(top.parentId as string);) {
-    top = byId.get(top.parentId as string) as Card;
-    seen.add(top.id);
+  const above: Card[] = [];
+  const parentOf = ({ parentId }: Card) => (parentId === null ? undefined : byId.get(parentId));
+  for (let parent = parentOf(card); parent && parent.id !== card.id && !above.includes(parent); parent = parentOf(parent)) {
+    above.push(parent);
   }
-  return top;
+  return above;
 }
 
-export const isTicket = (card: Card) => !card.parentId && card.type !== 'initiative';
+export const topOf = (card: Card, cards: Card[]): Card => cardsAbove(card, cards).at(-1) ?? card;
+
+export type PlaceInTree = 'alone' | 'in-project' | 'epic-without-initiative' | 'epic-in-epic' | 'under-another-card';
+
+const HOLDS_CARDS = new Set<string | null>(['epic', 'initiative']);
+
+// Of a card that is no Epic or Initiative itself.
+export function placeInTree(card: Card, cards: Card[]): PlaceInTree {
+  const above = cardsAbove(card, cards);
+  const hasChild = cards.some(({ parentId }) => parentId === card.id);
+  if (hasChild || above.some(({ type }) => !HOLDS_CARDS.has(type))) return 'under-another-card';
+  const epics = above.filter(({ type }) => type === 'epic').length;
+  if (epics > 1) return 'epic-in-epic';
+  if (above.at(-1)?.type === 'initiative') return 'in-project';
+  return epics === 1 ? 'epic-without-initiative' : 'alone';
+}
 
 export function treeOf(top: Card, cards: Card[]) {
   const tree = [top];

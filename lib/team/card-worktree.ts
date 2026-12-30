@@ -3,9 +3,8 @@ import path from 'node:path';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
 import { isCardWorktree, userIdentity, worktreeEntry } from '../land.ts';
-import { IGNORE_NESTED_CHANGES, isTicketBranch, runGit, safeGit, ticketBranches } from '../safe-git.ts';
+import { IGNORE_NESTED_CHANGES, runGit, safeGit, ticketBranches } from '../safe-git.ts';
 import { slugOf } from '../watch/project-branch.ts';
-import type { Ctx } from '../watch/types.ts';
 import { committedFile } from './card-branch.ts';
 import type { CardNames, CardWorktree, NotTaken } from './card-types.ts';
 import { hasConflictMarkers } from './core/conflict-markers.ts';
@@ -15,14 +14,16 @@ import { halfWrittenFiles } from './half-written.ts';
 import {
   branchesOnGithub,
   branchIsGone,
-  fetchedMain,
-  fetchNewestMain,
-  isAheadOfMain,
+  branchNamesOfCard,
+  fetchedBase,
+  fetchNewestBase,
+  isAheadOfBase,
   makeBranchFromGithub,
-  mergeNewestMain,
+  mergeNewestBase,
   newestOfBranch,
   nulSeparated,
 } from './mirror-git.ts';
+import type { ClonedRepo, OnBase } from './on-base.ts';
 import { commitOfUndo } from './undo-commit.ts';
 import {
   deleteInside,
@@ -36,7 +37,7 @@ import {
 import { changesBetween } from './worktree-snapshots.ts';
 
 type WorktreeGit = (...args: string[]) => string;
-type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'mainInBranch'> & { git: WorktreeGit };
+type WorktreeChecks = Pick<CardWorktree, 'refuseUnsafe' | 'isOnBranch' | 'baseInBranch'> & { git: WorktreeGit };
 type UnfinishedWork = Pick<CardWorktree, 'removeIndexLock' | 'deleteHalfWritten' | 'undoConflict' | 'saveUnfinished'>;
 type BranchChanges = Pick<
   CardWorktree,
@@ -72,106 +73,105 @@ export function namesOfBranch(ticket: string, branch: string): CardNames {
   return { ticket, slug: branch.slice(branch.indexOf('/') + 1).toLowerCase(), branch };
 }
 
-export function branchesOfCard(ctx: Ctx, ticket: string): BranchOfCard[] {
-  const inClone = ticketBranches(ctx.clone, ticket);
-  const onGithub = branchesOnGithub(ctx).filter((branch) => isTicketBranch(branch, ticket));
+export function branchesOfCard(on: OnBase, ticket: string): BranchOfCard[] {
+  const { inClone, onGithub } = branchNamesOfCard(on, ticket);
   return [...new Set([...inClone, ...onGithub])].map((branch) => {
     const isInClone = inClone.includes(branch);
     const isOnGithub = onGithub.includes(branch);
     const tips = [
-      ...(isInClone ? [ctx.host.take(ctx.clone, branch)] : []),
+      ...(isInClone ? [on.host.take(on.clone, branch)] : []),
       ...(isOnGithub ? [`refs/remotes/origin/${branch}`] : []),
     ];
     return {
       names: namesOfBranch(ticket, branch),
       isInClone,
       isOnGithub,
-      isUnused: !isOnGithub && !tips.some((tip) => isAheadOfMain(ctx, tip)),
-      has: (folder) => tips.some((tip) => isAheadOfMain(ctx, tip, folder)),
+      isUnused: !isOnGithub && !tips.some((tip) => isAheadOfBase(on, tip)),
+      has: (folder) => tips.some((tip) => isAheadOfBase(on, tip, folder)),
     };
   });
 }
 
-export function existingBranch(ctx: Ctx, ticket: string): string | null {
-  refuseUnsafeClone(ctx);
-  const [inClone] = ticketBranches(ctx.clone, ticket);
-  return inClone ?? branchesOnGithub(ctx).find((branch) => isTicketBranch(branch, ticket)) ?? null;
+export function existingBranch(repo: ClonedRepo, ticket: string): string | null {
+  refuseUnsafeClone(repo);
+  const { inClone, onGithub } = branchNamesOfCard(repo, ticket);
+  return inClone[0] ?? onGithub[0] ?? null;
 }
 
-const worktreeFolder = (ctx: Ctx, { slug }: CardNames) => path.join(ctx.clone, '.claude', 'worktrees', slug);
+const worktreeFolder = (repo: ClonedRepo, { slug }: CardNames) => path.join(repo.clone, '.claude', 'worktrees', slug);
 
-export function folderInTheWay(ctx: Ctx, names: CardNames): string | null {
-  refuseUnsafeClone(ctx);
-  const folder = worktreeFolder(ctx, names);
+export function folderInTheWay(repo: ClonedRepo, names: CardNames): string | null {
+  refuseUnsafeClone(repo);
+  const folder = worktreeFolder(repo, names);
   return lstatSync(folder, { throwIfNoEntry: false }) ? folder : null;
 }
 
-export function makeWorktree(ctx: Ctx, names: CardNames): CardWorktree {
-  const taken = folderInTheWay(ctx, names);
+export function makeWorktree(on: OnBase, names: CardNames): CardWorktree {
+  const taken = folderInTheWay(on, names);
   if (taken !== null) throw new Error(`${taken} is already there`);
-  const folder = worktreeFolder(ctx, names);
-  safeGit(ctx.clone, ['branch', names.branch, fetchNewestMain(ctx)]);
+  const folder = worktreeFolder(on, names);
+  safeGit(on.clone, ['branch', names.branch, fetchNewestBase(on)]);
   try {
-    safeGit(ctx.clone, ['worktree', 'add', '-q', folder, names.branch]);
+    safeGit(on.clone, ['worktree', 'add', '-q', folder, names.branch]);
   } catch (err) {
-    safeGit(ctx.clone, ['branch', '-q', '-D', names.branch]);
+    safeGit(on.clone, ['branch', '-q', '-D', names.branch]);
     throw err;
   }
-  return cardWorktree(ctx, names, madeWorktreeAt(folder));
+  return cardWorktree(on, names, madeWorktreeAt(folder));
 }
 
 // The worktree of a branch that is there already, as it was left. Made again when its folder is gone or half made.
-export function openWorktree(ctx: Ctx, names: CardNames): CardWorktree | NotTaken {
-  refuseUnsafeClone(ctx);
+export function openWorktree(on: OnBase, names: CardNames): CardWorktree | NotTaken {
+  refuseUnsafeClone(on);
   const { branch } = names;
-  const entry = worktreeEntry(ctx.clone, branch);
-  const { folder, isHalfMade } = entry ?? { folder: worktreeFolder(ctx, names), isHalfMade: false };
+  const entry = worktreeEntry(on.clone, branch);
+  const { folder, isHalfMade } = entry ?? { folder: worktreeFolder(on, names), isHalfMade: false };
   if (lstatSync(folder, { throwIfNoEntry: false }) !== undefined) {
-    if (entry === null || !isCardWorktree(ctx.clone, folder)) return notItsWorktree(folder, branch);
+    if (entry === null || !isCardWorktree(on.clone, folder)) return notItsWorktree(folder, branch);
     if (!isHalfMade) {
-      const opened = cardWorktree(ctx, names, madeWorktreeAt(folder));
+      const opened = cardWorktree(on, names, madeWorktreeAt(folder));
       return opened.isOnBranch() ? opened : notItsWorktree(folder, branch);
     }
   }
   // The second one takes away git's own lock on a half-made worktree. One that the user locked stays.
   const force = isHalfMade ? ['--force', '--force'] : ['--force'];
-  if (entry !== null) safeGit(ctx.clone, ['worktree', 'remove', ...force, folder]);
-  return worktreeFromBranch(ctx, names);
+  if (entry !== null) safeGit(on.clone, ['worktree', 'remove', ...force, folder]);
+  return worktreeFromBranch(on, names);
 }
 
-function worktreeFromBranch(ctx: Ctx, names: CardNames): CardWorktree | NotTaken {
+function worktreeFromBranch(on: OnBase, names: CardNames): CardWorktree | NotTaken {
   const { ticket, branch } = names;
-  if (!ticketBranches(ctx.clone, ticket).includes(branch)) {
-    if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
-    makeBranchFromGithub(ctx, branch);
+  if (!ticketBranches(on.clone, ticket).includes(branch)) {
+    if (!branchesOnGithub(on).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
+    makeBranchFromGithub(on, branch);
   }
-  const folder = worktreeFolder(ctx, names);
-  safeGit(ctx.clone, ['worktree', 'add', '-q', folder, branch]);
-  return cardWorktree(ctx, names, madeWorktreeAt(folder));
+  const folder = worktreeFolder(on, names);
+  safeGit(on.clone, ['worktree', 'add', '-q', folder, branch]);
+  return cardWorktree(on, names, madeWorktreeAt(folder));
 }
 
 function notItsWorktree(folder: string, branch: string): NotTaken {
   return { cannot: `${folder} is not a worktree of temper's clone on ${branch}.`, isBranchGone: false };
 }
 
-function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWorktree): CardWorktree {
-  const refuseUnsafe = () => refuseUnsafeWorktree(ctx, worktree);
+function cardWorktree(on: OnBase, { ticket, branch }: CardNames, worktree: MadeWorktree): CardWorktree {
+  const refuseUnsafe = () => refuseUnsafeWorktree(on, worktree);
   const git: WorktreeGit = (...args) => runGit(['-C', worktree.path, ...args], { maxBuffer: Infinity });
   const isOnBranch = () => git('branch', '--show-current').trim() === branch;
-  const mainInBranch = (at = 'HEAD') => git('merge-base', at, fetchedMain(ctx)).trim();
+  const baseInBranch = (at = 'HEAD') => git('merge-base', at, fetchedBase(on)).trim();
 
   return {
     path: worktree.path,
     branch,
     refuseUnsafe,
-    trustedPath: () => trustedPathOf(ctx, worktree),
+    trustedPath: () => trustedPathOf(on, worktree),
     head() {
       refuseUnsafe();
       return git('rev-parse', 'HEAD').trim();
     },
     tip() {
-      refuseUnsafeClone(ctx);
-      return safeGit(ctx.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
+      refuseUnsafeClone(on);
+      return safeGit(on.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
     },
     isCodeChanged(from, to) {
       refuseUnsafe();
@@ -185,7 +185,7 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return changesOutsideScratch(git);
     },
-    ...branchChanges(ctx, { ticket, branch }, worktree.path, { git, refuseUnsafe, isOnBranch, mainInBranch }),
+    ...branchChanges(on, { ticket, branch }, worktree.path, { git, refuseUnsafe, isOnBranch, baseInBranch }),
     read(file) {
       refuseUnsafe();
       return committedFile(worktree.path, 'HEAD', file);
@@ -206,9 +206,9 @@ function cardWorktree(ctx: Ctx, { ticket, branch }: CardNames, worktree: MadeWor
       refuseUnsafe();
       return plainFileSizes(nulSeparated(git('ls-tree', '-r', '-l', '-z', commit)));
     },
-    mainInBranch(at) {
+    baseInBranch(at) {
       refuseUnsafe();
-      return mainInBranch(at);
+      return baseInBranch(at);
     },
   };
 }
@@ -223,12 +223,12 @@ function plainFileSizes(entries: readonly string[]): Map<string, number> {
 }
 
 function branchChanges(
-  ctx: Ctx,
+  on: OnBase,
   { ticket, branch }: Pick<CardNames, 'ticket' | 'branch'>,
   folder: string,
-  { git, refuseUnsafe, isOnBranch, mainInBranch }: WorktreeChecks,
+  { git, refuseUnsafe, isOnBranch, baseInBranch }: WorktreeChecks,
 ): BranchChanges {
-  const gitAsUser: WorktreeGit = (...args) => git(...userIdentity(ctx.clone), ...args);
+  const gitAsUser: WorktreeGit = (...args) => git(...userIdentity(on.clone), ...args);
   const refuseUnsafeCommit = () => {
     refuseUnsafe();
     if (!isOnBranch()) throw new Error(`${folder} is not on ${branch}`);
@@ -248,7 +248,7 @@ function branchChanges(
     },
     mergeBase() {
       refuseUnsafeCommit();
-      const merge = mergeNewestMain(ctx, branch, message(`merge ${ctx.main}`));
+      const merge = mergeNewestBase(on, branch, message(`merge ${on.base}`));
       if ('conflicts' in merge) return merge;
       fastForwardTo(merge.commit);
       return { conflicts: [] };
@@ -260,23 +260,23 @@ function branchChanges(
         const cannot = withDetails("These files in the card's worktree are changed but not committed", changed);
         return { cannot, isBranchGone: false };
       }
-      const newest = newestOfBranch(ctx, branch);
+      const newest = newestOfBranch(on, branch);
       if ('cannot' in newest) return newest;
       fastForwardTo(newest.commit);
       return null;
     },
     clearScratch() {
       refuseUnsafeCommit();
-      const base = mainInBranch();
+      const base = baseInBranch();
       if (git('diff-tree', '--ignore-submodules=none', base, 'HEAD', '--', SCRATCH) === '') return;
       stageScratchAsAt(git, base);
-      gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${ctx.main}`));
+      gitAsUser('commit', '-q', '-m', message(`put ${SCRATCH}/ back as it is on ${on.base}`));
     },
     putBack: (file, text) => putBack(folder, file, text, { git, gitAsUser, refuseUnsafeCommit, message }),
     undoFiles(files, commit, what) {
       refuseUnsafeCommit();
       if (files.length === 0) return;
-      const identity = userIdentity(ctx.clone);
+      const identity = userIdentity(on.clone);
       fastForwardTo(commitOfUndo(folder, { files, asAt: commit, message: message(what), identity }));
     },
     ...unfinishedWork(folder, { git, gitAsUser, refuseUnsafeCommit, message }),
@@ -370,13 +370,13 @@ function stage(folder: string, files: readonly string[]): void {
   runGit(['-C', folder, 'update-index', '--add', '--remove', '-z', '--stdin'], { input: names });
 }
 
-function trustedPathOf(ctx: Ctx, worktree: MadeWorktree): string | null {
+function trustedPathOf(repo: ClonedRepo, worktree: MadeWorktree): string | null {
   try {
-    refuseUnsafeWorktree(ctx, worktree);
+    refuseUnsafeWorktree(repo, worktree);
   } catch {
     return null;
   }
-  return isCardWorktree(ctx.clone, worktree.path) ? worktree.path : null;
+  return isCardWorktree(repo.clone, worktree.path) ? worktree.path : null;
 }
 
 function commitMessagesFor(ticket: string) {

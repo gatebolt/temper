@@ -36,6 +36,7 @@ import type {
   SettledResult,
   TaskRef,
 } from '../lib/team/core/types.ts';
+import type { PlaceInTree } from '../lib/workflow.ts';
 // @ts-expect-error plain JavaScript
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { startLines } from './helpers/handoff-text.ts';
@@ -758,7 +759,16 @@ test('any other stop has the same choices', () => {
 });
 
 for (const [what, stop, first] of [
-  ['a gate that is red on main', stops.stoppedUntilMainIsRight, 'Put the gate right on main'],
+  [
+    'a gate that is red on main',
+    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'main'),
+    'Put the gate right on main',
+  ],
+  [
+    'a gate that is red on a project branch',
+    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'project/KAN-1-ship-it'),
+    'Put the gate right on project/KAN-1-ship-it',
+  ],
   [
     'a branch that is gone',
     stops.stoppedUntilBranchIsBack,
@@ -817,7 +827,7 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', labels: [], isAlone: true, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], place: 'alone' as PlaceInTree, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
@@ -833,7 +843,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
-  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
+  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH, 'main')]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
@@ -878,7 +888,9 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
       { ...READY_TO_BUILD, type: 'epic' },
       { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
-      { ...READY_TO_BUILD, isAlone: false },
+      { ...READY_TO_BUILD, place: 'epic-without-initiative' as const },
+      { ...READY_TO_BUILD, place: 'epic-in-epic' as const },
+      { ...READY_TO_BUILD, place: 'under-another-card' as const },
       { ...READY_TO_BUILD, column: 'Backlog' },
       { ...READY_TO_BUILD, column: 'In Progress' },
       { ...READY_TO_BUILD, ...WITH_DOCS_ONLY },
@@ -998,22 +1010,10 @@ const BUILD_WITH_TEMPER: Choice = {
 };
 
 for (const [what, card, reason] of [
-  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic'],
-  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative'],
-  ['a Story inside an Epic', { type: 'story', isAlone: false }, 'This card is part of an Epic or an Initiative'],
-  ['a Bug inside an Epic', { type: 'bug', isAlone: false }, 'This card is part of an Epic or an Initiative'],
-  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'], isAlone: true }, 'This card is an Epic'],
-  [
-    'a Bug with docs-only inside an Epic',
-    { type: 'bug', labels: ['docs-only'], isAlone: false },
-    'This card is part of an Epic or an Initiative',
-  ],
-  [
-    'a Chore with docs-only inside an Epic',
-    { type: 'chore', labels: ['docs-only'], isAlone: false },
-    'This card is part of an Epic or an Initiative',
-  ],
-] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string][]) {
+  ['an Epic', { type: 'epic' }, 'This card is an Epic'],
+  ['an Initiative', { type: 'initiative' }, 'This card is an Initiative'],
+  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'] }, 'This card is an Epic'],
+] satisfies [string, { type: string; labels?: string[] }, string][]) {
   test(`${what} cannot be built yet, and the reason names the card that must be done first`, () => {
     assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
       happened: `${reason}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
@@ -1022,6 +1022,35 @@ for (const [what, card, reason] of [
     });
   });
 }
+
+for (const [place, happened, step] of [
+  [
+    'epic-without-initiative',
+    'The Epic of this card is in no Initiative, and temper builds an Epic only as part of one.',
+    'Put its Epic under an Initiative',
+  ],
+  [
+    'epic-in-epic',
+    'The Epic of this card is inside another Epic, and temper builds an Epic only directly under an Initiative.',
+    'Move its Epic out of the other Epic, to directly under the Initiative',
+  ],
+  [
+    'under-another-card',
+    "This card is above or below another card that is no Epic or Initiative, and temper can't tell which of them to build.",
+    'Take away the link between this card and the card above or below it',
+  ],
+] satisfies [PlaceInTree, string, string][]) {
+  test(`a card in the place ${place} is not built, whatever its type, and says how to put that right`, () => {
+    const choices: Choice[] = [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF];
+    for (const card of [{}, { type: 'spike' }, WITH_DOCS_ONLY]) {
+      assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card, place }), { happened, wayOn: 'none', choices });
+    }
+  });
+}
+
+test('a card in a project is built as one on its own is', () => {
+  assert.equal(whyNotBuildable({ ...READY_TO_BUILD, place: 'in-project' }), null);
+});
 
 for (const labels of [[], ['docs-only']]) {
   test(`a Spike with the labels [${labels.join()}] is not built, and says how to get its answer`, () => {

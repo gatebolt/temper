@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import type { Ctx, CycleOptions } from '../watch/types.ts';
+import type { CycleOptions } from '../watch/types.ts';
 import { branchReports } from './branch-reports.ts';
 import type { CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import { openWorktree } from './card-worktree.ts';
@@ -13,6 +13,7 @@ import type { Walk } from './core/decisions/walk-the-chain.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { Refusal } from './core/types.ts';
 import { failureForTheWatcher } from './failures.ts';
+import type { OnBase } from './on-base.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { reasonOf } from './session-result.ts';
 
@@ -24,7 +25,7 @@ export type ProvenBranch = {
   reports: BranchReports;
   installCommand: string | null;
 };
-type OnBranch = { ctx: Ctx; card: Card; names: CardNames };
+type OnBranch = { on: OnBase; card: Card; names: CardNames };
 type Known = { walkBy: (reports: BranchReports) => Walk | Refusal; takesFromGithub: boolean };
 
 export const CANNOT_GO_ON = 'temper could not go on with the card';
@@ -38,18 +39,15 @@ export function orCannot<T>(o: CycleOptions, { branch }: Pick<CardNames, 'branch
   }
 }
 
-export function opened(ctx: Ctx, names: CardNames): CardWorktree | Cannot {
-  const worktree = openWorktree(ctx, names);
+export function opened(on: OnBase, names: CardNames): CardWorktree | Cannot {
+  const worktree = openWorktree(on, names);
   return 'cannot' in worktree ? { cannot: stopped(`${CANNOT_GO_ON}. ${worktree.cannot}`, names.branch) } : worktree;
 }
 
 // The card's worktree, and the steps that the reports and the commits on its branch prove.
-export function provenBranch(
-  { ctx, card, names }: OnBranch,
-  { walkBy, takesFromGithub }: Known,
-): ProvenBranch | Cannot {
+export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromGithub }: Known): ProvenBranch | Cannot {
   const { ticket, slug, branch } = names;
-  const worktree = opened(ctx, names);
+  const worktree = opened(on, names);
   if ('cannot' in worktree) return worktree;
   // What it refuses is told when the card goes on: here the branch counts as it is in the clone.
   if (takesFromGithub) worktree.takeFromGithub();
@@ -63,13 +61,13 @@ export function provenBranch(
     return { cannot: stopped(withDetails('temper cannot read what to build', [criteria.refused]), branch) };
   }
   const needsQa = routeIn(walk.progress.events) !== 'docs-only';
-  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa });
+  const settings = readRepoSettings(on.host, on.base, { needsQa });
   if ('refused' in settings) {
     return { cannot: stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch) };
   }
   putPlanningBack(worktree, names, walk);
   const { gates, install: installCommand } = settings;
-  const onTeam = { ticket, slug, base: ctx.main, criteria, gates, designFiles: walk.designFiles };
+  const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles: walk.designFiles };
   return { onTeam, worktree, walk, reports, installCommand };
 }
 

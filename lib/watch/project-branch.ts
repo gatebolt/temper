@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
+import { prStore } from '../prs.ts';
 import { cloneRefusal, distrustedConfig, runGit } from '../safe-git.ts';
-import { COLUMN, isTicket, topOf } from '../workflow.ts';
+import { COLUMN, topOf } from '../workflow.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
 export const slugOf = (title: string, fallback: string) =>
@@ -12,20 +13,22 @@ export const slugOf = (title: string, fallback: string) =>
     .slice(0, 40)
     .replace(/-+$/, '') || fallback;
 
-// The project branch on GitHub, as the host's mirror last fetched it, or null: never the clone's refs, which a card
-// can write. It is found by its ticket, so renaming the Initiative keeps it.
-export function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
-  const prefix = `project/${initiative.ticket}-`.toLowerCase();
-  const found = runGit([
-    '--git-dir',
-    ctx.host.mirror,
-    'for-each-ref',
-    '--format=%(refname:lstrip=3)',
-    'refs/remotes/origin/project/',
-  ])
+// As the host's mirror last fetched them: never the clone's refs, which a card can write.
+function projectBranchesOnGithub({ host }: Ctx): string[] {
+  const list = ['for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/project/'];
+  return runGit(['--git-dir', host.mirror, ...list])
     .trim()
-    .split('\n')
-    .filter((b) => b.toLowerCase().startsWith(prefix))
+    .split('\n');
+}
+
+// By its ticket, so renaming the Initiative keeps its branch.
+const isBranchOf = (branch: string, initiative: Card): boolean =>
+  branch.toLowerCase().startsWith(`project/${initiative.ticket}-`.toLowerCase());
+
+// The project branch on GitHub, or null.
+export function projectBranchOf(o: CycleOptions, ctx: Ctx, initiative: Card) {
+  const found = projectBranchesOnGithub(ctx)
+    .filter((branch) => isBranchOf(branch, initiative))
     .sort();
   if (found.length > 1) {
     o.noteOnce(
@@ -51,11 +54,36 @@ function ensureProjectBranch(o: CycleOptions, ctx: Ctx, initiative: Card) {
   return branch;
 }
 
+// The list of cards comes in pages, and a parent can fall between two of them. One that is not found is gone.
+export async function listMissingParents(ctx: Ctx, card: Card): Promise<void> {
+  for (;;) {
+    const { parentId } = topOf(card, ctx.cards);
+    if (parentId === null || [...ctx.cards, ...ctx.subTickets].some(({ id }) => id === parentId)) return;
+    const parent = await ctx.board.findCard(parentId);
+    if (parent === null) return;
+    ctx.cards = [...ctx.cards, parent];
+  }
+}
+
 // Where a card lands and branches from: main for a ticket, or its Initiative's project branch. A card under a Done
 // Initiative (a gap found after its project PR merged) is a ticket: its project branch gets no PR again.
-export function baseOf(o: CycleOptions, ctx: Ctx, card: Card): string {
+export async function baseOf(o: CycleOptions, ctx: Ctx, card: Card): Promise<string> {
   if (card.type === 'initiative') return ensureProjectBranch(o, ctx, card);
-  if (isTicket(card)) return ctx.main;
+  const startedOn = baseItStartedOn(o, ctx, card);
+  if (startedOn !== null) return startedOn;
+  await listMissingParents(ctx, card);
   const top = topOf(card, ctx.cards);
-  return top.type === 'initiative' && top.column !== COLUMN.done ? ensureProjectBranch(o, ctx, top) : ctx.main;
+  return isOpenProject(top) ? ensureProjectBranch(o, ctx, top) : ctx.main;
+}
+
+const isOpenProject = ({ type, column }: Card): boolean => type === 'initiative' && column !== COLUMN.done;
+
+// The user can move a card to another project while it is built. Its branch has the first one's commits, so it stays.
+function baseItStartedOn(o: CycleOptions, ctx: Ctx, { id }: Card): string | null {
+  const record = prStore(o.paths.prs).get(id);
+  if (record?.kind === 'ticket') return ctx.main;
+  if (record?.kind !== 'project-ticket') return null;
+  const { base } = record;
+  const isOpen = ctx.cards.some((card) => isOpenProject(card) && isBranchOf(base, card));
+  return isOpen && projectBranchesOnGithub(ctx).includes(base) ? base : null;
 }

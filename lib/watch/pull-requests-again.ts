@@ -11,11 +11,13 @@ import type { Recorded, RecordedPlace } from '../team/core/ticket/read-progress.
 import { whyPlaceIsLost } from '../team/finished-again.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
 import { branchesOnGithub, hasCommitOnGithub, makeBranchFromGithub } from '../team/mirror-git.ts';
+import { kindOfPr, onBase } from '../team/on-base.ts';
 import { botId, placeOf } from '../team/restored-card.ts';
 import { progressOnCard } from '../team/ticket-writer.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
 import { cardSpeaker, isFollowed } from './card-speaker.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
+import { baseOf } from './project-branch.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type OnCard = { o: CycleOptions; m: Memo; ctx: Ctx; card: Card };
@@ -90,7 +92,7 @@ async function followFrom(
   const found = isMerged && hasBranchInClone(on) ? null : newest;
   const progress = progressOnCard(comments, botId(o)) ?? [];
   if (found !== null && isMerged) {
-    followMerged(on, { ...found, branch }, progress);
+    await followMerged(on, { ...found, branch }, progress);
     return false;
   }
   if (now.kind !== 'done') return false;
@@ -116,13 +118,13 @@ async function followFinished(
   const phase = phaseOf(card, events, found?.isDraft ?? false);
   if (card.labels.includes(LABEL.readyToLand)) await takeBranchToLand(on, { branch, tip });
   // Landing opens it.
-  if (found !== null) record(on, { ...found, branch }, phase);
+  if (found !== null) await record(on, { ...found, branch }, phase);
 }
 
 // However far the team was, so that the card is not built once more.
-function followMerged(on: OnCard, found: Found, progress: string[]): void {
+async function followMerged(on: OnCard, found: Found, progress: string[]): Promise<void> {
   beginStoryAgain(on.o, on.card, { prUrl: found.url, progress });
-  record(on, found, phaseOf(on.card, [], false));
+  await record(on, found, phaseOf(on.card, [], false));
 }
 
 // Only landing writes the pull request on the card, so a card in In Progress that has it was finished. For any other
@@ -134,7 +136,7 @@ async function followWithoutPlace(on: OnCard, whyLost: string): Promise<void> {
   const number = numberInPrLine(card, host.repo);
   const url = number === null ? null : `https://github.com/${host.repo}/pull/${number}`;
   if (number !== null && url !== null && !hasBranchInClone(on) && host.prState(number) === 'merged') {
-    followMerged(on, { number, url, branch }, []);
+    await followMerged(on, { number, url, branch }, []);
     return;
   }
   if (!isFollowed(card) || (card.column === COLUMN.inProgress && !hasPrLine(card))) return;
@@ -160,8 +162,13 @@ async function takeBranchToLand(on: OnCard, { branch, tip }: { branch: string; t
   await ctx.board.unlabel(card.id, LABEL.readyToLand);
 }
 
-function record({ o, ctx, card }: OnCard, { number, url, branch }: Found, phase: PrRecord['phase']): void {
+async function record(
+  { o, ctx, card }: OnCard,
+  { number, url, branch }: Found,
+  phase: PrRecord['phase'],
+): Promise<void> {
   const { projectId, host } = ctx;
+  const kind = kindOfPr(onBase(ctx, await baseOf(o, ctx, card)));
   prStore(o.paths.prs).track({
     cardId: card.id,
     projectId,
@@ -169,8 +176,8 @@ function record({ o, ctx, card }: OnCard, { number, url, branch }: Found, phase:
     number,
     url,
     branch,
-    kind: 'ticket',
     phase,
+    ...kind,
   });
 }
 

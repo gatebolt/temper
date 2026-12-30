@@ -3,8 +3,9 @@ import { answersIn } from '../watch/answers.ts';
 import { block } from '../watch/block.ts';
 import { cardFile, loadCardState, resetAnswered } from '../watch/card-state.ts';
 import { writeJson } from '../watch/json-file.ts';
+import { baseOf, listMissingParents } from '../watch/project-branch.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN, LABEL, placeInTree } from '../workflow.ts';
 import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
@@ -92,33 +93,39 @@ async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promis
 
 // A new build in place of the team's lost work is the user's to ask for.
 async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
-  const facts = factsOrProblem(o, ctx, card);
+  const facts = await factsOrProblem(o, ctx, card);
   if ('happened' in facts) return facts;
   return lostBranch(o, ctx, card, await ctx.board.comments(card)) ?? facts;
 }
 
-function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): CardFacts | NeedsYou {
-  const { type, labels, column, id, parentId } = card;
-  const isAlone = parentId === null && !ctx.cards.some((other) => other.parentId === id);
-  const notBuildable = whyNotBuildable({ type, labels, isAlone, column });
-  if (notBuildable !== null) return notBuildable;
-  const criteria = criteriaOf(card.description);
-  if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));
+async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   try {
-    return repoFactsOrProblem(ctx, card, criteria);
+    await listMissingParents(ctx, card);
+    const { type, labels, column } = card;
+    const notBuildable = whyNotBuildable({ type, labels, column, place: placeInTree(card, ctx.cards) });
+    if (notBuildable !== null) return notBuildable;
+    const criteria = criteriaOf(card.description);
+    if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));
+    return await repoFactsOrProblem(o, ctx, card, criteria);
   } catch (err) {
     if (failureForTheWatcher(err) !== null) throw err;
     return notStarted(withDetails('temper could not look at the repo', [reasonOf(err, o)]));
   }
 }
 
-function repoFactsOrProblem(ctx: Ctx, card: Card, criteria: string[]): CardFacts | NeedsYou {
+async function repoFactsOrProblem(
+  o: CycleOptions,
+  ctx: Ctx,
+  card: Card,
+  criteria: string[],
+): Promise<CardFacts | NeedsYou> {
   ctx.host.fetch();
   const branch = existingBranch(ctx, card.ticket);
   if (branch !== null) return leftToUser(`This card already has the branch ${branch}, from earlier work.`, branch);
-  const settings = readRepoSettings(ctx.host, ctx.main, { needsQa: !builtAs(card)?.docsOnly });
+  const base = await baseOf(o, ctx, card);
+  const settings = readRepoSettings(ctx.host, base, { needsQa: !builtAs(card)?.docsOnly });
   if ('refused' in settings) return notStarted(withDetails('The repo is not ready for temper', [settings.refused]));
-  return { names: cardNames(card), criteria, settings };
+  return { names: cardNames(card), criteria, settings, base };
 }
 
 // Gives whether the card is held or Blocked now.

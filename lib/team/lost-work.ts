@@ -1,9 +1,9 @@
 import type { Card, Comment } from '../board.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
-import { branchesOfCard } from './card-worktree.ts';
 import { leftToUser, notStarted } from './core/decisions/stops.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { RecordedPlace } from './core/ticket/read-progress.ts';
+import { branchNamesOfCard } from './mirror-git.ts';
 import { orCannot } from './proven-branch.ts';
 import { placeOf, pullRequestOf, pullRequestOnGithub } from './restored-card.ts';
 
@@ -24,7 +24,8 @@ export function whyNothingIsLeft(o: CycleOptions, ctx: Ctx, card: Card, comments
   const found = orCannot(o, { branch }, () => {
     // GitHub deletes the branch at a merge, and temper's record can still say that the pull request is open.
     if (pullRequestOnGithub(ctx, branch)?.isOpen === false) return null;
-    const isThere = branchesOfCard(ctx, card.ticket).some(({ names }) => names.branch === branch);
+    const { inClone, onGithub } = branchNamesOfCard(ctx, card.ticket);
+    const isThere = [...inClone, ...onGithub].includes(branch);
     return { cannot: isThere ? noWorkOfTeam(branch) : workIsGone(place) };
   });
   return found?.cannot ?? null;

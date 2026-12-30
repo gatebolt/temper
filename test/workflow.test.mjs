@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildQueue, epicRollUp, goMoves, nextCard, pickAcross, projectBlockMove, separateSubTickets,
+  buildQueue, epicRollUp, goMoves, nextCard, pickAcross, placeInTree, projectBlockMove, separateSubTickets,
 } from '../lib/workflow.ts';
 
 let n = 0;
@@ -162,4 +162,36 @@ test('a card that waits for a sub-ticket is free once that is Done, unless it wa
   };
   assert.deepEqual(queueWith('In Progress'), []);
   assert.deepEqual(queueWith('Done'), ['waits']);
+});
+
+test("a card's place in the tree: alone, in a project, or somewhere temper cannot build it", () => {
+  const init = card({ type: 'initiative' });
+  const done = card({ type: 'initiative', column: 'Done' });
+  const epic = card({ type: 'epic', parentId: init.id });
+  const lostEpic = card({ type: 'epic' });
+  const innerEpic = card({ type: 'epic', parentId: epic.id });
+  const plain = card({});
+  const inInitiative = card({ parentId: init.id });
+  const inEpic = card({ parentId: epic.id });
+  const inDone = card({ parentId: done.id });
+  const inLostEpic = card({ parentId: lostEpic.id });
+  const inInnerEpic = card({ parentId: innerEpic.id });
+  const parentIsGone = card({ parentId: 'deleted' });
+  const parent = card({ parentId: epic.id });
+  const child = card({ parentId: parent.id });
+  const cards = [init, done, epic, lostEpic, innerEpic, plain, inInitiative, inEpic, inDone, inLostEpic, inInnerEpic,
+    parentIsGone, parent, child];
+  for (const [one, place] of [
+    [plain, 'alone'], [parentIsGone, 'alone'],
+    [inInitiative, 'in-project'], [inEpic, 'in-project'], [inDone, 'in-project'],
+    [inLostEpic, 'epic-without-initiative'], [inInnerEpic, 'epic-in-epic'],
+    [parent, 'under-another-card'], [child, 'under-another-card'],
+  ]) assert.equal(placeInTree(one, cards), place, `card ${cards.indexOf(one)}`);
+});
+
+test('parents that form a circle still give a card a place', () => {
+  const [a, b] = [card({ type: 'epic' }), card({ type: 'epic' })];
+  [a.parentId, b.parentId] = [b.id, a.id];
+  const inCircle = card({ parentId: a.id });
+  assert.equal(placeInTree(inCircle, [a, b, inCircle]), 'epic-in-epic');
 });

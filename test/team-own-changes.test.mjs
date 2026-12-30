@@ -17,7 +17,7 @@ function roundAtWork({ earlierWork = {} } = {}) {
   const worktree = makeWorktree(ctx, cardNames({ ticket: 'KAN-12', title: 'Export csv' }));
   if (Object.keys(earlierWork).length > 0) commitFiles(worktree.path, earlierWork);
   const from = worktree.head();
-  const atStart = worktree.mainInBranch();
+  const atStart = worktree.baseInBranch();
   const pushToMain = (files) => {
     const sha = pushFiles(files);
     host.fetch();
@@ -26,8 +26,8 @@ function roundAtWork({ earlierWork = {} } = {}) {
   };
   const role = (...args) => git(worktree.path, ...args);
   const own = (to = 'HEAD', byOthers = []) =>
-    ownChanges(worktree.path, { from, to }, { atStart, now: worktree.mainInBranch() }, byOthers);
-  const both = () => changedByCardAndMain(worktree.path, from, { atStart, now: worktree.mainInBranch() });
+    ownChanges(worktree.path, { from, to }, { atStart, now: worktree.baseInBranch() }, byOthers);
+  const both = () => changedByCardAndMain(worktree.path, from, { atStart, now: worktree.baseInBranch() });
   return { worktree, from, atStart, pushToMain, role, own, both };
 }
 
@@ -51,7 +51,7 @@ test('a change on main counts as not taken when the merge dropped it, though the
   const { worktree, atStart, pushToMain, role } = roundAtWork({ earlierWork: { 'a.ts': textWith({ one: 'mine' }) } });
   pushToMain({ 'a.ts': textWith({ one: 'theirs' }), 'b.ts': 'from main\n' });
   role('merge', '-q', '--no-edit', '-s', 'ours', 'origin/main');
-  const main = { atStart, now: worktree.mainInBranch() };
+  const main = { atStart, now: worktree.baseInBranch() };
   assert.deepEqual(mainChangesNotTaken(worktree.path, 'HEAD', main), ['a.ts', 'b.ts']);
 });
 
@@ -94,10 +94,10 @@ test("the card's earlier work that the role threw away by going back to an older
   pushToMain({ 'a.ts': textWith({ one: 'theirs' }) });
   role('merge', '-q', 'origin/main');
   const from = commitFiles(worktree.path, { 'a.ts': textWith({ one: 'theirs', five: 'mine' }) });
-  const atStart = worktree.mainInBranch();
+  const atStart = worktree.baseInBranch();
   role('reset', '-q', '--hard', olderMain);
   commitFiles(worktree.path, { '.scratch/report.md': 'done\n' });
-  const main = { atStart, now: worktree.mainInBranch() };
+  const main = { atStart, now: worktree.baseInBranch() };
   assert.equal(main.now, olderMain);
   assert.deepEqual(ownChanges(worktree.path, { from, to: 'HEAD' }, main), [{ file: 'a.ts', status: 'M' }]);
 });
@@ -106,7 +106,7 @@ test('when main did not come in, every change is its own, although main moved on
   const { worktree, from, atStart, pushToMain, own } = roundAtWork();
   pushToMain({ 'b.ts': 'the same\n' });
   commitFiles(worktree.path, { 'a.ts': 'mine\n', 'b.ts': 'the same\n' });
-  assert.equal(worktree.mainInBranch(), atStart);
+  assert.equal(worktree.baseInBranch(), atStart);
   assert.deepEqual(own(), changesBetween(worktree.path, from, 'HEAD'));
   assert.deepEqual(own().map(({ file }) => file), ['a.ts', 'b.ts']);
 });
@@ -117,7 +117,7 @@ test("a role that moves the clone's own main refs to its commit gets the same re
   role('merge', '-q', 'origin/main');
   commitFiles(worktree.path, { 'c.ts': 'mine\n' });
   for (const ref of ['refs/heads/main', 'refs/remotes/origin/main']) role('update-ref', ref, 'HEAD');
-  assert.equal(worktree.mainInBranch(), newestMain);
+  assert.equal(worktree.baseInBranch(), newestMain);
   assert.deepEqual(own(), [{ file: 'c.ts', status: 'M' }]);
 });
 
@@ -135,9 +135,9 @@ test('going back to an older main brings in no change of main', () => {
   pushToMain({ 'a.ts': textWith({ one: 'theirs' }) });
   role('merge', '-q', 'origin/main');
   const from = commitFiles(worktree.path, { 'a.ts': textWith({ one: 'theirs', five: 'mine' }) });
-  const atStart = worktree.mainInBranch();
+  const atStart = worktree.baseInBranch();
   role('reset', '-q', '--hard', olderMain);
-  assert.deepEqual(changedByCardAndMain(worktree.path, from, { atStart, now: worktree.mainInBranch() }), []);
+  assert.deepEqual(changedByCardAndMain(worktree.path, from, { atStart, now: worktree.baseInBranch() }), []);
 });
 
 test('a file that the card and main both changed stays one, after each merge of main and with either version', () => {
@@ -146,7 +146,7 @@ test('a file that the card and main both changed stays one, after each merge of 
   role('merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main');
   pushToMain({ 'b.ts': 'from main\n' });
   role('merge', '-q', '--no-edit', 'origin/main');
-  const main = worktree.mainInBranch();
+  const main = worktree.baseInBranch();
   assert.deepEqual(changedByCardAndMain(worktree.path, worktree.head(), { atStart: main, now: main }), ['a.ts']);
 });
 

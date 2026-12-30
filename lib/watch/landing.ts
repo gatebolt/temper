@@ -48,7 +48,7 @@ async function landOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore, c
       ctx.dirty = true;
       return logged;
     }
-    const target = baseOf(o, ctx, card);
+    const target = await baseOf(o, ctx, card);
     const landStart = o.now();
     setCurrent(o, m, { ticket: card.ticket, phase: 'land', startedAt: new Date(landStart).toISOString() });
     const landing = {

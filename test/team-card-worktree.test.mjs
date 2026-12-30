@@ -722,7 +722,7 @@ test('a merge that is solved stays solved when main brings a binary file with li
   solveWithoutCommit(worktree, 'both\n');
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
   assert.equal(worktree.read('README.md'), 'both\n');
 });
 
@@ -777,7 +777,7 @@ test("a role's note in .scratch/ that quotes a conflict and is not staged leaves
   write(worktree.path, { '.scratch/plan.md': MARKED });
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
 });
 
 test('short markers with the line ends of Windows and no line between the two sides are still a conflict', () => {
@@ -819,7 +819,7 @@ test('a merge that is solved but not committed is saved as a merge, so that main
   solveWithoutCommit(worktree, 'both\n=======\n');
   worktree.undoConflict();
   worktree.saveUnfinished('the Engineer (task 1)', null);
-  assert.equal(worktree.mainInBranch(), newest);
+  assert.equal(worktree.baseInBranch(), newest);
   assert.equal(worktree.read('README.md'), 'both\n=======\n');
   assert.deepEqual(worktree.changedFiles(), []);
 });
@@ -1119,7 +1119,7 @@ const OPERATIONS = {
   filesAt: (worktree) => worktree.filesAt('HEAD'),
   readOnDisk: (worktree) => worktree.readOnDisk('README.md'),
   lastText: (worktree) => worktree.lastText('README.md', 'HEAD'),
-  mainInBranch: (worktree) => worktree.mainInBranch(),
+  baseInBranch: (worktree) => worktree.baseInBranch(),
 };
 
 test('a clone or worktree whose config names a program, or that reads its config elsewhere, is refused', () => {

@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync
 import path from 'node:path';
 import { cloneRefusal, distrustedConfig, realish, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { requireRegular } from '../transcripts.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { ClonedRepo } from './on-base.ts';
 
 export type MadeWorktree = { path: string; gitFolder: string };
 
@@ -10,7 +10,7 @@ export function madeWorktreeAt(folder: string): MadeWorktree {
   return { path: realpathSync(folder), gitFolder: gitFoldersOf(folder).own };
 }
 
-export function refuseUnsafeClone({ clone, host }: Ctx): void {
+export function refuseUnsafeClone({ clone, host }: ClonedRepo): void {
   const problem = distrustedConfig(clone, host.remote) ?? worktreesDirProblem(clone);
   if (problem) throw new Error(cloneRefusal(problem));
   if (gitFoldersOf(clone).shared !== gitFolderIn(clone)) {
@@ -19,12 +19,12 @@ export function refuseUnsafeClone({ clone, host }: Ctx): void {
 }
 
 // A worktree has config of its own, and a role can delete its .git, or point it at the clone or another repo.
-export function refuseUnsafeWorktree(ctx: Ctx, worktree: MadeWorktree): void {
-  refuseUnsafeClone(ctx);
-  const problem = distrustedConfig(worktree.path, ctx.host.remote);
+export function refuseUnsafeWorktree(repo: ClonedRepo, worktree: MadeWorktree): void {
+  refuseUnsafeClone(repo);
+  const problem = distrustedConfig(worktree.path, repo.host.remote);
   if (problem) throw new Error(`worktree ${worktree.path} ${problem}`);
   const { own, shared } = gitFoldersOf(worktree.path);
-  if (own !== worktree.gitFolder || shared !== gitFolderIn(ctx.clone)) {
+  if (own !== worktree.gitFolder || shared !== gitFolderIn(repo.clone)) {
     throw new Error(`${worktree.path} is no longer the git worktree that temper made`);
   }
 }

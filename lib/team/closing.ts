@@ -27,6 +27,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
+import { onBase } from './on-base.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
 import { workerOf, type AtWork } from './round.ts';
@@ -65,10 +66,13 @@ export async function isInDone(build: Build, board: Board): Promise<boolean> {
 
 // In Done it only says what GitHub lacks.
 export async function pushUnlessDone(build: Build, ctx: Ctx): Promise<BackupResult> {
-  const { o, card, worktree, backup } = build;
+  const { o, card, worktree, backup, onTeam } = build;
   if (worktree === null || !(await isInDone(build, ctx.board))) return pushCommits(build);
   const wasOnGithub = backup?.wasOnGithub() ?? false;
-  return pushCommits({ ...build, backup: comparison(ctx, card, worktree, prStore(o.paths.prs), wasOnGithub) });
+  return pushCommits({
+    ...build,
+    backup: comparison(onBase(ctx, onTeam.base), card, worktree, prStore(o.paths.prs), wasOnGithub),
+  });
 }
 
 export function keepEverybodysCommits(build: Build, happened: string, toPutRight?: string): NeedsYou {

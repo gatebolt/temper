@@ -317,7 +317,7 @@ export function githubHost({
       const sha = netGit(['ls-remote', remote, `refs/heads/${from}`]).split(/\s/)[0];
       if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new HostError(`${remote} has no branch ${from}`);
       netGit(['fetch', '-q', '--no-tags', remote, sha]);
-      netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`]);
+      netGit(['push', '-q', '--no-verify', remote, `${sha}:refs/heads/${branch}`], (err) => (pushFailureKind(err) === 'declined' ? 'declined' : 'transient'));
     },
     findPr(head: string) {
       type Found = FoundPr & { isCrossRepository: boolean };

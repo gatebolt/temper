@@ -430,6 +430,7 @@ test('github host: a push declined by a rule is told from one GitHub could not t
   hermeticGit([...ID, '-C', w, 'commit', '-q', '--allow-empty', '-m', 'mine']);
   fakeBin(join(remote, 'hooks'), 'pre-receive', '#!/bin/sh\necho "error: GH013: a rule" >&2\nexit 1\n');
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'declined', message: /declined/ });
+  assert.throws(() => host.createBranch('main', 'project/x'), { name: 'HostError', kind: 'declined', message: /GH013: a rule/ });
   rmSync(join(remote, 'hooks', 'pre-receive'));
   writeFileSync(join(remote, 'refs', 'heads', 'main.lock'), '');
   assert.throws(() => host.pushBranch(w, 'main'), { name: 'HostError', kind: 'transient' });

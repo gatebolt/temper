@@ -55,7 +55,7 @@ export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorkt
     order: { invocation, model: step.model, worktree: worktree.path },
     startCommit,
     sessionStart,
-    mainAtStart: worktree.mainInBranch(startCommit),
+    mainAtStart: worktree.baseInBranch(startCommit),
     failedTries,
     earlierSessions: soFar?.sessions ?? [],
   };

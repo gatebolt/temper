@@ -197,10 +197,8 @@ describe('a card of an Initiative that is Blocked at its claim', () => {
 });
 
 test('a build that finishes brings the table of its Initiative up to date', async () => {
-  const t = await setup({ cards: [story({ position: 1 }), { key: 'init', type: 'initiative', column: 'Backlog' }] });
+  const t = await setup({ cards: [story({ position: 1, parent: 'init' }), { key: 'init', type: 'initiative', column: 'Backlog' }] });
   assert.equal(await runCycle(t.opts), 'ran');
-  // Until TEMPER-110 only a card that joins an Initiative after its claim is built.
-  fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
   await finishCard(t.opts);
   assert.equal(await t.column('s'), 'Blocked');
   const row = tableOf((await t.card('init')).description)['KAN-1'];

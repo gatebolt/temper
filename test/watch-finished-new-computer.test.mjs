@@ -406,6 +406,14 @@ describe('on a new computer', () => {
     });
   });
 
+  test('a finished ticket of a project is recorded with its base again', async () => {
+    const t = await readyCard({ others: [{ key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' }] });
+    fake.state.addRelation(t.tasks.init.id, t.tasks.s.id, 'subtask');
+    await goToNewComputer(t);
+    await poll(t);
+    assert.partialDeepStrictEqual(recordOf(t), { kind: 'project-ticket', base: 'project/KAN-2-ship-it', phase: 'review' });
+  });
+
   test("a user's own branch for the ticket, with a pull request, gets no record", async () => {
     const t = await readyCard();
     fake.state.comments.splice(fake.state.comments.indexOf(progressComment(t)), 1);

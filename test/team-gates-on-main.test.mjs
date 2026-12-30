@@ -28,7 +28,8 @@ const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
   ['verdict: clean', 'verdict: blocking\nask: architect'], ['- minor: K1', `- blocking: K1 ${CODE}:1`]));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 
-const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
+const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], { files = {}, ...options } = {}) => claimed({
+  ...options,
   files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
   work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
 });
@@ -53,6 +54,12 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
   test('with a gate that fails on main too stops the card, though it has a finding: no fix, no decision', async () => {
     const t = await withCheck(RED_ON_BOTH, [GATE, RED]);
     await assertBlocked(t, /The Check found a gate that fails:\n```text\nthis gate fails on main too, so temper starts no fix: node red\.mjs: error: \*\*\* is wrong\n/, NEEDS_MAIN_RIGHT);
+  });
+
+  test('with a gate that fails on the project branch too says to put it right there', async () => {
+    const initiative = { title: 'Ship it', column: 'In Progress', labels: ['type:initiative'] };
+    const t = await withCheck(RED_ON_BOTH, [RED], undefined, { others: [initiative], under: 1 });
+    await assertBlocked(t, /this gate fails on project\/KAN-2-ship-it too/, /\n1\. Put the gate right on project\/KAN-2-ship-it\n/);
   });
 
   test('with a gate that fails on the card only gets a fix, and STATUS says that main was asked', async () => {

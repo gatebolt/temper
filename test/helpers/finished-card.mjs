@@ -36,7 +36,7 @@ export async function heldCard({
   host.fetch();
   host.ensureClone(t.clone(), 'main');
   const names = cardNames(await t.card('s'));
-  const worktree = makeWorktree({ host, clone: t.clone(), main: 'main' }, names);
+  const worktree = makeWorktree({ host, clone: t.clone(), base: 'main' }, names);
   commitFiles(worktree.path, { [CODE]: 'export const done = 1;\n' });
   host.pushBranch(t.clone(), BRANCH);
   const pullRequest = { number: 1, url: 'https://github.com/o/app/pull/1' };

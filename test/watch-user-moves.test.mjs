@@ -551,7 +551,7 @@ describe('after a restart', () => {
   for (const [what, needs] of [
     ['asked the user', ASKED],
     ['waits for Ready', stopped('It failed.', 'feat/x')],
-    ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x')],
+    ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x', 'main')],
   ]) {
     test(`a card that ${what} is told nothing until the user does something`, async () => {
       const t = await blockedCard(blockedBy(needs));

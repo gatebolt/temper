@@ -1,14 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-export type PrRecord = {
+type Followed = {
   cardId: string;
   projectId: string;
   repo: string;
   number: number;
   url: string;
   branch: string;
-  kind: 'ticket' | 'project';
   // 'building': a card build's draft that landing has not taken up yet, even once the build has ended.
   // 'blocked': left to the user, also on hold in Backlog.
   phase: 'building' | 'ci' | 'review' | 'blocked';
@@ -16,6 +15,10 @@ export type PrRecord = {
   // The upkeep failure repeating now.
   failure?: { message: string; count: number; since: number; blocked: boolean };
 };
+// `base`: the project branch that the pull request goes into. One of kind 'ticket' goes into main.
+export type KindOfTicketPr = { kind: 'ticket' } | { kind: 'project-ticket'; base: string };
+type Kind = KindOfTicketPr | { kind: 'project' };
+export type PrRecord = Followed & Kind;
 
 export const isNoLongerTeamsDraft = ({ phase }: PrRecord): boolean => phase !== 'building';
 
@@ -34,16 +37,16 @@ export function prStore(file: string) {
     get,
     // Without a phase, a card pushed again goes back to waiting on CI, forgetting any empty checks seen before the
     // push.
-    track(rec: Partial<PrRecord> & { cardId: string }): PrRecord {
+    track(rec: Partial<Followed> & { cardId: string } & Kind): PrRecord {
       const records = read();
       const old = records.find((r) => r.cardId === rec.cardId);
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { noneSeen, ...kept } = old ?? ({} as Partial<PrRecord>);
+      const { noneSeen, base, ...kept } = (old ?? {}) as Partial<Followed & { base: string }>;
       const next = { ...kept, ...rec, phase: rec.phase ?? 'ci' } as PrRecord;
       write([...records.filter((r) => r !== old), next]);
       return next;
     },
-    update(cardId: string, changes: Partial<PrRecord>) {
+    update(cardId: string, changes: Partial<Followed>) {
       const records = read();
       const old = records.find((r) => r.cardId === cardId);
       if (!old) return null;
