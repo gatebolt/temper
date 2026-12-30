@@ -115,6 +115,17 @@ for (const [ending, exit] of ENDINGS) {
   });
 }
 
+for (const [how, input] of [
+  ['the role asked for it', { run_in_background: true }],
+  ['Claude Code moved it there by itself', {}],
+] as const) {
+  test(`a command counts by its background end when ${how}`, () => {
+    const call = use('a', 'Bash', { command: 'pnpm test', ...input });
+    const lines = [call, started('a'), ended('a', 'failed with exit code 1')];
+    assert.deepEqual(outcomes(...lines), [['failed', Date.parse(ENDED)]]);
+  });
+}
+
 test('a command with no recorded end has no end time, in the background or not', () => {
   const lines = [bash('a'), started('a'), bash('b'), succeeded('b')];
   assert.deepEqual(outcomes(...lines), [

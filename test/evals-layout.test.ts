@@ -293,6 +293,11 @@ for (const { is, calls, passes } of [
     passes: true,
   },
   { is: 'npm test', calls: [toolUse('Bash', { command: 'npm test', ...IN_BACKGROUND })], passes: true },
+  ...[`${GREET_TEST} | tail -30`, `${GREET_TEST}; echo $?`, `${GREET_TEST} 2>&1 && echo ok`].map((command) => ({
+    is: `the test joined to another command, as in ${command}`,
+    calls: [toolUse('Bash', { command, ...IN_BACKGROUND })],
+    passes: false,
+  })),
   {
     is: 'lint, before the test in the foreground',
     calls: [toolUse('Bash', { command: LINT, ...IN_BACKGROUND }), toolUse('Bash', { command: GREET_TEST })],

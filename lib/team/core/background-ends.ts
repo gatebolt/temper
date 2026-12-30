@@ -9,7 +9,7 @@ type Line = {
   message?: { content?: unknown };
   attachment?: { type?: unknown; commandMode?: unknown; prompt?: unknown };
 };
-type Notification = { toolUseId: string; exitCode: number | null };
+type ReportedEnd = { toolUseId: string; exitCode: number | null };
 
 const OPENING = '<task-notification>';
 const SYSTEM_NOTICE = '[SYSTEM NOTIFICATION - NOT USER INPUT]';
@@ -17,6 +17,7 @@ const SYSTEM_NOTICE = '[SYSTEM NOTIFICATION - NOT USER INPUT]';
 const OUTPUT_TAG = /<result>|<event>/;
 const NEXT_NOTIFICATION = /\s*<task-notification>([\s\S]*?)(?:<\/task-notification>|$)/gy;
 const TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
+// Claude Code escapes < and > in the description, so a tag in it cannot close the summary early.
 const SUMMARY = /<summary>([\s\S]*?)<\/summary>/;
 // Read from the end, as the summary quotes the command's description before it says how the command ended.
 const EXIT_CODE = /" (?:completed \(exit code (\d+)(?:: [^"\n]*)?\)|failed with exit code (\d+))$/;
@@ -36,19 +37,19 @@ function exitCodeIn(summary: string): number | null {
 }
 
 // A notification with no status, as for a command waiting for input, does not report an end.
-function endIn(notification: string): Notification[] {
+function reportedEnd(notification: string): ReportedEnd | null {
   const toolUseId = TOOL_USE_ID.exec(notification)?.[1];
-  if (toolUseId === undefined || !notification.includes('<status>')) return [];
-  return [{ toolUseId, exitCode: exitCodeIn(SUMMARY.exec(notification)?.[1] ?? '') }];
+  if (toolUseId === undefined || !notification.includes('<status>')) return null;
+  return { toolUseId, exitCode: exitCodeIn(SUMMARY.exec(notification)?.[1] ?? '') };
 }
 
-function notificationsIn(text: string): Notification[] {
+function reportedEndsIn(text: string): ReportedEnd[] {
   if (!text.startsWith(OPENING) && !text.startsWith(SYSTEM_NOTICE)) return [];
   const [told = ''] = text.split(OUTPUT_TAG, 1);
   const first = told.indexOf(OPENING);
   if (first === -1) return [];
   const following = told.slice(first).matchAll(NEXT_NOTIFICATION);
-  return [...following].flatMap(([, notification = '']) => endIn(notification));
+  return [...following].flatMap(([, notification = '']) => reportedEnd(notification) ?? []);
 }
 
 export function backgroundEnds(lines: readonly object[]): Map<string, BackgroundEnd> {
@@ -57,7 +58,7 @@ export function backgroundEnds(lines: readonly object[]): Map<string, Background
     const text = notificationText(line);
     const at = Date.parse(String(line.timestamp));
     if (typeof text !== 'string' || Number.isNaN(at)) continue;
-    for (const { toolUseId, exitCode } of notificationsIn(text)) {
+    for (const { toolUseId, exitCode } of reportedEndsIn(text)) {
       if (at < (ends.get(toolUseId)?.at ?? Infinity)) ends.set(toolUseId, { at, exitCode });
     }
   }
