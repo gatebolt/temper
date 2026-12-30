@@ -24,3 +24,9 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 18 | 3 | `lib/watch/project-tree.ts` | A question over 7,000 characters is asked once more after each restart; an archived card that temper had Blocked costs one request at each poll | |
 | 19 | 3 | `lib/watch/status.ts` | `temper status` can leave out a card with an archived blocker while another is built | |
 | 20 | 3 | `lib/watch/project-tree.ts` | A Blocked card with a mistake that the user moves back to Backlog unchanged is asked about again after a minute, as its tickets are in Ready. "Leave it for later" as a choice on a QA card would settle it | |
+| 21 | 4 | `lib/watch/user-moves.ts:35` | Without the planned `awaitsDesign`: a question waits, temper restarts, another card is built and the tree gets a mistake, then Ready: temper asks about the tree before the design goes on. Nothing is lost. One condition | |
+| 22 | 4 | `lib/team/project-design.ts:38` | The label failed and the user edits the design on the project branch before Ready, without a restart: their edit is replaced (it stays in git's history). Once the run has pushed, take any design there as kept | |
+| 23 | 4 | `lib/watch/user-moves.ts` | The last ticket leaves Ready while the design's question waits: an answer moves the Initiative to In Progress and STATUS says that temper goes on, but nothing runs until a ticket is in Ready again | |
+| 24 | 4 | text 5 in `lib/team/lost-work.ts` | It says that the work was only on another computer, also when it is the same one and the branch can't be proven; "Built so far" names a branch that is not on GitHub | |
+| 25 | 4 | `lib/team/one-role-runs.ts`, `clearRun` | It deletes every `run/KAN-1-…` branch in temper's clone, not only the run's own name | |
+| 26 | 4 | `test/watch-project-design.test.mjs` | "though the project branch is there already" doesn't fail without the `run/` filter, though it is named for that | |
