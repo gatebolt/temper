@@ -163,7 +163,7 @@ test('readPlan: a plan with no tests that also misses a criterion hears of both'
 
 - [ ] **Step 1:** Write failing tests for reading a plan. `DOCS = '## For the Tech writer\n\n- C2 — ./README.md — explain the export'`, above a task that covers C1:
   - accepted, with `docsCriteria` `[{ id: 'C2', file: 'README.md', what: 'explain the export' }]`
-  - accepted: a second line for C2 with `CHANGELOG.md`; free text in the section that is no list item; an en dash in place of the long dash
+  - accepted: a second line for C2 with `CHANGELOG.md`; an indented line right under an item, which belongs to it; an en dash in place of the long dash
   - accepted: a plan without the section gives `docsCriteria: []`
 - [ ] **Step 2:** Write failing tests for each refusal, with these words:
 
@@ -184,7 +184,7 @@ test('readPlan: a plan with no tests that also misses a criterion hears of both'
 
   The last one replaces `no task covers …`, so change the tests that expect the old words. A piece's version is `nobody covers C2 of the piece <name>: …`, with the same ending.
 - [ ] **Step 3:** Write failing tests that `readAcceptedPlan` accepts each refused shape in the table. It keeps the lines it can read and passes over the rest.
-- [ ] **Step 4:** Implement. The section runs from its heading to the next heading of any level. Shape problems belong to the first level of task 2, all others to the second. The one-owner check needs `Progress`, so it runs in `planning-files.ts` beside `changedFinishedTask`, and `scripts/kept-plans.ts` calls it too. It passes over dropped tasks: the plan must keep them as they are, and nobody builds them. Only `C<number>` is read as a criterion.
+- [ ] **Step 4:** Implement. The section runs from its heading to the next `#` or `##` heading, or the first task. It holds criterion lines only: any other line is refused, so that nothing is passed over in silence. Shape problems belong to the first level of task 2, all others to the second. The one-owner check needs `Progress`, so it runs in `planning-files.ts` beside `changedFinishedTask`, and `scripts/kept-plans.ts` calls it too. It passes over dropped tasks: the plan must keep them as they are, and nobody builds them. Only `C<number>` is read as a criterion.
 - [ ] **Step 4a:** Failing test in `test/team-round.test.mjs`, then implement: in an answer to a question about the whole card, a criterion that the plan before did not give to the Tech writer is refused, beside `addedTask`: `C4 is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer`. Without this the Tech writer would be next while the answer belongs to the role that asked, and `answersFor` throws on every try. `noNewTaskRule` says the same.
 - [ ] **Step 5:** Write failing tests for split cards, then implement in `split-checks.ts` and `pieces.ts`:
   - a line covers a criterion of a planned piece
