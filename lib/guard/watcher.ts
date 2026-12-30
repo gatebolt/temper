@@ -41,6 +41,9 @@ const PNPM_ROOT = /^(-w|--workspace-root)$/;
 // For bun, -r names a module to preload.
 const isSwitch = (program: string, flag: string) =>
   (SWITCHES.test(flag) && !(flag === '-r' && program === 'bun')) || (PNPM_ROOT.test(flag) && program === 'pnpm');
+// npm takes one of these words after a switch as its value.
+const isValueOfSwitch = (program: string, word: string, before: string | undefined) =>
+  /^(true|false)$/.test(word) && before !== undefined && isSwitch(program, before);
 
 // Node's flags whose value is neither run nor loaded.
 const NODE_VALUES =
@@ -88,7 +91,7 @@ function fromCommand(program: string, args: string[], recheck: Recheck): string[
       if (script !== undefined) recheck.script(script);
     } else if (flag.startsWith('-')) {
       if (value !== undefined) refusePackage(value);
-    } else {
+    } else if (!isValueOfSwitch(program, args[i], args[i - 1])) {
       refusePackage(args[i]);
       const before = args[i - 1];
       const isValue = before?.startsWith('-') && !before.includes('=') && !isSwitch(program, before);
