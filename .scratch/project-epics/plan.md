@@ -206,7 +206,16 @@ A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this pl
 
 ## Where it stands
 
-**2026-12-30, before session 1:** no code. The merge right is proven (task 1, step 1). Nothing is pushed. Next: session 1.
+**2026-12-30, after session 1:** tasks 1 and 2 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 2, tasks 3 and 4**, each starting with the attack on its design.
+
+- **Now in the code:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`, `baseOf`), gets its small pull request there, and temper merges that one (`lib/ticket-merge.ts`, `lib/githost/merging.ts`). temper merges only the commit that its gates passed on (`gatedHead`), with the newest project branch in it. `lib/githost/github.ts` and `lib/upkeep.ts` are split into short files, all under the caps.
+- **Not there yet:** main doesn't come into the project branch, and no last pull request opens by itself (task 5). The Epic's turn in Testing and the pause of a whole project are still the old ones (task 3).
+- **Read first:** `design-corrections.md` (it wins over this plan), then the ledger's lines "For task 3" to "For task 5", which are:
+  - **Task 3:** move the texts about Epics from `type-stops.ts` to `core/project/tree.ts`, one refusal only; `treeProblems` must also cover an Epic without an Initiative; add the refusal of a QA card ("temper can't run a QA card yet"); say whether a ticket in Ready is held while its Initiative is still in Backlog (now it is built); say whether `Paused` on an Initiative also holds merges (now it doesn't, and story 23 says "stop everything").
+  - **Task 4:** `finishFrom` (`choices.ts`) tells the user to put `.scratch/` back as on main, which would delete the project's design.
+  - **Task 5:** the Chore that brings main in has main's own `.claude/` changes in its diff, so compare with the merge of the base and main; `mergePr` gets `how`; upkeep can make a project branch again after GitHub deleted it (minor finding 8); red checks on the last pull request Block the Initiative until then.
+  - **Live test:** read the whole message of a squash commit on GitHub, for lines that GitHub adds.
+- **CI:** 107 test jobs. Fit them again when new slow test files arrive (`fit/fit-new.mjs`).
 
 ---
 
@@ -229,7 +238,7 @@ A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this pl
 
 - [x] **Step 1: Prove the merge right on GitHub, before any code.** Done on 2026-12-30, before the build: on `snrdev-temper-01`, with the token that `gh` holds there, pull request 62 of `junayed711/temper-rig-ts` was squash-merged through `PUT /pulls/62/merge` into `project/PROOF-110-merge` (`"merged": true`). `main` stayed at bf898778, and both branches are deleted. Not proven: that GitHub refuses a merge into a protected `main`. The practice repos are private on a free plan, where `main` can't be protected, so temper's own refusal (task 2) is what the tests prove.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```ts
 test('a card of an Initiative stands on the project branch, a card on its own on main', …)
@@ -247,10 +256,10 @@ test('the gates and the install line are read from the project branch')
 test('a ticket of a project goes on after a restart, on the same base')
 ```
 
-- [ ] **Step 3: Run them:** `node --test --test-name-pattern="project branch|Epic outside" test/team-on-base.test.ts test/watch-project-ticket.test.mjs`. Expected: FAIL (`on-base.ts` missing; "part of an Epic or an Initiative" in the NEEDS YOU).
-- [ ] **Step 4: Implement.** Thread `OnBase` through; `Build` keeps using `onTeam.base`. `stopForMain` and `askMain` get the card's base. `TREES_ARE_BUILT` and `notYet` go, but for `type:qa`.
-- [ ] **Step 5: Run the new tests, then each changed test file once.** Expected: PASS.
-- [ ] **Step 6: Commit:** `feat(TEMPER-110): build a project's ticket on its project branch`. Push, and open the draft pull request.
+- [x] **Step 3: Run them:** `node --test --test-name-pattern="project branch|Epic outside" test/team-on-base.test.ts test/watch-project-ticket.test.mjs`. Expected: FAIL (`on-base.ts` missing; "part of an Epic or an Initiative" in the NEEDS YOU).
+- [x] **Step 4: Implement.** Thread `OnBase` through; `Build` keeps using `onTeam.base`. `stopForMain` and `askMain` get the card's base. `TREES_ARE_BUILT` and `notYet` go, but for `type:qa`.
+- [x] **Step 5: Run the new tests, then each changed test file once.** Expected: PASS.
+- [x] **Step 6: Commit:** `feat(TEMPER-110): build a project's ticket on its project branch`. Push, and open the draft pull request.
 
 ### Task 2: temper merges a ticket's small pull request
 
@@ -266,7 +275,7 @@ test('a ticket of a project goes on after a restart, on the same base')
   - `changesClaudeLoads(host: GitHost, base: string, head: string): string | null`, the first such file; `land.ts`'s own check moves here
   - `UpkeepResult` gains `'merged-by-temper'`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('it refuses every base but a project branch', () => {
@@ -292,10 +301,10 @@ test('the ticket\'s branch is kept while GitHub lacks a commit of it')
 test('a single card\'s pull request is never merged by temper')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Landing treats a project's ticket as a ticket with another base: gates, push, describe, mark ready. In `upkeepPr`, where a ticket would go to In Review, a `project-ticket` is merged, and the next look finds it merged and does what it does for any merged pull request. Remove the old path and its tests in the same commit.
-- [ ] **Step 4: Run the changed test files once.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): merge a ticket's small pull request into the project branch`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** Landing treats a project's ticket as a ticket with another base: gates, push, describe, mark ready. In `upkeepPr`, where a ticket would go to In Review, a `project-ticket` is merged, and the next look finds it merged and does what it does for any merged pull request. Remove the old path and its tests in the same commit.
+- [x] **Step 4: Run the changed test files once.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): merge a ticket's small pull request into the project branch`. Push.
 
 ### Task 3: What a project needs before it starts, and what waits for what
 
