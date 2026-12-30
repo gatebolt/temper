@@ -206,17 +206,13 @@ A new worktree from `main`, branch `feat/TEMPER-110-test-projects`, with this pl
 
 ## Where it stands
 
-**2026-12-30, after session 3:** all six tasks of pull request 1 are built and reviewed. Draft pull request: https://github.com/gatebolt/temper/pull/78. Next: **session 4, the final one**, in the order of its row under "Sessions".
+**2026-12-30, after session 4:** pull request 1 is finished: reviewed, live-tested on both boxes, CI green, and ready for the user to merge (https://github.com/gatebolt/temper/pull/78). The chain stops here. **Next: the user merges, then pull request 2** in a new worktree from `main` (see "Pull request 2, once the user has merged the first").
 
-- **From tasks 1 to 4:** a project's ticket is built on `project/...` (`lib/team/on-base.ts`), and temper merges its small pull request (`lib/ticket-merge.ts`, `lib/githost/merging.ts`), only at the commit that its gates passed on. `lib/watch/project-tree.ts` asks about a mistake in the tree. The Architect designs the project first (`lib/team/project-design.ts`), and each ticket follows that design.
-- **From task 5:** `lib/watch/project-prs.ts` opens the last pull request once every card is Done, and makes it a draft again while one isn't. temper never merges it. main comes into the project branch after a ticket or the design came in, and at the end, and only after the gates passed on the two together (`lib/watch/project-upkeep.ts`). When they don't go together, there is one Chore, merged with a merge commit. Red checks on the last pull request give one Bug card, and after two the user is asked (`lib/watch/red-checks-card.ts`). `lib/team/made-cards.ts` makes a card once, for tasks 9 and 10 too.
-- **From task 6:** `/temper:project` plans QA cards, and runs the new read-only verb `tree-check` before the "Go?" (`lib/tree-check.ts`). A repo without a QA file gets a docs-only Chore first that writes it. `Record the design` at the start became `Record the architecture` at the end. The README tells how a project is built.
-- **Session 4, before anything else:**
-  - `minor-findings.md`: the whole-branch review decides each line. Lines 30, 32 and 33 come before the evals.
-  - **Look whether box 1 is in use, before the live test.** On 2026-12-30, 12:35 UTC, its released temper was building RIGTS-90, RIGTS-88 was in In Review, and `main` of `temper-rig-ts` had three pushes that day. Nobody of this build started that. While it is in use, don't touch that box: wait, or run its half on box 2 after box 2's own. Never stop that work.
-  - The live test: `live-test-1.md`, checked against the code after tasks 5 and 6. Its scripts are in `.superpowers/sdd/plan/live/`, its report in `live-test-report.md` beside them. When a fix changes a text on a card, compare it first. Box 1 takes about 3 hours, box 2 about 2.
-  - It pushes one new `project/...` branch from an older `main` in each practice repo, never `main`.
-  - It does not cover red checks on the last pull request, or a conflict in a lockfile. Say so on the card.
+- **What temper does with a project** is in the README, "How a project is built". The deferred findings are in `minor-findings.md`, by number.
+- **From session 4:** a role that merges the base by itself is judged against the merge that git makes (`changesOfRole` in `lib/team/own-changes.ts`, `lib/team/merged-tree.ts`); a round that temper sends for a conflict keeps the old rule. `hasUnfinishedBeside` (`lib/build-queue.ts`) looks at every card below the parent. The generated eval files are not in git any more (`pnpm evals:prompt <name>` prints one).
+- **First in pull request 2:** a commit that only moves: split `landCard`, and rename what says main for any base (minor findings 10, 11, 28).
+- **From the live test, for pull request 2:** roles report that the repo's formatter fails on temper's own `.scratch/` notes; it hid a true warning once, and such remarks land under "Left open" in the last pull request. A report refused twice asks the user what only an Engineer can answer. A ticket that waited for an answer goes on with its older branch. The QA card's question names "the second part of TEMPER-110", which goes with task 8.
+- `test/watch-full-memory.test.mjs`, "a crash before temper saw the full memory", is a race: red once in CI, the same on main.
 - **For pull request 2:**
   - Task 8: a QA card's run joins at `isOneRoleCard`, `routeIn`, `oneRoleStep` and `endRun`; `needsQaFile` stays true for it. "Whole app tested" gets its text from the run's comment (`lib/watch/last-pull-request-facts.ts`).
   - Task 9: its marker goes into `isBugMadeByTemper`. `isIt` of `makeCardOnce` compares keys, not a whole line with a title in it.
