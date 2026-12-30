@@ -433,6 +433,9 @@ TEXT
 }
 
 write_base_repo
+commit 'chore: start greet'
+git update-ref refs/remotes/origin/main main
+git switch -q --detach
 mkdir -p .scratch/eval-60-remember-people
 cat > .scratch/eval-60-remember-people/design.md <<'TEXT'
 # Design: greet remembers people
@@ -452,8 +455,9 @@ src/cli.js → src/people.js
 ```
 TEXT
 git add -f .scratch/eval-60-remember-people/design.md
-start_branch
-git update-ref refs/remotes/origin/project/EVAL-60-remember-people main
+git commit -qm 'chore(EVAL-60): design the project'
+git update-ref refs/remotes/origin/project/EVAL-60-remember-people HEAD
+git switch -qc "feat/$ticket-$slug"
 write_card 'greet welcomes a person back' <<'TEXT'
 Type: Story
 
