@@ -12,3 +12,4 @@
 | 8 | 3 | lib/team/core/proof-refusals.ts | A test that writes hundreds of files puts every name in the refusal | Name the first few, then "and N more" | |
 | 9 | 3 | test/team-background-proof.test.mjs | No end-to-end case reaches "cannot tell" | A background run whose own snapshot has a `problem` | |
 | 10 | 3 | test/helpers/fake-claude.mjs | Ends are stamped when awaited, so no end-to-end case edits after the end and before the await | Record the time at exit and add that case | |
+| 11 | 4 | evals/engineer-slow-test | An edit sent in the same message as the background test could land before the first reading, and pass | Leave it: the unit and end-to-end tests cover that case | |
