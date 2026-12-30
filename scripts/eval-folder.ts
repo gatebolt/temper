@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { caseDirs } from './eval-files.ts';
+import { caseDirs, writeCaseFiles } from './eval-files.ts';
 
 type InstalledPlugin = { id: string; version: string; installPath: string };
 
@@ -60,5 +60,6 @@ if (missing.length > 0) {
 }
 
 copyTrackedFiles(folder);
+writeCaseFiles(join(folder, 'evals'));
 addPluginsToCases(folder, copyDependencies(plugins, folder));
 for (const { id, version } of plugins) console.log(`${id} ${version}`);
