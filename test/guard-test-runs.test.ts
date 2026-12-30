@@ -7,7 +7,7 @@ import { startsPackageTest, startsTest } from '../lib/guard/test-runs.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const JOINED_TEST_REASON =
-  'a test command runs by itself, so that its result is recorded: run it in a call of its own. Only `cd <folder> &&` before it and `2>&1` after it may go with it, and no ;, |, & or line break may be in it, even inside quotes. To run it in the background, use run_in_background';
+  'a test command runs by itself, so that its result is recorded: run it in a call of its own. Only `cd <folder> &&` before it and `2>&1` after it may go with it, and `<folder>` is a plain path with no variable or ~. The command itself has no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes. To run it in the background, use run_in_background';
 
 const ROW_46 =
   'pnpm -F @acme/eslint-config exec vitest run import-layers.test.ts 2>&1; grep -n name tooling/eslint/package.json | head -2';
@@ -20,6 +20,13 @@ const REFUSED = [
   'npm test &',
   'npm test\necho done',
   'npm test && echo ok',
+  'cd "$PWD" && npm test',
+  'cd ~/x && npm test',
+  'npm test `cat names.txt`',
+  'npm test $(cat names.txt)',
+  'npm test <(cat names.txt)',
+  'npm test >(cat)',
+  '! npm test',
   'npm run build && npm test',
   'node --test test/a.test.js | tail',
   'node --import ./setup.js --test test/a.test.js; date',

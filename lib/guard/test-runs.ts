@@ -1,6 +1,6 @@
 // Says whether a command starts a test, and refuses one whose result would not be recorded as its own.
 import path from 'node:path';
-import { hidesItsResult, joinsCommands } from '../team/core/own-result.ts';
+import { hidesItsResult, joinsCommands, NO_HIDING_SIGN } from '../team/core/own-result.ts';
 import { deny } from './deny.ts';
 
 const RUNNERS = new Set(['vitest', 'jest', 'mocha', 'ava', 'pytest', 'py.test', 'rspec', 'phpunit', 'ctest']);
@@ -18,7 +18,7 @@ const TEST_SCRIPT = /^(test|t|tst)$|^test:/;
 const ONLY_INFORMS = new Set(['--help', '-h', '--version', '--list', '--listTests']);
 
 const REASON =
-  'a test command runs by itself, so that its result is recorded: run it in a call of its own. Only `cd <folder> &&` before it and `2>&1` after it may go with it, and no ;, |, & or line break may be in it, even inside quotes. To run it in the background, use run_in_background';
+  `a test command runs by itself, so that its result is recorded: run it in a call of its own. Only \`cd <folder> &&\` before it and \`2>&1\` after it may go with it, and \`<folder>\` is a plain path with no variable or ~. The command itself has ${NO_HIDING_SIGN}. To run it in the background, use run_in_background`;
 
 const nameOf = (word: string) => path.basename(word.replace(/(?<=[^/])@[^/]*$/, ''));
 const operands = (args: readonly string[]) => args.filter((arg) => !arg.startsWith('-'));

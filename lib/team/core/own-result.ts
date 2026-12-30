@@ -2,8 +2,8 @@ import { GATE_TIMEOUT_MS } from '../../temper-md.ts';
 import { pathFrom } from './paths.ts';
 
 const TIMEOUT_LONG_ENOUGH = `long enough for it to finish (at most ${GATE_TIMEOUT_MS})`;
-export const OWN_RESULT_WORDING =
-  'written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes (&& is allowed)';
+export const NO_HIDING_SIGN = 'no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes';
+export const OWN_RESULT_WORDING = `written with ${NO_HIDING_SIGN} (&& is allowed)`;
 export const OWN_RESULT_RULE = [
   `Run each proof command on its own, never joined to another command: one Bash call for each. Only a \`cd <folder> &&\` before it and a \`2>&1\` after it may go with it. Code reads the session log and counts only a command that ran alone, by its exit code. The command itself is ${OWN_RESULT_WORDING}. Give it a \`timeout\` ${TIMEOUT_LONG_ENOUGH}, or run it with \`run_in_background\`. A background run counts only when you wait to be told that it ended, and no file changes until then. Run it yourself: a run by a helper agent may not count.`,
   '',
