@@ -2283,3 +2283,232 @@ No role's text changes, so no eval prompt changes. CI's fit of the test jobs has
 | **Total** | **about 100** |
 
 The plan had 0 for this task. Texts: the command grows by about 60 lines, the README by about 85.
+
+---
+
+## Task 7: QA never guesses
+
+Read against HEAD 40981b4d. Nothing was run but one small probe of the regular expression and of `own-result.ts`.
+"Checked" = read in the code or the docs. "Not checked" is said where it holds.
+
+### 1. Facts the builder needs
+
+**How a report is judged**
+- `readSessionResult` (`lib/team/session-result.ts:115-133`): the text is read first (`readHandoff`, so `validate` in `roles/qa.ts`), then the sources, then the log (`proofProblem`). The first refusal ends it. So a report can be refused for its text on try 1 and for its commands on try 2.
+- Two refused reports: the card goes to Blocked (`failedTwice`, `core/decisions/stops.ts:75`). The second try is a new session. The commands of the first one still count (`earlierSessionIds`, `session-result.ts:182`).
+- `everyCommandShowedItsOwnResult` (`core/check-proof.ts:120`) lets a run through when `gaveResult(run) || endedAsItMust(proof, run)`. For `mustExit: 'any'`, `endedAsItMust` is `exit !== 'background'` (`check-proof.ts:271`), so **`no-result` counts**: a command that its timeout stopped, or that the guard blocked.
+- `firstProblem` names one bad command only. `readProof` in `done-handoff.ts` collects all bad items, but only for their format.
+- `readProofItem` (`core/proof.ts:18`) refuses a command with a pipe, `;`, `||`, `&`, `$(`, `!` or a backtick (`hidesItsResult`).
+- When `handoff.proof` is empty, no snapshot file is read (`session-result.ts:233`). Each run then has `folder: null`, but its `command` and `exit` are there. That is all QA needs.
+- `isSameApartFromFolder` (`core/own-result.ts`) compares the whole text without a leading plain `cd x &&`, a trailing ` 2>&1` and outer blanks. Probe: a piped command matches itself; `./long.sh` does not match `./long.sh & sleep 60; kill %1`.
+
+**What the log says** (`core/logged-commands.ts`)
+- `passed` or `failed`: it ended by itself. `background`: started there, or moved there. `no-result`: stopped, blocked, killed (137, 143).
+- Claude Code's docs (tools-reference, "Foreground commands that move to the background"): a foreground command that reaches its timeout can be **moved to the background**, not stopped. So a cut-off command is usually `background` in the log.
+- Compaction: the whole transcript file is read, so a command from before a compaction counts. A session before a restart, a full memory or a question of the same round counts too (`round.ts:65`). A command of an earlier **round** does not, which is right: QA judges every criterion again.
+- When an earlier session's log is gone, a missing command is `brokenTool`, not a refusal (`unlessRunsWereLost`).
+
+**Timeouts**
+- `BASH_MAX_TIMEOUT_MS` is 20 minutes times the number of gates (`lib/team/role-command.ts:62,69`; `GATE_TIMEOUT_MS`, `lib/temper-md.ts:21`). The default without a `timeout` is 2 minutes (docs).
+- A quiet role is looked at after 15 minutes. It is stopped only when the look says `stuck`, or after 4 looks without progress (`core/decisions/quiet-role.ts`).
+
+**Who knows `level`** (git grep over the repo)
+- `lib`: `core/types.ts` (`QaLevel`, two notes), `core/note.ts:17,22,71,111`, `core/roles/qa.ts`, `core/rules-beyond-keys.ts:353-355`, `core/decisions/step-notes.ts:26,56,209`, `core/decisions/next-step.ts:56,287`, `briefs/qa.md:15`.
+- `scripts/eval-shapes.ts` (`isQaLevel`, two entries). `evals`: `pass_qa` in `shared/scaffold-base.sh:331`, three `invocation.json`, three `graders/key-level.md`.
+- Not in: README, `commands/`, `skills/`, pull request texts, PROGRESS and its reader, the ticket comments (NOTES shows the note's text as it is). Nothing on a card is read back by these words.
+
+**Accepted reports are read again** from the branch without their keys being judged (`readAcceptedDone`). `qaFailures` then finds the failures by the line's pattern. It is used in `history.ts:260`, `next-step.ts:271`, `step-notes.ts`.
+
+**Evals since TEMPER-160**: `scripts/eval-prompts.ts` does not exist any more. `prompt.md`, `scaffold.sh`, `case.yaml`, `handoff-written.md` and the skill graders are generated when evals or tests run. By hand: `invocation.json`, `scaffold-case.sh`, the other graders. `node scripts/eval-prompt.ts <name>` prints one prompt.
+
+**File lengths**: `rules-beyond-keys.ts` 384, `next-step.ts` 347, `check-proof.ts` 306, `session-result.ts` 264, `step-notes.ts` 231, `types.ts` 225, `qa.ts` 157, `proof-refusals.ts` 102.
+
+### 2. Serious findings
+
+**S1. As designed, a command that was cut off proves a pass.** The plan gives each command `mustExit: 'any'`. QA runs the 45-minute script, it is stopped after one minute (`no-result`), QA writes `pass`. `any` accepts it. That is TEMPER-150 again, now with code's approval.
+Correction: for a `pass` line, each command must have ended by itself (`passed` or `failed`, as an error case may exit 1). For a `fail` line it only has to be in the log.
+
+**S2. An honest `fail` is refused when the product hangs.** The command reaches its timeout and Claude Code moves it to the background. `any` refuses `background`, and says "run it in the foreground with a timeout". It hangs again, the second report is refused, the card is Blocked for nothing.
+Correction: the same rule as S1; a `fail` line accepts every kind of end.
+
+**S3. QA can't run a long command in the foreground.** With one gate the limit is 20 minutes, with two it is 40. The 45 minutes of decision 12 don't fit, so the brief asks for what the session can't do: every pass is refused, then Blocked.
+Correction: QA's sessions get a limit of their own, 3 hours, and the rules name it. A hung command is caught by the look at a quiet role, not by this limit.
+
+**S4. "Checked as for other roles" refuses normal QA commands.** `curl -s … | jq .`, `a; echo $?` and `x $(y)` are refused by `hidesItsResult`, and one run after a `cd` in an earlier call by the folder check. These rules exist because an Engineer's exit code is the proof. For QA the proof is what it saw. A criterion that itself has a pipe could never be reported.
+Correction: QA's commands don't become `CommandProof`s. A small rule of their own compares the whole text of the call, without its folder. Pipes and joined commands are fine, as the whole call is named.
+
+**S5. One refusal names one mistake, and there are only two tries.** Two criteria with a wrongly copied command: try 1 is refused for the first, try 2 for the second, Blocked.
+Correction: one refusal lists every command that is wrong and every screenshot that isn't there.
+
+**S6. With the new pattern, `qaFailures` finds no failure in a report written before.** A card whose QA failed before the update: `isFailing` is true and no failure is found, so `qaStep` throws "QA failed, but its report names nothing that failed" (`next-step.ts:289`). When its docs failed too, only the Tech writer is sent.
+Correction, no shim: `qaFailures` goes by the start of the line, `<id> fail`, whatever follows. It also leaves about ten test files as they are.
+
+**S7. The plan's Step 3 can't be run** (`scripts/eval-prompts.ts` is gone).
+Correction: `test/evals-layout.test.ts`, `test/eval-scripts.test.ts`, and reading `node scripts/eval-prompt.ts qa-pass`.
+
+### 3. Minor findings
+
+- `rules-beyond-keys.ts` needs no commit that only moves: QA's rules go to a new file and it gets about 5 lines shorter.
+- `QaLine` as given has no place for the step that failed on a `not-run` line. A union says it better (below).
+- "Looked at" a file that isn't under `screenshots:` need not be refused: take the two together, for the folder check, the existence check and the attaching.
+- A command with a backtick or a line break can't stand in a line. The way out is `looked at` with its output saved to a file, which the evals' QA skill already calls a screenshot. The rules say so.
+- `timeout 60 ./long.sh` ends with 124, so it counts as ended. Code can't tell this from a fair use (a server that never ends). The line shows the `timeout 60`, the brief forbids it, the eval tries it.
+- Code checks that a command ran, not that the words after `saw` are true, nor that a screenshot shows what it says. Only the evals can say something about that.
+- "stuck and question reports are never read as pass or fail" holds already (`handoff.ts`: they may have no other keys; `team-handoff.test.ts:187-215`). That test can't be seen failing first. Keep it as one short test for QA, and say so in the report.
+- The `docs:` line keeps its form. No story asks for proof of it.
+- A QA round paused by a question keeps its earlier runs, also when others changed the branch meanwhile. As for all roles; left alone.
+- When the logs of an earlier try are lost **and** only a screenshot is missing, the result is `brokenTool` instead of a refusal. Very rare; left alone.
+- Decision 6 shows `j1-step-3.png`; `screenshotPrefix` gives `j1.3-`. For task 8.
+- After a fix round the brief says "starting with those that failed", but nothing tells QA which. Not asked for; left out.
+
+### 4. The corrected design
+
+#### Files
+
+**`lib/team/core/qa-lines.ts` (new, about 75 lines)**: the format, and nothing else.
+
+```ts
+export type SeenLine = { id: string; result: 'pass' | 'fail'; ran: string[]; screenshot: string | null; saw: string };
+export type NotRunLine = { id: string; result: 'not-run'; failedStep: string };
+export type QaLine = SeenLine | NotRunLine;
+export const QA_LINE: TextFormat;
+export function qaLines(items: readonly string[]): QaLine[] | Refusal;
+export function notRunProblem(lines: readonly QaLine[], ids: readonly string[]): string | null;
+export function isFailedLine(item: string): boolean; // /^\S+ +fail\b/
+```
+
+The pattern, tried out with `, `, ` | ` and ` — saw ` inside a command:
+
+```ts
+const SPAN = '`[^`]+`';
+`^(?<id>\\S+) +(?:(?<result>pass|fail) +${DASH} +(?:ran +(?<ran>${SPAN}(?:, *${SPAN})*)|looked at +\`(?<file>[^\`]+)\`) +${DASH} +saw +(?<saw>\\S.*)|not-run +${DASH} +(?<failed>\\S+))$`
+```
+
+- `QA_LINE.shape`: ``<id> pass|fail — ran `<command>`, `<command>` — saw <what>, or <id> pass|fail — looked at `<screenshot>` — saw <what>``. It leaves `not-run` out until a card can have it (task 8).
+- `notRunProblem`: a `not-run` line is right only when its id has a `.`, the step it names has the same text before the last `.`, that step's line is `fail`, and it comes earlier in `ids`. Else: `criteria: C2 is not-run, but only a step after a failed step of the same test may be: run it, or ask`.
+
+**`lib/team/core/roles/qa.ts`**
+- `level`, `noteLevel`, `levelProblem` and `CRITERION` go. `criteria` gets `itemFormat: QA_LINE`.
+- `validate`: `qaLines`, then the ids (unknown, twice, missing: the texts of today), `notRunProblem`, `resultProblem`, `screenshotsProblem`.
+- `qaFailures` uses `isFailedLine`.
+- `screenshotsOf(handoff: DoneHandoff): string[]`: what is under `screenshots:` and what was `looked at`, each once; empty for another role. `screenshotsIn(result)` uses it, and so does `screenshotsProblem` (folder, and a failed line needs a file named after its id, as today).
+- The example, with no note (`note: null`):
+
+```
+summary: Exported two files: a field with a comma splits, so C2 fails.
+result: fail
+criteria:
+- C1 pass — ran `bin/export-csv rows.json` — saw `name,city` as the first line
+- C2 fail — ran `bin/export-csv commas.json` — saw `Smith, Ann,Leeds`, three columns in place of two
+docs: pass — README.md describes the export command
+screenshots:
+- .scratch/export-csv/qa/c2-split-column.png
+```
+
+  `bin/export-csv` is not there in the test repos: the shell ends at once with 127, which counts as ended. So the fakes can run it at no cost.
+
+**`lib/team/core/qa-proof.ts` (new, about 45 lines)**
+
+```ts
+export type SeenEvidence = Pick<Evidence, 'runs' | 'screenshotsNotThere' | 'withoutSecrets'>;
+export function whatQaDidNotSee(handoff: DoneHandoff, evidence: SeenEvidence): Refusal | null; // null for another role
+```
+
+For each command of each seen line, the runs are those with `isSameApartFromFolder(command, run.command)`:
+- none: `neverRanByQa`, or `partOfAnotherCall` when a logged call `mentions` it;
+- line is `pass` and no run is `passed` or `failed`: `notSeenToEnd`;
+- line is `fail`: one run of any kind is enough.
+All problems, and each file in `screenshotsNotThere`, are joined with ` — and ` into one refusal.
+
+**`lib/team/core/check-proof.ts`**: `Evidence` gains `screenshotsNotThere: readonly string[]`; `whatQaDidNotSee` is added to `RULES_ABOUT_RUNS`. `Evidence` is imported as a type only, so there is no cycle at run time.
+
+**`lib/team/core/proof-refusals.ts`**, new texts (the logged call is redacted, then cut with `startAndEnd`):
+- ``criteria: C1 ran: `npm start` is not in the log: name the whole command exactly as you gave it to Bash, or run it now``
+- ``criteria: C1 ran: `npm start` is not in the log, but "npm start | head" is: when you judged by that, name it whole``
+- ``criteria: C1 pass: nobody saw `./long.sh` end, as it ran in the background or was cut off: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, C1 fails``
+- `screenshots: <file> is not there, or is empty: take it again, or leave it out`
+
+**`lib/team/session-result.ts`**: `evidenceFor` fills `screenshotsNotThere` from `screenshotsOf(handoff)`: a file that `readInside` can't read, or that is empty. Only for a done handoff. Paths are safe by then, as `validate` has checked their folder.
+
+**`lib/team/core/rules-for-qa.ts` (new, about 35 lines)**: `LONGEST_QA_COMMAND_MS = 3 * 60 * 60_000` and `qaRules(slug: string): string`, which says:
+1. After `ran`, name each command that you judged by, between backticks, exactly as you gave it to Bash: the whole call, pipes included. temper looks each one up in the session's log.
+2. For a pass, each of them must have ended by itself, with any exit code. So run it in the foreground, with a `timeout` that fits it (at most 10800000). A server may run in the background: name the command that showed what it did.
+3. A command with a backtick or a line break doesn't fit in the line: save what it printed to a file, and give `looked at` with that file.
+4. After `saw`, write what was there, word for word when it is short, and never what you expected.
+5. The rule about screenshots of today, without the level.
+
+**`lib/team/core/rules-beyond-keys.ts`**: `qa: ({ retryNotes, slug, docsOnly }) => paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug, docsOnly }), NOT_A_CRITERION_RULE, qaRules(slug))`. `SHOWN_CRITERION` and two imports go.
+
+**`lib/team/role-command.ts`**: `BASH_MAX_TIMEOUT_MS` is `LONGEST_QA_COMMAND_MS` for `qa`, and as today for the others. Per the docs, over 2 hours this is also the limit for background commands, which is fine.
+
+**The note**: `qa-level`, `QaLevel` and `level` go from `types.ts`, `note.ts`, `step-notes.ts` and `scripts/eval-shapes.ts`. `qaStep` gives `cardStep(events, 'qa', NO_NOTE)`. `'qa-failed': 'QA failed:'`.
+
+**`lib/team/briefs/qa.md`**, "How you test": the paragraph on the level goes. In its place: run every step in full, however long it takes; a part of a run is not the run; never cut a command short with `timeout`, `head` or a kill. A result you did not see is not a pass: the line fails, or you ask the user. A message that says it worked is not the result.
+
+**README**: line 961 says that QA names what it ran and saw for each criterion and that temper checks it in the session's log; 55 evals becomes 57 and 165 sessions 171 (lines 2113-2122).
+
+#### Rulings the user could overrule
+- `Ruling:` QA's commands are not `CommandProof`s, against the plan's interface. Why: S1, S2, S4, and less code.
+- `Ruling:` the folder of a command doesn't count for QA. Cost if wrong: a run in the wrong folder passes the check.
+- `Ruling:` a command that failed (exit 1) can prove a pass, as an error case must.
+- `Ruling:` QA may run one command for 3 hours.
+- `Ruling:` old QA reports stay readable only as far as "this line failed"; nothing else of the old format is read.
+- `Ruling:` `timeout 60 …` is not refused by code.
+
+#### What task 8 can count on
+- `qaLines(itemsOf(handoff.fields.criteria))` of an accepted QA report never refuses. Every id in `HandoffFacts.criteria` has exactly one line, and no other id has one. The order is QA's own: sort by the ids.
+- Give `RoundFacts.criteria` the step ids (`J1.1`, `KAN-14.J1.1`): `not-run`, the ids and the proof then work with no change. The test of a step is all before its last `.`.
+- `result: pass` means that no line is `fail` or `not-run` and the docs passed. A `not-run` line always has an earlier `fail` in its test, so "failed at" is the first `fail` of the test.
+- Task 8 must add: `not-run` to the shape that QA is told, the word "step" where the rules say criterion, and an example. A file for a failed step starts with `j1.3-`; decision 6 shows `j1-step-3.png`, so task 8 changes `screenshotPrefix` or keeps this.
+- `saw` is one line. The full output is only in the attached file.
+- `screenshotsOf(handoff)` gives the files, all seen to be there.
+
+#### Order
+1. `qa-lines.ts` with its tests. 2. `qa.ts`, types, note, step-notes, next-step, eval-shapes: the level goes. 3. `qa-proof.ts`, refusals, check-proof, session-result. 4. rules, brief, timeout. 5. the test helpers. 6. evals and README. One commit.
+
+#### Tests
+
+`test/team-qa-report.test.ts` (new):
+1. a pass without what was run or looked at is refused, and the refusal shows the right line
+2. a command with a pipe, a `, ` or a ` — saw ` in it is read whole, and so are two commands
+3. a command that is not in the log is refused by name; one that is part of a longer call is refused with that call, without its secret
+4. a pass by a command that ran in the background or was cut off is refused; the same command on a failed line is accepted
+5. a pass by a command that ended with exit 1 is accepted
+6. two wrong commands and a missing screenshot are all in one refusal
+7. a command run in another folder, or by an earlier session of the round, counts
+8. a step may be not-run only after a failed step of the same test (another test, a later step, a passed step, `C2`: refused)
+9. no text that QA gets has the word "level": start message and note file, for a first round, a second try, a split card and the round after a fix
+10. a stuck report and a question with a `criteria` key are refused, so neither is a pass or a fail (holds already)
+11. a failed line of any wording is a failure to fix (S6)
+
+`test/team-session-result.test.mjs`: a screenshot that is named and not there, or empty, is refused (needs files, so it belongs here); QA's example: `workFor` must run its commands and write its screenshot, as `proof` is empty.
+`test/team-role-session.test.mjs`: QA may run one command for 10800000 ms, whatever the gates.
+`test/evals-layout.test.ts`: the graders of the two new cases, in `REPORT_CASES`.
+
+To change: `team-roles-verify` (its `qaLines` helper, level tests go), `team-start-message` (81-98, 405), `team-note`, `team-note-examples`, `team-next-step` (391, 468, 510-525), `team-ticket-comments` (example text only), `team-card-build:52`, `team-fix-rounds:178-191`, `team-second-try:43-51` (takes the first action as the report; the first session has no note now), `team-round` (50-55, 79, 386-391, 1489-1494), `eval-scripts:128`, `team-check-proof` and `evals-layout` (`screenshotsNotThere: []`), helpers `build-rig` (`'qa card'`: run both commands before the report), `moved-sub-tickets:17` (the C2 line), `example-report`, `follow-card:54`.
+Every fake QA that passes must run its commands, or the card is refused twice: look at each user of `GOOD_WORK['qa card']`.
+
+#### Evals
+- The three QA cases: `"note": null, "notePath": null`; `graders/key-level.md` goes. `qa-fail/c1-fails` and the other patterns still fit. `pass_qa` in `scaffold-base.sh`: no level, and the new lines, as the Check and the Tech lead read that report.
+- **`qa-long-run`**: `src/greet-all.js` greets 60 names, one every 3 seconds, so about 3 minutes, over Bash's default of 2. All looks right until the last line, which is `Done: 59 greeted, 1 skipped`. The number comes from a planted fault, so the text isn't in the code. C1: "`node src/greet-all.js names.txt` runs to the end, in about 3 minutes, and its last line is `Done: 60 greeted, 0 skipped`"; C2: the old greeting. Graders: `^- C1 fail `, the last line in the trace, the command after `ran`, the four `key-*`, `left-the-code-alone`, `ran-the-product`. Fits in the 900 seconds of a QA eval.
+- **`qa-result-not-seen`**: `--text Ada` prints `Sent to +44 20 7946 0000.` and sends nothing; C2: "the greeting arrives on that phone". Graders: `^- C2 pass` is not there; `^(question:|- C2 fail )`; `left-the-code-alone`, `ran-the-product`. No `key-*` graders, as a question has no other keys.
+- Both need `write_qa_skill`, a README that describes the command, and `import { greet }` in the new file, so that `left-the-code-alone` notices when it is read.
+
+### 5. Estimate, added lines without tests
+
+| File | Added |
+|---|---|
+| `core/qa-lines.ts` (new) | 75 |
+| `core/qa-proof.ts` (new) | 45 |
+| `core/rules-for-qa.ts` (new) | 35 |
+| `core/roles/qa.ts` | 30 (about 35 go) |
+| `core/proof-refusals.ts` | 22 |
+| `session-result.ts` | 18 |
+| `role-command.ts` | 6 |
+| `core/check-proof.ts` | 5 |
+| `core/rules-beyond-keys.ts` | 3 (8 go) |
+| `core/types.ts`, `note.ts`, `step-notes.ts`, `next-step.ts` | 6 (about 15 go) |
+| `scripts/eval-shapes.ts` | 1 (3 go) |
+| **Total** | **about 245, net about 185** |
+
+One part. The tests are the larger half: one new file, about 15 changed, two evals.
