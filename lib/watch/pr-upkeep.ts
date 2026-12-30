@@ -1,14 +1,12 @@
 import { baseOfPr, isNoLongerTeamsDraft, prStore } from '../prs.ts';
 import type { Card } from '../board.ts';
 import { cleanUp, leftBranches, type LeftBranch } from '../branch-clean-up.ts';
-import { redact } from '../events.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
-import { withJsonForms } from '../transcripts.ts';
 import type { UpkeepResult } from '../upkeep.ts';
 import { keepPlaceOfFinished, markReadyToMerge } from '../team/finished-cards.ts';
 import { letGo } from '../team/stopped-cards.ts';
 import { COLUMN, LABEL } from '../workflow.ts';
-import { cardLink } from './card-link.ts';
+import { redactedCardLink } from './card-link.ts';
 import { baseOf } from './project-branch.ts';
 import { followBase } from './pull-request-base.ts';
 import { firstLine } from './text.ts';
@@ -124,9 +122,7 @@ async function upkeepOne(o: PullRequestOptions, m: Memo, ctx: Ctx, prs: PrStore,
 function whoWaits(o: CycleOptions, ctx: Ctx, { id }: Card): string {
   const waiting = ctx.cards.filter(({ blockedBy, column }) => blockedBy.includes(id) && column !== COLUMN.done);
   if (waiting.length === 0) return '';
-  const forms = withJsonForms(o.secrets());
-  const linkTo = (card: Card) => cardLink({ ...card, title: redact(card.title, forms) }, { ...ctx, url: o.kaneo.url });
-  return `These cards wait for it: ${waiting.map(linkTo).join(', ')}`;
+  return `These cards wait for it: ${waiting.map((card) => redactedCardLink(o, ctx, card)).join(', ')}`;
 }
 
 // Upkeep drops the record of a pull request that was merged or closed.

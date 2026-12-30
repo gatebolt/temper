@@ -8,14 +8,14 @@ import { COLUMN } from '../workflow.ts';
 import type { Ctx, Options } from './types.ts';
 import { keepWayOn, markBlocked } from './card-state.ts';
 import { handBack } from './assignment.ts';
-import { cardLink } from './card-link.ts';
+import { redactedCardLink } from './card-link.ts';
 
 export async function block(o: Options, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
   // Redacted before it is cut to size or escaped: a secret would not be recognised after that.
   const forms = withJsonForms(o.secrets());
   const happened = redact(needs.happened, forms);
   const also = needs.also?.map((text) => redact(text, forms));
-  const link = cardLink({ ...card, title: redact(card.title, forms) }, { ...ctx, url: o.kaneo.url });
+  const link = redactedCardLink(o, ctx, card);
   const text = needsYouText({ ...needs, happened, also }, { card: link, builtSoFar: needs.built ?? NOTHING_YET });
   await ctx.board.moveCard(card.id, COLUMN.blocked, redact(text, forms));
   o.post(`${card.ticket} watch: blocked — ${inOneLine(happened)}`);
