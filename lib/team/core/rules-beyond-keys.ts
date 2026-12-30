@@ -1,5 +1,6 @@
 import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
+import { NO_NEW_DOCS_CRITERION_RULE, PLAN_DOCS_RULE } from './docs-criteria.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
@@ -26,7 +27,7 @@ const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
-const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`;
+const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}\n\n${PLAN_DOCS_RULE}`;
 const ANSWER_EACH_COMMENT = `Answer each comment of the note once, under ${COMMENTS.key}. Your sentence is shown on the pull request, so write it for the reader.`;
 const WHEN_UNCLEAR =
   "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.";
@@ -93,7 +94,7 @@ const SPLIT_TASK_RULE = [
 
 const SPLIT_CARD_RULE = [
   'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them.',
-  'Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks.',
+  'Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code.',
   'A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria.',
   'The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user.',
   'When they answer that it goes on as it is, plan the whole card and give 5.',
@@ -140,8 +141,7 @@ function planKept({ note }: Invocation): string {
 
 function noNewTaskRule(invocation: Invocation): string {
   if (!isQuestionAboutCard(invocation.note)) return '';
-  const noTask =
-    'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+  const noTask = `The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. ${NO_NEW_DOCS_CRITERION_RULE}`;
   if (!hasKey(invocation, SPLIT)) return noTask;
   return `${noTask} Do not split the card for it either: when you change the plan, give 5 points at most, and leave ${SPLIT.key} out.`;
 }

@@ -1,6 +1,8 @@
-import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { fileOutsideDesign } from './design.ts';
+import { DOCS_SECTION, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
 import { DASH, repoPath } from './line-format.ts';
+import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { isMeantAsTaskHeading, TASK_HEADING } from './task-heading.ts';
 import type { CardType, DocsCriterion, Model, Refusal, TaskRef } from './types.ts';
 
 export type PlanTask = {
@@ -26,13 +28,9 @@ type Section = { n: number; name: string; lines: string[] };
 type ListKey = 'Files' | 'Tests' | 'Criteria';
 type FixedKey = 'Model' | ListKey;
 type Unreadable = { unreadable: readonly string[] };
+type PlanParts = { tasks: readonly PlanTask[]; docs: DocsSection } & Unreadable;
 
 export const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
-const TASK_HEADING = /^### Task (\d+): +(\S.*)$/;
-const NUMBER = '(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\\b)';
-const MARKED_UP_HEADING = `(?:#+|\\*\\*|__) *task *${NUMBER}`;
-const BARE_HEADING = `task +${NUMBER} *(?:[:—–]| - |$)`;
-const MEANT_AS_TASK_HEADING = new RegExp(`^ *(?:${MARKED_UP_HEADING}|${BARE_HEADING})`, 'i');
 const TASK_HEADING_LINE = '### Task N: <name>';
 const MODEL_LINE = `- Model: ${MODELS.join('|')} — <reason>`;
 export const PLAN_TASK_LINES: readonly string[] = [
@@ -54,27 +52,26 @@ export function readPlan(markdown: string, against: PlanAgainst): Plan | Refusal
   return refusalOf(planProblems(plan, against)) ?? plan;
 }
 
-// The card can have changed since a plan was accepted, so it is not held against the card again.
+// The card can have changed since a plan was accepted, so it is not held against the card again. An older plan can have
+// text that only looks like the section for the Tech writer, so nothing in that section refuses it.
 export function readAcceptedPlan(markdown: string): Plan | Refusal {
-  const plan = readPlanLines(markdown);
-  return 'unreadable' in plan ? refusedFor(plan.unreadable) : plan;
+  const { tasks, docs, unreadable } = readParts(markdown);
+  return refusalOf(unreadable) ?? { tasks, docsCriteria: docs.docsCriteria };
 }
 
 export function readPlanLines(markdown: string): Plan | Unreadable {
-  const sections = readSections(markdown);
-  if ('unreadable' in sections) return sections;
-  const read = sections.map(readTask);
-  const unreadable = [...numberingProblems(sections), ...read.flatMap(unreadableIn)];
-  if (unreadable.length > 0) return { unreadable };
-  return { tasks: read.flatMap((task) => ('unreadable' in task ? [] : [task])), docsCriteria: [] };
+  const { tasks, docs, unreadable } = readParts(markdown);
+  const problems = [...unreadable, ...docs.problems];
+  return problems.length > 0 ? { unreadable: problems } : { tasks, docsCriteria: docs.docsCriteria };
 }
 
-export function planProblems({ tasks }: Plan, against: PlanAgainst): string[] {
+export function planProblems({ tasks, docsCriteria }: Plan, against: PlanAgainst): string[] {
   return [
     ...noTestsProblems(tasks, against.cardType),
     ...designProblems(tasks, against.designFiles),
     ...unknownCriterionProblems(tasks, against.criteria),
-    ...coverageProblems(tasks, against.mustCover),
+    ...unknownDocsCriterionProblems(docsCriteria, against.criteria),
+    ...coverageProblems([...tasks.flatMap(({ criteria }) => criteria), ...idsOf(docsCriteria)], against.mustCover),
   ];
 }
 
@@ -171,15 +168,30 @@ function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | un
   return tasks.find(({ n }) => n === wanted);
 }
 
-function readSections(markdown: string): Section[] | Unreadable {
-  const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
-  if ('refused' in lines) return { unreadable: [lines.refused] };
+function readParts(markdown: string): PlanParts {
+  const kept = withoutFencedBlocksOrComments(markdown.split('\n'));
+  if ('refused' in kept) return { tasks: [], docs: { docsCriteria: [], problems: [] }, unreadable: [kept.refused] };
+  const lines = kept.map((line) => line.trimEnd());
+  return { ...readTasks(lines), docs: readDocsSection(lines) };
+}
+
+function readTasks(lines: readonly string[]): Omit<PlanParts, 'docs'> {
+  const sections = readSections(lines);
+  if ('unreadable' in sections) return { tasks: [], ...sections };
+  const read = sections.map(readTask);
+  return {
+    tasks: read.flatMap((task) => ('unreadable' in task ? [] : [task])),
+    unreadable: [...numberingProblems(sections), ...read.flatMap(unreadableIn)],
+  };
+}
+
+function readSections(lines: readonly string[]): Section[] | Unreadable {
   const sections: Section[] = [];
   const badHeadings: string[] = [];
-  for (const line of lines.map((raw) => raw.trimEnd())) {
+  for (const line of lines) {
     const heading = TASK_HEADING.exec(line);
     if (heading) sections.push({ n: Number(heading[1]), name: heading[2], lines: [] });
-    else if (MEANT_AS_TASK_HEADING.test(line)) badHeadings.push(line);
+    else if (isMeantAsTaskHeading(line)) badHeadings.push(line);
     else sections.at(-1)?.lines.push(line);
   }
   if (badHeadings.length > 0) return { unreadable: badHeadings.map((line) => `${HEADING_SHAPE}: ${line}`) };
@@ -287,8 +299,17 @@ function unknownCriterionProblems(tasks: readonly PlanTask[], onCard: readonly s
   );
 }
 
-function coverageProblems(tasks: readonly PlanTask[], mustCover: readonly string[]): string[] {
-  const covered = new Set(tasks.flatMap(({ criteria }) => criteria));
-  const uncovered = mustCover.filter((id) => !covered.has(id));
-  return uncovered.length === 0 ? [] : [`no task covers ${uncovered.join(', ')}`];
+function unknownDocsCriterionProblems(docsCriteria: readonly DocsCriterion[], onCard: readonly string[]): string[] {
+  return idsOf(docsCriteria)
+    .filter((id) => !onCard.includes(id))
+    .map((id) => `for the Tech writer: ${id} is not a criterion on the card`);
+}
+
+function coverageProblems(covered: readonly string[], mustCover: readonly string[]): string[] {
+  const uncovered = mustCover.filter((id) => !covered.includes(id));
+  return uncovered.length === 0 ? [] : [nobodyCovers(uncovered.join(', '))];
+}
+
+export function nobodyCovers(what: string): string {
+  return `nobody covers ${what}: name it in a task, or under "${DOCS_SECTION}" when only docs are needed`;
 }

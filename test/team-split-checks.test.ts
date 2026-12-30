@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
 import { pieceTasksProblems, piecesPlannedBy, splitProblems } from '../lib/team/core/decisions/split-checks.ts';
-import type { PlanTask } from '../lib/team/core/plan.ts';
+import { docsOwnerProblems } from '../lib/team/core/decisions/docs-owner-checks.ts';
+import { criteriaOfSplit } from '../lib/team/core/decisions/pieces.ts';
+import type { Plan, PlanTask } from '../lib/team/core/plan.ts';
 import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
 import { accepted, ANSWER, follow, planWith } from './helpers/follow-card.ts';
@@ -267,11 +269,17 @@ test('a card that is not split has no pieces that are planned', () => {
 const SHARED_SPLIT = splitInto('2 points — Import — C3', '3 points — Quoting — C2');
 
 function problemsOf(after: PlanTask[], handoff: DoneHandoff, note: Note | null, progress: Progress): string[] {
-  const pieces = piecesPlannedBy(handoff, note, progress);
-  assert.ok(pieces !== null);
-  return pieceTasksProblems(after, pieces);
+  return problemsWithDocs(planWith(after), handoff, note, progress);
 }
 
+function problemsWithDocs(after: Plan, handoff: DoneHandoff, note: Note | null, progress: Progress): string[] {
+  const pieces = piecesPlannedBy(handoff, note, progress);
+  assert.ok(pieces !== null);
+  const known = criteriaOfSplit(progress, pieces.split);
+  return [...docsOwnerProblems(after, { known, note, pieces, progress }), ...pieceTasksProblems(after, pieces)];
+}
+
+const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
 const NOT_IN_ONE_PIECE = 'must all be of one piece that is planned by now';
 
 for (const [what, after, handoff, note, progress, problem] of [
@@ -282,7 +290,7 @@ for (const [what, after, handoff, note, progress, problem] of [
     reportWith(SPLIT_IN_TWO),
     null,
     UNPLANNED,
-    'no task of the piece Export covers C2',
+    `nobody covers C2 of the piece Export: ${NOBODY}`,
   ],
   [
     'a task for a piece that is not planned yet',
@@ -299,7 +307,7 @@ for (const [what, after, handoff, note, progress, problem] of [
     PLAN_REPORT,
     PLAN_PIECE,
     FIRST_BUILT,
-    'no task of the piece Import covers C3',
+    `nobody covers C3 of the piece Import: ${NOBODY}`,
   ],
   [
     'a task over two pieces that are both planned',
@@ -381,8 +389,8 @@ test('a task with a criterion from before the split and one of a piece is over t
 
 test('a plan that leaves out a criterion of two pieces: both pieces are named', () => {
   assert.deepEqual(nextPieceOnNothing(taskFor(1, 'C1')), [
-    'no task of the piece Export covers C2',
-    'no task of the piece Import covers C3',
+    `nobody covers C2 of the piece Export: ${NOBODY}`,
+    `nobody covers C3 of the piece Import: ${NOBODY}`,
   ]);
 });
 
@@ -397,7 +405,9 @@ for (const covered of [['C1', 'C2'], ['C2']]) {
       events.push({ kind: 'round', ...accepted(step) });
     }
     const progress = { plan: planWith(plan), events };
-    assert.deepEqual(problemsOf(plan, PLAN_REPORT, PLAN_PIECE, progress), ['no task of the piece Quoting covers C2']);
+    assert.deepEqual(problemsOf(plan, PLAN_REPORT, PLAN_PIECE, progress), [
+      `nobody covers C2 of the piece Quoting: ${NOBODY}`,
+    ]);
     assert.deepEqual(problemsOf([...plan, taskFor(3, 'C2')], PLAN_REPORT, PLAN_PIECE, progress), []);
   });
 }
@@ -409,7 +419,7 @@ const planNext = (after: PlanTask[], progress: Progress) => problemsOf(after, PL
 
 test('the plan of the piece after one that was taken out keeps the tasks of that one', () => {
   assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C4')], IMPORT_OUT), []);
-  assert.deepEqual(planNext(WITH_IMPORT, IMPORT_OUT), ['no task of the piece Print covers C4']);
+  assert.deepEqual(planNext(WITH_IMPORT, IMPORT_OUT), [`nobody covers C4 of the piece Print: ${NOBODY}`]);
   assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C3'), taskFor(5, 'C4')], IMPORT_OUT), [
     `task 4: its criteria C3 ${NOT_IN_ONE_PIECE}`,
   ]);
@@ -417,6 +427,44 @@ test('the plan of the piece after one that was taken out keeps the tasks of that
 
 test('a piece that is back needs a new task for what a dropped task covered', () => {
   const back = moved(IMPORT_OUT, 'KAN-3', 'back');
-  assert.deepEqual(planNext(WITH_IMPORT, back), ['no task of the piece Import covers C3']);
+  assert.deepEqual(planNext(WITH_IMPORT, back), [`nobody covers C3 of the piece Import: ${NOBODY}`]);
   assert.deepEqual(planNext([...WITH_IMPORT, taskFor(4, 'C3')], back), []);
+});
+
+const docsFor = (id: string, file = 'README.md') => ({ id, file, what: 'explain it' });
+const NOT_PLANNED_YET = 'is of a piece that is not planned yet';
+
+test('a docs line covers a criterion of the piece that is planned', () => {
+  const split = reportWith(SPLIT_IN_TWO);
+  const [first] = FIRST_PIECE;
+  assert.deepEqual(problemsWithDocs(planWith([first], [docsFor('C2')]), split, null, UNPLANNED), []);
+});
+
+test('a later piece whose criteria are all for the Tech writer needs no new task', () => {
+  const plan = planWith(FIRST_PIECE, [docsFor('C3')]);
+  assert.deepEqual(problemsWithDocs(plan, PLAN_REPORT, PLAN_PIECE, FIRST_BUILT), []);
+});
+
+test('a new docs line for a piece that is not planned yet is refused', () => {
+  const plan = planWith(FIRST_PIECE, [docsFor('C3')]);
+  const refused = [`for the Tech writer: C3 ${NOT_PLANNED_YET}`];
+  assert.deepEqual(problemsWithDocs(plan, reportWith(SPLIT_IN_TWO), null, UNPLANNED), refused);
+  assert.deepEqual(problemsWithDocs(plan, ANSWER_REPORT, QUESTION, FIRST_BUILT), refused);
+});
+
+test('a docs line that the plan had before is not refused for a piece that was taken out, but a new one is', () => {
+  const plan = planWith([taskFor(1, 'C1'), taskFor(2, 'C2')], [docsFor('C3')]);
+  const events = upTo('tech-lead card r3', moved({ ...IMPORT_HALF_BUILT, plan }, 'KAN-3', 'left-out')).events;
+  const before = { plan, events };
+  const next = [...plan.tasks, taskFor(3, 'C4')];
+  assert.deepEqual(problemsWithDocs(planWith(next, [docsFor('C3')]), PLAN_REPORT, PLAN_PIECE, before), []);
+  const twoFiles = planWith(next, [docsFor('C3'), docsFor('C3', 'CHANGELOG.md')]);
+  assert.deepEqual(problemsWithDocs(twoFiles, PLAN_REPORT, PLAN_PIECE, before), [
+    `for the Tech writer: C3 ${NOT_PLANNED_YET}`,
+  ]);
+});
+
+test('a piece that is back may give the Tech writer what its dropped task covered', () => {
+  const back = moved(IMPORT_OUT, 'KAN-3', 'back');
+  assert.deepEqual(problemsWithDocs(planWith(WITH_IMPORT, [docsFor('C3')]), PLAN_REPORT, PLAN_PIECE, back), []);
 });

@@ -1,6 +1,7 @@
-import { refusedFor, type PlanTask } from '../plan.ts';
+import { idsOf, isSameAs } from '../docs-criteria.ts';
+import { nobodyCovers, refusedFor, type Plan, type PlanTask } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
-import type { DoneHandoff, Note, Refusal } from '../types.ts';
+import type { DocsCriterion, DoneHandoff, Note, Refusal } from '../types.ts';
 import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
 import {
   criteriaOfSplit,
@@ -15,7 +16,7 @@ import {
 const TOO_FEW_PIECES = 'split: a card is split into two pieces or more';
 
 type Before = { criteria: readonly string[]; progress: Progress };
-type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
+export type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
 
 // `criteria` are those on the card, and `progress` is from before the split.
 export function splitProblems(pieces: readonly SplitPiece[], before: Before): string[] {
@@ -86,14 +87,17 @@ export function refusedPlan(file: string, ofSplit: readonly string[], problems: 
 }
 
 // A criterion that nobody knows is a problem of the plan already, so a task is judged by its other ones.
-export function pieceTasksProblems(tasks: readonly PlanTask[], pieces: PlannedPieces): string[] {
+export function pieceTasksProblems({ tasks, docsCriteria }: Plan, pieces: PlannedPieces): string[] {
   const dropped = droppedTasks(pieces.progress.events);
   const known = criteriaOfSplit(pieces.progress, pieces.split);
   const after = tasks
     .filter(({ n }) => !dropped.has(n))
     .map((task) => ({ ...task, criteria: task.criteria.filter((id) => known.includes(id)) }));
   const mixed = mixedTasks(after, pieces);
-  return [...mixed.map(mixedTaskProblem), ...uncoveredPieceProblems(after, mixed, pieces)];
+  return [
+    ...mixed.map(mixedTaskProblem),
+    ...uncoveredPieceProblems(after, [...mixed.flatMap(criteriaOfTask), ...idsOf(docsCriteria)], pieces),
+  ];
 }
 
 function mixedTasks(after: readonly PlanTask[], { split, planned, progress }: PlannedPieces): PlanTask[] {
@@ -108,22 +112,35 @@ function mixedTaskProblem({ n, criteria }: PlanTask): string {
   return `task ${n}: its criteria ${criteria.join(', ')} must all be of one piece that is planned by now`;
 }
 
-// A mixed task is a problem already, so what it names is not called uncovered as well.
+// `elsewhere` are those of the Tech writer and those of a mixed task, which is a problem already.
 function uncoveredPieceProblems(
   after: readonly PlanTask[],
-  mixed: readonly PlanTask[],
+  elsewhere: readonly string[],
   { split, planned, progress }: PlannedPieces,
 ): string[] {
   const { plan, events } = progress;
   const before = numbersOf(finishedTasks({ plan, events: events.slice(0, split.at) }));
-  const named = mixed.flatMap(criteriaOfTask);
   return planned.flatMap((piece) => {
     const covered = after
       .filter((task) => !before.has(task.n) && isWithin(task.criteria, piece))
       .flatMap(criteriaOfTask);
-    const left = piece.criteria.filter((id) => !covered.includes(id) && !named.includes(id));
-    return left.length === 0 ? [] : [`no task of the piece ${piece.name} covers ${left.join(', ')}`];
+    const left = piece.criteria.filter((id) => !covered.includes(id) && !elsewhere.includes(id));
+    return left.length === 0 ? [] : [nobodyCovers(`${left.join(', ')} of the piece ${piece.name}`)];
   });
+}
+
+// The lines are of one criterion. One that the plan had before may stay, also when its piece was taken out since.
+export function isAddedForUnplannedPiece(
+  lines: readonly DocsCriterion[],
+  before: readonly DocsCriterion[],
+  { split, planned }: PlannedPieces,
+): boolean {
+  return lines.some(
+    (line) =>
+      !before.some(isSameAs(line)) &&
+      isInPiece(line.id, split) &&
+      !planned.some(({ criteria }) => criteria.includes(line.id)),
+  );
 }
 
 const numbersOf = (tasks: readonly PlanTask[]): ReadonlySet<number> => new Set(tasks.map(({ n }) => n));

@@ -32,6 +32,8 @@ function task(n: number, ...lines: string[]): string {
   return [`### Task ${n}: write it`, ...lines].join('\n');
 }
 
+const NOBODY_COVERS_C2 =
+  'nobody covers C2: name it in a task, or under "## For the Tech writer" when only docs are needed';
 const WHOLE = task(1, MODEL, FILES, TESTS, CRITERIA);
 
 test('readPlan: a task heading in an HTML comment is skipped', () => {
@@ -176,7 +178,7 @@ for (const [what, markdown, reason] of [
     task(1, MODEL, FILES, TESTS, '- Criteria: C1, C2, C3'),
     'task 1: C3 is not a criterion on the card',
   ],
-  ['an uncovered criterion', task(1, MODEL, FILES, TESTS, '- Criteria: C1'), 'no task covers C2'],
+  ['an uncovered criterion', task(1, MODEL, FILES, TESTS, '- Criteria: C1'), NOBODY_COVERS_C2],
   ['a bold heading', `${WHOLE}\n**Task 2: x**`, `${HEADING}: **Task 2: x**`],
   ['a bare heading', `${WHOLE}\nTask 2: x`, `${HEADING}: Task 2: x`],
   ['a number in words', `${WHOLE}\n### task two: x`, `${HEADING}: ### task two: x`],
@@ -232,7 +234,7 @@ for (const [what, markdown, refused] of [
     'with no tests that also misses a criterion hears of both',
     task(1, MODEL, FILES, NO_TESTS, '- Criteria: C1'),
     '2 problems: (1) no task names a test file: only on a chore may every task have "- Tests: none"; ' +
-      '(2) no task covers C2',
+      `(2) ${NOBODY_COVERS_C2}`,
   ],
   [
     'with two tasks that each lack a line hears of both tasks',

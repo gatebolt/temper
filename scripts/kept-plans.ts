@@ -1,5 +1,6 @@
 import { runGit } from '../lib/safe-git.ts';
 import { planPath } from '../lib/team/core/card-files.ts';
+import { docsOwnerProblems } from '../lib/team/core/decisions/docs-owner-checks.ts';
 import type { Progress } from '../lib/team/core/decisions/history.ts';
 import { piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import {
@@ -42,11 +43,18 @@ function keptPlanProblems(
   const isForOnePiece = piecesIn(handoff) !== null || isOnSplitCard(invocation);
   const mustCover = isForOnePiece ? [] : facts.criteria;
   const planned = isSplitWrong ? null : piecesPlannedBy(handoff, invocation.note, NOTHING_BUILT);
+  const progress = { ...NOTHING_BUILT, plan: planAtStart(repo, invocation) };
   return [
     ...planProblems(plan, { cardType: invocation.cardType, ...facts, mustCover }),
     ...taskSplitProblems(repo, plan, handoff, invocation),
-    ...(planned === null ? [] : pieceTasksProblems(plan.tasks, planned)),
+    ...docsOwnerProblems(plan, { known: facts.criteria, note: invocation.note, pieces: planned, progress }),
+    ...(planned === null ? [] : pieceTasksProblems(plan, planned)),
   ];
+}
+
+function planAtStart(repo: string, { slug }: Invocation): Plan | null {
+  const plan = readAcceptedPlan(committedText(repo, EVAL_START, planPath(slug)) ?? '');
+  return 'refused' in plan ? null : plan;
 }
 
 function taskSplitProblems(repo: string, plan: Plan, handoff: DoneHandoff, invocation: Invocation): string[] {

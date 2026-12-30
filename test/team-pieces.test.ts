@@ -6,6 +6,7 @@ import { pieceOfAsker, pieceOfWork } from '../lib/team/core/decisions/piece-of-w
 import {
   cardSplitIn,
   criteriaThatCount,
+  docsCriteriaThatCount,
   pieceOfTask,
   piecesOf,
   pieceToPlan,
@@ -31,6 +32,7 @@ import {
   planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
+import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 import {
   answers,
   asks,
@@ -558,4 +560,46 @@ test('going back along the questions ends, whatever the events say', () => {
   for (const events of [[], [question], [question, question, question]]) {
     assert.equal(pieceOfWork({ plan: null, events }, passedOn), null);
   }
+});
+
+const docsFor = (...ids: string[]) => ids.map((id) => ({ id, file: 'README.md', what: 'explain it' }));
+const docsIdsIn = (progress: Progress) => docsCriteriaThatCount(progress).map(({ id }) => id);
+
+test('the Tech writer has the criteria that the plan gives them, and none before there is a plan', () => {
+  const plan = planWith([taskFor(1, 'C1')], docsFor('C2', 'C3'));
+  assert.deepEqual(docsCriteriaThatCount({ plan, events: [] }), plan.docsCriteria);
+  assert.deepEqual(docsCriteriaThatCount({ plan: null, events: [] }), []);
+});
+
+test('a criterion that a task names is not for the Tech writer', () => {
+  assert.deepEqual(docsIdsIn({ plan: planWith([taskFor(1, 'C1', 'C2')], docsFor('C2', 'C3')), events: [] }), ['C3']);
+});
+
+test('the Tech writer has nothing of a piece that was left out, until it is back', () => {
+  const plan = planWith([taskFor(1, 'C1')], docsFor('C2', 'C4'));
+  const left = moved({ ...IN_THREE, plan }, 'KAN-3', 'left-out');
+  assert.deepEqual(docsIdsIn(left), ['C4']);
+  assert.deepEqual(docsIdsIn(moved(left, 'KAN-3', 'back')), ['C2', 'C4']);
+});
+
+test('a criterion of a dropped task can be for the Tech writer once its piece is back', () => {
+  const halfBuilt = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+  const back = moved(upTo('tech-lead card r3', moved(halfBuilt, 'KAN-3', 'left-out')), 'KAN-3', 'back');
+  const tasks = back.plan?.tasks ?? [];
+  assert.deepEqual(docsIdsIn({ ...back, plan: planWith(tasks, docsFor('C3')) }), ['C3']);
+});
+
+test('a later piece that is all docs is done once it is planned, and the card goes on to the Tech writer', () => {
+  const plan = planWith(FIRST_PIECE, docsFor('C3'));
+  const walk = followSplit({ newPlans: { 'tech-lead card r2': plan } });
+  assert.deepEqual(walk.order.slice(-7), [
+    'tech-lead card r2',
+    'tech-writer card r1',
+    'merge-base',
+    'qa card r1',
+    'clear-scratch',
+    'check card r1',
+    'land',
+  ]);
+  assert.deepEqual(statesIn({ plan, events: eventsBefore('tech-writer card r1', walk) }), ['done', 'done']);
 });

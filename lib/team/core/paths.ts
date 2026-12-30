@@ -1,3 +1,10 @@
+export const DOC_FILES = '*.md or under docs/ or examples/';
+const DOC_FILE = /\.md$|^(?:docs|examples)\//;
+
+export function isDocFile(path: string): boolean {
+  return DOC_FILE.test(path);
+}
+
 export function fileName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }

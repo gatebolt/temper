@@ -24,6 +24,8 @@ const CODE = 'lib/export/csv.ts';
 const TEST = 'test/export-csv.test.ts';
 const GATES = ['pnpm typecheck', 'pnpm lint', 'pnpm test'];
 const NOT_COMMITTED = 'it is not committed: commit it with git add -f';
+const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
+const DOCS_FOR_C2 = '## For the Tech writer\n\n- C2 — README.md — explain the export\n';
 
 const DESIGN = `## Files\n\n- ${CODE} — new — turns rows into CSV\n- ${TEST} — new — tests it`;
 const planText = ({ files = `${CODE}, ${TEST}`, tests = TEST, criteria = 'C1, C2' } = {}) => [
@@ -505,7 +507,9 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
   for (const [what, plan, problem] of [
     ['with a file outside the design', planText({ files: `${CODE}, ${TEST}, lib/other.ts` }),
       'task 1: lib/other.ts is not in the design'],
-    ['that leaves out a criterion', planText({ criteria: 'C1' }), 'no task covers C2'],
+    ['that leaves out a criterion', planText({ criteria: 'C1' }), `nobody covers C2: ${NOBODY}`],
+    ['that gives the Tech writer what a task has', `${DOCS_FOR_C2}\n${planText()}`,
+      'C2 is given to task 1 and to the Tech writer: keep one'],
     ['with a task that has no tests', planText({ tests: 'none' }),
       'no task names a test file: only on a chore may every task have "- Tests: none"'],
   ]) {
@@ -516,6 +520,12 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
       assert.equal(tasks, undefined);
     });
   }
+
+  test('may give a criterion to the Tech writer', async () => {
+    const { result, plan } = await playPlan(cardAtWork(), `${DOCS_FOR_C2}\n${planText({ criteria: 'C1' })}`);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    assert.deepEqual(plan, planWith([{ ...TASK, criteria: ['C1'] }], [{ id: 'C2', file: 'README.md', what: 'explain the export' }]));
+  });
 
   test('may have a task without tests on a Chore', async () => {
     const { result, plan } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [A_CHORE]);
@@ -663,7 +673,7 @@ describe('a decision with a changed plan', { concurrency: 4 }, () => {
     ['that renumbers a finished task', [{ ...SECOND_TASK, n: 1 }, { ...TASK, n: 2 }],
       `2 problems: (1) ${FIRST_KEPT}; (2) task 2 has been started, so it must keep its number: the plan now has it as task 1`],
     ['that changes a finished task and leaves out a criterion',
-      [{ ...TASK, criteria: ['C1'] }, { ...SECOND_TASK, criteria: ['C1'] }], `2 problems: (1) no task covers C2; (2) ${FIRST_KEPT}`],
+      [{ ...TASK, criteria: ['C1'] }, { ...SECOND_TASK, criteria: ['C1'] }], `2 problems: (1) nobody covers C2: ${NOBODY}; (2) ${FIRST_KEPT}`],
     ['that changes two finished tasks', [{ ...TASK, model: 'Opus' }, changedSecond],
       `2 problems: (1) ${FIRST_KEPT}; (2) task 2 is finished, so the plan must keep it as it is`, allFinished],
     ['that changes a task finished after a fix', [TASK, changedSecond],
@@ -957,7 +967,7 @@ describe('a card that is split', { concurrency: 4 }, () => {
 
   test('has the plan of the next piece refused when it does not cover that piece', async () => {
     const { result } = await planPiece(cardAtWork(), [FIRST_OF_TWO, { ...SECOND_TASK, criteria: ['C1'] }]);
-    assert.deepEqual(result, { kind: 'refused', refused: inPlanFile('no task of the piece Rows covers C2') });
+    assert.deepEqual(result, { kind: 'refused', refused: inPlanFile(`nobody covers C2 of the piece Rows: ${NOBODY}`) });
   });
 
   test('has the plan of the next piece refused when the design changed with it', async () => {
@@ -1878,10 +1888,10 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       kind: 'asked', handoff: { kind: 'question', role: task === 'card' ? 'check' : 'engineer', task, round: 1, sessionId: 's1', summary: 'Asked.', to: 'tech-lead', questions: [QUESTION] },
       soFar: { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'ordinary' },
     });
-    const planAnswer = async (events, tasks) => {
+    const planAnswer = async (events, tasks, docs = '') => {
       const t = cardWithPlanning();
       const card = { ...t.card, designFiles: [CODE, TEST, ROWS, ROWS_TEST] };
-      const { result, plan } = await playNext(t, { plan: TASKS, events }, answersWith(PLAN_KEYS, ...edit(PLAN_FILE, planOf(...tasks))), card);
+      const { result, plan } = await playNext(t, { plan: TASKS, events }, answersWith(PLAN_KEYS, ...edit(PLAN_FILE, `${docs}${planOf(...tasks)}`)), card);
       return { result, plan };
     };
 
@@ -1905,6 +1915,17 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
       const { result, plan } = await planAnswer([...FIRST_DONE, askedAbout(2)], [...TASKS, FOURTH_TASK]);
       assert.equal(result.kind, 'accepted', JSON.stringify(result));
       assert.equal(plan.tasks.length, 4);
+    });
+
+    const ONLY_C1 = [TASK, SECOND_TASK, THIRD_TASK].map((task) => ({ ...task, criteria: ['C1'] }));
+
+    test('about the whole card may not give the Tech writer a new criterion', async () => {
+      const { result, plan } = await planAnswer([...BUILT, askedAbout('card')], ONLY_C1, DOCS_FOR_C2);
+      assert.deepEqual(result, {
+        kind: 'refused',
+        refused: `${PLAN_FILE}: C2 is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer`,
+      });
+      assert.equal(plan, undefined);
     });
 
     test('about the whole card may not add a task', async () => {

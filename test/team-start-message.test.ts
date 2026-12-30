@@ -4,6 +4,7 @@ import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { showsOwnResult } from '../lib/team/core/own-result.ts';
+import { readPlan } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
@@ -426,6 +427,32 @@ test('the Tech lead is given the plan lines that code reads', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
 });
 
+const DOCS_RULE = [
+  'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file:',
+  '',
+  '```text',
+  '## For the Tech writer',
+  '',
+  '- C3 — README.md — explain how to export to CSV, with an example',
+  '```',
+  '',
+  'A criterion that needs any code goes to a task. Never give one to both. Leave the section out when there is no such criterion.',
+].join('\n');
+
+test('the Tech lead is told right after the task lines how to give a criterion to the Tech writer', () => {
+  assert.ok(rulesBlock(invocation('tech-lead')).includes(`- Criteria: C1, C2\n\`\`\`\n\n${DOCS_RULE}\n`));
+  assert.ok(!rulesBlock(invocation('tech-writer')).includes(DOCS_RULE));
+});
+
+test('the section for the Tech writer that the Tech lead is shown is one that code reads', () => {
+  const [, shown] = /```text\n(## For the Tech writer\n[^`]*)```/.exec(rulesBlock(invocation('tech-lead'))) ?? [];
+  const criteria = { criteria: ['C1', 'C3'], mustCover: ['C1', 'C3'] };
+  const task = '### Task 1: x\n- Model: Haiku — x\n- Files: a.ts\n- Tests: a.test.ts\n- Criteria: C1';
+  const read = readPlan(`${shown}\n${task}`, { cardType: 'story', designFiles: null, ...criteria });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.equal(read.docsCriteria.length, 1);
+});
+
 test('the Tech lead is told a split comes with a plan, and is shown the plan example', () => {
   const block = rulesBlock(invocation('tech-lead'));
   assert.match(block, /^- plan, required when points is 1, 2, 3, 5, 8 or 13 and left out otherwise: /m);
@@ -798,7 +825,7 @@ test('a role with an answer has the same starting lines and keys as without, and
 });
 
 const NO_NEW_TASK =
-  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion either: leave the plan as it is, and put the work in your answer.';
 
 const NO_SPLIT =
   'Do not split the card for it either: when you change the plan, give 5 points at most, and leave split out.';
@@ -850,7 +877,7 @@ test('a Tech lead with a full memory in its note is told to split that task, and
 });
 
 const SPLIT_CARD_RULE =
-  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
 const ON_SPLIT_CARD =
   'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
 const PLAN_PIECE_NOW =

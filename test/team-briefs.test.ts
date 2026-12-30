@@ -456,6 +456,13 @@ test('the tech lead is told how to write a task that only adds tests', () => {
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {
   assert.match(
     brief('tech-lead'),
-    /The docs belong to the Tech writer, who runs after the tasks, so no task is only docs\./,
+    /Tasks are for code and tests, so no task is only docs\. The Tech writer runs after the tasks\./,
+  );
+});
+
+test('the tech lead is told that each criterion has one owner', () => {
+  assert.match(
+    brief('tech-lead'),
+    /Every acceptance criterion you plan for has one owner: a task when it needs any code, or the Tech writer when it needs only docs\. Your rules show how to give one to the Tech writer\./,
   );
 });

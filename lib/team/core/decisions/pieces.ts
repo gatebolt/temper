@@ -3,7 +3,7 @@ import type { PlanTask } from '../plan.ts';
 import { ANSWER } from '../roles/answer.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { readSplit, type SplitPiece } from '../split.ts';
-import type { CardSplitNote, DoneHandoff, Role, TaskRef } from '../types.ts';
+import type { CardSplitNote, DocsCriterion, DoneHandoff, Role, TaskRef } from '../types.ts';
 import {
   droppedTasks,
   finishedTasks,
@@ -130,8 +130,23 @@ export function plannedPieces(events: Events, split: CardSplit, { withNext }: { 
 
 // Without those of the pieces that the user took out. QA and the Check go by these.
 export function criteriaThatCount(progress: Progress, onCard: readonly string[]): string[] {
+  const leftOut = criteriaLeftOut(progress);
+  return criteriaOfPlan(progress, onCard).filter((id) => !leftOut.includes(id));
+}
+
+// Those that the Tech writer owns. An older plan can have text that only looks like the section for them, so a task that
+// is still built keeps what it names.
+export function docsCriteriaThatCount(progress: Progress): readonly DocsCriterion[] {
+  const { plan, events } = progress;
+  const dropped = droppedTasks(events);
+  const ofTasks = (plan?.tasks ?? []).filter(({ n }) => !dropped.has(n)).flatMap(({ criteria }) => criteria);
+  const elsewhere = [...ofTasks, ...criteriaLeftOut(progress)];
+  return (plan?.docsCriteria ?? []).filter(({ id }) => !elsewhere.includes(id));
+}
+
+function criteriaLeftOut(progress: Progress): string[] {
   const leftOut = (piecesOf(progress) ?? []).filter(({ state }) => state === 'left-out');
-  return criteriaOfPlan(progress, onCard).filter((id) => !leftOut.some(({ criteria }) => criteria.includes(id)));
+  return leftOut.flatMap(({ criteria }) => criteria);
 }
 
 // Those that a task may name: of the split and of the work before it, or those on the card when it is not split.

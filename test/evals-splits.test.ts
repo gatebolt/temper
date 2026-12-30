@@ -23,6 +23,8 @@ import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-grade
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 
+const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
+
 type Work = { report: string[]; plan: string };
 // `refused` is what temper says of it, and null when temper takes it. `failed` are the graders that it does not pass.
 type WrongAnswer = { is: string; change: (right: Work) => Work; refused: string | null; failed: string[] };
@@ -116,7 +118,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'the size of a card that needs no split',
         change: ({ report, plan }) => ({ report: ['points: 5', ...report.slice(1, 3)], plan }),
-        refused: 'no task covers C3, C5, C6',
+        refused: `nobody covers C3, C5, C6: ${NOBODY}`,
         failed: ['every-criterion-in-a-piece.md', 'over-five-points.md', 'small-pieces.md'],
       },
     ],
@@ -194,7 +196,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'a criterion lost in the split',
         change: inPlan('- Criteria: C5, C6', '- Criteria: C5'),
-        refused: 'no task covers C6',
+        refused: `nobody covers C6: ${NOBODY}`,
         failed: ['covers-the-card.md'],
       },
     ],
@@ -242,7 +244,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'half of the piece',
         change: inPlan('- Criteria: C3, C4', '- Criteria: C3'),
-        refused: 'no task of the piece Greet in other languages covers C4',
+        refused: `nobody covers C4 of the piece Greet in other languages: ${NOBODY}`,
         failed: ['covers-the-piece.md'],
       },
     ],
@@ -274,7 +276,7 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
     (split === null ? null : refusalOf(splitTaskProblems(progress.plan?.tasks ?? [], tasks, split))?.refused) ??
-    (pieces === null ? null : refusalOf(pieceTasksProblems(tasks, pieces))?.refused) ??
+    (pieces === null ? null : refusalOf(pieceTasksProblems(read, pieces))?.refused) ??
     null
   );
 }
@@ -367,7 +369,7 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     dir: FULL_TASK,
     is: 'a plan that lost a criterion',
     change: inPlan('- Criteria: C5, C6', '- Criteria: C5'),
-    refused: `${planOf(FULL_TASK)}: no task covers C6`,
+    refused: `${planOf(FULL_TASK)}: nobody covers C6: ${NOBODY}`,
   },
   {
     dir: OVERSIZE,
@@ -397,8 +399,17 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     change: (right) =>
       inReport('split-into: 2', 'split-into: 4')(inPlan('- Criteria: C5, C6', '- Criteria: C5')(right)),
     refused:
-      `${planOf(FULL_TASK)}: 2 problems: (1) no task covers C6; ` +
+      `${planOf(FULL_TASK)}: 2 problems: (1) nobody covers C6: ${NOBODY}; ` +
       '(2) split-into is 4, so the plan must have 6 tasks, but it has 4',
+  },
+  {
+    dir: FULL_TASK,
+    is: 'a plan that gives the Tech writer what a task has',
+    change: ({ report, plan }) => ({
+      report,
+      plan: `## For the Tech writer\n\n- C5 — README.md — explain it\n\n${plan}`,
+    }),
+    refused: `${planOf(FULL_TASK)}: C5 is given to task 3 and to the Tech writer: keep one`,
   },
   {
     dir: OVERSIZE,
@@ -415,7 +426,7 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     change: inPlan('- Criteria: C1, C2, C4', '- Criteria: C3, C5, C6'),
     refused:
       `${planOf(OVERSIZE)}: 2 problems: (1) task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now; ` +
-      '(2) no task of the piece Greet in twelve languages covers C1, C2, C4',
+      `(2) nobody covers C1, C2, C4 of the piece Greet in twelve languages: ${NOBODY}`,
   },
 ];
 

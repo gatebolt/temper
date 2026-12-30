@@ -1,6 +1,7 @@
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
 import { designPath, planPath } from './core/card-files.ts';
 import { builtAsIn } from './core/decisions/built-as.ts';
+import { docsOwnerProblems } from './core/decisions/docs-owner-checks.ts';
 import {
   droppedTasks,
   finishedTasks,
@@ -144,10 +145,12 @@ function readCardPlan(
   const criteria = criteriaOfPlan(progress, card.criteria);
   const mustCover = pieces === null ? criteria : [];
   const cardType = builtAsIn(progress.events).type;
+  const checkedPieces = ofSplit.length > 0 ? null : pieces;
   const problems = [
     ...planProblems(plan, { cardType, designFiles: card.designFiles, criteria, mustCover }),
     ...changedPlanProblems(plan.tasks, note, handoff, progress),
-    ...(pieces === null || ofSplit.length > 0 ? [] : pieceTasksProblems(plan.tasks, pieces)),
+    ...docsOwnerProblems(plan, { known: criteria, note, pieces: checkedPieces, progress }),
+    ...(checkedPieces === null ? [] : pieceTasksProblems(plan, checkedPieces)),
   ];
   return ofSplit.length + problems.length === 0 ? plan : refusedPlan(file, ofSplit, problems);
 }
