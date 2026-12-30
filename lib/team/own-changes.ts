@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGit } from '../safe-git.ts';
@@ -77,8 +77,11 @@ function inEmptyRepo<T>(worktree: string, look: (repo: string) => T): T {
   const repo = mkdtempSync(join(tmpdir(), 'temper-merge-'));
   try {
     runGit(['init', '-q', '--bare', repo]);
-    const objects = runGit(['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', 'objects']);
-    writeFileSync(join(repo, 'objects', 'info', 'alternates'), objects);
+    const inGit = (name: string) =>
+      runGit(['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', name]).trim();
+    writeFileSync(join(repo, 'objects', 'info', 'alternates'), `${inGit('objects')}\n`);
+    // Where the history of a shallow clone ends.
+    if (existsSync(inGit('shallow'))) copyFileSync(inGit('shallow'), join(repo, 'shallow'));
     return look(repo);
   } finally {
     rmSync(repo, { recursive: true, force: true });

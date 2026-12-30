@@ -232,6 +232,18 @@ describe('what the role did itself in a round in which it merged main', () => {
     assert.deepEqual(changesOfRole(worktree.path, { from: start, to: 'HEAD' }, main, []), []);
   });
 
+  test('is found in a shallow clone too', () => {
+    const { worktree, atStart, mergeMain } = roundWithMerges();
+    const from = mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
+    const main = { atStart: worktree.baseInBranch(), now: null };
+    mergeMain({ 'a.ts': textWith({ five: 'theirs again' }) });
+    main.now = worktree.baseInBranch();
+    const shallow = join(worktree.path, '..', 'shallow');
+    git(worktree.path, 'clone', '-q', '--depth=3', `file://${worktree.path}`, shallow);
+    assert.throws(() => git(shallow, 'cat-file', '-e', atStart));
+    assert.deepEqual(changesOfRole(shallow, { from, to: 'HEAD' }, main, []), []);
+  });
+
   test('is looked for without running a merge program that a role set up', () => {
     const { worktree, from, atStart, mergeMain, role } = roundWithMerges();
     mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
