@@ -464,7 +464,7 @@ As a user, I can ask greet to shout the greeting. As a contributor, I can run ev
 
 ## Constraints
 
-C3 only joins two commands that exist: write no test for it.
+None.
 
 ## Out of scope
 
