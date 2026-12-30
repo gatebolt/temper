@@ -32,3 +32,8 @@
 | 28 | 6 | `conventional.ts:7` | The comment says that a Chore is `refactor`; a docs-only Chore is `docs` | |
 | 29 | 6 | `watch-docs-only-without-qa.test.mjs:12` | Three sessions copied from `watch-left-docs-only.test.mjs`. Move them to `helpers/fix-sessions.mjs` | |
 | 30 | 7 | `choices.ts`, `START_AGAIN`, `FROM_NEW_CARD` | They don't say to put `docs-only` on the new card too, so the whole team would build it. Only the README says it | |
+| 31 | 7 | README, "Docs-only Chores" | "The two labels don't go together" names only one label before it. Say "`docs-only` doesn't go with the card's type label" | |
+| 32 | 7 | README, same section | "That is also so when you took the label off and the Architect has started" is hard to follow. "The same happens when you take the label off, the Architect starts, and you put it back." | |
+| 33 | 7 | README, "What temper builds today" | Doesn't say that a started card goes on as the type it was started as when its type label changes, while its title follows the new label | |
+| 34 | 7 | `evals-layout.test.ts`, "the new eval repos behave as their cards need" | The `npm run` assertions also pass when `npm` can't start. Look for "Missing script" in stderr | |
+| 35 | 7 | `evals/tech-writer-docs-only/graders/shows-the-command.md` | Refuses a right README with `node src/cli.js <name>` or only `npx greet Ada`. Look here first when that eval fails | |

@@ -48,12 +48,12 @@ The rules files for helpers (`attack-rules.md`, `builder-rules.md`, `reviewer-ru
 
 **The user said go on 2026-12-29.** They saw the code design and the tasks. So a fresh session does not ask the start line again: it starts with the first unfinished task. Nothing is asked until the pull request.
 
-**Where it stands (2026-12-30, session 3 finished):** tasks 1 to 5 of 7 are built and approved. Draft pull request: https://github.com/gatebolt/temper/pull/76. First check that CI is green on the newest commit. Next is session 4, tasks 6 and 7, and `live-test.md` meanwhile: start with the attack on task 6's design. What the finished tasks leave for the others:
-- **Task 6, the QA file:** `readRepoSettings` has four callers. `needsQa` is false in `claim.ts` for a card that `builtAs` calls docs-only, `routeIn(events) !== 'docs-only'` in `build-phases.ts` and `proven-branch.ts`, and true in `take-up.ts`, which looks when a card has left docs-only. Two more tests: a docs-only card is built in a repo that never had a QA file; its label comes off there, and it is Blocked before the Architect starts.
-- **Task 6, the rest:** the pull request's title follows the card's labels as they are now, not the event, so it goes from `docs(…)` to `refactor(…)` when the label comes off. That is right. `BUILD_AS_STORY` in `stops.ts` names only `type:story`. Tests use `type:spike` as the card that can't be built. `LABEL.docsOnly` exists, `LABELS` doesn't have it. The list of all stops is `EVERY_STOP` in `test/team-stops.test.ts`; its pattern allows "Remove the label".
-- **Task 7:** the eval `architect-bug-structure` starts without the note `Root cause found:`. All evals have `docsOnly` in `invocation.json`, and none has it true yet. `test/skills-text.test.mjs`, `commands/project.md` and the README still say that these types are Blocked. For the README: the label is read when the card comes back to the team, not while a role works; putting it on a card that is being built, or back after the team began, changes nothing.
-- **Little room left:** `story-changes.ts` 391 lines, `card-build.ts` 382, `quiet-look.ts` 379, `rules-beyond-keys.ts` 376. New logic goes in a file of its own.
-- **New watcher tests** go in files of their own, as one long file makes one slow CI job. After new test files, fit the splits (107 now) with `ci-times.sh` and `fit/fit-new.mjs`.
+**Where it stands (2026-12-30, session 4 finished):** all 7 tasks are built and approved. Draft pull request: https://github.com/gatebolt/temper/pull/76. First check that CI is green on the newest commit. Next is session 5, the final session, in the order below. What it needs:
+- **Whole-branch review:** against `origin/main`, with the lines of `minor-findings.md` that have no decision yet.
+- **Evals:** those of the roles whose texts changed, 42 sessions: `pnpm evals 'investigator-*' --keep-temp`, then `'tech-writer-*'`, then `architect-bug-structure`, one after another, on Node 26. Then `node scripts/eval-handoffs.ts <kept folder>` for each. New evals must be committed first. No other role's prompt differs from main; when a fix changes one, its evals run too.
+- **Live test:** `live-test.md`. The scripts are in `.superpowers/sdd/plan/live/box1` and `box2`. The controller builds one package, from the commit that CI is green on, and gives it to both helpers. On 2026-12-30 every card on both boards was in Done. When a fix changes a text that the live test quotes, correct it there first. The scripts for the boards and boxes have never run.
+- **CI:** 107 splits, slowest job about 200 of 300 seconds.
+- **Lines:** 1,643 added in `lib`, `scripts` and `bin`, against 1,700 planned (doubled).
 
 | Session | Work | Ends with |
 |---|---|---|
