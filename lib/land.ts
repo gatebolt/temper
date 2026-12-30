@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Board, Card } from './board.ts';
 import { statePaths } from './paths.ts';
-import { isNoLongerTeamsDraft, type PrRecord, type PrStore } from './prs.ts';
+import { isNoLongerTeamsDraft, leaveToUserFromNowOn, type PrRecord, type PrStore } from './prs.ts';
 import {
   distrustedConfig, globalGitConfig, requireRepoPath, safeGit as git, ticketBranches, worktreesDirProblem,
 } from './safe-git.ts';
@@ -379,6 +379,8 @@ async function leaveToUser(
   const reason = redact(refusal.message, withJsonForms(secrets()));
   const happened = notGivenToTeam(withDetails('temper could not land the card', [reason]), whyNotSent);
   const whatToDo = land.isHeld(card) ? refusal.whatToDo : refusal.whatToDoAlone;
+  // Before the card is Blocked: when Kaneo fails at that, the next poll follows the pull request again and lands it.
+  leaveToUserFromNowOn(land.prs, card.id);
   await land.block(card, branch === null ? notStarted(happened) : whatToDo(happened, branch));
   await board.unlabel(card.id, LABEL.readyToLand);
   step('blocked', reason);

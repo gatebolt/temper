@@ -265,6 +265,94 @@ describe('the project is over while the pull request is open', () => {
   });
 });
 
+describe('GitHub refuses the new base of a pull request that waits to land after its project is over', () => {
+  const message = "A pull request already exists for base branch 'main'";
+  const refusesNewBase = (t) => t.setGh({ newBaseSays: { status: 422, message } });
+  const labelsOf = async (t, key) => (await t.card(key)).labels;
+
+  test('the card is Blocked once with its words, and goes on once that is right', async () => {
+    const t = await landed();
+    await t.move('init', 'Done');
+    refusesNewBase(t);
+    await t.kan.board.label(t.tasks.first.id, 'ready-to-land');
+    for (let i = 0; i < 3; i += 1) await poll(t);
+    assert.equal(await t.column('first'), 'Blocked');
+    assert.equal(t.needsYou('first').length, 1);
+    assert.ok(t.needsYou('first')[0].includes(message), t.needsYou('first')[0]);
+    assert.match(t.needsYou('first')[0], /Go on with the pull request[^]*Move the card to Ready/);
+    assert.ok(!(await labelsOf(t, 'first')).includes('ready-to-land'));
+    t.setGh({ newBaseSays: null });
+    checksPass(t);
+    await t.move('first', 'Ready');
+    for (let i = 0; i < 3; i += 1) await poll(t);
+    assert.deepEqual([pullRequests(t)[0].base, await t.column('first'), mergesAsked(t)], ['main', 'In Review', 0]);
+  });
+
+  test('the draft of a card at its first landing stays the team\'s, and lands once that is right', async () => {
+    const card = { column: 'In Progress', labels: ['ready-to-land'] };
+    const { t, poll: pollIt, pollUntil } = await commentedCard({ inProject: true, card, phase: 'building', isDraft: true });
+    await t.move('init', 'Done');
+    refusesNewBase(t);
+    await pollIt();
+    assert.deepEqual([t.columnNow('s'), recordOf(t, 's').phase], ['Blocked', 'building']);
+    t.setGh({ newBaseSays: null });
+    await t.move('s', 'Ready');
+    await pollUntil(() => t.columnNow('s') === 'In Review', 'the card to be in In Review');
+    const [{ base, draft }] = pullRequests(t);
+    assert.deepEqual([base, draft, mergesAsked(t)], ['main', false, 0]);
+  });
+
+  test('GitHub that is out of reach is waited for', async () => {
+    const t = await landed();
+    await t.move('init', 'Done');
+    t.setGh({ newBaseSays: { status: 502, message: 'Server Error' } });
+    await t.kan.board.label(t.tasks.first.id, 'ready-to-land');
+    await poll(t);
+    assert.deepEqual([await t.column('first'), t.needsYou('first')], ['In Progress', []]);
+    assert.ok((await labelsOf(t, 'first')).includes('ready-to-land'));
+  });
+
+  test('a card that the user has moved away is left where it is', async () => {
+    const t = await landed();
+    await t.move('init', 'Done');
+    refusesNewBase(t);
+    await t.kan.board.label(t.tasks.first.id, 'ready-to-land');
+    await t.move('first', 'Blocked');
+    await poll(t);
+    assert.deepEqual([await t.column('first'), t.needsYou('first')], ['Blocked', []]);
+    assert.ok(!(await labelsOf(t, 'first')).includes('ready-to-land'));
+  });
+});
+
+describe('a ticket whose gates are red at its second landing', () => {
+  async function blockedAtSecondLanding() {
+    const t = await landed({ gates: APART_ONLY, files: RED_TOGETHER });
+    checksPass(t);
+    push(t, { 'second.txt': 'second\n' }, PROJECT);
+    for (let i = 0; i < 3; i += 1) await poll(t);
+    assert.equal(await t.column('first'), 'Blocked');
+    return t;
+  }
+
+  test('is left alone by upkeep while it is Blocked, also when the project branch moves', async () => {
+    const t = await blockedAtSecondLanding();
+    const tip = t.onRemote(`refs/heads/${FIRST}`);
+    push(t, { 'third.txt': 'third\n' }, PROJECT);
+    for (let i = 0; i < 3; i += 1) await poll(t);
+    assert.deepEqual([t.onRemote(`refs/heads/${FIRST}`), recordOf(t).phase], [tip, 'blocked']);
+  });
+
+  for (const column of ['Ready', 'In Progress']) {
+    test(`goes on once the user has put it right and moved it to ${column}`, async () => {
+      const t = await blockedAtSecondLanding();
+      push(t, { 'gate.sh': 'exit 0\n' }, PROJECT);
+      await t.move('first', column);
+      for (let i = 0; i < 4; i += 1) await poll(t);
+      assert.deepEqual([await t.column('first'), mergesAsked(t)], ['Done', 1]);
+    });
+  }
+});
+
 describe("the ticket's branch in temper's clone", () => {
   const inClone = (t) => git(['-C', t.clone(), 'branch', '--list', FIRST]);
 

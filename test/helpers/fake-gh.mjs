@@ -147,7 +147,10 @@ else if (a === 'api') {
   } else if (route[0] === 'pulls') {
     const p = numbered();
     if (opt('--method') === 'PATCH') {
-      Object.assign(p, JSON.parse(fs.readFileSync(0, 'utf8')));
+      const changes = JSON.parse(fs.readFileSync(0, 'utf8'));
+      // state.newBaseSays: { status, message } is GitHub's answer to another base.
+      if (changes.base && state.newBaseSays) refuse(state.newBaseSays.message, state.newBaseSays.status);
+      Object.assign(p, changes);
       save();
     } else if (opt('--jq') === '.updated_at') out(p.updatedAt + '\\n');
     else if (opt('--jq') === '.base.ref') out(p.base + '\\n');

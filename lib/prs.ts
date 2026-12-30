@@ -64,3 +64,9 @@ export function prStore(file: string) {
   };
 }
 export type PrStore = ReturnType<typeof prStore>;
+
+// Upkeep then leaves the pull request alone until the user moves its card back. A draft stays its team's.
+export function leaveToUserFromNowOn(prs: PrStore, cardId: string): void {
+  const rec = prs.get(cardId);
+  if (rec !== null && isNoLongerTeamsDraft(rec)) prs.update(cardId, { phase: 'blocked', noneSeen: 0 });
+}
