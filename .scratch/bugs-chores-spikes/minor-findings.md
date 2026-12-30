@@ -27,3 +27,8 @@
 | 23 | 5 | `walk-the-reports.ts`, `stepsUpTo` | PROGRESS lost or a rebase after the label came off, and the Architect first asked the Researcher: its first report has no design, so the card is left to the user with all of the team's work. It stops safely | |
 | 24 | 5 | `pull-request-replies.ts:39-50` | After comments from before the label came off, every Engineer's task posts a "changed" reply of its own on GitHub. Only rounds on the whole card should | |
 | 25 | 5 | `walk-the-chain.ts:65` | `{ ...LEFT_DOCS_ONLY, docsOnly: true }` says "left docs-only" where it means "started as docs-only". A constant of its own reads better | |
+| 26 | 6 | `restored-card.ts:206`, `claim.ts:102` | PROGRESS lost, a pushed branch without a report, and `docs-only` put on since: the card is asked about the labels and "Built so far: Nothing yet", and only then about the old branch. It is Blocked either way. Look for the branch before the clash | |
+| 27 | 6 | `conventional.ts:5`, `built-as.ts:5`, `type-stops.ts:15` | The same type three times. Export it from `built-as.ts` | |
+| 28 | 6 | `conventional.ts:7` | The comment says that a Chore is `refactor`; a docs-only Chore is `docs` | |
+| 29 | 6 | `watch-docs-only-without-qa.test.mjs:12` | Three sessions copied from `watch-left-docs-only.test.mjs`. Move them to `helpers/fix-sessions.mjs` | |
+| 30 | 7 | `choices.ts`, `START_AGAIN`, `FROM_NEW_CARD` | They don't say to put `docs-only` on the new card too, so the whole team would build it. Only the README says it | |
