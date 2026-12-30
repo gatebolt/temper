@@ -360,8 +360,8 @@ tree with the code that will build it:
   - the label `Paused` on the card or above it;
   - a card without a type beside a QA card: move it to Done or out of the project;
   - a card in Grilling, or in a column that isn't temper's;
-  - a card in In Review, Testing or Blocked, in a project that already runs: it may
-    stay in the list, with what waits for it.
+  - a card in In Review, Testing or Blocked, or one that waits to land, in a project
+    that already runs: it may stay in the list, with what waits for it.
 - `order`: the order in which temper builds the cards. Show it with the tree. With
   `Record the architecture` anywhere but right before the last QA card, its links
   are missing.

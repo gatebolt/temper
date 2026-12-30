@@ -83,7 +83,9 @@ for (const [what, base, why] of [
 
 test('a project branch that is the default branch of the repo is not merged into', () => {
   const t = pullRequest({ defaultBranch: PROJECT });
-  assert.partialDeepStrictEqual(t.host.mergePr(7, WANTED), {});
+  const answer = t.host.mergePr(7, WANTED);
+  assert.ok(typeof answer === 'object', String(answer));
+  assert.match(answer.refused, /never merges into the default branch/);
   assert.equal(t.merges(), 0);
 });
 

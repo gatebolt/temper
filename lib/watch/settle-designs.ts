@@ -16,8 +16,8 @@ import { projectBranchOf } from './project-branch.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 // temper can end between the push of a project's design and its label. The design on the project branch is the proof, so
-// nobody designs it again. The next poll tries again
-// when the label fails, unless Kaneo refuses it for good: then the user is asked.
+// nobody designs it again. When the label fails, the next poll tries again, unless Kaneo refuses it for good: then the
+// user is asked.
 export async function settleDesigns(o: CycleOptions, m: Memo, ctx: Ctx, notToClaim: Set<string>): Promise<void> {
   const mayHaveDesign = (card: Card) => awaitsDesign(card, ctx.cards) && !m.stoppedCards.has(card.id);
   for (const card of ctx.cards.filter(mayHaveDesign)) {
