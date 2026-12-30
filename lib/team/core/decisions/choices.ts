@@ -1,4 +1,4 @@
-import { COLUMN } from '../../../workflow.ts';
+import { COLUMN, LABEL } from '../../../workflow.ts';
 import { ANSWER_STEP, type Choice, type Choices } from '../ticket/needs-you.ts';
 
 type Steps = readonly [string, ...string[]];
@@ -48,6 +48,20 @@ export const CLOSE_PULL_REQUEST: Choice = {
   steps: ['Close the pull request on GitHub'],
   then: `temper moves the card to ${COLUMN.backlog}.`,
 };
+
+export const CODE_NEEDED_CHOICES: Choices = [
+  {
+    want: 'Let the whole team build it',
+    steps: [`Remove the label \`${LABEL.docsOnly}\``, ANSWER_STEP],
+    then: 'the whole team builds the card with your answer, starting with the Architect.',
+  },
+  {
+    want: 'Keep it docs-only, and say what the text should say',
+    steps: [ANSWER_STEP],
+    then: 'the Tech writer goes on with your answer.',
+  },
+  FOR_LATER,
+];
 
 export const PUT_RIGHT_ON_MAIN: Choice = {
   want: 'Put it right on main',

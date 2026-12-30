@@ -12,10 +12,8 @@ export const GATES: KeyRule = {
   proofWhen: { key: VERDICT.key, values: ['blocking'], proof: 'any' },
 };
 
-const KEYS_WITHOUT_GATES: readonly KeyRule[] = [VERDICT, askWhen(VERDICT.key, 'blocking')];
-
-function keysFor({ gates }: RoleContext): readonly KeyRule[] {
-  return gates.length === 0 ? KEYS_WITHOUT_GATES : [...KEYS_WITHOUT_GATES, GATES];
+function keysFor({ gates, docsOnly }: RoleContext): readonly KeyRule[] {
+  return [VERDICT, ...(docsOnly ? [] : [askWhen(VERDICT.key, 'blocking')]), ...(gates.length === 0 ? [] : [GATES])];
 }
 
 function firstUnmatched(commands: readonly string[], counterparts: readonly string[]): string | undefined {

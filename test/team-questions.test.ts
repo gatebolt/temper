@@ -1045,7 +1045,8 @@ function randomEvent(step: Step, chance: Chance, canAsk: boolean): CardEvent | n
         ? { kind: 'ready-to-merge' }
         : { kind: 'landing-failed', failure: chance.oneOf(LANDING_FAILURES) };
     case 'run':
-      if (canAsk && chance.happens(0.25)) return asks(step, chance.oneOf(mayAsk(step.role, step.note)));
+      if (canAsk && chance.happens(0.25))
+        return asks(step, chance.oneOf(mayAsk(step.role, { note: step.note, docsOnly: false })));
       if (canAsk && chance.happens(0.1)) return memoryFull(step, isOnTask(step) ? 'split' : 'fresh');
       if (step.note?.reason === 'question') return answers(step);
       if (step.note?.reason === 'memory-full') return splits(step);

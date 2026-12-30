@@ -8,6 +8,7 @@
     "sessionId": "eval-tech-writer-nothing-to-change",
     "base": "main",
     "cardType": "chore",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

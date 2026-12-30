@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builtAs, builtAsIn, eventsAtStart, routeIn } from '../lib/team/core/decisions/built-as.ts';
+import { builderIn, builtAs, builtAsIn, eventsAtStart, routeIn } from '../lib/team/core/decisions/built-as.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { follow, oneTask } from './helpers/follow-card.ts';
+import { A_BUG, DOCS_ONLY, follow, oneTask } from './helpers/follow-card.ts';
 
 const labelled = (type: string | null, ...labels: string[]) => ({ type, labels });
 
@@ -41,8 +41,21 @@ test('the newest of two events wins, though rounds stand between them', () => {
   assert.deepEqual(builtAsIn([docsOnly, ...rounds, withCode, ...rounds]), { type: 'chore', docsOnly: false });
 });
 
-test('only a Bug takes another route than a Story', () => {
+test('a Bug and a docs-only Chore take another route than a Story', () => {
+  assert.equal(routeIn(eventsAtStart(labelled('chore', 'docs-only'))), 'docs-only');
   assert.equal(routeIn(eventsAtStart(labelled('bug'))), 'bug');
   assert.equal(routeIn(eventsAtStart(labelled('chore'))), 'team');
   assert.equal(routeIn(eventsAtStart(labelled('story'))), 'team');
+});
+
+test('the newest of two events says which route the card takes', () => {
+  const withCode: CardEvent = { ...DOCS_ONLY, docsOnly: false };
+  assert.equal(routeIn([withCode, DOCS_ONLY]), 'docs-only');
+  assert.equal(routeIn([DOCS_ONLY, withCode]), 'team');
+});
+
+test('the Tech writer builds a docs-only Chore, and the Engineer every other card', () => {
+  assert.equal(builderIn([DOCS_ONLY]), 'tech-writer');
+  assert.equal(builderIn([A_BUG]), 'engineer');
+  assert.equal(builderIn([]), 'engineer');
 });

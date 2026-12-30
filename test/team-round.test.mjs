@@ -241,7 +241,7 @@ test('an order says what the card and the step say', () => {
   assert.equal(order.model, 'Sonnet');
   assert.equal(order.worktree, t.worktree.path);
   assert.deepEqual(invocation, {
-    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', gates: GATES,
+    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', docsOnly: false, gates: GATES,
     role: 'engineer', task: 1, round: 1, note: null, notePath: null, retryNotes: [], reviewRange: null, engineerHandoff: null,
   });
 });
@@ -254,6 +254,30 @@ test('an order says that the card is a Chore, also in a second try', () => {
   const round = orderRound(t.card, nextStep({ ...PLANNED, events: [A_CHORE, ...READY_TO_BUILD] }), t.worktree);
   assert.equal(round.order.invocation.cardType, 'chore');
   assert.equal(secondTry(round, asRefused('no proof'), t.worktree).order.invocation.cardType, 'chore');
+});
+
+const DOCS_ONLY = { ...A_CHORE, docsOnly: true };
+
+test('an order says that the card is a docs-only Chore, also in a second try', () => {
+  const t = cardAtWork();
+  const round = orderRound(t.card, nextStep({ ...NOTHING_DONE, events: [DOCS_ONLY] }), t.worktree);
+  assert.equal(round.order.invocation.docsOnly, true);
+  assert.equal(secondTry(round, asRefused('docs is missing'), t.worktree).order.invocation.docsOnly, true);
+});
+
+test('a docs-only Chore on which no doc has changed cannot end with docs: none, and can once one has', async () => {
+  const saysNone = (order) => exampleFor(order, 1).replace('round 1', `round ${order.invocation.round}`);
+  const actionsFor = (order) => [...loadSkills('tech-writer'), ...handOver(order, saysNone(order))];
+  const resultAfter = async (...events) => (await play(cardAtWork(), nextStep({ ...NOTHING_DONE, events }), { events, actionsFor })).result;
+  assert.deepEqual(await resultAfter(DOCS_ONLY), {
+    kind: 'refused',
+    refused: 'tech-writer handoff: docs: this card asks for a change in the docs, and none is made yet. Make it, or ask the user',
+  });
+  const wrote = roundBy('tech-writer');
+  wrote.handoff.fields.docs = ['README.md'];
+  const redCi = { kind: 'landing-failed', failure: { reason: 'ci-failed', commit: 'c1', checks: ['CI / test'], log: 'no space left' } };
+  const later = await resultAfter(DOCS_ONLY, wrote, redCi);
+  assert.equal(later.kind, 'accepted', JSON.stringify(later));
 });
 
 test('a Chore whose test did not pass before the first change is refused', async () => {

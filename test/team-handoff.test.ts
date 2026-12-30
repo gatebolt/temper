@@ -72,7 +72,7 @@ for (const spec of Object.values(ROLE_SPECS)) {
   });
 
   test(`${spec.role}: a handoff of questions alone is a question handoff`, () => {
-    const [to] = mayAsk(spec.role, facts.note);
+    const [to] = mayAsk(spec.role, facts);
     const read = readHandoff(
       `card.${spec.role}.r1.a1b2.md`,
       handoff(...startLines(spec.role, { to }), 'question:', '- which port?', '- keep the old flag?'),
@@ -120,7 +120,7 @@ const MAY_COMMIT: Partial<Record<Role, string>> = {
 
 function reportsOf(role: Role): [string, string, HandoffFacts, TaskRef][] {
   const [example] = ROLE_SPECS[role].examples;
-  const [to] = mayAsk(role, facts.note);
+  const [to] = mayAsk(role, facts);
   return [
     ['done', example.text, example.facts, example.task],
     ['question', handoff(...startLines(role, { to }), 'question: which port?'), facts, 'card'],

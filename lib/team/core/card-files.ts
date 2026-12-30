@@ -1,5 +1,5 @@
 import { handoffName } from './handoff-name.ts';
-import type { HandoffName, Role } from './types.ts';
+import type { HandoffName, Invocation, Role } from './types.ts';
 
 type CardFile = 'design' | 'plan' | 'research';
 
@@ -78,9 +78,10 @@ const WRITE_PATHS: Record<CardFile, (slug: string) => string> = {
   research: (slug) => researchNotePath(slug, '<short-name>'),
 };
 
-export function cardFilesSection(role: Role, slug: string): string {
+export function cardFilesSection({ role, slug, docsOnly }: Pick<Invocation, 'role' | 'slug' | 'docsOnly'>): string {
   const written = WRITES[role];
-  const reads = READS[role].map((file) => WHERE_TO_FIND[file](READ_PATHS[file](slug)));
+  const toRead = docsOnly ? [] : READS[role];
+  const reads = toRead.map((file) => WHERE_TO_FIND[file](READ_PATHS[file](slug)));
   const writes = written === undefined ? [] : [WHERE_TO_WRITE[written](WRITE_PATHS[written](slug))];
   return [...writes, ...reads].join(' ');
 }

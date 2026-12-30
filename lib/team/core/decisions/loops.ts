@@ -1,6 +1,7 @@
 import { partyInWords, taskText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
+import { routeIn } from './built-as.ts';
 import {
   newestDecisionAfter,
   isDecision,
@@ -31,6 +32,7 @@ export type Streak = {
   decision: PlacedRound | null;
   // Engineer rounds after `last` that only sent a file up.
   sentUp: readonly PlacedRound[];
+  hasDecider: boolean; // false on a docs-only chore, where the user is asked instead
 };
 
 const theTechLead = (): Decider => 'tech-lead';
@@ -56,7 +58,8 @@ function whatNowWithoutUser(streak: Streak): 'fix' | 'decide' | 'ask-user' {
   if (streak.decision !== null) return 'fix';
   const { failuresBeforeDecision, sameFindingCounts } = LOOPS[streak.judge];
   const isStuck = sameFindingCounts && findingsStillOpen(streak).length > 0;
-  return isStuck || failuresIn(streak) >= failuresBeforeDecision ? 'decide' : 'fix';
+  if (!isStuck && failuresIn(streak) < failuresBeforeDecision) return 'fix';
+  return streak.hasDecider ? 'decide' : 'ask-user';
 }
 
 export function waitsForArchitect({ sentUp, decision }: Streak): boolean {
@@ -89,6 +92,7 @@ export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskR
     last,
     decision: sinceAnswer(decisions).at(-1) ?? null,
     sentUp: sinceAnswer(sentUp),
+    hasDecider: routeIn(events) !== 'docs-only',
   };
   const isAnswered = whatNowWithoutUser(streak) === 'ask-user' && hasSince(events, newest, 'user-answered');
   return isAnswered ? { ...streak, earlier: [], decision: null, sentUp: [] } : streak;
@@ -105,7 +109,7 @@ function troubleAt({ last, sentUp }: Pick<Streak, 'last' | 'sentUp'>): number {
   return sentUp.at(-1)?.at ?? last.at;
 }
 
-function hasSince(events: readonly CardEvent[], at: number, kind: CardEvent['kind']): boolean {
+export function hasSince(events: readonly CardEvent[], at: number, kind: CardEvent['kind']): boolean {
   return events.slice(at + 1).some((event) => event.kind === kind);
 }
 

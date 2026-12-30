@@ -15,6 +15,7 @@ import {
   BUILD_IT_YOURSELF,
   buildFromReady,
   CLOSE_PULL_REQUEST,
+  CODE_NEEDED_CHOICES,
   finishFrom,
   finishYourself,
   fixOnBranch,
@@ -31,10 +32,9 @@ import {
   waitUntilDone,
   withBothKept,
 } from './choices.ts';
-import type { Step } from './next-step.ts';
 import type { OpenQuestion } from './questions.ts';
 import type { RoleStep } from './role-step.ts';
-import type { Tried } from './step-notes.ts';
+import type { AskUser, Tried } from './step-notes.ts';
 import { WAY_ON, type Stop, type WayOn } from './ways-on.ts';
 
 // Two of these fit in what NEEDS YOU says has happened.
@@ -117,9 +117,10 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: strin
 }
 
 // `tried` is cut to size here, so it must be redacted already.
-export function whatWasTried({ what, tried }: Extract<Step, { kind: 'ask-user' }>, branch: string): NeedsYou {
+export function whatWasTried({ what, tried, needsCode }: AskUser, branch: string): NeedsYou {
   const longest = Math.floor(LONGEST_TRIES / Math.max(tried.length, USUAL_TRIES));
   const happened = withDetails(what, [tried.map((one) => tryInShort(one, longest)).join('\n\n')]);
+  if (needsCode) return { happened, wayOn: WAY_ON.fixFailedAfterDecision, choices: CODE_NEEDED_CHOICES };
   return goesOn('fixFailedAfterDecision', happened, 'the team', branch);
 }
 
@@ -255,11 +256,9 @@ export function typeProblem(card: Pick<BoardCard, 'type' | 'labels'>): NeedsYou 
   const { type } = card;
   const treeType = TREE_TYPES.get(type ?? '');
   if (treeType !== undefined) return notYet(treeType, 'TEMPER-110');
-  const built = builtAs(card);
-  if (built?.docsOnly) return notYet('a Chore with the label docs-only', 'TEMPER-129');
   const laterType = LATER_TYPES.get(type ?? '');
   if (laterType !== undefined) return notYet(laterType, 'TEMPER-129');
-  return built === null ? withoutKnownType(type) : null;
+  return builtAs(card) === null ? withoutKnownType(type) : null;
 }
 
 export function withoutKnownType(type: string | null): NeedsYou {

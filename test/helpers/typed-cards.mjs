@@ -20,8 +20,8 @@ export const restart = (t) => { t.opts = { ...t.opts }; };
 export const progressOf = (t) => t.comment('s', 'PROGRESS');
 export const promptsOf = (t, worker) => t.prompts().filter((_, i) => rolesThatRan(t)[i] === worker);
 
-export async function cardOfType(type, work = {}) {
-  const t = await setup({ cards: [story({ type })], gates: GATE, script: teamScript('KAN-1', { work }) });
+export async function cardOfType(type, work = {}, labels = []) {
+  const t = await setup({ cards: [story({ type, labels })], gates: GATE, script: teamScript('KAN-1', { work }) });
   t.fetch = globalThis.fetch;
   t.opts.fetch = (...request) => t.fetch(...request);
   return t;

@@ -1,4 +1,5 @@
 import type { CardOnTeam, CardWorktree } from './card-types.ts';
+import { mustChangeDocs } from './core/decisions/docs-only-steps.ts';
 import { commitsOfOthers, type AcceptedRound, type Progress } from './core/decisions/history.ts';
 import { criteriaThatCount } from './core/decisions/pieces.ts';
 import type { PlanTask } from './core/plan.ts';
@@ -58,6 +59,7 @@ function factsOf(
     criteria: criteriaThatCount(progress, card.criteria),
     designFiles: card.designFiles,
     testFiles: step.role === 'engineer' ? testFilesOf(step.task, plan) : [],
+    mustChangeDocs: mustChangeDocs(events),
   };
 }
 

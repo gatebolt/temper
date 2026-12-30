@@ -10,6 +10,7 @@ import { RULES_MARKER, startMessage } from '../lib/team/core/start-message.ts';
 import {
   ROLES,
   type Answered,
+  type Finding,
   type Invocation,
   type Note,
   type NoteFile,
@@ -31,6 +32,7 @@ function invocation(role: Role, changes: Changes = {}): Invocation {
     sessionId: 's7',
     base: 'main',
     cardType: 'story',
+    docsOnly: false,
     note: null,
     notePath: null,
     retryNotes: [],
@@ -610,9 +612,9 @@ test('the rules list whom the role may ask', () => {
 test("every role's shown starting lines, with its example's keys, parse in that example's situation", () => {
   for (const role of ROLES) {
     for (const { text, facts, task, round } of ROLE_SPECS[role].examples) {
-      const { cardType, note, gates } = facts;
+      const { cardType, docsOnly, note, gates } = facts;
       const noteFile = note === null ? { note, notePath: null } : { note, notePath: 'n.md' };
-      const run = invocation(role, { task, round, cardType, gates, ...noteFile });
+      const run = invocation(role, { task, round, cardType, docsOnly, gates, ...noteFile });
       const [start] = shownStarts(rulesBlock(run));
       const keys = text.split('\n').slice(start.length);
       const written = [...start.slice(0, -1), 'summary: Did the job.', ...keys].join('\n');
@@ -1148,4 +1150,80 @@ test("QA is told that a comment on the pull request is none of the card's criter
       .split('\n')
       .includes(rule),
   );
+});
+
+const DOCS_ONLY = { task: 'card', cardType: 'chore', docsOnly: true } as const;
+const DOCS_ONLY_WRITER = [
+  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.',
+  'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.',
+  'While this card has changed no doc, "docs: none — <why>" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.',
+];
+const DOCS_ONLY_CHECK =
+  'This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.';
+const ABOUT_CHANGES_ON_PR = 'People can ask for changes on the pull request once the card is built.';
+
+function assertNoPlanning(block: string): void {
+  assert.doesNotMatch(block, /design\.md|plan\.md/);
+  assert.ok(!block.includes(ABOUT_CHANGES_ON_PR));
+}
+
+test('the Tech writer of a docs-only Chore is told that it builds the card alone, and whom it may ask', () => {
+  const block = rulesBlock(invocation('tech-writer', DOCS_ONLY));
+  for (const rule of DOCS_ONLY_WRITER) assert.ok(block.split('\n').includes(rule), rule);
+  assert.match(block, /naming the one person you ask: `to: researcher`, `to: user`\./);
+  assert.doesNotMatch(block, /With nothing to change/);
+  assertNoPlanning(block);
+});
+
+test('the Check of a docs-only Chore is told what to judge, and to name nobody', () => {
+  const block = rulesBlock(invocation('check', DOCS_ONLY));
+  assert.ok(block.split('\n').includes(DOCS_ONLY_CHECK), block);
+  assert.match(block, /naming the one person you ask: `to: researcher`\./);
+  assert.doesNotMatch(block, /^- ask\b/m);
+  assertNoPlanning(block);
+});
+
+test('the Tech writer and the Check of any other card are told nothing of a docs-only Chore', () => {
+  for (const cardType of ['story', 'chore'] as const) {
+    for (const role of ['tech-writer', 'check'] as const) {
+      const block = rulesBlock(invocation(role, { task: 'card', cardType }));
+      assert.doesNotMatch(block, /docs-only|the limit of 40%|name nobody/, role);
+      assert.ok(block.includes(ABOUT_CHANGES_ON_PR), role);
+    }
+  }
+});
+
+test('only a conflict tells the Tech writer of a docs-only Chore to merge, and what to do about a file of code', () => {
+  const conflict: Note = { ...conflictNote, to: 'tech-writer' };
+  const landFailed: Note = { ...noteTo('tech-writer'), reason: 'land-failed', detail: 'a gate is red' };
+  const blockWith = (note: Note) =>
+    rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, note, notePath: 'n.md', base: 'develop' }));
+  const rule =
+    'Run `git merge origin/develop`, solve the conflict and commit the merge. The local `develop` may be old, so do not merge that one. When a file that is not a doc conflicts, take the merge back with `git merge --abort`, and give a blocking finding that names the file.';
+  assert.ok(blockWith(conflict).split('\n').includes(rule), blockWith(conflict));
+  assert.doesNotMatch(blockWith(landFailed), /git merge/);
+});
+
+test("the Tech writer is not asked to answer the Check's findings, and is asked to answer its own", () => {
+  const findings = (id: string): [Finding] => [{ id, severity: 'blocking', location: 'README.md:3', text: 'wrong' }];
+  const blockWith = (note: Note) => rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, note, notePath: 'n.md' }));
+  const fromCheck = blockWith({ ...noteTo('tech-writer'), reason: 'check-blocking', findings: findings('K1') });
+  assert.doesNotMatch(fromCheck, /previous|K1/);
+  const own = blockWith({ ...noteTo('tech-writer'), reason: 'docs-blocking', findings: findings('W1') });
+  assert.match(own, /The note lists W1: answer each one under previous/);
+});
+
+test('the Check of a docs-only Chore in a repo without gates sees an example without gates', () => {
+  const block = rulesBlock(invocation('check', { ...DOCS_ONLY, gates: [] }));
+  assert.equal(examplesIn(block), 1);
+  assert.match(block, /The repo has no gates\./);
+  assert.doesNotMatch(block, /^gates:$/m);
+});
+
+test('only the Tech writer of a docs-only Chore sees the example of one', () => {
+  const example = 'summary: Corrected the install steps in the README.';
+  assert.ok(rulesBlock(invocation('tech-writer', DOCS_ONLY)).includes(example));
+  for (const cardType of ['story', 'chore'] as const) {
+    assert.ok(!rulesBlock(invocation('tech-writer', { task: 'card', cardType })).includes(example), cardType);
+  }
 });

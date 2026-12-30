@@ -17,6 +17,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import {
+  ANSWER_STEP,
   needsYouText,
   wayOnIn,
   type Choice,
@@ -422,13 +423,37 @@ const ASKED: Extract<Step, { kind: 'ask-user' }> = {
     { text: 'The Tech lead decided:\nQuote it.', log: null },
     { text: 'QA (round 3):\nC1 fail — a comma', log: null },
   ],
+  needsCode: false,
 };
+const CODE_NEEDED: typeof ASKED = { ...ASKED, needsCode: true };
 
 test('the user is told each thing that was tried, in order, and what to do with the branch', () => {
   assert.deepEqual(whatWasTried(ASKED, BRANCH), {
     happened: `${ASKED.what}:\n${fenced('QA (round 1):', 'C1 fail — it is empty', '', 'The Tech lead decided:', 'Quote it.', '', 'QA (round 3):', 'C1 fail — a comma')}`,
     wayOn: 'answer',
     choices: answerChoices('the team'),
+  });
+});
+
+test('a docs-only Chore that needs code asks whether the whole team builds it', () => {
+  assert.deepEqual(whatWasTried(CODE_NEEDED, BRANCH), {
+    ...whatWasTried(ASKED, BRANCH),
+    choices: [
+      {
+        want: 'Let the whole team build it',
+        steps: [
+          'Remove the label `docs-only`',
+          'Comment `Answer: …` on this card, with your answer in place of the dots',
+        ],
+        then: 'the whole team builds the card with your answer, starting with the Architect.',
+      },
+      {
+        want: 'Keep it docs-only, and say what the text should say',
+        steps: ['Comment `Answer: …` on this card, with your answer in place of the dots'],
+        then: 'the Tech writer goes on with your answer.',
+      },
+      FOR_LATER,
+    ],
   });
 });
 
@@ -507,6 +532,11 @@ function openQuestion(
   return { handoff, askedOf: 'user', whyUser: null, ...changes };
 }
 
+function questionOfInvestigator(questions?: string[]): OpenQuestion {
+  const { handoff } = openQuestion({}, questions);
+  return openQuestion({ handoff: { ...handoff, role: 'investigator', task: 'card' } });
+}
+
 test('a question for the user is shown in full, with the ways to answer it', () => {
   assert.deepEqual(questionForUser(openQuestion({}, ['Which separator?', 'Is a header needed?']), null), {
     happened: `The Engineer (task 2) asks you:\n${fenced('Which separator?', 'Is a header needed?')}`,
@@ -531,8 +561,7 @@ const HELP_FIND_IT: Choice[] = [
 ];
 
 test('a question of the Investigator lists what it tried, and how the user can help, close or leave the card', () => {
-  const { handoff } = openQuestion({}, ['the export page — it quotes', 'Which file did you export?']);
-  const asked = openQuestion({ handoff: { ...handoff, role: 'investigator', task: 'card' } });
+  const asked = questionOfInvestigator(['the export page — it quotes', 'Which file did you export?']);
   const needs = questionForUser(asked, null);
   assert.deepEqual(needs, {
     happened: `The Investigator asks you:\n${fenced('the export page — it quotes', 'Which file did you export?')}`,
@@ -791,9 +820,9 @@ type StopFunction = Exclude<keyof typeof stops, (typeof TEXTS)[number]>;
 type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
 const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
-  questionForUser: ['answer', [questionForUser(openQuestion(), null)]],
+  questionForUser: ['answer', [questionForUser(openQuestion(), null), questionForUser(questionOfInvestigator(), null)]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
-  whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH)]],
+  whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
@@ -823,7 +852,6 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
     'none',
     [
       { type: 'epic', labels: [] },
-      { type: 'chore', labels: ['docs-only'] },
       { type: 'spike', labels: [] },
       { type: null, labels: [] },
     ].map(stops.typeProblem),
@@ -866,8 +894,10 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
     for (const needs of everyNeed) {
       assert.ok(needs);
       assert.equal(needs.wayOn, wayOn);
-      const fromReady = needs.choices.filter(({ steps, then }) => steps.includes(READY) && GOES_ON.test(then));
-      assert.equal(fromReady.length > 0, wayOn === 'answer' || wayOn === 'ready');
+      const goesOnFromReady = needs.choices.some(({ steps, then }) => steps.includes(READY) && GOES_ON.test(then));
+      if (wayOn !== 'answer') assert.equal(goesOnFromReady, wayOn === 'ready');
+      const takesAnswer = needs.choices.some(({ steps }) => steps.includes(ANSWER_STEP));
+      assert.equal(takesAnswer, wayOn === 'answer');
       if (wayOn !== 'none') assert.doesNotMatch(JSON.stringify(needs.choices), /In Progress/);
     }
   });
@@ -902,7 +932,7 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
 test('no NEEDS YOU advises deleting anything', () => {
   for (const needs of Object.values(EVERY_STOP).flatMap(([, everyNeed]) => everyNeed)) {
     assert.ok(needs);
-    assert.doesNotMatch(needsYouText(needs, ON), /delet|remov|prune|branch -d/i);
+    assert.doesNotMatch(needsYouText(needs, ON), /delet|remov(?!e the label)|prune|branch -d/i);
   }
 });
 
@@ -922,14 +952,15 @@ test('a folder where the worktree would go is left, and the card is made again',
   });
 });
 
-for (const [what, type] of [
+for (const [what, type, ...labels] of [
   ['a Story', 'story'],
   ['an Improvement', 'improvement'],
   ['a Chore', 'chore'],
+  ['a Chore with docs-only', 'chore', 'docs-only'],
   ['a Bug', 'bug'],
 ]) {
   test(`${what} in Ready that stands alone can be built`, () => {
-    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`] }), null);
+    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type, labels: [`type:${type}`, ...labels] }), null);
   });
 }
 
@@ -948,12 +979,6 @@ const BUILD_WITH_TEMPER: Choice = {
 };
 
 for (const [what, card, reason, ticket] of [
-  [
-    'a Chore with docs-only',
-    { type: 'chore', labels: ['type:chore', 'docs-only'], isAlone: true },
-    'This card is a Chore with the label docs-only',
-    'TEMPER-129',
-  ],
   ['a Spike', { type: 'spike', isAlone: true }, 'This card is a Spike', 'TEMPER-129'],
   ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic', 'TEMPER-110'],
   ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative', 'TEMPER-110'],

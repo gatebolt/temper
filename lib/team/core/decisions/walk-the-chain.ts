@@ -15,6 +15,7 @@ import {
   type BranchReports,
   type FoundReport,
 } from './branch-texts.ts';
+import { builderIn } from './built-as.ts';
 import {
   changedNothing,
   type BuiltAsEvent,
@@ -237,8 +238,9 @@ function withAllCodeReviewed(proven: Proven, reports: BranchReports): Proven | R
 // The steps after it are done again, but what people asked for on the pull request is kept.
 function withNewestCodeReviewed(proven: Proven, { tip }: BranchReports): Proven | Refusal {
   const { events, commentedLater } = proven;
+  const builder = builderIn(events);
   const builtAt = events.findLastIndex(
-    (event) => event.kind === 'round' && event.handoff.role === 'engineer' && !changedNothing(event),
+    (event) => event.kind === 'round' && event.handoff.role === builder && !changedNothing(event),
   );
   const built = events[builtAt];
   if (built?.kind !== 'round') {

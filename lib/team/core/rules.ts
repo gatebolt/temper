@@ -6,7 +6,7 @@ import { STUCK_COMMAND_SHAPE, STUCK_COMMIT_SHAPE } from './handoff.ts';
 import { QUESTION, STUCK, SUMMARY, SUMMARY_LINE } from './handoff-lines.ts';
 import { fencedText } from './markdown.ts';
 import { mayAsk } from './may-ask.ts';
-import { findingIdsOf, noteFileText } from './note.ts';
+import { idsToAnswer, noteFileText } from './note.ts';
 import { OWN_RESULT_RULE } from './own-result.ts';
 import { expectedAbout, headerLines, replyTo, startingLine, STUCK_READER, taskText } from './parties.ts';
 import { LOCATION_ITEM_SHAPE, PROOF_ITEM_SHAPE } from './proof.ts';
@@ -30,7 +30,7 @@ export function rulesBlock(invocation: Invocation): string {
   const sections = [
     sessionSection(invocation),
     noteSection(invocation),
-    isAboutPlace(invocation.note) ? '' : cardFilesSection(invocation.role, invocation.slug),
+    isAboutPlace(invocation.note) ? '' : cardFilesSection(invocation),
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
     rulesBeyondKeys(invocation),
@@ -113,7 +113,7 @@ function findingsSection({ findingPrefix }: RoleSpec, { note }: Invocation, rule
     `Each finding is ${FINDING_SHAPES}, ids ${findingPrefix}1, ${findingPrefix}2 and on.`,
     `With none, write "${FINDINGS_KEY}: ${NO_FINDINGS}"${optional ? ', or leave it out' : ''}.`,
   ];
-  const noteIds = findingIdsOf(note);
+  const noteIds = idsToAnswer(note, findingPrefix);
   if (noteIds.length > 0) {
     lines.push(
       `The note lists ${noteIds.join(', ')}: answer each one under ${PREVIOUS_KEY}, as ${ANSWER_SHAPES}.`,
@@ -135,8 +135,8 @@ function otherEndingsSection(invocation: Invocation): string {
   ].join('\n\n');
 }
 
-function questionRule({ role, note }: Invocation): string {
-  const toLines = mayAsk(role, note)
+function questionRule(invocation: Invocation): string {
+  const toLines = mayAsk(invocation.role, invocation)
     .map((party) => `\`${startingLine('to', party)}\``)
     .join(', ');
   const question = shapeOf({ key: QUESTION, shape: 'list', required: true });
@@ -152,12 +152,14 @@ function skillsSection({ skills }: RoleSpec): string {
 }
 
 // Keys and their formats come first: an example written for others would teach what this session may not write.
+// Every card shares the examples, so their keys are those that they have on a card like this one.
 function bestExample(spec: RoleSpec, invocation: Invocation, rules: readonly KeyRule[]): Example {
+  const { cardType, docsOnly } = invocation;
   const shapes = keyShapes(rules);
   const score = ({ facts }: Example): number =>
-    (keyShapes(handoffKeyRules(spec, facts)) === shapes ? 4 : 0) +
+    (keyShapes(handoffKeyRules(spec, { ...facts, docsOnly })) === shapes ? 4 : 0) +
     (noteReason(facts) === noteReason(invocation) ? 2 : 0) +
-    (facts.cardType === invocation.cardType ? 1 : 0);
+    (facts.cardType === cardType && facts.docsOnly === docsOnly ? 1 : 0);
   return spec.examples.reduce((best, example) => (score(example) > score(best) ? example : best));
 }
 

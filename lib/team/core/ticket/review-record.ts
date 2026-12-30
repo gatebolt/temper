@@ -1,3 +1,4 @@
+import { builderIn } from '../decisions/built-as.ts';
 import { droppedTasks, type Progress } from '../decisions/history.ts';
 import { pieceName } from '../decisions/piece-steps.ts';
 import { piecesOf } from '../decisions/pieces.ts';
@@ -12,11 +13,12 @@ const INVISIBLE_SPACE = '\u200B';
 
 export function reviewRecord(progress: Progress): string {
   const { events } = progress;
+  const builder = builderIn(events);
   const dropped = droppedTasks(events);
   const isBuilt = ({ task }: DoneHandoff) => task === 'card' || !dropped.has(task);
   const handoffs = events.flatMap((event) => (event.kind === 'round' && isBuilt(event.handoff) ? [event.handoff] : []));
   const tasksDone = handoffs
-    .filter(({ role }) => role === 'engineer')
+    .filter(({ role }) => role === builder)
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);
   const minorFindings = handoffs.flatMap((handoff, at) =>
     handoff.findings

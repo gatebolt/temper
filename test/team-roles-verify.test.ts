@@ -141,8 +141,13 @@ const CLEAN = ['verdict: clean'];
 const BLOCKING = ['verdict: blocking', 'ask: architect'];
 const A_BLOCKING_FINDING = ['findings:', '- blocking: K1 lib/csv.ts:3 pnpm lint fails'];
 
-function check(gates: readonly string[], verdict = CLEAN, findings = ['findings: none']): Read {
-  return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings]);
+function check(
+  gates: readonly string[],
+  verdict = CLEAN,
+  findings = ['findings: none'],
+  changes: Partial<HandoffFacts> = {},
+): Read {
+  return read('check', [...verdict, 'gates:', ...gates.map((gate) => `- ${gate}`), ...findings], changes);
 }
 
 test('Check: the gates become commands that must pass, in any order', () => {
@@ -230,6 +235,14 @@ for (const [what, verdict, reason] of [
     assertRefused(check(GATES, verdict, A_BLOCKING_FINDING), 'check', reason);
   });
 }
+
+test('Check: on a docs-only Chore a blocking verdict names nobody to decide', () => {
+  const docsOnly: Partial<HandoffFacts> = { cardType: 'chore', docsOnly: true };
+  const named = check(GATES, BLOCKING, A_BLOCKING_FINDING, docsOnly);
+  assertRefused(named, 'check', 'unknown key ask; the keys are verdict, gates, findings');
+  const blocked = check(GATES, ['verdict: blocking'], A_BLOCKING_FINDING, docsOnly);
+  assert.equal('fields' in blocked && blocked.fields.verdict, 'blocking');
+});
 
 const investigatorHeader = { ...header, to: 'investigator' } as const;
 const ROOT_CAUSE: Note = { ...investigatorHeader, reason: 'root-cause' };

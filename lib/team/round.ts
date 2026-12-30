@@ -114,6 +114,7 @@ function invocationFor(
     base,
     gates,
     cardType: step.builtAs.type,
+    docsOnly: step.builtAs.docsOnly,
     task,
     round,
     sessionId,

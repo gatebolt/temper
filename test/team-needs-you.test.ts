@@ -105,7 +105,10 @@ test('a NEEDS YOU that is quoted in what happened, in what else there is or in t
 
 test('however long the texts are, Kaneo takes the comment whole, with every choice', () => {
   const tried = [{ text: 'QA (round 1): C1 fail', log: null }] as const;
-  const stop = whatWasTried({ kind: 'ask-user', what: 'QA has failed', tried: [...tried] }, 'feat/KAN-1-export');
+  const stop = whatWasTried(
+    { kind: 'ask-user', what: 'QA has failed', tried: [...tried], needsCode: false },
+    'feat/KAN-1-export',
+  );
   const kept = keepBothFirst(stop, 'feat/KAN-1-export', `/home/temper/${'long-folder/'.repeat(10)}kan-1-export`);
   const needs = { ...kept, happened: 'a long line\n'.repeat(1_700), also: ['a long word '.repeat(420)] };
   const text = `${MOVED_TO_BLOCKED}${needsYouText(needs, { ...ON, card: `KAN-1: ${'x'.repeat(500)}` })}`;

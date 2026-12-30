@@ -42,6 +42,7 @@ export type RoundFacts = {
   criteria: string[];
   designFiles: string[] | null;
   testFiles: readonly string[];
+  mustChangeDocs: boolean;
 };
 
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;

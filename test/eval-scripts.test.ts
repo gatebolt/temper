@@ -24,6 +24,7 @@ const invocation: Invocation = {
   sessionId: 'eval-architect',
   base: 'main',
   cardType: 'story',
+  docsOnly: false,
   note: null,
   notePath: null,
   retryNotes: [],
@@ -69,6 +70,11 @@ test('a case file with an unknown key is refused, naming the file and the key', 
 test('a case file with a wrong value is refused, naming the key', () => {
   const file = caseFile({ ...architectCase, invocation: { ...invocation, round: 0 } });
   assert.throws(() => readEvalCase(file), { message: `${file}: invocation.round is not a whole number above 0` });
+});
+
+test('a case file that does not say whether its card is docs-only is refused', () => {
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, docsOnly: undefined } });
+  assert.throws(() => readEvalCase(file), { message: `${file}: invocation has no docsOnly` });
 });
 
 const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;

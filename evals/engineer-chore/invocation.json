@@ -8,6 +8,7 @@
     "sessionId": "eval-engineer-chore",
     "base": "main",
     "cardType": "chore",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

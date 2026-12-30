@@ -39,6 +39,7 @@ const INVOCATION_CHECKS: Record<keyof Invocation, Check> = {
   sessionId: { test: (value) => isText(value) && !String(value).includes('.'), is: 'a string with no dot' },
   base: TEXT,
   cardType: { test: isOneOf(CARD_TYPES), is: `one of ${CARD_TYPES.join(', ')}` },
+  docsOnly: { test: isOneOf([true, false]), is: 'true or false' },
   note: { test: orNull(isNote), is: "null or a note with its header and its reason's fields" },
   retryNotes: {
     test: isRetryNoteList,
@@ -66,8 +67,20 @@ export function readEvalCase(file: string): EvalCase {
 }
 
 export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles): HandoffFacts {
-  const { slug, cardType, note, retryNotes, reviewRange, gates } = invocation;
-  return { ...facts, slug, cardType, note, retryNotes, reviewRange, gates, ...files, changedByCardAndMain: [] };
+  const { slug, cardType, docsOnly, round, note, retryNotes, reviewRange, gates } = invocation;
+  return {
+    ...facts,
+    slug,
+    cardType,
+    docsOnly,
+    mustChangeDocs: docsOnly && round === 1,
+    note,
+    retryNotes,
+    reviewRange,
+    gates,
+    ...files,
+    changedByCardAndMain: [],
+  };
 }
 
 function caseProblem(value: unknown): string | null {

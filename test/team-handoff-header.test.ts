@@ -229,7 +229,7 @@ const SPEC_TABLE: Record<Role, Party[]> = {
 
 for (const role of ROLES) {
   test(`the ${role} may ask whom the spec says, and each of them`, () => {
-    assert.deepEqual(mayAsk(role, null), SPEC_TABLE[role]);
+    assert.deepEqual(mayAsk(role, nothingCommitted), SPEC_TABLE[role]);
     for (const to of SPEC_TABLE[role]) {
       const lines = [...startLines(role, { to }), ...ASKING, 'done'];
       const read = readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), nothingCommitted);
@@ -257,16 +257,31 @@ function investigatorAsks(to: Party, note: Note) {
 }
 
 test('an Investigator who looks for a root cause may ask the user too', () => {
-  assert.deepEqual(mayAsk('investigator', ROOT_CAUSE), ['architect', 'researcher', 'user']);
+  assert.deepEqual(mayAsk('investigator', { note: ROOT_CAUSE, docsOnly: false }), ['architect', 'researcher', 'user']);
   const read = investigatorAsks('user', ROOT_CAUSE);
   assert.equal('to' in read ? read.to : read, 'user');
 });
 
 for (const note of [QUIET, INVESTIGATE]) {
   test(`an Investigator with the note ${note.reason} may not ask the user`, () => {
-    assert.deepEqual(mayAsk('investigator', note), ['architect', 'researcher']);
+    assert.deepEqual(mayAsk('investigator', { note, docsOnly: false }), ['architect', 'researcher']);
     assert.deepEqual(investigatorAsks('user', note), {
       refused: 'investigator handoff: to: investigator may ask one of architect, researcher, not "user"',
+    });
+  });
+}
+
+for (const [role, note, colleagues] of [
+  ['tech-writer', null, ['researcher', 'user']],
+  ['check', null, ['researcher']],
+  ['investigator', QUIET, ['researcher']],
+] satisfies [Role, Note | null, Party[]][]) {
+  test(`on a docs-only Chore the ${role} may ask neither the Architect nor the Tech lead`, () => {
+    const docsOnly: HandoffFacts = { ...nothingCommitted, cardType: 'chore', docsOnly: true, note };
+    assert.deepEqual(mayAsk(role, docsOnly), colleagues);
+    const lines = [...startLines(role, { to: 'architect' }), ...ASKING, 'done'];
+    assert.deepEqual(readHandoff(`card.${role}.r1.s1.md`, lines.join('\n'), docsOnly), {
+      refused: `${role} handoff: to: ${role} may ask one of ${colleagues.join(', ')}, not "architect"`,
     });
   });
 }

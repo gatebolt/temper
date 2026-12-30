@@ -8,6 +8,7 @@
     "sessionId": "eval-architect-small-story",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

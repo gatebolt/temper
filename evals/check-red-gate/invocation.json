@@ -8,6 +8,7 @@
     "sessionId": "eval-check-red-gate",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

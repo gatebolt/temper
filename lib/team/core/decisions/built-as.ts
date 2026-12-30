@@ -1,7 +1,7 @@
 import { LABEL } from '../../../workflow.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
-export type Route = 'team' | 'bug';
+export type Route = 'team' | 'bug' | 'docs-only';
 type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
@@ -25,5 +25,12 @@ export function builtAsIn(events: readonly CardEvent[]): BuiltAs {
 }
 
 export function routeIn(events: readonly CardEvent[]): Route {
-  return builtAsIn(events).type === 'bug' ? 'bug' : 'team';
+  const { type, docsOnly } = builtAsIn(events);
+  if (docsOnly) return 'docs-only';
+  return type === 'bug' ? 'bug' : 'team';
+}
+
+// Whose work the pull request shows.
+export function builderIn(events: readonly CardEvent[]): 'engineer' | 'tech-writer' {
+  return routeIn(events) === 'docs-only' ? 'tech-writer' : 'engineer';
 }

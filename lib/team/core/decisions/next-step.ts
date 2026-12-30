@@ -6,6 +6,7 @@ import type { Model, TaskRef } from '../types.ts';
 import { bugStep, rootCauseIn } from './bug-steps.ts';
 import { builtAsIn, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
+import { docsOnlyStep } from './docs-only-steps.ts';
 import {
   changedNothing,
   droppedTasks,
@@ -16,7 +17,7 @@ import {
   isSentUp,
   isScratchClearedForCheck,
   lastChangeAt,
-  lastFailureForEngineer,
+  lastFailureToFix,
   lastRound,
   lastStopAt,
   newestDecisionAfter,
@@ -47,13 +48,13 @@ import {
   decisionFor,
   decisionNeededNote,
   docsFailedNote,
-  engineerNote,
+  fixNote,
   ownFindingsNote,
   planPieceNote,
   qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
-  type Tried,
+  type AskUser,
 } from './step-notes.ts';
 import { cardStep, designStep, FIRST_SESSION, NO_NOTE, type NoteForRound, type RoleStep } from './role-step.ts';
 import { isFromSplit } from './when-full.ts';
@@ -64,7 +65,7 @@ export type Step =
   | { kind: 'merge-base' }
   | { kind: 'clear-scratch' }
   | { kind: 'land' }
-  | { kind: 'ask-user'; what: string; tried: readonly [Tried, ...Tried[]] }
+  | AskUser
   | { kind: 'ask-question'; question: OpenQuestion };
 
 type Events = readonly CardEvent[];
@@ -73,6 +74,7 @@ export type StepForUser = Extract<Step, { kind: 'ask-user' | 'ask-question' | 'w
 const WHY_DECIDE = 'a fix did not help, so someone senior decides';
 const WHY_ARCHITECT = 'the fix needs a file outside the design, so the Architect decides';
 const WHY_ANSWER = 'the answers say what the Engineer changes';
+const WHY_ONLY_TEXT = 'the card changes only text';
 
 export function nextStep({ plan, events }: Progress): Step {
   if (events.at(-1)?.kind === 'ready-to-merge') {
@@ -113,6 +115,7 @@ function planningStep(events: Events): RoleStep | null {
 }
 
 function stepWithoutQuestion({ plan, events }: Progress): Step {
+  if (routeIn(events) === 'docs-only') return stepOfDocsOnly(events);
   const planning = planningStep(events);
   if (planning !== null) return planning;
   if (plan === null) throw new Error('the Tech lead has finished, but there is no plan');
@@ -127,6 +130,11 @@ function stepWithoutQuestion({ plan, events }: Progress): Step {
     checkStep(events) ??
     landStep(events)
   );
+}
+
+function stepOfDocsOnly(events: Events): Step {
+  const step = docsOnlyStep(events) ?? mergeStep(events) ?? checkStep(events) ?? landStep(events);
+  return step.kind === 'run' ? { ...step, reason: WHY_ONLY_TEXT } : step;
 }
 
 // Null when it cannot be worked out: that stops the card when it goes on, and must not break a stop.
@@ -182,9 +190,9 @@ function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
 
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const built = lastRound(events, 'engineer', task);
-  const failure = lastFailureForEngineer(events, task);
+  const failure = lastFailureToFix(events, task);
   if (failure !== null && isFixOwed(failure, built)) {
-    const fix = engineerStep(events, task, choose, (round) => engineerNote(failure.event, round));
+    const fix = engineerStep(events, task, choose, (round) => fixNote(failure.event, 'engineer', round));
     return stepAfterFailure(events, judgeOf(failure.event), fix);
   }
   if (built === null || isLater(lastRound(events, 'reviewer', task), built)) return null;
@@ -225,7 +233,7 @@ function stepAfterFailure(events: Events, judge: Judge, fix: RoleStep): Step {
     case 'decide':
       return decisionStep(events, streak, fix);
     case 'ask-user':
-      return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak) };
+      return { kind: 'ask-user', what: whatFailedAgain(streak), tried: whatWasTriedIn(streak), needsCode: false };
   }
 }
 
@@ -256,12 +264,14 @@ function docsStep(events: Events): Step | null {
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
   if (tested === null || tested.at <= lastChangeAt(events)) {
-    return isBaseMergedAfter(events, lastChangeAt(events))
-      ? cardStep(events, 'qa', qaLevelNote)
-      : { kind: 'merge-base' };
+    return mergeStep(events) ?? cardStep(events, 'qa', qaLevelNote);
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
   return null;
+}
+
+function mergeStep(events: Events): Step | null {
+  return isBaseMergedAfter(events, lastChangeAt(events)) ? null : { kind: 'merge-base' };
 }
 
 function checkStep(events: Events): Step | null {

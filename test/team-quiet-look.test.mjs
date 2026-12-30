@@ -69,6 +69,15 @@ test('the look changes nothing on the branch', async () => {
   assertNoLookIsLeft(t);
 });
 
+test('the look at the Tech writer of a docs-only Chore may ask neither the Architect nor the Tech lead', async () => {
+  const t = await claimed({ card: { labels: ['type:chore', 'docs-only'] } });
+  const call = longCall(t);
+  t.script(teamScript('KAN-1', { work: { 'tech-writer card': [call.action, HANG], 'investigator card': SAYS_WORKING } }));
+  await untilQuietIn(t, call);
+  await nextLook(t, 1);
+  assert.match(callOfLook(t).argv[1], /naming the one person you ask: `to: researcher`\./);
+});
+
 test('the look removes no container of the role', async () => {
   const { t } = await quietArchitect(SAYS_WORKING);
   const callsBefore = t.dockerCalls().length;

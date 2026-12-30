@@ -8,6 +8,7 @@
     "sessionId": "eval-architect-bug-structure",
     "base": "main",
     "cardType": "bug",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

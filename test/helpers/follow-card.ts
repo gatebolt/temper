@@ -73,6 +73,7 @@ export const GATE_FAILED: LandingFailure = { reason: 'land-failed', detail: 'pnp
 export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'] };
 
 export const A_BUG: BuiltAsEvent = { kind: 'built-as', type: 'bug', docsOnly: false };
+export const DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: true };
 export const ROOT_CAUSE = {
   cause: 'toCsv never quotes a field',
   reproduce: 'node --test test/a.test.ts — 1 fail',

@@ -479,9 +479,18 @@ test('Reviewer: previous missing an id from the note is refused', () => {
 
 const NOTHING = 'docs: none — nothing user-facing changed';
 
-function writer(lines: string[], changedFiles: string[]): ReturnType<typeof readHandoff> {
+function writer(
+  lines: string[],
+  changedFiles: string[],
+  changes: Partial<HandoffFacts> = {},
+): ReturnType<typeof readHandoff> {
   const text = handoff(...startLines('tech-writer'), ...lines);
-  return readHandoff('card.tech-writer.r1.s1.md', text, { ...facts, changedFiles, committedFiles: changedFiles });
+  return readHandoff('card.tech-writer.r1.s1.md', text, {
+    ...facts,
+    changedFiles,
+    committedFiles: changedFiles,
+    ...changes,
+  });
 }
 
 function assertWriterRefused(read: ReturnType<typeof readHandoff>, reason: string): void {
@@ -548,3 +557,44 @@ for (const docs of ['README.md', 'none', 'none - nothing changed']) {
     assertWriterRefused(read, `docs: expected "docs: none — <why>" or "docs:" then "- <path>" lines: ${docs}`);
   });
 }
+
+const DOCS_ONLY: Partial<HandoffFacts> = { cardType: 'chore', docsOnly: true, designFiles: null };
+const NO_DOC_YET: Partial<HandoffFacts> = { ...DOCS_ONLY, mustChangeDocs: true };
+const README_CHANGED = [COMMIT, 'docs:', '- README.md'];
+const CODE_IS_WRONG = ['findings:', '- blocking: W1 lib/cli.ts:40 the --help text names no flag'];
+
+test('Tech writer: on a docs-only Chore that has changed no doc, docs none is refused', () => {
+  const refusal = 'docs: this card asks for a change in the docs, and none is made yet. Make it, or ask the user';
+  assertWriterRefused(writer([NOTHING], [], NO_DOC_YET), refusal);
+  assertWriterRefused(writer([NOTHING, 'findings:', '- minor: W1 a typo'], [], NO_DOC_YET), refusal);
+  assertWriterRefused(writer([COMMIT, NOTHING], ['README.md'], NO_DOC_YET), refusal);
+});
+
+test('Tech writer: on a docs-only Chore, docs none is accepted beside a blocking finding, and once a doc has changed', () => {
+  assert.equal('kind' in writer([NOTHING, ...CODE_IS_WRONG], [], NO_DOC_YET), true);
+  assert.equal('kind' in writer([NOTHING], [], DOCS_ONLY), true);
+  assert.equal('kind' in writer(README_CHANGED, ['README.md'], NO_DOC_YET), true);
+});
+
+const toWriter = { to: 'tech-writer', about: { role: null, task: 'card', round: 2 } } as const;
+const foundIn = { severity: 'blocking', location: 'README.md:3', text: 'the step fails' } as const;
+
+test("Tech writer: what the Check found is not the Tech writer's to answer", () => {
+  const note: Note = { ...toWriter, from: 'check', reason: 'check-blocking', findings: [{ id: 'K1', ...foundIn }] };
+  assert.equal('kind' in writer(README_CHANGED, ['README.md'], { ...DOCS_ONLY, note }), true);
+  assertWriterRefused(
+    writer([...README_CHANGED, 'previous:', '- K1 fixed'], ['README.md'], { ...DOCS_ONLY, note }),
+    'unknown key previous; the keys are commit, docs, findings',
+  );
+});
+
+test('Tech writer: its own finding must be answered', () => {
+  const findings = [{ id: 'W1', ...foundIn }] as const;
+  const note: Note = { ...toWriter, from: 'tech-writer', reason: 'docs-blocking', findings: [...findings] };
+  const inNextRound = { ...DOCS_ONLY, note };
+  assert.equal('kind' in writer([...README_CHANGED, 'previous:', '- W1 fixed'], ['README.md'], inNextRound), true);
+  assertWriterRefused(
+    writer(README_CHANGED, ['README.md'], inNextRound),
+    'previous is missing, expected "previous:" then "- <item>" lines',
+  );
+});

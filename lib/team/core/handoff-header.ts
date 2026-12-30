@@ -13,7 +13,7 @@ export function readHeader(name: HandoffName, lines: HandoffLines, facts: Handof
 }
 
 function readTo(role: Role, { header, questions, stuck }: HandoffLines, facts: HandoffFacts): { to: Party } | Refusal {
-  if (stuck === null && questions.length > 0) return readAsked(mayAsk(role, facts.note), role, header.to);
+  if (stuck === null && questions.length > 0) return readAsked(mayAsk(role, facts), role, header.to);
   const to = stuck === null ? replyTo(role, facts) : STUCK_READER;
   return header.to === to ? { to } : expectedLine('to', to);
 }

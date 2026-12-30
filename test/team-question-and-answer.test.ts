@@ -31,6 +31,7 @@ function invocation(role: Role, noteFile: NoteFile): Invocation {
     sessionId: 's1',
     base: 'main',
     cardType: 'story',
+    docsOnly: false,
     gates: STORY_FACTS.gates,
     ...noteFile,
   };

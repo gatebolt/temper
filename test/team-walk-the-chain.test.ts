@@ -12,6 +12,7 @@ import {
   walkWithoutProgress,
   type Walk,
 } from '../lib/team/core/decisions/walk-the-chain.ts';
+import type { PlanTask } from '../lib/team/core/plan.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
@@ -26,6 +27,7 @@ import {
   CI_FAILED,
   commented,
   CONFLICT,
+  DOCS_ONLY,
   eventAfter,
   follow,
   found,
@@ -65,7 +67,7 @@ function eventsBefore(name: string, script: Script = {}): CardEvent[] {
   return events.slice(0, order.indexOf(name));
 }
 
-const cardWith = (events: readonly CardEvent[], plan = twoTasks) => cardOnBranch({ plan, events });
+const cardWith = (events: readonly CardEvent[], plan: PlanTask[] | null = twoTasks) => cardOnBranch({ plan, events });
 const cardBefore = (name: string, script: Script = {}) => cardWith(eventsBefore(name, script));
 
 function walked({ recorded, reports, elsewhere }: CardOnBranch, changed: Partial<BranchReports> = {}): Walk {
@@ -674,8 +676,8 @@ test('code without any proven step is refused', () => {
 });
 
 // As after a rebase: the reports are in the branch, and no commit that PROGRESS names is.
-function walkedRebased({ recorded, reports, elsewhere }: CardOnBranch): Walk {
-  const walk = walkOfRebased(recorded, { ...reports, filesSince: () => [] }, elsewhere);
+function walkedRebased({ recorded, reports, elsewhere }: CardOnBranch, changed: Partial<BranchReports> = {}): Walk {
+  const walk = walkOfRebased(recorded, { ...reports, filesSince: () => [], ...changed }, elsewhere);
   assert.ok(!('refused' in walk), 'refused' in walk ? walk.refused : '');
   return walk;
 }
@@ -858,7 +860,6 @@ test("without PROGRESS: the report of a look doesn't make the report before it c
 });
 
 const A_CHORE: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
-const DOCS_ONLY: BuiltAsEvent = { ...A_CHORE, docsOnly: true };
 const AS_CHORE = { type: 'chore', docsOnly: false };
 
 test('a Chore stays a Chore, with both events when it was docs-only first', () => {
@@ -919,6 +920,22 @@ test('a finished Bug that was rebased has its root cause, and a comment starts t
   assert.equal(nameOf(step), 'tech-lead card r2');
   assert.deepEqual(step.rootCause, ROOT_CAUSE);
 });
+
+const DOCS_AFTER_RED_CI = cardWith(follow([], LAND_FAILS, [DOCS_ONLY]).events.slice(0, 7), null);
+const README: Partial<BranchReports> = { filesSince: () => ['README.md'] };
+
+for (const [what, walk] of [
+  ['without PROGRESS', () => walkedWithoutProgress(DOCS_AFTER_RED_CI, README, [DOCS_ONLY])],
+  ['rebased', () => walkedRebased(DOCS_AFTER_RED_CI, README)],
+] as const) {
+  test(`${what}: a docs-only Chore whose Tech writer fixed red CI goes on with main and the Check`, () => {
+    const goesOn = walk();
+    assert.match(goesOn.unclear ?? '', /The Tech writer \(the whole card, round 2\)/);
+    assert.deepEqual(kindsAndNames(goesOn), ['built-as', 'round tech-writer card r1']);
+    assert.equal(goesOn.provenUpTo, commitOf('tip'));
+    assert.deepEqual(playedOn(goesOn), ['merge-base', 'clear-scratch', 'check card r1', 'land']);
+  });
+}
 
 const UNCLEAR: CardEvent = { kind: 'place-unclear', what: 'The Engineer (task 2, round 1): its report is gone' };
 const LOOKING: CardEvent[] = [...REVIEWED, UNCLEAR];

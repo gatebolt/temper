@@ -103,6 +103,8 @@ export type ReviewRange = `${string}..${string}`;
 export type HandoffFacts = {
   slug: string;
   cardType: CardType;
+  docsOnly: boolean;
+  mustChangeDocs: boolean; // a docs-only chore on which no doc has changed yet
   criteria: string[];
   note: Note | null;
   retryNotes: readonly RetryNote[]; // oldest first
@@ -114,7 +116,7 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'note' | 'retryNotes' | 'gates'>;
+export type RoleContext = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'note' | 'retryNotes' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 export type KeyAbsence = { unlessGiven: readonly string[] };
@@ -194,7 +196,7 @@ export type NoteFile =
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'gates'> &
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'gates'> &
   NoteFile &
   ReviewInput & {
     ticket: string;

@@ -14,6 +14,7 @@ import {
   CI_FAILED,
   commented,
   CONFLICT,
+  DOCS_ONLY,
   follow,
   found,
   GATE_FAILED,
@@ -43,6 +44,12 @@ const CARDS: Script[] = [
   { landings: [CI_FAILED] },
   { landings: [CONFLICT] },
 ];
+const DOCS_ONLY_CARDS: Script[] = [
+  { rounds: { 'check card r1': found(blockingFinding('K1')) } },
+  { landings: [GATE_FAILED] },
+  { landings: [CI_FAILED] },
+  { landings: [CONFLICT] },
+];
 const EVERY_NOTE = [
   'architect: decision-needed',
   'architect: no note',
@@ -64,7 +71,11 @@ const EVERY_NOTE = [
   'tech-lead: decision-needed',
   'tech-lead: no note',
   'tech-lead: plan-piece',
+  'tech-writer: check-blocking',
+  'tech-writer: ci-failed',
+  'tech-writer: conflict',
   'tech-writer: docs-blocking',
+  'tech-writer: land-failed',
   'tech-writer: no note',
   'tech-writer: qa-failed',
   'tech-writer: qa-failed, findings',
@@ -79,10 +90,12 @@ function situationOf({ role, note }: RoleStep): string {
 const cardSteps = [...CARDS.flatMap((card) => follow(oneTask, card).roleSteps), ...followSplit().roleSteps];
 const comment = { id: 'comment-1', author: 'ana', text: 'Why not JSON?', place: null };
 const commentSteps = follow(oneTask, {}, [...follow(oneTask).events, commented(comment)]).roleSteps;
-const steps = new Map([...cardSteps, ...commentSteps].map((step) => [situationOf(step), step]));
+const docsOnlySteps = DOCS_ONLY_CARDS.flatMap((card) => follow([], card, [DOCS_ONLY]).roleSteps);
+// Where a docs-only Chore and a Story have the same situation, the Story's step is the one that is tested here.
+const steps = new Map([...docsOnlySteps, ...cardSteps, ...commentSteps].map((step) => [situationOf(step), step]));
 
-function messageFor({ role, task, round, note }: RoleStep): string {
-  const { cardType, gates, slug } = STORY_FACTS;
+function messageFor({ role, task, round, note, builtAs }: RoleStep): string {
+  const { gates, slug } = STORY_FACTS;
   const noteFile = note === null ? { note, notePath: null } : { note, notePath: '.scratch/export-csv/notes/1.md' };
   const invocation: Invocation = {
     ...reviewInput(role),
@@ -91,7 +104,8 @@ function messageFor({ role, task, round, note }: RoleStep): string {
     ticket: 'KAN-12',
     sessionId: 's1',
     base: 'main',
-    cardType,
+    cardType: builtAs.type,
+    docsOnly: builtAs.docsOnly,
     gates,
     slug,
     task,
@@ -124,12 +138,19 @@ test('the cards here give every note that a role can get', () => {
 
 for (const [situation, step] of steps) {
   test(`the example report in the start message is one that temper accepts there: ${situation}`, () => {
-    const { role } = step;
+    const { role, builtAs } = step;
     const example = shownExample(role, messageFor(step));
     const { text, facts, task, round } = example;
-    const { cardType, gates } = STORY_FACTS;
+    const { type: cardType, docsOnly } = builtAs;
+    const { gates } = STORY_FACTS;
     const name = handoffName({ task, role, round, sessionId: 's1' });
-    const read = readHandoff(name, text, { ...facts, cardType, gates, note: noteOfTheExample(step.note, example) });
+    const read = readHandoff(name, text, {
+      ...facts,
+      cardType,
+      docsOnly,
+      gates,
+      note: noteOfTheExample(step.note, example),
+    });
     assert.equal('refused' in read ? read.refused : read.kind, 'done');
   });
 }

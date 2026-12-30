@@ -8,6 +8,7 @@
     "sessionId": "eval-qa-fail",
     "base": "main",
     "cardType": "story",
+    "docsOnly": false,
     "note": {
       "from": "watcher",
       "to": "qa",

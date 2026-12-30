@@ -8,6 +8,7 @@
     "sessionId": "eval-researcher-spike",
     "base": "main",
     "cardType": "spike",
+    "docsOnly": false,
     "note": null,
     "retryNotes": [],
     "notePath": null,

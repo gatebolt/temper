@@ -175,10 +175,14 @@ function wholeCardFixRule({ task }: Invocation): string {
   return 'This round is about the whole card. Where your brief says your task, take what your note lists, whichever task of the plan it is in.';
 }
 
+function mergeRule(base: string): string {
+  return `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`;
+}
+
 function conflictRule({ note, base }: Invocation): string {
   if (note?.reason !== 'conflict') return '';
   return [
-    `Run \`git merge origin/${base}\`, solve the conflict and commit the merge. The local \`${base}\` may be old, so do not merge that one.`,
+    mergeRule(base),
     `You may put right a file that was changed both on this card and on \`${base}\`, although the design doesn't name it: solve the conflict there, and do not ask the Architect.`,
     `Solving a conflict alone needs no failing test, and a test that fails on conflict markers is not one: give a ${WHY_NO_TEST.key} line for the whole round. If you also change behaviour, run its failing test before you merge, as a solved conflict counts as changed code.`,
   ].join(' ');
@@ -254,6 +258,22 @@ function designRules(invocation: Invocation): string {
   );
 }
 
+const BUILDS_ALONE_RULE =
+  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.';
+const CODE_NEEDS_USER_RULE =
+  'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.';
+const NO_DOC_CHANGED_RULE = `While this card has changed no doc, "docs: ${NO_DOCS.shape}" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.`;
+const CHECK_OF_DOCS_ONLY_RULE =
+  'This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.';
+
+function docsOnlyWriterRules({ note, base }: Invocation): string {
+  const conflict =
+    note?.reason === 'conflict'
+      ? `${mergeRule(base)} When a file that is not a doc conflicts, take the merge back with \`git merge --abort\`, and give a blocking finding that names the file.`
+      : '';
+  return paragraphs(BUILDS_ALONE_RULE, CODE_NEEDS_USER_RULE, NO_DOC_CHANGED_RULE, conflict);
+}
+
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
   researcher: ({ slug }) =>
     paragraphs(
@@ -293,23 +313,26 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     if (note?.reason === 'root-cause') return paragraphs(REPRODUCE_RULE, ASK_ABOUT_BUG_RULE);
     return note?.reason === 'quiet-session' ? NAMED_LINES_RULE : '';
   },
-  'tech-writer': (invocation) =>
-    paragraphs(
+  'tech-writer': (invocation) => {
+    if (invocation.docsOnly) return docsOnlyWriterRules(invocation);
+    return paragraphs(
       criteriaRule(invocation.retryNotes),
       changesAskedForRule(invocation),
       movedWorkRule(invocation),
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
-    ),
+    );
+  },
   qa: ({ note, retryNotes, slug }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
     return paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug }), NOT_A_CRITERION_RULE, levelAndShots);
   },
-  check: ({ gates, base, retryNotes, slug }) =>
+  check: ({ gates, base, retryNotes, slug, docsOnly }) =>
     paragraphs(
+      docsOnly ? CHECK_OF_DOCS_ONLY_RULE : '',
       criteriaRule(retryNotes),
-      changesAskedForRule({ slug }),
+      docsOnly ? '' : changesAskedForRule({ slug }),
       movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
       gates.length === 0

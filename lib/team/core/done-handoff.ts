@@ -1,7 +1,7 @@
 import { choicesText, isMet, isRequired, missingProblem, shapeOf, whenText } from './conditional-keys.ts';
 import { FINDINGS_KEY, NO_FINDINGS, PREVIOUS_KEY, readFindings, readPrevious, unlistedProblem } from './findings.ts';
 import { itemsOf } from './handoff-lines.ts';
-import { findingIdsOf } from './note.ts';
+import { idsToAnswer } from './note.ts';
 import { isLocationItem, LOCATION_ITEM_SHAPE, readProofItem, startsLikeLocation } from './proof.ts';
 import type {
   CommandProof,
@@ -23,7 +23,7 @@ export function readDoneHandoff(
   written: Fields,
   facts: HandoffFacts,
 ): DoneHandoff | Refusal {
-  const noteIds = findingIdsOf(facts.note);
+  const noteIds = idsToAnswer(facts.note, spec.findingPrefix);
   const rules = handoffKeyRules(spec, facts);
   const fields = withFindingsAsList(written);
   const problem = firstRuleProblem(fields, rules);
@@ -50,7 +50,7 @@ function withFindingsAsList(fields: Fields): Fields {
 
 export function handoffKeyRules(spec: RoleSpec, context: RoleContext): KeyRule[] {
   const roleRules = spec.keys(context);
-  return [...roleRules, ...findingRules(spec, roleRules, findingIdsOf(context.note))];
+  return [...roleRules, ...findingRules(spec, roleRules, idsToAnswer(context.note, spec.findingPrefix))];
 }
 
 export function keyShapes(rules: readonly KeyRule[]): string {
