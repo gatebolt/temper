@@ -30,3 +30,5 @@ The whole-branch review in the final session decides each line: fix, or leave wi
 | 24 | 4 | text 5 in `lib/team/lost-work.ts` | It says that the work was only on another computer, also when it is the same one and the branch can't be proven; "Built so far" names a branch that is not on GitHub | |
 | 25 | 4 | `lib/team/one-role-runs.ts`, `clearRun` | It deletes every `run/KAN-1-…` branch in temper's clone, not only the run's own name | |
 | 26 | 4 | `test/watch-project-design.test.mjs` | "though the project branch is there already" doesn't fail without the `run/` filter, though it is named for that | |
+| 27 | 4 | `lib/watch/settle-designs.ts:48` | Kaneo refuses the label and the user moves the Initiative to Backlog at that moment: it stays there, but STATUS says "temper builds the project's tickets" | |
+| 28 | 4 | `lib/watch/settle-designs.ts`, `lib/land.ts` | `blockUnlessMoved` nearly repeats `blockWhereItIs`; a comment breaks in the middle of a sentence (lines 18-20); `lib/land.ts` has 549 lines (no cap there) and its worktree functions could stand on their own | |
