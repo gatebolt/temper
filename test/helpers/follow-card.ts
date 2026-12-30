@@ -102,7 +102,7 @@ function fieldsOf({ role, note }: RoleStep): Fields {
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
   if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
   if (note?.reason === 'root-cause') return ROOT_CAUSE;
-  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
+  if (role === 'engineer' || note?.reason !== 'changes-requested') return {};
   return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
 }
 

@@ -1,8 +1,9 @@
 import { routeIn } from './built-as.ts';
+import { commentsToRead } from './comment-round.ts';
 import { isFailing, isLater, lastFailureToFix, lastRound, roundsOf, type CardEvent } from './history.ts';
 import { hasSince, judgeOf, streakOf, whatNow, type Judge } from './loops.ts';
 import { cardStep, NO_NOTE, type RoleStep } from './role-step.ts';
-import { fixNote, ownFindingsNote, whatFailedAgain, whatWasTriedIn, type AskUser } from './step-notes.ts';
+import { commentsNote, fixNote, ownFindingsNote, whatFailedAgain, whatWasTriedIn, type AskUser } from './step-notes.ts';
 
 type Events = readonly CardEvent[];
 
@@ -26,11 +27,17 @@ export function docsOnlyStep(events: Events): RoleStep | AskUser | null {
     return cardStep(events, 'tech-writer', (round) => fixNote(failure.event, 'tech-writer', round));
   }
   const last = written.round.handoff;
-  if (!isFailing(last)) return null;
-  const hasUserSpoken = hasSince(events, written.at, 'user-answered') || hasSince(events, written.at, 'retried');
-  return hasUserSpoken
-    ? cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round))
-    : askAboutCode(events);
+  const needsCode = isFailing(last);
+  if (needsCode && !hasUserSpokenSince(events, written.at)) return askAboutCode(events);
+  const comments = commentsToRead(events);
+  if (comments !== null) {
+    return cardStep(events, 'tech-writer', (round) => commentsNote(comments, 'tech-writer', round));
+  }
+  return needsCode ? cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round)) : null;
+}
+
+function hasUserSpokenSince(events: Events, at: number): boolean {
+  return hasSince(events, at, 'user-answered') || hasSince(events, at, 'retried');
 }
 
 function askAfterFailures(events: Events, judge: Judge): AskUser {

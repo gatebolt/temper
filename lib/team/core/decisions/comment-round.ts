@@ -1,13 +1,19 @@
 import { COMMENTS, commentAnswersIn } from '../roles/comment-answers.ts';
 import type { PrComment, RequestedChange } from '../types.ts';
-import { roundsOf, type CardEvent, type PlacedRound } from './history.ts';
+import { routeIn } from './built-as.ts';
+import type { CardEvent, PlacedRound } from './history.ts';
 
 type Events = readonly CardEvent[];
+export type CommentReader = 'tech-lead' | 'tech-writer';
 type CommentSet = { at: number; comments: readonly PrComment[]; report: PlacedRound | null };
 // `at` is the place of the Tech lead's report that asks for them.
 export type PlacedChanges = { at: number; changes: [RequestedChange, ...RequestedChange[]] };
 
-// Null when the Tech lead has answered them, or when there are none.
+export function commentReaderIn(events: Events): CommentReader {
+  return routeIn(events) === 'docs-only' ? 'tech-writer' : 'tech-lead';
+}
+
+// Null when their reader has answered them, or when there are none.
 export function commentsToRead(events: Events): readonly PrComment[] | null {
   const set = newestSet(events);
   return set !== null && set.report === null ? set.comments : null;
@@ -36,20 +42,22 @@ export function requestedChange(
   return { n, author, text, place, decided };
 }
 
-// What the Tech lead's last report on comments called unclear, then the comments since that report. The set stays the
-// same once they are answered.
+// What the last report on comments called unclear, then the comments since that report. The set stays the same once they
+// are answered. A report that answers none, as the user is asked first, leaves it open.
 function newestSet(events: Events): CommentSet | null {
   const at = events.findLastIndex(({ kind }) => kind === 'commented');
   if (at === -1) return null;
-  const reports = roundsOf(events, 'tech-lead', 'card').filter(
-    ({ round }) => round.handoff.fields[COMMENTS.key] !== undefined,
-  );
+  const reports = events.flatMap((event, index) => (answersComments(event) ? [{ at: index, round: event }] : []));
   const lastReport = reports.findLast((report) => report.at < at) ?? null;
   const since = events
     .slice((lastReport?.at ?? -1) + 1, at + 1)
     .flatMap((event) => (event.kind === 'commented' ? event.comments : []));
   const comments = [...(lastReport === null ? [] : unclearIn(lastReport, events)), ...since];
   return { at, comments, report: reports.find((report) => report.at > at) ?? null };
+}
+
+function answersComments(event: CardEvent): event is Extract<CardEvent, { kind: 'round' }> {
+  return event.kind === 'round' && event.handoff.fields[COMMENTS.key] !== undefined;
 }
 
 function unclearIn({ at, round }: PlacedRound, events: Events): PrComment[] {

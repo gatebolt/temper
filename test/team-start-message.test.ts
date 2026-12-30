@@ -1064,7 +1064,7 @@ test('an Engineer who fixes the whole card may prove it with the tests of any ta
   assert.ok(!taskFix.includes(ofAnyTask), taskFix);
 });
 
-function withComments(role: 'tech-lead' | 'engineer') {
+function withComments(role: 'tech-lead' | 'tech-writer' | 'engineer') {
   const isDecided = role === 'engineer';
   const note: Note = {
     ...noteTo(role),
@@ -1162,9 +1162,11 @@ const DOCS_ONLY_CHECK =
   'This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.';
 const ABOUT_CHANGES_ON_PR = 'People can ask for changes on the pull request once the card is built.';
 
+const DOCS_CHANGES_ON_PR =
+  'People can ask for changes on the pull request once the card is built. A report of the Tech writer in `.scratch/export-csv/handoffs/` then has a `comments` key. Each line there that says "change" is part of the card. Where it differs from the card, it wins, and a newer report wins over an older one.';
+
 function assertNoPlanning(block: string): void {
-  assert.doesNotMatch(block, /design\.md|plan\.md/);
-  assert.ok(!block.includes(ABOUT_CHANGES_ON_PR));
+  assert.doesNotMatch(block, /design\.md|plan\.md|the Tech lead/);
 }
 
 test('the Tech writer of a docs-only Chore is told that it builds the card alone, and whom it may ask', () => {
@@ -1172,6 +1174,7 @@ test('the Tech writer of a docs-only Chore is told that it builds the card alone
   for (const rule of DOCS_ONLY_WRITER) assert.ok(block.split('\n').includes(rule), rule);
   assert.match(block, /naming the one person you ask: `to: researcher`, `to: user`\./);
   assert.doesNotMatch(block, /With nothing to change/);
+  assert.ok(block.split('\n').includes(DOCS_CHANGES_ON_PR), block);
   assertNoPlanning(block);
 });
 
@@ -1180,6 +1183,7 @@ test('the Check of a docs-only Chore is told what to judge, and to name nobody',
   assert.ok(block.split('\n').includes(DOCS_ONLY_CHECK), block);
   assert.match(block, /naming the one person you ask: `to: researcher`\./);
   assert.doesNotMatch(block, /^- ask\b/m);
+  assert.ok(block.split('\n').includes(DOCS_CHANGES_ON_PR), block);
   assertNoPlanning(block);
 });
 
@@ -1188,7 +1192,7 @@ test('the Tech writer and the Check of any other card are told nothing of a docs
     for (const role of ['tech-writer', 'check'] as const) {
       const block = rulesBlock(invocation(role, { task: 'card', cardType }));
       assert.doesNotMatch(block, /docs-only|the limit of 40%|name nobody/, role);
-      assert.ok(block.includes(ABOUT_CHANGES_ON_PR), role);
+      assert.ok(block.includes(`${ABOUT_CHANGES_ON_PR} A report of the Tech lead in`), role);
     }
   }
 });
@@ -1226,4 +1230,30 @@ test('only the Tech writer of a docs-only Chore sees the example of one', () => 
   for (const cardType of ['story', 'chore'] as const) {
     assert.ok(!rulesBlock(invocation('tech-writer', { task: 'card', cardType })).includes(example), cardType);
   }
+});
+
+const ANSWERS_AS_WRITER =
+  "Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when a doc must change: make that change now, and say what the result is. Say no change when nothing must change or when it is on the branch already, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a comment needs a change in code, change nothing, leave comments out, and give one blocking finding for each such comment: temper asks the user, and you then get all the comments again. When your note also has an answer of the user, it is about the findings in your last report.";
+
+test('the Tech writer of a docs-only Chore with comments is told how to answer them, and where its earlier questions are', () => {
+  const block = rulesBlock(invocation('tech-writer', { ...DOCS_ONLY, ...withComments('tech-writer') }));
+  const lines = block.split('\n');
+  for (const rule of [...DOCS_ONLY_WRITER, ANSWERS_AS_WRITER]) assert.ok(lines.includes(rule), rule);
+  assert.match(block, /^- comments, required unless you give findings: "comments:" then "- <id> — change\|/m);
+  assert.match(block, /Your earlier reports are named `card\.tech-writer\.r<round>\.<session>\.md`/);
+  assert.match(block, /^- P1 — change — .*\n- P2 — no change — /m);
+  assert.equal(examplesIn(block), 1);
+  assert.ok(!block.includes(ABOUT_CHANGES_ON_PR));
+  assertNoPlanning(block);
+});
+
+test('nobody else is told how the Tech writer answers comments', () => {
+  const asWriter = 'make that change now, and say what the result is';
+  const others = [
+    invocation('tech-writer', DOCS_ONLY),
+    invocation('tech-writer', { task: 'card' }),
+    invocation('tech-lead', withComments('tech-lead')),
+    invocation('check', DOCS_ONLY),
+  ];
+  for (const run of others) assert.ok(!rulesBlock(run).includes(asWriter), run.role);
 });

@@ -27,11 +27,14 @@ const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
 const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}`;
+const ANSWER_EACH_COMMENT = `Answer each comment of the note once, under ${COMMENTS.key}. Your sentence is shown on the pull request, so write it for the reader.`;
+const WHEN_UNCLEAR =
+  "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.";
 const ANSWER_COMMENTS_RULE = [
-  `Answer each comment of the note once, under ${COMMENTS.key}. Your sentence is shown on the pull request, so write it for the reader.`,
+  ANSWER_EACH_COMMENT,
   'Say change when any file must change, a doc such as the readme too, and say what the result is. The Engineer makes every change in this round, also one in a doc.',
   'Say no change when nothing must change, and give the reason.',
-  "Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way.",
+  WHEN_UNCLEAR,
   "When a change needs a file that the design doesn't name, ask the Architect before you answer. Leave the plan as it is.",
 ].join(' ');
 
@@ -41,16 +44,17 @@ const NEVER_MIND_RULE = [
   'When a newer comment settles an older one, decide under the newest, in a sentence that says all of it without the older one. Under the older one say no change, and that the newer comment settles it.',
 ].join(' ');
 
-function earlierAnswersRule({ slug }: Pick<Invocation, 'slug'>): string {
+function earlierAnswersRule({ slug, role }: Pick<Invocation, 'slug' | 'role'>): string {
   const scratch = scratchDir(slug);
-  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.tech-lead.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again. ${NEVER_MIND_RULE}`;
+  return `A comment can answer a question that you asked in an earlier round, or refer to an earlier comment. So before you answer, list \`${scratch}handoffs/\`. Your earlier reports are named \`card.${role}.r<round>.<session>.md\`, and those about comments have a \`${COMMENTS.key}\` key. The file with the same name in \`${scratch}notes/\` has the comments that the report answers. P1 there is not the P1 of your note. A comment that you called unclear is in your note again, before the new ones. If they answer your question, decide now. If not, say unclear and ask again. ${NEVER_MIND_RULE}`;
 }
 
 const MAKE_CHANGES_RULE =
   "Make each change that the note lists, also one in a doc. When one needs a file that the design doesn't name, ask the Architect.";
 
-function changesAskedForRule({ slug }: Pick<Invocation, 'slug'>): string {
-  return `People can ask for changes on the pull request once the card is built. A report of the Tech lead in \`${scratchDir(slug)}handoffs/\` then has a \`${COMMENTS.key}\` key. Each line there that says "change" is part of the card. Where it differs from the card or the design, it wins, and a newer report wins over an older one.`;
+function changesAskedForRule({ slug, docsOnly }: Pick<Invocation, 'slug' | 'docsOnly'>): string {
+  const [reader, asPlanned] = docsOnly ? ['Tech writer', 'the card'] : ['Tech lead', 'the card or the design'];
+  return `People can ask for changes on the pull request once the card is built. A report of the ${reader} in \`${scratchDir(slug)}handoffs/\` then has a \`${COMMENTS.key}\` key. Each line there that says "change" is part of the card. Where it differs from ${asPlanned}, it wins, and a newer report wins over an older one.`;
 }
 
 const PUBLIC_SUMMARY_RULE =
@@ -58,8 +62,8 @@ const PUBLIC_SUMMARY_RULE =
 const NOT_A_CRITERION_RULE =
   "A comment, such as P2, is never one of the card's criteria, so give it no line there. Try what it changed under the criterion that it touches. When it touches none, say in the summary what you tried and saw.";
 
-function changesForAnswerRule({ note, slug }: Invocation): string {
-  return isAnswered(note) ? changesAskedForRule({ slug }) : '';
+function changesForAnswerRule(invocation: Invocation): string {
+  return isAnswered(invocation.note) ? changesAskedForRule(invocation) : '';
 }
 
 function isAboutComments({ note }: Invocation): boolean {
@@ -263,15 +267,31 @@ const BUILDS_ALONE_RULE =
 const CODE_NEEDS_USER_RULE =
   'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.';
 const NO_DOC_CHANGED_RULE = `While this card has changed no doc, "docs: ${NO_DOCS.shape}" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.`;
+const WRITER_ANSWERS_COMMENTS_RULE = [
+  ANSWER_EACH_COMMENT,
+  'Say change when a doc must change: make that change now, and say what the result is.',
+  'Say no change when nothing must change or when it is on the branch already, and give the reason.',
+  WHEN_UNCLEAR,
+  `When a comment needs a change in code, change nothing, leave ${COMMENTS.key} out, and give one blocking finding for each such comment: temper asks the user, and you then get all the comments again.`,
+  'When your note also has an answer of the user, it is about the findings in your last report.',
+].join(' ');
 const CHECK_OF_DOCS_ONLY_RULE =
   'This card is a docs-only chore: the Tech writer built it alone. It has no design, plan, Engineer, Reviewer or QA, so leave out what your brief and your check skill say about them, and never block because one is missing. Judge the gates, whether each criterion is met, whether the text is true for the code as it is, and whether anything but docs changed. The Tech writer fixes what you block, and nobody decides, so name nobody.';
 
-function docsOnlyWriterRules({ note, base }: Invocation): string {
-  const conflict =
-    note?.reason === 'conflict'
-      ? `${mergeRule(base)} When a file that is not a doc conflicts, take the merge back with \`git merge --abort\`, and give a blocking finding that names the file.`
-      : '';
-  return paragraphs(BUILDS_ALONE_RULE, CODE_NEEDS_USER_RULE, NO_DOC_CHANGED_RULE, conflict);
+function docsOnlyWriterRules(invocation: Invocation): string {
+  return paragraphs(
+    BUILDS_ALONE_RULE,
+    CODE_NEEDS_USER_RULE,
+    NO_DOC_CHANGED_RULE,
+    ...(isAboutComments(invocation)
+      ? [WRITER_ANSWERS_COMMENTS_RULE, earlierAnswersRule(invocation)]
+      : [docsConflictRule(invocation), changesAskedForRule(invocation)]),
+  );
+}
+
+function docsConflictRule({ note, base }: Invocation): string {
+  if (note?.reason !== 'conflict') return '';
+  return `${mergeRule(base)} When a file that is not a doc conflicts, take the merge back with \`git merge --abort\`, and give a blocking finding that names the file.`;
 }
 
 const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: Invocation) => string>> = {
@@ -322,17 +342,22 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
     );
   },
-  qa: ({ note, retryNotes, slug }) => {
+  qa: ({ note, retryNotes, slug, docsOnly }) => {
     const level = noteLevel(note);
     const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
     const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
-    return paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug }), NOT_A_CRITERION_RULE, levelAndShots);
+    return paragraphs(
+      criteriaRule(retryNotes),
+      changesAskedForRule({ slug, docsOnly }),
+      NOT_A_CRITERION_RULE,
+      levelAndShots,
+    );
   },
   check: ({ gates, base, retryNotes, slug, docsOnly }) =>
     paragraphs(
       docsOnly ? CHECK_OF_DOCS_ONLY_RULE : '',
       criteriaRule(retryNotes),
-      docsOnly ? '' : changesAskedForRule({ slug }),
+      changesAskedForRule({ slug, docsOnly }),
       movedWorkRule({ retryNotes }),
       `The branch's full diff against the base is \`git diff origin/${base}...HEAD\`. The local \`${base}\` may be old.`,
       gates.length === 0

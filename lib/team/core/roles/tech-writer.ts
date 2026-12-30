@@ -2,7 +2,18 @@ import { missingProblem } from '../conditional-keys.ts';
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
-import type { BlockingFinding, DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, TextFormat } from '../types.ts';
+import type {
+  BlockingFinding,
+  DoneHandoff,
+  Fields,
+  HandoffFacts,
+  KeyRule,
+  Note,
+  RoleContext,
+  RoleSpec,
+  TextFormat,
+} from '../types.ts';
+import { COMMENTS, commentAnswersIn, commentAnswersProblem } from './comment-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, COMMIT } from './field-checks.ts';
 
@@ -18,6 +29,32 @@ const KEYS: readonly KeyRule[] = [
   { key: FINDINGS_KEY, shape: 'list', required: false },
 ];
 
+const ANSWERS_UNLESS_CODE: KeyRule = { ...COMMENTS, required: { unlessGiven: [FINDINGS_KEY] } };
+const ANSWERS_WAIT = `${COMMENTS.key}: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again`;
+
+function keysFor({ docsOnly, note }: RoleContext): readonly KeyRule[] {
+  return docsOnly && isAboutComments(note) ? [ANSWERS_UNLESS_CODE, ...KEYS] : KEYS;
+}
+
+function isAboutComments(note: Note | null): boolean {
+  return note?.reason === 'changes-requested';
+}
+
+function commentsProblem(handoff: DoneHandoff, note: Note | null): string | null {
+  if (!isAboutComments(note)) return null;
+  const { fields, findings } = handoff;
+  const isAnswered = fields[COMMENTS.key] !== undefined;
+  if (blockingIn(findings).length > 0) return isAnswered ? ANSWERS_WAIT : null;
+  if (!isAnswered) return missingProblem(COMMENTS);
+  return commentAnswersProblem(handoff, note) ?? unmadeChangeProblem(handoff);
+}
+
+function unmadeChangeProblem(handoff: DoneHandoff): string | null {
+  const change = commentAnswersIn(handoff).find(({ kind }) => kind === 'change');
+  if (change === undefined || typeof handoff.fields.docs !== 'string') return null;
+  return `${COMMENTS.key}: P${change.n} says change, but docs says that nothing changed`;
+}
+
 function noDocsProblem({ commit }: Fields, changedFiles: readonly string[]): string | null {
   if (commit !== undefined) return `commit: leave it out when docs is "${NO_DOCS.shape}"`;
   return changedFiles.length === 0 ? null : `docs: "${NO_DOCS.shape}" says nothing changed, but ${changedFiles[0]} did`;
@@ -29,7 +66,14 @@ function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): st
   return unchanged === undefined ? null : `docs: ${unchanged} is not among the changed files`;
 }
 
-function validate({ fields, findings }: DoneHandoff, { changedFiles, mustChangeDocs }: HandoffFacts): string | null {
+function validate(handoff: DoneHandoff, { changedFiles, mustChangeDocs, note }: HandoffFacts): string | null {
+  return commentsProblem(handoff, note) ?? docsProblem(handoff, { changedFiles, mustChangeDocs });
+}
+
+function docsProblem(
+  { fields, findings }: DoneHandoff,
+  { changedFiles, mustChangeDocs }: Pick<HandoffFacts, 'changedFiles' | 'mustChangeDocs'>,
+): string | null {
   if (mustChangeDocs && typeof fields.docs === 'string' && blockingIn(findings).length === 0) return NO_DOC_YET;
   return typeof fields.docs === 'string'
     ? noDocsProblem(fields, changedFiles)
@@ -123,11 +167,47 @@ const docsOnlyFacts: HandoffFacts = {
   committedFiles: ['README.md'],
 };
 
+const commentsHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 2',
+  'summary: Named the Node version in the install steps, and answered both comments.',
+  'comments:',
+  '- P1 — change — the install steps now say that Node 26 is needed',
+  '- P2 — no change — the repo installs with pnpm, so the steps name it',
+  'commit: 9b3f7e2',
+  'docs:',
+  '- README.md',
+  'done',
+  '',
+].join('\n');
+
+const commentsFacts: HandoffFacts = {
+  ...docsOnlyFacts,
+  mustChangeDocs: false,
+  note: {
+    from: 'user',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'changes-requested',
+    comments: [
+      {
+        n: 1,
+        author: 'ana',
+        text: 'Which Node version does this need?',
+        place: { file: 'README.md', line: 12 },
+        decided: null,
+      },
+      { n: 2, author: 'ana', text: 'Why pnpm and not npm?', place: null, decided: null },
+    ],
+  },
+};
+
 export const techWriter: RoleSpec = {
   role: 'tech-writer',
   skills: ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing'],
   findingPrefix: 'W',
-  keys: () => KEYS,
+  keys: keysFor,
   validate,
   examples: [
     { text: writtenHandoff, facts: docsFacts, task: 'card', round: 1 },
@@ -139,5 +219,6 @@ export const techWriter: RoleSpec = {
     },
     { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
     { text: docsOnlyHandoff, facts: docsOnlyFacts, task: 'card', round: 1 },
+    { text: commentsHandoff, facts: commentsFacts, task: 'card', round: 2 },
   ],
 };

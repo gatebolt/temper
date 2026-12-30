@@ -45,7 +45,7 @@ function replyTo(comments: readonly PrComment[], handoff: DoneHandoff, o: CycleO
   const { role, summary, fields } = handoff;
   if (fields[COMMENTS.key] !== undefined) {
     const answers = commentAnswersIn(handoff).map((answer) => ({ ...answer, words: publicWords(answer.words, o) }));
-    return readReply(comments, answers);
+    return readReply(comments, answers, role === 'tech-writer' ? role : 'tech-lead');
   }
   const commit = role === 'engineer' ? itemsOf(fields[COMMIT.key]).at(-1) : undefined;
   return commit === undefined ? null : changedReply(comments, { summary: publicWords(summary, o), commit });

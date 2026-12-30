@@ -71,6 +71,7 @@ const EVERY_NOTE = [
   'tech-lead: decision-needed',
   'tech-lead: no note',
   'tech-lead: plan-piece',
+  'tech-writer: changes-requested',
   'tech-writer: check-blocking',
   'tech-writer: ci-failed',
   'tech-writer: conflict',
@@ -90,7 +91,10 @@ function situationOf({ role, note }: RoleStep): string {
 const cardSteps = [...CARDS.flatMap((card) => follow(oneTask, card).roleSteps), ...followSplit().roleSteps];
 const comment = { id: 'comment-1', author: 'ana', text: 'Why not JSON?', place: null };
 const commentSteps = follow(oneTask, {}, [...follow(oneTask).events, commented(comment)]).roleSteps;
-const docsOnlySteps = DOCS_ONLY_CARDS.flatMap((card) => follow([], card, [DOCS_ONLY]).roleSteps);
+const docsOnlySteps = [
+  ...DOCS_ONLY_CARDS.flatMap((card) => follow([], card, [DOCS_ONLY]).roleSteps),
+  ...follow([], {}, [...follow([], {}, [DOCS_ONLY]).events, commented(comment)]).roleSteps,
+];
 // Where a docs-only Chore and a Story have the same situation, the Story's step is the one that is tested here.
 const steps = new Map([...docsOnlySteps, ...cardSteps, ...commentSteps].map((step) => [situationOf(step), step]));
 

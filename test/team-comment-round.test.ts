@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changesToMake, commentsToRead, openComments } from '../lib/team/core/decisions/comment-round.ts';
-import type { CardEvent } from '../lib/team/core/decisions/history.ts';
+import {
+  changesToMake,
+  commentReaderIn,
+  commentsToRead,
+  openComments,
+} from '../lib/team/core/decisions/comment-round.ts';
+import type { CardEvent, Progress } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
@@ -14,6 +19,7 @@ import {
   blockingFinding,
   CI_FAILED,
   commented,
+  DOCS_ONLY,
   follow,
   found,
   GATE_FAILED,
@@ -48,13 +54,13 @@ const READY = follow(twoTasks).events;
 const LANDED_BEFORE_CI = READY.slice(0, -1);
 const NONE_TO_CHANGE: Script = { rounds: { 'tech-lead card r2': answersComments('no change') } };
 
-function after(events: readonly CardEvent[]): Step {
-  const step = nextStep({ plan: twoTasks, events });
-  assertGoesOnTheSame({ plan: twoTasks, events });
+function after(events: readonly CardEvent[], plan: Progress['plan']): Step {
+  const step = nextStep({ plan, events });
+  assertGoesOnTheSame({ plan, events });
   return step;
 }
-function roleAfter(events: readonly CardEvent[]): RoleStep {
-  const step = after(events);
+function roleAfter(events: readonly CardEvent[], plan: Progress['plan'] = twoTasks): RoleStep {
+  const step = after(events, plan);
   assert.ok(step.kind === 'run', step.kind);
   return step;
 }
@@ -413,4 +419,75 @@ test('the Tech lead takes over nothing from a fix that had stopped before the co
   ]);
   assert.equal(nameOf(step), 'tech-lead card r2');
   assert.deepEqual([step.answers, step.soFar], [[], null]);
+});
+
+const DOCS_READY = follow([], {}, [DOCS_ONLY]).events;
+const onDocs = (before: readonly CardEvent[], script: Script = {}) => follow([], script, before);
+const writerAfter = (events: readonly CardEvent[]): RoleStep => {
+  const step = roleAfter(events, null);
+  assert.equal(step.role, 'tech-writer');
+  return step;
+};
+const NEEDS_CODE = { fields: { docs: 'none — it is code' }, ...found(blockingFinding('W1')) };
+
+test('the Tech writer reads the comments of a docs-only Chore, and the Tech lead those of any other card', () => {
+  assert.equal(commentReaderIn(DOCS_READY), 'tech-writer');
+  assert.equal(commentReaderIn(READY), 'tech-lead');
+  assert.equal(commentReaderIn([]), 'tech-lead');
+});
+
+test('comments on a docs-only Chore go to the Tech writer, with all of them in the note, and then to the Check', () => {
+  const { order, roleSteps } = onDocs([...DOCS_READY, commented(BUTTON, JSON_FILE)]);
+  assert.deepEqual(order, ['tech-writer card r2', 'merge-base', 'clear-scratch', 'check card r2', 'land']);
+  assert.deepEqual(roleSteps[0].note, {
+    from: 'user',
+    to: 'tech-writer',
+    about: { role: null, task: 'card', round: 2 },
+    reason: 'changes-requested',
+    comments: [
+      { n: 1, author: 'junayed', text: BUTTON.text, place: BUTTON.place, decided: null },
+      { n: 2, author: 'ana', text: JSON_FILE.text, place: null, decided: null },
+    ],
+  });
+});
+
+test('a comment that the Tech writer called unclear starts nothing by itself, and comes back before the next ones', () => {
+  const { events } = onDocs([...DOCS_READY, commented(BUTTON, JSON_FILE)], {
+    rounds: { 'tech-writer card r2': answersComments('change', 'unclear') },
+  });
+  assert.equal(commentsToRead(events), null);
+  assert.deepEqual(textsIn(writerAfter([...events, commented(README)])), [JSON_FILE.text, README.text]);
+});
+
+for (const [what, said] of WORDS_OF_THE_USER) {
+  test(`comments that need code ask the user, and after ${what} they are all in the next note`, () => {
+    const asked = onDocs([...DOCS_READY, commented(BUTTON, JSON_FILE)], {
+      rounds: { 'tech-writer card r2': NEEDS_CODE },
+    });
+    assert.deepEqual(asked.order, ['tech-writer card r2', 'ask-user']);
+    assert.equal(asked.asked?.needsCode, true);
+    assert.deepEqual(openComments(asked.events), [BUTTON, JSON_FILE], 'nobody has answered them');
+    const goesOn = [...asked.events, said];
+    const step = writerAfter(goesOn);
+    assert.equal(nameOf(step), 'tech-writer card r3');
+    assert.deepEqual(textsIn(step), [BUTTON.text, JSON_FILE.text]);
+    assert.equal(onDocs(goesOn).order.at(-1), 'land');
+    const again = onDocs(goesOn, { rounds: { 'tech-writer card r3': NEEDS_CODE } });
+    assert.deepEqual(again.order, ['tech-writer card r3', 'ask-user']);
+  });
+}
+
+test('red CI on a docs-only Chore is fixed before the comments that came after it are read', () => {
+  const redCi: CardEvent = { kind: 'landing-failed', failure: CI_FAILED };
+  const { order, roleSteps } = onDocs([...DOCS_READY.slice(0, -1), redCi, commented(BUTTON)]);
+  assert.deepEqual(order.slice(0, 3), ['tech-writer card r2', 'tech-writer card r3', 'merge-base']);
+  assert.deepEqual(
+    roleSteps.slice(0, 2).map(({ note }) => note?.reason),
+    ['ci-failed', 'changes-requested'],
+  );
+});
+
+test('the Check is said to be next while the Tech writer reads the comments', () => {
+  const events = [...DOCS_READY, commented(BUTTON)];
+  assert.deepEqual(turnAfter({ plan: null, events }, writerAfter(events)), { kind: 'merge-base' });
 });

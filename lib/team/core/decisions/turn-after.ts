@@ -41,7 +41,7 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent 
 
 function passedFields({ role, note }: RoleStep): Fields {
   if (isAnswered(note)) return { answer: '', recommendation: '', research: '' };
-  if (role !== 'tech-lead' || note?.reason !== 'changes-requested') return {};
+  if (role === 'engineer' || note?.reason !== 'changes-requested') return {};
   const answers = note.comments.map(({ n }) => commentAnswerItem({ n, kind: 'change', words: 'it is changed' }));
   return { [COMMENTS.key]: answers };
 }

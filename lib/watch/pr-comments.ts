@@ -1,6 +1,6 @@
 import type { Card } from '../board.ts';
 import { prStore, type PrRecord } from '../prs.ts';
-import { commentsToRead } from '../team/core/decisions/comment-round.ts';
+import { commentReaderIn, commentsToRead } from '../team/core/decisions/comment-round.ts';
 import { pullRequestNotFollowed } from '../team/core/decisions/stops.ts';
 import {
   isPosted,
@@ -127,7 +127,9 @@ function workFrom([first, ...others]: readonly PrComment[]): Commented | null {
 
 function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): void {
   const promised = promisedComments(all);
-  if (promised !== null) queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o)));
+  if (promised === null) return;
+  const reader = commentReaderIn(m.finishedCards.get(card.id)?.progress.events ?? []);
+  queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o), reader));
 }
 
 function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): PolledConversation {

@@ -158,7 +158,10 @@ export function isForUser(step: Step): step is StepForUser {
 function commentsStep(events: Events): Step | null {
   const comments = commentsToRead(events);
   if (comments === null) return null;
-  return { ...cardStep(events, 'tech-lead', (round) => commentsNote(comments, round)), reason: WHY_ANSWER };
+  return {
+    ...cardStep(events, 'tech-lead', (round) => commentsNote(comments, 'tech-lead', round)),
+    reason: WHY_ANSWER,
+  };
 }
 
 function taskStep(plan: readonly PlanTask[], events: Events): Step | null {

@@ -598,3 +598,65 @@ test('Tech writer: its own finding must be answered', () => {
     'previous is missing, expected "previous:" then "- <item>" lines',
   );
 });
+
+const TWO_COMMENTS: Note = {
+  ...toWriter,
+  from: 'user',
+  reason: 'changes-requested',
+  comments: [
+    { n: 1, author: 'ana', text: 'Name the version', place: null, decided: null },
+    { n: 2, author: 'ana', text: 'Why pnpm?', place: null, decided: null },
+  ],
+};
+const ON_COMMENTS = { ...DOCS_ONLY, note: TWO_COMMENTS };
+const onComments = (lines: string[], changedFiles: string[] = []) => writer(lines, changedFiles, ON_COMMENTS);
+const answersTwo = (first: string, second = 'no change — the repo uses it') => [
+  'comments:',
+  `- P1 — ${first}`,
+  `- P2 — ${second}`,
+];
+
+test('Tech writer: on a docs-only Chore it answers the comments of its note', () => {
+  const read = onComments([...answersTwo('change — the version is named'), ...README_CHANGED], ['README.md']);
+  assert.equal('kind' in read, true, JSON.stringify(read));
+  for (const kind of ['no change', 'unclear']) {
+    assert.equal('kind' in onComments([...answersTwo(`${kind} — it is there`), NOTHING]), true, kind);
+  }
+});
+
+test('Tech writer: comments that need code are left out beside a blocking finding', () => {
+  assert.equal('kind' in onComments([NOTHING, ...CODE_IS_WRONG]), true);
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is code'), NOTHING, ...CODE_IS_WRONG]),
+    'comments: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again',
+  );
+});
+
+test('Tech writer: comments without an answer are refused, also beside a minor finding', () => {
+  const missing =
+    'comments is missing, expected "comments:" then "- <id> — change|no change|unclear — <one sentence>" lines';
+  for (const findings of [['findings: none'], ['findings:', '- minor: W1 a typo']]) {
+    assertWriterRefused(onComments([NOTHING, ...findings]), missing);
+  }
+  assertWriterRefused(onComments([NOTHING]), `${missing}, unless you give findings`);
+  assertWriterRefused(onComments(['comments:', '- P1 — unclear — which one?', NOTHING]), 'comments: P2 has no answer');
+});
+
+test('Tech writer: a comment answered with change needs a changed doc', () => {
+  assertWriterRefused(
+    onComments([...answersTwo('change — it is named'), NOTHING]),
+    'comments: P1 says change, but docs says that nothing changed',
+  );
+  assertWriterRefused(
+    onComments([...answersTwo('no change — it is named', 'change — it is gone'), NOTHING]),
+    'comments: P2 says change, but docs says that nothing changed',
+  );
+});
+
+test('Tech writer: without comments in its note, the key comments is unknown', () => {
+  const lines = [...answersTwo('change — it is named'), ...README_CHANGED];
+  assertWriterRefused(
+    writer(lines, ['README.md'], DOCS_ONLY),
+    'unknown key comments; the keys are commit, docs, findings',
+  );
+});
