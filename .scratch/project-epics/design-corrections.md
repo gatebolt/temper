@@ -1591,3 +1591,695 @@ Not side by side: both change `project-prs.ts`, `upkeep.ts` and `pr-upkeep.ts`.
 **For later tasks.** Task 6: `## What you get` in `/temper:project` for an Initiative; README: "Allow merge commits", and that comments on the last pull request aren't read yet. Task 8: `wholeApp` from the run's comment. Task 9: its marker in `isBugMadeByTemper`. Live test: a conflict in a lockfile (M5); whether `gh pr create` words its refusals as assumed.
 
 **Not proven here:** the real answers of GitHub to a refused opening and to a merge commit that the repo doesn't allow. No test was run.
+
+## Task 6: planning and docs for pull request 1
+
+From the attack on the design, 2026-12-30.
+
+Read at commit 4626c0f0 (`git show HEAD:`), not in the files that the builder of task 5 is changing. Line numbers are of that commit. Step 5 (`live-test-1.md`) is left out. No test suite was run. Two probes ran on an unpacked copy of `lib/` in `/tmp`, and are named where they count.
+
+### 1. Facts from the code
+
+- **F1. The verbs are ready for QA cards.** `card-create` takes each type in `LABELS` (`board.ts`, `TYPES`), so `"type":"qa"` works, and makes the label in a workspace that lacks it. `parent` makes the `subtask` link. `card-link` takes `blocks`. It gives back the card with its `ticket`.
+- **F2. `go` moves QA cards and the last one like any card** (`goMoves`, `workflow.ts:93`). It checks nothing: a tree without QA cards goes to Ready, and the user hears of it a minute later, on the board.
+- **F3. The last QA card must be linked to every Epic and every ticket directly under the Initiative** (`lastQaCardProblems`, `tree.ts:77`). So also to the gates Story, the Docker Story and any Chore there.
+- **F4. A ticket is every card with a type that is no QA card, Epic or Initiative** (`isTicket`). A Spike counts.
+- **F5. An Epic's blockers are inherited by its cards** (`epicFree`, `build-queue.ts`). A card that blocks its own Epic waits for itself, for ever. `treeProblems` doesn't see it. Probed.
+- **F6. A `## Journeys` heading on the last QA card makes temper read tests there.** Without the heading it needs none, unless no Epic has a QA card (`needsNoTests`).
+- **F7. Under a test nothing else may stand:** a note after the table is refused. A `## ` heading ends the section. Probed.
+- **F8. The repo's settings are read on the ticket's base** (`claim.ts:133`), for a project's ticket the project branch. A QA file that is merged there counts for the next ticket.
+- **F9. A docs-only Chore needs no QA file** (`claim.ts:133`), and its Tech writer may commit any `*.md` (`field-checks.ts:40`), so also `.claude/skills/qa/SKILL.md`. The guard lets a session write below `.claude/worktrees/<slug>/`, and Claude Code's docs say that `bypassPermissions`, which temper uses, allows writes in `.claude/`. The Architect of the project needs no QA file either (`one-role-runs.ts:22`).
+- **F10. temper leaves that pull request to the user** (`changesClaudeLoads`), in In Review. `.claude/temper.md` is not one of these files, so the gates Story is merged by temper.
+- **F11. A comment on a Done card makes a card in Backlog without a parent** (`follow-ups.ts:70`). It is built from main, outside the project.
+- **F12. `test/project.test.ts` is about the npm package,** not `/temper:project`. The texts are tested in `test/skills-text.test.mjs`, which has `exampleWith`. The plan names the wrong file.
+- **F13. The number TEMPER-110 stands in two texts of the code,** `type-stops.ts:32` and `choices.ts:89`, both for QA cards. They stay.
+
+### 2. Serious findings
+
+**S1. Each tree planned by today's text is refused.** Probed: a new app with `Record the design`, Foundations and one Epic of two Stories. `no-qa-card` and `no-last-qa-card`, and nothing is built.
+*Correction:* step 9 of the grill, below.
+
+**S2. The links in today's text miss the last QA card.** Section 3 links the gates Story, the Docker Story and `Record the design` only to the Epics. The last QA card is then `not-linked` (F3).
+*Correction:* these cards are made before the QA cards, and the rule for the last one names them.
+
+**S3. A wrong link holds a project for ever, and nobody is told.** "A blocker of every epic", said of a gates Story that is itself in Foundations, blocks Foundations with its own card (F5). The same for a ticket that waits for its Epic's QA card, or for a card in an Epic that waits for its own. `treeProblems` finds nothing, the queue is empty, STATUS says nothing. Probed: zero cards built, no problem reported.
+*Correction:* a small code change, the verb `tree-check` (section 4.1). It plays the project through with the real queue before the go. This is the one code change that is missing.
+
+**S4. Mistakes show only after the go.** The command writes a table with a missing cell, the user says *Go?* yes and walks away, and a card is Blocked a minute later. A ticket without criteria shows only when its turn comes, hours later.
+*Correction:* the same verb. `go` itself stays as it is: the live test needs a tree without its last QA card to go through.
+
+**S5. A new app can't start.** The gates Story is refused for a missing QA file, and it is the first card.
+*Correction:* answer 2. In the texts only.
+
+**S6. The QA file changes again and again.** Written before the app exists, it would be wrong at the first ticket that makes the app start. Each correction is a merge by the user, and holds up all that waits.
+*Correction:* the file points to `## Run it` in the README, which the Tech writer keeps right, and which temper merges.
+
+**S7. Two designs that bind.** `Record the design` writes `docs/architecture.md` from `## Design`, after the Architect wrote the project's design from the same section. The shared brief says "When the repo has an architecture document, follow it", and task 4 says "follow the project's design". Where the two differ, a ticket can't obey both, and the Check blocks.
+*Correction:* answer 3.
+
+**S8. A follow-up to a project's ticket is built without the project** (F11): from main, which doesn't have that code.
+*Correction:* one sentence in the command and in the README: put it under the Initiative.
+
+### 3. Minor findings
+
+- M1. `Record the design` stands in five places: `project.md` 144, 159, 262, `README.md` 504 and `skills-text.test.mjs`.
+- M2. `\|` in a cell is `\\|` in the JSON of `--json`, or the call is refused as no valid JSON. One line in the text.
+- M3. The question of `treeProblems` about a missing QA card names `Ready` as the column. In the command the cards are made in Backlog, which is right before the go.
+- M4. `shared.md:39` says that the handoff "sits in a folder git ignores". It doesn't: `/temper:setup` refuses a repo that ignores `.scratch/`. `git add -f` does no harm. `Ruling:` leave it, as changing it changes every eval prompt. For the final review.
+- M5. A list of the Epics' QA cards on the last QA card would go stale when an Epic is added. The tree says it already.
+- M6. The user's repo can forbid squashing, or ask for a review on each branch. temper then can't merge, and the card says so in GitHub's words. The README names both settings.
+- M7. `neverStart` of `tree-check` means nothing while there are problems, as those hold cards too. The text says so.
+
+### 4. The corrected design
+
+#### The answers in short
+
+1. **QA cards:** step 9 of the grill, in full in 4.2, block F. An Epic with more than one ticket has one, the project always has one last one. `Ruling:` the last one says "runs again" in one sentence and lists no cards (M5). `Ruling:` it gets tests of its own when a user's path crosses Epics, and always when no Epic has a QA card.
+2. **No QA file:** the first ticket is a docs-only Chore, `Say how to start and try the app`, directly under the Initiative. It blocks every Epic and every other ticket there. Texts only, as a docs-only Chore is built without a QA file already (F9). It is the user's one merge near the start. The same for an existing repo without the file. `Ruling:` its text points to `## Run it` in the README (S6). Not in Foundations: with the gates Story that would be two tickets, and Foundations would need a QA card with nothing to test.
+3. **`Record the design` goes as the first card.** During the build the project's design is the one truth. `## Design` stays in the grill: the user approves it, and the Architect starts from it. `Ruling:` the lasting document is written at the end, from what was built: the last ticket is a docs-only Chore, `Record the architecture`. temper takes the project's design out of the branch before the last pull request, so without this Chore nothing of it reaches main. The user can also drop the Chore: then only its text and link go.
+4. **Wrong sentences:** the table in 4.4.
+5. **README:** 4.3.
+6. **Tests:** 4.5.
+
+**Code: one verb, `tree-check`.** `Ruling:` it is a verb of its own, and `go` refuses nothing.
+
+#### 4.1 `lib/tree-check.ts` (new) and the verb
+
+Tried on the copy of `lib/`, with the example tree of block G and five wrong ones, but for the part about `whatYouGetIn`, which comes with task 5.
+
+```ts
+import type { Card } from './board.ts';
+import { buildQueue } from './build-queue.ts';
+import { criteriaOf } from './team/core/criteria.ts';
+import { clashProblem } from './team/core/decisions/type-stops.ts';
+import { WHAT_YOU_GET, whatYouGetIn } from './team/core/project/last-pull-request.ts';
+import { epicRollUp } from './team/core/project/roll-up.ts';
+import { questionAbout } from './team/core/project/tree-questions.ts';
+import { ticketsBelow, treeProblems } from './team/core/project/tree.ts';
+import { COLUMN, goMoves, holdsCards, LABEL, treeOf } from './workflow.ts';
+
+type Wrong = { card: string; happened: string; putRight: readonly string[] };
+export type TreeCheck = { problems: Wrong[]; order: string[]; neverStart: string[] };
+
+// Looks at a project as it will be after the go, with the code that will build it.
+export function checkTree(all: Card[], initiative: Card): TreeCheck {
+  const cards = afterGo(all, initiative);
+  const problems = [
+    ...lacksWhatYouGet(initiative),
+    ...mistakesInTree(cards),
+    ...ticketsNotReadable(initiative, cards),
+  ];
+  return { problems, ...buildOrder(cards) };
+}
+
+function afterGo(all: Card[], initiative: Card): Card[] {
+  const { ready } = goMoves(all, initiative);
+  const own = [...new Set([...treeOf(initiative, all), ...ready])];
+  const ids = new Set(own.map(({ id }) => id));
+  return own.map((card) => ({
+    ...card,
+    column: columnAfterGo(card, initiative, ready),
+    labels: card.id === initiative.id ? [...card.labels, LABEL.designed] : card.labels,
+    blockedBy: card.blockedBy.filter((id) => ids.has(id)),
+  }));
+}
+
+function columnAfterGo(card: Card, initiative: Card, ready: readonly Card[]): string {
+  if (card.id === initiative.id) return COLUMN.inProgress;
+  return ready.includes(card) ? COLUMN.ready : card.column;
+}
+
+function lacksWhatYouGet(initiative: Card): Wrong[] {
+  if (whatYouGetIn(initiative.description) !== null) return [];
+  return [{
+    card: nameOf(initiative),
+    happened: `The Initiative has no "${WHAT_YOU_GET}" section.`,
+    putRight: ['Add it, with one line for each thing that the user gets'],
+  }];
+}
+
+function mistakesInTree(cards: Card[]): Wrong[] {
+  return treeProblems(cards).map((problem) => {
+    const { happened, choices } = questionAbout(problem, cards, nameOf);
+    const asked = cards.find(({ id }) => id === problem.cardId) as Card;
+    return { card: nameOf(asked), happened, putRight: choices[0].steps };
+  });
+}
+
+function ticketsNotReadable(initiative: Card, cards: Card[]): Wrong[] {
+  return ticketsBelow(initiative, cards)
+    .filter(({ type, column }) => type !== 'spike' && column === COLUMN.ready)
+    .flatMap((card) => {
+      const criteria = criteriaOf(card.description);
+      const happened = clashProblem(card)?.happened ?? ('refused' in criteria ? criteria.refused : null);
+      return happened === null ? [] : [{ card: nameOf(card), happened, putRight: ['Put that right on the card'] }];
+    });
+}
+
+// Takes each card as Done once its turn has come, a Spike and a QA card too, as the user then answers it.
+function buildOrder(cards: Card[]): Pick<TreeCheck, 'order' | 'neverStart'> {
+  const order: string[] = [];
+  let now = cards;
+  for (let [next] = buildQueue(now); next !== undefined; [next] = buildQueue(now)) {
+    order.push(nameOf(next));
+    now = withEpicsRolledUp(moved(now, next, COLUMN.done));
+  }
+  const waiting = now.filter((card) => !holdsCards(card) && card.type !== null && card.column !== COLUMN.done);
+  return { order, neverStart: waiting.map(nameOf) };
+}
+
+function withEpicsRolledUp(cards: Card[]): Card[] {
+  const epics = cards.filter(({ type }) => type === 'epic');
+  return epics.reduce((now, epic) => moved(now, epic, epicRollUp(epic, now) ?? epic.column), cards);
+}
+
+const moved = (cards: Card[], { id }: Card, column: string): Card[] =>
+  cards.map((card) => (card.id === id ? { ...card, column } : card));
+const nameOf = ({ ticket, title }: Card): string => `${ticket}: ${title}`;
+```
+
+In `lib/bin/temper-board.ts`, above `go`:
+```ts
+    'tree-check': async () => {
+      const cards = await boardFor().listCards();
+      return checkTree(cards, await boardFor().getCard(args.initiative));
+    },
+```
+- Not in `board.ts`: that would make it import the question texts.
+- It only reads. A blocker outside the project, such as a card of the user's, counts as free, as nobody can say when it is Done.
+- A cut-short go is finished with `go`, without this check.
+- `Ruling:` a ref that is no Initiative gives an error in `go`'s words, `KAN-3 is not an Initiative`. Two lines in the verb.
+
+#### 4.2 The texts of the command and the skills
+
+**`commands/project.md`**
+
+**Block A, lines 10-24:**
+~~~~markdown
+This command grills the ask into one card on the Kaneo board this repo is linked
+to, or into an Initiative tree (an Initiative, its Epics and their cards) when the
+work is bigger than one card. A tree's "go" moves it to Ready, and the command
+ends there. The temper watcher (an always-on service on the dev VM) builds the
+cards and opens the pull requests on GitHub. This command never builds anything,
+and it runs anywhere, macOS included.
+
+**What temper builds today.** A single Story, Improvement, Bug or Chore, and a
+whole tree. After a tree's "go" the Architect designs the project. Then the team
+builds it ticket by ticket on the project's own branch, and temper opens one pull
+request to main for all of it. Two cards it can't do yet: the watcher moves a
+Spike to Blocked until TEMPER-154, and a QA card until the second part of
+TEMPER-110. The user does that card's work and moves it to Done. In a tree, only
+what waits for the card waits. Those two numbers are cards on temper's own board,
+which the user can't open: TEMPER-154 is research cards, for Spikes, and the
+second part of TEMPER-110 is testing a project. Name the subject whenever you name
+a number. Grill and file these cards as below all the same.
+~~~~
+
+**Block B, section 2 step 2,** in place of "In the same message, say that temper builds only single cards today, and no Spikes, and what that means for this ask.":
+~~~~markdown
+   When the ask is research, say in the same message what happens to a Spike today
+   (*What temper builds today*).
+~~~~
+
+**Block C, step 3,** in place of "The cards are Chores under an epic, ... holds them back. They come":
+~~~~markdown
+   The cards are Chores under an Epic. They come
+~~~~
+
+**Block D, step 4,** points 1 and 3, and the last line:
+~~~~markdown
+   1. Write the design into a `## Design` section of the Initiative's
+      description: the modules and their interfaces, the data model, the seams,
+      and each decision with its reason. Leave the details to the tickets: after
+      the go, temper's Architect starts from this section and works out the
+      project's design, which every ticket follows.
+~~~~
+~~~~markdown
+   3. On yes, the tree's last ticket is a Chore titled `Record the architecture`,
+      with the Initiative as its `parent` and the label `docs-only`
+      (`card-label --json '{"ref":"#9","name":"docs-only"}'`). Every Epic, and
+      every other ticket directly under the Initiative, blocks it. Its body says to
+      write `docs/architecture.md` from the code as it was built, and an ADR for
+      each decision under `## Design` in the format of
+      `mattpocock-skills:domain-modeling`. Copy those decisions into its body.
+      Never make such a card first: until the project is built, its design is the
+      only one.
+~~~~
+
+**Block E, step 5:** the Initiative's and the Epic's line, and the sentence about type labels:
+~~~~markdown
+   - **Initiative:** ask, `## What you get`, scope, out-of-scope, grill record.
+     `## What you get` is a list with one plain line for each thing that the user
+     can do or notice afterwards. temper copies it into the last pull request.
+   - **Epic:** goal, scope, Constraints.
+~~~~
+~~~~markdown
+   Every card carries exactly one type label, which `card-create` attaches from
+   its `type`: `type:initiative`, `type:epic`, `type:story`, `type:bug`,
+   `type:spike`, `type:chore`, `type:improvement` or `type:qa`.
+~~~~
+An Epic's "child stories, integration and live-test results" goes: the tree shows the cards, and results are on the tickets and the QA card. `Record the architecture`'s "adds no tests" isn't needed: a docs-only Chore has none.
+
+**Step 6,** in place of "The Foundations epic blocks every feature epic, and a card waits on every blocker of its epic as well as its own.":
+~~~~markdown
+   The Foundations Epic blocks every other Epic. A card waits for every blocker of
+   its Epic as well as its own, so a card never blocks the Epic it is in.
+~~~~
+
+**Step 8,** new last paragraphs, before "The grill can rule out":
+~~~~markdown
+   For an existing repo, add the gates Story first if the `Gates:` line falls
+   short of the standard (a `- Gates: none` line always does), and a Docker Story,
+   only when the app runs a service or needs one and there is no compose file. Each
+   has the Initiative as its `parent`, the Story contents of step 5 and type
+   `story`, and blocks every Epic.
+
+   temper builds no ticket but a docs-only Chore in a repo without
+   `.claude/skills/qa/SKILL.md`, which says how to start the app and try it. Look on
+   GitHub: `git fetch origin HEAD`, then
+   `git cat-file -e FETCH_HEAD:.claude/skills/qa/SKILL.md`. When it isn't there, the
+   tree's first ticket is a Chore titled `Say how to start and try the app`, with
+   the Initiative as its `parent` and the label `docs-only`. It blocks every Epic
+   and every other ticket directly under the Initiative. Its body has this file,
+   word for word, and one criterion, that the file has exactly this text:
+
+   ```markdown
+   ---
+   name: qa
+   description: How to start this app and try it. Use when testing a change as a user would.
+   ---
+
+   # Try the app
+
+   1. Start the app and reach it as `## Run it` in `README.md` says.
+   2. While the README has no such section, there is no app to start: run the
+      commands that the card names.
+   3. Stop everything that you started.
+   ```
+
+   The ticket that first makes the app start then has a criterion that `## Run it`
+   in `README.md` says how to start, reach and stop it. In an existing repo whose
+   README doesn't say that yet, this Chore writes the section too, and the grill
+   settles what it says.
+~~~~
+The first paragraph moves here from section 3, so that these cards are there when step 9 links the last QA card.
+
+**Block F, a new step 9,** after step 8 and before "Done when the user has no more answers":
+~~~~markdown
+9. **The QA cards.** Make them last, when the tickets have their numbers. A QA card
+   (type `qa`) is a test of several tickets together, as a user would try them. A
+   ticket here is any card but an Epic or a QA card, a Spike too.
+   - **Each Epic with more than one ticket** gets one, titled
+     `QA: e2e test of <Epic>`, with the Epic as its `parent`. Every ticket of the
+     Epic blocks it. An Epic with one ticket gets none.
+   - **The project** always gets one last one, titled
+     `QA: e2e test of the whole project`, with the Initiative as its `parent`. Every
+     Epic, and every ticket directly under the Initiative, blocks it. Its body says
+     *Runs the tests of every Epic's QA card again, once everything else is Done.*
+     Give it tests of its own when a user's path goes through more than one Epic,
+     and always when no Epic has a QA card. Without such tests, it has no
+     `## Journeys` heading.
+
+   A QA card never blocks a ticket or an Epic. Its body holds its tests in exactly
+   this form, with each heading at the start of its line:
+
+   ```markdown
+   ## Journeys
+
+   ### J1: A click is counted
+
+   Cards: KAN-11, KAN-12, KAN-13
+   Start: the app is running, with no links in it
+
+   | Step | Do                                    | Expect                 |
+   |------|---------------------------------------|------------------------|
+   | 1    | Run `linkctl add https://example.com` | It prints a short code |
+   | 2    | Open the short link in a browser      | example.com opens      |
+   | 3    | Run `linkctl stats <code>`            | It prints `clicks: 1`  |
+   ```
+
+   Tests are numbered from J1, and steps from 1. `Cards:` names only tickets of that
+   Epic, or of the project on the last QA card. Nothing else stands under
+   `## Journeys`, no note and no code block. A `|` inside a cell is `\|`, which is
+   `\\|` in the JSON.
+
+   Write the tests in the grill: once the tickets are settled, one round proposes
+   them in full, one numbered question for each test. Each test is one path that a
+   user takes through several tickets.
+   - **Start** says what is there before step 1, so that a stranger can set it up.
+   - **Do** is one action: the exact command, address, button or text typed.
+   - **Expect** is what is seen then, word for word. When the value can't be known
+     before, say what it looks like, such as *a code of 6 letters*.
+
+   Ask about every vague word, the user's or your own: *works*, *correctly*,
+   *properly*, *as expected*, *successfully*, *fast*, *test that*, *check that*,
+   *etc.* Ask what exactly is done, or what exactly is seen, and propose the answer.
+~~~~
+
+**Block G, sections 3 and 4 whole,** lines 253-296:
+~~~~markdown
+## 3. The "go"
+
+Run `tree-check --json '{"initiative":"#1"}'`. It changes nothing, and looks at the
+tree with the code that will build it:
+
+- `problems`: put each right on its card, and run it again until there are none.
+- `neverStart`, once there are no problems: these cards wait for each other for
+  ever. Correct their `blocks` links with the user, who removes a wrong one in
+  Kaneo, and run it again.
+- `order`: the order in which temper builds the cards.
+
+Then show the user:
+
+1. what they get, from the Initiative;
+2. the tree, in this form, with what each card waits for:
+
+   ```
+   KAN-1 Short links (Initiative)
+     KAN-2 Say how to start and try the app (Chore, docs-only)
+     KAN-3 Foundations (Epic) after KAN-2
+       KAN-4 Bring the gates up to standard (Story)
+     KAN-5 Links (Epic) after KAN-2, KAN-3
+       KAN-6 Add a link (Story)
+       KAN-7 Open a link (Story) after KAN-6
+       KAN-8 QA: e2e test of Links (QA) after KAN-6, KAN-7
+     KAN-9 Record the architecture (Chore, docs-only) after KAN-2, KAN-3, KAN-5
+     KAN-10 QA: e2e test of the whole project (QA) after KAN-2, KAN-3, KAN-5, KAN-9
+   ```
+
+3. the tests of each QA card in full, as the go approves them too;
+4. what the user has to do: merge the pull request of `Say how to start and try the
+   app`, when the tree has it, as Claude Code loads that file and nothing else
+   starts before; run the tests of the QA cards, and answer the Spikes, for now
+   (*What temper builds today*, at the top); merge the last pull request.
+
+Then ask once: *Go?* A no says what to change: change it, and come back here.
+
+On yes, run `go --json '{"initiative":"#1"}'`, with the Initiative's ref. It
+moves every Backlog card in the Initiative's tree to Ready, and every card of
+temper's that blocks one there, then the Initiative to In Progress, last. Only
+this Initiative's tree moves: the board's other cards stay where they are. If
+`go` fails part way, run it again: it moves only what is left.
+
+Done when the tree is Ready and the Initiative is In Progress.
+
+## 4. After the go
+
+The command ends here. Tell the user:
+
+- **Building:** the Architect designs the project first, on the Initiative. Then
+  temper builds the tickets one by one. Each gets a small pull request into the
+  project's branch, and temper merges it.
+- **The end:** once every card is Done, temper opens one pull request to main. Only
+  the user merges it. temper doesn't read comments on it yet: for a change, make a
+  card in Ready under the Initiative.
+- **Following along:** `temper status` on the VM shows the current card and
+  phase, the queue, open PRs, Blocked and Paused cards; `temper logs` follows the
+  events as they come.
+- **Blocked cards:** a Blocked card holds up only what waits for it. Its note says
+  what to do. An Epic or an Initiative in Blocked holds up every card below it.
+- **Pausing:** with the `Paused` label on the Initiative, temper finishes the card
+  it is building, and then builds and merges nothing in this project until the
+  label is removed. `temper pause` on the VM pauses every project.
+- **Follow-ups:** a comment on a Done card becomes a follow-up card in Backlog,
+  outside the project. Put it under the Initiative to have it built with the rest.
+- **Scope:** small edits go straight on the board; a scope change goes through a
+  re-grill, recorded on the Initiative. Cards In Progress or later are never
+  changed mid-build.
+
+Done when the user has been told what happens to the tree and how to follow it.
+~~~~
+`Ruling:` no verb to take a link away. It happens rarely, and the user does it in Kaneo (that Kaneo's page has a button for it was not checked).
+
+**`skills/project-card/SKILL.md`**, lines 75-76 (the paragraph "Too big for one card"): `say so, say what happens to a tree today (*What temper builds today*), and ask once:` becomes `say so, and ask once:`. The rest holds.
+
+**`commands/work.md`**, the paragraph "Whenever you name `/temper:project`":
+~~~~markdown
+For research, add that temper can't answer a Spike yet: the watcher moves the card
+to Blocked, and the card says what the user can do.
+~~~~
+
+**`skills/work-refactor/SKILL.md`**, lines 46-48: `Stop, and recommend /temper:project, which plans it as an Initiative with Chores for the watcher to build.` The sentence "Say in the same message ..." goes.
+
+**`commands/setup.md`**, lines 235-240. The first sentence stays, as a test reads it. Then:
+~~~~markdown
+   The file says how to start and reach the product: temper's QA role follows it
+   for that. The user writes it; setup doesn't. Point them to the example under
+   "Set up a repo" in temper's README. For a whole project, `/temper:project` plans
+   a first card that writes it.
+~~~~
+
+`skills/kinds/SKILL.md`: nothing is wrong in it.
+
+#### 4.3 The README
+
+**Lines 779-822,** `#### What temper builds today`: the table, "A Bug" and "A Chore" stay. The first paragraph and the list from "temper doesn't build these:" become:
+~~~~markdown
+temper builds a single card into a pull request to main, and [a whole project](#how-a-project-is-built)
+into one pull request for all its cards. A card's type decides who works on it:
+~~~~
+~~~~markdown
+temper doesn't build these:
+
+- **A Spike** goes to Blocked until TEMPER-154, research cards. The card says what you can do
+  until then.
+- **A QA card** goes to Blocked until the second part of TEMPER-110, testing a project. You run its
+  tests yourself until then.
+- **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
+  the card says to give it a label.
+- **An Epic that is not directly under an Initiative** goes to Blocked with its cards unbuilt. The
+  card asks you to put it under one.
+
+TEMPER-110 and the other numbers like it in these docs are cards on temper's own board,
+which you can't open. Each is work on temper that isn't done yet:
+
+- TEMPER-1: a sandbox for the team's sessions
+- TEMPER-110: its second part, testing a project
+- TEMPER-154: research cards, so that a Spike gets its answer
+~~~~
+
+**A new section,** right before `#### Docs-only Chores`:
+~~~~markdown
+#### How a project is built
+
+You plan a project with [`/temper:project`](#an-initiative-tree). One "go" then starts all of it.
+
+```
+ Go
+  ▼
+ The Architect designs the whole project
+  ▼
+ Each ticket: its own small design, built and tested by the team,
+ its own small pull request, which temper merges into the project branch
+  ▼
+ The last ticket of an Epic is Done ──► the Epic's QA card: its e2e tests
+  ▼
+ Everything else is Done ──► the last QA card: all e2e tests again
+  ▼
+ One last pull request to main ──► you merge it
+```
+
+| Card | What it does |
+|---|---|
+| Initiative | The whole project. Its design is attached to it, and so is the last pull request |
+| Epic | A group of tickets. temper never builds it. It is Done when all its cards are |
+| Story, Improvement, Bug, Chore | A ticket. The same people build it as [a single card](#what-temper-builds-today) |
+| QA card, `type:qa` | Tests the tickets of its Epic together. An Epic with one ticket has none |
+| The last QA card | Directly under the Initiative. Stands for the tests of every Epic, run once more at the end |
+
+**For now, you run the tests.** temper can't run a QA card until the second part of TEMPER-110,
+testing a project. The card goes to Blocked when its turn comes. Do its steps on the project
+branch, then move it to Done. On the last QA card, do the steps of every Epic's QA card again.
+
+**The project branch** is `project/<ticket>-<slug>`, made from main. Each ticket starts from it, so
+it has the work of the tickets before it. Where these docs say main, read the project branch for a
+ticket of a project. After each ticket temper brings the newest main into it, once the gates pass
+on the two together. When they don't go together, temper makes a Chore for it, and the team
+settles it. temper never merges anything into main.
+
+**What waits for what:**
+
+- A ticket waits for the cards that block it, and for those that block its Epic.
+- A QA card waits for every other card beside it. A card of your own without a `type:` label counts
+  too: temper never builds it, so move it to Done or take it out of the project.
+- A Blocked ticket holds up only what waits for it. The rest of the project goes on.
+- An Epic or an Initiative in Blocked holds up every card below it.
+- With the label `Paused` on the Initiative, temper finishes the card that it is building. Then it
+  builds nothing and merges nothing in the project until you take the label off. On an Epic, the
+  label does the same for the cards in it.
+
+**When you are asked.** The card goes to Blocked and [says what you can do](#when-a-card-stops):
+
+| Where | When |
+|---|---|
+| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open, or its checks stay red after two fixes. main itself is broken |
+| Epic | It has no cards, or it is not directly under an Initiative |
+| QA card | temper can't read its tests, or it isn't linked to all that it tests. For now also when its turn has come |
+| Ticket | As on any card. Also when it can't follow the project's design |
+
+One thing waits in In Review instead: the small pull request of a ticket that changes what Claude
+Code loads, in `.claude/` or `.mcp.json`. You merge that one, into the project branch. In a repo
+without a [QA file](#set-up-a-repo), the first ticket writes that file, so you do this once near the
+start. `.claude/temper.md` is not one of these.
+
+**The last pull request** opens when every card of the project is Done. It says what you get, and
+lists each ticket with its small pull request, the bugs fixed on the way and what the reviews left
+open.
+
+- The Initiative moves to In Review once GitHub's checks are green. Merge the pull request, and it
+  moves to Done. Close it, and it moves to Backlog.
+- temper doesn't read comments on it yet. For a change, make a card in Ready under the Initiative.
+- While a card of the project is not Done, the pull request is a draft and the Initiative is in In
+  Progress. So it is after a new card of yours, a conflict with main, or red checks. For red checks
+  temper makes a Bug card. After it, the last QA card has its turn again.
+~~~~
+
+**`### Before you run the watcher`** (line 544), one more point after "Turn on branch protection":
+~~~~markdown
+- **Let temper merge into project branches.** In each repo's settings on GitHub, keep both "Allow
+  squash merging" and "Allow merge commits" on. temper squashes a ticket into its project's branch,
+  and keeps main's history with a merge commit. A rule on `project/**` that asks for a pull request,
+  a review or a linear history stops it.
+~~~~
+
+**Lines 493-516,** `#### An Initiative tree`. Link to this heading and never to `#temperproject`: two headings give that name, and a test refuses it.
+~~~~markdown
+#### An Initiative tree
+
+For work bigger than one card: an Initiative, its Epics and their cards. temper builds it
+[as one project](#how-a-project-is-built).
+
+1. **The grill.** The Initiative sits in Grilling with the grill record and is
+   labelled `kind:<kind>`; the draft cards appear in Backlog as you go.
+2. **The design.** A new app, a wide refactor, or a feature that changes the data
+   model, a public API or a cross-module interface gets a design step first: a
+   `## Design` section on the Initiative and an explicit "Design OK?". temper's Architect
+   starts from it. The project's last ticket, `Record the architecture`, writes
+   `docs/architecture.md` and any ADRs from what was built.
+3. **The tests.** Each Epic with more than one ticket gets a QA card, and the project gets one
+   last one. The grill writes their tests with you, step by step: what is done, and what is
+   seen. It asks about every vague word.
+4. **The "go".** The command checks the tree with temper's own code, and shows you the cards, their
+   order and the tests. You approve all of it once. The cards move to Ready and the Initiative to
+   In Progress, and the command ends there.
+
+A wide refactor is planned here as Chores: add the new shape beside the old, move
+callers in batches, delete the old.
+
+A new app's first epic is Foundations, whose first card brings the `Gates:` line
+up to standard. An existing repo gets that Story too when its `Gates:` line falls
+short. A repo without a [QA file](#set-up-a-repo) gets a card before that which writes one.
+You merge its pull request.
+~~~~
+`Ruling:` nothing about "restart" or "a new computer" in the new section: the README's own section on that holds for tickets too.
+
+#### 4.4 Every wrong sentence
+
+`B` = replaced by a block above. The rest: what it must say.
+
+| File, line | Says | Must say |
+|---|---|---|
+| `commands/project.md` 17-24 | no Epic, Initiative or card in one until TEMPER-110 | B (A) |
+| 86-87 | "temper builds only single cards today, and no Spikes" | B (B) |
+| 143-145 | `Record the design` holds the Chores back | B (C) |
+| 154-164 | the first card records the design | B (D) |
+| 172 | the Initiative has a "wrap-up" | B (E) |
+| 173 | the Epic holds child stories and test results | B (E) |
+| 184-186 | no `type:qa` | B (E) |
+| 207-208 | Foundations blocks "every feature epic" | B (step 6) |
+| 255-264 | links to the Epics only, `Record the design` | B (step 8, G) |
+| 266-267 | what the watcher will do | B (G) |
+| 281-282 | nothing is built, no pull request | B (G) |
+| 286-287 | Paused: "build nothing more" | B (G): merges wait too |
+| 289-290 | a Blocked card pauses the whole project | B (G) |
+| 291 | a follow-up card in Backlog | B (G): outside the project |
+| `project-card/SKILL.md`, "Too big for one card" | what happens to a tree today | B |
+| `commands/work.md`, §2 | "only single cards today ... will not build them yet" | B |
+| `work-refactor/SKILL.md` 46-48 | the watcher will not build that Initiative yet | B |
+| `setup.md` 239 | "The user writes it" | B: a project plans a card for it |
+| `README.md` 320 | "The watcher cannot build an Initiative yet" | The sentence goes. Before it: `which plans it as an Initiative with Chores for [the watcher to build](#how-a-project-is-built).` |
+| 393-394 | "Merging them is always yours. Today it builds single cards, and no Initiatives or Spikes" | `Merging into main is always yours. It builds [single cards and whole projects](#what-temper-builds-today), but no Spikes yet.` |
+| 495-508 | nothing in a tree is built, `Record the design` | B |
+| 734 | "built from main, which doesn't have the sub-ticket's code" | Holds, by the new sentence on main and the project branch |
+| 762-763 | Paused: nothing more is built | `Add the Paused label to an Initiative: temper finishes the card that it is building, then builds and merges nothing more of that project until you remove it. temper pause pauses every project.` With the code marks as now |
+| 774-776 | "a comment on a Done card becomes a follow-up card" | add: `It is outside any project. Put it under the Initiative to have it built with the rest.` |
+| 781-782, 804-819 | single cards only, "no wrap-up" | B |
+| 834-838 | `docs-only`: "You add it by hand", "temper never puts the label on a card" | `You add it by hand ... Only in an Initiative tree does /temper:project add it, on the cards that write docs. The watcher never puts the label on a card or takes it off.` |
+| 1209-1218 | `.scratch/` back "as it is on main", `git fetch origin HEAD` | after the command: `For a ticket of a project, put the project branch in place of HEAD in the first line, such as git fetch origin project/KAN-1-ship-it: the project's design has to stay there. NEEDS YOU gives the command with the right branch.` |
+| 1274 | "temper never closes or merges a pull request." | `temper never closes a pull request, and merges only a project's small ones, into the project branch. On all others it notices what you do:` then as now |
+| 1337-1338 | a project is not built, no pull request | `**A project** gets a branch, project/<ticket>-<slug>, from main. Its tickets branch from it, and their pull requests go into it. temper merges those as one commit each. [One pull request](#how-a-project-is-built) takes the whole project to main.` |
+| 1357-1358 | "A Blocked card pauses its project" | `**A Blocked card holds up only what waits for it.** The rest of its project goes on, and the Initiative stays where it is.` |
+| 1359 | "Merging is yours." | `**Merging into main is yours.**`, then as now |
+| 1371-1372 | "can never merge to a protected main" | right, stays |
+| 1735-1745 (picture) | "blocks a Spike or a tree for now" | `The watcher builds the card or the whole tree<br/>and blocks a Spike or a QA card for now` |
+| 1760 (picture) | "A single card that isn't a Spike" | `temper builds this card,<br/>and the repo is ready?` |
+| 1771-1778 (picture) | every green pull request goes to the user | new node `into["A project's ticket: temper merges it<br/>into the project branch, and it is Done"]:::temper`, `ci -- "green or no CI, a project's ticket" --> into --> next`, and the present arrow says `green or no CI, into main` |
+| 1797 | "none until TEMPER-110" | `project/<ticket>-<slug>, and feat/<ticket>-<slug> for each ticket` |
+| 1800 | "nothing until TEMPER-110" | `the watcher's team, ticket by ticket; the QA cards by you until the second part of TEMPER-110, testing a project` |
+| 1801 | tree, review seats: — | `as one card, for each ticket` |
+| 1802 | tree, fixes return to the gates: — | `yes` |
+| 1803 | "cards on the board" | `one pull request for the whole project` |
+| 1903-1905 | "The watcher can't build them until TEMPER-110" | the sentence goes |
+| 1952 | "never merges a pull request into the default branch" | right, stays |
+
+Lines 865, 874, 1170, 1228-1236 and 1353 say main for a single card. The one sentence in the new section covers them.
+
+#### 4.5 Tests
+
+Each can fail: the first four are red today.
+
+**`test/tree-check.test.ts`** (new)
+1. The tree shown in section 3 of `commands/project.md` is planned right. The test reads its lines (`KAN-n title (type, label) after …`, two spaces for each level) into cards, with the example of a QA card's tests on KAN-8, its `Cards:` line changed to KAN-6 and KAN-7, a `## What you get` on KAN-1, and one criterion on each ticket. No problem, `neverStart` empty, the order KAN-2, 4, 6, 7, 8, 9, 10. *This is the test that the text and the code agree.*
+2. The same tree without KAN-10, without KAN-8, and with KAN-10 linked to nothing: the problem is on the right card, with a step.
+3. A card that blocks its own Epic, and a ticket that waits for its Epic's QA card: no problem, and `neverStart` names them.
+4. A ticket without criteria, a Story with `docs-only`, and an Initiative without `## What you get` are named. A Spike without criteria is not.
+5. A blocker outside the project holds nothing up here.
+6. The cards given in are not changed.
+
+**`test/board.test.mjs`**: the verb `tree-check` on the fake Kaneo gives the problems and sends only `GET`. Another card than an Initiative: exit 1 with the words. `card-create` with `"type":"qa"` and a parent gives the label `type:qa` (today only the other types are used).
+
+**`test/skills-text.test.mjs`**, new
+1. `exampleWith(command('project'), '## Journeys')`, trimmed, is `JOURNEYS_EXAMPLE` letter by letter, and `journeysOf` reads it.
+2. The QA file in the command starts with `---`, `name: qa`, a description and `---`.
+3. The step on the QA cards asks about each vague word in the list, and `tree-check` stands before *Go?*.
+4. `TEMPER-110` in a shipped file always follows "second part of" within the same sentence, or stands in the README's list of numbers. One look over all files, as for TEMPER-129. No shipped file has `Record the design`, `single cards today` or `pauses its project`.
+5. The README's section on projects names each card type of `LABELS` that belongs in a tree, `Paused`, "Allow merge commits" and "doesn't read comments".
+
+**Changed there**
+
+| Test (name) | Change |
+|---|---|
+| "project makes the gates card ... and Record the design a Chore" | `Record the architecture`; the rest holds |
+| "project asks Design OK? before drafting cards, and records the design first" | "... and records the architecture last": the Chore has `docs-only` and is "the tree's last ticket" |
+| "project says once which cards temper builds and which not yet ..." | the new words: a whole tree is built, a Spike until TEMPER-154, a QA card until the second part. The two numbers still stand only there. The line on `Grill it as an Initiative tree instead?` without *What temper builds today* |
+| "the README tells who builds each card type ..." | plus the line on the QA card |
+| "whoever is sent to /temper:project hears at once that only single cards are built today" | becomes "whoever is sent there with research hears that temper can't answer a Spike yet", for `work` and `project`. The look at `work-refactor` goes |
+| "setup says what a missing QA skill does ..." | unchanged, still green |
+
+`test/project.test.ts` does not change (F12).
+
+**`test/watch-project-without-qa-file.test.mjs`** (new, the running watcher): a project in a repo without a QA file. Its first ticket, a docs-only Chore, writes the file: one pull request into the project branch, in In Review, not merged by temper in five polls, and the next ticket doesn't start. The user merges it: the Chore is Done and the Story starts. *Each half is tested today, but not the join, that a file on the project branch is enough for the next ticket.*
+
+#### 4.6 Building it
+
+One helper, three commits, each green alone, after task 5a (it needs `whatYouGetIn`):
+1. `feat(TEMPER-110): check a tree before the go`: `lib/tree-check.ts`, the verb, their tests but the first one.
+2. `feat(TEMPER-110): plan QA cards and say how a project is built`: the command, the skills, `setup.md`, with their tests, and test 1 of `tree-check.test.ts`.
+3. `docs(TEMPER-110): tell how a project is built`: the README with its tests, and the watcher test.
+
+After task 5b, read once more the four sentences of the README section that tell of its work: main coming in, the Chore, the Bug card for red checks, "after two fixes".
+
+No role's text changes, so no eval prompt changes. CI's fit of the test jobs has two files more.
+
+**Not proven here:** that Kaneo shows the QA file's code block inside a card unchanged (the live test sees it, when one of its repos has no QA file: worth adding to box 2), and that a model follows step 9 as meant. There is no eval for commands. `Ruling:` none is added: `tree-check` catches what goes wrong in form, and the user reads the tests at the go.
+
+### 5. Added lines of code, without tests
+
+| File | Lines |
+|---|---|
+| `lib/tree-check.ts` | 90 |
+| `lib/bin/temper-board.ts` | 8 |
+| `scripts/` | 0 |
+| **Total** | **about 100** |
+
+The plan had 0 for this task. Texts: the command grows by about 60 lines, the README by about 85.
