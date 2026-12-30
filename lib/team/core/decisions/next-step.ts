@@ -7,7 +7,7 @@ import { bugStep, rootCauseIn } from './bug-steps.ts';
 import { builtAsIn, ofThisRoute, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import { docsOnlyStep } from './docs-only-steps.ts';
-import { docsCriteriaFor, hasDocsToAnswer } from './docs-to-answer.ts';
+import { criteriaOfTechWriter, docsCriteriaFor, hasDocsToAnswer } from './docs-to-answer.ts';
 import {
   changedNothing,
   droppedTasks,
@@ -201,9 +201,11 @@ function cardFixStep(tasks: readonly PlanTask[], progress: Progress): Step | nul
 function fixOrReviewStep(progress: Progress, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const { events } = progress;
   const built = lastRound(events, 'engineer', task);
-  const failure = ofThisRoute(events, lastFailureToFix(events, task));
+  const ofTechWriter = criteriaOfTechWriter(progress);
+  const failure = ofThisRoute(events, lastFailureToFix(events, task, ofTechWriter));
   if (failure !== null && isFixOwed(failure, built)) {
-    const fix = engineerStep(events, task, choose, (round) => fixNote(failure.event, 'engineer', round));
+    const noteFor: NoteForRound = (round) => fixNote(failure.event, 'engineer', round, ofTechWriter(failure.at));
+    const fix = engineerStep(events, task, choose, noteFor);
     return stepAfterFailure(progress, judgeOf(failure.event), fix);
   }
   if (built === null || isLater(lastRound(events, 'reviewer', task), built)) return null;
@@ -265,7 +267,7 @@ function docsStep(progress: Progress): Step | null {
   const written = ofThisRoute(events, lastRound(events, 'tech-writer', 'card'));
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
-  const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
+  const failures = tested !== null && isLater(tested, written) ? docsFailuresIn(progress, tested) : [];
   const last = written.round.handoff;
   if (failures.length > 0) {
     const fix = cardStep(events, 'tech-writer', (round) => docsFailedNote(failures, last, round));
@@ -277,6 +279,10 @@ function docsStep(progress: Progress): Step | null {
   }
   const again = cardStep(events, 'tech-writer', (round) => ownFindingsNote(last, round));
   return toldOfMovedWork(events, 'tech-writer', again);
+}
+
+function docsFailuresIn(progress: Progress, { at, round }: PlacedRound): string[] {
+  return qaFailures(round.handoff, criteriaOfTechWriter(progress)(at)).docs;
 }
 
 function qaStep(events: Events): Step | null {

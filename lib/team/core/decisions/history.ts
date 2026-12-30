@@ -97,6 +97,8 @@ export type Progress = { plan: Plan | null; events: readonly CardEvent[] };
 export type PlacedRound = { at: number; round: AcceptedRound };
 export type FailedWork = RoundEvent | LandingFailed;
 export type PlacedFailure = { at: number; event: FailedWork };
+// The ids of the criteria that were the Tech writer's in the QA round at that place in the events.
+export type OfTechWriter = (testedAt: number) => readonly string[];
 
 export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound[] {
   return events.flatMap((event, at) =>
@@ -248,16 +250,22 @@ export function isSentUp({ handoff }: Pick<AcceptedRound, 'handoff'>): boolean {
   return handoff.fields[OUTSIDE_DESIGN.key] !== undefined;
 }
 
-export function lastFailureToFix(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {
-  const failures = events.flatMap((event, at) => (isFailureToFix(event, task) ? [{ at, event }] : []));
+export function lastFailureToFix(
+  events: readonly CardEvent[],
+  task: TaskRef,
+  ofTechWriter: OfTechWriter,
+): PlacedFailure | null {
+  const failures = events.flatMap((event, at) =>
+    isFailureToFix(event, task, () => ofTechWriter(at)) ? [{ at, event }] : [],
+  );
   return failures.at(-1) ?? null;
 }
 
-function isFailureToFix(event: CardEvent, task: TaskRef): event is FailedWork {
+function isFailureToFix(event: CardEvent, task: TaskRef, ofTechWriter: () => readonly string[]): event is FailedWork {
   if (event.kind === 'landing-failed') return task === 'card';
   if (event.kind !== 'round' || event.handoff.task !== task) return false;
   const { handoff } = event;
-  return handoff.role === 'qa' ? qaFailures(handoff).product.length > 0 : isFailing(handoff);
+  return handoff.role === 'qa' ? qaFailures(handoff, ofTechWriter()).product.length > 0 : isFailing(handoff);
 }
 
 // The Engineer's rounds since the last clean review: an older fix is reviewed already.

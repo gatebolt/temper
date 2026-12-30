@@ -25,11 +25,11 @@ export function isAfterCodeFinding(events: Events): boolean {
 export function docsOnlyStep(events: Events): RoleStep | AskUser | null {
   const written = lastRound(events, 'tech-writer', 'card');
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
-  const failure = lastFailureToFix(events, 'card');
+  const failure = lastFailureToFix(events, 'card', () => []);
   if (failure !== null && isLater(failure, written)) {
     const judge = judgeOf(failure.event);
     if (whatNow(events, judge, 'card') === 'ask-user') return askAfterFailures(events, judge);
-    return cardStep(events, 'tech-writer', (round) => fixNote(failure.event, 'tech-writer', round));
+    return cardStep(events, 'tech-writer', (round) => fixNote(failure.event, 'tech-writer', round, []));
   }
   const last = written.round.handoff;
   const needsCode = isFailing(last);

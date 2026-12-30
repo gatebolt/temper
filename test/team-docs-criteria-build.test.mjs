@@ -24,6 +24,13 @@ const DOCS_WRITTEN = session(writeFile('README.md', '# a repo\n\n## Export\n\nPr
 const qaPasses = (...more) => session(report(0,
   ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none'],
   ['criteria:\n', ['criteria:', ...more, ''].join('\n')]));
+const C3_FAILS = 'C3 fail — the readme does not say where Export is';
+const SHOT_OF_C3 = `.scratch/${SLUG}/qa/c3-readme.png`;
+const QA_FAILS_C3 = session(writeFile(SHOT_OF_C3, 'png'), report(0,
+  ['C2 fail', 'C2 pass'], ['criteria:\n', `criteria:\n- ${C3_FAILS}\n`], ['.scratch/export-csv/qa/c2-split-column.png', SHOT_OF_C3]));
+const DOCS_FIXED = session(
+  writeFile('README.md', '# a repo\n\n## Export\n\nPress Export, above the table.'), commit('README.md'), report(ANSWERS_C3),
+);
 const WITH_DOCS_CRITERION = {
   'tech-lead card': givesC3(), 'tech-writer card': DOCS_WRITTEN, 'qa card': qaPasses('- C3 pass — the readme explains it'),
 };
@@ -71,6 +78,20 @@ describe('a card with a criterion that only docs can meet', { concurrency: 1 }, 
     assert.match(promptOf(t, 'tech-writer card'), /The plan gives you these criteria: C3\./);
     const [note] = notesOf(t, 'tech-writer card');
     assert.match(note, /^Criteria for you:\n[^]*\ncriteria:\n- C3 — README\.md — explain the export\nwhat to do: /);
+  });
+
+  test('that fails QA goes back to the Tech writer alone, and ends in review', async () => {
+    const t = await building({
+      ...WITH_DOCS_CRITERION,
+      'tech-writer card': [DOCS_WRITTEN, DOCS_FIXED],
+      'qa card': [QA_FAILS_C3, WITH_DOCS_CRITERION['qa card']],
+    }, { card: CARD });
+    await inReview(t);
+    assert.deepEqual(rolesThatRan(t), TEAM.toSpliced(-1, 0, 'tech-writer card', 'qa card'));
+    assert.equal(timesRan(t, 'engineer 1'), 1);
+    const [, afterQa] = notesOf(t, 'tech-writer card');
+    assert.ok(afterQa.includes(C3_FAILS), afterQa);
+    assert.equal(t.needsYou('s').length, 0);
   });
 
   test('has a secret in what the plan says of it redacted in the note', async () => {

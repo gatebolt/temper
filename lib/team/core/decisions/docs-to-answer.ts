@@ -1,11 +1,22 @@
-import { isSameAs } from '../docs-criteria.ts';
+import { idsOf, isSameAs } from '../docs-criteria.ts';
 import { docsAnswersIn, unansweredIn } from '../roles/docs-answers.ts';
 import type { DocsCriterion, Role } from '../types.ts';
-import type { CardEvent, PlacedRound, Progress } from './history.ts';
+import { roundsOf, type CardEvent, type OfTechWriter, type PlacedRound, type Progress } from './history.ts';
 import { docsCriteriaThatCount } from './pieces.ts';
 
 export function docsCriteriaFor(role: Role, progress: Progress): readonly DocsCriterion[] {
   return role === 'tech-writer' ? docsCriteriaThatCount(progress) : [];
+}
+
+// Those that the plan gives them now, and those that they had answered before QA: a decision can move a failed criterion
+// to a new task, and its old failure is still not for the Engineer.
+export function criteriaOfTechWriter(progress: Progress): OfTechWriter {
+  const given = idsOf(docsCriteriaThatCount(progress));
+  const written = roundsOf(progress.events, 'tech-writer', 'card');
+  return (testedAt) => {
+    const answered = written.findLast(({ at }) => at < testedAt)?.round.handoff;
+    return answered === undefined ? given : [...given, ...idsOf(docsAnswersIn(answered))];
+  };
 }
 
 // Whether the plan gives the Tech writer more than their last report answers.

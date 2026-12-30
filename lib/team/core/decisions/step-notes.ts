@@ -40,10 +40,15 @@ export type AskUser = {
 };
 type RedCi = Extract<LandingFailure, { reason: 'ci-failed' }>;
 
-export function fixNote(failed: FailedWork, to: 'engineer' | 'tech-writer', round: number): Note {
+export function fixNote(
+  failed: FailedWork,
+  to: 'engineer' | 'tech-writer',
+  round: number,
+  ofTechWriter: readonly string[],
+): Note {
   if (failed.kind === 'landing-failed') return landingNote(failed.failure, to, round);
   const { handoff } = failed;
-  if (handoff.role === 'qa') return qaFailedNote(to, qaFailures(handoff).product, [], round);
+  if (handoff.role === 'qa') return qaFailedNote(to, qaFailures(handoff, ofTechWriter).product, [], round);
   return findingsNote(handoff, to, blockingIn(handoff.findings), round);
 }
 
@@ -183,7 +188,7 @@ function openLines(failed: FailedWork): string[] {
   if (failed.kind === 'landing-failed') return landingLines(failed.failure);
   const { handoff } = failed;
   if (handoff.role !== 'qa') return blockingIn(handoff.findings).map(findingLine);
-  const { product, docs } = qaFailures(handoff);
+  const { product, docs } = qaFailures(handoff, []);
   return [...product, ...docs];
 }
 
