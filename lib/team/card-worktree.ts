@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
+import { isCardWorktree, worktreeEntry } from '../clone-worktrees.ts';
 import { withTrailers } from '../conventional.ts';
-import { isCardWorktree, worktreeEntry } from '../land.ts';
 import { IGNORE_NESTED_CHANGES, runGit, safeGit, ticketBranches, userIdentity } from '../safe-git.ts';
 import { slugOf } from '../watch/project-branch.ts';
 import { committedFile } from './card-branch.ts';

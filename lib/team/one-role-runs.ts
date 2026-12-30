@@ -1,5 +1,5 @@
 import type { Card } from '../board.ts';
-import { deleteBranch, removeDetachedWorktree, removeWorktree } from '../land.ts';
+import { deleteBranch, removeDetachedWorktree, removeWorktree } from '../clone-worktrees.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import type { Advance, Build } from './build.ts';

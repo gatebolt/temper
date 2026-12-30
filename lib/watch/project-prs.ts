@@ -3,7 +3,7 @@ import { withTrailers } from '../conventional.ts';
 import type { GitHost } from '../githost/github.ts';
 import { DraftsUnavailable, HostError, refusedUnlessOutOfReach, stderrOf } from '../githost/host-error.ts';
 import type { FoundPr } from '../githost/pull-requests.ts';
-import { hasPrLine, numberInPrLine, recordPr } from '../land.ts';
+import { hasPrLine, numberInPrLine, recordPr } from '../pr-line.ts';
 import { isNoLongerTeamsDraft, leaveToUserFromNowOn, prStore, type PrRecord, type PrStore } from '../prs.ts';
 import { endedNote } from '../pull-request-end.ts';
 import { continueStory } from '../team/card-ticket.ts';

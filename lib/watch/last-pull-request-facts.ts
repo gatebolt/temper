@@ -1,7 +1,8 @@
 import type { Card } from '../board.ts';
 import { prTitle, withTrailers } from '../conventional.ts';
+import { sectionText } from '../description.ts';
 import { redact } from '../events.ts';
-import { numberInPrLine, sectionText } from '../land.ts';
+import { numberInPrLine } from '../pr-line.ts';
 import { lastPullRequestText, whatYouGetIn, type ProjectTicket } from '../team/core/project/last-pull-request.ts';
 import { isBugMadeByTemper } from '../team/core/project/made-cards.ts';
 import { qaCardOf, ticketsBelow } from '../team/core/project/tree.ts';
