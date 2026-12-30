@@ -22,6 +22,9 @@ afterEach(stopWatchers);
 const remoteOf = (t, repo = 'o/app') => t.repos[repo].remote;
 const inRemote = (t, ...args) => git(['--git-dir', remoteOf(t), ...args]);
 const baseCommit = (t, branch) => inRemote(t, 'merge-base', branch, PROJECT);
+// As the roles are told to compare.
+const changedOn = (t, branch) =>
+  inRemote(t, 'diff', '--name-only', `${PROJECT}...${branch}`, '--', '.', ':(exclude).scratch').split('\n');
 const projectBranches = (t) => inRemote(t, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/project/');
 const recordOf = (t, key = 's') => prStore(join(t.state, 'prs.json')).get(t.tasks[key].id);
 const drafts = (t) => pullRequests(t).map(({ head, base }) => ({ head, base }));
@@ -51,7 +54,7 @@ test('a ticket of a project is branched from the project branch, and its draft o
   assert.deepEqual({ kind, base, phase }, { kind: 'project-ticket', base: PROJECT, phase: 'building' });
 });
 
-test("a ticket that waits for another has that one's work, and main is not in the comparison", async () => {
+test("a ticket that waits for another has that one's work and main's, and only its own is in the comparison", async () => {
   const second = story({ key: 'second', title: 'Import csv', parent: 'init', blockedBy: ['s'] });
   const t = await projectSetup({
     cards: [second],
@@ -69,7 +72,8 @@ test("a ticket that waits for another has that one's work, and main is not in th
   assert.deepEqual(rolesThatRan(t), [...TEAM, 'architect card']);
   assert.equal(baseCommit(t, SECOND_BRANCH), t.onRemote(`refs/heads/${PROJECT}`));
   const files = filesAt(t, SECOND_BRANCH);
-  assert.deepEqual(['lib/export/csv.ts', 'main-only.txt'].map((file) => files.includes(file)), [true, false]);
+  assert.deepEqual(['lib/export/csv.ts', 'main-only.txt'].map((file) => files.includes(file)), [true, true]);
+  assert.deepEqual(changedOn(t, SECOND_BRANCH), [NOTES]);
   assert.match(t.prompts().at(-1), /The card's branch lands on `project\/KAN-2-ship-it`\./);
 });
 
@@ -97,8 +101,11 @@ test('a ticket of a project goes on after a restart, on the same base', async ()
   await t.move('s', 'Ready');
   watch(t);
   await waitFor(() => rolesThatRan(t).length === 2, 'the Architect to go on');
-  await waitFor(() => baseCommit(t, BRANCH) === tip, 'the newest project branch in the ticket');
-  assert.equal(filesAt(t, BRANCH).includes('main-only.txt'), false);
+  const newest = () => t.onRemote(`refs/heads/${PROJECT}`);
+  await waitFor(() => newest() !== tip && baseCommit(t, BRANCH) === newest(), 'the newest project branch in the ticket');
+  const files = filesAt(t, BRANCH);
+  assert.deepEqual(['project.txt', 'main-only.txt'].map((file) => files.includes(file)), [true, true]);
+  assert.deepEqual(changedOn(t, BRANCH), [NOTES]);
   assert.deepEqual(drafts(t), [{ head: BRANCH, base: PROJECT }]);
   assert.equal(recordOf(t).base, PROJECT);
 });
