@@ -24,3 +24,6 @@
 | 20 | 5 | `rules-beyond-keys.ts:268`, `:270` | On a round about comments, "When you find nothing to change, ask the user" stands beside "Say no change when nothing must change". The first is only meant while no doc has changed | |
 | 21 | 5 | `roles/tech-writer.ts`, `commentsProblem` | A blocking finding beside a changed doc is accepted, though the rule says to change nothing. Nothing is lost | |
 | 22 | 5 | `walk-the-reports.ts` | PROGRESS lost, and `docs-only` put on a plain Chore after its build began: the team goes on, but the Architect and the Tech lead read that the Tech writer built it alone. A design as the first report could mean "not docs-only" | |
+| 23 | 5 | `walk-the-reports.ts`, `stepsUpTo` | PROGRESS lost or a rebase after the label came off, and the Architect first asked the Researcher: its first report has no design, so the card is left to the user with all of the team's work. It stops safely | |
+| 24 | 5 | `pull-request-replies.ts:39-50` | After comments from before the label came off, every Engineer's task posts a "changed" reply of its own on GitHub. Only rounds on the whole card should | |
+| 25 | 5 | `walk-the-chain.ts:65` | `{ ...LEFT_DOCS_ONLY, docsOnly: true }` says "left docs-only" where it means "started as docs-only". A constant of its own reads better | |
