@@ -1,4 +1,4 @@
-import { DOCS_SECTION, idsOf } from '../docs-criteria.ts';
+import { DOCS_SECTION, idsOf, isSameAs } from '../docs-criteria.ts';
 import { LEAVE_PLAN, type Plan, type PlanTask } from '../plan.ts';
 import { isQuestionAboutCard } from '../roles/answer.ts';
 import type { DocsCriterion, Note } from '../types.ts';
@@ -16,26 +16,34 @@ type Against = {
   progress: Progress;
 };
 
-// One problem at most for each criterion: the one that also settles the others once it is put right.
+// For each criterion only the problem that also settles the others once it is put right, which can be there for each new
+// file.
 export function docsOwnerProblems(after: Plan, against: Against): string[] {
   return idsOf(after.docsCriteria)
     .filter((id) => against.known.includes(id))
-    .flatMap((id) => ownerProblem(id, after, against) ?? []);
+    .flatMap((id) => ownerProblems(id, after, against));
 }
 
-function ownerProblem(id: string, after: Plan, { note, pieces, isSplitWrong, progress }: Against): string | null {
+function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, progress }: Against): string[] {
   const before = progress.plan?.docsCriteria ?? [];
-  // The Tech writer would be next, and the role that asked would never get its answer.
-  if (isQuestionAboutCard(note) && !idsOf(before).includes(id)) {
-    return `${id} is new for the Tech writer, but ${LEAVE_PLAN}`;
-  }
-  if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(linesOf(id, after.docsCriteria), before, pieces)) {
-    return `for the Tech writer: ${id} is of a piece that is not planned yet`;
+  const lines = linesOf(id, after.docsCriteria);
+  const added = isQuestionAboutCard(note) ? newForWriter(id, lines, before) : [];
+  if (added.length > 0) return added.map((what) => `${what} is new for the Tech writer, but ${LEAVE_PLAN}`);
+  if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(lines, before, pieces)) {
+    return [`for the Tech writer: ${id} is of a piece that is not planned yet`];
   }
   // As they were before the plan, since it must keep them so.
   const finished = finishedTasks(progress);
   const others = after.tasks.filter(({ n }) => !finished.some((task) => task.n === n));
-  return taskOwnerProblem(id, tasksThatOwn(finished, pieces), tasksThatOwn(others, pieces));
+  const problem = taskOwnerProblem(id, tasksThatOwn(finished, pieces), tasksThatOwn(others, pieces));
+  return problem === null ? [] : [problem];
+}
+
+// With a new criterion the Tech writer would be next, and the role that asked would never get its answer. Of a new file
+// nobody would tell the Tech writer.
+function newForWriter(id: string, lines: readonly DocsCriterion[], before: readonly DocsCriterion[]): string[] {
+  if (!idsOf(before).includes(id)) return [id];
+  return lines.filter((line) => !before.some(isSameAs(line))).map(({ file }) => `${id} — ${file}`);
 }
 
 function linesOf(id: string, docsCriteria: readonly DocsCriterion[]): DocsCriterion[] {

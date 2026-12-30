@@ -324,6 +324,23 @@ test('an answer about the whole card gives the Tech writer no criterion that the
   assert.deepEqual(ownerProblems(planWith(after.tasks, docsFor('C3', 'C4')), progress, aboutTask), []);
 });
 
+test('an answer about the whole card gives the Tech writer no new file for a criterion that is theirs', () => {
+  const progress = { ...FIRST_FINISHED, plan: planWith(PLAN_OF_THREE.slice(0, 2), docsFor('C3')) };
+  const files = ['README.md', 'CHANGELOG.md', 'docs/export.md'];
+  const after = planWith(
+    PLAN_OF_THREE.slice(0, 2),
+    files.map((file) => ({ ...X, id: 'C3', file })),
+  );
+  const isNew =
+    'is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer';
+  assert.deepEqual(ownerProblems(after, progress, ABOUT_CARD), [
+    `C3 — CHANGELOG.md ${isNew}`,
+    `C3 — docs/export.md ${isNew}`,
+  ]);
+  const aboutTask: Note = { ...ABOUT_CARD, about: { ...ABOUT_CARD.about, task: 2 } };
+  assert.deepEqual(ownerProblems(after, progress, aboutTask), []);
+});
+
 test('an answer about the whole card with a criterion that nobody covers is not told to cover it in the plan', () => {
   assert.deepEqual(readPlan(TASK_1, { ...AGAINST, note: ABOUT_CARD }), {
     refused:

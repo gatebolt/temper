@@ -24,7 +24,7 @@ export const PLAN_DOCS_RULE = [
   'A criterion that needs any code goes to a task. Never give one to both. Leave the section out when there is no such criterion.',
 ].join('\n\n');
 export const NO_NEW_DOCS_CRITERION_RULE =
-  'Give the Tech writer no new criterion either: leave the plan as it is, and put the work in your answer.';
+  'Give the Tech writer no new criterion or file either: leave the plan as it is, and put the work in your answer.';
 const DOCS_ANSWERS_RULE = [
   'Give each of them at least one line under criteria: the criterion, the doc that meets it, and where in that doc.',
   'The doc may be one that you did not change, when it met the criterion already.',

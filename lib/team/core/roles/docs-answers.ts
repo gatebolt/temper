@@ -5,12 +5,16 @@ import { isDocFile } from '../paths.ts';
 import type { DocsCriterion, DoneHandoff, KeyRule } from '../types.ts';
 import { blockingIn } from './field-checks.ts';
 
-export const DOCS_ANSWERS: KeyRule = {
+export const DOCS_ANSWERS = {
   key: 'criteria',
   shape: 'list',
-  required: { unlessGiven: [FINDINGS_KEY] },
   itemFormat: DOCS_CRITERION,
-};
+} as const;
+
+// Names the criteria, for the start message and for a report without the key.
+export function docsAnswersKey(given: readonly DocsCriterion[]): KeyRule {
+  return { ...DOCS_ANSWERS, required: { unlessGiven: [FINDINGS_KEY], items: idsOf(given) } };
+}
 
 export function docsAnswersIn({ fields }: DoneHandoff): DocsCriterion[] {
   return itemsOf(fields[DOCS_ANSWERS.key]).flatMap((item) => writtenDocsCriterion(item) ?? []);

@@ -32,7 +32,7 @@ You edit doc files only: Markdown files, and files under the docs and examples f
 
 You change no code, not even a comment. A code problem you notice is a finding for the Engineer. QA follows your docs to use the product, so a step that does not work there comes back to you.
 
-When a code problem keeps you from meeting one, report the finding and leave that criterion out.
+When a code problem keeps you from meeting one of your criteria, report the finding and leave that criterion out.
 
 ## Your questions
 

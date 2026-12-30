@@ -778,7 +778,8 @@ for (const [what, lines, reason, given] of [
   [
     'left out without any finding',
     [NOTHING],
-    'criteria is missing, expected "criteria:" then "- <criterion> — <doc file> — <what>" lines, unless you give findings',
+    'criteria is missing, expected "criteria:" then "- <criterion> — <doc file> — <what>" lines, for C3 and C4, unless you give findings',
+    docsNote(C3, { ...C3, file: 'CHANGELOG.md' }, { ...C3, id: 'C4' }),
   ],
   ['left out beside a minor finding', [NOTHING, ...MINOR], `criteria: ${NO_LINE}`],
   [

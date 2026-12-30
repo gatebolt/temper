@@ -15,7 +15,7 @@ import type {
   TextFormat,
 } from '../types.ts';
 import { COMMENTS, commentAnswersIn, commentAnswersProblem } from './comment-answers.ts';
-import { DOCS_ANSWERS, docsAnswersProblem } from './docs-answers.ts';
+import { docsAnswersKey, docsAnswersProblem } from './docs-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, COMMIT } from './field-checks.ts';
 
@@ -35,7 +35,8 @@ const ANSWERS_UNLESS_CODE: KeyRule = { ...COMMENTS, required: { unlessGiven: [FI
 const ANSWERS_WAIT = `${COMMENTS.key}: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again`;
 
 function keysFor({ docsOnly, note, retryNotes }: RoleContext): readonly KeyRule[] {
-  if (docsCriteriaIn(retryNotes).length > 0) return [DOCS_ANSWERS, ...KEYS];
+  const docsCriteria = docsCriteriaIn(retryNotes);
+  if (docsCriteria.length > 0) return [docsAnswersKey(docsCriteria), ...KEYS];
   return docsOnly && isAboutComments(note) ? [ANSWERS_UNLESS_CODE, ...KEYS] : KEYS;
 }
 

@@ -328,7 +328,7 @@ test('the Tech writer is told which criteria are theirs and how to answer them',
   assert.match(block, /Its first line is `Criteria for you:`\./);
   assert.match(
     block,
-    /^- criteria, required unless you give findings: .*"- <criterion> — <doc file> — <what>" lines$/m,
+    /^- criteria, required for C3 and C4, unless you give findings: .*"- <criterion> — <doc file> — <what>" lines$/m,
   );
   assert.match(block, /The plan gives you these criteria: C3, C4\. /);
   assert.match(block, /\ncriteria:\n- C3 — README\.md — /, 'the example has them');
@@ -850,7 +850,7 @@ test('a role with an answer has the same starting lines and keys as without, and
 });
 
 const NO_NEW_TASK =
-  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion either: leave the plan as it is, and put the work in your answer.';
+  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion or file either: leave the plan as it is, and put the work in your answer.';
 
 const NO_SPLIT =
   'Do not split the card for it either: when you change the plan, give 5 points at most, and leave split out.';

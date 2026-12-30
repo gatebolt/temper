@@ -121,7 +121,8 @@ export type HandoffFacts = {
 export type RoleContext = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'note' | 'retryNotes' | 'gates'>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
-export type KeyAbsence = { unlessGiven: readonly string[] };
+// `items`: what the key must answer.
+export type KeyAbsence = { unlessGiven: readonly string[]; items?: readonly string[] };
 export type KeyRule = {
   key: string;
   meaning?: string;

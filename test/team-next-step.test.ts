@@ -1180,6 +1180,18 @@ for (const [what, newPlan, answer] of [
   });
 }
 
+test('after a new plan, a Tech writer who answered in another doc than the plan names runs once more, and only once', () => {
+  const inOtherDoc: Outcome = { fields: { criteria: ['C3 — docs/export.md — it is there'] } };
+  const rounds = { ...PRODUCT_FAILS_TWICE, 'tech-writer card r1': inOtherDoc, 'tech-writer card r2': inOtherDoc };
+  const { order } = follow(WITH_C3, { rounds, newPlans: { 'tech-lead card r2': WITH_C3 } });
+  assert.deepEqual(
+    order.filter((name) => name.startsWith('tech-writer')),
+    ['tech-writer card r1', 'tech-writer card r2'],
+  );
+  assert.ok(order.indexOf('tech-writer card r2') > order.indexOf('tech-lead card r2'));
+  assert.equal(order.at(-1), 'land');
+});
+
 test('an answer that gives the Tech writer a second file does not put them before the role that asked', () => {
   const events = eventsBefore('check card r1', follow(WITH_C3));
   const asked = [...events, asks(roleAfter({ plan: WITH_C3, events }), 'tech-lead')];
