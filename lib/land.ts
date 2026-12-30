@@ -34,8 +34,9 @@ import type { CardStory } from './team/core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './team/failures.ts';
 import { makeBranchFromGithub } from './team/mirror-git.ts';
 import { kindOfPr, projectBranchIn } from './team/on-base.ts';
+import { branchInRebase } from './team/worktree-safety.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
-import { LABEL, LANDABLE } from './workflow.ts';
+import { isRunBranch, LABEL, LANDABLE } from './workflow.ts';
 import { prTitle, withTrailers } from './conventional.ts';
 import type { GitHost } from './githost/github.ts';
 import { HostError } from './githost/host-error.ts';
@@ -277,15 +278,19 @@ function openPrOf(host: GitHost, branch: string): Pr | null {
   return found?.state === 'OPEN' ? found : null;
 }
 
-// `isHalfMade`: a git that was killed while it made the worktree left this lock, and maybe no files.
+type WorktreeEntry = { folder: string; lines: string[] };
+
+// The lock of a git that was killed while it made the worktree, maybe before it had any files.
+const HALF_MADE = 'locked initializing';
+
 export function worktreeEntry(clone: string, branch: string): { folder: string; isHalfMade: boolean } | null {
   const entry = worktreeEntries(clone).find(({ lines }) => lines.includes(`branch refs/heads/${branch}`));
   return entry === undefined
     ? null
-    : { folder: entry.folder, isHalfMade: entry.lines.includes('locked initializing') };
+    : { folder: entry.folder, isHalfMade: entry.lines.includes(HALF_MADE) };
 }
 
-function worktreeEntries(clone: string): { folder: string; lines: string[] }[] {
+function worktreeEntries(clone: string): WorktreeEntry[] {
   const listed = git(clone, ['worktree', 'list', '--porcelain', '-z']).split('\0\0').map((e) => e.split('\0'));
   return listed.flatMap((lines) => {
     const folder = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
@@ -309,7 +314,17 @@ export function isCardWorktree(clone: string, folder: string): boolean {
 function detachedWorktreeIn(clone: string, slug: string): string | null {
   const entry = worktreeEntries(clone).find(({ folder, lines }) =>
     lines.includes('detached') && path.basename(folder) === slug && isCardWorktree(clone, folder));
-  return entry?.folder ?? null;
+  return entry === undefined || isOfUser(entry) ? null : entry.folder;
+}
+
+// One whose git folder can't be read may be the user's too.
+function isOfUser({ folder, lines }: WorktreeEntry): boolean {
+  if (lines.some((line) => /^locked\b/.test(line) && line !== HALF_MADE)) return true;
+  if (!existsSync(folder)) return false;
+  try {
+    const branch = branchInRebase(folder);
+    return branch !== null && !isRunBranch(branch);
+  } catch { return true; }
 }
 
 function trustedWorktreeOf(clone: string, branch: string): string | null {
@@ -324,7 +339,8 @@ export function removeWorktree(repo: RepoWithSteps, branch: string) {
   removeWorktreeFoundBy(repo, () => worktreeOf(repo.clone, branch));
 }
 
-// One on no branch, which `removeWorktree` can't find. A worktree in that folder that is on a branch stays.
+// One on no branch, which `removeWorktree` can't find. One that is on a branch, locked or in the middle of a rebase of
+// a branch of the user's stays.
 export function removeDetachedWorktree(repo: RepoWithSteps, slug: string) {
   removeWorktreeFoundBy(repo, () => detachedWorktreeIn(repo.clone, slug));
 }

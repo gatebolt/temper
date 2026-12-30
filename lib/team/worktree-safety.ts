@@ -29,6 +29,17 @@ export function refuseUnsafeWorktree(repo: ClonedRepo, worktree: MadeWorktree): 
   }
 }
 
+// Git says of a worktree in the middle of a rebase that it is on no branch.
+export function branchInRebase(folder: string): string | null {
+  const gitFolder = realpathSync(gitFoldersOf(folder).own);
+  for (const file of ['rebase-merge/head-name', 'rebase-apply/head-name']) {
+    if (lstatSync(path.join(gitFolder, file), { throwIfNoEntry: false }) === undefined) continue;
+    const [, branch] = /^refs\/heads\/(.+)$/m.exec(readInside(gitFolder, file, 4096).toString()) ?? [];
+    return branch ?? null;
+  }
+  return null;
+}
+
 export function readInside(worktree: string, file: string, mostBytes = Infinity): Buffer {
   const target = path.join(worktree, file);
   if (realpathSync(target) !== target) throw new Error(`${file} leads elsewhere through a symlink`);

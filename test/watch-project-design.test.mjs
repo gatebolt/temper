@@ -326,6 +326,24 @@ describe('the folder of a run that starts again', { concurrency: 1 }, () => {
     await t.move('init', 'Ready');
   };
 
+  function stopInRebase(folder, branch, backend) {
+    commitFiles(folder, { 'both.txt': 'one\n' });
+    git(['-C', folder, 'checkout', '-q', '--detach', 'HEAD~1']);
+    commitFiles(folder, { 'both.txt': 'two\n' });
+    const onto = git(['-C', folder, 'rev-parse', 'HEAD']).trim();
+    git(['-C', folder, 'checkout', '-q', branch]);
+    assert.throws(() => git(['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'rebase', backend, onto]));
+    assert.equal(git(['-C', folder, 'branch', '--show-current']).trim(), '');
+  }
+
+  const staysWithItsFiles = async (t) => {
+    writeFileSync(join(worktreeOf(t), 'mine.txt'), 'mine\n');
+    await readyAgain(t);
+    await pollUntil(t, () => ticketStarted(t) || isAsked(t, 3), 'the third NEEDS YOU');
+    assert.equal(existsSync(join(worktreeOf(t), 'mine.txt')), true);
+    assert.match(t.needsYou('init')[2], /kan-1-ship-it\W* is already there\. It may hold work, so leave it/);
+  };
+
   test('is made anew when its worktree is on no branch', async () => {
     const t = await asked();
     git(['-C', worktreeOf(t), 'checkout', '-q', '--detach']);
@@ -340,12 +358,32 @@ describe('the folder of a run that starts again', { concurrency: 1 }, () => {
   test('is left alone when it is on another branch', async () => {
     const t = await asked();
     git(['-C', worktreeOf(t), 'checkout', '-q', '-b', 'feat/KAN-1-ship-it']);
-    writeFileSync(join(worktreeOf(t), 'mine.txt'), 'mine\n');
-    await readyAgain(t);
-    await pollUntil(t, () => ticketStarted(t) || isAsked(t, 3), 'the third NEEDS YOU');
-    assert.equal(existsSync(join(worktreeOf(t), 'mine.txt')), true);
+    await staysWithItsFiles(t);
     assert.equal(git(['-C', worktreeOf(t), 'branch', '--show-current']).trim(), 'feat/KAN-1-ship-it');
-    assert.match(t.needsYou('init')[2], /It may hold work, so leave it/);
+  });
+
+  for (const backend of ['--merge', '--apply']) {
+    test(`is left alone in the middle of a rebase of another branch, ${backend}`, async () => {
+      const t = await asked();
+      git(['-C', worktreeOf(t), 'checkout', '-q', '-b', 'feat/KAN-1-ship-it']);
+      stopInRebase(worktreeOf(t), 'feat/KAN-1-ship-it', backend);
+      await staysWithItsFiles(t);
+    });
+  }
+
+  test('is left alone when somebody locked it', async () => {
+    const t = await asked();
+    git(['-C', worktreeOf(t), 'checkout', '-q', '--detach']);
+    git(['-C', t.clone(), 'worktree', 'lock', '--reason', 'mine', worktreeOf(t)]);
+    await staysWithItsFiles(t);
+  });
+
+  test("is made anew in the middle of a rebase of the run's own branch", async () => {
+    const t = await asked();
+    stopInRebase(worktreeOf(t), RUN, '--merge');
+    await readyAgain(t);
+    await pollUntil(t, () => ticketStarted(t) || isAsked(t, 3), "the ticket's Architect to start");
+    assert.deepEqual([sessionTickets(t), t.needsYou('init').length], [['KAN-1', 'KAN-1', 'KAN-3'], 2]);
   });
 });
 
