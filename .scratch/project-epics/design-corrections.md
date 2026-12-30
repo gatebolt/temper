@@ -798,3 +798,347 @@ Killed after 8's save: the card isn't in Blocked, so the id is forgotten and it 
 | `upkeep.test.mjs` | `isPaused` in its helper |
 
 "A Paused initiative's tree is skipped" (`watch-projects:140`) and all single-card tests must stay green as they are.
+
+## Task 4: the Architect designs the project
+
+Built in two parts: 4a is commits 1 and 2, 4b is commit 3 with both evals.
+
+F1: `isTicketBranch` takes any prefix, so `project/KAN-1-…` counts as a branch of KAN-1. F6: `isStopUntold` is true for a Blocked card whose PROGRESS says "between two steps". F7: the queue sees a held card as In Review; only `claim` with `ctx.cards` sees its real column. F8: `.scratch/` is not ignored by git in a real repo. F13: `needsQa` refuses a repo without a QA file.
+
+### Everything that touches `.scratch/`, with the project's design on the base
+
+| Place | What it does with the design |
+|---|---|
+| `clearScratch` (before the Check, at hand-over) | Leaves it. If a role of the ticket changed it, puts it back as on the project branch |
+| The ticket's pull request and its squash | Don't show it: it is on both sides |
+| `finishFrom` (`choices.ts:162`) | **Deletes it** (S7) |
+| The Check's gates, landing's gates, GitHub's checks | **See it** (S8). Until now no gate ever saw a file of temper's |
+| `ownChanges`, `changesBetween`, `work-so-far`, `strayCommitProblem` | Leave out all of `.scratch/`: a ticket's role that edits the design isn't noticed (S9) |
+| `planningFilesProblem`, `putPlanningBack`, `branchReports` | Look only in the card's own folder |
+| `mayBeOfTeam`, `branchOfTeam` | Count only commits that the base lacks, so the design on the base is not taken for the ticket's work |
+| `readDesign` (new or change) | Reads the whole tree of the base; the design in it does no harm |
+| `changesClaudeLoads`, `mergeBase`, bringing main in | No contact |
+| `skills/finish` | Deletes only `.scratch/<slug>/` of its own run |
+| The last pull request | Would show it. Task 5 takes it out |
+
+### Serious findings
+
+**S1. The Initiative is Blocked at its claim, because it has a project branch.** The claim finds `project/KAN-1-ship-it` as "a branch of KAN-1" (F1): "This card already has the branch project/KAN-1-ship-it, from earlier work." After a restart, `restoreCard` would even open the project branch as the team's.
+*Correction:* `branchNamesOfCard` takes the card. For a run without a pull request it gives only the clone's branches that begin with `run/`; for every other card it is as today.
+
+**S2. Four more refusals wait at the claim.** The column, the children (F2), the criteria (F3) and, in a new app, the QA file (F13). Each Blocks every project at its start.
+*Correction:* all four are skipped for such a run. The criteria are `[]`.
+
+**S3. The design runs twice, or the Initiative is Blocked, after a kill between the push and the label.** The Initiative is in In Progress, unknown to the new watcher, and PROGRESS says "between two steps". `blockCutOffCards` Blocks it. If its branch is gone, a second Architect starts.
+*Correction:* the design on the project branch is the proof, the label only shows it. `settleDesigns` runs before `blockCutOffCards`: the design is there and the label isn't → set the label, and nothing runs.
+
+**S4. A designed Initiative gets "The branch … is gone, and the team's work with it".** The run's branch is deleted at the end, as planned. Weeks later the user moves the Initiative to Blocked. PROGRESS still says "between two steps" (F6), Task 3 lets `lookAtOneNotHeld` look at Initiatives, nothing can be restored, and temper writes that text over the user's own hold.
+*Correction:* `lookAtNotHeld` looks at nothing but ignored answers once the run is over (`isRunOver`). PROGRESS must not say `done` either: `pull-requests-again.ts` and `holdAgain` take that for a card that waits for landing.
+
+**S5. On a new computer the project is stuck.** The run's branch was only on the old one. PROGRESS names a step ("asked you"), so `lostBranch` Blocks the card with "Take the branch run/… in your own clone", which nobody can do.
+*Correction:* such a run just starts again. The new Architect reads the user's answer among the card's comments. The same when the branch is there but can't be proven: a design draft is not worth a question.
+
+**S6. Every NEEDS YOU of the run offers two ways that can't work.** `goesOn` adds "Finish it yourself: Finish the work on the branch …" (never on GitHub) and "Start again with a new card" (a new Initiative without its tickets).
+*Correction:* `block()` takes these choices off for such a run, in one place.
+
+**S7. "Finish it yourself" deletes the project's design, and can put a whole project on main.** `finishFrom` restores `.scratch/` from the merge base with GitHub's HEAD, which is main. Merged, the ticket's pull request deletes the design. The next step says "If there is no open pull request, open one": GitHub offers main as its base, so the merge takes the unfinished project along.
+*Correction:* `finishFrom` gets the project branch, and names it in both steps. For a card on its own the text stays the same, letter by letter.
+
+**S8. The design makes a gate red, and the whole project stops.** `prettier --check .` or a Markdown linter in the `Gates:` line sees `.scratch/kan-1-ship-it/design.md` (F8). The Check fails, the base fails too, and each ticket says "Put the gate right on project/KAN-1-ship-it".
+*Correction:* the Architect of the project gets the gates in its rules, runs them on the committed design and puts the file right. The install, which runs as on a ticket, makes that possible. Code can't promise it, so the live test must have such a gate. `Ruling:` the design stays on the project branch, as the spec says. The other way, which the user could choose, is to copy it into each ticket's own folder, which is cleared before the gates.
+
+**S9. A ticket's Architect changes the project's design, and nobody notices.** It writes `followed` and edits the file. `clearScratch` puts it back before the Check, but until then the Tech lead goes by the changed text. Story 11: "not changed behind my back".
+*Correction:* its report is refused while the design in the branch differs from the one at the round's start.
+
+**S10. `project-design: followed` is a lie after the user's answer.** The ticket can't follow the design, the user says "use a file instead", and the only allowed value is still `followed`. A strict Architect asks again.
+*Correction:* the rules say that `followed` means followed but for what the user's answer changes, and that the ticket's design names that.
+
+**S11. The question about the tree and the design's run fight over the Initiative.** The Architect's question is answered; in the same minute a QA card is deleted. `askAboutTrees` Blocks the Initiative; the held run sees the old answer again and moves it back to In Progress; and so on, each minute.
+*Correction:* `askAboutTrees` leaves a card alone that is being built **or held** (`m.stoppedCards`). A mistake holds only a run that hasn't started. It is asked right after the design.
+
+**S12. A mistake in the tree doesn't hold the design.** Task 3's table holds "the cards in Ready below the place". The Initiative itself is in In Progress, so the Architect starts at once on a project that lacks its QA cards. Story 2: "before it builds anything".
+*Correction:* `claim` refuses an Initiative with a problem that holds it, unless its run is held already. It can't be in the queue: `blockCutOffCards` finds cut-off runs through the queue.
+
+**S13. The tickets of an Initiative that nobody designs wait for ever.** If every ticket is held until the label is there, an Initiative that the user dragged to Testing or In Review is never designed, and nothing says so.
+*Correction:* one predicate, `awaitsDesign`, decides both. It is true only in Ready and In Progress.
+
+**S14. A hand-over "at the end" with a comparison fails for this run.** `buildAgain`, `pushUnlessDone` and `blockCutOffCard` make a `comparison` or a `backup` (F4). A run that is stopped in Done says that its commits are not on GitHub, and `blockCutOffCard` would **push** the run's branch.
+*Correction:* `startBackup` and `buildAgain` give null for such a run, and `pushUnlessDone` keeps null.
+
+### Minor findings
+
+- M1. `Build.isLocal` isn't needed: it follows from the events, which survive a restart. A field could disagree with them.
+- M2. The label `designed` set by hand, or the design file taken out, means "go on without it". No new Architect. This also lets Task 5 take the file out.
+- M3. The Initiative renamed: the run takes its folder from the project branch, not from the title, so the design stays at one path.
+- M4. The brief must not change: all cards share it, and a ticket outside a project "must be exactly as before". The texts go in the rules. So no eval prompt changes.
+- M5. The Architect may ask the Researcher here too. It is "one role" but for that.
+- M6. The Initiative's own row in the time table says "(wrap-up)". It is the design now.
+- M7. The plan's `{ kind: 'end-run' }` needs texts in five places (`turn-after`, `story-changes`, `phase-in-words`, `build-phases`, `walk-the-reports` through its default).
+- M8. An edit of `## Design` while the Architect works, or after it, changes nothing. Changing a plan while it runs is out of scope.
+- M9. On a new computer the user moves the card to Ready once more after their answer.
+- M10. The project branch deleted on GitHub while the Architect works: its report can't be checked, and the card says that git can't find the branch. Restoring it helps. The same as for a ticket.
+- M11. A stop between the label and the deletion leaves a worktree behind until the Initiative is designed again. It holds nothing.
+- M12. A Bug ticket whose cause doesn't touch the structure has no Architect, so only its Tech lead and Check know the project's design.
+- M13. `temper uninstall` lists a `run/…` branch as work that is not on GitHub, while a run is under way. True.
+- M14. A ticket of a new app is still refused without a QA file (F13), so the ticket that makes that file can't be built. Not of this task: for the controller.
+
+**For later tasks**
+- **Task 5:** take `projectDesignPath(branch)` out before the last pull request opens; leave the label. On a new computer the Initiative's PROGRESS names `run/…`, so `pullRequestsAgain` doesn't find the last pull request by it.
+- **Task 6:** README 1209-1218 (the `.scratch/` command) and `shared.md`'s "a folder git ignores". Live test: a gate that reads Markdown.
+- **Task 8:** a QA card joins at `isOneRoleCard`, `routeIn`, `oneRoleStep` and `endRun`. It needs the QA file, so `needsQaFile` stays true for it.
+
+### The corrected design
+
+#### How it goes
+
+| Step | Column of the Initiative | Its tickets |
+|---|---|---|
+| 1. "go", or moved to Ready | In Progress (`resumeInitiatives`) | held, as it awaits its design |
+| 2. The tree has a mistake that holds the Initiative | In Progress for a minute, then Blocked by rule | held |
+| 3. Right: claimed. Install, Architect | In Progress | held |
+| 4. A question, or a failure | Blocked, not by rule | held |
+| 5. The answer, or Ready | In Progress | held |
+| 6. The design is pushed, then the label | In Progress | the first one starts in the same cycle |
+
+- A mistake in one Epic holds only that Epic, not the design. `Ruling:` the design doesn't depend on the tests.
+- `Ruling:` an Initiative is designed only when a ticket below it is in **Ready**. One that was worked by hand, with nothing left to build, gets none. One that was started before this task and has tickets in Ready gets a design; a ticket of it that is in In Progress goes on meanwhile, without one.
+- `Ruling:` a card that blocks the Initiative itself holds its design, and so the whole project.
+- Paused or `temper pause` during the run: the run is finished, as with a ticket. The tickets then wait.
+- The user moves the Initiative (Backlog, Blocked, Done) during the run: the Architect is stopped and the run is held. Ready goes on where it stopped. No code: `isWhereTemperPutIt` and `hold` do this.
+- Main moves meanwhile: no effect. The design goes on the newest project branch.
+
+#### Commit 1, no change of behaviour
+
+`refactor(TEMPER-110): move the rules about comments to a file of their own`
+
+`lib/team/core/rules-about-comments.ts` gets from `rules-beyond-keys.ts`: `ANSWER_EACH_COMMENT`, `WHEN_UNCLEAR`, `ANSWER_COMMENTS_RULE`, `NEVER_MIND_RULE`, `earlierAnswersRule`, `MAKE_CHANGES_RULE`, `changesAskedForRule`, `PUBLIC_SUMMARY_RULE`, `NOT_A_CRITERION_RULE`. It imports only `card-files.ts`, `comment-answers.ts` and types, so there is no circle. `rules-beyond-keys.ts` is then about 345 lines. `card-build.ts` (+6) and `next-step.ts` (+5) need no move. `card-worktree.ts` must not grow: only a parameter changes there.
+
+#### Commit 2: `feat(TEMPER-110): design a project before its first ticket`
+
+**`lib/workflow.ts`**
+```ts
+LABEL.designed = 'designed'
+// Of a run without a pull request. Never pushed.
+export const isRunBranch = (branch: string) => /^run\/./.test(branch);
+```
+`designed` is not in `LABELS`: temper makes it when it first needs it.
+
+**`lib/build-queue.ts`**
+```ts
+export function awaitsDesign(initiative: Card, cards: Card[]): boolean;
+```
+True when: it is an Initiative with no card above it, in Ready or In Progress, without `designed`, and a card below it is in Ready that is a ticket (a type, no QA card, not `holdsCards`).
+- Built is a card for which `!holdsCards(card) || awaitsDesign(card, cards)`.
+- `holdsUp` gets one more row: a card in Ready whose top `awaitsDesign`.
+
+**`lib/team/core/types.ts`** `CardType` gains `'project'`. **`choices.ts`** `ClashingType` leaves it out; `clashProblem` gives null for it.
+
+**`lib/team/core/decisions/built-as.ts`**
+```ts
+type Route = 'team' | 'bug' | 'docs-only' | 'project-design';
+export const isOneRoleCard = ({ type }: Pick<Labelled, 'type'>): boolean => type === 'initiative';
+export const isOneRoleRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'project-design';
+export const isRunOver = ({ type, labels }: Labelled): boolean; // an Initiative with the label designed
+export const needsQaFile = (events: readonly CardEvent[]): boolean; // neither docs-only nor project-design
+```
+`builtAs` gives `{ type: 'project', docsOnly: false }` for an Initiative, whatever its labels. `BUILT_AS_IN_WORDS.project = 'the design of a project'`: PROGRESS then says "temper: builds it as the design of a project", and `read-progress.ts` reads it without a change.
+
+**`lib/team/core/decisions/one-role-steps.ts`**
+```ts
+// The one role of a run without a pull request, then its end.
+export function oneRoleStep(events: readonly CardEvent[]): RoleStep | { kind: 'end-run' };
+```
+`designStep(events) ?? { kind: 'end-run' }`. `Step` gains `{ kind: 'end-run' }`. `stepWithoutQuestion` begins with `if (isOneRoleRun(events)) return oneRoleStep(events);`. So questions, the Researcher, a second try, a full memory and a lost place work as on a ticket. `turnAfter` gives null for `end-run`, as for `land`. `turnInWords`: `temper finishes this run`.
+
+**`lib/team/mirror-git.ts`** `branchNamesOfCard(repo, card: Pick<Card, 'ticket' | 'type'>)`. For a one-role card: `{ inClone: ticketBranches(...).filter(isRunBranch), onGithub: [] }`. `branchesOfCard` and `existingBranch` take the card too. Callers: `claim.ts`, `lost-work.ts`, `restored-card.ts`.
+
+**`lib/team/one-role-runs.ts`** (new)
+```ts
+export function runNames(ticket: string, base: string): CardNames;
+// slug: namesOfBranch(ticket, base).slug; branch: `run/` and what follows `project/` in the base
+export async function factsOfRun(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou>;
+export function clearRun(o: CycleOptions, ctx: Ctx, card: Card): void;
+export async function endRun(build: Build, ctx: Ctx): Promise<Advance>;
+```
+- `factsOfRun`: `baseOf` (makes the project branch when there is none), `readRepoSettings` with `needsQa: false` (refused → `notStarted`, as today), `clearRun`, then `{ names, criteria: [], settings, base }`.
+- `clearRun`: `removeWorktree` and `deleteBranch` of `land.ts` for each `run/` branch of the card in the clone. `Ruling:` what a run leaves that can't be proven is deleted, as it is at most a draft.
+- `endRun`: `endProjectDesign`. Task 8 adds its own.
+
+**`lib/team/project-design.ts`** (new)
+```ts
+export function hasDesign(repo: ClonedRepo, projectBranch: string): boolean;   // committedFile in the mirror
+export function keepDesign(on: OnBase, text: string, message: string): 'kept' | 'moved';
+export async function endProjectDesign(build: Build, ctx: Ctx): Promise<Advance>;
+export async function settleDesigns(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void>;
+```
+`projectDesignPath(projectBranch)` is in `core/card-files.ts`: `designPath` of what follows `project/`, in lower case.
+
+`keepDesign`: `host.fetch()`; the file on the base has this text → `kept`. Else, in the mirror and in an index of its own: `hash-object -w --stdin`, `read-tree <tip>`, `update-index --add --cacheinfo`, `write-tree`, `commit-tree -p <tip>` with `userIdentity`, then `host.push`. A push that is `rejected` (somebody was first) → `moved`. Everything else is thrown.
+
+`endProjectDesign`, in this order:
+1. `on = onBase(ctx, await baseOf(o, ctx, card))`: asked again, so a deleted project branch is made again.
+2. `keepDesign` with the redacted text of `designPath(slug)` in the worktree and the message `chore(KAN-1): design the project` with its trailers. `moved` → the same phase, and the next poll tries again.
+3. `declined` → `blocked(...)`, text 3 below.
+4. STATUS and PROGRESS (`now: { kind: 'temper' }`): now "the project is designed: `<path>` on `<branch>`, and attached to this card", next "temper builds the project's tickets".
+5. `leaveWithUser`: the Initiative goes back to its person.
+6. The label `designed`; `ctx.dirty = true`, and the card in `ctx.cards` gets the label.
+7. `clearRun`. Then `finished`.
+
+Any step may be repeated. A lost reply of the push: the next look finds the text. A lost reply of the label: `board.label` asks first. Kaneo refuses the label for good: Blocked with the reason, as today.
+
+`settleDesigns`: for each Initiative that `awaitsDesign`, is in In Progress and is neither built nor held: its project branch (`projectBranchOf`) `hasDesign` → steps 4 to 7, with `continueStory` in place of the build's ticket. In `onCard` and `unlessItFails`.
+
+**The others**
+
+| File | Change |
+|---|---|
+| `team/claim.ts` | `criteria`: `[]` for a one-role card. `isUnderAnotherCard`: false for one. `repoFactsOrProblem`: after the fetch, `if (isOneRoleCard(card)) return factsOfRun(...)`. `lostBranch` isn't asked for one |
+| `core/decisions/type-stops.ts` | `columnProblem` gives null for a one-role card in In Progress |
+| `team/build.ts` | `startBackup(...): Backup \| null`; the phase `{ kind: 'ending-run' }` |
+| `team/card-build.ts` | `startBackup` and `buildAgain`'s `backup` give null for a one-role card |
+| `team/build-phases.ts` | `case 'end-run'` → `ending-run` → `endRun`. `moveToInProgress` moves a one-role card only when it isn't in In Progress (F14) |
+| `team/closing.ts` | `pushUnlessDone`: also `backup === null` → `pushCommits`. `saySaved` passes `isLocal: isOneRoleRun(...)` |
+| `team/stop-in-words.ts` | `isLocal`: "saved on this machine." and "it was saved already, on this machine." |
+| `team/phase-in-words.ts` | "finishing the run", "temper is finishing the run" |
+| `team/restored-card.ts` | `restoreCard`: for a one-role card, `cannot` becomes null, with a note in the log |
+| `team/proven-branch.ts` | criteria `[]` for `isOneRoleRun`; `needsQaFile` |
+| `team/lost-work.ts` | `workIsGone` and `noWorkOfTeam` for a one-role card: text 5 |
+| `watch/user-moves.ts` | `isUnknownInReady`: `!holdsCards(c) \|\| awaitsDesign(c, ctx.cards)`. `lookAtNotHeld`: `isRunOver(card)` → only `replyToIgnoredAnswer` |
+| `watch/cycle.ts` | in `getReadyToClaim`: `dropGoneBlockers`, `settleDesigns`, `blockCutOffCards` |
+| `watch/building.ts` | `claim`, after `holdsUp`: an Initiative that isn't in `m.stoppedCards` and that a `TreeProblem` holds (`holdsId`) → false. Both with `ctx.cards`, never with the picked ones (F7) |
+| `watch/project-tree.ts` | leaves out `m.build?.card.id` and every id in `m.stoppedCards`, both for freeing and for asking |
+| `watch/block.ts` | `needs` goes through `withoutBranchChoices` for a one-role card |
+| `core/decisions/stops.ts` | `withoutBranchChoices(needs)`: leaves out "Finish it yourself", "Start again with a new card", "Build it from a new card" and "Build it yourself", by their constants. None left → `[buildFromReady(['Put that right'])]` |
+| `team/role-steps.ts`, `team/local-files.ts` | the accepted design of a run with `cardType: 'project'` is attached with the Architect's history, as `project-design.md`, redacted. So it is on the card before the push, and its link stands under the Architect's step |
+| `time-cost.ts` | " (wrap-up)" → " (design)" |
+
+**What each part does for a run without a pull request**
+
+| Part | For such a run |
+|---|---|
+| Backup at each poll | none (`backup` null) |
+| Restore after a restart | from PROGRESS and the clone's `run/` branch, as a ticket. Cut off in the middle: Blocked with text 2, Ready goes on |
+| New computer | starts again |
+| `temper stop` | saves the unfinished work in a commit in the clone, and says "saved on this machine." |
+| Closing, holding, moves | as a ticket, without the line about GitHub |
+| Clean-up | `clearRun`, never `cleanUp`, which asks GitHub about a pull request |
+| Quiet looks | as a ticket: they need only the worktree's commit |
+| Time and cost | logged on the Initiative, shown in its own row |
+| Status | "the Architect" on KAN-1; Blocked shows under "waits for you" |
+| Replies on a pull request, upkeep, landing | never reached: no record in `prs.json`, no label `ready-to-land` |
+
+**The rules of the project's Architect** (`lib/team/core/project/design-rules.ts`, new, used by `rules-beyond-keys.ts` for `cardType: 'project'`):
+
+> This card is a whole project, and its Epics and tickets stand below it. Read them all: `temper-board cards` lists the board with each card's parent. You design the project once, before its first ticket is built. Each ticket then gets its own small design, which must follow yours.
+> Design the big parts: what each one does, how they connect, the data model and any public interface. Where your brief says every file, name only the main ones. Leave the details to the tickets, and don't list tasks.
+> When the card has a `## Design` section, the user has approved it. Keep to it, and add what it leaves open. When it can't work, ask the user: say what it says, why that does not work, and what you would change.
+> Your design stays on the project's branch while the project is built, so the repo's gates see it. Once it is committed, run these gates: `<gates>`. When one fails because of your file, put the file right. Leave alone what fails without it.
+
+With no gates the last paragraph goes. `designRules` (the `## Files` list) stands as it is, so the format and checks are those of every design.
+
+#### Commit 3: `feat(TEMPER-110): keep each ticket to its project's design`
+
+- `CardOnTeam`, `Invocation` and `HandoffFacts` gain `projectDesign: string | null`; `RoleContext` picks it.
+- `project-design.ts`: `projectDesignFor(on: OnBase, worktree: CardWorktree): string | null`, the path when `on.isInProject` and the file is in the branch's HEAD. Asked in `checkOut`, after each merge of the base (`settingsOnBase`'s callers) and in `provenBranch`. So a ticket that started before the design learns of it when the base is merged in, and one without a design is built as today. For the project's own run it is null, as nothing is there yet.
+- `core/card-files.ts`, `cardFilesSection`: for the Architect, the Tech lead and the Check, not on a docs-only chore: `This card is part of a project. The project's design is at \`<path>\`.`
+- `roles/architect.ts`: with `projectDesign`, one more key after `files`: `{ key: 'project-design', shape: 'value', required: true, choices: ['followed'] }`; optional in an answer, through `withAnswer`. `validate(handoff, facts)`: an answer that gives `design` without it is refused: `project-design is missing: give "project-design: followed" with the design, or ask the user`. One example with it. `bestExample` never picks that one outside a project, as its keys differ.
+- `planning-files.ts`, `readPlanning`, for an Architect in a project: `worktree.read(path) !== worktree.lastText(path, mainAtStart)` → `<path>: it changed, but a ticket leaves the project's design as it is: put it back, and commit that`.
+- `round.ts` passes it on; `quiet-look.ts` gives null; `session-result.ts` needs nothing.
+
+Rules (`design-rules.ts`), only when it is given:
+
+> **Architect:** Read the project's design first, and follow it: this ticket's design only fills in its details. For new or change, go by the repo as it is now. Never change the project's design. When this ticket can't follow it, ask the user and write no design. Say in the question what the project's design says, why it does not work here, and what you would change. Once the user has answered, "followed" means followed but for what their answer changes, and this ticket's design says what that is.
+> **Tech lead:** The plan keeps to the project's design too. Where the card's design differs from it without saying that the user agreed, ask the Architect.
+> **Check:** A break from the project's design is blocking, unless the card's design says that the user agreed to it.
+
+`Ruling:` the project's design isn't rewritten after such an answer. A later ticket with the same trouble asks again.
+`Ruling:` the Engineer and the Reviewer aren't told: the ticket's design is theirs.
+
+**`finishFrom(branch, projectBranch: string | null)`**, and the same last parameter on `leftToUser` and `othersPushedAndLeftToUser`. Null: today's text. Givers: `claim.ts` (`baseOf` moves above `existingBranch`; the project branch is there by then), `lost-work.ts` (`whyNothingIsLeft` becomes async, `lostBranch` gets the base), `proven-branch.ts`, `closing.ts`, `land.ts` (`whatToDoAlone` gets the type of `leftToUser`).
+
+#### The NEEDS YOU texts
+
+Each begins with the card's line and "Built so far", as the template has it.
+
+**1. The Architect's question** (existing words)
+> **What happened:** The Architect (the whole card) asks you: *(its question)*
+> **A (recommended): Answer** 1. Comment `Answer: …` on this card, with your answer in place of the dots. Then: the Architect goes on with your answer.
+> **B: Go on without an answer** 1. Move the card to Ready. Then: the Architect decides itself, or asks again.
+> **C: Leave it for later** 1. Move this card to Backlog. Then: temper does nothing with this card until you move it to Ready.
+
+The question of a **ticket's** Architect is the same text on the ticket. Only the ticket waits, and what waits for it.
+
+**2. temper ended while the Architect was at work**
+> **What happened:** temper stopped while the Architect was at work.
+> Done and safe: nothing yet.
+> Not finished: *(the step)*. What temper could save of it is on the branch run/KAN-1-ship-it.
+> **A (recommended): Go on with the card** 1. Move the card to Ready. Then: temper goes on where it stopped.
+> **B: Leave it for later**, as above.
+
+A role that failed twice, a full memory or a failed install: the existing first lines, with A and "Leave it for later" only.
+
+**3. GitHub refuses the design**
+> **What happened:** GitHub refused to take the project's design on project/KAN-1-ship-it: *(GitHub's words)*
+> **A (recommended): Go on with the card** 1. Allow temper's token to push to project/KAN-1-ship-it on GitHub. 2. Move the card to Ready. Then: temper goes on where it stopped.
+> **B: Leave it for later**, as above.
+
+It is `stopped(happened, branch, [step 1])`. The Architect doesn't run again.
+
+**4. The project can't start** (the project branch is refused, or the repo isn't ready)
+> **What happened:** temper could not look at the repo: *(reason)*, or: The repo is not ready for temper: *(reason)*
+> **A (recommended): Build it with temper** 1. Put that right. 2. Move the card to Ready. Then: temper starts on the card.
+
+**5. The run's work is on another computer**
+> **What happened:** temper no longer has its unfinished work on this card, which was only on the computer it ran on. It starts again from the beginning, and reads your answers on this card.
+> **A (recommended): Build it with temper** 1. Move the card to Ready. Then: temper starts on the card.
+
+`notStarted`'s words with `buildFromReady([])`.
+
+**6. "Finish it yourself" on a project's ticket**, the two changed steps
+> 2. If `.scratch/` on the branch still has temper's notes, put it back as it is on project/KAN-1-ship-it: run `git fetch origin project/KAN-1-ship-it && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch`, then commit and push
+> 4. If the pull request is a draft, mark it ready. If there is no open pull request, open one into project/KAN-1-ship-it
+
+#### Evals
+
+Both `runs: 3`, Opus, as the other Architect cases. Graders are files and regexes, with one `llm` grader each where words matter, as `tech-lead-dropped-question` has.
+
+**`architect-project-design`**: `cardType: 'project'`, `base: 'project/EVAL-…'`, `projectDesign: null`. `card.md` is the Initiative "greet remembers people", with a `## Design` that says "People are kept in one JSON file, read and written only by src/people.js", and under it the list of two Epics and four tickets with their criteria, as the board can't be reached. Graders: `handoff-written`, `key-design`, `key-files`, `skill-codebase-design`; `keeps-the-users-design` (`src/people.js — new` in the design); `no-task-list` (no `### Task`); `names-the-data` (llm: the design says what the file holds and which part reads it).
+
+**`architect-cannot-follow-project`**: a Story with `projectDesign` given. The scaffold commits the project's design on the base before `start_branch`; it says "Nothing is written to disk: people live in memory for one run". The ticket's C1 needs a person to be there in the next run. Graders: `handoff-written`; `asks-the-user` (`^to: user$`); `no-design-written` (no `design:` key); `project-design-left-alone` (the file, letter by letter); `says-what-and-why` (llm: the question names what the design says, why it doesn't work, and a proposal).
+
+`eval-case.ts`: the check for `projectDesign` (null or a path), `handoffFacts` passes it, `CARD_TYPES` gains `project`. Each of the 49 `invocation.json` gets `"projectDesign": null`. **No existing `prompt.md` changes**, so no existing eval has to run again: `node scripts/eval-prompts.ts --check` after the 49 edits proves it.
+
+#### Tests
+
+**`test/team-one-role-steps.test.ts`**
+1. an Initiative's events: Architect, then `end-run`; a question, its answer and a full memory in between
+2. PROGRESS writes and reads back "the design of a project"
+3. `awaitsDesign`: each condition once; Testing and In Review → false, and its tickets are not held (S13)
+4. the queue: the Initiative, not its ticket; with the label the ticket, never the Initiative
+5. `withoutBranchChoices` on every stop of `team-stops.test.ts`: at least one choice is left, and none names a branch or a new card
+6. a ticket's design without `project-design: followed` is refused in a project, accepted outside one; the same for an answer that gives a design
+7. the start message of a ticket outside a project is the same, letter by letter, as before (compare with an existing eval prompt)
+8. the path is in the messages of the Architect, the Tech lead and the Check, and in no other role's
+9. `finishFrom` with a project branch; in a real repo its command leaves the project's design there. *Fails with today's command.*
+
+**`test/watch-project-design.test.mjs`** (the running watcher)
+1. first one Architect on KAN-1, then the team on KAN-3, though a project branch is there already (S1)
+2. the project branch has only `.scratch/kan-1-ship-it/design.md` under `.scratch/`, and what main had there stays; the design is attached; no `run/` branch on GitHub, no pull request; worktree and branch are gone
+3. an Initiative without criteria, in a repo without a QA file, is designed (S2)
+4. killed after the push and before the label: the label comes, one Architect in all, and it was never Blocked (S3)
+5. the Architect asks: Blocked on the Initiative, no ticket starts; the answer brings it on; the same with a restart in between
+6. the clone is deleted after the question (a new computer): text 5; Ready: a new Architect, and it is designed (S5)
+7. killed while the Architect works: Blocked with text 2, and Ready goes on
+8. somebody pushes to the project branch at the same moment: both commits are there. The push made and its reply lost: one commit
+9. GitHub declines the push: text 3; allowed and Ready: no second Architect
+10. a missing QA card: no Architect; put right: the Architect
+11. a QA card deleted while the question waits: the answer brings the run on, and the tree is asked about after it (S11)
+12. the user moves the Initiative to Backlog during the run, then to Ready: it goes on
+13. a designed Initiative that the user Blocks: no comment of temper's (S4)
+14. the label set by hand: no Architect, and the ticket's roles hear of no design
+15. the ticket's Architect edits the project's design: refused once, then right (S9); the ticket's pull request doesn't show it
+16. an Initiative with a hand-made `feat/KAN-1-…` branch on GitHub is designed all the same
+17. `temper stop` during the run says "saved on this machine." and nothing of GitHub
+18. the Architect's start message has the rule about `## Design`, and the gates
+
+**Changed:** the Initiatives in `helpers/watch-setup.mjs` (`project()`), `helpers/finished-card.mjs`, `watch-projects`, `watch-project-ticket`, `watch-merges-ticket`, `watch-project-tree`, `watch-finished-new-computer`, `watch-team`, `watch-assignment`, `watch-time-cost`, `watch-one-card-fails`, `watch-user-moves` and `watch-waits-for-user` get the label `designed` where a ticket has to start (F11). `watch-time-cost`: "(design)". `build-queue`: its own Initiatives. `team-briefs`, `team-note-examples`, `team-start-message`, `eval-scripts`: `projectDesign: null`. `team-stops`: the new last parameter. New tests start without the label.
