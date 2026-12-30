@@ -2,7 +2,7 @@ import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
-import { findingIdsOf, isFixRound, isOnSplitCard, mayHaveOldTests } from './note.ts';
+import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
@@ -234,14 +234,14 @@ function outsideDesignRule(invocation: Invocation): string {
   return `${whenNeeded}, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
 }
 
-const FIX_ON_CHORE_RULE = `This card is a Chore, so a fix needs no failing test and no reason for that, whatever your brief says. ${TEST_FAILED.key} and ${WHY_NO_TEST.key} are no keys on this card, also when the example shows them.`;
+const OLD_WORK_ON_CHORE_RULE = `This card is a Chore, so its work needs no failing test and no reason for that, whatever your brief says. ${TEST_FAILED.key} and ${WHY_NO_TEST.key} are no keys on this card, also when the example or your note shows them.`;
 const PASSED_BEFORE_RULE =
   'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
 
 function testOrderRules(invocation: Invocation): string {
   const { note, task } = invocation;
   if (!hasKey(invocation, TEST_FAILED)) {
-    return isFixRound(note) ? `${FIX_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
+    return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
   }
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;

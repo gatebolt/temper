@@ -942,18 +942,23 @@ test('an Engineer who solves a conflict is told, and shown, that this alone need
   assert.doesNotMatch(example, /test-failed-before-code/);
 });
 
-const FIX_ON_A_CHORE =
-  'This card is a Chore, so a fix needs no failing test and no reason for that, whatever your brief says. test-failed-before-code and no-failing-test are no keys on this card, also when the example shows them.';
+const OLD_WORK_ON_A_CHORE =
+  'This card is a Chore, so its work needs no failing test and no reason for that, whatever your brief says. test-failed-before-code and no-failing-test are no keys on this card, also when the example or your note shows them.';
 
 test('an Engineer who fixes a Chore is told that it gives no failing test and no reason', () => {
   const findings: Note = { ...reviewNote, to: 'engineer' };
   for (const note of [conflictNote, findings]) {
     const block = rulesBlock(invocation('engineer', { ...withConflict, note, cardType: 'chore' }));
-    assert.ok(block.includes(FIX_ON_A_CHORE), block);
+    assert.ok(block.includes(OLD_WORK_ON_A_CHORE), block);
     assert.doesNotMatch(block, /give a no-failing-test line|run its failing test/);
     assert.ok(!rulesBlock(invocation('engineer', { ...withConflict, note })).includes('Chore'));
   }
-  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(FIX_ON_A_CHORE));
+  assert.ok(!rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(OLD_WORK_ON_A_CHORE));
+});
+
+test('an Engineer on a split task of a Chore is told that the reason its note offers is no key', () => {
+  assert.ok(rulesBlock({ ...onSplitTask('engineer'), cardType: 'chore' }).includes(OLD_WORK_ON_A_CHORE));
+  assert.doesNotMatch(rulesBlock(onSplitTask('engineer')), /Chore/);
 });
 
 test('no other note tells the Engineer to merge', () => {
