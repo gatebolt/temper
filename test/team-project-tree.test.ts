@@ -286,7 +286,7 @@ const ONE_BY_ONE: Choice = {
 };
 const NO_LAST_HAPPENED = 'This project has no last QA card, which tests the whole app once all Epics are Done.';
 const NO_LAST_STEP =
-  'Make a card with the label `type:qa` directly under this Initiative, and link each Epic, and each ticket ' +
+  'Make a card in Ready with the label `type:qa` directly under this Initiative, and link each Epic, and each ticket ' +
   'directly under the Initiative, to it as a blocker. It needs tests of its own only when no Epic has a QA card';
 
 function questionOn(cards: Card[]) {
@@ -303,7 +303,7 @@ for (const [what, cards, happened, choices, also] of [
       'Epics are tested.',
     [
       putRight(
-        'Make a card with the label `type:qa` under [KAN-2: Card 2], with its tests under `## Journeys`, and link ' +
+        'Make a card in Ready with the label `type:qa` under [KAN-2: Card 2], with its tests under `## Journeys`, and link ' +
           'each ticket of the Epic to it as a blocker',
       ),
       LATER,

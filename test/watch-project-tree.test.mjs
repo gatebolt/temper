@@ -10,7 +10,6 @@ import {
 
 const RIGHT = testsNaming(['KAN-3', 'KAN-4']);
 const NO_CARDS_LINE = RIGHT.replace(/^Cards: .*\n/m, '');
-const CAN_NOT_READ = 'temper cannot read the tests on this QA card';
 const DONE = { column: 'Done' };
 
 // A test can put its own `t.fetch` between the watcher and Kaneo at any time.
@@ -35,11 +34,12 @@ const projectWith = (changes, extra = []) =>
 const withoutQaCard = () => projectWith({ qa: null, lastQa: { tests: ['a', 'b'] } });
 
 // The user links the new card and writes its tests.
-function addQaCard(t) {
+function addQaCard(t, { column = 'Ready', linked = ['a', 'b'] } = {}) {
   const { id: projectId } = t.kan.project;
-  const qa = fake.state.addTask({ projectId, title: 'Test it', column: 'Ready', labels: ['type:qa'], description: RIGHT });
+  const qa = fake.state.addTask({ projectId, title: 'Test it', column, labels: ['type:qa'], description: RIGHT });
   fake.state.addRelation(t.tasks.epic.id, qa.id, 'subtask');
-  for (const key of ['a', 'b']) fake.state.addRelation(t.tasks[key].id, qa.id, 'blocks');
+  for (const key of linked) fake.state.addRelation(t.tasks[key].id, qa.id, 'blocks');
+  return { ...qa, projectId };
 }
 
 async function askedOnQaCard(description = '') {
@@ -75,6 +75,21 @@ describe('a project without a QA card in its Epic', () => {
     assert.deepEqual([t.columnNow('init'), isTakenUp(t, 'a')], ['In Progress', true]);
     const freed = `${MOVE_MARKER} Moved to In Progress\n\nPut right: temper goes on with this project`;
     assert.equal(t.comments('init').at(-1), freed);
+  });
+
+  test('one that the user makes in Backlog without its links is asked about too', async () => {
+    const t = await setup({ cards: withoutQaCard() });
+    await polls(t, 1);
+    setClock(t, MIN);
+    await polls(t, 1);
+    t.tasks.qa = addQaCard(t, { column: 'Backlog', linked: [] });
+    await polls(t, 1);
+    assert.equal(t.columnNow('init'), 'In Progress');
+    setClock(t, 2 * MIN);
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('qa'), questionsOn(t, 'qa'), t.columnNow('a')], ['Blocked', 1, 'Ready']);
+    assert.match(t.needsYou('qa')[0], /This QA card doesn't wait for all the cards that it tests/);
+    assert.deepEqual(t.status().waitsForUser, [{ ticket: 'KAN-6', needs: 'none' }]);
   });
 
   test('an answer does not help, and temper says so', async () => {
@@ -191,13 +206,39 @@ describe('a mistake on a QA card', () => {
     });
   }
 
-  test('nobody is asked about a card in Backlog, and the log says once what is wrong', async () => {
+  test('one in Backlog that holds up tickets in Ready is asked about, and goes back to Backlog once it is right', async () => {
     const t = await setup({ cards: projectWith({ qa: { column: 'Backlog', description: '' } }) });
     await polls(t, 1);
     setClock(t, MIN);
     await polls(t, 2);
-    assert.deepEqual([t.columnNow('qa'), questionsOn(t, 'qa'), t.columnNow('a')], ['Backlog', 0, 'Ready']);
-    const note = `KAN-5 watch: note — temper asks nothing on this card while it is in Backlog: ${CAN_NOT_READ}`;
+    assert.deepEqual([t.columnNow('qa'), questionsOn(t, 'qa'), t.columnNow('a')], ['Blocked', 1, 'Ready']);
+    describeAs(t, 'qa', RIGHT);
+    await polls(t, 1);
+    assert.deepEqual([t.columnNow('qa'), isTakenUp(t, 'a')], ['Backlog', true]);
+  });
+});
+
+describe('a mistake on an Epic in Backlog', () => {
+  const epic = { key: 'epic', type: 'epic', column: 'Backlog' };
+
+  test('without an Initiative, with a ticket in Ready: the user is asked, and the ticket is not started', async () => {
+    const t = await setup({ cards: [epic, { key: 's', type: 'story', parent: 'epic' }] });
+    await polls(t, 1);
+    setClock(t, MIN);
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('epic'), questionsOn(t, 'epic'), t.columnNow('s')], ['Blocked', 1, 'Ready']);
+    assert.match(t.needsYou('epic')[0], /1\. Put this Epic under an Initiative\n/);
+    assert.deepEqual(t.status().waitsForUser, [{ ticket: 'KAN-1', needs: 'none' }]);
+  });
+
+  test('an empty one holds nothing in Ready: nobody is asked, and the log says once what is wrong', async () => {
+    const t = await setup({ cards: projectWith({ lastQa: { blockedBy: ['epic', 'epic2'] } },
+      [{ ...epic, key: 'epic2', parent: 'init' }]) });
+    await polls(t, 1);
+    setClock(t, MIN);
+    await polls(t, 2);
+    assert.deepEqual([t.columnNow('epic2'), t.comments('epic2')], ['Backlog', []]);
+    const note = 'KAN-7 watch: note — temper asks nothing on this card while it is in Backlog: This Epic has no cards';
     assert.equal(count(t.events(), note), 1, t.events());
   });
 });
@@ -347,6 +388,34 @@ describe('a blocker that is archived', () => {
     leaveOut(t, 'gone');
     await polls(t, 1);
     assert.equal(t.columnNow('s'), 'Ready');
+  });
+});
+
+describe('a blocker that temper can not follow holds its card up, and the rest of the board goes on', () => {
+  async function waitsForElsewhere() {
+    const t = await setup({ other: [{ key: 'elsewhere', type: 'story', column: 'Backlog' }],
+      cards: [{ key: 's', type: 'story' }, { key: 'free', type: 'story' }] });
+    fake.state.addRelation(t.tasks.elsewhere.id, t.tasks.s.id, 'blocks');
+    return t;
+  }
+  function assertOnlyTheFreeOneIsTakenUp(t, why) {
+    assert.deepEqual([t.columnNow('s'), questionsOn(t, 's'), isTakenUp(t, 'free')], ['Ready', 0, true]);
+    assert.equal(count(t.events(), `KAN-1 watch: note — ${why}, so temper does not start this one while it is linked`), 1, t.events());
+  }
+
+  test('it is on another board', async () => {
+    const t = await waitsForElsewhere();
+    await polls(t, 4);
+    assertOnlyTheFreeOneIsTakenUp(t, 'a card that it waits for is on another board');
+  });
+
+  test('Kaneo refuses to show it to the bot', async () => {
+    const t = await waitsForElsewhere();
+    t.fetch = async (url, init) => (String(url).endsWith(`/task/${t.tasks.elsewhere.id}`)
+      ? new Response('{"message":"no"}', { status: 403 }) : globalThis.fetch(url, init));
+    await polls(t, 4);
+    assertOnlyTheFreeOneIsTakenUp(t, 'Kaneo does not show the bot a card that it waits for');
+    assert.doesNotMatch(t.events(), /skipped/);
   });
 });
 

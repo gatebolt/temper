@@ -1217,6 +1217,17 @@ test('findCard is null only for a card that is not on this board any more', asyn
   assert.equal(await board.findCard(task.id), null);
 });
 
+test('whereIs tells a card on another board from one that is deleted or archived', async () => {
+  const { board } = await boardOfProject();
+  const task = fake.state.addTask({ projectId: project.id, column: 'In Review' });
+  const other = fake.state.addProject({ slug: 'other' });
+  const elsewhere = fake.state.addTask({ projectId: other.id, column: 'Done' });
+  assert.deepEqual([await board.whereIs(task.id), await board.whereIs(elsewhere.id)], ['here', 'other-board']);
+  task.status = 'archived';
+  assert.equal(await board.whereIs(task.id), 'gone');
+  assert.equal(await board.whereIs('deleted'), 'gone');
+});
+
 test('columnOf reads the one card: its column, or null once it is not on this board', async () => {
   await boot();
   const board = createBoard({ client: createClient({ url: fake.url, token }), projectId: project.id, workspaceId: 'ws1' });

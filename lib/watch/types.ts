@@ -141,7 +141,7 @@ export type Memo = {
   // By card id: the mistakes in a project's tree that are to be asked about on that card, as JSON, and since when temper
   // has seen them.
   treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>;
-  // The ids of blockers that are not on the board any more, so that Kaneo is asked once.
+  // The ids of blockers that were deleted or archived, so that Kaneo is asked once.
   goneBlockers: Set<string>;
   claudeMissingSince: number | null;
   // By project id: which Blocked card that temper does not hold is read next.

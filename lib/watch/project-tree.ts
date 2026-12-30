@@ -5,7 +5,7 @@ import { treeProblems, type TreeProblem } from '../team/core/project/tree.ts';
 import { inOneLine, type NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { columnBeforeTemper } from '../team/moved-on.ts';
 import { withJsonForms } from '../transcripts.ts';
-import { COLUMN, isInPausedTree, ON_HOLD } from '../workflow.ts';
+import { COLUMN, isInPausedTree, ON_HOLD, treeOf } from '../workflow.ts';
 import { standingNeedsYou } from './answers.ts';
 import { block } from './block.ts';
 import { redactedCardLink } from './card-link.ts';
@@ -62,7 +62,7 @@ function forgetMistakesPutRight({ treeMistakes }: Memo, { cards }: Ctx, problems
 
 async function askOnce(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, problem: TreeProblem): Promise<void> {
   const needs = questionAbout(problem, ctx.cards, (one) => redactedCardLink(o, ctx, one));
-  if (ON_HOLD.has(card.column)) {
+  if (ON_HOLD.has(card.column) && !holdsReadyCards(problem, ctx.cards)) {
     const where = `temper asks nothing on this card while it is in ${card.column}`;
     o.noteOnce(`${card.ticket} watch: note — ${where}: ${inOneLine(needs.happened)}`);
     return;
@@ -80,6 +80,11 @@ async function askOnce(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, problem: 
     card.column = COLUMN.blocked;
   }
   m.treeMistakes.set(card.id, { mistakes, since: o.now(), isAsked: true });
+}
+
+function holdsReadyCards({ holdsId }: TreeProblem, cards: Card[]): boolean {
+  const [, ...below] = treeOf(cardById(cards, holdsId) as Card, cards);
+  return below.some(({ column }) => column === COLUMN.ready);
 }
 
 // Starts the minute for mistakes that are new, and for a card that the user moved out of Blocked as it was.

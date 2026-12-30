@@ -71,14 +71,14 @@ function inWords(mistake: Mistake, { linkById, tested }: Wording): InWords {
       const epic = linkById(mistake.epicId);
       return {
         happened: `The Epic ${epic} has more than one ticket and no QA card, and temper builds a project only when its Epics are tested.`,
-        step: `Make a card with the label \`type:qa\` under ${epic}, with its tests under \`${JOURNEYS_HEADING}\`, and link each ticket of the Epic to it as a blocker`,
+        step: `Make a card in ${COLUMN.ready} with the label \`type:qa\` under ${epic}, with its tests under \`${JOURNEYS_HEADING}\`, and link each ticket of the Epic to it as a blocker`,
       };
     }
     case 'no-last-qa-card':
       return {
         happened: 'This project has no last QA card, which tests the whole app once all Epics are Done.',
         step:
-          'Make a card with the label `type:qa` directly under this Initiative, and link each Epic, and each ticket ' +
+          `Make a card in ${COLUMN.ready} with the label \`type:qa\` directly under this Initiative, and link each Epic, and each ticket ` +
           'directly under the Initiative, to it as a blocker. It needs tests of its own only when no Epic has a QA card',
       };
     case 'several-qa-cards': {
