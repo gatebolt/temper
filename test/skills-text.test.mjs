@@ -650,7 +650,7 @@ test('setup checks the gates against the guards before it writes them', () => {
   const setup = command('setup');
   const at = setup.indexOf('temper-preflight gates <draft>');
   assert.ok(at > setup.indexOf('## 3.') && at < setup.indexOf('## 4.'), 'in the pass that settles the fields');
-  assert.match(setup.replace(/\n\s*/g, ' '), /The pass is not done while a gate is refused/);
+  assert.match(setup.replace(/\n\s*/g, ' '), /Done when every field has a value the user confirmed, and the gates came back `OK` or are `none`/);
 });
 
 const boardParts = () => {

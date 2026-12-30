@@ -18,7 +18,6 @@ export function writeSafetyNetScript(pkgDir, script = REFUSES_NOTHING) {
   writeFileSync(join(bin, 'cc-safety-net.js'), script);
 }
 
-// Gives the folder it is installed in.
 export function fakeSafetyNet(base, script) {
   const pkgDir = join(base, 'safety-net');
   writeSafetyNetScript(pkgDir, script);

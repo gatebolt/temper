@@ -202,9 +202,9 @@ function repoToSetUp() {
   const base = tempDir('temper-preflight-gates-');
   const repo = makeRepo(join(base, 'repo'));
   const draft = join(base, 'draft.md');
-  // Leaves what an install of the pinned version leaves.
   const script = join(base, 'script.js');
   writeFileSync(script, REFUSES_ENV_FILES);
+  // The fake npm leaves what an install of the pinned version leaves.
   fakeBin(join(base, 'bin'), 'npm', `#!/bin/sh
 pkg="$3/node_modules/cc-safety-net"
 mkdir -p "$pkg/dist/bin"
@@ -245,4 +245,11 @@ test('gates that are none are OK, and a draft without a Gates line is refused', 
   assert.deepEqual([gates(SETTINGS('none')).status, gates('# temper\n').status], [0, 1]);
   assert.match(gates('# temper\n').stderr, /no "- Gates:" line/);
   assert.match(gates(SETTINGS(';')).stderr, /names no command/);
+});
+
+test('a check of the gates that was killed is cleared by the next one', () => {
+  const { repo, gates } = repoToSetUp();
+  hermeticGit(['-C', repo, 'worktree', 'add', '-q', '--detach', join(repo, '.claude', 'worktrees', 'gate-check')]);
+  assert.equal(gates(SETTINGS('pnpm test')).stdout, 'OK\n');
+  assert.equal(hermeticGit(['-C', repo, 'worktree', 'list']).toString().trim().split('\n').length, 1);
 });

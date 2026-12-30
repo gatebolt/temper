@@ -1,20 +1,16 @@
 // CC Safety Net (MIT, kenryu42/cc-safety-net), the card sessions' PreToolUse guard for destructive commands and
 // secret reads. Installed once at a pinned version into the watcher's state dir and run with node.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { botFilePath, botTempOf, keyFilePath } from './keyfile.ts';
 import { mirrorsDir, statePaths, trashDir } from './paths.ts';
 import { shellWord } from './shell-words.ts';
+import { writeJson } from './watch/json-file.ts';
 
 export const SAFETY_NET_VERSION = '2.9.6';
 const PACKAGE = 'cc-safety-net';
-
-const writeJson = (file: string, value: unknown) => {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
-};
 
 const hardStop = (name: string, command: string, match: object, reason: string) => ({ name, command, match, reason, intent: 'hard_stop' });
 
@@ -101,7 +97,7 @@ export function ensureSafetyNet({ stateDir, npm = 'npm' }: { stateDir: string; n
   return pkg;
 }
 
-// Installs it if need be and writes temper's rules for it; returns the folder it is installed in.
+// Returns the folder it is installed in.
 export function readySafetyNet({ home, npm }: { home: string; npm?: string }): string {
   const { state, safetyNet } = statePaths(home);
   const pkgDir = ensureSafetyNet({ stateDir: state, npm });

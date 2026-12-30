@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { findingIdsOf } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, RetryNote } from '../lib/team/core/types.ts';
@@ -733,4 +734,17 @@ test('Tech writer: without comments in its note, the key comments is unknown', (
     writer(lines, ['README.md'], DOCS_ONLY),
     'unknown key comments; the keys are commit, docs, findings',
   );
+});
+
+test('Engineer: a fix on a task that the plan gives no tests gives a reason for each finding, and no failing test', () => {
+  const inFix = { ...WITHOUT_TESTS, note: TWO_FINDINGS };
+  const reasons = [
+    'no-failing-test:',
+    ...findingIdsOf(TWO_FINDINGS).map((id) => `- ${id} — it only changes the setup`),
+  ];
+  const withoutReasons = engineer([COMMIT, ...TEST_PASSED], inFix);
+  assert.match('refused' in withoutReasons ? withoutReasons.refused : '', /no test and no reason/);
+  assert.equal('kind' in engineer([COMMIT, ...reasons, ...TEST_PASSED], inFix), true);
+  const withFailingTest = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], inFix);
+  assert.match('refused' in withFailingTest ? withFailingTest.refused : '', /unknown key test-failed-before-code/);
 });

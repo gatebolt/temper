@@ -134,8 +134,7 @@ draft in a temporary folder outside the repo, then run
 - `OK` → carry on.
 - **A gate is refused** → show the user the gate, the guard and its reason. Propose a
   gate that no longer needs what was refused, such as tests that get their values
-  without a `.env`, and check the draft again. The pass is not done while a gate is
-  refused.
+  without a `.env`, and check the draft again.
 - **Any other error** → show it, and stop.
 
 Done when every field has a value the user confirmed, and the gates came back `OK` or are `none`.
