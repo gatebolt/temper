@@ -62,6 +62,25 @@ function whereCardLeftMain(worktree: string, card: string, main: string): string
   return runGit(['-C', worktree, 'merge-base', '--octopus', ...stoodOn]).trim();
 }
 
+// Only merges of main count, back from the newest commit to the first that is none.
+export function broughtByMain(worktree: string, since: string, main: string): CommitRange | null {
+  const args = ['--first-parent', '--parents', 'HEAD', `^${since}`];
+  const commits = runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
+    .trim()
+    .split('\n');
+  const newest = commits[0].split(' ')[0];
+  let from = newest;
+  for (const [, before, merged] of commits.map((line) => line.split(' '))) {
+    if (merged === undefined || !isIn(worktree, merged, main)) break;
+    from = before;
+  }
+  return from === newest ? null : { from, to: newest };
+}
+
+function isIn(worktree: string, commit: string, main: string): boolean {
+  return runGit(['-C', worktree, 'rev-list', '--max-count=1', commit, `^${main}`]) === '';
+}
+
 // By commit, so a file counts too when a later merge or commit put it back.
 function filesInCommits(worktree: string, after: string, upTo: string): Set<string> {
   const args = ['--no-merges', '--no-renames', '--name-only', '--format=', '-z', upTo, `^${after}`];

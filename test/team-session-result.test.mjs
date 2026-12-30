@@ -836,8 +836,8 @@ describe("every role's example handoff is accepted, with a log that matches it",
         t.options.env.PATH = `${PASSING_PNPM}:${t.options.env.PATH}`;
         const reviewRange = facts.reviewRange === null ? null : commitReviewedWork(t, facts);
         const [, slug] = /\.scratch\/([^/]+)\//.exec(text) ?? [];
-        const { cardType, docsOnly, projectDesign, gates, note, criteria, designFiles } = facts;
-        const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, projectDesign, gates, note, reviewRange });
+        const { cardType, docsOnly, projectDesign, gates, note, retryNotes, criteria, designFiles } = facts;
+        const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, projectDesign, gates, note, retryNotes, reviewRange });
         const result = await resultOf(t, order, [
           ...loadSkills(role), ...workFor(example, facts, sources),
           ...handOver(order, reviewRange === null ? text : text.replace(facts.reviewRange, reviewRange)),

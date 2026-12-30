@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { findingIdsOf } from '../lib/team/core/note.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import type { HandoffFacts, Note, RetryNote } from '../lib/team/core/types.ts';
@@ -88,6 +89,26 @@ test('Engineer: a failing test on a chore is refused', () => {
   assertEngineerRefused(
     engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], { cardType: 'chore' }),
     'unknown key test-failed-before-code; the keys are commit, test-passed-after-code',
+  );
+});
+
+const WITHOUT_TESTS: Partial<HandoffFacts> = {
+  retryNotes: [{ reason: 'no-tests-planned', to: 'engineer', about: { role: 'engineer', task: 1, round: 1 } }],
+};
+const WHY_NO_TEST = ['no-failing-test:', '- the whole round — it only changes the setup'];
+
+test('Engineer: a task that the plan gives no tests needs a reason and a command that passes', () => {
+  assert.equal('kind' in engineer([COMMIT, ...WHY_NO_TEST, ...TEST_PASSED], WITHOUT_TESTS), true);
+  assertEngineerRefused(
+    engineer([COMMIT, ...TEST_PASSED], WITHOUT_TESTS),
+    'no-failing-test is missing, expected "no-failing-test:" then "- the whole round — <why>" lines',
+  );
+});
+
+test('Engineer: a failing test on a task that the plan gives no tests is refused', () => {
+  assertEngineerRefused(
+    engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], WITHOUT_TESTS),
+    'unknown key test-failed-before-code; the keys are commit, no-failing-test, test-passed-after-code',
   );
 });
 
@@ -713,4 +734,17 @@ test('Tech writer: without comments in its note, the key comments is unknown', (
     writer(lines, ['README.md'], DOCS_ONLY),
     'unknown key comments; the keys are commit, docs, findings',
   );
+});
+
+test('Engineer: a fix on a task that the plan gives no tests gives a reason for each finding, and no failing test', () => {
+  const inFix = { ...WITHOUT_TESTS, note: TWO_FINDINGS };
+  const reasons = [
+    'no-failing-test:',
+    ...findingIdsOf(TWO_FINDINGS).map((id) => `- ${id} — it only changes the setup`),
+  ];
+  const withoutReasons = engineer([COMMIT, ...TEST_PASSED], inFix);
+  assert.match('refused' in withoutReasons ? withoutReasons.refused : '', /no test and no reason/);
+  assert.equal('kind' in engineer([COMMIT, ...reasons, ...TEST_PASSED], inFix), true);
+  const withFailingTest = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], inFix);
+  assert.match('refused' in withFailingTest ? withFailingTest.refused : '', /unknown key test-failed-before-code/);
 });

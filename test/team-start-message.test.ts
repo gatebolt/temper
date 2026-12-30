@@ -290,6 +290,32 @@ test('the Engineer and the Reviewer of a split task read so first', () => {
   }
 });
 
+function onTaskWithoutTests(role: Role): Invocation {
+  const planned: RetryNote = { reason: 'no-tests-planned', to: role, about: { role, task: 2, round: 1 } };
+  return invocation(role, { note: null, retryNotes: [planned], notePath: 'n.md' });
+}
+
+test('an Engineer on a task without tests is told what to give in place of a failing test', () => {
+  const block = rulesBlock(onTaskWithoutTests('engineer'));
+  assert.match(block, /Its first line is `No tests planned:`\./);
+  assert.match(block, /- no-failing-test \(why no test can fail before the change\), required/);
+  assert.match(block, /The plan gives your task `- Tests: none`/);
+  assert.match(block, /ask the Tech lead for a test file/);
+  assert.match(block, /Give a no-failing-test line for the whole round\./);
+  assert.doesNotMatch(block, /test-failed-before-code/);
+  const inFix = rulesBlock({
+    ...onTaskWithoutTests('engineer'),
+    note: { ...reviewNote, to: 'engineer' },
+  } as Invocation);
+  assert.match(inFix, /Give a no-failing-test line for every finding\./);
+});
+
+test('a Reviewer of a task without tests is told to judge the reason, and only then', () => {
+  const rule = /The plan gives this task `- Tests: none`, so judge the reason under no-failing-test/;
+  assert.match(rulesBlock(onTaskWithoutTests('reviewer')), rule);
+  assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
+});
+
 test('an Engineer on a split task may give a reason in place of a failing test, and sends no file up', () => {
   const block = rulesBlock(onSplitTask('engineer'));
   assert.match(block, /^- commit, required: /m);

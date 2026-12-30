@@ -3,7 +3,7 @@ import path from 'node:path';
 import { cardHookEnv, writeCardHooks } from '../card-hooks.ts';
 import { composeProjectFor } from '../docker-cleanup.ts';
 import { botFilePath, keyFilePath } from '../keyfile.ts';
-import { hooksDir, mirrorsDir, trashDir, wrapperDir } from '../paths.ts';
+import { guardedFolders, hooksDir, wrapperDir } from '../paths.ts';
 import { globalGitConfig, withoutSecrets } from '../safe-git.ts';
 import { writeSessionSettings, type SnapshotPaths } from '../settings.ts';
 import { nodeCommand } from '../shell-words.ts';
@@ -33,10 +33,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     projectId: session.projectId,
     kaneoUrl: o.kaneo.url,
     composeProject: composeProjectFor(session.ticket, 'card'),
-    stateDir: o.paths.state,
-    mirrorsDir: mirrorsDir(o.home),
-    trashDir: trashDir(o.home),
-    protectedDirs: [wrapperDir(o.home), hooksDir(o.home)],
+    ...guardedFolders(o.home),
     safetyNet: { dir: o.paths.safetyNet, pkgDir: session.safetyNetDir },
     keyFile: keyFilePath(o.home),
     botFile: botFilePath(o.home),

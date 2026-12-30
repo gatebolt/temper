@@ -46,6 +46,7 @@ export type Walk = {
 type Events = readonly CardEvent[];
 type RecordedRound = Extract<Recorded, { kind: 'round' | 'answered' | 'gate-in-doubt' }>;
 type RecordedQuestion = Extract<Recorded, { kind: 'asked' }>;
+type MergeOfMain = Extract<CardEvent, { kind: 'base-merged' }>;
 type RecordedStop = Extract<Recorded, { kind: 'stopped' }>;
 type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 
@@ -132,12 +133,29 @@ function provenEvent(
       );
     case 'commented':
       return commentedWith(recorded.comments, elsewhere);
+    case 'others-committed':
+      return commitsByOthers(recorded, before, reports);
+    default:
+      return provenOwnEvent(recorded, reports);
+  }
+}
+
+type OwnEvent = Exclude<
+  Recorded,
+  {
+    kind:
+      'round' | 'answered' | 'gate-in-doubt' | 'asked' | 'stopped' | 'user-answered' | 'commented' | 'others-committed';
+  }
+>;
+
+function provenOwnEvent(recorded: OwnEvent, reports: BranchReports): CardEvent | Refusal {
+  switch (recorded.kind) {
     case 'memory-full':
       return provenMemoryFull(recorded, reports);
     case 'piece-dropped':
       return provenDrop(recorded, reports);
-    case 'others-committed':
-      return commitsByOthers(recorded, before, reports);
+    case 'base-merged':
+      return provenMerge(recorded, reports);
     case 'landing-failed':
       return { kind: 'landing-failed', failure: failureOf(recorded.failure, reports) };
     default:
@@ -196,6 +214,12 @@ function provenDrop(recorded: PieceDropped, { fullCommit }: BranchReports): Card
   const [from, to] = [fullCommit(undone.from), fullCommit(undone.to)];
   if (from !== null && to !== null) return { ...recorded, undone: { from, to } };
   return { refused: `What was taken out of ${ticket}: ${goneCommit(from === null ? undone.from : undone.to)}` };
+}
+
+function provenMerge({ intoRound }: MergeOfMain, { fullCommit }: BranchReports): MergeOfMain {
+  const from = intoRound === undefined ? null : fullCommit(intoRound.from);
+  const to = intoRound === undefined ? null : fullCommit(intoRound.to);
+  return from === null || to === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound: { from, to } };
 }
 
 function commitsByOthers(recorded: CommitRange, before: Events, reports: BranchReports): CardEvent {

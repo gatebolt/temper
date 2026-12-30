@@ -6,7 +6,7 @@ import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
 import { keepToProjectRule, projectDesignRules } from './project/design-rules.ts';
 import { ROLE_SPECS } from './role-table.ts';
-import { hasNoDesign, isCutOff, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
+import { hasNoDesign, isCutOff, isWithoutTests, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
 import { ANSWER, isAboutPlace, isAnswered, isQuestionAboutCard } from './roles/answer.ts';
 import { COMMENTS } from './roles/comment-answers.ts';
 import {
@@ -132,11 +132,15 @@ type Review = Extract<Invocation, { role: 'reviewer' }>;
 const REVIEW_OF_CHORE_RULE =
   'This card is a Chore: its behaviour stays the same. So its tasks and fixes have no failing test and no reason for that, and neither is a finding, whatever your brief says about failing tests. The listed tests passed before the first change and after the last.';
 
+const REVIEW_WITHOUT_TESTS_RULE =
+  'The plan gives this task `- Tests: none`, so judge the reason under no-failing-test in the handoff. When the task changes behaviour that a test could show, the missing test is a blocking finding. Otherwise it needs no failing test, whatever your brief says.';
+
 function reviewerRules(review: Review): string {
   const { reviewRange, engineerHandoff, base } = review;
   return paragraphs(
     `The commits to review are \`${reviewRange}\`. Give that range as the diff, exactly. The Engineer's handoff is at \`${engineerHandoff}\`.`,
     review.cardType === 'chore' ? REVIEW_OF_CHORE_RULE : '',
+    isWithoutTests(review.retryNotes) ? REVIEW_WITHOUT_TESTS_RULE : '',
     reviewOfFixRules(review),
     movedWorkRule(review),
     review.task === 'card' ? changesAskedForRule(review) : '',
@@ -215,8 +219,17 @@ const OLD_WORK_ON_CHORE_RULE = `This card is a Chore, so its work needs no faili
 const PASSED_BEFORE_RULE =
   'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
 
+function noTestsRule({ note }: Invocation): string {
+  return `The plan gives your task \`- Tests: none\`, so it needs no failing test, whatever your brief says. Give a ${WHY_NO_TEST.key} line for ${toExplain(note)}. Under ${TEST_PASSED.key}, list a command that shows the repo still works, such as type checking. When a test could show what the task changes, ask the Tech lead for a test file before you write the code.`;
+}
+
+function toExplain(note: Note | null): string {
+  return findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
+}
+
 function testOrderRules(invocation: Invocation): string {
-  const { note, task } = invocation;
+  const { note, task, retryNotes } = invocation;
+  if (isWithoutTests(retryNotes)) return noTestsRule(invocation);
   if (!hasKey(invocation, TEST_FAILED)) {
     return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
   }
@@ -225,9 +238,8 @@ function testOrderRules(invocation: Invocation): string {
   const listedAgain = `List each command, written the same, under ${TEST_PASSED.key} too.`;
   if (!mayHaveOldTests(invocation))
     return `${named}, and that file has changed before the command runs. ${listedAgain}`;
-  const explained = findingIdsOf(note).length > 0 ? 'every finding' : 'the whole round';
   const unless = hasKey(invocation, NOTHING_TO_FIX) ? `, unless you give ${NOTHING_TO_FIX.key}` : '';
-  return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${explained}${unless}.`;
+  return `${named}, and that file has changed before the command runs, or the test already failed before your first edit to code. ${listedAgain} With no such command, give a ${WHY_NO_TEST.key} line for ${toExplain(note)}${unless}.`;
 }
 
 const NAMED_LINES_RULE =

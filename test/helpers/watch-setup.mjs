@@ -26,6 +26,7 @@ import { runWatcher } from '../../lib/watch.ts';
 import { runCycle } from '../../lib/watch/cycle.ts';
 import { reapLeftovers } from '../../lib/watch/leftovers.ts';
 import { memoOf } from '../../lib/watch/options.ts';
+import { writeSafetyNetScript } from './safety-net.mjs';
 import { tempDir } from './temp-dir.ts';
 import { waitFor } from './wait-for.mjs';
 
@@ -138,8 +139,8 @@ export async function setup({
   // Safety Net as an install leaves it: no npm runs.
   const state = join(home, '.local', 'state', 'temper-watch');
   if (safetyNet) {
+    writeSafetyNetScript(join(state, 'safety-net', 'pkg'));
     const pkg = join(state, 'safety-net', 'pkg', 'node_modules', 'cc-safety-net');
-    mkdirSync(pkg, { recursive: true });
     writeFileSync(join(pkg, 'package.json'), JSON.stringify({ version: SAFETY_NET_VERSION }));
   }
 

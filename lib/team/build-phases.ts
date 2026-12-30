@@ -7,10 +7,11 @@ import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
-import { blamedOnCard, type CardEvent } from './core/decisions/history.ts';
+import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
+import { talkIn } from './core/decisions/questions.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -28,6 +29,7 @@ import { orderRole, orderSecondTry } from './order-role.ts';
 import { ownStepDone, placeOnCard } from './progress-on-card.ts';
 import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
+import { stopForRefusedGates } from './refused-gates.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
 import { reasonOf } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
@@ -138,10 +140,9 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const worktree = bringsMainIn(card, ctx)
     ? makeWorktree(on, names, mainMergedIn(on, ctx.main, card.ticket))
     : makeWorktree(on, names);
-  const onTeam = { ...build.onTeam, projectDesign: projectDesignFor(on, worktree) };
   return {
     phase: { kind: 'checked-out', isBaseNewer: false },
-    changes: { worktree, onTeam, backup: build.startBackup(worktree, false) },
+    changes: { worktree, backup: build.startBackup(worktree, false) },
   };
 }
 
@@ -152,31 +153,35 @@ function bringsMainIn(card: Card, { cards }: Ctx): boolean {
 }
 
 async function prepareWorktree(build: Build, ctx: Ctx, { isBaseNewer }: PhaseOf<'checked-out'>): Promise<Advance> {
-  return isBaseNewer ? takeBaseForInstall(build, ctx) : install(build);
+  if (isBaseNewer) return takeBaseForInstall(build);
+  const settings = settingsOnBase(build, ctx);
+  if ('happened' in settings) return blocked(settings);
+  const { phase, changes } = await install({ ...build, ...settings });
+  return { phase, changes: { ...settings, ...changes } };
 }
 
 // A lockfile, the Install line or the gates can have changed on the base.
-function takeBaseForInstall(build: Build, ctx: Ctx): Advance {
+function takeBaseForInstall(build: Build): Advance {
   const { branch, onTeam } = build;
   const { conflicts } = worktreeOf(build).mergeBase();
   if (conflicts.length > 0) {
     const what = `temper could not merge ${onTeam.base} into the branch before the install, as these files conflict`;
     return blocked(stopped(withDetails(what, conflicts), branch));
   }
-  const settings = settingsOnBase(build, ctx);
-  if ('happened' in settings) return blocked(settings);
-  return { phase: { kind: 'checked-out', isBaseNewer: false }, changes: settings };
+  return { phase: { kind: 'checked-out', isBaseNewer: false } };
 }
 
-// For each merge of the base, so that the team works with the gates and the project's design that its branch then has.
+// So that the team works only with gates that its base has now and that it may run, and with the project's design that
+// its branch has.
 function settingsOnBase(build: Build, ctx: Ctx): NeedsYou | Pick<Build, 'installCommand' | 'onTeam'> {
   const { branch, onTeam, progress } = build;
   const settings = readRepoSettings(ctx.host, onTeam.base, { needsQa: needsQaFile(progress.events) });
   if ('refused' in settings) {
     return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
   }
+  const { install: installCommand, gates } = settings;
   const projectDesign = projectDesignFor(onBase(ctx, onTeam.base), worktreeOf(build));
-  return { installCommand: settings.install, onTeam: { ...onTeam, gates: settings.gates, projectDesign } };
+  return stopForRefusedGates(build, ctx, gates) ?? { installCommand, onTeam: { ...onTeam, gates, projectDesign } };
 }
 
 async function install(build: Build): Promise<Advance> {
@@ -276,16 +281,22 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   if (conflict === undefined) {
     const settings = settingsOnBase(build, ctx);
     if ('happened' in settings) return blocked(settings);
-    const { phase, changes } = await finishOwnStep(
-      build,
-      { kind: 'base-merged' },
-      `temper merged ${base} into the branch`,
-    );
+    const event = mergeOfMain(build.progress, worktree);
+    const { phase, changes } = await finishOwnStep(build, event, `temper merged ${base} into the branch`);
     return { phase, changes: { ...changes, ...settings } };
   }
   const files: [string, ...string[]] = [conflict, ...others];
   const did = `temper could not merge ${base} into the branch, as it conflicts: ${files.join(', ')}`;
   return finishOwnStep(build, { kind: 'landing-failed', failure: { reason: 'conflict', files } }, did);
+}
+
+// Asked of the branch, as the merge can have been made before temper could write it down.
+function mergeOfMain({ events }: Progress, worktree: CardWorktree): CardEvent {
+  const { soFar } = talkIn(events);
+  if (soFar === null) return { kind: 'base-merged' };
+  const known = commitsOfOthers(events, soFar.startCommit).at(-1)?.to ?? soFar.startCommit;
+  const intoRound = worktree.broughtByMain(known);
+  return intoRound === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound };
 }
 
 async function finishOwnStep(build: Build, event: CardEvent, did: string): Promise<Advance> {

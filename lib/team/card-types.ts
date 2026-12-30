@@ -1,5 +1,5 @@
 import type { Answers } from '../watch/answers.ts';
-import type { Progress } from './core/decisions/history.ts';
+import type { CommitRange, Progress } from './core/decisions/history.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
 import type { NewCard } from './core/roles/architect.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -33,6 +33,8 @@ export type CardWorktree = {
   changedFiles(): string[];
   commitNote(invocation: Invocation): void;
   mergeBase(): { conflicts: string[] };
+  // What the merges of main at its tip brought, as far back as that commit. Null when no such merge is there.
+  broughtByMain(since: string): CommitRange | null;
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;

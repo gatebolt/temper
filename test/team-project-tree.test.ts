@@ -368,7 +368,7 @@ test('a project with thirty mistakes names ten of them, says how many more there
     description: testsOf('KAN-200'),
   });
   const question = questionOn([card(1, 'initiative', { column: 'In Progress' }), ...epics, ...tickets, last]);
-  const text = needsYouText(question, { card: 'KAN-1', builtSoFar: question.built });
+  const text = needsYouText(question, { card: 'KAN-1', builtSoFar: question.built ?? '' });
   assert.equal(question.choices[0].steps.length, 11);
   assert.match(question.happened, /And 20 more\.$/);
   assert.match(text, /Then come 20 more, which temper names once these are right/);

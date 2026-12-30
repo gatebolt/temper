@@ -58,6 +58,14 @@ export const mirrorsDir = (home = os.homedir()) => path.join(shareDir(home), 'mi
 // could plant one here.
 export const trashDir = (home: string) => path.join(shareDir(home), 'pruned');
 
+// What a card session may not write, for the guard.
+export const guardedFolders = (home: string) => ({
+  stateDir: statePaths(home).state,
+  mirrorsDir: mirrorsDir(home),
+  trashDir: trashDir(home),
+  protectedDirs: [wrapperDir(home), hooksDir(home)],
+});
+
 export function mirrorDir(home: string, repo: string) {
   const [owner, name] = repoParts(repo);
   return path.join(mirrorsDir(home), owner, `${name}.git`);

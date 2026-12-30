@@ -361,6 +361,15 @@ accepts({
   given: TWO_TEST_FILES,
 });
 refuses(
+  `${FAILED_KEY}: ${CODE_FILE}, lib/b.ts, README.md had already changed when ${SECOND_TEST} failed: undo the code, run the test so that it fails, then put the code back`,
+  {
+    what: 'several files that changed before the test failed, naming each',
+    runs: [run('failed', { changedBeforeRun: [CODE_FILE, 'lib/b.ts', 'test/b.test.ts', 'README.md'] }, SECOND_TEST)],
+    proof: [proofOf(FAILED_KEY, 'fail', SECOND_TEST)],
+    given: TWO_TEST_FILES,
+  },
+);
+refuses(
   `${FAILED_KEY}: ${CODE_FILE} had already changed when ${SECOND_TEST} failed: undo the code, run the test so that it fails, then put the code back`,
   {
     what: 'no test that failed before the code, only one that ran before it was written',
