@@ -1142,3 +1142,452 @@ Both `runs: 3`, Opus, as the other Architect cases. Graders are files and regexe
 18. the Architect's start message has the rule about `## Design`, and the gates
 
 **Changed:** the Initiatives in `helpers/watch-setup.mjs` (`project()`), `helpers/finished-card.mjs`, `watch-projects`, `watch-project-ticket`, `watch-merges-ticket`, `watch-project-tree`, `watch-finished-new-computer`, `watch-team`, `watch-assignment`, `watch-time-cost`, `watch-one-card-fails`, `watch-user-moves` and `watch-waits-for-user` get the label `designed` where a ticket has to start (F11). `watch-time-cost`: "(design)". `build-queue`: its own Initiatives. `team-briefs`, `team-note-examples`, `team-start-message`, `eval-scripts`: `projectDesign: null`. `team-stops`: the new last parameter. New tests start without the label.
+
+## Task 5: the last pull request, and main coming in
+
+From the attack on the design, 2026-12-30. Built in two parts, one after the other: 5a (commits 1 and 2) and 5b (commits 3 and 4).
+
+### Facts from the code
+
+- **F1. `PR:` goes above everything.** `withPrLine` (`lib/land.ts:383`) puts `PR: <url>` and an empty line at the top of a card's description at its first landing. So a marker on "the first line" is on the third line from then on.
+- **F2. `upkeep.ts` already follows a record of kind `project`.** `giveToUser` moves the Initiative to In Review when the checks are green or missing twice, `endPullRequest` to Done or Backlog. temper merges only `project-ticket` (`followChecks`, `mergeIntoProject`), and `mergeRefusal` refuses the default branch a second time.
+- **F3. Red checks of a `project` record today:** `followRedCi` calls `sendToTeam`. No team holds an Initiative, so it posts the log, Blocks the Initiative and sets phase `blocked`. The same for a conflict with main (`bringBaseIn`, `upkeep.ts:106-124`).
+- **F4. Phase `building` is left alone** by `isLeftAlone`: no checks, no main, no merge. A merge or close by the user is still followed. This is what a draft of the project needs.
+- **F5. `pullRequestsAgain` looks at Initiatives too.** `isTicketBranch` takes `project/KAN-1-…` for a branch of KAN-1 (`cardsToLookAt`, line 47). PROGRESS names `run/…`, so it finds nothing. When PROGRESS can't be read, `followWithoutPlace` records the pull request as kind `ticket` (line 176), or Blocks the Initiative.
+- **F6. `host.findPr(branch)`** gives the open pull request, else the newest one, merged and closed included.
+- **F7. `baseOf` makes the project branch** when it is gone and the Initiative is open. Callers that only look: `pr-upkeep.ts` (`followBase`) and `lost-work.ts:61-63`.
+- **F8. The project's design** is looked for on the base each time (`projectDesignFor`). Not there → null: the ticket is built as before task 4, its Architect gets no key `project-design`, and nothing is refused. The label `designed` keeps the Architect of the project from running again (`awaitsDesign`).
+- **F9. A ticket's own scratch files never land** (`clearScratch`), so `.scratch/` on the project branch differs from main only by the design, or after a merge of main as in S5.
+- **F10. `mergeNewestBase` (`team/mirror-git.ts`) merges in the mirror,** without a checkout, and gives the commit or the conflicts. The commit's id is known before any gate runs. `git merge-tree -X ours` works, and at a conflict it still prints a whole tree (probed: text conflicts keep our side, "deleted by one, changed by the other" keeps the changed file; exit code 1).
+- **F11. A Chore's tests must pass before the first change and after the last** (`everyChoreTestPassedBeforeTheFirstChange`, `check-proof.ts`). `- Tests: none` is allowed.
+- **F12. What a role changed** is worked out against the base (`ownChanges`). A role that merges `origin/main` itself on a project's ticket would have every file of main counted as its own, and be refused as "outside the design".
+- **F13. Facts that survive a restart and a new computer are on the cards:** `PR: <url>` (landing), and `## Review record` with `What each task did:` and `Minor findings:` (`handToLanding`, only once the whole team is done, QA included, except on a docs-only Chore). `prs.json` drops a record at the merge. `/temper:project` makes an empty `## Review record`, so the heading alone proves nothing.
+- **F14. No card has a "what you get" text today.** `commands/project.md` gives an Initiative: ask, grill record, scope, out-of-scope, wrap-up.
+- **F15. `board.createTask`** makes a card without label or parent. A card without a type is never picked, and Backlog is never picked.
+- **F16. `openPr` gives every failure the kind `transient`,** also "Resource not accessible" and "No commits between". Landing relies on that, so it stays.
+- **F17. Lines now:** `project-prs.ts` 39, `pr-upkeep.ts` 239, `upkeep.ts` 195, `project-tree.ts` 137, `project-design.ts` 116, `build-phases.ts` 299, `card-worktree.ts` 391, `mirror-git.ts` 138, `stops.ts` 326, `claude-files.ts` 41, `land.ts` 568 (no cap).
+- **F18. `lib/time-cost.ts` needs no change:** " (wrap-up)" became " (design)" in task 4.
+
+### Serious findings
+
+**S1. Main and the project disagree in words, not in git, and every ticket stops.** main renames a function, the project calls it. git merges cleanly and the plan pushes. The next ticket's Check is red, `askMain` finds the gate red on `project/KAN-1-…` too, and asks the user "Put the gate right on project/KAN-1-…". The same on each following ticket, for something temper did. In a repo without GitHub checks the last pull request can go to In Review with that merge tested by nobody.
+*Correction:* temper runs the gates on the merged commit **before** it pushes it. Red, and main's own gates are green → the same Chore as for a conflict, naming the gate. So only commits that passed the gates get on the project branch.
+
+**S2. A made card is made twice.** The marker is no longer on the first line once the card has landed (F1). The Bug card for a red commit is Done, temper restarts, the checks are still red: a second one.
+*Correction:* the marker is the first line that is neither empty nor starts with `PR: `. Tasks 9 and 10 use the same reader.
+
+**S3. Two markers for one trouble.** Kaneo makes the Chore, then fails. main moves before the next poll. A marker with main's commit is new, so there is a second Chore, and the first is left in Backlog without type and parent. The same with "once per failing commit": main comes in while the Bug card is open, the new commit is red, a second Bug card.
+*Correction:* an unfinished card of the same project and sort counts as "the" card, whatever its commit. And the checks of a draft aren't looked at (F4).
+
+**S4. The role can't bring main in.** Told to merge main, the Engineer is refused (F12).
+*Correction:* temper makes the merge. The Chore's branch **starts** at a merge commit of main into the project branch. In conflicts the project's side stays, and the commit's message names the files, worked out at that moment. The Engineer brings back what main changed there. main's files are below the round's start commit, so they are nobody's change.
+
+**S5. main's own changes in `.scratch/` get lost.** In a repo that keeps `.scratch/` in git (temper's own), `clearScratch` on the Chore puts the folder back as on the project branch. git says main is in, so the last pull request would undo main's files.
+*Correction:* the step that takes the design out sets the whole `.scratch/` to main's. One rule for both.
+
+**S6. The Chore can be squashed after a restart,** if `how` is a field of the record: a new computer makes the record from GitHub, without it. The conflict comes back.
+*Correction:* ask git at the merge: the head has commits of main that the project branch lacks → a merge commit. Nothing is recorded, so nothing is lost.
+
+**S7. A closed or merged pull request on a new computer.** The user closed it, moved the Initiative back to Ready, and temper moves to a new computer. It finds the closed one: opening a new one is right here, but wrong when temper ended before it had dealt with the close.
+*Correction:* temper's own move note `PR closed without merging: <url>` or `Merged: <url>` on the Initiative says that the end was dealt with. Not there → follow that pull request, and upkeep ends it as always.
+
+**S8. One list of cards lacks a card.** Without the unfinished ticket the pull request opens too early. Without the last QA card a finished one goes back to a draft.
+*Correction:* before either, the board is listed once more, and both lists must say the same.
+
+**S9. The project never ends, and nobody is told.** All tickets are Done and the last QA card was deleted: `treeProblems` finds "nothing to build" and says nothing (minor finding 15).
+*Correction:* a project that temper designed and that has no last QA card is asked about, also with nothing left to build.
+
+**S10. Endless Bug cards.** Each fix gives a new commit, which is red again.
+*Correction:* two Bug cards for one pull request, then the user is asked, as decision 5 says for tests. A Bug card that is Done while the same commit is still red asks at once.
+
+**S11. temper moves a Blocked Initiative to In Review.** Blocked for main while the record is in phase `ci`: `giveToUser` keeps only Backlog and Done.
+*Correction:* `leaveToUserFromNowOn(prs, id)` with each question on the Initiative.
+
+**S12. The text claims tests that did not run, or can't be opened.** The plan's `wholeApp` has no source until pull request 2, `whatYouGet` none at all (F14). With many remarks the text goes over GitHub's 65,536 characters, GitHub refuses it at each poll, and only the log says so.
+*Correction:* fixed honest texts (section 4), a limit on the remarks, and a refusal by GitHub asks the user.
+
+**S13. The spec wants the user to know that comments aren't read yet** ("says so on the Initiative"). The plan has no step.
+*Correction:* one sentence in the note of the move to In Review.
+
+### Minor findings
+
+- M1. `bringMainIn` at every poll would make a merge commit and new gate runs on open tickets each time main moves. Only after something new came on the project branch, and at the end.
+- M2. An Initiative that is freed says "Put right" (finding 15). New note: `Nothing holds this project up any more: temper goes on with it`.
+- M3. The user's own cards without a type, under the project, hold the end too, as they already hold the QA card (finding 16).
+- M4. A ticket that the user adds after the end doesn't bring the last QA card back from Done. The pull request is a draft until that ticket is Done.
+- M5. A lockfile in conflict can make the install on the Chore fail: Blocked with today's text. Not solved here.
+- M6. temper killed between making the Chore's branch and the first PROGRESS (milliseconds): "This card already has the branch …". For an ordinary card `isUnused` covers this. Accepted.
+- M7. The Architect of the Chore must call a file that only main has `new`, as the base lacks it. A wrong word costs one more try.
+- M8. "Allow merge commits" off on GitHub: the Chore is Blocked after five tries with GitHub's words. Task 6: one line in the README.
+- M9. The user presses "Squash" on a Chore that temper left to them. The note tells them not to, and step 8 of `bringMainIn` (commit 3) asks later.
+- M10. main's workflow files in a push: GitHub can decline it without the right to change workflows. It asks the user, as each declined push here.
+- M11. A comment on a QA card that went Done, Ready, Done becomes a follow-up card (`follow-ups.ts`), as on any card today.
+- M12. `halfBuiltNotFollowed` on a draft of the project says that temper's clone may hold newer commits. Only after 15 minutes of failures. Accepted.
+- M13. A repo without drafts: the pull request can be merged half done. The note on the Initiative says that it isn't finished.
+- M14. More than one project on a board can have the same commit of main in their markers, so the marker names the Initiative.
+
+**The listed minor findings**
+
+| # | Settled by task 5? |
+|---|---|
+| 5 | Settled since task 2 (`baseToGoOn` asks GitHub). Here Initiatives leave that path |
+| 8 | Yes: upkeep looks the project branch up and never makes it |
+| 9 | No. No line of `followBase` changes |
+| 10 | No. `landCard` isn't touched, only `openProjectPr` below it goes |
+| 11 | No. New names say `base` or `project` |
+| 15 | Yes: the new note, and the question about the missing last QA card |
+| 29 | Yes: `lost-work.ts` uses the same look-up. Not found → the ticket's own text without a project branch |
+
+### The corrected design
+
+#### The answers in short
+
+1. **Trigger.** The Initiative is in In Progress or In Review and not Paused, its one last QA card is Done, and every card below it is Done (`isProjectOver`), in two lists. Found again: the record; then `findPr(project branch)`; then the `PR:` line when the branch is gone. An open one is always taken. A merged or closed one is followed to its end unless that was dealt with (S7). temper has no code that merges a record of kind `project`.
+2. **The design leaves** just before the pull request opens, in a commit of its own. A kill before the push: nothing happened. After it: the next poll sees nothing to take out and opens. After opening: `findPr` finds it. After the `PR:` line: the record is made. A new ticket later: no Architect of the project (label), nothing refused, the ticket is built without the project's design.
+   `Ruling:` it isn't put back for later tickets: the code shows it by then, and it stays attached to the Initiative.
+3. **main comes in** in the watcher's `settleBoard`, after upkeep has merged tickets and before the next card is claimed. In the mirror, no worktree. Every writer of the project branch (this, the design, GitHub's merge) starts from a fresh fetch and pushes without force: whoever is second gets `rejected` and tries at the next poll. The project's own `Gates:` line, as on the merged commit, proves it before the push.
+4. **The Chore:** S2 to S6, and the texts below.
+5. **Red checks:** a Bug card through the same `followRedCi`. The table "What the user sees" below.
+6. **Facts:** the table under "The text".
+7. **Files:** see each commit. `openProjectPr`, `LABEL.wrapped` and their tests go in commit 2.
+
+`Ruling:` main is brought in when it isn't in the project branch and either the project is over, or the branch's newest commit is no merge commit (a ticket or the design came in since the last time).
+`Ruling:` a pull request that the user closed isn't opened again by itself. When they move the Initiative back and all is Done, temper opens a new one.
+
+#### Commit 1, no change of behaviour
+
+`refactor(TEMPER-110): look a project branch up without making it`
+
+`lib/watch/project-branch.ts`:
+```ts
+// Null when the card's project has no branch on GitHub.
+export async function baseOnGithub(o: CycleOptions, ctx: Ctx, card: Card): Promise<string | null>;
+export async function baseOf(o, ctx, card): Promise<string>;   // as today: baseOnGithub, else ensureProjectBranch
+```
+Nobody but `baseOf` calls it yet. `land.ts`: `recordPr` is exported.
+
+#### Commit 2: `feat(TEMPER-110): open one pull request for a whole project`
+
+**`lib/team/core/project/tree.ts`**
+```ts
+export function isProjectOver(initiative: Card, cards: Card[]): boolean;
+```
+`qaCardOf(initiative, cards)` isn't null, and every card of `cardsBelow` is in Done, typed or not. The filter of `projects` becomes `isInGo(card) && (hasWork(card, cards) || lacksLastQaCard(card, cards))`, where the second is: label `designed`, tickets below, and no QA card directly under it.
+
+**`lib/team/core/ticket/review-record.ts`**, beside the writer
+```ts
+export function isTeamsRecord(record: string): boolean;          // has the line "What each task did:"
+export function leftOpenIn(record: string): string[];            // the "- " lines under "Minor findings:" and under LEFT_OUT, without "- "
+```
+
+**`lib/team/core/project/last-pull-request.ts`** (new, pure)
+```ts
+export type ProjectTicket = { card: string; pullRequest: number | null; isTested: boolean };
+export type ProjectFacts = {
+  whatYouGet: readonly string[] | null; tickets: readonly ProjectTicket[]; wholeApp: string;
+  bugsFixed: readonly string[]; leftOpen: readonly string[];
+};
+export const WHAT_YOU_GET = '## What you get';
+export function whatYouGetIn(description: string): string[] | null;
+export function lastPullRequestText(facts: ProjectFacts): string;
+```
+All strings come in redacted; `card` is a finished link. The text:
+```
+What you get
+- Add a link and get a short code
+
+Tickets
+
+| Ticket | Pull request | Tested |
+|---|---|---|
+| [KAN-11: Add a link](…) | #41 | pass |
+
+Whole app tested: <wholeApp>
+Bugs found and fixed on the way: 1 ([KAN-19: …](…))
+Left open: none
+```
+- `whatYouGetIn`: `sectionsUnder`, then `.flat()`, each line that isn't empty or `FENCE_PLACEHOLDER`, without its `LIST_MARKER`. Refused or none → null. Each line is written as `- ` and `asPlainText`, so a table, a heading or HTML in it is only text. Null → `- The Initiative has no "What you get" section`.
+- `card` in a cell: `|` → `\|`. Everything that came from a card goes through `inertOnGithub`. `#41` is written by code after that.
+- No pull request → `none`. Not tested → `none`.
+- With bugs or remarks: `N (link, link)`, and `Left open:` followed by one `- ` line each. A remark is cut to 500 characters. After 40,000 characters of remarks: `- and N more, on their tickets`.
+- The title isn't in the text: it is the pull request's own, `prTitle(initiative)`. `Ruling:` as today, since a squash makes it main's commit.
+
+**`lib/watch/last-pull-request-facts.ts`** (new)
+```ts
+export function lastPullRequest(o: CycleOptions, ctx: Ctx, initiative: Card): { title: string; body: string };
+```
+`body = withTrailers(lastPullRequestText(facts), { card, sessions: sessionsOf(...) })`. `ctx.cards` is the newest list.
+
+| Fact | Read from | Not found |
+|---|---|---|
+| `whatYouGet` | the Initiative's `## What you get` | the line above. Task 6 adds the section to `/temper:project` |
+| `tickets` | `ticketsBelow(initiative, cards)`, Bug cards and Chores that temper made included, `redactedCardLink` | |
+| `pullRequest` | `numberInPrLine(card, host.repo)` | `none` |
+| `isTested` | the ticket's `## Review record` is `isTeamsRecord`, and it has no label `docs-only`: the team hands over only after QA passed | `none` |
+| `wholeApp` | `not by temper: <link of the last QA card> was moved to Done by hand` | always this until task 8, as `typeProblem` refuses every QA card |
+| `bugsFixed` | cards below whose marker is one of temper's Bug cards (commit 4; `[]` until then) | `0` |
+| `leftOpen` | `leftOpenIn` of each ticket's Review record, with the ticket's number before it | `none` |
+
+Nothing comes from `prs.json` or a state file but the session ids, which are missing on a new computer.
+
+**`lib/team/project-design.ts`**: `commitOfDesign` splits into `commitOnBase(on, message, change: (git) => void)`, with the index of its own. New:
+```ts
+// 'moved': somebody else pushed first. 'out' also when there was nothing to take out.
+export function takeScratchOut(on: OnBase, main: string, message: string): 'out' | 'moved';
+```
+After `host.fetch()`: `from = merge-base main base`. `diff --name-only <from> <base> -- .scratch` empty → `out`. Else `rm -r -q --cached --ignore-unmatch -- .scratch` in the index, and when `from` has the folder, `read-tree --prefix=.scratch/ <from>:.scratch`; commit `chore(KAN-1): take temper's notes out` with its trailer; push. Other files of the branch stay as they are.
+
+**`lib/pull-request-end.ts`**: `export const endedNote = (how: HowItEnded, url: string): string`, used by `noteOfEnd`.
+
+**`lib/team/core/decisions/stops.ts`**
+```ts
+export function projectCannotGoOn(happened: string, toPutRight: string): NeedsYou;
+```
+`wayOn: WAY_ON.pullRequest`. **A: Go on with the project.** 1. `toPutRight`. 2. Move the card to Ready. Then: `temper goes on with the project.` **B:** `FOR_LATER`. The first choice is `goOnWithProject(first)` in `choices.ts`, as `READY` is private there.
+
+**`lib/team/core/ticket/pull-request-story.ts`**: `projectNotFinished(url)`: now `the pull request is a draft, as cards of this project are not Done`, next `temper goes on with them`.
+
+**`lib/watch/project-prs.ts`** (rewritten)
+```ts
+export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void>;
+```
+For each Initiative in `FOLLOWED_IN` that isn't in a Paused tree, in `onCard` and `unlessItFails`:
+1. `rec = prs.get(id) ?? findAgain()`. `rec.phase === 'blocked'` → stop: it waits for the user.
+2. `isOver = isProjectOver(initiative, ctx.cards)`.
+3. `branch = projectBranchOf(...)`. None: over and no record → question 1 below; stop.
+4. *(commit 3 puts main's step here)*
+5. Not over: a record whose phase isn't `building`, or an Initiative in In Review with a record → `holdBack`. Stop.
+6. A record whose phase isn't `building` → stop: upkeep has it.
+7. List again (`refresh(ctx)`, then the card and `isProjectOver` once more). Not over → stop.
+8. `takeScratchOut` → `moved`: stop, the next poll.
+9. No record, and the branch has the same tree as main → move the Initiative to Done: `Everything in this project is in main already, so there is no pull request`. Stop.
+10. `giveToUser`: with a record `describePr`, `markReady`; else `openPr({ head: branch, base: ctx.main, ... })`. Then `recordPr`, `prs.track({ ..., kind: 'project', phase: 'ci' })`, `continueStory(waitsForChecks(url, ctx.main))`, `ctx.dirty = true`. Upkeep then moves it to In Review.
+
+Killed anywhere in 10: the next poll finds the open pull request by its branch and does the rest. Each part can be done again.
+
+`findAgain()`: looks when the project is over, or once for each column when the card has a `PR:` line (`m.lookedForPullRequest`). `findPr(branch)`, or without a branch the number in the `PR:` line with `prState`. An open one → tracked with `phaseOf(initiative, [], isDraft)`. An ended one → tracked too, and the poll stops there: upkeep ends it at the next one. But not when its end was dealt with: `m.lookedForPullRequest.get(id) === null`, or a comment of the bot has the line `endedNote('merged' | 'closed', url)`. Then there is none.
+
+`holdBack(rec)`: list again; over after all → stop. `markDraft` (`DraftsUnavailable` → go on), phase `building`, then, in In Review, move to In Progress: `The pull request <url> is not finished: <links of the cards that are not Done>`. Last `continueStory(projectNotFinished(url))`.
+
+Questions, all with `block` after `columnOf` still says the same column, and `leaveToUserFromNowOn`:
+
+| # | When | What happened | To put right |
+|---|---|---|---|
+| 1 | no project branch, no pull request | Every card of this project is Done, but its branch is not on GitHub, and temper finds no pull request for it. | Restore the branch on GitHub. If its work is in main already, move this card to Done instead |
+| 2 | `openPr` fails and `refusedUnlessOutOfReach(err)` is `refused`, but for "already exists" (next poll) | `withDetails('GitHub refused the pull request of this project', [reason])` | Put that right on GitHub |
+| 3 | a push to the project branch is `declined` | `withDetails('GitHub refused a push to <branch>', [reason])` | Allow temper's token to push to `<branch>` on GitHub |
+
+**The others**
+
+| File | Change |
+|---|---|
+| `watch/pull-requests-again.ts` | `cardsToLookAt` leaves out Initiatives |
+| `watch/pr-upkeep.ts` | `followBase`: `baseOnGithub`; null → `throw new Error('the project branch <rec.base> is not on GitHub any more')`, which Blocks after 15 minutes with those words |
+| `team/lost-work.ts` | `projectBranchOfTicket` uses `baseOnGithub`; null → null |
+| `watch/project-tree.ts` | the note of M2 |
+| `upkeep.ts` | the note of the move to In Review, for kind `project`: `PR: <url> — CI green. temper does not read comments on this pull request yet: for a change, make a card in Ready under this Initiative` |
+| `land.ts`, `workflow.ts` | `openProjectPr` and `LABEL.wrapped` go |
+
+Until commit 3 main still comes into an open last pull request by `bringBaseIn`, as today.
+
+#### Commit 3: `feat(TEMPER-110): bring main into the project branch`
+
+**`lib/team/core/project/made-cards.ts`** (new, pure)
+```ts
+export function markerIn(description: string): string;  // the first line that is not empty and has no "PR: " at its start
+export type WhyApart = { kind: 'conflict'; files: readonly string[] } | { kind: 'gate'; gate: string };
+type MainCard = { initiative: string; main: string; branch: string; mainCommit: string; why: WhyApart };
+export function mainCardText(it: MainCard): { title: string; description: string };
+export function isMainCardOf(initiative: string, card: Pick<Card, 'description'>): boolean;
+```
+Marker: `Main into KAN-1, at 1a2b3c4d5e6f` (12 characters). Title: `Bring main into the project`. The rest of the description:
+```
+`main` and `project/KAN-1-ship-it` don't go together as they are. temper merges `main` into this card's branch before the team starts, so git needs no merge from you. Where the two conflict, that merge keeps the project's side, and what `main` changed there is missing. The message of that merge, the first commit of this branch, names the files in conflict.
+
+Bring back what `main` changed in those files, together with what the project changed there. What came from `main` as it is, is not this card's work.
+
+Tests that came from `main` can fail until this card is done. So under `tests-passed`, list tests that also pass before the first change, or a command such as the type check.
+
+## Files in conflict             (or: ## The gate that fails)
+- `src/links.ts`                 (or the gate and its error, in a code block)
+
+## Acceptance criteria
+- [ ] C1: what main changed and what the project changed both work, in every file in conflict
+- [ ] C2: every gate passes
+```
+For a gate, C1 is `the gate above passes with main and the project together`. File names go through `asPlainText`; more than 50 → `- and N more`.
+
+**`lib/team/made-cards.ts`** (new), for tasks 9 and 10 too
+```ts
+export type WantedCard = {
+  isIt: (card: Card) => boolean;            // by markerIn(card.description)
+  type: string; labels?: readonly string[]; title: string; description: string;
+  parent: Card; blocks: Card | null; column: string;
+};
+export async function makeCardOnce(board: Board, wanted: WantedCard): Promise<Card>;
+```
+1. `listCards`, and once more when none `isIt`. None → `createTask` in Backlog, then listed again for the whole card.
+2. `label` with `type:<type>`, then `labels`.
+3. No parent yet → `link(parent, card, 'subtask')`.
+4. `blocks` isn't null and isn't linked → `link(card, blocks, 'blocks')`.
+5. The card was moved before (`history`) → return it: the user can have put it, and `blocks`, elsewhere since.
+6. `blocks` is in Done, asked with `columnOf` → move it to Ready: `<ticket> changes the project, so its tests run again after it`.
+7. Move the card to `column`. Last, so it never starts without its links.
+
+Every step looks before it writes, so a call after a failure or a lost reply does only the rest. **For tasks 9 and 10:** `isIt` must compare keys (QA card's number, run, test; ids of comments) and not the whole line, as task 9's marker has the QA card's title in it, which the user can change.
+
+**`lib/team/mirror-git.ts`**: `mergedTree(repo, mine, newest, ...options)` gives `{ tree, conflicts }` in both cases. New:
+```ts
+export function mergeCommits(repo: ClonedRepo, sides: { mine: string; newest: string }, message: string): Merge;
+// The project's side stays in a conflict, and the message names the files.
+export function mainMergedIn(on: OnBase, main: string, ticket: string): string;
+```
+`mergeNewestBase` uses the first. `mainMergedIn`: `host.fetch()`, merge without options for the conflicts, then with `-X ours` for the tree, `commit-tree` with both parents, `fetchInto(clone, [sha])`. main is in already → the tip of the base. Message: `chore(KAN-19): merge main`, then `Kept as on project/…, where main conflicts:` with one `- file` line each, then the trailer.
+
+**`lib/team/card-worktree.ts`**: `makeWorktree(on, names, start?: string)`, with `start ?? fetchNewestBase(on)` in the body, after `folderInTheWay`: that check must stay before any git in the clone. **`build-phases.ts`**, `checkOut`: for a card whose top is an Initiative and that `isMainCardOf` it, `start = mainMergedIn(on, ctx.main, ticket)`.
+
+**`lib/scratch-gates.ts`, `lib/main-gates.ts`**
+```ts
+export function gatesAt(scratch: string, commit: string, where: string): { gates: string } | { problem: string };  // gatesOnMain calls it
+export async function gatesOnCommit(runner: GateRunner, commit: string, where: string): Promise<GatesResult>;
+```
+The second: a scratch clone from GitHub, `fetchInto(scratch, [commit])`, checkout, the gates of that commit's own `temper.md`. A `problem` → `not-run`.
+
+**`lib/watch/project-upkeep.ts`** (new)
+```ts
+export type MainIn =
+  | { kind: 'in' | 'brought-in' | 'next-poll' }
+  | { kind: 'has-ticket'; ticket: Card }
+  | { kind: 'cannot'; happened: string; toPutRight: string };
+export async function bringMainIn(on: { o; m; ctx; initiative; branch: string }, isOver: boolean): Promise<MainIn>;
+```
+1. main is in the branch → `in`.
+2. Not `isOver`, and the branch's tip has two parents or no commit that main lacks → `in`: not yet.
+3. A card `isMainCardOf` that isn't Done, among `ctx.cards`: when it has a type, this parent and isn't in Backlog → `has-ticket`. Else go on: `makeCardOnce` finishes it.
+4. `m.mainNotIn.get(id)` has the same two commits → its `cannot`.
+5. `mergeCommits`. Conflicts → 8 with the files.
+6. `besideLanding(o, m, () => gatesOnCommit(...))`. `Aborted` → `next-poll`. Green → `host.push(commit, branch)`, `host.fetch()` → `brought-in`; `rejected` → `next-poll`; `declined` → question 3.
+7. Red: `askMain(runner, main, [gate.command])`. `card-only` → 8 with the gate. Else, and for `not-run` → `cannot`: `withDetails('temper cannot bring main into this project, as the gates fail on main too' | 'as the gates could not run', [reason])`, `Put the gate right on main`; kept in `Memo.mainNotIn: Map<string, { commits: string; … }>`, so the gates don't run again until a commit changes.
+8. A Done card with this commit of main in its marker → `cannot`: `withDetails('<link> is Done, but main still does not go into this project', files or gate)`, `Merge main into <branch>, and push it`. Else `makeCardOnce` with `isIt: isMainCardOf && (same commit || not Done)`, type `chore`, column Ready, blocks `qaCardOf(initiative)`; `ctx.dirty = true` → `has-ticket`.
+
+In `projectPrs`, step 4: `brought-in` with a record that isn't `building` → phase `ci`, `continueStory(waitsForChecks)`. `next-poll` → stop. `has-ticket` → `refresh(ctx)`, and the project isn't over, so step 5 makes the pull request a draft; stop. `cannot`: over, and no record or a draft → ask, and forget `mainNotIn`; else `noteOnce`, and go on without main.
+
+`Ruling:` in the middle of a project, main's own red gates are only a line in the log.
+`Ruling:` the gates run once for each merge of main, which costs as long as a landing.
+
+**`lib/githost/mirror.ts`**: `bringsIn(mirror, main, branch, base): boolean`: one of `merge-base --all main branch` isn't in `base`. Also `hasTwoParents(mirror, branch)`.
+
+**`lib/githost/merging.ts`**: `MergeWanted` gains `how: 'squash' | 'merge'`; `merge_method: how`. `squash` → `merge`.
+
+**`lib/githost/claude-files.ts`**: `changesClaudeLoads(host, base, head, main)`. A file counts when `base..head` changes it **and** `main..head` differs in it: what is as on main, deleted there too, was the user's to merge already. The second list was cut → every file counts.
+
+**`lib/ticket-merge.ts`**: `mergeTicket` gets `main`; `how = bringsIn(mirror, main, rec.branch, rec.base) ? 'merge' : 'squash'`, after the fetch. Each `left-to-user` reason of a `merge` ends in `. Use "Create a merge commit" there, not a squash`.
+
+**`lib/upkeep.ts`**: `Needed` gains `main: string` (from `ctx.main`), in place of `host.defaultBranch()`. `followOpen` skips `bringBaseIn` for kind `project`.
+
+#### Commit 4: `feat(TEMPER-110): make a bug card of red checks on a project`
+
+**`core/project/made-cards.ts`**: `redChecksText({ number, url, commit, checks, log })`, `isRedChecksOn(number, card)`, `isBugMadeByTemper(card)` (task 9 adds its own marker there).
+Marker: `Red checks on pull request 44, at 1a2b3c4d5e6f`. Title: `Red checks on the project's pull request: <first check>`. Parts: `## Steps to reproduce` (`Look at the checks of <url> at commit …`), `## Expected` (`Every check passes`), `## What happened` (names and the end of the log, fenced), `## Acceptance criteria`: `- [ ] C1: what the log above shows does not happen any more`.
+
+**`lib/watch/red-checks-card.ts`** (new)
+```ts
+export async function makeBugOfRedChecks(on: { o; ctx }, initiative: Card, rec: PrRecord, failure: CiFailed): Promise<Sent>;
+```
+The cards `isRedChecksOn(rec.number)` in a new list:
+- one that isn't Done → finish it with `makeCardOnce`, `isSent: true`;
+- the one of this commit is Done, or two are there → `isSent: false`, `whyNot: 'the checks are still red after <links>'`;
+- else `makeCardOnce`: type `bug`, Ready, blocks the last QA card → `isSent: true`.
+
+**`watch/pr-upkeep.ts`**: for a record of kind `project`, `sendToTeam` is this one. `followRedCi` doesn't change: a check that fails on main too asks the user and makes no card; one that main still runs waits; `isSent: false` Blocks the Initiative with the log and `whyNot`. The facts of commit 2 fill `bugsFixed` with `isBugMadeByTemper`.
+
+#### What the user sees after red checks, until pull request 2
+
+| Step | Bug card | Last QA card | Initiative, pull request |
+|---|---|---|---|
+| Checks are red | made, Ready, blocks the QA card | Done → Ready, with the note | the same cycle: In Progress, draft |
+| The team fixes it | In Progress, then Done | waits | the same |
+| Then | Done | claimed and refused: Blocked, "temper can't run a QA card yet", with the two choices of today | the same |
+| The user runs the tests and moves it to Done | | Done | text written again, ready, In Review once green |
+
+The user moves the QA card back to Done while the Bug card is open: it stays there (step 5 of `makeCardOnce`), and the pull request waits only for the Bug card.
+
+#### Tests
+
+**`test/team-last-pull-request.test.ts`** (commit 2)
+1. the layout of decision 11 without its title line, as one string
+2. no bug, no remark, no pull request, not tested: `0`, `none`, `none`, `none`
+3. a title, a remark and a "what you get" with `|`, `@name`, `#12`, `<details>`, an open code fence: the table keeps its rows, nobody is named
+4. no section, and an empty one: the line that says so
+5. 200 long remarks: under 60,000 characters, and the number of those left out
+6. contract: `leftOpenIn(reviewRecord(...))` gives the writer's own findings and left-out pieces; an empty section made by `/temper:project` is no record
+
+**`test/team-project-tree.test.ts`**: `isProjectOver` (a Blocked ticket, an untyped card, two last QA cards, an Epic not Done → false). A designed project with nothing left to build and no last QA card is asked about; one without the label isn't.
+
+**`test/watch-last-pull-request.test.mjs`** (commit 2, `mergesOnGithub`, real git)
+1. the last QA card goes to Done: one pull request to main, `PR:` on the Initiative, In Review once green, with the sentence about comments
+2. a ticket is Blocked, or the label Paused is on: none
+3. the project branch has no `.scratch/` of temper's when it opens; a `.scratch/` that main has stays
+4. GitHub opened it and the reply was lost: one
+5. temper ends after the design is out, after the opening, after the `PR:` line (a table of three): one, and the record is there
+6. a new computer (no `prs.json`, no stories): the open one is followed, one merged meanwhile gives Done, one closed meanwhile gives Backlog
+7. closed, Backlog, the user moves it back to Ready: a new one opens, also on a new computer
+8. merged: Done, and the branch is still on GitHub
+9. never merged by temper: green, for ten polls and after a restart, no `PUT` in the calls
+10. a ticket added under the Initiative: draft, In Progress; Done: ready, with that ticket in the text
+11. a list that lacks the unfinished ticket opens nothing; one that lacks the last QA card makes no draft
+12. a ticket that is built after the design left: its Architect is not told of one, and its report is accepted without `project-design`; no role runs on the Initiative
+13. GitHub refuses to open it: the Initiative is Blocked with its words, once; Ready: tried again
+14. no project branch and no pull request: question 1
+15. a project branch deleted on GitHub while a ticket's pull request is open isn't made again by upkeep, nor by a look at a Blocked card
+
+**`test/team-made-cards.test.ts`** (commit 3): `markerIn` with a `PR:` line above; both texts pass `criteriaOf`; `isMainCardOf` for KAN-1 isn't true for KAN-11.
+
+**`test/watch-main-into-project.test.mjs`** (commit 3, real git)
+1. after a merged ticket main's new commits are in the project branch, before the next ticket starts; main moves again without a new ticket: nothing
+2. main and the project go together in git but not in a gate: nothing is pushed, one Chore names the gate. *Fails without the gates.*
+3. the gate is red on main too: no card, the gates run once in five polls; at the end the Initiative is Blocked, and Ready tries again
+4. main conflicts: one Chore under the Initiative that names the files and blocks the last QA card
+5. its branch starts at a merge of main that keeps the project's side; the Engineer's changed files are only its own; it is merged with a merge commit, and main is in
+6. the same after a restart, and with `prs.json` gone, before the merge. *Fails when `how` is in the record.*
+7. a second conflict later: a second Chore
+8. main moves while the Chore is open: no second one
+9. main's own `.claude/` file comes in with the Chore: temper merges. The Chore changes another one: left to the user, with the words about the merge commit
+10. the last pull request is open and main conflicts: draft, In Progress
+11. somebody pushes to the project branch while the gates run: nothing is lost, and it comes in at the next poll
+12. the Chore was moved to Done by hand: no second one; at the end the user is asked
+
+**`test/team-made-cards-once.test.mjs`** (commit 3, fake Kaneo): each request of `makeCardOnce` fails before it is done, and after it (`helpers/each-write.mjs`): after a second call there is one card, with type, parent and link, in Ready, and the QA card in Ready. The user puts the QA card back to Done, a second call: it stays.
+
+**`test/watch-red-checks-on-project.test.mjs`** (commit 4)
+1. red: one Bug card with the names and the end of the log without its secrets, a draft, the QA card in Ready; none more in five polls and after a restart
+2. red on main too: the user is asked, no card
+3. the fix is in, all Done: the pull request is ready with the bug in its text
+4. red after two Bug cards, and red on the commit whose Bug card is Done: the user is asked, with links to them
+5. until pull request 2: the QA card is Blocked with today's text once the Bug card is Done
+
+**Changed**
+
+| File | Change |
+|---|---|
+| `helpers/fake-gh.mjs` | `merge_method: 'merge'` makes a commit with two parents; `state.openAnswerLost`, `state.openSays` |
+| `land.test.mjs` | "openProjectPr opens…" (662) and "replaces a closed PR's record" (832) go; the Initiative helper at 189 tracks a record |
+| `watch-team.test.mjs:439` | goes |
+| `watch-time-cost.test.mjs:228` | without the label |
+| `upkeep.test.mjs` | `main` in its helper; 991: a project's record is not merged with main by upkeep |
+| `github-merging.test.ts` | `how` in `WANTED`; `changesClaudeLoads` with main; `bringsIn` |
+| `watch-project-tree.test.mjs` | the new note |
+
+`board.test.mjs` uses "wrapped" only as the name of any label: it can stay.
+
+#### Building it
+
+Four commits, each green alone. **Two helpers, one after the other:**
+- **5a: commits 1 and 2.** Ends with a project that opens its pull request, main coming in as today.
+- **5b: commits 3 and 4,** on top of the reviewed 5a. It starts from `projectPrs` step 4, which 5a leaves as a call-free gap.
+
+Not side by side: both change `project-prs.ts`, `upkeep.ts` and `pr-upkeep.ts`.
+
+**For later tasks.** Task 6: `## What you get` in `/temper:project` for an Initiative; README: "Allow merge commits", and that comments on the last pull request aren't read yet. Task 8: `wholeApp` from the run's comment. Task 9: its marker in `isBugMadeByTemper`. Live test: a conflict in a lockfile (M5); whether `gh pr create` words its refusals as assumed.
+
+**Not proven here:** the real answers of GitHub to a refused opening and to a merge commit that the repo doesn't allow. No test was run.
