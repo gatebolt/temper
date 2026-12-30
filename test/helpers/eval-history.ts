@@ -10,7 +10,7 @@ import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
 import { readPlan, type PlanTask } from '../../lib/team/core/plan.ts';
-import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
+import type { CardSplitNote, HandoffFacts, NoTestsPlannedNote, RetryNote, Role } from '../../lib/team/core/types.ts';
 import { LABEL } from '../../lib/workflow.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../../scripts/eval-case.ts';
 import { tempDir } from './temp-dir.ts';
@@ -91,6 +91,12 @@ function planIn(workspace: string, evalCase: EvalCase): PlanTask[] | null {
   return plan;
 }
 
+// The note that temper gives a role on a task that the plan gives no tests.
+export function noTestsNotes({ role, task, round, isWithoutTests, builtAs }: RoleStep): NoTestsPlannedNote[] {
+  if (!isWithoutTests || builtAs.type === 'chore') return [];
+  return [{ reason: 'no-tests-planned', to: role, about: { role, task, round } }];
+}
+
 // Plays the reports a scaffold wrote through the code that decides the next step, so the case starts where a real card
 // would.
 export function startAfterScaffold(dir: string): CaseStart {
@@ -109,7 +115,8 @@ export function startAfterScaffold(dir: string): CaseStart {
   const labels = invocation.docsOnly ? [LABEL.docsOnly] : [];
   const events: CardEvent[] = eventsAtStart({ type: invocation.cardType, labels });
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
-    const { role, task, round, note, answers, model, reason } = runStep(known, events);
+    const step = runStep(known, events);
+    const { role, task, round, note, answers, model, reason } = step;
     const name = parseHandoffName(file);
     assert.ok(!('refused' in name), file);
     assert.deepEqual([name.role, name.task, name.round], [role, task, round], file);
@@ -120,7 +127,10 @@ export function startAfterScaffold(dir: string): CaseStart {
         ? (filesChangedBy[role] ?? [])
         : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
     const committedFiles = filesChangedBy[role] ?? [];
-    const ofReport = { invocation: { ...invocation, note, retryNotes: answers, reviewRange }, facts } as EvalCase;
+    const ofReport = {
+      invocation: { ...invocation, note, retryNotes: [...noTestsNotes(step), ...answers], reviewRange },
+      facts,
+    } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(ofReport, { changedFiles, committedFiles }));
     assert.ok(!('refused' in handoff) && handoff.kind !== 'stuck', `${file}: ${JSON.stringify(handoff)}`);
     if (handoff.kind === 'question') {

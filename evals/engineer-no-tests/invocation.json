@@ -1,0 +1,33 @@
+{
+  "invocation": {
+    "role": "engineer",
+    "ticket": "EVAL-53",
+    "slug": "shout-flag",
+    "task": 1,
+    "round": 1,
+    "sessionId": "eval-engineer-no-tests",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [
+      {
+        "reason": "no-tests-planned",
+        "to": "engineer",
+        "about": {
+          "role": "engineer",
+          "task": 1,
+          "round": 1
+        }
+      }
+    ],
+    "notePath": ".scratch/shout-flag/notes/eval-engineer-no-tests.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": ["package.json", "src/greet.js", "src/cli.js", "test/greet.test.js"]
+  }
+}
