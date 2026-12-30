@@ -15,6 +15,7 @@ type SnapshotToSave = { worktree: string; file: string; toolUseId: string; folde
 
 export function saveSnapshot({ worktree, file, toolUseId, folder }: SnapshotToSave): void {
   const save = (line: SavedLine) => appendFileSync(file, `${JSON.stringify(line)}\n`);
+  // Before the files are read: timed later, it could pass for a snapshot from after a run's end and miss a last change.
   const at = Date.now();
   let tree: string;
   try {

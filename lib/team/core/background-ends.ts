@@ -59,6 +59,7 @@ export function backgroundEnds(lines: readonly object[]): Map<string, Background
     const at = Date.parse(String(line.timestamp));
     if (typeof text !== 'string' || Number.isNaN(at)) continue;
     for (const { toolUseId, exitCode } of reportedEndsIn(text)) {
+      // The session can be told of an end later than it happened.
       if (at < (ends.get(toolUseId)?.at ?? Infinity)) ends.set(toolUseId, { at, exitCode });
     }
   }

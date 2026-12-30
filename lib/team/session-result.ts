@@ -198,7 +198,7 @@ function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Sess
     log = readLog(session, sessionId);
   } catch (err) {
     const why = whyLost(err);
-    // The hook writes its file before each Bash call and file edit, so with no file and no log the session ran no command.
+    // The hook writes its file before each shell command and file edit, so with no file and no log the session ran no command.
     // It may still have loaded a skill.
     const ranNoCommand = err instanceof NothingLogged && !existsSync(snapshotsFile(session, sessionId));
     return { ...nothing, whyRunsWereLost: ranNoCommand ? null : why, whySkillsWereLost: why };

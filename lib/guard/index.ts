@@ -23,8 +23,8 @@ export type { Context } from './paths.ts';
 
 export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
 
-// `call` is the whole text of the tool call, so that a script inside `sh -c` or `eval` is judged by what was written.
-type CallEnv = Env & { call: string };
+// A test inside sh -c or eval is judged by the outer call, which may join it to something.
+type CallEnv = Env & { wholeCall: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
@@ -47,7 +47,7 @@ export function decide(rawInput: unknown, rawCtx: unknown): Decision {
     const { tool_name: tool, tool_input: ti } = input;
     if (SHELL_TOOLS.has(tool)) {
       if (typeof ti.command !== 'string') deny(`malformed ${tool} input`);
-      checkBash(ti.command as string, { ...env, call: ti.command as string });
+      checkBash(ti.command as string, { ...env, wholeCall: ti.command as string });
     } else if (tool === 'Read') {
       checkFileRead(requirePath(ti.file_path), env);
     } else if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
@@ -118,7 +118,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
       i = end;
     }
   }
-  if (env.testsRunAlone && (startsTest(words) || startsPackageTest(program, args))) refuseJoinedTest(env.call);
+  if (env.testsRunAlone && (startsTest(words) || startsPackageTest(program, args))) refuseJoinedTest(env.wholeCall);
   checkWatcher(program, args, {
     script: (text) => checkBash(text, { ...env, cwd }),
     words: (words) => void checkSimple({ words, redirects: [] }, env, cwd),

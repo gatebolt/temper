@@ -1,19 +1,16 @@
-// Says whether a command starts a test, and refuses one whose result would not be recorded as its own.
 import path from 'node:path';
 import { hidesItsResult, joinsCommands, NO_HIDING_SIGN } from '../team/core/own-result.ts';
 import { deny } from './deny.ts';
 import { isPlace } from './watcher.ts';
 
 const RUNNERS = new Set(['vitest', 'jest', 'mocha', 'ava', 'pytest', 'py.test', 'rspec', 'phpunit', 'ctest']);
-// Each of these starts a test only with this subcommand.
-const SUBCOMMANDS = new Map([
+const TEST_SUBCOMMAND_OF = new Map([
   ['playwright', 'test'], ['cypress', 'run'], ['bun', 'test'], ['deno', 'test'], ['go', 'test'], ['cargo', 'test'],
   ['dotnet', 'test'], ['mix', 'test'],
 ]);
 const NODES = new Set(['node', 'nodejs', 'tsx']);
 const NODE_CODE = /^(-e|--eval|-p|--print)$/;
-// The word after one of these starts the command.
-const PREFIXES = new Set(['uv run', 'poetry run', 'pipenv run', 'bundle exec', 'python -m', 'python3 -m']);
+const COMMAND_LAUNCHERS = new Set(['uv run', 'poetry run', 'pipenv run', 'bundle exec', 'python -m', 'python3 -m']);
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const RUNS_SCRIPT = new Set(['run', 'run-script']);
 const TEST_SCRIPT = /^(test|t|tst)$|^test:/;
@@ -51,13 +48,13 @@ export function startsTest(words: readonly string[]): boolean {
   if (!words.length || onlyInforms(words)) return false;
   const program = nameOf(words[0]);
   const args = words.slice(1);
-  if (PREFIXES.has(`${program} ${args[0]}`)) {
+  if (COMMAND_LAUNCHERS.has(`${program} ${args[0]}`)) {
     const started = args.slice(1);
     return (args[0] === '-m' && started[0] === 'unittest') || startsTest(started);
   }
   if (NODES.has(program)) return startsNodeTest(args);
   if (program === 'turbo') return startsTurboTest(args);
-  return RUNNERS.has(program) || (SUBCOMMANDS.has(program) && operands(args)[0] === SUBCOMMANDS.get(program));
+  return RUNNERS.has(program) || (TEST_SUBCOMMAND_OF.has(program) && operands(args)[0] === TEST_SUBCOMMAND_OF.get(program));
 }
 
 function withoutLeadingFlags(program: string, args: readonly string[]) {
