@@ -295,7 +295,7 @@ function mergeStep(events: Events): Step | null {
 }
 
 function checkStep(events: Events): Step | null {
-  // What the user put right on main has to reach the branch, its gates included.
+  // What the user put right on the base has to reach the branch, its gates included.
   if (hasStoppedSinceMerge(events)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
   const doubt = ofThisRoute(events, openDoubt(events));

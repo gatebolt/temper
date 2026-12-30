@@ -154,7 +154,7 @@ test('Engineer: a first build is held to the design, also in a file that main ch
   const read = engineer([COMMIT, ...TEST_FAILED, ...TEST_PASSED], {
     changedFiles: ['test/csv.test.ts', 'README.md'],
     committedFiles: ['test/csv.test.ts', 'README.md'],
-    changedByCardAndMain: ['README.md'],
+    changedByCardAndBase: ['README.md'],
   });
   assertEngineerRefused(read, 'README.md is outside the design: ask the Architect');
 });
@@ -191,7 +191,7 @@ const NO_TEST = 'no-failing-test:';
 const RENAME = '- R2 — a rename changes no behaviour';
 const NOTHING_TO_FIX = 'nothing-to-fix: the test timed out by chance';
 const SOLVED_CONFLICT = [COMMIT, NO_TEST, '- the whole round — only the conflict was solved', ...TEST_PASSED];
-const DOCS_FROM_BOTH = { note: CONFLICT, changedByCardAndMain: ['README.md'] };
+const DOCS_FROM_BOTH = { note: CONFLICT, changedByCardAndBase: ['README.md'] };
 const UNTOUCHED = { note: CI_FAILED, changedFiles: [], committedFiles: [] };
 const SENT_UP = ['outside-design:', '- README.md — the merge dropped a line of main'];
 const DECIDED: RetryNote = {
@@ -237,7 +237,7 @@ for (const [what, lines, changes, reason] of [
   [
     'a file outside the design',
     [COMMIT, ...TEST_FAILED, ...TEST_PASSED],
-    { changedFiles: ['README.md'], changedByCardAndMain: ['README.md'] },
+    { changedFiles: ['README.md'], changedByCardAndBase: ['README.md'] },
     'README.md is outside the design: ask the Architect',
   ],
 ] satisfies [string, string[], Partial<HandoffFacts>, string][]) {

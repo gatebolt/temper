@@ -46,7 +46,7 @@ export type Walk = {
 type Events = readonly CardEvent[];
 type RecordedRound = Extract<Recorded, { kind: 'round' | 'answered' | 'gate-in-doubt' }>;
 type RecordedQuestion = Extract<Recorded, { kind: 'asked' }>;
-type MergeOfMain = Extract<CardEvent, { kind: 'base-merged' }>;
+type MergeOfBase = Extract<CardEvent, { kind: 'base-merged' }>;
 type RecordedStop = Extract<Recorded, { kind: 'stopped' }>;
 type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 
@@ -216,7 +216,7 @@ function provenDrop(recorded: PieceDropped, { fullCommit }: BranchReports): Card
   return { refused: `What was taken out of ${ticket}: ${goneCommit(from === null ? undone.from : undone.to)}` };
 }
 
-function provenMerge({ intoRound }: MergeOfMain, { fullCommit }: BranchReports): MergeOfMain {
+function provenMerge({ intoRound }: MergeOfBase, { fullCommit }: BranchReports): MergeOfBase {
   const from = intoRound === undefined ? null : fullCommit(intoRound.from);
   const to = intoRound === undefined ? null : fullCommit(intoRound.to);
   return from === null || to === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound: { from, to } };

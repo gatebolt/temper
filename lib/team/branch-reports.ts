@@ -31,8 +31,8 @@ export function branchReports(worktree: CardWorktree, slug: string): BranchRepor
       return firstOfEach(git('log', '--topo-order', '--reverse', ...added, ...range).split('\n'), pathOf);
     },
     filesSince(commit) {
-      const main = { atStart: worktree.baseInBranch(commit), now: base };
-      return ownChanges(worktree.path, { from: commit, to: tip }, main).map(({ file }) => file);
+      const inBranch = { atStart: worktree.baseInBranch(commit), now: base };
+      return ownChanges(worktree.path, { from: commit, to: tip }, inBranch).map(({ file }) => file);
     },
   };
 }

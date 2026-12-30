@@ -12,7 +12,7 @@ const facts: HandoffFacts = {
   designFiles: null,
   changedFiles: ['test/a.test.ts'],
   committedFiles: ['test/a.test.ts'],
-  changedByCardAndMain: [],
+  changedByCardAndBase: [],
 };
 const nothingCommitted: HandoffFacts = { ...facts, changedFiles: [], committedFiles: [] };
 

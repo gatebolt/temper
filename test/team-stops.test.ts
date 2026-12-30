@@ -797,12 +797,12 @@ test('any other stop has the same choices', () => {
 for (const [what, stop, first] of [
   [
     'a gate that is red on main',
-    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'main'),
+    (happened, branch) => stops.stoppedUntilBaseIsRight(happened, branch, 'main'),
     'Put the gate right on main',
   ],
   [
     'a gate that is red on a project branch',
-    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'project/KAN-1-ship-it'),
+    (happened, branch) => stops.stoppedUntilBaseIsRight(happened, branch, 'project/KAN-1-ship-it'),
     'Put the gate right on project/KAN-1-ship-it',
   ],
   [
@@ -879,7 +879,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [null, PROJECT].map((project) => stops.leftToUser('It failed.', BRANCH, project))],
-  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH, 'main')]],
+  stoppedUntilBaseIsRight: ['ready', [stops.stoppedUntilBaseIsRight('It failed.', BRANCH, 'main')]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
@@ -887,7 +887,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   withoutBranchChoices: ['ready', [stops.withoutBranchChoices(stopped('It failed.', BRANCH))]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
-  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.', 'main')]],
+  pullRequestStoppedUntilBaseIsRight: ['ready', [stops.pullRequestStoppedUntilBaseIsRight('It failed.', 'main')]],
   othersPushed: [
     'ready',
     [
@@ -1200,7 +1200,7 @@ test('what is to be put right before temper starts, or follows the pull request,
     stopThisChange,
   ]);
   for (const base of ['main', 'project/KAN-1-x'])
-    assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.', base).choices, [
+    assert.deepEqual(stops.pullRequestStoppedUntilBaseIsRight('No.', base).choices, [
       {
         want: `Put it right on ${base}`,
         steps: [`Put it right on ${base}`, READY],

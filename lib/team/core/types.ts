@@ -114,7 +114,7 @@ export type HandoffFacts = {
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
   committedFiles: string[];
-  changedByCardAndMain: string[];
+  changedByCardAndBase: string[];
   reviewRange: ReviewRange | null;
   gates: string[];
 };

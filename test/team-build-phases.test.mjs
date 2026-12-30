@@ -193,7 +193,7 @@ test('a mirror that must be repaired before main can be asked Blocks the card, w
     },
     isAtTheGates: () => false,
   };
-  const phase = { kind: 'asking-main', question, failed: 'pnpm test', lastAtWork: 'the Check' };
+  const phase = { kind: 'asking-base', question, failed: 'pnpm test', lastAtWork: 'the Check' };
   const ticket = { tryToWrite: async () => true };
   const { changes } = await advance({ ...buildWith([]), phase, ticket }, {});
   const text = shownFor(changes.ending.needs);

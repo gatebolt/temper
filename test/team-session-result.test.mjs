@@ -87,7 +87,7 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 
 function roundOf(startCommit, facts = {}) {
   return {
-    startCommit, main: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
+    startCommit, base: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
     criteria: ['C1'], designFiles: null, testFiles: [TEST], mustChangeDocs: false, isAfterCodeFinding: false,
     ...facts,
   };
@@ -96,7 +96,7 @@ function roundOf(startCommit, facts = {}) {
 function reviewedIn({ invocation: { reviewRange } }) {
   if (reviewRange === null) return null;
   const [from, to] = reviewRange.split('..');
-  return { from, to, main: { atStart: from, now: from } };
+  return { from, to, base: { atStart: from, now: from } };
 }
 
 async function resultOf(t, order, actions, facts) {
@@ -506,7 +506,7 @@ describe('an Engineer who merged main', { concurrency: 4 }, () => {
     const atStart = startCommitOf(t);
     const now = commitToMain(t, 'lib/from-main.sh');
     const order = t.orderFor();
-    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST] });
+    return resultOf(t, order, engineerWork(order, work), { base: { atStart, now }, designFiles: [CODE, TEST] });
   }
 
   test('may do so before the test that must fail first', async () => {
@@ -540,17 +540,17 @@ describe('an Engineer who merged main, in a file that the card had changed befor
     printf '%s' '${shared('both', 'main')}' > ${SHARED} && git add ${SHARED} && git -c core.hooksPath=/dev/null commit -q --no-edit
   }`);
 
-  function resultWith({ byCard, byMain }, work) {
+  function resultWith({ byCard, byBase }, work) {
     const t = rig({ files: FILES });
     const atStart = commitToMain(t, SHARED, shared('old', 'old'));
     git(t, 'merge', '-q', '--ff-only', 'main');
     commitFile(t, SHARED, byCard);
-    const now = commitToMain(t, SHARED, byMain);
+    const now = commitToMain(t, SHARED, byBase);
     const order = t.orderFor();
-    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST, SHARED] });
+    return resultOf(t, order, engineerWork(order, work), { base: { atStart, now }, designFiles: [CODE, TEST, SHARED] });
   }
 
-  const clean = { byCard: shared('card', 'old'), byMain: shared('old', 'main') };
+  const clean = { byCard: shared('card', 'old'), byBase: shared('old', 'main') };
 
   test('is not told to undo that file', async () => {
     assertAccepted(await resultWith(clean, [MERGE_AND_SOLVE, ...TEST_FIRST]));
@@ -567,7 +567,7 @@ describe('an Engineer who merged main, in a file that the card had changed befor
   });
 
   test('is not told to undo it either when it solved a conflict in it', async () => {
-    const inConflict = { byCard: shared('card', 'old'), byMain: shared('main', 'main') };
+    const inConflict = { byCard: shared('card', 'old'), byBase: shared('main', 'main') };
     assertAccepted(await resultWith(inConflict, [MERGE_AND_SOLVE, ...TEST_FIRST]));
   });
 });
@@ -580,7 +580,7 @@ test("a Check that merges main and takes main's version of the card's code is re
   const order = t.orderFor({ role: 'check', gates: GATES });
   const takeMain = bash('git -c core.hooksPath=/dev/null merge -q --no-edit -X theirs main');
   const actions = [...loadSkills('check'), takeMain, ...GATES.map(bash), ...handOver(order, checkHandoff)];
-  const { kind, refused } = await resultOf(t, order, actions, { main: { atStart, now } });
+  const { kind, refused } = await resultOf(t, order, actions, { base: { atStart, now } });
   assert.equal(kind, 'refused');
   assert.match(refused, new RegExp(`the Check commits nothing outside \\.scratch/: undo your changes to ${CODE} `));
 });

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { changedByCardAndMain, changesOfRole, mainChangesNotTaken, ownChanges } from '../lib/team/own-changes.ts';
+import { changedByCardAndBase, changesOfRole, baseChangesNotTaken, ownChanges } from '../lib/team/own-changes.ts';
 import { changesBetween } from '../lib/team/worktree-snapshots.ts';
 import { cardRepo, commitFiles, git } from './helpers/card-repo.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
@@ -29,7 +29,7 @@ function roundAtWork({ earlierWork = {} } = {}) {
   const role = (...args) => git(worktree.path, ...args);
   const own = (to = 'HEAD', byOthers = []) =>
     ownChanges(worktree.path, { from, to }, { atStart, now: worktree.baseInBranch() }, byOthers);
-  const both = () => changedByCardAndMain(worktree.path, from, { atStart, now: worktree.baseInBranch() });
+  const both = () => changedByCardAndBase(worktree.path, from, { atStart, now: worktree.baseInBranch() });
   return { worktree, from, atStart, pushToMain, role, own, both };
 }
 
@@ -53,8 +53,8 @@ test('a change on main counts as not taken when the merge dropped it, though the
   const { worktree, atStart, pushToMain, role } = roundAtWork({ earlierWork: { 'a.ts': textWith({ one: 'mine' }) } });
   pushToMain({ 'a.ts': textWith({ one: 'theirs' }), 'b.ts': 'from main\n' });
   role('merge', '-q', '--no-edit', '-s', 'ours', 'origin/main');
-  const main = { atStart, now: worktree.baseInBranch() };
-  assert.deepEqual(mainChangesNotTaken(worktree.path, 'HEAD', main), ['a.ts', 'b.ts']);
+  const base = { atStart, now: worktree.baseInBranch() };
+  assert.deepEqual(baseChangesNotTaken(worktree.path, 'HEAD', base), ['a.ts', 'b.ts']);
 });
 
 test('a file from main that the role deleted after the merge is its own', () => {
@@ -99,9 +99,9 @@ test("the card's earlier work that the role threw away by going back to an older
   const atStart = worktree.baseInBranch();
   role('reset', '-q', '--hard', olderMain);
   commitFiles(worktree.path, { '.scratch/report.md': 'done\n' });
-  const main = { atStart, now: worktree.baseInBranch() };
-  assert.equal(main.now, olderMain);
-  assert.deepEqual(ownChanges(worktree.path, { from, to: 'HEAD' }, main), [{ file: 'a.ts', status: 'M' }]);
+  const base = { atStart, now: worktree.baseInBranch() };
+  assert.equal(base.now, olderMain);
+  assert.deepEqual(ownChanges(worktree.path, { from, to: 'HEAD' }, base), [{ file: 'a.ts', status: 'M' }]);
 });
 
 test('when main did not come in, every change is its own, although main moved on GitHub', () => {
@@ -139,7 +139,7 @@ test('going back to an older main brings in no change of main', () => {
   const from = commitFiles(worktree.path, { 'a.ts': textWith({ one: 'theirs', five: 'mine' }) });
   const atStart = worktree.baseInBranch();
   role('reset', '-q', '--hard', olderMain);
-  assert.deepEqual(changedByCardAndMain(worktree.path, from, { atStart, now: worktree.baseInBranch() }), []);
+  assert.deepEqual(changedByCardAndBase(worktree.path, from, { atStart, now: worktree.baseInBranch() }), []);
 });
 
 test('a file that the card and main both changed stays one, after each merge of main and with either version', () => {
@@ -148,8 +148,8 @@ test('a file that the card and main both changed stays one, after each merge of 
   role('merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main');
   pushToMain({ 'b.ts': 'from main\n' });
   role('merge', '-q', '--no-edit', 'origin/main');
-  const main = worktree.baseInBranch();
-  assert.deepEqual(changedByCardAndMain(worktree.path, worktree.head(), { atStart: main, now: main }), ['a.ts']);
+  const base = worktree.baseInBranch();
+  assert.deepEqual(changedByCardAndBase(worktree.path, worktree.head(), { atStart: base, now: base }), ['a.ts']);
 });
 
 test('what others committed while the round was paused is not its own, but what the role did before and after is', () => {
@@ -228,32 +228,32 @@ describe('what the role did itself in a round in which it merged main', () => {
     const start = worktree.head();
     pushToMain({ 'a.ts': textWith({ five: 'theirs' }) });
     role('merge', '-q', '--no-edit', 'origin/main');
-    const main = { atStart, now: worktree.baseInBranch() };
-    assert.deepEqual(changesOfRole(worktree.path, { from: start, to: 'HEAD' }, main, []), []);
+    const base = { atStart, now: worktree.baseInBranch() };
+    assert.deepEqual(changesOfRole(worktree.path, { from: start, to: 'HEAD' }, base, []), []);
   });
 
   test('is found in a shallow clone too', () => {
     const { worktree, atStart, mergeMain } = roundWithMerges();
     const from = mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
-    const main = { atStart: worktree.baseInBranch(), now: null };
+    const base = { atStart: worktree.baseInBranch(), now: null };
     mergeMain({ 'a.ts': textWith({ five: 'theirs again' }) });
-    main.now = worktree.baseInBranch();
+    base.now = worktree.baseInBranch();
     const shallow = join(worktree.path, '..', 'shallow');
     git(worktree.path, 'clone', '-q', '--depth=3', `file://${worktree.path}`, shallow);
     assert.throws(() => git(shallow, 'cat-file', '-e', atStart));
-    assert.deepEqual(changesOfRole(shallow, { from, to: 'HEAD' }, main, []), []);
+    assert.deepEqual(changesOfRole(shallow, { from, to: 'HEAD' }, base, []), []);
   });
 
   test('is looked for without running a merge program that a role set up', () => {
     const { worktree, from, atStart, mergeMain, role } = roundWithMerges();
     mergeMain({ 'a.ts': textWith({ five: 'theirs' }) });
-    const main = { atStart, now: worktree.baseInBranch() };
+    const base = { atStart, now: worktree.baseInBranch() };
     const ran = join(worktree.path, '..', 'ran');
     role('config', 'merge.own.driver', `touch '${ran}'`);
     const attributes = role('rev-parse', '--path-format=absolute', '--git-path', 'info/attributes').trim();
     mkdirSync(dirname(attributes), { recursive: true });
     writeFileSync(attributes, '* merge=own\n');
-    assert.deepEqual(changesOfRole(worktree.path, { from, to: 'HEAD' }, main, []), []);
+    assert.deepEqual(changesOfRole(worktree.path, { from, to: 'HEAD' }, base, []), []);
     assert.equal(existsSync(ran), false);
   });
 
@@ -283,7 +283,7 @@ test('a run from before others committed has only changes of the role behind it'
 
 test('what the newest merges of main brought goes back to the first commit that is no merge of main', () => {
   const { worktree, from, pushToMain, role } = roundAtWork();
-  const brought = () => worktree.broughtByMain(from);
+  const brought = () => worktree.broughtByBase(from);
   const mergeMain = (text) => {
     pushToMain({ 'b.ts': text });
     assert.deepEqual(worktree.mergeBase().conflicts, []);
@@ -296,7 +296,7 @@ test('what the newest merges of main brought goes back to the first commit that 
   mergeMain('more from main\n');
   const newest = worktree.head();
   assert.deepEqual(brought(), { from: before, to: newest });
-  assert.equal(worktree.broughtByMain(newest), null);
+  assert.equal(worktree.broughtByBase(newest), null);
   role('checkout', '-q', '-b', 'side');
   commitFiles(worktree.path, { 'c.ts': 'aside\n' });
   role('checkout', '-q', '-');

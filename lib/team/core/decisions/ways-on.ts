@@ -12,7 +12,7 @@ export const WAY_ON = {
   brokeOffAtLast: 'ready',
   brokenTool: 'ready',
   toPutRight: 'ready',
-  redOnMain: 'ready',
+  redOnBase: 'ready',
   branchGone: 'ready',
   othersPushed: 'ready',
   pullRequest: 'ready',

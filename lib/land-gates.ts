@@ -1,15 +1,15 @@
 // Runs the gates on a card's branch in the scratch clone, right before it is pushed.
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { askBase, withItsError } from './base-gates.ts';
 import { redact } from './events.ts';
 import { movedAwayTo, type Land } from './land-run.ts';
-import { askMain, withItsError } from './main-gates.ts';
 import { configRefusal, MovedAway, Refusal } from './not-landed.ts';
 import { distrustedConfig } from './safe-git.ts';
-import { gatesOnMain, runGates, scratchGit, type RedGate } from './scratch-gates.ts';
-import { stopForMain } from './team/core/decisions/main-gates.ts';
+import { gatesOnBase, runGates, scratchGit, type RedGate } from './scratch-gates.ts';
+import { stopForBase } from './team/core/decisions/base-gates.ts';
 import { stopped } from './team/core/decisions/stops.ts';
-import { looksAtMain } from './team/core/ticket/pull-request-story.ts';
+import { looksAtBase } from './team/core/ticket/pull-request-story.ts';
 import { gateCommands, gatesValue, NAMES_NO_COMMAND } from './temper-md.ts';
 import { withJsonForms } from './transcripts.ts';
 
@@ -46,8 +46,8 @@ async function redGateRefusal(land: Land, gate: RedGate, whose: string) {
   const { target } = land;
   const what = gate.hasTimedOut ? `timed out${whose}: ${gate.command}` : `failed${whose}: ${withItsError(gate)}`;
   const failed = redact(`gate ${what}`, withJsonForms(land.secrets()));
-  const sayIt = () => land.tell(land.card, looksAtMain(target));
-  const stop = stopForMain(await askMain(land, target, [gate.command], sayIt), { main: target, failed });
+  const sayIt = () => land.tell(land.card, looksAtBase(target));
+  const stop = stopForBase(await askBase(land, target, [gate.command], sayIt), { base: target, failed });
   if (stop !== null) return new Refusal(stop.reason, stop.whatToDo);
   return new Refusal(failed, stopped, { reason: 'land-failed', detail: failed });
 }
@@ -57,7 +57,7 @@ async function redGateRefusal(land: Land, gate: RedGate, whose: string) {
 // for long, so the last thing before a push is to ask where the card is.
 export async function gateBranch(land: Land, scratch: string, branch: string) {
   const { target, sg } = land;
-  const found = gatesOnMain(scratch, target);
+  const found = gatesOnBase(scratch, target);
   if ('problem' in found) throw new Refusal(found.problem);
   const { gates } = found;
   const checkedOut = () => {

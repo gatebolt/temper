@@ -183,8 +183,8 @@ export function lastExpertChange(
   return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
 }
 
-// Those made during the round that began at that commit, by people or by a merge of main. Both happen only while no role
-// is at work, so a round that never paused has none.
+// Those made during the round that began at that commit, by people or by a merge of the base. Both happen only while no
+// role is at work, so a round that never paused has none.
 export function commitsOfOthers(events: readonly CardEvent[], startCommit: string): CommitRange[] {
   const pausedAt = events.findIndex((event) => pausedRound(event)?.startCommit === startCommit);
   if (pausedAt === -1) return [];

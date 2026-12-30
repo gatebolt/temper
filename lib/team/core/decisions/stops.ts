@@ -135,8 +135,8 @@ export function leftToUser(happened: string, branch: string, projectBranch: stri
   return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices };
 }
 
-export function stoppedUntilMainIsRight(happened: string, branch: string, base: string): NeedsYou {
-  return goesOn('redOnMain', happened, 'temper', branch, [`Put the gate right on ${base}`]);
+export function stoppedUntilBaseIsRight(happened: string, branch: string, base: string): NeedsYou {
+  return goesOn('redOnBase', happened, 'temper', branch, [`Put the gate right on ${base}`]);
 }
 
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
@@ -198,7 +198,7 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   };
 }
 
-export function pullRequestStoppedUntilMainIsRight(happened: string, base: string): NeedsYou {
+export function pullRequestStoppedUntilBaseIsRight(happened: string, base: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.pullRequest,

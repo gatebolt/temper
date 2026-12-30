@@ -33,8 +33,8 @@ export type CardWorktree = {
   changedFiles(): string[];
   commitNote(invocation: Invocation): void;
   mergeBase(): { conflicts: string[] };
-  // What the merges of main at its tip brought, as far back as that commit. Null when no such merge is there.
-  broughtByMain(since: string): CommitRange | null;
+  // What the merges of the base at its tip brought, as far back as that commit. Null when no such merge is there.
+  broughtByBase(since: string): CommitRange | null;
   // Null when the worktree has all that is on GitHub's branch.
   takeFromGithub(): NotTaken | null;
   clearScratch(): void;

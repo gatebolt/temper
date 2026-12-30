@@ -8,7 +8,7 @@ export function phaseInWords(phase: Phase): string {
   switch (phase.kind) {
     case 'installing':
       return 'the install';
-    case 'asking-main':
+    case 'asking-base':
       return 'the gates on main';
     case 'making-card':
       return 'making a new card';
@@ -40,7 +40,7 @@ export function doingInWords(phase: Phase): string {
   switch (phase.kind) {
     case 'installing':
       return 'temper is installing the packages';
-    case 'asking-main':
+    case 'asking-base':
       return 'temper is running the gates on main';
     case 'making-card':
       return 'temper is making a new card';

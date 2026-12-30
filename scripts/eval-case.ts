@@ -85,7 +85,7 @@ export function handoffFacts({ invocation, facts }: EvalCase, files: CaseFiles):
     reviewRange,
     gates,
     ...files,
-    changedByCardAndMain: [],
+    changedByCardAndBase: [],
   };
 }
 

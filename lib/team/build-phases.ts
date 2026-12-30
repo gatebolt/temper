@@ -2,25 +2,25 @@ import type { Card } from '../board.ts';
 import { assignBot } from '../watch/assignment.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN, topOf } from '../workflow.ts';
+import type { BaseQuestion } from './base-question.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
+import { stopForBase, type BaseAnswer } from './core/decisions/base-gates.ts';
 import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
-import { stopForMain, type MainAnswer } from './core/decisions/main-gates.ts';
 import { talkIn } from './core/decisions/questions.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
-import { looksAtMain } from './core/ticket/pull-request-story.ts';
+import { looksAtBase } from './core/ticket/pull-request-story.ts';
 import { turnInWords } from './core/ticket/story-changes.ts';
 import { dropPiece } from './drop-piece.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
-import type { MainQuestion } from './main-question.ts';
 import { mainMergedIn } from './mirror-git.ts';
 import { makeNewCard } from './new-card.ts';
 import { onBase } from './on-base.ts';
@@ -54,8 +54,8 @@ export async function advance(build: Build, ctx: Ctx, { isLastChance } = { isLas
       return lookAtInstall(build, phase);
     case 'between':
       return takeNextStep(build, ctx, phase);
-    case 'asking-main':
-      return lookAtMain(build, phase);
+    case 'asking-base':
+      return lookAtBase(build, phase);
     default:
       return advanceEndOrRole(build, ctx, phase, isLastChance);
   }
@@ -248,26 +248,26 @@ async function dropFromBranch(build: Build, step: PieceToDrop): Promise<Advance>
   return 'happened' in dropped ? blocked(dropped) : finishOwnStep(build, dropped.event, dropped.did);
 }
 
-async function lookAtMain(build: Build, phase: PhaseOf<'asking-main'>): Promise<Advance> {
+async function lookAtBase(build: Build, phase: PhaseOf<'asking-base'>): Promise<Advance> {
   const { o, ticket, branch, onTeam } = build;
-  const { base: main } = onTeam;
+  const { base } = onTeam;
   const answer = answerOf(phase.question, o);
   if (answer === 'running') {
-    if (phase.question.isAtTheGates()) await ticket.tryToWrite(looksAtMain(main));
+    if (phase.question.isAtTheGates()) await ticket.tryToWrite(looksAtBase(base));
     return { phase, changes: { atWork: phase.question } };
   }
-  const stop = stopForMain(answer, { main, failed: `gate failed: ${phase.failed}` });
+  const stop = stopForBase(answer, { base, failed: `gate failed: ${phase.failed}` });
   if (stop !== null) {
     return blocked(stop.whatToDo(withDetails('The Check found a gate that fails', [stop.reason]), branch));
   }
   const progress = blamedOnCard(build.progress);
-  const did = `temper looked at ${main}, and what failed in the Check does not fail there`;
+  const did = `temper looked at ${base}, and what failed in the Check does not fail there`;
   await ticket.write(ownStepDone(build, progress, did));
   return { phase: { kind: 'between', lastAtWork: phase.lastAtWork }, changes: { progress } };
 }
 
 // What would fail at every poll, as a mirror to be repaired, is an answer too: the card then says which gate failed.
-function answerOf(question: MainQuestion, o: CycleOptions): 'running' | MainAnswer {
+function answerOf(question: BaseQuestion, o: CycleOptions): 'running' | BaseAnswer {
   try {
     return question.poll();
   } catch (err) {
@@ -282,7 +282,7 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
   if (conflict === undefined) {
     const settings = settingsOnBase(build, ctx);
     if ('happened' in settings) return blocked(settings);
-    const event = mergeOfMain(build.progress, worktree);
+    const event = mergeOfBase(build.progress, worktree);
     const { phase, changes } = await finishOwnStep(build, event, `temper merged ${base} into the branch`);
     return { phase, changes: { ...changes, ...settings } };
   }
@@ -292,11 +292,11 @@ async function mergeNewestBase(build: Build, ctx: Ctx, worktree: CardWorktree): 
 }
 
 // Asked of the branch, as the merge can have been made before temper could write it down.
-function mergeOfMain({ events }: Progress, worktree: CardWorktree): CardEvent {
+function mergeOfBase({ events }: Progress, worktree: CardWorktree): CardEvent {
   const { soFar } = talkIn(events);
   if (soFar === null) return { kind: 'base-merged' };
   const known = commitsOfOthers(events, soFar.startCommit).at(-1)?.to ?? soFar.startCommit;
-  const intoRound = worktree.broughtByMain(known);
+  const intoRound = worktree.broughtByBase(known);
   return intoRound === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound };
 }
 

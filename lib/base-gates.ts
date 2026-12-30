@@ -2,29 +2,29 @@ import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { MirrorRefusal } from './githost/mirror.ts';
 import {
-  Aborted, fillFromGithub, gatesAt, gatesOnMain, newScratchFolder, runGates, scratchGit,
+  Aborted, fillFromGithub, gatesAt, gatesOnBase, newScratchFolder, runGates, scratchGit,
   type GateRunner, type GatesResult, type RedGate,
 } from './scratch-gates.ts';
-import type { MainAnswer } from './team/core/decisions/main-gates.ts';
+import type { BaseAnswer } from './team/core/decisions/base-gates.ts';
 import { failureForTheWatcher } from './team/failures.ts';
 import { gateCommands } from './temper-md.ts';
 import { firstLine } from './watch/text.ts';
 
-// `beforeTheyRun` is called only when gates are to run on main. askMain throws what is no answer: GitHub or Kaneo out of
-// reach, a mirror to be repaired, or a stop by temper.
-export async function askMain(
-  runner: GateRunner, main: string, failed: readonly string[], beforeTheyRun: () => void | Promise<void>,
-): Promise<MainAnswer> {
+// `beforeTheyRun` is called only when gates are to run on the base. askBase throws what is no answer: GitHub or Kaneo
+// out of reach, a mirror to be repaired, or a stop by temper.
+export async function askBase(
+  runner: GateRunner, base: string, failed: readonly string[], beforeTheyRun: () => void | Promise<void>,
+): Promise<BaseAnswer> {
   const scratch = newScratchFolder(runner);
   try {
     fillFromGithub(scratch, runner.host);
-    const found = gatesOnMain(scratch, main);
+    const found = gatesOnBase(scratch, base);
     if ('problem' in found) return { kind: 'could-not-run', why: found.problem };
     const gates = upToTheLastOf(failed, gateCommands(found.gates) ?? []);
     if (gates.length === 0) return { kind: 'card-only' };
-    scratchGit(scratch, ['checkout', '-q', '--detach', `refs/remotes/origin/${main}`]);
+    scratchGit(scratch, ['checkout', '-q', '--detach', `refs/remotes/origin/${base}`]);
     await beforeTheyRun();
-    const say = (line: string) => runner.say(`on ${main}: ${line}`);
+    const say = (line: string) => runner.say(`on ${base}: ${line}`);
     return answerFrom(await runGates({ ...runner, say }, scratch, gates.join('; ')), failed);
   } catch (err) {
     if (failureForTheWatcher(err) !== null || err instanceof MirrorRefusal || err instanceof Aborted) throw err;
@@ -58,7 +58,7 @@ function upToTheLastOf(failed: readonly string[], gates: string[]) {
   return gates.slice(0, gates.findLastIndex((gate) => failed.includes(gate)) + 1);
 }
 
-function answerFrom(result: GatesResult, failed: readonly string[]): MainAnswer {
+function answerFrom(result: GatesResult, failed: readonly string[]): BaseAnswer {
   switch (result.kind) {
     case 'green': return { kind: 'card-only' };
     case 'not-run': return { kind: 'could-not-run', why: result.reason };

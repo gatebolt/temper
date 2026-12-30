@@ -12,7 +12,7 @@ import { prStore } from '../lib/prs.ts';
 import { backup } from '../lib/team/backup.ts';
 import { cardTicket } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
-import { stopped, stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
+import { stopped, stoppedUntilBaseIsRight } from '../lib/team/core/decisions/stops.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { goesBackToTeam } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
@@ -251,7 +251,7 @@ describe('a card whose landing stopped as main was red', { concurrency: 3 }, () 
   async function stoppedAtLanding(options) {
     const t = await finishedWithNoSessions(options);
     const card = await t.ctx.board.getCard(t.task.id);
-    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH, 'main'));
+    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilBaseIsRight('The gates are red on main.', BRANCH, 'main'));
     return t;
   }
   async function goesOn(t) {

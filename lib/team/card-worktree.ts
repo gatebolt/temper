@@ -24,7 +24,7 @@ import {
   nulSeparated,
 } from './mirror-git.ts';
 import type { ClonedRepo, OnBase } from './on-base.ts';
-import { broughtByMain } from './own-changes.ts';
+import { broughtByBase } from './own-changes.ts';
 import { commitOfUndo } from './undo-commit.ts';
 import {
   deleteInside,
@@ -174,7 +174,7 @@ function cardWorktree(on: OnBase, { ticket, branch }: CardNames, worktree: MadeW
       refuseUnsafeClone(on);
       return safeGit(on.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
     },
-    broughtByMain: (since) => broughtByMain(worktree.path, since, fetchedBase(on)),
+    broughtByBase: (since) => broughtByBase(worktree.path, since, fetchedBase(on)),
     isCodeChanged(from, to) {
       refuseUnsafe();
       return changesBetween(worktree.path, from, to).length > 0;

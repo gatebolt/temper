@@ -47,8 +47,8 @@ export function dropPiece(build: Build, step: PieceToDrop): NeedsYou | Dropped {
 
 function filesToUndo(worktree: CardWorktree, range: CommitRange, toKeep: readonly CommitRange[]) {
   worktree.refuseUnsafe();
-  const main = { atStart: worktree.baseInBranch(range.from), now: worktree.baseInBranch(range.to) };
-  return changesToUndo(worktree.path, range, main, toKeep);
+  const base = { atStart: worktree.baseInBranch(range.from), now: worktree.baseInBranch(range.to) };
+  return changesToUndo(worktree.path, range, base, toKeep);
 }
 
 // `file` must be redacted already: escaping its markup can hide a secret. STATUS has this for a file

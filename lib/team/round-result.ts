@@ -45,14 +45,14 @@ export function resultOfRound(
 
 function factsOf(
   card: CardOnTeam,
-  { step, startCommit, mainAtStart, earlierSessions }: Round,
+  { step, startCommit, baseAtStart, earlierSessions }: Round,
   progress: Progress,
   worktree: CardWorktree,
 ): RoundFacts {
   const { plan, events } = progress;
   return {
     startCommit,
-    main: { atStart: mainAtStart, now: worktree.baseInBranch() },
+    base: { atStart: baseAtStart, now: worktree.baseInBranch() },
     byOthers: commitsOfOthers(events, startCommit),
     reviewed: step.reviewed === null ? null : reviewedWork(step.reviewed, worktree),
     earlierSessionIds: earlierSessions,
@@ -65,7 +65,7 @@ function factsOf(
 }
 
 function reviewedWork({ startCommit: from, endCommit: to }: AcceptedRound, worktree: CardWorktree) {
-  return { from, to, main: { atStart: worktree.baseInBranch(from), now: worktree.baseInBranch(to) } };
+  return { from, to, base: { atStart: worktree.baseInBranch(from), now: worktree.baseInBranch(to) } };
 }
 
 function testFilesOf(task: TaskRef, plan: readonly PlanTask[] | null): string[] {

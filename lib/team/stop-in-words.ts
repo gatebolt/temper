@@ -10,7 +10,7 @@ export function stoppedInWords(phase: Phase, look: Look): string[] {
   switch (phase.kind) {
     case 'installing':
       return ['Stopping the install... stopped.'];
-    case 'asking-main':
+    case 'asking-base':
       return ['Stopping the gates on main... stopped.'];
     case 'running': {
       const role = `Stopping ${partyInWords(phase.round.step.role)}... ${howItEnded(phase.session)}`;

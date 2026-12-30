@@ -358,6 +358,6 @@ function notStartedAfterAll({ o }: Build, { round }: PhaseOf<'announced'>): Phas
 
 async function stopWhoeverIsAtWork({ phase, look }: Build): Promise<void> {
   if (phase.kind === 'installing') await phase.install.stop();
-  if (phase.kind === 'asking-main') await phase.question.stop();
+  if (phase.kind === 'asking-base') await phase.question.stop();
   if (phase.kind === 'running') await Promise.all([phase.session.stop(), stopLook(look)]);
 }

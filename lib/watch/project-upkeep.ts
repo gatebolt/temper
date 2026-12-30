@@ -1,8 +1,8 @@
+import { askBase, gatesOnCommit, withItsError } from '../base-gates.ts';
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
 import { HostError } from '../githost/host-error.ts';
 import { commitOf, hasTwoParents, isInBranch } from '../githost/mirror.ts';
-import { askMain, gatesOnCommit, withItsError } from '../main-gates.ts';
 import { Aborted } from '../scratch-gates.ts';
 import { withDetails } from '../team/core/decisions/stops.ts';
 import { isMainCardOf, mainCardText, type WhyApart } from '../team/core/project/made-cards.ts';
@@ -111,7 +111,7 @@ async function gatesTogether({ o, ctx, initiative, branch }: OnBranch, commit: s
   if (result.kind === 'green') return result;
   if (result.kind === 'not-run') return cannot('the gates could not run', result.reason);
   const { gate } = result;
-  const answer = await askMain(runner, main, [gate.command], () => {});
+  const answer = await askBase(runner, main, [gate.command], () => {});
   if (answer.kind === 'card-only') return { kind: 'red', gate: withItsError(gate) };
   if (answer.kind === 'could-not-run') return cannot(`the gates could not run on ${main}`, answer.why);
   return cannot(`a gate fails on ${main} too`, answer.gate);

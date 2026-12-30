@@ -1,5 +1,6 @@
 import { isOutOfFiles } from '../session.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
+import { questionToBase } from './base-question.ts';
 import {
   betweenSteps,
   blocked,
@@ -19,7 +20,7 @@ import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
 import { subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
-import { looksAtMain } from './core/ticket/pull-request-story.ts';
+import { looksAtBase } from './core/ticket/pull-request-story.ts';
 import {
   atWork,
   cannotLookYet,
@@ -32,7 +33,6 @@ import {
 import type { CardStory } from './core/ticket/story.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { asItEnded, lookAtMemory, nextAfter, NOTHING_SEEN, wasStoppedAsFull, type MemoryStep } from './full-memory.ts';
-import { questionToMain } from './main-question.ts';
 import { nearlyFull, tellGoesOn } from './memory-on-card.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterRole } from './pull-request-replies.ts';
@@ -290,8 +290,8 @@ function secondTryAfter({ ending }: Build, { round, tryAgain }: EndedRole): Afte
 function nextStepAfter(build: Build, ctx: Ctx, role: EndedRole): AfterRole | null {
   if (build.ending !== null) return null;
   const phase = phaseAfter(build, ctx, role);
-  const isAskingMain = phase.kind === 'asking-main';
-  const next = isAskingMain ? looksAtMain(build.onTeam.base).next : turnInWords(nextStep(build.progress));
+  const isAskingBase = phase.kind === 'asking-base';
+  const next = isAskingBase ? looksAtBase(build.onTeam.base).next : turnInWords(nextStep(build.progress));
   const place = placeOnCard(build, { progress: build.progress, now: { kind: 'temper' }, next });
   return { onCard: { next, place }, advance: { phase } };
 }
@@ -302,8 +302,8 @@ function phaseAfter(build: Build, ctx: Ctx, { round, result, filled }: EndedRole
   const { o, card, onTeam, newCard } = build;
   const failed = failedGatesOf(result);
   if (newCard !== null || failed.length === 0) return betweenSteps(build, lastAtWork);
-  const question = questionToMain(o, { card, host: ctx.host, main: onTeam.base, failed });
-  return { kind: 'asking-main', question, failed: failed.join(', '), lastAtWork };
+  const question = questionToBase(o, { card, host: ctx.host, base: onTeam.base, failed });
+  return { kind: 'asking-base', question, failed: failed.join(', '), lastAtWork };
 }
 
 function failedGatesOf(result: EndedRole['result']): readonly string[] {

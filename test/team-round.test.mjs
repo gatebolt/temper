@@ -1469,7 +1469,7 @@ describe('a second try', { concurrency: 4 }, () => {
     const second = secondTry(first, asRefused('files is missing'), t.worktree);
     assert.notEqual(t.worktree.head(), first.startCommit);
     assert.equal(second.startCommit, first.startCommit);
-    assert.equal(second.mainAtStart, first.mainAtStart);
+    assert.equal(second.baseAtStart, first.baseAtStart);
     assert.equal(second.step, ARCHITECT);
     assert.deepEqual(second.failedTries, [
       { sessionId: first.order.invocation.sessionId, how: 'refused', why: 'files is missing', answersBefore: 0 },
@@ -1697,7 +1697,7 @@ describe('a round that asks, and goes on', { concurrency: 4 }, () => {
     ], { ...t.card, designFiles: [CODE, TEST, ROWS] });
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
     assert.equal(round.startCommit, first.round.startCommit);
-    assert.equal(round.mainAtStart, first.round.mainAtStart);
+    assert.equal(round.baseAtStart, first.round.baseAtStart);
     assert.deepEqual(round.earlierSessions, [first.round.order.invocation.sessionId]);
     assert.equal(workerOf(round), 'the Engineer (task 1)');
     assert.match(t.worktree.read(round.order.invocation.notePath), /^Answered:\nfrom: architect\n[^]*\nanswer: In lib\/rows\.ts\.$/);
