@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { ticketComments } from '../lib/team/core/ticket/comments.ts';
 import { withoutWorkUnderWay } from '../lib/team/core/ticket/older-build.ts';
 import { BETWEEN_STEPS } from '../lib/team/core/ticket/progress.ts';
-import { atWork, pullRequestEnded, temperStopped } from '../lib/team/core/ticket/story-changes.ts';
+import { pullRequestEnded } from '../lib/team/core/ticket/pull-request-story.ts';
+import { atWork, temperStopped } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 
 const MOVED = 'This part is from another computer. The newest is below.';

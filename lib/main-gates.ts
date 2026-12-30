@@ -1,7 +1,8 @@
-import { rmSync } from 'node:fs';
-import { MirrorRefusal } from './githost/github.ts';
+import { readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { MirrorRefusal } from './githost/mirror.ts';
 import {
-  Aborted, fillFromGithub, gatesOnMain, newScratchFolder, runGates, scratchGit,
+  Aborted, fillFromGithub, gatesAt, gatesOnMain, newScratchFolder, runGates, scratchGit,
   type GateRunner, type GatesResult, type RedGate,
 } from './scratch-gates.ts';
 import type { MainAnswer } from './team/core/decisions/main-gates.ts';
@@ -28,6 +29,25 @@ export async function askMain(
   } catch (err) {
     if (failureForTheWatcher(err) !== null || err instanceof MirrorRefusal || err instanceof Aborted) throw err;
     return { kind: 'could-not-run', why: firstLine(err) };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+// The gates that the commit itself names, all of them, on that commit. It is in the host's mirror, and maybe not on GitHub.
+export async function gatesOnCommit(runner: GateRunner, commit: string, where: string): Promise<GatesResult> {
+  const scratch = newScratchFolder(runner);
+  try {
+    fillFromGithub(scratch, runner.host);
+    runner.host.fetchInto(scratch, [commit]);
+    const found = gatesAt(scratch, commit, where);
+    if ('problem' in found) return { kind: 'not-run', reason: found.problem };
+    scratchGit(scratch, ['checkout', '-q', '--detach', commit]);
+    const say = (line: string) => runner.say(`on ${where}: ${line}`);
+    const result = await runGates({ ...runner, say }, scratch, found.gates);
+    const isStillThere = readFileSync(path.join(scratch, '.git', 'HEAD'), 'utf8').trim() === commit;
+    if (result.kind === 'green' && !isStillThere) return { kind: 'not-run', reason: 'the gates moved HEAD' };
+    return result;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

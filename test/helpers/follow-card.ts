@@ -158,6 +158,8 @@ export function eventAfter(
       return { kind: 'base-merged' };
     case 'clear-scratch':
       return { kind: 'scratch-cleared' };
+    case 'end-run':
+      throw new Error('nothing comes after the end of a run');
     case 'drop-piece':
       return dropped(step);
     case 'land':

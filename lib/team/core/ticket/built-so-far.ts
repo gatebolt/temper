@@ -12,6 +12,7 @@ import {
 import { piecesOf, type Piece } from '../decisions/pieces.ts';
 
 export const NOTHING_YET = 'Nothing yet.';
+export const DESIGN_DONE = 'the design.';
 export const PULL_REQUEST_OPEN = 'everything: the pull request is open.';
 export const CANNOT_TELL =
   "temper can't tell from here. Look at the card's branch, and at its PROGRESS comment if it has one.";

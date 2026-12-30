@@ -1,5 +1,6 @@
 import type { Card, Comment } from '../board.ts';
 import { prStore } from '../prs.ts';
+import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import type { CardNames } from './card-types.ts';
@@ -12,6 +13,7 @@ import type { RecordedPlace } from './core/ticket/read-progress.ts';
 import type { PrComment, Refusal } from './core/types.ts';
 import { isWork, markReadyToMerge, workAtEnd, type FinishedCard } from './finished-cards.ts';
 import { branchesOnGithub } from './mirror-git.ts';
+import { onBase } from './on-base.ts';
 import { orCannot, provenBranch, type Cannot, type ProvenBranch } from './proven-branch.ts';
 import { botId, elsewhere, placeInStory, placeOf, pullRequestOf, saidOnPullRequest } from './restored-card.ts';
 import { progressChangedAt, progressOnCard } from './ticket-writer.ts';
@@ -35,12 +37,13 @@ export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Prom
   const { now } = place;
   if (now.kind !== 'done') return null;
   const names = namesOfBranch(card.ticket, place.branch);
+  const on = onBase(ctx, await baseOf(o, ctx, card));
   return orCannot(o, names, () => {
     const pullRequest = pullRequestOf({ o, ctx, card }, names.branch);
     if (pullRequest?.isOpen === false) return null;
     const said = saidOnPullRequest(ctx, place, pullRequest);
     const walkBy = (reports: BranchReports) => walkOfFinished(place, reports, elsewhere(o, comments, said));
-    const proven = provenBranch({ ctx, card, names }, { walkBy, takesFromGithub: false });
+    const proven = provenBranch({ on, card, names }, { walkBy, takesFromGithub: false });
     if ('cannot' in proven) return proven;
     const isOnGithub = pullRequest !== null || branchesOnGithub(ctx).includes(names.branch);
     const finished = finishedFrom(card, { place, tip: now.tip, names, isOnGithub }, proven);

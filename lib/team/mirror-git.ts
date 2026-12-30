@@ -1,121 +1,155 @@
-import { userIdentity } from '../land.ts';
-import { runGit } from '../safe-git.ts';
-import type { Ctx } from '../watch/types.ts';
+import type { Card } from '../board.ts';
+import { withTrailers } from '../conventional.ts';
+import { isTicketBranch, runGit, ticketBranches, userIdentity } from '../safe-git.ts';
+import { oneLine } from '../watch/text.ts';
+import { isRunBranch } from '../workflow.ts';
 import type { NotTaken } from './card-types.ts';
+import { isOneRoleCard } from './core/decisions/built-as.ts';
+import { mergedTree, type Sides } from './merged-tree.ts';
+import type { ClonedRepo, OnBase } from './on-base.ts';
 
 export type Merge = { commit: string } | { conflicts: string[] };
 export type NewestBranch = { commit: string } | NotTaken;
 
-const CONFLICTED = 1;
-
-export function branchesOnGithub(ctx: Ctx): string[] {
-  return inMirror(ctx, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/').split('\n');
+export function branchesOnGithub(repo: ClonedRepo): string[] {
+  return inMirror(repo, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin/').split('\n');
 }
 
-export function fetchNewestMain(ctx: Ctx): string {
-  ctx.host.fetch();
-  return fetchedMain(ctx);
+// A run without a pull request has a branch only in the clone, and the project branch has the Initiative's number too.
+export function branchNamesOfCard(
+  repo: ClonedRepo,
+  { ticket, type }: Pick<Card, 'ticket' | 'type'>,
+): { inClone: string[]; onGithub: string[] } {
+  if (isOneRoleCard({ type })) return { inClone: ticketBranches(repo.clone, ticket).filter(isRunBranch), onGithub: [] };
+  const onGithub = branchesOnGithub(repo).filter((branch) => isTicketBranch(branch, ticket));
+  return { inClone: ticketBranches(repo.clone, ticket), onGithub };
 }
 
-export function fetchedMain(ctx: Ctx): string {
-  ctx.host.fetchInto(ctx.clone);
-  return inMirror(ctx, 'rev-parse', '--verify', `refs/remotes/origin/${ctx.main}^{commit}`).trim();
+export function fetchNewestBase(on: OnBase): string {
+  on.host.fetch();
+  return fetchedBase(on);
+}
+
+export function fetchedBase(on: OnBase): string {
+  on.host.fetchInto(on.clone);
+  return inMirror(on, 'rev-parse', '--verify', `refs/remotes/origin/${on.base}^{commit}`).trim();
 }
 
 // With a folder: has commits of its own that changed something in there.
-export function isAheadOfMain(ctx: Ctx, commit: string, folder?: string): boolean {
-  return hasCommitsBeyond(ctx, commit, `refs/remotes/origin/${ctx.main}`, folder);
+export function isAheadOfBase(on: OnBase, commit: string, folder?: string): boolean {
+  return hasCommitsBeyond(on, commit, `refs/remotes/origin/${on.base}`, folder);
 }
 
-export function makeBranchFromGithub(ctx: Ctx, branch: string): void {
-  ctx.host.fetchInto(ctx.clone, [`refs/remotes/origin/${branch}:refs/heads/${branch}`]);
+// Whether a merge of the branch would change no file of `into`, as both are on GitHub now.
+export function addsNothingTo(repo: ClonedRepo, into: string, branch: string): boolean {
+  repo.host.fetch();
+  const [target, tip] = [into, branch].map((name) => `refs/remotes/origin/${name}`);
+  const filesAt = (commit: string) => inMirror(repo, 'rev-parse', '--verify', `${commit}^{tree}`).trim();
+  const leftAt = inMirror(repo, 'merge-base', target, tip).trim();
+  return [target, leftAt].map(filesAt).includes(filesAt(tip));
+}
+
+export function makeBranchFromGithub(repo: ClonedRepo, branch: string): void {
+  repo.host.fetchInto(repo.clone, [`refs/remotes/origin/${branch}:refs/heads/${branch}`]);
 }
 
 // `commit` may be shortened, and the mirror may not have it at all.
-export function hasCommitOnGithub(ctx: Ctx, commit: string, branch: string): boolean {
-  if (!branchesOnGithub(ctx).includes(branch)) return false;
-  const commits = inMirror(ctx, 'rev-list', `refs/remotes/origin/${branch}`).split('\n');
+export function hasCommitOnGithub(repo: ClonedRepo, commit: string, branch: string): boolean {
+  if (!branchesOnGithub(repo).includes(branch)) return false;
+  const commits = inMirror(repo, 'rev-list', `refs/remotes/origin/${branch}`).split('\n');
   return commits.some((one) => one.startsWith(commit));
 }
 
 // How a commit of the clone stands to GitHub's branch, as the mirror last fetched it. 'apart' is a branch that has
 // commits which this one lacks, and lacks this one.
-export function standingOnGithub(ctx: Ctx, commit: string, branch: string): 'there' | 'ahead' | 'apart' | 'no-branch' {
-  if (!branchesOnGithub(ctx).includes(branch)) return 'no-branch';
+export function standingOnGithub(
+  repo: ClonedRepo,
+  commit: string,
+  branch: string,
+): 'there' | 'ahead' | 'apart' | 'no-branch' {
+  if (!branchesOnGithub(repo).includes(branch)) return 'no-branch';
   const onGithub = `refs/remotes/origin/${branch}`;
-  if (!hasCommitsBeyond(ctx, commit, onGithub)) return 'there';
-  return hasCommitsBeyond(ctx, onGithub, commit) ? 'apart' : 'ahead';
+  if (!hasCommitsBeyond(repo, commit, onGithub)) return 'there';
+  return hasCommitsBeyond(repo, onGithub, commit) ? 'apart' : 'ahead';
 }
 
 export const branchIsGone = (branch: string): string => `The branch ${branch} is no longer on GitHub.`;
 
-export function newestOfBranch(ctx: Ctx, branch: string): NewestBranch {
-  ctx.host.fetch();
-  if (!branchesOnGithub(ctx).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
+export function newestOfBranch(repo: ClonedRepo, branch: string): NewestBranch {
+  repo.host.fetch();
+  if (!branchesOnGithub(repo).includes(branch)) return { cannot: branchIsGone(branch), isBranchGone: true };
   const onGithub = `refs/remotes/origin/${branch}`;
-  const mine = ctx.host.take(ctx.clone, branch);
-  if (!hasCommitsBeyond(ctx, onGithub, mine)) return { commit: mine };
-  if (hasCommitsBeyond(ctx, mine, onGithub)) {
+  const mine = repo.host.take(repo.clone, branch);
+  if (!hasCommitsBeyond(repo, onGithub, mine)) return { commit: mine };
+  if (hasCommitsBeyond(repo, mine, onGithub)) {
     return {
       cannot: `The branch ${branch} on GitHub and temper's own copy of it each have commits that the other lacks.`,
       isBranchGone: false,
     };
   }
-  const newest = inMirror(ctx, 'rev-parse', '--verify', `${onGithub}^{commit}`).trim();
-  ctx.host.fetchInto(ctx.clone, [newest]);
+  const newest = inMirror(repo, 'rev-parse', '--verify', `${onGithub}^{commit}`).trim();
+  repo.host.fetchInto(repo.clone, [newest]);
   return { commit: newest };
 }
 
-function hasCommitsBeyond(ctx: Ctx, tip: string, other: string, folder?: string): boolean {
+function hasCommitsBeyond(repo: ClonedRepo, tip: string, other: string, folder?: string): boolean {
   const paths = folder === undefined ? [] : ['--', folder];
-  return inMirror(ctx, 'rev-list', '--max-count=1', tip, `^${other}`, ...paths) !== '';
+  return inMirror(repo, 'rev-list', '--max-count=1', tip, `^${other}`, ...paths) !== '';
 }
 
 // A merge in the worktree would go by what a role wrote in its config, and run the programs a nested repo's config
 // names. The clone gets the commit, and its branch stays as it was.
-export function mergeNewestMain(ctx: Ctx, branch: string, message: string): Merge {
-  const newest = fetchNewestMain(ctx);
-  const mine = ctx.host.take(ctx.clone, branch);
-  if (inMirror(ctx, 'merge-base', mine, newest).trim() === newest) return { commit: mine };
-  const merged = mergedTree(ctx, mine, newest);
-  if ('conflicts' in merged) return merged;
-  const commit = ['commit-tree', merged.tree, '-p', mine, '-p', newest, '-m', message];
-  const sha = inMirror(ctx, ...userIdentity(ctx.clone), ...commit).trim();
-  ctx.host.fetchInto(ctx.clone, [sha]);
-  return { commit: sha };
+export function mergeNewestBase(on: OnBase, branch: string, message: string): Merge {
+  const newest = fetchNewestBase(on);
+  const mine = on.host.take(on.clone, branch);
+  if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return { commit: mine };
+  const merge = mergeCommits(on, { mine, newest }, message);
+  if ('commit' in merge) on.host.fetchInto(on.clone, [merge.commit]);
+  return merge;
 }
 
-function mergedTree(ctx: Ctx, mine: string, newest: string): { tree: string } | { conflicts: string[] } {
-  // The .gitattributes on GitHub's main say how a file merges: a role could say its own always merge.
-  const mergeTree = [`--attr-source=${newest}`, 'merge-tree', '--write-tree', '-z', '--name-only'];
-  try {
-    const [tree] = nulSeparated(inMirror(ctx, ...mergeTree, mine, newest));
-    return { tree };
-  } catch (err) {
-    const { status, stdout } = err as { status: unknown; stdout: unknown };
-    if (status !== CONFLICTED) throw err;
-    return { conflicts: conflictsIn(String(stdout)) };
-  }
+// The commit is only in the mirror.
+export function mergeCommits(repo: ClonedRepo, sides: Sides, message: string): Merge {
+  const { tree, conflicts } = mergedTree(gitIn(repo), sides);
+  return conflicts.length > 0 ? { conflicts } : { commit: commitOfMerge(repo, sides, tree, message) };
 }
 
-// The tree and the conflicted files, an empty field, then the messages. A folder that was split conflicts in no file.
-function conflictsIn(output: string): string[] {
-  const filesEnd = output.indexOf('\0\0');
-  const [, ...files] = output.slice(0, filesEnd).split('\0');
-  return files.length > 0 ? files : [conflictMessages(output.slice(filesEnd)).join('; ')];
+// A commit on top of the base that has all of main, in the clone too. Where the two conflict it keeps the base's side,
+// and its message names the files. The base's own commit when main is in there already.
+export function mainMergedIn(
+  on: OnBase,
+  { main, ticket, redacted }: { main: string; ticket: string; redacted: (text: string) => string },
+): string {
+  const mine = fetchNewestBase(on);
+  const newest = inMirror(on, 'rev-parse', '--verify', `refs/remotes/origin/${main}^{commit}`).trim();
+  if (inMirror(on, 'merge-base', mine, newest).trim() === newest) return mine;
+  const sides = { mine, newest };
+  const { conflicts } = mergedTree(gitIn(on), sides);
+  const { tree } = mergedTree(gitIn(on), sides, '-X', 'ours');
+  const kept = [
+    `Kept as on ${on.base}, where ${main} conflicts:`,
+    ...conflicts.map((file) => `- ${oneLine(redacted(file))}`),
+  ];
+  const what = [`chore(${ticket}): merge ${main}`, ...(conflicts.length > 0 ? ['', ...kept] : [])].join('\n');
+  const commit = commitOfMerge(on, sides, tree, withTrailers(what, { card: ticket, sessions: [] }));
+  on.host.fetchInto(on.clone, [commit]);
+  return commit;
 }
 
-// Each message follows its type, and ends in a newline.
-function conflictMessages(output: string): string[] {
-  const fields = output.split('\0');
-  const isMessage = (field: string, i: number) => field.endsWith('\n') && fields[i - 1].startsWith('CONFLICT');
-  return fields.filter(isMessage).map((message) => message.trim());
+function commitOfMerge(repo: ClonedRepo, { mine, newest }: Sides, tree: string, message: string): string {
+  const commit = ['commit-tree', tree, '-p', mine, '-p', newest, '-m', message];
+  return inMirror(repo, ...userIdentity(repo.clone), ...commit).trim();
 }
 
-function inMirror({ host }: Ctx, ...args: string[]): string {
+function inMirror({ host }: ClonedRepo, ...args: string[]): string {
   return runGit(['--git-dir', host.mirror, ...args], { maxBuffer: Infinity });
 }
 
 export function nulSeparated(output: string): string[] {
   return output.split('\0').filter(Boolean);
 }
+
+const gitIn =
+  (repo: ClonedRepo) =>
+  (...args: string[]) =>
+    inMirror(repo, ...args);

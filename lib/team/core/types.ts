@@ -25,7 +25,7 @@ export const ROLE_NAMES: Record<Role, string> = {
 };
 export type TaskRef = number | 'card';
 export type DocsCriterion = { id: string; file: string; what: string };
-export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike';
+export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'project';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';
 export type QaLevel = 1 | 2 | 3;
 export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };
@@ -111,6 +111,7 @@ export type HandoffFacts = {
   note: Note | null;
   retryNotes: readonly RetryNote[]; // oldest first
   designFiles: string[] | null;
+  projectDesign: string | null; // the path of the design that the ticket's project has
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
   committedFiles: string[];
@@ -118,7 +119,10 @@ export type HandoffFacts = {
   reviewRange: ReviewRange | null;
   gates: string[];
 };
-export type RoleContext = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'note' | 'retryNotes' | 'gates'>;
+export type RoleContext = Pick<
+  HandoffFacts,
+  'cardType' | 'docsOnly' | 'projectDesign' | 'note' | 'retryNotes' | 'gates'
+>;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
 // `items`: what the key must answer.
@@ -219,7 +223,7 @@ export type NoteFile =
 export type ReviewInput =
   | { role: 'reviewer'; reviewRange: ReviewRange; engineerHandoff: string }
   | { role: Exclude<Role, 'reviewer'>; reviewRange: null; engineerHandoff: null };
-export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'gates'> &
+export type Invocation = Pick<HandoffFacts, 'cardType' | 'docsOnly' | 'projectDesign' | 'gates'> &
   NoteFile &
   ReviewInput & {
     ticket: string;

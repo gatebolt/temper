@@ -1,6 +1,7 @@
 import type { Board, Card } from '../board.ts';
 import { savedStory } from '../team/card-ticket.ts';
 import type { PieceState } from '../team/core/decisions/pieces.ts';
+import { qaCardOf } from '../team/core/project/tree.ts';
 import { isPieceOf, isTextOfSubTicket } from '../team/core/ticket/sub-ticket.ts';
 import { columnByUser, columnInBetween } from '../team/moved-on.ts';
 import { tryToUnlabel } from '../team/role-labels.ts';
@@ -15,6 +16,12 @@ export async function cardsOn(board: Board): Promise<Pick<Ctx, 'cards' | 'subTic
 
 export async function refresh(ctx: Ctx): Promise<void> {
   Object.assign(ctx, await cardsOn(ctx.board));
+}
+
+// One list can lack a card, and a new card that doesn't block the last QA card would leave its tests as they were.
+export async function lastQaCardOf(ctx: Ctx, initiative: Card): Promise<Card | null> {
+  if (qaCardOf(initiative, ctx.cards) === null) await refresh(ctx);
+  return qaCardOf(initiative, ctx.cards);
 }
 
 // Its text says it. The link counts when the user changed that line, as they can link it under another card too.

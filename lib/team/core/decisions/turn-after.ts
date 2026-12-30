@@ -7,10 +7,11 @@ import type { CardEvent, Progress } from './history.ts';
 import { isForUser, nextStep, type Step, type StepForUser } from './next-step.ts';
 import type { RoleStep } from './role-step.ts';
 
-// What comes next when the step passes. Null after landing, when the user is asked, and after a role whose report names
-// the next step: an Investigator who looks for a root cause, and a Tech lead who has not written the plan yet.
+// What comes next when the step passes. Null after landing or the end of a run, when the user is asked, and after a role
+// whose report names the next step: an Investigator who looks for a root cause, and a Tech lead who has not written the
+// plan yet.
 export function turnAfter({ plan, events }: Progress, step: Step): Step | null {
-  if (step.kind === 'land' || isForUser(step)) return null;
+  if (step.kind === 'land' || step.kind === 'end-run' || isForUser(step)) return null;
   if (step.kind === 'run' && (looksForRootCause(step) || isPlanUnwritten(plan, step))) return null;
   return nextStep({ plan, events: [...events, passed(step)] });
 }
@@ -23,7 +24,7 @@ function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): bool
   return role === 'tech-lead' && (plan === null || note?.reason === 'plan-piece');
 }
 
-function passed(step: Exclude<Step, StepForUser | { kind: 'land' }>): CardEvent {
+function passed(step: Exclude<Step, StepForUser | { kind: 'land' | 'end-run' }>): CardEvent {
   switch (step.kind) {
     case 'merge-base':
       return { kind: 'base-merged' };

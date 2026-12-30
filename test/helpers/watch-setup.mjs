@@ -20,6 +20,7 @@ import { keyNames } from '../../lib/keys.ts';
 import { BOT_RIGHTS, BOT_ROLE } from '../../lib/rights.ts';
 import { githubHost } from '../../lib/githost/github.ts';
 import { mirrorDir, statePaths } from '../../lib/paths.ts';
+import { JOURNEYS_EXAMPLE } from '../../lib/team/core/project/journeys.ts';
 import { SAFETY_NET_VERSION } from '../../lib/safety-net.ts';
 import { runWatcher } from '../../lib/watch.ts';
 import { runCycle } from '../../lib/watch/cycle.ts';
@@ -61,11 +62,13 @@ const stopRoles = ({ home, opts }) => reapLeftovers({ paths: statePaths(home), l
 
 // Two linked projects, KAN on o/app and APP on o/other, each with a bare repo standing in for GitHub and a fake gh.
 // `cards` go on KAN, `other` on APP. Each card: { key, type, column, labels, title, description, parent, position }.
+// `tests`: the keys of the tickets that the test on a QA card names.
 // The bot is AI Snr Dev, a member of ws1 with exactly the agreed rights. `appIn: 'ws2'` puts APP in a second
-// workspace, where the bot is no member until the test says (`t.giveBot`).
+// workspace, where the bot is no member until the test says (`t.giveBot`). `mergesOnGithub`: the fake gh reads and merges
+// pull requests in the bare repo.
 export async function setup({
   cards = [], other = [], script = {}, limits = {}, watch, gates = 'true', safetyNet = true, land, upkeep,
-  appIn = 'ws1', files = {},
+  appIn = 'ws1', files = {}, mergesOnGithub = false,
 } = {}) {
   // The watcher's client runs unthrottled here (perMinute: Infinity) to keep the suite fast, so the fake's per-key
   // limit is lifted with it.
@@ -111,7 +114,7 @@ export async function setup({
         ...files } });
     git(['-C', seed, 'push', '-q', 'origin', 'main']);
     const stateFile = join(base, 'github', `gh-${i}.json`);
-    const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile);
+    const gh = fakeGh(join(base, 'github', `ghbin-${i}`), stateFile, mergesOnGithub ? { remote } : {});
     repos[repo] = { remote, stateFile, seed };
     hosts[repo] = githubHost({ repo, remote, gh, mirror: mirrorDir(home, repo),
       env: fakeGhEnv(stateFile, { PATH: process.env.PATH }) });
@@ -120,9 +123,10 @@ export async function setup({
 
   const tasks = {};
   for (const { project, list } of boards) {
+    const ticketOf = (key) => `${project.slug.toUpperCase()}-${list.findIndex((c) => c.key === key) + 1}`;
     for (const c of list) {
       tasks[c.key] = fake.state.addTask({ projectId: project.id, title: c.title ?? c.key, column: c.column ?? 'Ready',
-        description: c.description ?? '', labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
+        description: c.description ?? (c.tests ? testsNaming(c.tests.map(ticketOf)) : ''), labels: [`type:${c.type}`, ...(c.labels ?? [])], position: c.position,
         userId: c.createdBy });
       tasks[c.key].projectId = project.id;
     }
@@ -220,11 +224,32 @@ export const blockedPr = (t, key, phase = 'blocked') => {
 
 export const SETTINGS_LIST = '(the settings are cardCostLimitUsd, stallMinutes, contextTokens, uploadLimitBytes, watch, autoUpdate)';
 
+// The next `times` lists that the watcher gets lack the card. For a test whose `t.opts.fetch` asks `t.fetch`.
+export function leaveOut(t, key, times = 1) {
+  let left = times;
+  t.fetch = async (url, init) => {
+    const answer = await globalThis.fetch(url, init);
+    if (left === 0 || !String(url).includes('/task/tasks/')) return answer;
+    left -= 1;
+    const page = await answer.json();
+    for (const column of page.data.columns) column.tasks = column.tasks.filter(({ id }) => id !== t.tasks[key].id);
+    return Response.json(page);
+  };
+}
+
+// What a QA card says, with one test that names these tickets.
+export const testsNaming = (tickets) => JOURNEYS_EXAMPLE.replace(/^Cards: .*$/m, `Cards: ${tickets.join(', ')}`);
+export const lastQaCard = (tickets, over = {}) =>
+  ({ key: 'lastQa', type: 'qa', title: 'Test the project', parent: 'init', blockedBy: tickets, tests: tickets, ...over });
+
+// KAN-1 to KAN-6, and `extra` from KAN-7 on.
 export const project = (extra = []) => [
-  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it' },
+  { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] },
   { key: 'epic', type: 'epic', column: 'Ready', parent: 'init' },
   { key: 'a', type: 'story', parent: 'epic' },
   { key: 'b', type: 'story', parent: 'epic' },
+  { key: 'qa', type: 'qa', title: 'Test the Epic', parent: 'epic', blockedBy: ['a', 'b'], tests: ['a', 'b'] },
+  lastQaCard(['epic'], { tests: undefined }),
   ...extra,
 ];
 
@@ -284,19 +309,24 @@ export const uploadedText = ({ contentType, bytes }) =>
   (contentType === 'application/gzip' ? gunzipSync(bytes) : bytes).toString('utf8');
 export const sessionTickets = (t) => t.calls().map(({ env }) => env.TEMPER_CARD);
 
-export function leaveBranch(t, branch, repo = 'o/app') {
+// `merge`: a branch that is merged into it first, where a conflict keeps the side of `from`.
+export function leaveBranch(t, branch, repo = 'o/app', files = { 'built.txt': `${branch}\n` }, { from = 'main', merge } = {}) {
   const clone = t.clone(repo);
   const worktree = join(t.base, 'left-branch');
-  git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, 'origin/main']);
-  writeFileSync(join(worktree, 'built.txt'), `${branch}\n`);
-  git(['-C', worktree, 'add', 'built.txt']);
+  git(['-C', clone, 'worktree', 'add', '-q', '-b', branch, worktree, `origin/${from}`]);
+  if (merge) git([...ID, '-C', worktree, 'merge', '-q', '-X', 'ours', '-m', `chore: merge ${merge}`, `origin/${merge}`]);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(worktree, name)), { recursive: true });
+    writeFileSync(join(worktree, name), text);
+  }
+  git(['-C', worktree, 'add', '-f', ...Object.keys(files)]);
   git([...ID, '-C', worktree, 'commit', '-q', '-m', 'feat: build it']);
   git(['-C', clone, 'worktree', 'remove', worktree]);
 }
 
 // As the team leaves a card that it has finished.
-export async function leaveToLanding(t, key, branch) {
-  leaveBranch(t, branch);
+export async function leaveToLanding(t, key, branch, files, start) {
+  leaveBranch(t, branch, 'o/app', files, start);
   await t.move(key, 'In Progress');
   await t.kan.board.assign(t.tasks[key].id, 'u_bot');
   await t.kan.board.label(t.tasks[key].id, 'ready-to-land');

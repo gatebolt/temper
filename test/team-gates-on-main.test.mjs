@@ -32,10 +32,12 @@ const blockingCheck = (...gates) => session(...gates.map(bash), report(0,
 const endsWith = (role, keys) => report(0, edit(role, /(?<=\nsummary: .*\n)[^]*(?=\ndone\n$)/, keys));
 const temperMd = (...gates) => `- Install: none\n- Gates: ${gates.join('; ')}\n`;
 
+const SHIP_IT = { title: 'Ship it', column: 'In Progress', labels: ['type:initiative'] };
 const ENV_GATE = '[ -f .env ] || cp .env.example .env';
 const ENV_GATE_REFUSED = /A guard refuses these commands of the Gates line, so the Check could not run them:\n```text\n\[ -f \.env \] \|\| cp \.env\.example \.env\nrefused by CC Safety Net: Access to a sensitive path is not allowed\. \(rule secret\.basename\.env\)\n```/;
 
-const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], files = {}) => claimed({
+const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(...gates)], { files = {}, ...options } = {}) => claimed({
+  ...options,
   files: { '.claude/temper.md': temperMd(...gates), 'red.mjs': red, ...files },
   work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
 });
@@ -60,6 +62,11 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
   test('with a gate that fails on main too stops the card, though it has a finding: no fix, no decision', async () => {
     const t = await withCheck(RED_ON_BOTH, [GATE, RED]);
     await assertBlocked(t, /The Check found a gate that fails:\n```text\nthis gate fails on main too, so temper starts no fix: node red\.mjs: error: \*\*\* is wrong\n/, NEEDS_MAIN_RIGHT);
+  });
+
+  test('with a gate that fails on the project branch too says to put it right there', async () => {
+    const t = await withCheck(RED_ON_BOTH, [RED], undefined, { others: [SHIP_IT], under: 1 });
+    await assertBlocked(t, /this gate fails on project\/KAN-2-ship-it too/, /\n1\. Put the gate right on project\/KAN-2-ship-it\n/);
   });
 
   test('with a gate that fails on the card only gets a fix, and STATUS says that main was asked', async () => {
@@ -201,6 +208,17 @@ describe('a gate that a guard refuses', { concurrency: 2 }, () => {
     assert.notEqual(await t.claim(), null);
     await t.untilRunning('architect card');
     assert.equal(t.needsYou().length, 1);
+  });
+
+  test('stops a ticket of a project too, and says to put it right on the project branch', async () => {
+    const t = await claimed({
+      files: { '.claude/temper.md': temperMd(GATE, ENV_GATE) }, safetyNet: REFUSES_ENV_FILES, others: [SHIP_IT], under: 1,
+    });
+    await t.finish();
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou()[0], ENV_GATE_REFUSED);
+    assert.match(t.needsYou()[0], /\n1\. Put the gate right on project\/KAN-2-ship-it\n/);
+    assert.deepEqual(t.ran(), []);
   });
 
   test('stops the card before QA when a merge of main brings it', async () => {

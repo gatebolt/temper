@@ -1,5 +1,6 @@
 import { UploadRefused, type Card } from '../board.ts';
-import { HostError, MirrorRefusal } from '../githost/github.ts';
+import { HostError } from '../githost/host-error.ts';
+import { MirrorRefusal } from '../githost/mirror.ts';
 import { KaneoError } from '../kaneo.ts';
 import type { Ctx, CycleOptions, Memo, Options } from './types.ts';
 import type { Skipped } from './bot-rights.ts';

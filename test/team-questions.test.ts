@@ -1091,7 +1091,8 @@ function randomEvent(step: Step, chance: Chance, canAsk: boolean): CardEvent | n
       return { kind: 'round', ...accepted(step, randomOutcome(step, chance)) };
     case 'drop-piece':
     case 'wait-for-sub-ticket':
-      throw new Error(`no card of these histories is split, but temper came to ${step.kind}`);
+    case 'end-run':
+      throw new Error(`no card of these histories is split or an Initiative, but temper came to ${step.kind}`);
   }
 }
 

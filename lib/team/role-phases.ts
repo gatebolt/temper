@@ -19,11 +19,11 @@ import { newCardIn, type NewCard } from './core/roles/architect.ts';
 import { atLineStart, secondTryInWords } from './core/parties.ts';
 import type { TemperDid } from './core/ticket/investigations.ts';
 import { subTicketOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
+import { looksAtMain } from './core/ticket/pull-request-story.ts';
 import {
   atWork,
   cannotLookYet,
   couldNotLookAt,
-  looksAtMain,
   roleNotStarted,
   savingHistory,
   turnAfterInWords,

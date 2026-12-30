@@ -317,7 +317,7 @@ green suite over untested code proves nothing. Then it moves the code in small
 steps with the tests green after each.
 **Narrow refactors only**: if the grill finds the change fans out across the
 codebase, the run stops and points you to `/temper:project`, which plans it as an
-Initiative with Chores. The watcher [cannot build an Initiative yet](#what-temper-builds-today).
+Initiative with Chores for [the watcher to build](#how-a-project-is-built).
 
 ### Review work that already exists
 
@@ -390,8 +390,8 @@ For work you hand off and walk away from. `/temper:project` grills the work and
 writes it as cards on a Kaneo board (an open-source kanban you host). It never
 builds anything, and it runs anywhere, macOS included. The watcher, a service on a
 Linux VM, is the only builder: it turns the board's Ready cards into GitHub pull
-requests. Merging them is always yours. Today it builds
-[single cards, and no Initiatives or Spikes](#what-temper-builds-today).
+requests. Merging into main is always yours. It builds
+[single cards and whole projects](#what-temper-builds-today), but no Spikes yet.
 
 ### Before you start
 
@@ -492,28 +492,30 @@ as an Initiative tree instead, and reuses the same Initiative.
 
 #### An Initiative tree
 
-For work bigger than one card: an Initiative, its Epics and their cards. You can plan
-one now, but the watcher builds nothing in it [until TEMPER-110, building Epics and
-Initiatives](#what-temper-builds-today).
+For work bigger than one card: an Initiative, its Epics and their cards. temper builds it
+[as one project](#how-a-project-is-built).
 
 1. **The grill.** The Initiative sits in Grilling with the grill record and is
    labelled `kind:<kind>`; the draft cards appear in Backlog as you go.
 2. **The design.** A new app, a wide refactor, or a feature that changes the data
    model, a public API or a cross-module interface gets a design step first: a
-   `## Design` section on the Initiative and an explicit "Design OK?". Its first
-   Chore, `Record the design`, commits `docs/architecture.md` and any ADRs, and
-   blocks every epic. The team follows a repo's architecture document when it has one.
-3. **The "go".** You approve the tree once. It moves to Ready, and the Initiative
-   to In Progress. That's the last thing you're asked, and the command ends there.
-   The watcher then moves the first card it reaches to Blocked, and the Initiative
-   with it.
+   `## Design` section on the Initiative and an explicit "Design OK?". temper's Architect
+   starts from it. The project's last ticket, `Record the architecture`, writes
+   `docs/architecture.md` and any ADRs from what was built.
+3. **The tests.** Each Epic with more than one ticket gets a QA card, and the project gets one
+   last one. The grill writes their tests with you, step by step: what is done, and what is
+   seen. It asks about every vague word.
+4. **The "go".** The command checks the tree with temper's own code, and shows you the cards, their
+   order and the tests. You approve all of it once. The cards move to Ready and the Initiative to
+   In Progress, and the command ends there.
 
 A wide refactor is planned here as Chores: add the new shape beside the old, move
 callers in batches, delete the old.
 
 A new app's first epic is Foundations, whose first card brings the `Gates:` line
 up to standard. An existing repo gets that Story too when its `Gates:` line falls
-short.
+short. A repo without a [QA file](#set-up-a-repo) gets a card before that which writes one.
+You merge its pull request.
 
 ### `/temper:board`
 
@@ -557,6 +559,10 @@ sessions run on the same machine. Limit what that token can reach:
   can push branches, so this is what keeps anything but a reviewed pull request
   off main. Private repos need GitHub Pro, Team or Enterprise for it; without it,
   only the review of each pull request stands between the watcher and main.
+- **Let temper merge into project branches.** In each repo's settings on GitHub, keep both "Allow
+  squash merging" and "Allow merge commits" on. temper squashes a ticket into its project's branch,
+  and keeps main's history with a merge commit. A rule on `project/**` that asks for a pull request,
+  a review or a linear history stops it.
 - **Card sessions share the watcher's Linux user.** The guards below keep a card
   from the token and from the watcher's own files by matching commands, which a
   script can get past: give the VM nothing that user shouldn't have.
@@ -759,8 +765,9 @@ every round, also while a card is being built.
   and so on. The parts are one gzip stream cut in pieces: download them all, join them
   in order, then unzip, `cat <id>.jsonl.part{1..3}of3.gz | gunzip > <id>.jsonl`. Claude
   Code keeps a copy of its own in `~/.claude/projects`, which temper never deletes.
-- **Pausing.** Add the `Paused` label to an Initiative: nothing more of that
-  project is built until you remove it. `temper pause` pauses every project.
+- **Pausing.** Add the `Paused` label to an Initiative: temper finishes the card that it is
+  building, then builds and merges nothing more of that project until you remove it.
+  `temper pause` pauses every project.
 - **Time entries.** After every role's session and every land, the watcher logs a
   time entry on the card: `temper: card session — tokens in … / out …, $…`, or
   `temper: landing — landed` or `failed: <reason>`. A session that ended without
@@ -773,13 +780,14 @@ every round, also while a card is being built.
   subtotal per epic, and a total that counts each session once. Time includes
   landings. A cost it doesn't know shows as `unknown` and isn't in the sum.
 - **Follow-ups.** A comment you leave on a Done card becomes a follow-up card in
-  Backlog, an Improvement. So does an `Answer:` there: write answers while the card is
-  in Blocked. A comment on a [sub-ticket](#when-a-card-is-too-big) makes no card.
+  Backlog, an Improvement. It is outside any project. Put it under the Initiative and in Ready
+  to have it built with the rest. An `Answer:` on a Done card makes one too: write answers while
+  the card is in Blocked. A comment on a [sub-ticket](#when-a-card-is-too-big) makes no card.
 
 #### What temper builds today
 
-temper builds a single card, with no parent and no cards of yours under it, into a pull
-request. The card's type decides who works on it:
+temper builds a single card into a pull request to main, and [a whole project](#how-a-project-is-built)
+into one pull request for all its cards. A card's type decides who works on it:
 
 | Card | Who works on it, in order |
 |---|---|
@@ -805,17 +813,18 @@ temper doesn't build these:
 
 - **A Spike** goes to Blocked until TEMPER-154, research cards. The card says what you can do
   until then.
+- **A QA card** goes to Blocked until the second part of TEMPER-110, testing a project. You run its
+  tests yourself until then.
 - **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
   the card says to give it a label.
-- **A card in an Epic or an Initiative** goes to Blocked until TEMPER-110, building
-  Epics and Initiatives, and the Initiative with it. No Epic or Initiative is built, so
-  a project gets no wrap-up and no pull request either.
+- **An Epic that is not directly under an Initiative** goes to Blocked with its cards unbuilt. The
+  card asks you to put it under one.
 
 TEMPER-110 and the other numbers like it in these docs are cards on temper's own board,
 which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
-- TEMPER-110: building Epics and Initiatives
+- TEMPER-110: its second part, testing a project
 - TEMPER-154: research cards, so that a Spike gets its answer
 
 A card is built only when all of these are there:
@@ -826,16 +835,93 @@ A card is built only when all of these are there:
   can say `none`)
 - in the repo, `.claude/skills/qa/SKILL.md`. A docs-only Chore doesn't need it
 
-The watcher reads both files from the default branch on GitHub, never from the card's
-branch. When something is missing, the card goes to Blocked before anything is built.
+The watcher reads both files from the default branch on GitHub, or from the project branch for a
+ticket of a project, never from the card's branch. When something is missing, the card goes to
+Blocked before anything is built.
+
+#### How a project is built
+
+You plan a project with [`/temper:project`](#an-initiative-tree). One "go" then starts all of it.
+
+```
+ Go
+  ▼
+ The Architect designs the whole project
+  ▼
+ Each ticket: its own small design, built and tested by the team,
+ its own small pull request, which temper merges into the project branch
+  ▼
+ The last ticket of an Epic is Done ──► the Epic's QA card: its e2e tests
+  ▼
+ Everything else is Done ──► the last QA card: all e2e tests again
+  ▼
+ One last pull request to main ──► you merge it
+```
+
+| Card | What it does |
+|---|---|
+| Initiative | The whole project. Its design is attached to it, and so is the last pull request |
+| Epic | A group of tickets. temper never builds it. It is Done when all its cards are |
+| Story, Improvement, Bug, Chore | A ticket. The same people build it as [a single card](#what-temper-builds-today) |
+| QA card, `type:qa` | Tests the tickets of its Epic together. An Epic with one ticket has none |
+| The last QA card | Directly under the Initiative. Stands for the tests of every Epic, run once more at the end |
+
+**For now, you run the tests.** temper can't run a QA card until the second part of TEMPER-110,
+testing a project. The card goes to Blocked when its turn comes. Do its steps on the project
+branch, then move it to Done. On the last QA card, do the steps of every Epic's QA card again.
+
+**The project branch** is `project/<ticket>-<slug>`, made from main. Each ticket starts from it, so
+it has the work of the tickets before it. Where these docs say main, read the project branch for a
+ticket of a project. After each ticket temper brings the newest main into it, once the gates pass
+on the two together. When they don't go together, temper makes a Chore for it, and the team
+settles it. temper never merges anything into main.
+
+**What waits for what:**
+
+- A ticket waits for the cards that block it, and for those that block its Epic.
+- A QA card waits for every other card beside it. A card of your own without a `type:` label counts
+  too: temper never builds it, so move it to Done or take it out of the project.
+- A Blocked ticket holds up only what waits for it. The rest of the project goes on.
+- An Epic or an Initiative in Blocked holds up every card below it.
+- With the label `Paused` on the Initiative, temper finishes the card that it is building. Then it
+  builds nothing and merges nothing in the project until you take the label off. On an Epic, the
+  label does the same for the cards in it.
+
+**When you are asked.** The card goes to Blocked and [says what you can do](#when-a-card-stops):
+
+| Where | When |
+|---|---|
+| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
+| Epic | It has no cards, or it is not directly under an Initiative |
+| QA card | temper can't read its tests, or it isn't linked to all that it tests. For now also when its turn has come |
+| Ticket | As on any card. Also when it can't follow the project's design |
+
+Two kinds of small pull requests wait in In Review instead, for you to merge into the project
+branch: one with a comment on it that is still open, and one that changes what Claude Code loads,
+in `.claude/` or `.mcp.json`. In a repo without a [QA file](#set-up-a-repo), the first ticket writes
+that file, so you merge one near the start. A change of `.claude/temper.md` doesn't wait for you.
+
+**The last pull request** opens when every card of the project is Done. It says what you get, and
+lists each ticket with its small pull request, the bugs fixed on the way and what the reviews left
+open.
+
+- The Initiative moves to In Review once GitHub's checks are green, or once two looks have found
+  none. Merge the pull request, and it moves to Done. Close it, and it moves to Backlog.
+- temper doesn't read comments on it yet. For a change, make a card in Ready under the Initiative.
+- While a card of the project is not Done, the pull request is a draft, where your GitHub plan has
+  drafts, and the Initiative is in In Progress. So it is after a new card of yours, when main
+  doesn't go together with the project, or after red checks. For red checks temper makes a Bug
+  card. After that card, or the Chore for main, the last QA card has its turn again. After a card
+  of yours it doesn't: to have the tests run again, move the last QA card back to Ready.
 
 #### Docs-only Chores
 
 Give a Chore the label `docs-only` when only text has to change. You add it by hand, in Kaneo,
 before you move the card to Ready: once the whole team has started, the label comes too late. So
 when `/temper:project` asks whether to move the card to Ready, say no, add the label, and then move
-the card yourself. temper never puts the label on a card or takes it off. `/temper:setup` makes it
-when it links a board. If your workspace doesn't have it yet, make one with exactly that name.
+the card yourself. Only in an Initiative tree does `/temper:project` add it, on the cards that write
+docs. The watcher never puts the label on a card or takes it off. `/temper:setup` makes it when it
+links a board. If your workspace doesn't have it yet, make one with exactly that name.
 
 - **Who works on it.** The Tech writer makes the change. temper merges the newest main and takes
   out the `.scratch/` files. The Check judges the branch, gates included, and temper lands it.
@@ -1220,6 +1306,10 @@ What you can do depends on where it stopped:
     git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch
     ```
 
+    For a ticket of a project, put the project branch in place of `HEAD` in the first line, such
+    as `git fetch origin project/KAN-1-ship-it`: the project's design has to stay there. NEEDS YOU
+    gives the command with the right branch.
+
   - To start again, make a new card with the same type and description, and with `docs-only` if
     the old one has it. Move that one to Ready. The old card's branch keeps its commits.
 - **The branch is gone from GitHub.** Restore it first, with the button on its pull
@@ -1273,9 +1363,9 @@ For a card being built, or stopped, In Progress does the same as Ready, but not 
 build as Backlog does. Move the card to Ready to go on: an `Answer:` does nothing on a card
 that you stopped yourself. Bring a finished card back with Ready too.
 
-temper never closes or merges a pull request. It only notices when you do: merged moves the
-card to Done, closed moves it to Backlog unless it is in Done. Merging or closing the pull
-request also ends a build.
+temper never closes a pull request, and merges only a project's small ones, into the project
+branch. On all others it notices what you do: merged moves the card to Done, closed moves it to
+Backlog unless it is in Done. Merging or closing the pull request also ends a build.
 
 ##### After a restart or a crash
 
@@ -1336,8 +1426,9 @@ go on, unless no step was done yet: then it is built from the start.
   default branch opens with the first push. Once the team is done, the watcher's own
   code, never Claude, runs the gates in a fresh clone, pushes the branch, writes the
   pull request's description and marks it ready.
-- **A project** is not built until TEMPER-110, building Epics and Initiatives: it gets
-  no pull request.
+- **A project** gets a branch, `project/<ticket>-<slug>`, from main. Its tickets branch
+  from it, and their pull requests go into it. temper merges those as one commit each.
+  [One pull request](#how-a-project-is-built) takes the whole project to main.
 - **GitHub having a bad moment.** A land that fails on `gh` or the network
   leaves the card labelled and tries again next cycle.
 - **CI.** Green moves the card to In Review with the PR link. Red sends it
@@ -1345,7 +1436,8 @@ go on, unless no step was done yet: then it is built from the start.
   moves it to Blocked instead, with the end of the failed log in a comment of its own. While
   that check still runs on main, temper waits for it. With no CI at all, the card moves to
   In Review once two checks have found none. A card that you moved to Backlog or Done stays
-  there.
+  there. A project's ticket doesn't wait in In Review: temper merges it into the project branch
+  instead, unless it [is left to you](#how-a-project-is-built).
 - **Upkeep that keeps failing.** When following a PR fails the same way five
   times in a row over at least 15 minutes (a token missing a permission, say), its
   card goes to Blocked with a NEEDS YOU comment naming the error, and the error
@@ -1356,9 +1448,11 @@ go on, unless no step was done yet: then it is built from the start.
   PR's branch and pushes. It never rebases or force-pushes. A conflict sends the card
   [back to the team](#when-something-goes-wrong) for a fix. While the card is in Backlog or
   Done, temper does neither.
-- **A Blocked card pauses its project.** The Initiative moves to Blocked, with a
-  note naming the card. Once no card in the project is Blocked, it carries on.
-- **Merging is yours.** A merged PR moves the card to Done; one closed without
+  Into a project's last pull request main comes only
+  [once the gates pass on the two together](#how-a-project-is-built).
+- **A Blocked card holds up only what waits for it.** The rest of its project goes on, and
+  the Initiative stays where it is.
+- **Merging into main is yours.** A merged PR moves the card to Done; one closed without
   merging moves it to Backlog, unless it is in Done. temper won't build that card again
   while its branch exists, on GitHub or in the watcher's clone: make a new card to have it
   built again.
@@ -1742,7 +1836,7 @@ flowchart TD
     ready(["You answer Move it to Ready now?"]):::you
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
     go(["You answer Go? once<br/>the tree moves to Ready"]):::you
-    watch["The watcher builds a single card<br/>and blocks a Spike or a tree for now"]:::temper
+    watch["The watcher builds the card or the whole tree<br/>and blocks a Spike or a QA card for now"]:::temper
 
     pre --> init --> kind
     kind -- one card --> tgrill --> card --> ready --> watch
@@ -1761,7 +1855,7 @@ flowchart TD
     upkeep["Upkeep of open PRs<br/>CI, main moved, merged or closed"]:::temper
     land["Land what is ready-to-land: gates in a fresh clone, push,<br/>mark the PR ready. The watcher's own code, never Claude"]:::temper
     next["Go on with the card being built, or take the next:<br/>the top of Ready, round-robin across boards"]:::temper
-    can{"A single card that isn't a Spike,<br/>and the repo is ready?"}:::temper
+    can{"temper builds this card,<br/>and the repo is ready?"}:::temper
 
     subgraph team["The team, as on a Story: a fresh claude -p session per role, guarded by CC Safety Net and temper's guard"]
         direction LR
@@ -1771,6 +1865,7 @@ flowchart TD
     ci{"CI on the PR"}:::temper
     broken{"Fails on main too?"}:::temper
     review["In Review, with the PR link"]:::temper
+    into["A project's ticket: temper merges it<br/>into the project branch, and it is Done"]:::temper
     blocked["Blocked, with a NEEDS YOU comment"]:::temper
     you(["You do what the comment says"]):::you
     merge(["You review and merge<br/>merged: Done, closed: Backlog"]):::you
@@ -1780,7 +1875,8 @@ flowchart TD
     can -- no --> blocked
     team -->|ready-to-land| land
     land -- PR ready --> ci
-    ci -- green or no CI --> review --> merge
+    ci -- "green or no CI, into main" --> review --> merge
+    ci -- "green or no CI, a project's ticket" --> into --> next
     ci -- red --> broken
     land -- a gate fails --> broken
     upkeep -- conflict with main --> broken
@@ -1799,13 +1895,13 @@ flowchart TD
 
 | | local feature | local bug | local refactor | `/review` | `/cleanup` | `/project`, one card | `/project`, tree |
 |---|---|---|---|---|---|---|---|
-| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `feat/<ticket>-<slug>` | none until TEMPER-110, Epics and Initiatives |
+| Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `feat/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `feat/<ticket>-<slug>` for each ticket |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; no Spikes until TEMPER-154, research cards | nothing until TEMPER-110, Epics and Initiatives |
-| Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | — |
-| Fixes return to the gates | yes | yes | yes | no | no | yes | — |
-| Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | cards on the board |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; no Spikes until TEMPER-154, research cards | the watcher's team, ticket by ticket; the QA cards by you until the second part of TEMPER-110, testing a project |
+| Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | as one card, for each ticket |
+| Fixes return to the gates | yes | yes | yes | no | no | yes | yes |
+| Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the whole project |
 
 The local feature route has five review seats rather than six because Superpowers' build loop
 already ran the quality review on the whole branch. On a card, each task has its own
@@ -1906,8 +2002,7 @@ It never merges.
   staying green. So temper moves the code itself, one narrow run at a time.
 - **A wide refactor is a project.** The local refactor route stops when the change is too
   wide for one run. `/temper:project` plans it as Chores: add the new shape beside
-  the old, move callers in batches, delete the old. The watcher can't build them until
-  TEMPER-110, building Epics and Initiatives.
+  the old, move callers in batches, delete the old.
 - **One task at a time.** Parallel builds need integration and conflict handling
   that nothing yet has justified.
 - **Nothing in `CLAUDE.md`.** A repo's instructions describe the repo, not the

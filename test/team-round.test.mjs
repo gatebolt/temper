@@ -106,7 +106,7 @@ function cardAtWork(repo = {}) {
   fakeBin(bin, 'pnpm', '#!/bin/sh\necho passed\n');
   t.options.env.PATH = `${bin}:${t.options.env.PATH}`;
   const card = {
-    ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null,
+    ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null, projectDesign: null,
   };
   const pushToMain = (files) => {
     pushFiles(files);
@@ -244,7 +244,7 @@ test('an order says what the card and the step say', () => {
   assert.equal(order.model, 'Sonnet');
   assert.equal(order.worktree, t.worktree.path);
   assert.deepEqual(invocation, {
-    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', docsOnly: false, gates: GATES,
+    ticket: 'KAN-12', slug: 'kan-12-export-csv', base: 'main', cardType: 'story', docsOnly: false, projectDesign: null, gates: GATES,
     role: 'engineer', task: 1, round: 1, note: null, notePath: null, retryNotes: [], reviewRange: null, engineerHandoff: null,
   });
 });

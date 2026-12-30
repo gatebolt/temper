@@ -1,7 +1,7 @@
 import type { Card, Comment } from '../board.ts';
-import type { FoundPr } from '../githost/github.ts';
+import type { FoundPr } from '../githost/pull-requests.ts';
 import { hasPrLine, numberInPrLine } from '../land.ts';
-import { prStore, type PrRecord } from '../prs.ts';
+import { prStore, type KindOfTicketPr, type PrRecord } from '../prs.ts';
 import { isTicketBranch, ticketBranches } from '../safe-git.ts';
 import { beginStoryAgain } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
@@ -13,9 +13,10 @@ import { workAtEnd } from '../team/finished-cards.ts';
 import { branchesOnGithub, hasCommitOnGithub, makeBranchFromGithub } from '../team/mirror-git.ts';
 import { botId, placeOf } from '../team/restored-card.ts';
 import { progressOnCard } from '../team/ticket-writer.ts';
-import { COLUMN, LABEL } from '../workflow.ts';
+import { COLUMN, isProjectBranch, LABEL } from '../workflow.ts';
 import { cardSpeaker, isFollowed } from './card-speaker.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
+import { baseOf } from './project-branch.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 type OnCard = { o: CycleOptions; m: Memo; ctx: Ctx; card: Card };
@@ -42,7 +43,7 @@ export async function pullRequestsAgain(o: CycleOptions, m: Memo, ctx: Ctx): Pro
   }
 }
 
-// By what is there already, as this is asked at every poll.
+// By what is there already, as this is asked at every poll. A project's own pull request is looked for by `projectPrs`.
 function cardsToLookAt(o: CycleOptions, m: Memo, ctx: Ctx): Card[] {
   const recorded = new Set(
     prStore(o.paths.prs)
@@ -55,7 +56,11 @@ function cardsToLookAt(o: CycleOptions, m: Memo, ctx: Ctx): Card[] {
   };
   const unknown = ctx.cards.filter(
     (card) =>
-      LOOKED_IN.includes(card.column) && !recorded.has(card.id) && !isLookedAt(card) && m.build?.card.id !== card.id,
+      card.type !== 'initiative' &&
+      LOOKED_IN.includes(card.column) &&
+      !recorded.has(card.id) &&
+      !isLookedAt(card) &&
+      m.build?.card.id !== card.id,
   );
   if (unknown.length === 0) return [];
   const branches = branchesOnGithub(ctx);
@@ -90,7 +95,7 @@ async function followFrom(
   const found = isMerged && hasBranchInClone(on) ? null : newest;
   const progress = progressOnCard(comments, botId(o)) ?? [];
   if (found !== null && isMerged) {
-    followMerged(on, { ...found, branch }, progress);
+    await followMerged(on, { ...found, branch }, progress);
     return false;
   }
   if (now.kind !== 'done') return false;
@@ -112,17 +117,19 @@ async function followFinished(
   found: FoundPr | null,
 ): Promise<void> {
   const { o, card } = on;
-  beginStoryAgain(o, card, { prUrl: found?.url ?? null, progress });
+  const base = await baseToGoOn(on, found?.number ?? null);
+  beginStoryAgain(o, card, base, { prUrl: found?.url ?? null, progress });
   const phase = phaseOf(card, events, found?.isDraft ?? false);
   if (card.labels.includes(LABEL.readyToLand)) await takeBranchToLand(on, { branch, tip });
   // Landing opens it.
-  if (found !== null) record(on, { ...found, branch }, phase);
+  if (found !== null) record(on, { ...found, branch, base }, phase);
 }
 
 // However far the team was, so that the card is not built once more.
-function followMerged(on: OnCard, found: Found, progress: string[]): void {
-  beginStoryAgain(on.o, on.card, { prUrl: found.url, progress });
-  record(on, found, phaseOf(on.card, [], false));
+async function followMerged(on: OnCard, found: Found, progress: string[]): Promise<void> {
+  const base = await baseToGoOn(on, found.number);
+  beginStoryAgain(on.o, on.card, base, { prUrl: found.url, progress });
+  record(on, { ...found, base }, phaseOf(on.card, [], false));
 }
 
 // Only landing writes the pull request on the card, so a card in In Progress that has it was finished. For any other
@@ -134,11 +141,11 @@ async function followWithoutPlace(on: OnCard, whyLost: string): Promise<void> {
   const number = numberInPrLine(card, host.repo);
   const url = number === null ? null : `https://github.com/${host.repo}/pull/${number}`;
   if (number !== null && url !== null && !hasBranchInClone(on) && host.prState(number) === 'merged') {
-    followMerged(on, { number, url, branch }, []);
+    await followMerged(on, { number, url, branch }, []);
     return;
   }
   if (!isFollowed(card) || (card.column === COLUMN.inProgress && !hasPrLine(card))) return;
-  beginStoryAgain(o, card, { prUrl: url, progress: [] });
+  beginStoryAgain(o, card, await baseToGoOn(on, number), { prUrl: url, progress: [] });
   await block(on, stopped(whyLost, branch));
 }
 
@@ -160,8 +167,17 @@ async function takeBranchToLand(on: OnCard, { branch, tip }: { branch: string; t
   await ctx.board.unlabel(card.id, LABEL.readyToLand);
 }
 
-function record({ o, ctx, card }: OnCard, { number, url, branch }: Found, phase: PrRecord['phase']): void {
+// As the pull request itself says it, since the card can be in another project by now.
+const baseToGoOn = async ({ o, ctx, card }: OnCard, number: number | null): Promise<string> =>
+  number === null ? baseOf(o, ctx, card) : ctx.host.prBase(number);
+
+function record(
+  { o, ctx, card }: OnCard,
+  { number, url, branch, base }: Found & { base: string },
+  phase: PrRecord['phase'],
+): void {
   const { projectId, host } = ctx;
+  const kind: KindOfTicketPr = isProjectBranch(base) ? { kind: 'project-ticket', base } : { kind: 'ticket' };
   prStore(o.paths.prs).track({
     cardId: card.id,
     projectId,
@@ -169,8 +185,8 @@ function record({ o, ctx, card }: OnCard, { number, url, branch }: Found, phase:
     number,
     url,
     branch,
-    kind: 'ticket',
     phase,
+    ...kind,
   });
 }
 

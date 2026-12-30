@@ -2,7 +2,9 @@ import type { Card, Comment } from '../board.ts';
 import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
 import type { StoppedCard } from '../team/card-types.ts';
+import { isRunOver } from '../team/core/decisions/built-as.ts';
 import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
+import { noWorkOfTeam, whyNothingIsLeft } from '../team/lost-work.ts';
 import { isFreedByMove } from '../team/piece-moves.ts';
 import { replyAfterMove } from '../team/pull-request-replies.ts';
 import {
@@ -10,14 +12,12 @@ import {
   endLastBuild,
   holdOrBlock,
   isStopUntold,
-  noWorkOfTeam,
   placeOf,
   restoreCard,
   standingWayOn,
   waitsFor,
-  whyNothingIsLeft,
 } from '../team/restored-card.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, holdsCards } from '../workflow.ts';
 import { ANSWER_CANNOT_HELP, answersIn, isAnswerIgnored, type Answers } from './answers.ts';
 import { ticketBeingBuilt, USERS_PAUSE } from './building.ts';
 import { restoreAndBlock } from './cut-off-cards.ts';
@@ -31,7 +31,8 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 export async function takeUpStoppedCards(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
   // A card with no type is never picked.
   const cards = ctx.cards.filter(({ id, type }) => type !== null && id !== m.build?.card.id && !m.notLookedAt.has(id));
-  const isUnknownInReady = (c: Card) => c.column === COLUMN.ready && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
+  const isUnknownInReady = (c: Card) =>
+    c.column === COLUMN.ready && !holdsCards(c) && !isHeld(m, c) && !isWithLandingOrUpkeep(o, c);
   for (const card of cards.filter(isUnknownInReady)) {
     m.notLookedAt.add(card.id);
     await onCard(o, card.ticket, () =>
@@ -122,7 +123,7 @@ async function canStillMove(ctx: Ctx, card: Card): Promise<boolean> {
 
 // One for each poll, to spare Kaneo's rate limit.
 async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: readonly Card[]): Promise<void> {
-  const notHeld = cards.filter((c) => c.column === COLUMN.blocked && c.type !== 'initiative' && !isHeld(m, c));
+  const notHeld = cards.filter((c) => c.column === COLUMN.blocked && !isHeld(m, c));
   if (notHeld.length === 0) return;
   const cursor = (m.blockedCursor.get(ctx.projectId) ?? 0) % notHeld.length;
   // First, so that a card that Kaneo fails on does not keep the others from their turn.
@@ -133,6 +134,7 @@ async function lookAtOneNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, cards: reado
 
 async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<void> {
   const comments = await ctx.board.comments(card);
+  if (isRunOver(card)) return replyToIgnoredAnswer(o, ctx, card, comments);
   const place = placeOf(o, card, comments);
   if (isStopUntold(o, place, comments)) {
     if (!(await restoreAndBlock(o, m, ctx, card))) await sayNothingIsLeft(o, m, ctx, card, comments);
@@ -150,7 +152,7 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
   const branch = place?.branch ?? cardNames(card).branch;
-  const cannot = whyNothingIsLeft(o, ctx, card, comments) ?? noWorkOfTeam(branch);
+  const cannot = (await whyNothingIsLeft(o, ctx, card, comments)) ?? (await noWorkOfTeam(o, ctx, card, branch));
   await holdOrBlock(o, m, ctx, card, { cannot });
 }
 
@@ -160,7 +162,7 @@ function canSubTicketFree({ subTickets, cards }: Ctx, card: Card, wayOn: ReturnT
 
 // For a card that stopped and was never told why.
 async function sayNothingIsLeft(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, comments: readonly Comment[]) {
-  const cannot = whyNothingIsLeft(o, ctx, card, comments);
+  const cannot = await whyNothingIsLeft(o, ctx, card, comments);
   if (cannot === null) return;
   await endLastBuild(o, ctx, card);
   await holdOrBlock(o, m, ctx, card, { cannot });

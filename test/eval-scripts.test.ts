@@ -26,6 +26,7 @@ const invocation: Invocation = {
   base: 'main',
   cardType: 'story',
   docsOnly: false,
+  projectDesign: null,
   note: null,
   notePath: null,
   retryNotes: [],
@@ -76,6 +77,16 @@ test('a case file with a wrong value is refused, naming the key', () => {
 test('a case file that does not say whether its card is docs-only is refused', () => {
   const file = caseFile({ ...architectCase, invocation: { ...invocation, docsOnly: undefined } });
   assert.throws(() => readEvalCase(file), { message: `${file}: invocation has no docsOnly` });
+});
+
+test('a case file that names no project design is read as a card without one', () => {
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, projectDesign: undefined } });
+  assert.deepEqual(readEvalCase(file), architectCase);
+});
+
+test('a case file with a wrong project design is refused', () => {
+  const file = caseFile({ ...architectCase, invocation: { ...invocation, projectDesign: '' } });
+  assert.throws(() => readEvalCase(file), { message: `${file}: invocation.projectDesign is not null or a path` });
 });
 
 const header = { from: 'architect', to: 'engineer', about: { role: null, task: 'card', round: 1 } } as const;

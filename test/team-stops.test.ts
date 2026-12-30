@@ -63,6 +63,7 @@ const START_AGAIN: Choice = {
 };
 const NOTES_OUT =
   'git fetch origin HEAD && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch';
+const PROJECT = 'project/KAN-1-ship-it';
 const FINISH_FROM: Choice = {
   want: 'Finish it yourself',
   steps: [
@@ -635,8 +636,8 @@ test('a session that died with no error says so', () => {
   );
 });
 
-function runFirstCommand(folder: string): void {
-  const [{ steps }] = stops.leftToUser('It failed.', BRANCH).choices;
+function runFirstCommand(folder: string, projectBranch: string | null = null): void {
+  const [{ steps }] = stops.leftToUser('It failed.', BRANCH, projectBranch).choices;
   const command = /`(git [^`]*)`/.exec(steps[1])?.[1] ?? '';
   execFileSync('sh', ['-c', command], { cwd: folder, stdio: 'pipe' });
 }
@@ -677,6 +678,35 @@ test('a file that main has since moved out of .scratch/ does not conflict once t
   git(clone, 'commit', '-q', '-m', 'take the notes out');
   git(clone, 'merge', '-q', '-m', 'merge main', 'FETCH_HEAD');
   assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD'), 'later.txt\nplan.md');
+});
+
+test("on a project's ticket the command leaves the project's design there, and takes only temper's notes out", () => {
+  const design = '.scratch/kan-1-ship-it/design.md';
+  const { clone, pushFiles } = cardRepo();
+  pushFiles({ [design]: 'the design\n' }, PROJECT);
+  git(clone, 'fetch', '-q', 'origin', PROJECT);
+  git(clone, 'checkout', '-q', '-b', BRANCH, 'FETCH_HEAD');
+  commitFiles(clone, { '.scratch/temper-7/plan.md': 'ours\n', [design]: 'ours\n' });
+  pushFiles({ 'later.txt': 'later\n' }, PROJECT);
+  runFirstCommand(clone, PROJECT);
+  git(clone, 'commit', '-q', '-m', 'take the notes out');
+  assert.equal(git(clone, 'ls-tree', '-r', '--name-only', 'HEAD', '.scratch'), design);
+  assert.equal(git(clone, 'show', `HEAD:${design}`), 'the design');
+});
+
+const FINISH_FROM_PROJECT: Choice = {
+  ...FINISH_FROM,
+  steps: [
+    FINISH_FROM.steps[0],
+    `If \`.scratch/\` on the branch still has temper's notes, put it back as it is on ${PROJECT}: run \`git fetch origin ${PROJECT} && git restore --source=$(git merge-base HEAD FETCH_HEAD) --staged --worktree :/.scratch\`, then commit and push`,
+    'Finish the work, commit it and push it',
+    `If the pull request is a draft, mark it ready. If there is no open pull request, open one into ${PROJECT}`,
+    ...FINISH_FROM.steps.slice(4),
+  ],
+};
+
+test("a project's ticket is finished by hand on the project branch, not on main", () => {
+  assert.deepEqual(stops.leftToUser('No.', BRANCH, PROJECT).choices, [FINISH_FROM_PROJECT, START_AGAIN]);
 });
 
 const WITH_GH_LOGIN = "git -c core.hooksPath=/dev/null -c credential.helper='!gh auth git-credential'";
@@ -747,11 +777,17 @@ test('a stop that the user can answer keeps its choices when others have pushed,
 });
 
 test('commits of others on a card whose place is lost are kept, and the rest is done in your own clone', () => {
-  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt'), {
+  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt', null), {
     happened: 'No.',
     wayOn: 'none',
     choices: [startingWith(KEEP_BOTH_IN_WORKTREE, FINISH_FROM)],
   });
+});
+
+test("commits of others on a project's ticket are kept, and the rest goes into the project branch", () => {
+  assert.deepEqual(stops.othersPushedAndLeftToUser('No.', BRANCH, '/clone/wt', PROJECT).choices, [
+    startingWith(KEEP_BOTH_IN_WORKTREE, FINISH_FROM_PROJECT),
+  ]);
 });
 
 test('any other stop has the same choices', () => {
@@ -760,7 +796,16 @@ test('any other stop has the same choices', () => {
 });
 
 for (const [what, stop, first] of [
-  ['a gate that is red on main', stops.stoppedUntilMainIsRight, 'Put the gate right on main'],
+  [
+    'a gate that is red on main',
+    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'main'),
+    'Put the gate right on main',
+  ],
+  [
+    'a gate that is red on a project branch',
+    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'project/KAN-1-ship-it'),
+    'Put the gate right on project/KAN-1-ship-it',
+  ],
   [
     'a branch that is gone',
     stops.stoppedUntilBranchIsBack,
@@ -773,7 +818,7 @@ for (const [what, stop, first] of [
 }
 
 test('a card whose place is lost is finished by hand or started again', () => {
-  assert.deepEqual(stops.leftToUser('No.', BRANCH), {
+  assert.deepEqual(stops.leftToUser('No.', BRANCH, null), {
     happened: 'No.',
     wayOn: 'none',
     built: CANNOT_TELL,
@@ -819,7 +864,7 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', labels: [], isAlone: true, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], isUnderAnotherCard: false, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
@@ -834,14 +879,16 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
-  leftToUser: ['none', [stops.leftToUser('It failed.', BRANCH)]],
-  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH)]],
+  leftToUser: ['none', [null, PROJECT].map((project) => stops.leftToUser('It failed.', BRANCH, project))],
+  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH, 'main')]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
+  runStartsAgain: ['none', [stops.runStartsAgain()]],
+  withoutBranchChoices: ['ready', [stops.withoutBranchChoices(stopped('It failed.', BRANCH))]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
-  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.')]],
+  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.', 'main')]],
   othersPushed: [
     'ready',
     [
@@ -851,10 +898,11 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   ],
   othersPushedAndLeftToUser: [
     'none',
-    [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt)),
+    [null, '/clone/wt'].map((wt) => stops.othersPushedAndLeftToUser('It failed.', BRANCH, wt, PROJECT)),
   ],
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
+  projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
     'none',
@@ -867,7 +915,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   typeProblem: [
     'none',
     [
-      { type: 'epic', labels: [] },
+      { type: 'qa', labels: [] },
       { type: 'spike', labels: [] },
       { type: null, labels: [] },
       { type: 'spike', ...WITH_DOCS_ONLY },
@@ -877,10 +925,10 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whyNotBuildable: [
     'none',
     [
-      { ...READY_TO_BUILD, type: 'epic' },
+      { ...READY_TO_BUILD, type: 'qa' },
       { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
-      { ...READY_TO_BUILD, isAlone: false },
+      { ...READY_TO_BUILD, isUnderAnotherCard: true },
       { ...READY_TO_BUILD, column: 'Backlog' },
       { ...READY_TO_BUILD, column: 'In Progress' },
       { ...READY_TO_BUILD, ...WITH_DOCS_ONLY },
@@ -902,6 +950,17 @@ test('every way a card can stop is looked at here', () => {
     exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
     [],
   );
+});
+
+test('without a branch on GitHub, each stop still has a choice, and none finishes by hand or needs a new card', () => {
+  for (const [name, [, everyNeed]] of Object.entries(EVERY_STOP)) {
+    for (const needs of everyNeed) {
+      assert.ok(needs);
+      const { choices } = stops.withoutBranchChoices(needs);
+      assert.ok(choices.length > 0, name);
+      assert.doesNotMatch(JSON.stringify(choices), /\/temper:work|new card|in your own clone/, name);
+    }
+  }
 });
 
 const GOES_ON = /goes on|tries again|decides itself|follows/;
@@ -984,43 +1043,45 @@ for (const [what, type, ...labels] of [
   });
 }
 
-const TREES_ARE_BUILT = 'TEMPER-110, building Epics and Initiatives, is done';
-const BUILD_LATER: Choice[] = [
-  BUILD_IT_YOURSELF,
-  {
-    want: 'Wait until temper can build it',
-    steps: [`Leave the card in Blocked until ${TREES_ARE_BUILT}`, READY],
-    then: 'temper starts on the card.',
-  },
-];
 const BUILD_WITH_TEMPER: Choice = {
   want: 'Build it with temper',
   steps: [READY],
   then: 'temper starts on the card.',
 };
 
-for (const [what, card, reason] of [
-  ['an Epic', { type: 'epic', isAlone: true }, 'This card is an Epic'],
-  ['an Initiative', { type: 'initiative', isAlone: true }, 'This card is an Initiative'],
-  ['a Story inside an Epic', { type: 'story', isAlone: false }, 'This card is part of an Epic or an Initiative'],
-  ['a Bug inside an Epic', { type: 'bug', isAlone: false }, 'This card is part of an Epic or an Initiative'],
-  ['an Epic with docs-only', { type: 'epic', labels: ['docs-only'], isAlone: true }, 'This card is an Epic'],
-  [
-    'a Bug with docs-only inside an Epic',
-    { type: 'bug', labels: ['docs-only'], isAlone: false },
-    'This card is part of an Epic or an Initiative',
-  ],
-  [
-    'a Chore with docs-only inside an Epic',
-    { type: 'chore', labels: ['docs-only'], isAlone: false },
-    'This card is part of an Epic or an Initiative',
-  ],
-] satisfies [string, { type: string; labels?: string[]; isAlone: boolean }, string][]) {
-  test(`${what} cannot be built yet, and the reason names the card that must be done first`, () => {
-    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, ...card }), {
-      happened: `${reason}, and temper cannot build that until ${TREES_ARE_BUILT} (a card on temper's own board).`,
+test('a card above or below another one is not built, whatever its type, and says how to put that right', () => {
+  const step = 'Take away the link between this card and the card above or below it';
+  const choices: Choice[] = [{ ...BUILD_WITH_TEMPER, steps: [step, READY] }, BUILD_IT_YOURSELF];
+  const happened =
+    "This card is above or below another card that is no Epic or Initiative, and temper can't tell which of them to build.";
+  for (const card of [{}, { type: 'spike' }, { type: 'qa' }, WITH_DOCS_ONLY]) {
+    const problem = whyNotBuildable({ ...READY_TO_BUILD, ...card, isUnderAnotherCard: true });
+    assert.deepEqual(problem, { happened, wayOn: 'none', choices });
+  }
+});
+
+for (const labels of [[], ['docs-only']]) {
+  test(`a QA card with the labels [${labels.join()}] cannot be run yet, and says how the project goes on`, () => {
+    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), {
+      happened:
+        "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
+        "testing a project, on temper's own board.",
       wayOn: 'none',
-      choices: BUILD_LATER,
+      choices: [
+        {
+          want: 'Run its tests yourself',
+          steps: [
+            'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
+            'When they pass, move this card to Done',
+          ],
+          then: 'temper goes on with the project.',
+        },
+        {
+          want: 'Wait until temper can run it',
+          steps: ['Leave the card in Blocked until the second part of TEMPER-110 is done', READY],
+          then: 'temper starts on the card.',
+        },
+      ],
     });
   });
 }
@@ -1139,12 +1200,24 @@ test('what is to be put right before temper starts, or follows the pull request,
     { want: 'Fix it yourself', steps: [`Fix it on the branch ${BRANCH} and push it`, READY], then },
     stopThisChange,
   ]);
-  assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.').choices, [
+  for (const base of ['main', 'project/KAN-1-x'])
+    assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.', base).choices, [
+      {
+        want: `Put it right on ${base}`,
+        steps: [`Put it right on ${base}`, READY],
+        then: `temper merges ${base} into the branch and follows the pull request again.`,
+      },
+      stopThisChange,
+    ]);
+});
+
+test('a project that cannot go on gives the step that puts it right, and leaves it for later as the other choice', () => {
+  assert.deepEqual(stops.projectCannotGoOn('No.', 'Put that right on GitHub').choices, [
     {
-      want: 'Put it right on main',
-      steps: ['Put it right on main', READY],
-      then: 'temper merges main into the branch and follows the pull request again.',
+      want: 'Go on with the project',
+      steps: ['Put that right on GitHub', READY],
+      then: 'temper goes on with the project.',
     },
-    stopThisChange,
+    FOR_LATER,
   ]);
 });

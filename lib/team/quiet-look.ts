@@ -196,6 +196,7 @@ function orderLook(
     gates,
     cardType,
     docsOnly,
+    projectDesign: null,
     task,
     round,
     sessionId,

@@ -6,7 +6,7 @@ import { logTime } from '../watch/time-entries.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
 import type { CardTicket } from './card-ticket.ts';
 import type { Attached, CardOnTeam, CardWorktree, MissingFile, SessionFiles } from './card-types.ts';
-import { handoffPathFor } from './core/card-files.ts';
+import { designPath, handoffPathFor } from './core/card-files.ts';
 import { troubleWith, type Trouble } from './core/decisions/claude-trouble.ts';
 import type { AcceptedRound, MemoryFull, Progress } from './core/decisions/history.ts';
 import { memoryFullAgain, stopped, withDetails } from './core/decisions/stops.ts';
@@ -248,11 +248,13 @@ function whyItWasStopped({ full, wasStuck }: EndedRole): string {
 
 async function attachHistory(
   { o, files }: RoleWork,
-  { round, result, log }: EndedRole,
+  { round, result, log, designFiles }: EndedRole,
   isLastChance: boolean,
 ): Promise<Attached & { isWhole: boolean }> {
   try {
-    const named = [...screenshotsIn(result), ...researchNotesIn(result)];
+    const { cardType, slug } = round.order.invocation;
+    const projectDesign = cardType === 'project' && designFiles !== undefined ? [designPath(slug)] : [];
+    const named = [...screenshotsIn(result), ...researchNotesIn(result), ...projectDesign];
     return { ...(await files.attachHistory(round.order, named)), isWhole: true };
   } catch (err) {
     if (!isLastChance) throw err;

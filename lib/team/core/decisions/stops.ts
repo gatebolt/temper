@@ -14,15 +14,18 @@ import {
   buildFromReady,
   CLOSE_PULL_REQUEST,
   CODE_NEEDED_CHOICES,
+  FINISH_YOURSELF,
   finishFrom,
   finishYourself,
   fixOnBranch,
   FOLLOW_AGAIN,
+  FOR_LATER,
   FROM_NEW_CARD,
   GIT_WITHOUT_HOOKS,
+  goOnWithProject,
   keepBothChoices,
   keepBothSteps,
-  PUT_RIGHT_ON_MAIN,
+  putRightOn,
   readyChoices,
   rootCauseChoices,
   ROLES_CAN_WRITE_HOOKS,
@@ -127,12 +130,13 @@ export function stopped(happened: string, branch: string, first?: readonly strin
 }
 
 // For a card whose place temper has not kept, or will not keep.
-export function leftToUser(happened: string, branch: string): NeedsYou {
-  return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices: [finishFrom(branch), START_AGAIN] };
+export function leftToUser(happened: string, branch: string, projectBranch: string | null): NeedsYou {
+  const choices = [finishFrom(branch, projectBranch), START_AGAIN] as const;
+  return { happened, wayOn: WAY_ON.placeLost, built: CANNOT_TELL, choices };
 }
 
-export function stoppedUntilMainIsRight(happened: string, branch: string): NeedsYou {
-  return goesOn('redOnMain', happened, 'temper', branch, ['Put the gate right on main']);
+export function stoppedUntilMainIsRight(happened: string, branch: string, base: string): NeedsYou {
+  return goesOn('redOnMain', happened, 'temper', branch, [`Put the gate right on ${base}`]);
 }
 
 export function stoppedUntilBranchIsBack(happened: string, branch: string): NeedsYou {
@@ -153,6 +157,31 @@ export function notStarted(happened: string): NeedsYou {
   };
 }
 
+// For a run without a pull request, of which only its own computer had the branch.
+export function runStartsAgain(): NeedsYou {
+  return {
+    happened:
+      'temper no longer has its unfinished work on this card, which was only on the computer it ran on. ' +
+      'It starts again from the beginning, and reads your answers on this card.',
+    wayOn: WAY_ON.notStarted,
+    choices: [buildFromReady([])],
+  };
+}
+
+// Its branch was never on GitHub, and a new card would lack the tickets below this one.
+const NOT_FOR_ONE_ROLE_RUN: readonly string[] = [
+  FINISH_YOURSELF,
+  START_AGAIN.want,
+  FROM_NEW_CARD.want,
+  BUILD_IT_YOURSELF.want,
+];
+
+// For a run without a pull request.
+export function withoutBranchChoices(needs: NeedsYou): NeedsYou {
+  const [first, ...others] = needs.choices.filter(({ want }) => !NOT_FOR_ONE_ROLE_RUN.includes(want));
+  return { ...needs, choices: first === undefined ? [buildFromReady(['Put that right'])] : [first, ...others] };
+}
+
 export function worktreeFolderTaken(folder: string): NeedsYou {
   return {
     happened: `temper did not make the card's worktree, as \`${folder}\` is already there. It may hold work, so leave it.`,
@@ -169,11 +198,11 @@ export function pullRequestStopped(happened: string, branch: string): NeedsYou {
   };
 }
 
-export function pullRequestStoppedUntilMainIsRight(happened: string): NeedsYou {
+export function pullRequestStoppedUntilMainIsRight(happened: string, base: string): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.pullRequest,
-    choices: [PUT_RIGHT_ON_MAIN, CLOSE_PULL_REQUEST],
+    choices: [putRightOn(base), CLOSE_PULL_REQUEST],
   };
 }
 
@@ -213,11 +242,16 @@ function cleanUpFirst(files: string, worktree: string, wayOn: Exclude<WayOn, 'no
   );
 }
 
-export function othersPushedAndLeftToUser(happened: string, branch: string, worktree: string | null): NeedsYou {
+export function othersPushedAndLeftToUser(
+  happened: string,
+  branch: string,
+  worktree: string | null,
+  projectBranch: string | null,
+): NeedsYou {
   return {
     happened,
     wayOn: WAY_ON.placeLost,
-    choices: [afterSteps(keepBothSteps(branch, worktree), finishFrom(branch))],
+    choices: [afterSteps(keepBothSteps(branch, worktree), finishFrom(branch, projectBranch))],
   };
 }
 
@@ -230,6 +264,14 @@ export function pullRequestNotFollowed(happened: string): NeedsYou {
     happened,
     wayOn: WAY_ON.pullRequest,
     choices: [FOLLOW_AGAIN],
+  };
+}
+
+export function projectCannotGoOn(happened: string, toPutRight: string): NeedsYou {
+  return {
+    happened,
+    wayOn: WAY_ON.pullRequest,
+    choices: [goOnWithProject(toPutRight), FOR_LATER],
   };
 }
 

@@ -1,4 +1,8 @@
+import type { Card } from '../board.ts';
+import { redact } from '../events.ts';
 import { asPlainText } from '../team/core/markdown.ts';
+import { withJsonForms } from '../transcripts.ts';
+import type { Ctx, Options } from './types.ts';
 
 type LinkedCard = { id: string; ticket: string; title: string };
 type BoardAddress = { url: string; workspaceId: string; projectId: string };
@@ -10,6 +14,12 @@ export function cardLink({ id, ticket, title }: LinkedCard, { url, workspaceId, 
   const name = `${ticket}: ${asPlainText(shortened(title))}`;
   if (!url || !workspaceId) return name;
   return `[${name}](${url}/dashboard/workspace/${workspaceId}/project/${projectId}/task/${id})`;
+}
+
+// Redacted before the title is cut and escaped: a secret would not be recognised after that.
+export function redactedCardLink(o: Options, ctx: Ctx, card: Card): string {
+  const title = redact(card.title, withJsonForms(o.secrets()));
+  return cardLink({ ...card, title }, { ...ctx, url: o.kaneo.url });
 }
 
 function shortened(title: string): string {

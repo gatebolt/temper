@@ -76,7 +76,7 @@ async function finishedWithNoSessions({ work, files, gate = GATE, isPushed = tru
   commitFiles(t.worktree, { [CODE]: 'export const done = 1;\n' }, 'feat: work');
   const prUrl = isPushed ? backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets).run().prUrl : null;
   await cardTicket(o, ctx.board, card, newStory(o.now())).write({ prUrl });
-  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST] };
+  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST], projectDesign: null };
   m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
     tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: isPushed, isInstalled: true, installCommand: null });
   if (isPushed) noLongerDraft(t);
@@ -252,7 +252,7 @@ describe('a card whose landing stopped as main was red', { concurrency: 3 }, () 
   async function stoppedAtLanding(options) {
     const t = await finishedWithNoSessions(options);
     const card = await t.ctx.board.getCard(t.task.id);
-    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH));
+    await cardSpeaker(t.o, t.m, t.ctx).block(card, stoppedUntilMainIsRight('The gates are red on main.', BRANCH, 'main'));
     return t;
   }
   async function goesOn(t) {
