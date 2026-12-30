@@ -68,7 +68,7 @@ jobs:
           CASE: ${{ inputs.case || '*' }}
           ROLE: ${{ matrix.role }}
         run: |
-          grep -qsF "tags: [$ROLE]" evals/$CASE/prompt.md || { echo "No $ROLE eval matches $CASE."; exit 0; }
+          grep -qsF "tags: [$ROLE]" "$RUNNER_TEMP"/temper/evals/$CASE/prompt.md || { echo "No $ROLE eval matches $CASE."; exit 0; }
           claude plugin eval "$RUNNER_TEMP/temper" --trust-plugin --scaffold --ablation none \
             --allow-tools Bash Write Edit WebFetch WebSearch \
             "WebFetch(domain:nodejs.org)" "WebFetch(domain:raw.githubusercontent.com)" \

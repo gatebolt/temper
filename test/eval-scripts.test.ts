@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { noteFileText, noteText } from '../lib/team/core/note.ts';
+import { startMessage } from '../lib/team/core/start-message.ts';
 import type { Finding, Invocation, MemoryFullNote, Note, RetryNote } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
-import { staleFiles, writeCaseFiles } from '../scripts/eval-files.ts';
+import { writeCaseFiles } from '../scripts/eval-files.ts';
 import { CASE_PART, SCAFFOLD_BASE } from '../scripts/eval-scaffold.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { startLines } from './helpers/handoff-text.ts';
@@ -348,19 +349,40 @@ function evalsWith(evalCase: EvalCase): { evals: string; dir: string } {
   return { evals, dir };
 }
 
-test('a case is stale until its prompt and scaffold are written', () => {
+test('a case file names its case and the scaffold to run', () => {
   const { evals, dir } = evalsWith(architectCase);
-  assert.deepEqual(staleFiles(evals), [join(dir, 'prompt.md'), join(dir, 'scaffold.sh')]);
   writeCaseFiles(evals);
-  assert.deepEqual(staleFiles(evals), []);
+  const lines = ["schema_version: '1.1'", 'name: architect-one', 'context:', '  scaffold_script: scaffold.sh', ''];
+  assert.equal(readFileSync(join(dir, 'case.yaml'), 'utf8'), lines.join('\n'));
 });
 
-test('a changed scaffold part makes the scaffold stale', () => {
-  const { evals, dir } = evalsWith(architectCase);
-  writeCaseFiles(evals);
-  writeFileSync(join(dir, CASE_PART), 'true\n');
-  assert.deepEqual(staleFiles(evals), [join(dir, 'scaffold.sh')]);
-});
+const BASIC_TOOLS = 'Read, Glob, Grep, Skill, Write, Edit, Bash';
+
+for (const [role, runs] of [
+  ['architect', { model: 'opus', maxTurns: 40, timeout: 900, tools: BASIC_TOOLS }],
+  ['researcher', { model: 'sonnet', maxTurns: 60, timeout: 900, tools: `${BASIC_TOOLS}, WebFetch, WebSearch` }],
+] as const) {
+  test(`the prompt of the ${role} sets how it runs, then gives its start message`, () => {
+    const roleInvocation = { ...invocation, role };
+    const { evals, dir } = evalsWith({ ...architectCase, invocation: roleInvocation });
+    writeCaseFiles(evals);
+    const [, settings, message] = readFileSync(join(dir, 'prompt.md'), 'utf8').split(/^---\n/m);
+    const lines = settings.trimEnd().split('\n');
+    assert.deepEqual(lines.slice(0, -1), [
+      'name: architect-one',
+      `tags: [${role}]`,
+      'runs: 3',
+      `max_turns: ${runs.maxTurns}`,
+      `timeout_seconds: ${runs.timeout}`,
+      `allowed_tools: [${runs.tools}]`,
+      `model: ${runs.model}`,
+    ]);
+    assert.match(lines.at(-1)!, /^append_system_prompt: "This is an eval, and temper-board is not reachable\./);
+    const brief = (name: string) => readFileSync(join(ROOT, 'lib', 'team', 'briefs', `${name}.md`), 'utf8');
+    const expected = startMessage({ shared: brief('shared'), role: brief(role) }, roleInvocation);
+    assert.equal(message.trim(), expected.trim());
+  });
+}
 
 test('the scaffold writes the note at its path and tags where the run starts', () => {
   const notePath = '.scratch/greet-name/notes/eval-architect.md';

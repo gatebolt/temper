@@ -4,3 +4,6 @@ dist
 dist.build-*
 .claude/worktrees/
 evals/results/
+evals/*/scaffold.sh
+evals/*/prompt.md
+evals/*/case.yaml

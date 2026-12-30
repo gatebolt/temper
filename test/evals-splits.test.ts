@@ -11,20 +11,21 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import { changedFinishedTask, readPlan, renumberedStartedTask, splitTaskProblem } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
-import { EVALS_DIR, readCases } from '../scripts/eval-files.ts';
+import { readCases } from '../scripts/eval-files.ts';
 import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
+import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 
 type Work = { report: string[]; plan: string };
 // `refused` is what temper says of it, and null when temper takes it. `failed` are the graders that it does not pass.
 type WrongAnswer = { is: string; change: (right: Work) => Work; refused: string | null; failed: string[] };
 type PlanningCase = { dir: string; right: (planBefore: string) => Work; wrong: WrongAnswer[] };
 
-const OVERSIZE = join(EVALS_DIR, 'tech-lead-oversize');
-const FULL_TASK = join(EVALS_DIR, 'tech-lead-full-task');
-const NEXT_PIECE = join(EVALS_DIR, 'tech-lead-next-piece');
-const FULL_REVIEWER = join(EVALS_DIR, 'reviewer-after-full-memory');
+const OVERSIZE = join(GENERATED_EVALS, 'tech-lead-oversize');
+const FULL_TASK = join(GENERATED_EVALS, 'tech-lead-full-task');
+const NEXT_PIECE = join(GENERATED_EVALS, 'tech-lead-next-piece');
+const FULL_REVIEWER = join(GENERATED_EVALS, 'reviewer-after-full-memory');
 const NOTHING_CHANGED = { changedFiles: [], committedFiles: [] };
 
 const invocationFile = (dir: string) => join(dir, 'invocation.json');
@@ -320,7 +321,7 @@ function keptVerdict(
   writeFileSync(join(workspace, handoff), reportOf(evalCase, report));
   outputOf(workspace, 'git', ['add', '-f', handoff, ...(isPlanCommitted ? [planFile] : [])]);
   outputOf(workspace, 'git', ['commit', '-qm', 'chore: tech lead handoff']);
-  const { lines, refused } = check(workspace, readCases(EVALS_DIR));
+  const { lines, refused } = check(workspace, readCases(GENERATED_EVALS));
   const path = join(workspace, handoff);
   const line = lines.find((each) => each.includes(path))!;
   assert.equal(refused, line !== `ok ${path}`);

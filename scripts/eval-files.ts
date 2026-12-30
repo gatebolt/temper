@@ -11,7 +11,6 @@ type RoleRun = { model: Lowercase<Model>; maxTurns: number; timeoutSeconds: numb
 export const EVALS_DIR = fileURLToPath(new URL('../evals/', import.meta.url));
 const BRIEFS_DIR = fileURLToPath(new URL('../lib/team/briefs/', import.meta.url));
 const CASE_FILE = 'invocation.json';
-const CASE_MARKERS = [CASE_FILE, 'prompt.md', 'case.yaml'];
 const RUNS = 3;
 const TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit', 'Bash'];
 const RESEARCH_TOOLS = ['WebFetch', 'WebSearch'];
@@ -35,7 +34,7 @@ export function caseDirs(evalsDir: string): string[] {
   return readdirSync(evalsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(evalsDir, entry.name))
-    .filter((dir) => CASE_MARKERS.some((file) => existsSync(join(dir, file))))
+    .filter((dir) => existsSync(join(dir, CASE_FILE)))
     .sort();
 }
 
@@ -43,35 +42,26 @@ export function readCases(evalsDir: string): EvalCase[] {
   return caseDirs(evalsDir).map((dir) => readEvalCase(join(dir, CASE_FILE)));
 }
 
-export function staleFiles(evalsDir: string): string[] {
-  return caseDirs(evalsDir).flatMap((dir) =>
-    Object.entries(generatedFiles(evalsDir, dir))
-      .map(([file, expected]) => ({ path: join(dir, file), expected }))
-      .filter(({ path, expected }) => !existsSync(path) || readFileSync(path, 'utf8') !== expected)
-      .map(({ path }) => path),
-  );
-}
-
 export function writeCaseFiles(evalsDir: string): void {
   for (const dir of caseDirs(evalsDir)) {
-    for (const [file, text] of Object.entries(generatedFiles(evalsDir, dir))) writeFileSync(join(dir, file), text);
+    const { invocation } = readEvalCase(join(dir, CASE_FILE));
+    writeFileSync(join(dir, 'case.yaml'), caseFile(basename(dir)));
+    writeFileSync(join(dir, 'prompt.md'), promptOf(dir));
+    writeFileSync(join(dir, 'scaffold.sh'), scaffoldScript(evalsDir, dir, invocation));
   }
 }
 
-function generatedFiles(evalsDir: string, dir: string): Record<string, string> {
-  const evalCase = readEvalCase(join(dir, CASE_FILE));
-  return {
-    'prompt.md': promptFile(basename(dir), evalCase),
-    'scaffold.sh': scaffoldScript(evalsDir, dir, evalCase.invocation),
-  };
+function caseFile(name: string): string {
+  return ["schema_version: '1.1'", `name: ${name}`, 'context:', '  scaffold_script: scaffold.sh', ''].join('\n');
 }
 
-function promptFile(name: string, { invocation }: EvalCase): string {
+export function promptOf(dir: string): string {
+  const { invocation } = readEvalCase(join(dir, CASE_FILE));
   const { role } = invocation;
   const { model, maxTurns, timeoutSeconds } = ROLE_RUNS[role];
   const tools = role === 'researcher' ? [...TOOLS, ...RESEARCH_TOOLS] : TOOLS;
   const frontmatter = [
-    `name: ${name}`,
+    `name: ${basename(dir)}`,
     `tags: [${role}]`,
     `runs: ${RUNS}`,
     `max_turns: ${maxTurns}`,

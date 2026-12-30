@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+// @ts-expect-error plain JavaScript
+import { fakeBin } from './helpers/fake-bin.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -113,6 +115,24 @@ test('every run keeps the log of each session, before the results are searched f
   };
   assert.deepEqual(keep(['claude-eval-a', 'claude-eval-b']), ['claude-eval-a.jsonl', 'claude-eval-b.jsonl']);
   assert.deepEqual(keep([]), []);
+});
+
+test('a role runs only when an eval in the assembled folder matches the pattern and is its own', () => {
+  const runnerTemp = tempDir('evals-runner-');
+  const engineerCase = join(runnerTemp, 'temper', 'evals', 'engineer-build');
+  mkdirSync(engineerCase, { recursive: true });
+  writeFileSync(join(engineerCase, 'prompt.md'), 'tags: [engineer]\n');
+  const bin = tempDir('bin-');
+  fakeBin(bin, 'claude', '#!/bin/sh\necho started\n');
+  const PATH = `${bin}${delimiter}${process.env.PATH}`;
+  const evalsOf = (ROLE: string, CASE: string) =>
+    spawnSync('bash', ['-e', '-c', stepNamed('Run the evals').run!], {
+      env: { ...process.env, PATH, RUNNER_TEMP: runnerTemp, RESULTS: runnerTemp, ROLE, CASE },
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).stdout;
+  assert.equal(evalsOf('engineer', 'engineer-*'), 'started\n');
+  assert.equal(evalsOf('qa', '*'), 'No qa eval matches *.\n');
 });
 
 test('results that hold the key are deleted', () => {
