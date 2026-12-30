@@ -118,13 +118,10 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
       i = end;
     }
   }
-  if (env.testsRunAlone && startsTest(words)) refuseJoinedTest(env.call);
+  if (env.testsRunAlone && (startsTest(words) || startsPackageTest(program, args))) refuseJoinedTest(env.call);
   checkWatcher(program, args, {
     script: (text) => checkBash(text, { ...env, cwd }),
     words: (words) => void checkSimple({ words, redirects: [] }, env, cwd),
-    packageCommand: (words) => {
-      if (env.testsRunAlone && startsPackageTest(words)) refuseJoinedTest(env.call);
-    },
   });
   if (program === 'git') checkGit(args, env, cwd);
   else if (program === 'gh') checkGh(args);

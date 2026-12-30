@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { hidesItsResult, joinsCommands, NO_HIDING_SIGN } from '../team/core/own-result.ts';
 import { deny } from './deny.ts';
+import { isPlace } from './watcher.ts';
 
 const RUNNERS = new Set(['vitest', 'jest', 'mocha', 'ava', 'pytest', 'py.test', 'rspec', 'phpunit', 'ctest']);
 // Each of these starts a test only with this subcommand.
@@ -13,7 +14,8 @@ const NODES = new Set(['node', 'nodejs', 'tsx']);
 const NODE_CODE = /^(-e|--eval|-p|--print)$/;
 // The word after one of these starts the command.
 const PREFIXES = new Set(['uv run', 'poetry run', 'pipenv run', 'bundle exec', 'python -m', 'python3 -m']);
-const PYTHON_MODULE = new Set(['python -m', 'python3 -m']);
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const RUNS_SCRIPT = new Set(['run', 'run-script']);
 const TEST_SCRIPT = /^(test|t|tst)$|^test:/;
 const ONLY_INFORMS = new Set(['--help', '-h', '--version', '--list', '--listTests']);
 
@@ -49,26 +51,36 @@ export function startsTest(words: readonly string[]): boolean {
   if (!words.length || onlyInforms(words)) return false;
   const program = nameOf(words[0]);
   const args = words.slice(1);
-  const prefix = `${program} ${args[0]}`;
-  if (PREFIXES.has(prefix)) {
+  if (PREFIXES.has(`${program} ${args[0]}`)) {
     const started = args.slice(1);
-    return (PYTHON_MODULE.has(prefix) && started[0] === 'unittest') || startsTest(started);
+    return (args[0] === '-m' && started[0] === 'unittest') || startsTest(started);
   }
   if (NODES.has(program)) return startsNodeTest(args);
   if (program === 'turbo') return startsTurboTest(args);
   return RUNNERS.has(program) || (SUBCOMMANDS.has(program) && operands(args)[0] === SUBCOMMANDS.get(program));
 }
 
-// `yarn workspace <name>` only says where, and `run` can follow it.
-function withoutWorkspace(words: readonly string[]) {
-  if (words[0] !== 'workspace') return words;
-  return words.slice(words[2] === 'run' ? 3 : 2);
+function withoutLeadingFlags(program: string, args: readonly string[]) {
+  let start = 0;
+  while (args[start]?.startsWith('-')) start += isPlace(program, args[start]) ? 2 : 1;
+  return args.slice(start);
 }
 
-export function startsPackageTest(words: readonly string[]): boolean {
-  const started = withoutWorkspace(words);
-  if (!started.length || onlyInforms(started)) return false;
-  return TEST_SCRIPT.test(started[0]) || startsTest(started);
+// yarn workspace <name> [run] <script>
+function withoutWorkspace(program: string, words: readonly string[]) {
+  return program === 'yarn' && words[0] === 'workspace' ? words.slice(2) : words;
+}
+
+function packageCommand(program: string, args: readonly string[]) {
+  const words = withoutWorkspace(program, withoutLeadingFlags(program, args));
+  return RUNS_SCRIPT.has(words[0]) ? withoutLeadingFlags(program, words.slice(1)) : words;
+}
+
+export function startsPackageTest(program: string, args: readonly string[]): boolean {
+  if (!PACKAGE_MANAGERS.has(program)) return false;
+  const command = packageCommand(program, args);
+  if (!command.length || onlyInforms(command)) return false;
+  return TEST_SCRIPT.test(command[0]) || startsTest(command);
 }
 
 export function refuseJoinedTest(call: string): void {

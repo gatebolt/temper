@@ -20,7 +20,7 @@ const RUNNERS: Record<string, Runner> = {
   pnpx: FIRST,
   pnx: FIRST,
   bunx: FIRST,
-  npm: { starts: new Set(['exec', 'x']), scripts: new Set(['run', 'run-script']), bins: true },
+  npm: { starts: new Set(['exec', 'x']), bins: true },
   pnpm: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run', 'run-script']), bins: true },
   yarn: { starts: new Set(['dlx', 'exec']), scripts: new Set(['run']), bins: true },
   bun: { starts: new Set(['x']), scripts: new Set(['run']), bins: true },
@@ -30,20 +30,15 @@ const RUNNERS: Record<string, Runner> = {
 const LAUNCHERS = new Set([...NODES, ...SHELLS, ...Object.keys(RUNNERS), 'env', 'cross-env', 'cross-env-shell']);
 
 // Flags that take no value, so what follows is the command.
-const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offline|--prefer-offline|--parallel|-r|--recursive|--workspaces|--if-present|--no-.+)$/;
+const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offline|--prefer-offline|--parallel|-r|--no-.+)$/;
 // Flags whose value is a folder or a workspace, which can have any name.
 const PLACES = /^(--prefix|-C|--dir|--cwd|-F|--filter|--workspace|--cache|--userconfig|--registry)$/;
 const CALLS = /^(-c|--call)$/;
 // For pnpm it takes no value.
-const isPlace = (program: string, flag: string) =>
+export const isPlace = (program: string, flag: string) =>
   PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
-const PNPM_ROOT = /^(-w|--workspace-root)$/;
 // For bun, -r names a module to preload.
-const isSwitch = (program: string, flag: string) =>
-  (SWITCHES.test(flag) && !(flag === '-r' && program === 'bun')) || (PNPM_ROOT.test(flag) && program === 'pnpm');
-// npm takes one of these words after a switch as its value.
-const isValueOfSwitch = (program: string, word: string, before: string | undefined) =>
-  /^(true|false)$/.test(word) && before !== undefined && isSwitch(program, before);
+const isSwitch = (program: string, flag: string) => SWITCHES.test(flag) && !(flag === '-r' && program === 'bun');
 
 // Node's flags whose value is neither run nor loaded.
 const NODE_VALUES =
@@ -68,13 +63,8 @@ function refusePackage(word: string) {
   if (SOURCE.test(word)) refuseName('temper');
 }
 
-// Checks, as the session's own, a shell command line, the words of a simple command, and those a package manager runs as
-// a script or a program.
-export type Recheck = {
-  script: (text: string) => void;
-  words: (words: string[]) => void;
-  packageCommand: (words: string[]) => void;
-};
+// Checks, as the session's own, a shell command line and the words of a simple command.
+export type Recheck = { script: (text: string) => void; words: (words: string[]) => void };
 
 // Refuses the watcher in each word up to the one that is certainly the command, and gives the words from that one on. A
 // word after a flag this doesn't know can be the flag's value or the command, so a temper-board there is rechecked as
@@ -91,7 +81,7 @@ function fromCommand(program: string, args: string[], recheck: Recheck): string[
       if (script !== undefined) recheck.script(script);
     } else if (flag.startsWith('-')) {
       if (value !== undefined) refusePackage(value);
-    } else if (!isValueOfSwitch(program, args[i], args[i - 1])) {
+    } else {
       refusePackage(args[i]);
       const before = args[i - 1];
       const isValue = before?.startsWith('-') && !before.includes('=') && !isSwitch(program, before);
@@ -120,7 +110,6 @@ export function checkWatcher(program: string, args: string[], recheck: Recheck) 
   }
   // `pnpm install` is pnpm's own, not the system's install.
   const named = runner.scripts?.has(verb) ? fromCommand(program, rest, recheck) : runner.bins ? words : [];
-  recheck.packageCommand(named);
   if (named.length && (LAUNCHERS.has(path.basename(named[0])) || isBoardCommand(named[0]))) recheck.words(named);
 }
 

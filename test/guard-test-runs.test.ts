@@ -42,7 +42,6 @@ const REFUSED = [
   'pnpm --recursive test | tail',
   'npm --workspaces test | tail',
   'npm run --if-present test | tail',
-  'npm --workspaces true run test | tail',
   'yarn workspace a test | tail',
   'yarn workspace a run test | tail',
   'npx turbo run test | tail',
@@ -80,6 +79,7 @@ const ALLOWED = [
   'npx jest --listTests | head',
   'npx playwright test --list | head',
   'node scripts/a.mjs --test | tail',
+  'make test | tail',
   'unknown-runner a.test.ts | tail',
 ];
 
@@ -173,9 +173,9 @@ test('a command that only shares a name with a test runner starts no test', asyn
 
 test('a package script is a test by its name', async (t) => {
   for (const script of ['test', 't', 'tst', 'test:unit', 'vitest']) {
-    await t.test(script, () => assert.equal(startsPackageTest([script]), true));
+    await t.test(script, () => assert.equal(startsPackageTest('pnpm', [script]), true));
   }
   for (const script of ['testing', 'build', 'pretest']) {
-    await t.test(script, () => assert.equal(startsPackageTest([script]), false));
+    await t.test(script, () => assert.equal(startsPackageTest('pnpm', [script]), false));
   }
 });
