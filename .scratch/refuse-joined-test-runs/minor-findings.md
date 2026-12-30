@@ -8,3 +8,7 @@
 | 4 | 2 | lib/team/core/background-ends.ts | It relies on Claude Code escaping `<` and `>` in a description, and nothing says so | A test with an escaped description, and one line that says why | |
 | 5 | 2 | test/team-logged-commands.test.ts | A command moved to the background by itself is covered only by accident | Run one ending both with and without `run_in_background: true` | |
 | 6 | 2 | lib/team/core/background-ends.ts, `endIn` | It returns a list of `Notification`; name and type don't match what it does | `reportedEnd`, returning `Notification \| null` | |
+| 7 | 3 | lib/settings.ts, snapshot matcher | It leaves out `Monitor` and `PowerShell`, which run shell commands too, so an edit undone through one of them is not seen | Add both to the matcher and its test | |
+| 8 | 3 | lib/team/core/proof-refusals.ts | A test that writes hundreds of files puts every name in the refusal | Name the first few, then "and N more" | |
+| 9 | 3 | test/team-background-proof.test.mjs | No end-to-end case reaches "cannot tell" | A background run whose own snapshot has a `problem` | |
+| 10 | 3 | test/helpers/fake-claude.mjs | Ends are stamped when awaited, so no end-to-end case edits after the end and before the await | Record the time at exit and add that case | |
