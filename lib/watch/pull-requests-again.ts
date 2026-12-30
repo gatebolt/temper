@@ -1,5 +1,5 @@
 import type { Card, Comment } from '../board.ts';
-import type { FoundPr } from '../githost/github.ts';
+import type { FoundPr } from '../githost/pull-requests.ts';
 import { hasPrLine, numberInPrLine } from '../land.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { isTicketBranch, ticketBranches } from '../safe-git.ts';

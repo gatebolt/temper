@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MirrorRefusal } from '../lib/githost/github.ts';
+import { MirrorRefusal } from '../lib/githost/mirror.ts';
 import { advance } from '../lib/team/build-phases.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { NOTHING_SEEN } from '../lib/team/full-memory.ts';

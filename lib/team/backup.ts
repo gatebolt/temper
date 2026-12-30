@@ -1,7 +1,8 @@
 import type { Card } from '../board.ts';
 import { prTitle } from '../conventional.ts';
 import { redact } from '../events.ts';
-import { DraftsUnavailable, HostError, MirrorRefusal } from '../githost/github.ts';
+import { DraftsUnavailable, HostError } from '../githost/host-error.ts';
+import { MirrorRefusal } from '../githost/mirror.ts';
 import type { PrRecord, PrStore } from '../prs.ts';
 import { withJsonForms } from '../transcripts.ts';
 import type { CardWorktree } from './card-types.ts';

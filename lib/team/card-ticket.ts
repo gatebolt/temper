@@ -4,7 +4,7 @@ import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import { subTicketsBehind } from './core/ticket/split-story.ts';
-import { runsTheGates } from './core/ticket/story-changes.ts';
+import { runsTheGates } from './core/ticket/pull-request-story.ts';
 import { newStory, type CardStory } from './core/ticket/story.ts';
 import { cardTickets } from './card-tickets.ts';
 import { failureForTheWatcher } from './failures.ts';

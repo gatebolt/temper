@@ -1,6 +1,6 @@
 import type { LinkedBoard } from '../board.ts';
-import { MirrorRefusal } from '../githost/github.ts';
 import type { GitHost } from '../githost/github.ts';
+import { MirrorRefusal } from '../githost/mirror.ts';
 import { cloneDir } from '../paths.ts';
 import { cloneRefusal, cloneProblem, distrustedConfig, safeGit, worktreesDirProblem } from '../safe-git.ts';
 import { shellWord } from '../shell-words.ts';

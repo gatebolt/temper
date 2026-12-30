@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { HostError } from '../lib/githost/github.ts';
+import { HostError } from '../lib/githost/host-error.ts';
 import { prStore } from '../lib/prs.ts';
 import { markText } from '../lib/team/core/pull-request/reply-mark.ts';
 import { writePause } from '../lib/vm/pause.ts';

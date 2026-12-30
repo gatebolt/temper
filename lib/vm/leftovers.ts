@@ -3,7 +3,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { removeComposeProject } from '../docker-cleanup.ts';
-import { mirrorProblem } from '../githost/github.ts';
+import { mirrorProblem } from '../githost/mirror.ts';
 import {
   cloneDir,
   hooksDir,

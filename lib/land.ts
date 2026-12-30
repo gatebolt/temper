@@ -29,16 +29,16 @@ import { stopForMain } from './team/core/decisions/main-gates.ts';
 import {
   leftToUser, notGivenToTeam, notStarted, othersPushed, othersPushedAndLeftToUser, stopped, withDetails,
 } from './team/core/decisions/stops.ts';
-import {
-  looksAtMain, pullRequestEnded, runsTheGates, temperStopped, waitsFor, waitsForChecks,
-} from './team/core/ticket/story-changes.ts';
+import { looksAtMain, pullRequestEnded, runsTheGates, waitsForChecks } from './team/core/ticket/pull-request-story.ts';
+import { temperStopped, waitsFor } from './team/core/ticket/story-changes.ts';
 import type { CardStory } from './team/core/ticket/story.ts';
 import { failureForTheWatcher, waitingInWords } from './team/failures.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
 import { COLUMN, LABEL, LANDABLE, epicRollUp } from './workflow.ts';
 import { prTitle, withTrailers } from './conventional.ts';
-import { HostError, MirrorRefusal } from './githost/github.ts';
 import type { GitHost } from './githost/github.ts';
+import { HostError } from './githost/host-error.ts';
+import { MirrorRefusal } from './githost/mirror.ts';
 
 const TEMPER_MD_MAX = 64 * 1024;
 

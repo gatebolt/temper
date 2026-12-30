@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { MirrorRefusal } from '../lib/githost/github.ts';
+import { MirrorRefusal } from '../lib/githost/mirror.ts';
 import { KaneoError } from '../lib/kaneo.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { HANG } from './helpers/build-rig.mjs';

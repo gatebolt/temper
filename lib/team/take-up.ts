@@ -1,4 +1,5 @@
-import { DraftsUnavailable, type GitHost } from '../githost/github.ts';
+import type { GitHost } from '../githost/github.ts';
+import { DraftsUnavailable } from '../githost/host-error.ts';
 import { prStore, type PrRecord } from '../prs.ts';
 import { assignBot } from '../watch/assignment.ts';
 import { unredactedFailureText } from '../watch/text.ts';

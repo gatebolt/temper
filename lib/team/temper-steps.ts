@@ -6,7 +6,7 @@ import type { CardTicket } from './card-ticket.ts';
 import type { CardWorktree } from './card-types.ts';
 import { withDetails } from './core/decisions/stops.ts';
 import { inertOnGithub, reviewRecord } from './core/ticket/review-record.ts';
-import { runsTheGates } from './core/ticket/story-changes.ts';
+import { runsTheGates } from './core/ticket/pull-request-story.ts';
 import type { FinishedCard } from './finished-cards.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { redacted } from './session-result.ts';

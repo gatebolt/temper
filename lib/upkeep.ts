@@ -16,8 +16,9 @@ import {
 } from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
 import {
-  pullRequestEnded, readyToMerge, temperStopped, waitsForChecks, waitsForMain,
-} from './team/core/ticket/story-changes.ts';
+  pullRequestEnded, readyToMerge, waitsForChecks, waitsForMain,
+} from './team/core/ticket/pull-request-story.ts';
+import { temperStopped } from './team/core/ticket/story-changes.ts';
 import { redact } from './events.ts';
 import { withJsonForms } from './transcripts.ts';
 import { cutTo, type NeedsYou } from './team/core/ticket/needs-you.ts';

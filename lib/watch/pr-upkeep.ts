@@ -13,7 +13,7 @@ import { sessionsOf } from './card-state.ts';
 import { forbidden, isForbidden } from './forbidden.ts';
 import { handBack } from './assignment.ts';
 import { halfBuiltNotFollowed, pullRequestNotFollowed, withDetails } from '../team/core/decisions/stops.ts';
-import { waitsForChecks } from '../team/core/ticket/story-changes.ts';
+import { waitsForChecks } from '../team/core/ticket/pull-request-story.ts';
 import { cardSpeaker, isFollowed, type CardSpeaker } from './card-speaker.ts';
 import { postReplies, prComments } from './pr-comments.ts';
 import { answerSeenComments } from './seen-comments.ts';

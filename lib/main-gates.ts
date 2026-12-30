@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { MirrorRefusal } from './githost/github.ts';
+import { MirrorRefusal } from './githost/mirror.ts';
 import {
   Aborted, fillFromGithub, gatesOnMain, newScratchFolder, runGates, scratchGit,
   type GateRunner, type GatesResult, type RedGate,
