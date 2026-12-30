@@ -63,8 +63,7 @@ export function readPlan(
   return problems.length > 0 ? { problems } : { tasks, docsCriteria };
 }
 
-// The card can have changed since a plan was accepted, so it is not held against the card again. An older plan can have
-// text that only looks like the section for the Tech writer, so nothing in that section refuses it.
+// The card can have changed since a plan was accepted, so it is not held against the card again.
 export function readAcceptedPlan(markdown: string): Plan | Refusal {
   const lines = linesOf(markdown);
   if ('unreadable' in lines) return refusedFor(lines.unreadable);
