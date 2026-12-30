@@ -149,6 +149,7 @@ The evals run on the user's Mac, on the subscription. The CI workflow for them s
 - Docs-only chores. The Tech writer builds those alone, and nothing about them changes.
 - A story, bug or improvement whose criteria are all docs-only. Its plan still needs a task.
 - Draft PR #78 (TEMPER-110). It changes some of the same modules (next step, rounds, planning files, role rules, shared types), so whichever merges second may have conflicts to solve.
+- The Check's findings. They name no criterion, so they still go to the Engineer, also when a doc is at fault.
 - A version bump. The release button does that.
 
 ## Further Notes

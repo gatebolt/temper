@@ -88,6 +88,8 @@ roles/qa            a failure is the product's or the docs'
 - A piece with a docs criterion is taken out, or taken out and brought back: the plan is not refused for its old line, and the Tech writer is not told of a criterion that no longer counts. (Task 3)
 - QA fails the docs criterion and the docs in general in one round: the Tech writer gets one round with both lines. (Task 5)
 
+- Known and accepted: when the user deletes an earlier criterion and the rest are renumbered, a QA failure can go to the wrong role for one round. A finding of the Check names no criterion, so it goes to the Engineer, as today.
+
 ---
 
 ### Task 1: Make a plan an object
@@ -171,6 +173,8 @@ test('readPlan: a plan with no tests that also misses a criterion hears of both'
 | `- C2 — src/a.ts — x` | `C2: src/a.ts is not a doc, which is *.md or under docs/ or examples/: give C2 to a task` |
 | `- C9 — README.md — x` | `for the Tech writer: C9 is not a criterion on the card` |
 | C2 in the section and in task 1 | `C2 is given to task 1 and to the Tech writer: keep one` |
+| C2 in the section and in task 1, which is finished | `C2 is in task 1, which is finished, so take it out of "## For the Tech writer"` |
+| ``- C2 — `README.md` — x`` | ``for the Tech writer: C2 takes a plain path, not markup: `README.md` `` |
 | the same criterion and file twice | `for the Tech writer: C2 — README.md is there twice` |
 | the section below a task | `"## For the Tech writer" goes above the first task` |
 | the section twice | `"## For the Tech writer" is there twice` |
@@ -180,13 +184,15 @@ test('readPlan: a plan with no tests that also misses a criterion hears of both'
 
   The last one replaces `no task covers …`, so change the tests that expect the old words. A piece's version is `nobody covers C2 of the piece <name>: …`, with the same ending.
 - [ ] **Step 3:** Write failing tests that `readAcceptedPlan` accepts each refused shape in the table. It keeps the lines it can read and passes over the rest.
-- [ ] **Step 4:** Implement. The section runs from its heading to the next heading of any level. Shape problems belong to the first level of task 2, all others to the second.
+- [ ] **Step 4:** Implement. The section runs from its heading to the next heading of any level. Shape problems belong to the first level of task 2, all others to the second. The one-owner check needs `Progress`, so it runs in `planning-files.ts` beside `changedFinishedTask`, and `scripts/kept-plans.ts` calls it too. It passes over dropped tasks: the plan must keep them as they are, and nobody builds them. Only `C<number>` is read as a criterion.
+- [ ] **Step 4a:** Failing test in `test/team-round.test.mjs`, then implement: in an answer to a question about the whole card, a criterion that the plan before did not give to the Tech writer is refused, beside `addedTask`: `C4 is new for the Tech writer, but the question is about the whole card: leave the plan as it is, and put the work in your answer`. Without this the Tech writer would be next while the answer belongs to the role that asked, and `answersFor` throws on every try. `noNewTaskRule` says the same.
 - [ ] **Step 5:** Write failing tests for split cards, then implement in `split-checks.ts` and `pieces.ts`:
   - a line covers a criterion of a planned piece
   - a new line for a piece that is not planned yet is refused: `for the Tech writer: C4 is of a piece that is not planned yet`
   - a line that the plan had before is never refused for its piece, so a piece that was taken out does not block the next plan
   - `docsCriteriaThatCount` leaves out the criteria of a left-out piece, and has them again once the piece is back
-  - a later piece whose criteria are all docs-only is accepted with no new task, counts as built, and the walk goes on to the next step. The split can no longer change then, so a refusal would leave the card stuck.
+  - `docsCriteriaThatCount` leaves out a criterion that a task names, unless that task was dropped. So text in an old plan that only looks like the section takes nothing from a task.
+  - a later piece whose criteria are all docs-only is accepted with no new task, counts as built (so the user can no longer take it out, which is accepted), and the walk goes on to the next step. The split can no longer change then, so a refusal would leave the card stuck.
 - [ ] **Step 6:** Change what the Tech lead is told, with a failing test in `test/team-start-message.test.ts` first. `PLAN_DOCS_RULE` goes right after the task lines and says: when only docs can meet a criterion, put it above the first task under this heading, one line for each file, shown fenced with the C3 example. A criterion that needs any code goes to a task. Never give one to both. Leave the section out when there is no such criterion. The rule for splitting a card gains: *Put a docs-only criterion in a piece that also has code.*
 - [ ] **Step 7:** In `tech-lead.md`, replace "Every acceptance criterion you plan for is covered by at least one task." with "Every acceptance criterion you plan for has one owner: a task when it needs any code, or the Tech writer when it needs only docs. Your rules show how to give one to the Tech writer." Replace the paragraph "Plan code and tests only…" with "Tasks are for code and tests, so no task is only docs. The Tech writer runs after the tasks."
 - [ ] **Step 8:** Run the changed test files. Expected: PASS.
@@ -224,14 +230,16 @@ what to do: make the docs meet each of these, as the card words it. This comes o
   - C3 unanswered: `criteria: C3 has no line: say where in the docs it is met`
   - C3 unanswered beside a minor finding: refused with the same words; beside a blocking finding: accepted
   - C1, which is not theirs: `criteria: C1 is not one of the criteria given to you`
-  - a file that is no doc: `criteria: src/a.ts is not a doc`
+  - a file that is no doc: `criteria: src/a.ts is not a doc`; one in backticks: `criteria: C3 takes a plain path, not markup`
   - the key on a card with no docs criteria: refused by the existing rule for unknown keys
   - a fix round answers them again
   - Add one example to the role's spec with a docs criterion.
 - [ ] **Step 3:** Failing tests for the next step, then implement in `docsStep`:
   - after an accepted round that answers C3, QA is next
   - when a decision changes the plan and gives the Tech writer C2 as well, the Tech writer runs again before QA
+  - when a Tech lead's `round` (never an `answered` event) after their last report gives them a second file for C3, which that report does not name, the Tech writer runs again
   - after a blocking finding and its fix, the Tech writer runs again, as today
+  - when their blocking report leaves one of their criteria unanswered, the decision about it may not move the work to a new card: `mayMakeCard` is false
   - `turnAfter` for a Tech writer with docs criteria gives the step after them, so `passedFields` must answer them
   - a plan without docs criteria gives the same order as before
 - [ ] **Step 4:** Tests from Review Focus: `./README.md` and `README.md` are one file; the second try after a refused report still has the note; a round that goes on after a stop still has it.
@@ -253,6 +261,7 @@ what to do: make the docs meet each of these, as the card words it. This comes o
 - Consumes: `docsCriteriaThatCount`
 - Produces: `qaFailures(handoff: DoneHandoff, ofTechWriter: readonly string[]): { product: string[]; docs: string[] }`. `docs` has QA's lines for failed criteria in `ofTechWriter`, then the `docs:` line when that failed. `product` has the other failed criteria.
 - Produces: `lastFailureToFix(events, task, ofTechWriter: readonly string[])`, `fixNote(failed, to, round, ofTechWriter: readonly string[])`. The routes without a plan pass `[]`.
+- A failed criterion is the Tech writer's when the plan gives it to them now, or when their last report before that QA round has a `criteria:` line for it. The second half keeps an old failure from going to the Engineer after a decision moved the criterion to a new task.
 
 - [ ] **Step 1:** Failing tests in `test/team-next-step.test.ts`, on a plan that gives C2 to the Tech writer:
 
@@ -263,6 +272,7 @@ what to do: make the docs meet each of these, as the card words it. This comes o
 | C2 fail, docs fail | one Tech writer round with both lines, then QA |
 | C2 fail twice in a row | the Tech lead decides, then the Tech writer with that decision |
 | C2 fail, on a plan where a task covers C2 | Engineer, as today |
+| C2 fail twice, and the decision moves C2 to a new task 3 | Engineer on task 3, its Reviewer, the Tech writer, QA. No whole-card Engineer. |
 
 - [ ] **Step 2:** Run them by name. Expected: FAIL, as the Engineer runs next.
 - [ ] **Step 3:** Implement. The text that shows the user what was tried lists every failed line, as today.
