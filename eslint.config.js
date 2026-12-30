@@ -19,7 +19,18 @@ export default tseslint.config(
   tseslint.configs.recommended,
   {
     // lib/team and lib/watchdog are capped before their first file lands.
-    files: ['lib/watch.ts', 'lib/watch/**/*.ts', 'lib/team/**/*.ts', 'lib/githost/**/*.ts', 'lib/watchdog/**/*.ts'],
+    files: [
+      'lib/watch.ts',
+      'lib/watch/**/*.ts',
+      'lib/team/**/*.ts',
+      'lib/githost/**/*.ts',
+      'lib/watchdog/**/*.ts',
+      'lib/upkeep.ts',
+      'lib/base-merge.ts',
+      'lib/pull-request-end.ts',
+      'lib/red-checks.ts',
+      'lib/ticket-merge.ts',
+    ],
     rules: {
       'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
