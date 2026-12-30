@@ -183,6 +183,13 @@ It does its own tasks and no more. When its context is compacted: finish the ste
 - **Helper files:** copy `attack-rules.md`, `builder-rules.md`, `reviewer-rules.md`, `constraints.md`, `ci.sh`, `ci-times.sh`, `compacted.sh`, `card.sh` and `fit/` from `/Users/agent-zayaan/Developer/temper/.claude/worktrees/bugs-chores-spikes/.superpowers/sdd/plan/` into this worktree's `.superpowers/sdd/plan/` (with a `.superpowers/sdd/.gitignore` as there), and change what names the old card, pull request, worktree or live test. The live-test scripts are in `/Users/agent-zayaan/claude-scripts/live-tests/`. Never commit `.superpowers/`.
 - **Slow commands** run in parts side by side in one call, at most 14 test files at a time in all. Every check still runs.
 - **Live test, the user's permission (2026-12-30):** Claude and temper may merge small pull requests into `project/…` branches, **never into `main`**, in `junayed711/temper-rig-ts` and `junayed711/temper-rig-ts-2`, and nowhere else. Each box's settings are put back afterwards, and the box goes back to the temper it had.
+- **The two test boxes (user, 2026-12-29):** split the live test into two halves and run them side by side, one per box.
+  - Box 1: `snrdev-temper-01`, board `temper-rig / RIGTS` (Kaneo project `satjighm1eyiw3dtzn6w9sgy`), repo `junayed711/temper-rig-ts`.
+  - Box 2: `snrdev-temper-02`, board `temper-rig / TEM` (Kaneo project `iesbi8tf5655p4773u726uou`), repo `junayed711/temper-rig-ts-2`.
+  - Reach them only by `ssh incus1@incus1 "incus exec <box> -- su - dev -c '…'"`. Change nothing on incus1; no sudo; never pass `--yes` or answer a prompt for the user.
+  - Each box has its own Claude login on the user's Max subscription: never check or change it. Both run temper as released (`temper --version`); note it before and put it back after.
+  - Set each box's test settings (stall, context limit) for the test and restore them after.
+  - Proven scripts from 4.8b's live test are in `/Users/agent-zayaan/claude-scripts/live-tests/` (helpers at the top, `box1/` and `box2/` logs); copy and adapt them rather than writing new ones.
 - **The live test asks the user nothing.** A step that needs them is skipped and reported.
 - **Nothing is released.** After pull request 1 the chain stops. The user merges.
 
