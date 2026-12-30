@@ -1094,3 +1094,369 @@ Not in the watcher: `docs: none`, as `team-roles-build` proves it, and landing, 
 - Task 5: `mustChangeDocs`, `builderIn` and `hasDecider` all follow the newest `built-as`, so they change by themselves when the label comes off. `docsOnlyStep` gets the step on comments before its point 2. Then `builderIn` says `engineer` while only the Tech writer has built, so `withNewestCodeReviewed` has to be settled there.
 - Task 6: `CODE_NEEDED_CHOICES` and the clash of labels both say "Remove the label `docs-only`"; the test's pattern allows both.
 
+
+## Task 5: comments on a docs-only pull request, and taking the label off
+
+### Serious findings
+
+**S1. The answer reaches nobody: the card stops with an error at each try (Review Focus 1).**
+Tech writer asks, label off, answer. `built-as` leaves the question open, so the answer closes it and names the Tech writer, but the next step is the Architect's. Probed: it throws. *Correction:* in `questions.ts`, `built-as` does what `piece-dropped` does: nobody waits, nobody goes on, no questions counted.
+
+**S2. Results of docs-only time steer the team.**
+Probed: the docs are never written again after the Engineer; an old blocking Check or old red CI starts an Engineer's round, which has nothing to commit and is refused twice; a first new failure counts as the second. *Correction:* section 4, "What counts", function by function.
+
+**S3. The answer goes to the Tech writer although the label is off.**
+A poll reads the list (label on). The user takes the label off, then answers. The same poll reads the comments, moves the card and claims it with the labels from the list. The card goes on as docs-only, and the user has done exactly what the card said. *Correction:* for a card built as docs-only, the claim reads the card again **after** the comments. A Story keeps `columnOf`.
+
+**S4. A comment that needs code has no honest answer, and the Tech lead's reply to it is lost.**
+`comments:` has only change, no change and unclear. "No change" is false, and "unclear" tells the person to write a new comment, which nobody reads while the card is Blocked. Whatever it says, the comment counts as answered. When the label comes off, the team never hears of it; and if it did, its reply would have the same mark as the Tech writer's and never be posted. *Correction:* a report with a blocking finding answers no comment: `comments` is then left out, nothing is replied but "the team has stopped", and all comments of the set are read again after the user's word, by the Tech writer or by the Tech lead.
+
+**S5. The Engineer must make a change that is there already, and the card is Blocked for nothing.**
+Two ways: (a) the Tech writer answered a comment with `change` and made it, then the label comes off: `changesToMake` takes that report for the Tech lead's and sends the Engineer. (b) The label is off on a finished card and somebody comments: the Architect and the Tech lead plan the change, the tasks make it, and then the Tech lead's `change` starts one more Engineer's round. `commit` is required there, so it is refused twice. *Correction:* only a report of the Tech lead asks the Engineer for changes, and only on comments from after the start of the route. Older ones are part of the plan (S6).
+
+**S6. The Architect gets "yes, do that" and not what it is about.**
+The question is closed (S1), and a blocking finding or two failed Checks never were a question. After Ready without an answer there is no note at all. The card's own text is often met by then ("correct the install steps"), so the Architect designs nothing, or work that is done. *Correction:* a note for the Architect and the Tech lead that says what happened and lists what was open: the question, the failure, the comments. It is worked out from the events, so it is there after a restart too.
+
+**S7. After a rebase or a lost PROGRESS, a card that was docs-only first is left to the user, with all of the team's work on it.**
+Probed, see section 1. The labels say "Chore", and the first report is the Tech writer's. *Correction:* the reports tell both things: a first report by the Tech writer means docs-only, and an Architect's design after it means that the label came off there.
+
+**S8. `builderIn(events)` finds no builder once the label is off, and `built-as` is dropped.**
+Then a walk that breaks in the Architect's or Tech lead's step refuses the card, or (with the Tech writer as builder) forgets that the label came off. A third trap: if the Tech writer's round is stretched to the tip and the branch has an Engineer's code, no Reviewer ever sees that code. *Correction:* the builder is asked at the place of each round; `built-as` is kept; with code in the branch that no Tech writer may write, the card is refused as today.
+
+**S9. A repo without a QA file is noticed only after everything is built.**
+Nothing reads the settings when a held card goes on. The next look is `merge-base`, after all tasks and the docs. Going through `checked-out` with `isMainNewer` would look earlier, but merges main first, and a conflict there Blocks the card and leaves it to the user, though the Engineer could solve it. *Correction:* `takeUp` reads the settings for a card that has left docs-only, right after `takeFromGithub`.
+
+### Minor findings
+
+- With `built-as` as the last event of a finished card, `whatStarts` gives "fix" for a comment, and PROGRESS says "temper has claimed the card". Both corrected below.
+- `turnAfter` passes a Tech writer's round on comments without `comments`, so STATUS would name the Tech writer as next again. Corrected below.
+- Between "back to the team" and the claim, STATUS can name the Tech writer as next although the label is off. The claim puts it right. Leave it.
+- Red CI and new comments together: with the comments first, the failure counts as handled by a round that never saw it. Corrected by the order of steps.
+- A comment that needs no change still costs a merge, a Check and a landing, as every Tech writer's round counts as a change (task 4 left that).
+- A question ends no round, so the Tech writer's next round in team time can have the same number. The session id in the file's name still differs, so nothing is written twice. A memory that was full in the old one means "carry on" in place of a fresh session. Leave it.
+- What the Tech writer answered with "change" isn't named to QA and the Check of team time: their rule speaks of the Tech lead's reports. Leave it: it only matters when a comment contradicts a criterion.
+- An unclear comment from docs-only time comes to the Tech lead, whose rule looks for its own earlier question. It sees the comment itself.
+- "Built so far" names the docs of docs-only time. They are on the branch, so it is true.
+- The local files of the Tech writer's paused session stay on the machine when the label comes off. A few files; leave it.
+- The label is taken off while a role works: nothing happens until the card stops or comes back. A card that then ends clean lands as docs-only.
+- After a walk that dropped the event, the claim adds it again while the label is off. With the label put back meanwhile, the card is docs-only again. Rare; leave it.
+
+### The corrected design
+
+#### The questions of the brief
+
+**1. When the label is read.** Only in `claimStopped` and `claimFinished`, after the comments and as the last request, and only for a card whose newest `built-as` is docs-only.
+
+| At the claim | Result |
+|---|---|
+| label off, with an answer, Ready, a comment, red CI, or after temper was restarted | `built-as` chore, then the user's word. The whole team starts |
+| taken off and put back before the claim | docs-only goes on |
+| put back after the claim | nothing changes, as no event goes that way |
+| off, and `type:` changed too | a Chore: only the label `docs-only` counts |
+| on, and `type:` changed | docs-only goes on |
+| Kaneo fails | still held, the next poll tries again |
+
+**2. When temper ends.**
+
+| temper ends | What the next one does |
+|---|---|
+| the label is off, no answer yet | PROGRESS says docs-only and stopped. It waits; the answer brings the card to the claim, which reads the label |
+| after the move to In Progress, before PROGRESS has the event | the same: `blockUnlessHeldToGoOn` holds the card, the answer still counts as new, the claim reads the label |
+| PROGRESS has the event, the Architect hasn't started | Blocked as cut off; Ready; the Architect starts with the answer and the new note |
+| Kaneo takes that PROGRESS and loses the reply | the event is in `build.progress` once, and `takeUp` writes the same text again |
+| PROGRESS lost, label still on | as in task 4 |
+| PROGRESS lost, label off, nothing recorded | the first report says docs-only. The Architect looks at the lost place, then designs, with the answer |
+| PROGRESS lost, the team at work | docs-only up to the Architect's design, then the team's steps |
+
+**3. What counts.** `ofThisRoute` gives null for a place before the route started.
+
+| Function | Change |
+|---|---|
+| `docsStep`: the docs written | bound |
+| `fixOrReviewStep`: `lastFailureToFix` | bound |
+| `checkStep`: `doubt` and `checked`, with the note of old findings | bound |
+| `streakOf`: failures in a row, and the decisions that come from them | failures only from after the start |
+| `newestSet`, `commentsToRead` | **not** bound: comments that nobody answered stay open |
+| `changesToMake` | S5 |
+| `reviewRecord` | only rounds of this route, so no minor finding that nobody answers any more |
+| `qaStep`, `landStep`, `isBaseMergedAfter`, `lastChangeAt`, `isScratchClearedForCheck` | no change: the new round of the Tech writer is always later |
+| `hasDoneCardStep`, `taskStep`, `roundsToReview`, `pieces.ts`, `startedTasks` | no change: these roles have no round in docs-only time (an Architect's look is an `answered`) |
+| `nextRoundNumber` | no change: it goes on counting |
+| `mustChangeDocs`, `builderIn`, `hasDecider`, `mayAsk` (task 4) | no change: they follow the newest event |
+
+**4. The QA file.** Task 5 gets the look in `take-up.ts` and its test. The parameter `needsQa` stays in task 6. Until then the QA file is required for every card, so the look is used and can be tested: the file is taken off main while the card is Blocked. Nothing is unused, and there is no gap, as both are in one pull request. Task 6 then adds the parameter at **all four** calls:
+
+| Call | `needsQa` |
+|---|---|
+| `claim.ts`, `repoFactsOrProblem` | false when `builtAs(card)?.docsOnly` |
+| `build-phases.ts`, `settingsOnMain` | `routeIn(build.progress.events) !== 'docs-only'` |
+| `proven-branch.ts` | the same, with `walk.progress.events` |
+| `take-up.ts` (from task 5) | true |
+
+Task 6 adds two tests: a docs-only card is built in a repo that never had a QA file; its label comes off there and it is Blocked before the Architect.
+
+After that stop, the event and the answer are in PROGRESS. Ready reads the settings again, and with the file there the Architect starts with the answer.
+
+#### `core/decisions/built-as.ts`
+
+```ts
+export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
+export function routeStartedAt(events: readonly CardEvent[]): number; // of the newest built-as; -1 without one
+export function hasLeftDocsOnly(events: readonly CardEvent[]): boolean; // routeStartedAt(events) > 0
+// Null for what happened before the user took `docs-only` off.
+export function ofThisRoute<T extends { at: number }>(events: readonly CardEvent[], placed: T | null): T | null;
+```
+
+A first `built-as` is always the first event, so `> 0` means a second one.
+
+#### `stopped-cards.ts`, `claim.ts`, `card-build.ts`
+
+```ts
+// stopped-cards.ts. Before the look at a lost place, as withoutLook gives it.
+export function takenOffDocsOnly({ plan, events }: Progress, labels: readonly string[]): Progress;
+```
+- Unchanged when `builtAsIn(events).docsOnly` is false or the labels have `LABEL.docsOnly`. Else `[...said, LEFT_DOCS_ONLY, ...look]`.
+- `Ruling:` it takes a `Progress` and not a `StoppedCard` as in the plan, so that a finished card can use it too.
+
+```ts
+// claim.ts, in place of isStillInProgress. Null when the user has moved the card since the board was read.
+async function progressToClaim(ctx: Ctx, card: Card, progress: Progress): Promise<Progress | null> {
+  if (!builtAsIn(progress.events).docsOnly) {
+    return (await ctx.board.columnOf(card.id)) === COLUMN.inProgress ? progress : null;
+  }
+  // After the answers were read, as the user takes the label off before they answer.
+  const now = await ctx.board.findCard(card.id);
+  return now?.column === COLUMN.inProgress ? takenOffDocsOnly(progress, now.labels) : null;
+}
+```
+- `claimStopped`: `heldBuild(…, goOnWith({ ...stopped, progress }, answers))`. With the question gone, `hasUntoldQuestion` is false, so Ready without an answer works.
+- `claimFinished`: `fixBuild(o, m, ctx, card, finished, progress)`. `fixBuild` goes on from `progressToGoOn({ ...finished, progress })` and keeps `whatStarts(finished)`, so that a comment stays a "change". The held `FinishedCard` is never changed: `takeUp` can fail and be done again.
+
+#### `take-up.ts`
+
+In `startAgain`, after the block on `taken` and before anything is written:
+
+```ts
+const settings = hasLeftDocsOnly(build.progress.events) ? readRepoSettings(ctx.host, ctx.main) : null;
+if (settings !== null && 'refused' in settings) {
+  return blocked(stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch));
+}
+```
+If lint counts too many, it goes into a helper that gives `NeedsYou | null`.
+
+#### `core/decisions/questions.ts`
+
+`case 'built-as'` joins `case 'piece-dropped'`, with the comment widened: whoever worked or waited before the label came off has nothing to go on with either.
+
+#### `core/decisions/comment-round.ts`
+
+```ts
+type CommentReader = 'tech-lead' | 'tech-writer';
+export function commentReaderIn(events: Events): CommentReader; // 'tech-writer' on the route docs-only
+```
+- `newestSet`: `reports` are the rounds of either role on the card with `comments` among their fields. A report with a blocking finding has none (see the role), so its set stays open.
+- `changesToMake`: null too when the report isn't the Tech lead's, or `set.at < routeStartedAt(events)`. Comment there: `Comments from before the whole team started are part of its plan.`
+
+#### `core/decisions/docs-only-steps.ts`, the order of `docsOnlyStep`
+
+1. No round of the Tech writer: its first one.
+2. A failure after its newest round: as in task 4 (a fix, or the user).
+3. Its newest round has a blocking finding, and the user hasn't spoken since: the user is asked, as in task 4.
+4. **New:** `commentsToRead(events)` isn't null: the Tech writer, with `commentsNote(comments, 'tech-writer', round)`.
+5. Its newest round has a blocking finding: `ownFindingsNote`, as in task 4.
+6. Null.
+
+`Ruling:` a failure goes before comments, unlike on a Story and unlike the hint in task 4's design. Both get a round, and none is lost.
+`Ruling:` after the user's word on a comment that needs code, the note is the comments again and not W1. One round does both.
+
+#### `core/decisions/left-docs-only.ts` (new)
+
+```ts
+// What stood open when the user took `docs-only` off, one line for each. Null: they never did.
+export function leftOpenIn(events: readonly CardEvent[]): readonly string[] | null;
+```
+With `before = events.slice(0, routeStartedAt(events))`, in this order:
+- an open question with a handoff in `talkIn(before)`: `<the Tech writer> asked: <question>` for each;
+- `lastFailureToFix(before, 'card')`, unless a round of the Tech writer is later: `failedTry(event).text` (export it from `step-notes.ts`; it leaves the CI log out);
+- `commentsToRead(before)`: `<author> on the pull request: <text>` for each.
+
+#### `core/types.ts`, `role-step.ts`, `next-step.ts`, `round.ts`, `order-role.ts`, `core/retry-note.ts`, `scripts/eval-shapes.ts`
+
+```ts
+// Stands on every round of the Architect and the Tech lead once the user took `docs-only` off.
+export type LeftDocsOnlyNote = { reason: 'left-docs-only'; to: Role; about: About; open: readonly string[] };
+```
+- `RetryNote` gets it. `RoleStep` gets `leftOpen: readonly string[] | null`, `FIRST_SESSION` has null, and `nextStep` sets `leftOpen: leftOpenIn(events)` beside `rootCause`.
+- `round.ts`: `leftDocsOnlyNotes(step)`, built like `rootCauseNotes`, for `['architect', 'tech-lead']`, right after the root cause.
+- `withoutSecrets` takes `leftOpen` too: findings and questions quote what roles saw.
+- `RETRY_NOTE_FIELDS['left-docs-only']`: `{ open: (value) => Array.isArray(value) && value.every(isText) }`.
+- The text:
+
+```
+No longer docs-only:
+from: watcher
+to: architect
+about: architect, the whole card, round 1
+what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. What is open here is part of the card, and an answer of the user in this note is about it. Design and plan what is still missing, and no work that is done.
+open:
+- <one line each>
+```
+Without anything open, the last part (`open:`) is left out.
+
+`Ruling:` a note of its own and not the `question:` of `Answered:`, as a finding, a failed Check and comments are no question, and after Ready there is no answer.
+
+#### `core/decisions/next-step.ts`, `loops.ts`, `step-notes.ts`, `turn-after.ts`
+
+- `ofThisRoute(events, …)` around `lastFailureToFix` in `fixOrReviewStep`, `written` in `docsStep`, and `openDoubt` and `checked` in `checkStep`.
+- `streakOf`: `const startsAfter = Math.max(passedAt, routeStartedAt(events));`
+- `commentsNote(comments, to: CommentReader, round)`. `commentsStep` passes `'tech-lead'`.
+- `passedFields`: the made-up answers are given for the Tech lead **and** the Tech writer, never for the Engineer.
+
+#### `core/decisions/walk-the-reports.ts` and `walk-the-chain.ts`
+
+```ts
+// temper's own steps up to the one of this report, and that one. Null: it is not the report that comes next.
+function stepsUpTo(name: HandoffName, events: Events, reports: BranchReports): { ownSteps: CardEvent[]; step: RoleStep } | null;
+```
+1. `afterOwnSteps(events, reports)` ends at that role, task and round: that.
+2. Else, on the route docs-only, when `reportAt(name, reports.tip, reports)` is a done report that `givesDesign`: the same from `[...events, LEFT_DOCS_ONLY]`, with `LEFT_DOCS_ONLY` in front of `ownSteps`. Comment: `Only the design shows that the user took the label off: a look at a lost place has none.`
+3. Else null.
+
+- `foundStep` and `isLook` both use it. `isLook` is true for an Architect's card report when it gives null.
+- `walkWithoutProgress`: the start is `[{ …LEFT_DOCS_ONLY, docsOnly: true }]` when the first of `reports.all()` is the Tech writer's, else `start`. No other route begins with the Tech writer.
+- `walkOfRebased`: only the **first** `built-as` of PROGRESS is the start. The reports show the second; when they don't, the claim adds it.
+- `withNewestCodeReviewed`:
+  - the newest build is the last `round` whose role is `builderIn(events.slice(0, at))` and that didn't change nothing;
+  - when that is the Tech writer's and `strayCommitProblem('tech-writer', filesSince(built.endCommit))` isn't null: the refusal of today;
+  - the `built-as` events after it are kept, right after the stretched round and before the plans.
+
+`Ruling:` a rebased docs-only pull request to which somebody added code is left to the user. Not rebased, the Check sees the code, as in task 4.
+
+#### `core/ticket/review-record.ts` and `story-changes.ts`
+
+- `reviewRecord`: `handoffs` come from `events.slice(routeStartedAt(events) + 1)`. For a Story that is all of them.
+- `becauseOf`: `case 'built-as': return events.length === 1 ? WHY_AFTER['built-as'] : 'you took the label docs-only off';`
+
+#### Replies: `core/pull-request/replies.ts`, `pull-request-replies.ts`, `lib/watch/pr-comments.ts`
+
+```ts
+export function readReply(comments: Comments, answers: readonly CommentAnswer[], reader: CommentReader): PrReply;
+export function readyReply(promised: Promised, questions: Comments, reader: CommentReader): PrReply;
+```
+- `readReply` names `ROLE_NAMES[reader]`. "The Engineer makes this change." only for the Tech lead. "Don't merge yet." stays for a change, as the Check still comes.
+- `replyTo` passes the role of the report, so a reply that is worked out again after a restart, also after the label came off, is the same.
+- `stillOpen` names `ROLE_NAMES[reader]`; `sayReady` passes `commentReaderIn(m.finishedCards.get(card.id)?.progress.events ?? [])`.
+
+`Ruling:` one reply for a change by the Tech writer, and no second one with the commit. The last one then says "the team is done. Ready to merge."
+
+#### `core/roles/tech-writer.ts`
+
+- With `docsOnly` and a note `changes-requested`, the keys have `{ ...COMMENTS, required: { unlessGiven: [FINDINGS_KEY] } }` first. Else as in task 4.
+- `validate`, on that note, in this order:
+  - with a blocking finding, `comments` given: `comments: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again`;
+  - without one, `comments` missing: `missingProblem(COMMENTS)`;
+  - `commentAnswersProblem`;
+  - an answer `change` with `docs: none`: `comments: P1 says change, but docs says that nothing changed`.
+- One new example, last: `cardType: 'chore'`, `docsOnly: true`, `mustChangeDocs: false`, no design, the note with two comments from `user` to `tech-writer`, round 2, changed and committed `README.md`; `P1 — change`, `P2 — no change`.
+
+#### `core/rules-beyond-keys.ts`
+
+The Tech writer with `docsOnly` and that note gets this paragraph, in place of the ones on a conflict:
+
+`Answer each comment of the note once, under comments. Your sentence is shown on the pull request, so write it for the reader. Say change when a doc must change: make that change now, and say what the result is. Say no change when nothing must change or when it is on the branch already, and give the reason. Say unclear when you can't tell what is meant: your sentence is then the question, and do not ask the user in any other way. When a comment needs a change in code, change nothing, leave comments out, and give one blocking finding for each such comment: temper asks the user, and you then get all the comments again. When your note also has an answer of the user, it is about the findings in your last report.`
+
+Then `earlierAnswersRule`, which gets the reader (`card.tech-writer.r<round>…` in place of `card.tech-lead…`).
+
+`changesAskedForRule({ slug, docsOnly })` gives with `docsOnly`: `People can ask for changes on the pull request once the card is built. A report of the Tech writer in … then has a comments key. Each line there that says "change" is part of the card. Where it differs from the card, it wins, and a newer report wins over an older one.` It goes to the Tech writer's other rounds and to the Check on this route. Task 4 left both out.
+
+A Story's texts stay the same word for word. `node scripts/eval-prompts.ts` must change no file.
+
+#### Order of work
+
+**Part A, comments:** `comment-round.ts`, `step-notes.ts`, `docs-only-steps.ts`, `turn-after.ts`; the role, its rules; the replies. Watcher tests on comments.
+**Part B, the label:**
+1. `built-as.ts`, `questions.ts`, `next-step.ts`, `loops.ts`, `changesToMake`, `review-record.ts`, `story-changes.ts`.
+2. `left-docs-only.ts` and the note, through to `eval-shapes.ts`.
+3. The two walks.
+4. `stopped-cards.ts`, `claim.ts`, `card-build.ts`, `take-up.ts`. Watcher tests on the label.
+
+#### Tests
+
+`assertGoesOnTheSame` checks a restart after every step of `follow` by itself. Give `follow-card.ts` a `LEFT` event, and let `fieldsOf` answer comments for the Tech writer too.
+
+`test/team-comment-round.test.ts`
+- docs-only: the Tech writer r2 has all comments in a note from the user to it; then main, clearing, the Check, landing;
+- unclear: starts nothing by itself, and comes back before the next comments;
+- a blocking finding on a comment asks the user; after an answer, and after Ready, the same comments are in the next note; the same finding again asks again;
+- red CI and then a comment: first the round for CI, then the one for the comment;
+- the Tech writer isn't said to be next after its own round on comments;
+- S5 (a): the Tech writer's `change` starts no Engineer after the label is off; (b) the comments from before the start go to the Tech lead after the plan and start no Engineer's round; a comment from after it does.
+
+`test/team-left-docs-only.test.ts` (new)
+- the order after the label is off: Architect, Tech lead, tasks, **the Tech writer**, main, QA, clearing, Check, landing;
+- an old blocking Check, old red CI, an old conflict and an old blocking finding: no Engineer's round on the card, and the new Check has no old findings in its note;
+- one old and one new failure of the Check: a fix, not a decision;
+- a gate in doubt from before starts nothing;
+- `leftOpenIn`: null on a Story, a Chore and a docs-only card; a question; each kind of failure, without a CI log; comments; empty when nothing was open; a failure that was fixed isn't there;
+- the step of the Architect and the Tech lead has it, also in a later round.
+
+`test/team-questions.test.ts` (S1): after `built-as` nothing is open; the answer goes to the Architect; questions from before don't count to the three.
+`test/team-built-as.test.ts`: `routeStartedAt`, `hasLeftDocsOnly`, `ofThisRoute`.
+`test/team-stopped-cards.test.mjs`: `takenOffDocsOnly` with the label on, off, and on a plain Chore; the event stands before the word and before the look; an untold question ends (S1); a second call adds nothing.
+
+`test/team-walk-the-chain.test.ts` (S7, S8)
+- rebased, and without PROGRESS: a card that was docs-only first goes on at the same step in team time;
+- without PROGRESS, label off, only the Tech writer's report: docs-only, with a look;
+- the Architect's look at a lost place on a docs-only card doesn't count as leaving;
+- a step of team time that isn't proven, with only docs in the branch: `built-as` is kept, and the Architect is next; with code in the branch: refused.
+
+`test/team-round.test.mjs`: the note for both roles and for no other, after the root cause's place. `test/team-note.test.ts`: its exact text, with and without `open`. `test/eval-scripts.test.ts`: accepted, and refused without `open`. The secret in a question is out of the committed note, beside the test of task 3 in `team-build-phases.test.mjs`.
+`test/team-roles-build.test.ts`: the four refusals; the example is taken; without the note, `comments` is an unknown key.
+`test/team-start-message.test.ts`: the rule on comments for the Tech writer; the rule on "change" for the Tech writer and the Check; a Story's texts have none of it.
+`test/team-pr-replies.test.ts`: the three answers and the open question by the Tech writer, word for word; the Tech lead's texts stay.
+`test/team-review-record.test.ts`: a minor finding from docs-only time isn't in it. `test/team-story-changes.test.ts`: the second `built-as`.
+
+`test/watch-docs-only-comments.test.mjs` (new)
+- a comment on a finished docs-only pull request: Tech writer, Check, the reply by the Tech writer, the same pull request, In Review;
+- a comment that needs code: Blocked, "the team has stopped" on GitHub and no other answer; label off and `Answer:`; the Architect starts, the Tech lead answers the comment on GitHub.
+
+`test/watch-left-docs-only.test.mjs` (new)
+- Review Focus 1: the Tech writer asks, the label comes off, then the answer: the Architect's note file has the question and the answer, and PROGRESS has `builds it as a chore` once;
+- S3: the label comes off and the answer is written after the poll has read the list and before it reads the comments (put it in `t.fetch`): still the Architect;
+- the same with a restart between label and answer; the same with Ready and no answer;
+- temper is killed after PROGRESS has the event: Blocked, Ready, the Architect with the answer, the event once;
+- Kaneo loses the reply to that PROGRESS: the event once;
+- the label is taken off a finished card, then a comment: the Architect starts, and no Tech writer;
+- the label is taken off and put back before the answer: the Tech writer goes on;
+- S9: the QA file is deleted on main (a commit that removes it, as an empty file counts as there), the label comes off: Blocked, names the file, no Architect. The file comes back, Ready: the Architect with the answer.
+
+Stop each watcher test at the Architect's start (`[HANG]`): none needs the whole team. The order after it is proven in `team-left-docs-only`.
+
+#### Existing tests that change
+
+| Test | Change |
+|---|---|
+| `team-pr-replies.test.ts:59-78, 135-158, 229-235, 276-278, 311, 329` | the new last parameter |
+| `team-stops.test.ts:101`, `stepOf` | `leftOpen: null` |
+| `team-finished-card.test.mjs` | names `fixBuild` or `whatStarts`: check the new parameter |
+| `team-story-changes.test.ts:42`, `BECAUSE` | stays; the second event gets a test of its own |
+| `team-walk-the-chain.test.ts:864` | stays: with PROGRESS both events are kept |
+| `team-note-examples.test.ts`, `EVERY_NOTE` | the Tech writer with `changes-requested` |
+| task 4's own tests of `docsOnlyStep` | stay, as steps 1, 2, 3 and 5 are the same |
+
+#### For the others
+
+- **Task 6:** the four calls and two tests above. The title of the pull request follows the label as it is now, so it goes from `docs(…)` to `refactor(…)` when the label comes off. That is right.
+- **Task 7, README:** the label is read when the card comes back to the team, not while a role works; putting it on a card that is being built, or back after the team began, changes nothing.
+
+#### The controller checks once task 4 is committed
+
+1. `docsOnlyStep` gives null and has its four points in the order of task 4's design, and "the user has spoken" is a condition of its own that step 3 can use alone.
+2. `lastFailureToFix`, `fixNote(failed, to, round)`, `builderIn`, `routeIn` with `'docs-only'` and `Streak.hasDecider` have these names.
+3. `withNewestCodeReviewed` uses `builderIn(events)`: here it becomes the slice up to each round.
+4. The Tech writer's `keys` takes the context (`docsOnly`, `note`); the order in `validate`; its new example stands last.
+5. Where the rules for `docsOnly` stand, and how many lines `rules-beyond-keys.ts` has. Over 360 that count: the docs-only rules go to a file of their own first.
+6. `failedTry` in `step-notes.ts` is still private.
+7. `cardOfType(type, work, labels)` in `typed-cards.mjs` exists, and `DOCS_ONLY` in `follow-card.ts`.
+8. `loops.ts` imports `built-as.ts` already, without a circle.
+
