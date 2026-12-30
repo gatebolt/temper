@@ -27,7 +27,7 @@ const CARDS = 'Cards:';
 const START = 'Start:';
 const TITLE_LINE = /^###(?!#)/;
 const NUMBERED_TITLE = /^### (J\d+): +(.+)$/;
-const TICKETS = /^[A-Z][A-Z0-9]*-\d+(?: *, *[A-Z][A-Z0-9]*-\d+)*$/i;
+const TICKET = /^[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+$/;
 // Kaneo's editor can end a line with a `\`, to keep the next one below it.
 const LINE_END = /[\s\\]+$/;
 const CELL_END = /(?<!\\)\|/;
@@ -95,7 +95,8 @@ function textAfter(name: string, lines: readonly string[]): string | undefined {
 function readCards(id: string, lines: readonly string[]): string[] | Refusal {
   const names = textAfter(CARDS, lines);
   if (names === undefined) return { refused: `${id} has no "${CARDS} <ticket>, <ticket>" line` };
-  if (TICKETS.test(names)) return names.split(',').map((name) => name.trim().toUpperCase());
+  const tickets = names.split(',').map((name) => name.trim().toUpperCase());
+  if (tickets.every((ticket) => TICKET.test(ticket))) return tickets;
   const example = `"${CARDS} KAN-11, KAN-12"`;
   return {
     refused: `a "${CARDS}" line names tickets with commas between them, such as ${example}: got "${lines.find(isCards)}"`,

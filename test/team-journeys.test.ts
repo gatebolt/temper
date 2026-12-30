@@ -72,6 +72,11 @@ test('the names of tickets are read in upper case', () => {
   assert.deepEqual(read(section(...J1).replace('KAN-11', 'kan-11'))[0].cards, ['KAN-11', 'KAN-12']);
 });
 
+test('the key of a board can have hyphens in it and start with a digit', () => {
+  const description = section(...J1).replace(CARDS, 'Cards: LINK-SHORTENER-12, 2APP-5');
+  assert.deepEqual(read(description)[0].cards, ['LINK-SHORTENER-12', '2APP-5']);
+});
+
 const NO_SECTION = 'the card has no "## Journeys" section';
 const NO_TEST = 'the "## Journeys" section has no "### J1: <title>" line';
 const NO_HEADER = 'J1 has no table that starts with "| Step | Do | Expect |"';

@@ -43,6 +43,8 @@ function project(changes: Record<number, Partial<Card>> = {}): Card[] {
 const without = (cards: Card[], ...numbers: number[]) => cards.filter(({ number }) => !numbers.includes(number));
 const problem = (cardId: string, holdsId: string, ...mistakes: Mistake[]) => ({ cardId, holdsId, mistakes });
 const NO_SECTION: Mistake = { kind: 'wrong-tests', why: 'the card has no "## Journeys" section' };
+const TICKETS_DONE = { 3: { column: 'Done' }, 4: { column: 'Done' } };
+const ALL_DONE = { ...TICKETS_DONE, 5: { column: 'Done' } };
 const NO_LAST = problem('id-1', 'id-1', { kind: 'no-last-qa-card' });
 
 test('a project with all its QA cards, links and tests has no problem', () => {
@@ -160,6 +162,20 @@ test('an Epic without an Initiative is refused, and one whose Initiative is not 
   assert.deepEqual(treeProblems([card(1, 'initiative', { column: 'Backlog' }), epic, ...others]), []);
 });
 
+test('an Epic without an Initiative that has nothing left to build is not asked about', () => {
+  assert.deepEqual(treeProblems(without(project(ALL_DONE), 1, 6)), []);
+});
+
+test('a last QA card that is Done is not checked', () => {
+  assert.deepEqual(treeProblems(project({ 6: { column: 'Done', description: '## Journeys', blockedBy: [] } })), []);
+});
+
+test('a wrong name in the second test is found too', () => {
+  const second = testsOf('KAN-99').replace('## Journeys\n', '').replace('### J1:', '### J2:');
+  const cards = project({ 5: { description: `${testsOf('KAN-3', 'KAN-4')}\n${second}` } });
+  assert.deepEqual(treeProblems(cards), [problem('id-5', 'id-2', { kind: 'names-from-elsewhere', names: ['KAN-99'] })]);
+});
+
 test('an Epic without cards is a problem of that Epic', () => {
   const cards = [...project(), card(7, 'epic', { parentId: 'id-1' })];
   const linked = cards.map((one) => (one.number === 6 ? { ...one, blockedBy: ['id-2', 'id-7'] } : one));
@@ -221,8 +237,6 @@ const rollUpOf = (cards: Card[]) =>
     cards.find(({ type }) => type === 'epic')!,
     cards,
   );
-const TICKETS_DONE = { 3: { column: 'Done' }, 4: { column: 'Done' } };
-const ALL_DONE = { ...TICKETS_DONE, 5: { column: 'Done' } };
 
 test('an Epic is Done when all its cards are, its QA card included', () => {
   for (const column of ['Backlog', 'Ready', 'In Progress', 'Testing']) {
