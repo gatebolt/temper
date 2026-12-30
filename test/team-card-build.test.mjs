@@ -106,6 +106,16 @@ test('what a role wrote does nothing on GitHub, and a secret in it is still take
   assert.match(await t.description(), /round 1\): Asked \*\*\* #\u200B12, used \*\*\*/);
 });
 
+for (const [labels, first] of [
+  [['type:bug'], 'the Investigator'],
+  [['type:chore', 'docs-only'], 'the Tech writer'],
+])
+  test(`during the install of a card with ${labels.join(' and ')}, STATUS says that ${first} is next`, async () => {
+    const t = await claimed({ card: { labels }, files: { '.claude/temper.md': '- Install: sleep 600\n- Gates: none\n' } });
+    await t.pollUntil(() => t.comment('STATUS') !== '', 'the first STATUS');
+    assert.ok(t.comment('STATUS').includes(`**Now:** temper is installing the packages. **Next:** ${first}.`), t.comment('STATUS'));
+  });
+
 test('a whole Story in a repo without gates is ready to land too', async () => {
   const t = await claimed({
     files: { '.claude/temper.md': '- Install: none\n- Gates: none\n' },
@@ -284,7 +294,7 @@ test('a folder where the worktree would go stops the card, and NEEDS YOU says to
       '**What you can do:**',
       '',
       '**A (recommended): Build it from a new card**',
-      '1. Make a new card with the same type and description',
+      '1. Make a new card with the same type and description, and with the label `docs-only` if this card has it',
       '2. Move the new card to Ready',
       '',
       'Then: temper builds the new card, which gets a folder of its own.',

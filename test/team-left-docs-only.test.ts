@@ -5,9 +5,12 @@ import { leftOpenIn } from '../lib/team/core/decisions/left-docs-only.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import type { Party, PrComment } from '../lib/team/core/types.ts';
+import { replyOfRound } from '../lib/team/pull-request-replies.ts';
+import type { CycleOptions } from '../lib/watch/types.ts';
 import {
   A_BUG,
   accepted,
+  answersComments,
   asksFor,
   blockingFinding,
   CI_FAILED,
@@ -235,4 +238,38 @@ test('every step of the team has what stood open, also after a later comment', (
   assert.equal(open?.length, 1);
   for (const step of [...roleSteps, again]) assert.deepEqual(step.leftOpen, open, nameOf(step));
   for (const step of follow(oneTask).roleSteps) assert.equal(step.leftOpen, null, nameOf(step));
+});
+
+const COMMITTED: Outcome = { fields: { commit: ['c0ffee1'] } };
+const ENGINEER_COMMITS: Script = {
+  rounds: {
+    'engineer 1 r1': COMMITTED,
+    'engineer 2 r1': COMMITTED,
+    'engineer card r1': COMMITTED,
+    'tech-lead card r2': answersComments('change'),
+  },
+};
+
+// The rounds that make temper say on the pull request that what a comment asks for is done.
+function roundsSaidToChange(events: readonly CardEvent[]): string[] {
+  const o = { home: '/data/tw', secrets: () => [] as string[] } as CycleOptions;
+  return events.flatMap((event, index) => {
+    if (event.kind !== 'round') return [];
+    const reply = replyOfRound(o, events.slice(0, index + 1));
+    return reply?.mark.includes('changed-c0ffee1') ? [`${event.handoff.role} ${event.handoff.task} r${event.handoff.round}`] : [];
+  });
+}
+
+test('no task of the plan says that it made the change of a comment that took docs-only off', () => {
+  const needsCode = follow([], { rounds: { 'tech-writer card r2': NEEDS_CODE } }, [...FINISHED, commented(FLAG)]);
+  assert.ok(needsCode.asked, needsCode.order.join(', '));
+  const { order, events } = goOn([...needsCode.events, LEFT, userSays('Build it')], ENGINEER_COMMITS);
+  assert.ok(order.includes('engineer 1 r1') && order.includes('engineer 2 r1'), order.join(', '));
+  assert.deepEqual(roundsSaidToChange(events), []);
+});
+
+test('on a Story, the Engineer says that it made the change of a comment', () => {
+  const finished = follow(twoTasks, ENGINEER_COMMITS).events;
+  const { events } = follow(twoTasks, ENGINEER_COMMITS, [...finished, commented(FLAG)]);
+  assert.deepEqual(roundsSaidToChange(events), ['engineer card r1']);
 });

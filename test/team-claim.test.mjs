@@ -68,7 +68,8 @@ test('a card that already has a branch on GitHub is Blocked, and the branch is l
   assert.equal(await t.column(), 'Blocked');
   assert.match(t.needsYou()[0], /already has the branch feat\/KAN-1-older-name/);
   assert.ok(t.needsYou()[0].includes(choiceText('B', 'Start again with a new card',
-    ['Make a new card with the same type and description', 'Move the new card to Ready'],
+    ['Make a new card with the same type and description, and with the label `docs-only` if this card has it',
+      'Move the new card to Ready'],
     "temper builds the new card from the start. This card's branch keeps its commits.")), t.needsYou()[0]);
   assert.ok(t.needsYou()[0].includes(`\n**Built so far:** ${CANNOT_TELL}\n`), t.needsYou()[0]);
   assert.equal(t.ctx.host.take(t.host.remote, 'feat/KAN-1-older-name'), sha);

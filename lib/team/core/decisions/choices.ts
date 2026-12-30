@@ -30,7 +30,10 @@ export const FOR_LATER: Choice = {
 // A new card gets a branch and a folder of its own, so what this one has is left alone.
 export const START_AGAIN: Choice = {
   want: 'Start again with a new card',
-  steps: ['Make a new card with the same type and description', `Move the new card to ${COLUMN.ready}`],
+  steps: [
+    `Make a new card with the same type and description, and with the label \`${LABEL.docsOnly}\` if this card has it`,
+    `Move the new card to ${COLUMN.ready}`,
+  ],
   then: "temper builds the new card from the start. This card's branch keeps its commits.",
 };
 export const FROM_NEW_CARD: Choice = {

@@ -55,7 +55,10 @@ const CANNOT_TELL =
 const READY = 'Move the card to Ready';
 const START_AGAIN: Choice = {
   want: 'Start again with a new card',
-  steps: ['Make a new card with the same type and description', 'Move the new card to Ready'],
+  steps: [
+    'Make a new card with the same type and description, and with the label `docs-only` if this card has it',
+    'Move the new card to Ready',
+  ],
   then: "temper builds the new card from the start. This card's branch keeps its commits.",
 };
 const NOTES_OUT =
