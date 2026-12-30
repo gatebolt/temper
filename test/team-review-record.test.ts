@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { inertOnGithub, reviewRecord } from '../lib/team/core/ticket/review-record.ts';
 import type { DoneHandoff, Finding, Role, TaskRef } from '../lib/team/core/types.ts';
-import { DOCS_ONLY } from './helpers/follow-card.ts';
+import { DOCS_ONLY, LEFT } from './helpers/follow-card.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 import { taskFor } from './helpers/split-card.ts';
 
@@ -53,12 +53,20 @@ test('the review record lists what each task did, then the minor findings', () =
   );
 });
 
+const recordOf = (events: CardEvent[]) => reviewRecord({ plan: null, events }).split('\n');
+
 test('the review record of a docs-only Chore lists what the Tech writer did, and that of a Story does not', () => {
   const rounds = [round('tech-writer', 'card', 'corrected the install steps'), round('check', 'card', 'all is true')];
   const did = '- The Tech writer (the whole card, round 1): corrected the install steps';
-  const recordOf = (events: CardEvent[]) => reviewRecord({ plan: null, events }).split('\n');
   assert.deepEqual(recordOf([DOCS_ONLY, ...rounds]).slice(0, 3), ['What each task did:', did, '']);
   assert.equal(recordOf([...ROUNDS, ...rounds]).includes(did), false);
+});
+
+test('the review record has nothing from before docs-only came off', () => {
+  const minor: Finding = { id: 'W1', severity: 'minor', location: null, text: 'shorten the intro' };
+  const docsTime = [DOCS_ONLY, round('tech-writer', 'card', 'wrote the install steps', [minor])];
+  assert.ok(recordOf(docsTime).some((line) => line.includes('W1 shorten the intro')));
+  assert.deepEqual(recordOf([...docsTime, LEFT, ...ROUNDS]), recordOf(ROUNDS));
 });
 
 test('the review record names what was taken out with its criteria, and has nothing of a dropped task', () => {

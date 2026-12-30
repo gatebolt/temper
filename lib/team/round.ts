@@ -10,6 +10,7 @@ import type {
   FailedHow,
   FailedTryNote,
   Invocation,
+  LeftDocsOnlyNote,
   NoteFile,
   RetryNote,
   ReviewInput,
@@ -39,6 +40,7 @@ const AFTER_FAILURE: Record<FailedHow, { note: FailedTryNote['reason']; why: str
 // Those that plan for the criteria, or judge by them.
 const TOLD_OF_CARD_SPLIT: readonly Role[] = ['tech-lead', 'tech-writer', 'qa', 'check'];
 const TOLD_OF_ROOT_CAUSE: readonly Role[] = ['architect', 'tech-lead', 'engineer', 'reviewer'];
+const TOLD_OF_LEFT_DOCS_ONLY: readonly Role[] = ['architect', 'tech-lead'];
 
 // The step's note, decision, answers and pieces are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
@@ -136,8 +138,8 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
   return note === null ? { note, retryNotes: [], notePath: null } : { note, retryNotes: [], notePath };
 }
 
-// In the order they happened, as the note file shows the newest on top. The root cause and the card's split
-// stand on every round, so they come first.
+// In the order they happened, as the note file shows the newest on top. The root cause, what docs-only left
+// open and the card's split stand on every round, so they come first.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
   const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
@@ -148,6 +150,7 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
   const sinceLastFailure = answers.slice(failedTries.at(-1)?.answersBefore ?? 0);
   return [
     ...rootCauseNotes(step),
+    ...leftDocsOnlyNotes(step),
     ...cardSplitNotes(step),
     ...(decision === null ? [] : [decision]),
     ...taskSplitNotes(step),
@@ -159,6 +162,11 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
 function rootCauseNotes({ role, task, round, rootCause }: RoleStep): RootCauseNote[] {
   if (rootCause === null || !TOLD_OF_ROOT_CAUSE.includes(role)) return [];
   return [{ reason: 'root-cause-found', to: role, about: { role, task, round }, ...rootCause }];
+}
+
+function leftDocsOnlyNotes({ role, task, round, leftOpen }: RoleStep): LeftDocsOnlyNote[] {
+  if (leftOpen === null || !TOLD_OF_LEFT_DOCS_ONLY.includes(role)) return [];
+  return [{ reason: 'left-docs-only', to: role, about: { role, task, round }, open: leftOpen }];
 }
 
 function cardSplitNotes({ role, task, round, cardSplit }: RoleStep): CardSplitNote[] {

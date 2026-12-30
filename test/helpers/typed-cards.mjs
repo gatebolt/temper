@@ -20,6 +20,9 @@ export const restart = (t) => { t.opts = { ...t.opts }; };
 export const progressOf = (t) => t.comment('s', 'PROGRESS');
 export const promptsOf = (t, worker) => t.prompts().filter((_, i) => rolesThatRan(t)[i] === worker);
 
+export const takeDocsOnlyOff = (t) => t.kan.board.unlabel(t.tasks.s.id, 'docs-only');
+export const putDocsOnlyBack = (t) => t.kan.board.label(t.tasks.s.id, 'docs-only');
+
 export async function cardOfType(type, work = {}, labels = []) {
   const t = await setup({ cards: [story({ type, labels })], gates: GATE, script: teamScript('KAN-1', { work }) });
   t.fetch = globalThis.fetch;

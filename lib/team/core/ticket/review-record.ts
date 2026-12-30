@@ -1,4 +1,4 @@
-import { builderIn } from '../decisions/built-as.ts';
+import { builderIn, routeStartedAt } from '../decisions/built-as.ts';
 import { droppedTasks, type Progress } from '../decisions/history.ts';
 import { pieceName } from '../decisions/piece-steps.ts';
 import { piecesOf } from '../decisions/pieces.ts';
@@ -16,7 +16,9 @@ export function reviewRecord(progress: Progress): string {
   const builder = builderIn(events);
   const dropped = droppedTasks(events);
   const isBuilt = ({ task }: DoneHandoff) => task === 'card' || !dropped.has(task);
-  const handoffs = events.flatMap((event) => (event.kind === 'round' && isBuilt(event.handoff) ? [event.handoff] : []));
+  const handoffs = events
+    .slice(routeStartedAt(events) + 1)
+    .flatMap((event) => (event.kind === 'round' && isBuilt(event.handoff) ? [event.handoff] : []));
   const tasksDone = handoffs
     .filter(({ role }) => role === builder)
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);

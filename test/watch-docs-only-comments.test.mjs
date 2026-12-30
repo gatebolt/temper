@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { bash, commit, GATE, HANG, report, writeFile } from './helpers/build-rig.mjs';
+import { bash, commit, GATE, GOOD_WORK, HANG, report, writeFile } from './helpers/build-rig.mjs';
 import { cleanCheckOf, edit, session } from './helpers/fix-sessions.mjs';
-import { comments, momentsOn, repliesOn } from './helpers/pr-conversation.mjs';
+import { answersComments, comments, momentsOn, repliesOn } from './helpers/pr-conversation.mjs';
 import { pullRequests, rolesThatRan } from './helpers/team-watcher.mjs';
-import { cardOfType, inReview, pollUntil, polls, promptsOf, timesRan, untilRole, untilStopped } from './helpers/typed-cards.mjs';
+import {
+  cardOfType, inReview, pollUntil, polls, promptsOf, takeDocsOnlyOff, timesRan, untilRole, untilStopped,
+} from './helpers/typed-cards.mjs';
 
 const WRITER = 'tech-writer card';
 const CHECK = 'check card';
@@ -23,8 +25,8 @@ const NEEDS_CODE = session(report(1, [NOTHING_CHANGED,
 const CHECKS_CLEAN = session(bash(GATE), report(0,
   ['- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `- ${GATE} — it runs`]));
 
-async function commentedChore(...writerSessions) {
-  const work = { [WRITER]: [WRITES, ...writerSessions], [CHECK]: [CHECKS_CLEAN, cleanCheckOf(GATE)] };
+async function commentedChore(writerSessions, others = {}) {
+  const work = { [WRITER]: [WRITES, ...writerSessions], [CHECK]: [CHECKS_CLEAN, cleanCheckOf(GATE)], ...others };
   const t = await cardOfType('chore', work, ['docs-only']);
   t.setGh({ permissions: { owner: 'admin', ana: 'write' } });
   await inReview(t);
@@ -35,7 +37,7 @@ async function commentedChore(...writerSessions) {
 
 describe('comments on the pull request of a docs-only Chore', () => {
   test('go to the Tech writer, who changes the docs and answers on the same pull request', async () => {
-    const t = await commentedChore(ANSWERS_BOTH);
+    const t = await commentedChore([ANSWERS_BOTH]);
     await pollUntil(t, () => momentsOn(t).includes('ready'), 'the last reply');
     assert.deepEqual(rolesThatRan(t), [WRITER, CHECK, WRITER, CHECK]);
     assert.match(promptsOf(t, WRITER)[1], /Its first line is `Changes requested:`\./);
@@ -49,7 +51,7 @@ describe('comments on the pull request of a docs-only Chore', () => {
   });
 
   test('that need code stop the card, and come back to the Tech writer with the answer of the user', async () => {
-    const t = await commentedChore(NEEDS_CODE, [HANG]);
+    const t = await commentedChore([NEEDS_CODE, [HANG]]);
     await untilStopped(t);
     await polls(t, 3);
     assert.deepEqual(rolesThatRan(t), [WRITER, CHECK, WRITER]);
@@ -64,5 +66,23 @@ describe('comments on the pull request of a docs-only Chore', () => {
     for (const comment of [WHICH_NODE, WHY_PNPM]) assert.equal(notes.split(comment).length - 1, 2, comment);
     assert.ok(notes.includes(`answer: ${ANSWER}`), notes);
     assert.deepEqual(momentsOn(t), ['stopped']);
+  });
+
+  test('that need code go to the whole team once docs-only is off, and the Tech lead answers them', async () => {
+    const answersThem = answersComments('no change — the plan has the version', 'unclear — which step do you mean?');
+    const t = await commentedChore([NEEDS_CODE], {
+      'tech-lead card': [session(...GOOD_WORK['tech-lead card']), answersThem], 'engineer 1': [HANG],
+    });
+    await untilStopped(t);
+    await pollUntil(t, () => momentsOn(t).includes('stopped'), 'the reply that the team has stopped');
+    await takeDocsOnlyOff(t);
+    await t.say('s', `Answer: ${ANSWER}`);
+    await untilRole(t, 'engineer 1');
+    await pollUntil(t, () => momentsOn(t).includes('read'), 'the reply of the Tech lead');
+    assert.deepEqual(rolesThatRan(t),
+      [WRITER, CHECK, WRITER, 'architect card', 'tech-lead card', 'tech-lead card', 'engineer 1']);
+    const reply = repliesOn(t).at(-1);
+    assert.match(reply, /temper: Tech lead: no change needed: the plan has the version\./);
+    assert.match(reply, /temper: Tech lead: which step do you mean\? /);
   });
 });

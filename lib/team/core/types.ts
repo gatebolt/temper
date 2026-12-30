@@ -178,8 +178,17 @@ export type CardSplitNote = {
 export type RootCause = { cause: string; reproduce: string; evidence: readonly string[]; structure: 'yes' | 'no' };
 // Stands on every round that plans, builds or reviews a bug.
 export type RootCauseNote = { reason: 'root-cause-found'; to: Role; about: About } & RootCause;
+// Stands on every round of the Architect and the Tech lead once the user took `docs-only` off.
+export type LeftDocsOnlyNote = { reason: 'left-docs-only'; to: Role; about: About; open: readonly string[] };
 export type RetryNote =
-  FailedTryNote | Decision | Answered | MemoryFullNote | TaskSplitNote | CardSplitNote | RootCauseNote;
+  | FailedTryNote
+  | Decision
+  | Answered
+  | MemoryFullNote
+  | TaskSplitNote
+  | CardSplitNote
+  | RootCauseNote
+  | LeftDocsOnlyNote;
 export type Answered = {
   reason: 'answered';
   from: Party;

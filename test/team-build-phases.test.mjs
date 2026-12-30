@@ -132,6 +132,18 @@ test('the root cause of a bug has its secrets out before a note with it is commi
     ['root-cause-found', 'it logs in with ***', 'node a.js — ***', ['env — ***']]);
 });
 
+test('what stood open when docs-only came off has its secrets out before a note with it is committed', async () => {
+  const handoff = { kind: 'question', role: 'tech-writer', task: 'card', round: 1, sessionId: 's1', summary: 'Asked.' };
+  const soFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Sonnet', reason: 'only text' };
+  const committed = await noteCommittedAfter([
+    { kind: 'built-as', type: 'chore', docsOnly: true },
+    { kind: 'asked', handoff: { ...handoff, to: 'user', questions: [`Is ${SECRET} right?`] }, soFar },
+    { kind: 'built-as', type: 'chore', docsOnly: false },
+  ]);
+  const [{ reason, open }] = committed.retryNotes;
+  assert.deepEqual([reason, open], ['left-docs-only', ['The Tech writer asked: Is *** right?']]);
+});
+
 test('a card that must ask the user after red CI shows the checks and the error at the end of the log', async () => {
   const built = [
     roundBy('architect'), roundBy('tech-lead'), roundBy('engineer', 1), roundBy('reviewer', 1), roundBy('tech-writer'),

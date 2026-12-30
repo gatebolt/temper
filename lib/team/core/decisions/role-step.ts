@@ -26,6 +26,8 @@ export type RoleStep = {
   cardSplit: ToldOfSplit | null; // null: the card is not split
   builtAs: BuiltAs;
   rootCause: RootCause | null; // null: not a bug, or not found yet
+  // What stood open when the user took `docs-only` off. Null: they never did.
+  leftOpen: readonly string[] | null;
   soFar: RoundSoFar | null; // null: the round starts with this step
 };
 export type NoteForRound = (round: number) => Note | null;
@@ -49,6 +51,7 @@ export const FIRST_SESSION = {
   cardSplit: null,
   builtAs: AS_STORY,
   rootCause: null,
+  leftOpen: null,
   soFar: null,
 };
 

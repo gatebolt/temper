@@ -1,8 +1,10 @@
 import type { Answer } from '../watch/answers.ts';
 import { onCard } from '../watch/forbidden.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
+import { LABEL } from '../workflow.ts';
 import type { Build } from './build.ts';
 import type { HeldFor, StoppedCard } from './card-types.ts';
+import { builtAsIn, LEFT_DOCS_ONLY } from './core/decisions/built-as.ts';
 import { pausedRound, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { stepForUser } from './core/decisions/next-step.ts';
 import { wordOfUser } from './core/decisions/questions.ts';
@@ -37,6 +39,14 @@ export function hold({ stoppedCards, finishedCards }: Holding, { projectId }: Ct
     answersBefore,
     checked: build.checked,
   });
+}
+
+// From then on the whole team builds the card.
+export function takenOffDocsOnly(progress: Progress, labels: readonly string[]): Progress {
+  const { plan, events } = progress;
+  if (!builtAsIn(events).docsOnly || labels.includes(LABEL.docsOnly)) return progress;
+  const { said, look } = withoutLook(events);
+  return { plan, events: [...said, LEFT_DOCS_ONLY, ...look] };
 }
 
 // No answers: the user moved the card without one.

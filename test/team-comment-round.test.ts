@@ -23,6 +23,7 @@ import {
   follow,
   found,
   GATE_FAILED,
+  LEFT,
   nameOf,
   NOTHING_TO_FIX,
   orderAfter,
@@ -490,4 +491,34 @@ test('red CI on a docs-only Chore is fixed before the comments that came after i
 test('the Check is said to be next while the Tech writer reads the comments', () => {
   const events = [...DOCS_READY, commented(BUTTON)];
   assert.deepEqual(turnAfter({ plan: null, events }, writerAfter(events)), { kind: 'merge-base' });
+});
+
+const TASKS_BUILT = ['engineer 1 r1', 'reviewer 1 r1', 'engineer 2 r1', 'reviewer 2 r1'];
+const TEAM_JUDGES = ['tech-writer card r3', 'merge-base', 'qa card r1', 'clear-scratch', 'check card r3', 'land'];
+
+test('a change that the Tech writer made starts no Engineer once docs-only is off', () => {
+  const changed = onDocs([...DOCS_READY, commented(BUTTON)]).events.slice(0, -1);
+  const { order } = goOn([...changed, LEFT]);
+  assert.deepEqual(order, ['architect card r1', 'tech-lead card r1', ...TASKS_BUILT, ...TEAM_JUDGES]);
+});
+
+test('comments from before docs-only came off go to the Tech lead after the plan, and are part of it', () => {
+  const walk = goOn([...DOCS_READY, commented(BUTTON), LEFT]);
+  assert.deepEqual(walk.order.slice(0, 7), [
+    'architect card r1',
+    'tech-lead card r1',
+    'tech-lead card r2',
+    ...TASKS_BUILT,
+  ]);
+  assert.deepEqual(textsIn(stepNamed('tech-lead card r2', walk)), [BUTTON.text]);
+  assert.deepEqual(
+    walk.order.filter((name) => name.startsWith('engineer card')),
+    [],
+  );
+});
+
+test('a comment from after docs-only came off, that asks for a change, goes to the Engineer', () => {
+  const { events } = goOn([...DOCS_READY, commented(BUTTON), LEFT]);
+  const { order } = goOn([...events, commented(JSON_FILE)]);
+  assert.deepEqual(order.slice(0, 2), ['tech-lead card r3', 'engineer card r1']);
 });

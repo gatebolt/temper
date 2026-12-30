@@ -148,7 +148,7 @@ function failuresInWords(streak: Streak): string {
   return `${judgeInWords(judge)} ${failed} ${failuresIn(streak)} times in a row on ${taskText(task)}`;
 }
 
-function failedTry(failed: FailedWork): Tried {
+export function failedTry(failed: FailedWork): Tried {
   if (failed.kind === 'landing-failed') {
     const { failure } = failed;
     if (failure.reason === 'ci-failed') return { text: redChecks(failure), log: failure.log };

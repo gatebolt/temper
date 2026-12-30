@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builderIn, builtAs, builtAsIn, eventsAtStart, routeIn } from '../lib/team/core/decisions/built-as.ts';
+import {
+  builderIn,
+  builtAs,
+  builtAsIn,
+  eventsAtStart,
+  hasLeftDocsOnly,
+  ofThisRoute,
+  routeIn,
+  routeStartedAt,
+} from '../lib/team/core/decisions/built-as.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { A_BUG, DOCS_ONLY, follow, oneTask } from './helpers/follow-card.ts';
+import { A_BUG, DOCS_ONLY, follow, LEFT, oneTask } from './helpers/follow-card.ts';
 
 const labelled = (type: string | null, ...labels: string[]) => ({ type, labels });
 
@@ -58,4 +67,25 @@ test('the Tech writer builds a docs-only Chore, and the Engineer every other car
   assert.equal(builderIn([DOCS_ONLY]), 'tech-writer');
   assert.equal(builderIn([A_BUG]), 'engineer');
   assert.equal(builderIn([]), 'engineer');
+});
+
+const WROTE_DOCS = follow([], {}, [DOCS_ONLY]).events.slice(0, 2);
+
+test('the route starts at the newest event, and before the first step without one', () => {
+  assert.equal(routeStartedAt(follow(oneTask).events), -1);
+  assert.equal(routeStartedAt(WROTE_DOCS), 0);
+  assert.equal(routeStartedAt([...WROTE_DOCS, LEFT, ...WROTE_DOCS.slice(1)]), 2);
+});
+
+test('only a card that was docs-only first has left it', () => {
+  for (const events of [[], [A_BUG], [LEFT], WROTE_DOCS]) assert.equal(hasLeftDocsOnly(events), false);
+  assert.equal(hasLeftDocsOnly([...WROTE_DOCS, LEFT]), true);
+});
+
+test('what happened before the label came off is not of this route', () => {
+  const events = [...WROTE_DOCS, LEFT];
+  assert.equal(ofThisRoute(events, null), null);
+  assert.equal(ofThisRoute(events, { at: 1 }), null);
+  assert.deepEqual(ofThisRoute(events, { at: 3 }), { at: 3 });
+  assert.deepEqual(ofThisRoute(follow(oneTask).events, { at: 0 }), { at: 0 });
 });

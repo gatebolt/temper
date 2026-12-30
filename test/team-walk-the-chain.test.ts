@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BranchReports } from '../lib/team/core/decisions/branch-texts.ts';
 import { builtAsIn } from '../lib/team/core/decisions/built-as.ts';
+import { mustChangeDocs } from '../lib/team/core/decisions/docs-only-steps.ts';
 import type { BuiltAsEvent, CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import { piecesOf, splitToMake, withSplitMade } from '../lib/team/core/decisions/pieces.ts';
@@ -32,6 +33,7 @@ import {
   follow,
   found,
   GATE_FAILED,
+  LEFT,
   nameOf,
   planned,
   ROOT_CAUSE,
@@ -424,6 +426,7 @@ test('a card whose criteria were edited keeps its finished tasks', () => {
 });
 
 const TASK_2_BUILT = cardBefore('reviewer 2 r1');
+const NOBODY_BUILT_IT = { refused: 'the branch has code, but no step that built any of it can be proven' };
 const CODE: Partial<BranchReports> = { filesSince: () => ['lib/part-2.ts'] };
 
 test("code that the next role can't have written is reviewed", () => {
@@ -665,14 +668,13 @@ test("an Engineer's round that changed nothing is not the one that ends at the t
 });
 
 test('code without any proven step is refused', () => {
-  const refusal = { refused: 'the branch has code, but no step that built any of it can be proven' };
   for (const card of [TASK_2_BUILT, ON_REVIEWED]) {
     const { recorded, reports, elsewhere } = card;
     const allGone = { ...reports, ...CODE, fullCommit: () => null };
-    assert.deepEqual(walkTheChain(recorded, allGone, elsewhere), refusal);
+    assert.deepEqual(walkTheChain(recorded, allGone, elsewhere), NOBODY_BUILT_IT);
   }
   const nothingWritten = { ...ON_REVIEWED.reports, ...CODE, all: () => [] };
-  assert.deepEqual(walkWithoutProgress(nothingWritten, []), refusal);
+  assert.deepEqual(walkWithoutProgress(nothingWritten, []), NOBODY_BUILT_IT);
 });
 
 // As after a rebase: the reports are in the branch, and no commit that PROGRESS names is.
@@ -934,6 +936,97 @@ for (const [what, walk] of [
     assert.deepEqual(kindsAndNames(goesOn), ['built-as', 'round tech-writer card r1']);
     assert.equal(goesOn.provenUpTo, commitOf('tip'));
     assert.deepEqual(playedOn(goesOn), ['merge-base', 'clear-scratch', 'check card r1', 'land']);
+  });
+}
+
+const DOCS_BLOCKED = follow([], { rounds: { 'check card r1': found(blockingFinding('K1')) } }, [
+  DOCS_ONLY,
+]).events.slice(0, 5);
+const DOCS_CLEAN = follow([], {}, [DOCS_ONLY]).events.slice(0, -1);
+
+for (const [what, docsTime, open] of [
+  ['whose Check had blocked', DOCS_BLOCKED, 1],
+  ['that had landed', DOCS_CLEAN, 0],
+] satisfies [string, CardEvent[], number][]) {
+  const card = cardWith(follow(twoTasks, {}, [...docsTime, LEFT]).events.slice(0, docsTime.length + 6));
+  for (const [how, walk] of [
+    ['without PROGRESS', () => walkedWithoutProgress(card, {}, [LEFT])],
+    ['rebased', () => walkedRebased(card)],
+  ] as const) {
+    test(`${how}: a Chore ${what} and that was docs-only first goes on at the same step`, () => {
+      const goesOn = walk();
+      const { events } = goesOn.progress;
+      assert.deepEqual([events[0], events[docsTime.length]], [DOCS_ONLY, LEFT]);
+      const step = nextAfter(goesOn);
+      assert.equal(nameOf(step), 'engineer 2 r1');
+      assert.equal(step.leftOpen?.length, open);
+    });
+  }
+}
+
+test('without PROGRESS: a Chore with only a report of the Tech writer was docs-only, though the label is off', () => {
+  const walk = walkedWithoutProgress(cardWith(DOCS_CLEAN.slice(0, 2), null), {}, [LEFT]);
+  assert.deepEqual(walk.progress.events, [DOCS_ONLY]);
+  assert.match(walk.unclear ?? '', /The Tech writer .*: nothing shows that its report was accepted/);
+});
+
+test("the Architect's look at a lost place doesn't take a card off docs-only", () => {
+  const lost: CardEvent[] = [...DOCS_BLOCKED, { kind: 'place-unclear', what: 'its report is gone' }];
+  const look = nextStep({ plan: null, events: lost });
+  assert.ok(look.kind === 'run');
+  const { events } = walkedWithoutProgress(cardWith([...lost, answerOf(look)], null), {}, [DOCS_ONLY]).progress;
+  assert.deepEqual(
+    events.filter(({ kind }) => kind === 'built-as'),
+    [DOCS_ONLY],
+  );
+});
+
+const DESIGNED = cardWith(follow(twoTasks, {}, [...DOCS_BLOCKED, LEFT]).events.slice(0, DOCS_BLOCKED.length + 2));
+const DESIGN_GONE = withReport(DESIGNED, 'architect', 'card', null);
+
+test('when the design is not proven and the branch has only docs, the card stays off docs-only', () => {
+  const walk = walked(DESIGNED, { ...DESIGN_GONE, ...README });
+  assert.deepEqual(kindsAndNames(walk), ['built-as', 'round tech-writer card r1', 'built-as']);
+  assert.equal(walk.provenUpTo, commitOf('tip'));
+  assert.equal(nameOf(nextAfter(walk)), 'architect card r1');
+});
+
+test('when the design is not proven and the branch has code, the card is left to the user', () => {
+  const { recorded, reports, elsewhere } = DESIGNED;
+  assert.deepEqual(walkTheChain(recorded, { ...reports, ...DESIGN_GONE, ...CODE }, elsewhere), NOBODY_BUILT_IT);
+});
+
+test('a rebased docs-only pull request to which somebody added code is left to the user', () => {
+  const { recorded, reports, elsewhere } = cardWith(DOCS_CLEAN, null);
+  assert.deepEqual(walkOfRebased(recorded, { ...reports, ...CODE }, elsewhere), NOBODY_BUILT_IT);
+});
+
+const NEEDED_CODE: Script = {
+  rounds: {
+    'tech-writer card r1': { fields: { docs: 'none — it is code' }, findings: [blockingFinding('W1')] },
+    'tech-writer card r2': { fields: { commit: 'c1', docs: ['README.md'] } },
+  },
+};
+const AFTER_NEEDED_CODE = follow([], NEEDED_CODE, [
+  ...follow([], NEEDED_CODE, [DOCS_ONLY]).events,
+  { kind: 'user-answered', answer: ANSWER, comments: ['m1'] },
+]).events.slice(0, -1);
+
+for (const [how, walk] of [
+  ['without PROGRESS', (card: CardOnBranch) => walkedWithoutProgress(card, {}, [DOCS_ONLY])],
+  ['rebased', (card: CardOnBranch) => walkedRebased(card)],
+] as const) {
+  test(`${how}: a question about code that the user answered is not asked again`, () => {
+    const goesOn = walk(cardWith(AFTER_NEEDED_CODE, null));
+    assert.deepEqual(playedOn(goesOn), ['merge-base', 'clear-scratch', 'check card r1', 'land']);
+    assert.equal(mustChangeDocs(goesOn.progress.events), false);
+  });
+
+  test(`${how}: a card whose question about code was answered goes on after docs-only came off`, () => {
+    const events = follow(twoTasks, {}, [...AFTER_NEEDED_CODE, LEFT]).events.slice(0, AFTER_NEEDED_CODE.length + 4);
+    const goesOn = walk(cardWith(events));
+    assert.equal(nameOf(nextAfter(goesOn)), 'engineer 1 r1');
+    assert.deepEqual(builtAsIn(goesOn.progress.events), AS_CHORE);
   });
 }
 

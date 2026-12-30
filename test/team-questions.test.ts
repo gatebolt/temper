@@ -31,9 +31,11 @@ import {
   CI_FAILED,
   commented,
   CONFLICT,
+  DOCS_ONLY,
   follow,
   found,
   GATE_FAILED,
+  LEFT,
   minorFinding,
   nameOf,
   NEEDS_README,
@@ -266,6 +268,32 @@ for (const [name, about] of [
     assert.equal(roleAfter([...answered, asks(roleAfter(answered), 'architect')]).role, 'architect');
   });
 }
+
+const WRITER_ASKED = [DOCS_ONLY, asks(roleAfter([DOCS_ONLY]), 'user')];
+const USER_SAYS: CardEvent = { kind: 'user-answered', answer: REPLY, comments: ['m1'] };
+
+test('once the user takes docs-only off, nobody waits, and the answer goes to the Architect', () => {
+  assert.equal(talkIn([...WRITER_ASKED, LEFT]).open, null);
+  assert.deepEqual(rolesThatWait([...WRITER_ASKED, LEFT]), []);
+  const architect = roleAfter([...WRITER_ASKED, LEFT, USER_SAYS]);
+  assert.equal(nameOf(architect), 'architect card r1');
+  assert.deepEqual(
+    answersTo(architect).map(({ to, questions, answer }) => [to, questions, answer]),
+    [['architect', null, REPLY]],
+  );
+});
+
+test('a Tech writer that stopped leaves its round behind once docs-only is off', () => {
+  const stopped: CardEvent = { kind: 'stopped', soFar: soFarOf(roleAfter([DOCS_ONLY])) };
+  const architect = roleAfter([DOCS_ONLY, stopped, LEFT, { kind: 'retried' }]);
+  assert.deepEqual([nameOf(architect), architect.soFar, architect.answers], ['architect card r1', null, []]);
+});
+
+test('questions from before docs-only came off do not count to the three', () => {
+  const askedThreeTimes = [1, 2, 3].reduce<CardEvent[]>((events) => askedAndAnswered(events, 'architect'), [DOCS_ONLY]);
+  const events = [...askedThreeTimes, LEFT];
+  assert.equal(roleAfter([...events, asks(roleAfter(events), 'researcher')]).role, 'researcher');
+});
 
 test('questions about one task do not count for another task or for the whole card', () => {
   const three = askedThreeTimes(during('engineer 1 r1', follow(twoTasks)));

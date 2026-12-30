@@ -131,8 +131,6 @@ export function answersFor(next: Worker, { asker, replies }: Talk): (Answered | 
 
 function stateAfter(state: State, event: CardEvent): State {
   switch (event.kind) {
-    case 'built-as':
-      return state;
     case 'asked':
       return afterQuestion(state, event);
     case 'answered':
@@ -147,7 +145,9 @@ function stateAfter(state: State, event: CardEvent): State {
       return { ...state, goingOn: withWordOfUser(state.goingOn, null) };
     case 'place-unclear':
       return afterLostPlace(state, event.what);
-    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with.
+    // Whoever worked on the piece, or waited for an answer about it, has nothing to go on with. The same holds for whoever
+    // worked or waited before the user took `docs-only` off.
+    case 'built-as':
     case 'piece-dropped':
       return { waiting: [], goingOn: NEW_ROUND, askedAbout: [] };
     default:

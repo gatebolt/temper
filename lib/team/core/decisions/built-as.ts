@@ -6,6 +6,7 @@ type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
 export const AS_STORY: BuiltAs = { type: 'story', docsOnly: false };
+export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 
 // Null: a type that temper doesn't build.
 export function builtAs(card: Labelled): BuiltAs | null {
@@ -33,4 +34,18 @@ export function routeIn(events: readonly CardEvent[]): Route {
 // Whose work the pull request shows.
 export function builderIn(events: readonly CardEvent[]): 'engineer' | 'tech-writer' {
   return routeIn(events) === 'docs-only' ? 'tech-writer' : 'engineer';
+}
+
+export function routeStartedAt(events: readonly CardEvent[]): number {
+  return events.findLastIndex(({ kind }) => kind === 'built-as');
+}
+
+// The first event of its kind is always the first of the card, so a later one means that the label came off.
+export function hasLeftDocsOnly(events: readonly CardEvent[]): boolean {
+  return routeStartedAt(events) > 0;
+}
+
+// Null for what happened before the user took `docs-only` off.
+export function ofThisRoute<T extends { at: number }>(events: readonly CardEvent[], placed: T | null): T | null {
+  return placed !== null && placed.at > routeStartedAt(events) ? placed : null;
 }

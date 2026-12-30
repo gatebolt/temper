@@ -1,7 +1,7 @@
 import { partyInWords, taskText } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import type { TaskRef } from '../types.ts';
-import { routeIn } from './built-as.ts';
+import { routeIn, routeStartedAt } from './built-as.ts';
 import {
   newestDecisionAfter,
   isDecision,
@@ -68,8 +68,9 @@ export function waitsForArchitect({ sentUp, decision }: Streak): boolean {
 
 export function streakOf(events: readonly CardEvent[], judge: Judge, task: TaskRef): Streak {
   const passedAt = events.findLastIndex((event) => isVerdict(event, judge, task) && !isFailure(event));
+  const startsAfter = Math.max(passedAt, routeStartedAt(events));
   const failures = events.flatMap((event, at) =>
-    at > passedAt && isVerdict(event, judge, task) && isFailure(event) ? [{ at, event }] : [],
+    at > startsAfter && isVerdict(event, judge, task) && isFailure(event) ? [{ at, event }] : [],
   );
   const last = failures.at(-1);
   if (last === undefined) {

@@ -1,5 +1,6 @@
 import type { KeyRecord } from '../../../keys.ts';
 import { oneLine } from '../../../watch/text.ts';
+import { hasLeftDocsOnly } from '../decisions/built-as.ts';
 import { FOR_THE_USER, type ForTheUser, type Wait } from '../decisions/claude-trouble.ts';
 import { isFailing, type CardEvent, type Progress, type WorkForTeam } from '../decisions/history.ts';
 import type { Step } from '../decisions/next-step.ts';
@@ -57,14 +58,17 @@ export type LookOnCard = Investigation & {
     | null; // null: not started
 };
 
-type EventInFixedWords = Exclude<CardEvent['kind'], 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'>;
+type EventInFixedWords = Exclude<
+  CardEvent['kind'],
+  'built-as' | 'round' | 'asked' | 'answered' | 'landing-failed' | 'commented'
+>;
 
 const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
 const THE_USER_MERGES = 'you merge the pull request';
 const FIX_UNLESS_MAIN_FAILS = 'a fix by the team, or your turn if it fails there too';
+const CLAIMED = 'temper has claimed the card';
 const WHY_AFTER: Record<EventInFixedWords, string> = {
-  'built-as': 'temper has claimed the card',
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
   retried: 'you moved the card to Ready',
@@ -233,7 +237,7 @@ export function goesBackToTeam(work: WorkForTeam, next: Step): Pick<CardStory, '
 // Why the card is where it is, from its last event. Never what a role or a person wrote.
 export function becauseOf(events: readonly CardEvent[]): string {
   const last = events.at(-1);
-  if (last === undefined) return 'temper has claimed the card';
+  if (last === undefined) return CLAIMED;
   switch (last.kind) {
     case 'round':
       return `${workerInWords(last.handoff)} ${outcomeInWords(last.handoff)}`;
@@ -244,6 +248,8 @@ export function becauseOf(events: readonly CardEvent[]): string {
     case 'landing-failed':
     case 'commented':
       return whyBackToTeam(last);
+    case 'built-as':
+      return hasLeftDocsOnly(events) ? 'you took the label docs-only off' : CLAIMED;
     default:
       return WHY_AFTER[last.kind];
   }

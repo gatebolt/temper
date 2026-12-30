@@ -118,6 +118,7 @@ function stepOf(role: Role): RoleStep {
     cardSplit: null,
     builtAs: AS_STORY,
     rootCause: null,
+    leftOpen: null,
     soFar: null,
   };
 }

@@ -15,7 +15,7 @@ import {
   type BranchReports,
   type FoundReport,
 } from './branch-texts.ts';
-import { builderIn } from './built-as.ts';
+import { builderIn, LEFT_DOCS_ONLY } from './built-as.ts';
 import {
   changedNothing,
   type BuiltAsEvent,
@@ -60,14 +60,18 @@ export function walkTheChain({ events }: RecordedPlace, reports: BranchReports, 
 }
 
 export function walkWithoutProgress(reports: BranchReports, start: readonly BuiltAsEvent[]): Walk | Refusal {
-  return walkFrom(walkReports(reports, NO_PROGRESS, start), reports);
+  // No other route begins with the Tech writer, and the user can have taken the label off since.
+  const wasDocsOnly = reports.all().at(0)?.name.role === 'tech-writer';
+  const startedAs = wasDocsOnly ? [{ ...LEFT_DOCS_ONLY, docsOnly: true }] : start;
+  return walkFrom(walkReports(reports, NO_PROGRESS, startedAs), reports);
 }
 
 // For a finished card when no code can be proven with PROGRESS, as people rebase a pull request: the reports are still in
 // the branch. The comments of people are only in PROGRESS, so all of them are read once more.
 export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
   const commentedLater = commentedIn(events, elsewhere);
-  const builtAs = events.filter((event) => event.kind === 'built-as');
+  // A second one shows in the reports.
+  const builtAs = events.filter((event) => event.kind === 'built-as').slice(0, 1);
   return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, builtAs), commentedLater }, reports);
 }
 
@@ -236,19 +240,22 @@ function withAllCodeReviewed(proven: Proven, reports: BranchReports): Proven | R
 }
 
 // The steps after it are done again, but what people asked for on the pull request is kept.
-function withNewestCodeReviewed(proven: Proven, { tip }: BranchReports): Proven | Refusal {
+function withNewestCodeReviewed(proven: Proven, { tip, filesSince }: BranchReports): Proven | Refusal {
   const { events, commentedLater } = proven;
-  const builder = builderIn(events);
   const builtAt = events.findLastIndex(
-    (event) => event.kind === 'round' && event.handoff.role === builder && !changedNothing(event),
+    (event, at) =>
+      event.kind === 'round' && event.handoff.role === builderIn(events.slice(0, at)) && !changedNothing(event),
   );
   const built = events[builtAt];
-  if (built?.kind !== 'round') {
+  if (built?.kind !== 'round' || strayCommitProblem(built.handoff.role, filesSince(built.endCommit)) !== null) {
     return { refused: 'the branch has code, but no step that built any of it can be proven' };
   }
-  const commented = events.slice(builtAt + 1).filter((event) => event.kind === 'commented');
-  const plans = events.slice(builtAt + 1).flatMap(planForPieces);
-  const kept = [...events.slice(0, builtAt), { ...built, endCommit: tip }, ...plans, ...commented, ...commentedLater];
+  const later = events.slice(builtAt + 1);
+  const leftDocsOnly = later.filter((event) => event.kind === 'built-as');
+  const commented = later.filter((event) => event.kind === 'commented');
+  const plans = later.flatMap(planForPieces);
+  const stretched = { ...built, endCommit: tip };
+  const kept = [...events.slice(0, builtAt), stretched, ...leftDocsOnly, ...plans, ...commented, ...commentedLater];
   return { ...proven, events: kept, provenUpTo: tip };
 }
 

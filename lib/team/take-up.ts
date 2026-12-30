@@ -5,10 +5,13 @@ import { unredactedFailureText } from '../watch/text.ts';
 import type { Ctx } from '../watch/types.ts';
 import { betweenSteps, blocked, worktreeOf, type Advance, type Build, type Phase, type PhaseOf } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
+import { hasLeftDocsOnly } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { stopped, stoppedUntilBranchIsBack, withDetails } from './core/decisions/stops.ts';
+import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { ownStepDone } from './progress-on-card.ts';
+import { readRepoSettings } from './repo-settings.ts';
 
 type TakingUp = PhaseOf<'taking-up'>;
 type PullRequestNow = 'draft' | 'no-drafts' | 'none';
@@ -57,6 +60,8 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
     const whatToDo = canBeRestored ? stoppedUntilBranchIsBack : stopped;
     return blocked(whatToDo(`${NOT_STARTED[phase.what]}. ${taken.cannot}`, branch));
   }
+  const notReady = whyRepoIsNotReady(build, ctx);
+  if (notReady !== null) return blocked(notReady);
   const progress = withCodeOfOthers(build, worktree);
   const now = draftAgain(ctx.host, pullRequest);
   await assignBot(o, ctx, card);
@@ -68,6 +73,14 @@ async function startAgain(build: Build, ctx: Ctx, phase: TakingUp): Promise<Adva
   m.finishedCards.delete(card.id);
   const newBackup = build.startBackup(worktree, wasOnGithub);
   return { phase: whereItStopped(build), changes: { progress, checked: [], tipAtLastStop: null, backup: newBackup } };
+}
+
+// The whole team needs all of the settings, and nobody has looked at them since the card was claimed.
+function whyRepoIsNotReady({ progress, branch }: Build, ctx: Ctx): NeedsYou | null {
+  if (!hasLeftDocsOnly(progress.events)) return null;
+  const settings = readRepoSettings(ctx.host, ctx.main);
+  if (!('refused' in settings)) return null;
+  return stopped(withDetails('The repo is not ready for temper', [settings.refused]), branch);
 }
 
 // With no tip to compare with, all of it is tested and checked, and nothing in it is taken for the work of others.

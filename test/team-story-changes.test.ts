@@ -39,7 +39,7 @@ const landingFailed = (failure: LandingFailure) => ({ kind: 'landing-failed', fa
 const FOUND = [blocking('R1'), minor('R2'), blocking('R3')];
 
 const BECAUSE = {
-  'built-as': [[{ kind: 'built-as', type: 'chore', docsOnly: false }, 'temper has claimed the card']],
+  'built-as': [[{ kind: 'built-as', type: 'chore', docsOnly: false }, 'you took the label docs-only off']],
   round: [
     [round(done(ARCHITECT)), 'the Architect has finished'],
     [round(done(REVIEWER, { findings: [minor('R2')] })), 'the Reviewer (task 1) has finished'],
@@ -110,6 +110,10 @@ test('why it is the turn of this step comes from the last event, and is never wh
     assert.equal(becauseOf([{ kind: 'retried' }, event]), because);
     assert.ok(!because.includes(BY_A_ROLE));
   }
+});
+
+test('on a card that has only begun, it is that temper has claimed the card', () => {
+  assert.equal(becauseOf([{ kind: 'built-as', type: 'chore', docsOnly: true }]), 'temper has claimed the card');
 });
 
 test('before the first event, it is that temper has claimed the card', () => {

@@ -20,6 +20,7 @@ import {
   whatIsNotOnGithub,
 } from './closing.ts';
 import { eventsAtStart } from './core/decisions/built-as.ts';
+import type { Progress } from './core/decisions/history.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -68,10 +69,18 @@ type LeftByLastBuild = Pick<
   'names' | 'onTeam' | 'worktree' | 'progress' | 'wasOnGithub' | 'isInstalled' | 'installCommand'
 >;
 
-export function fixBuild(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, finished: FinishedCard): CardBuild {
+export function fixBuild(
+  o: CycleOptions,
+  m: Memo,
+  ctx: Ctx,
+  card: Card,
+  finished: FinishedCard,
+  progress: Progress,
+): CardBuild {
   // Landing pushes a branch that could not be pushed before.
   const wasOnGithub = finished.wasOnGithub || prStore(o.paths.prs).get(card.id) !== null;
-  const build = buildAgain(o, m, ctx, card, { ...finished, progress: progressToGoOn(finished), wasOnGithub });
+  const goesOnFrom = progressToGoOn({ ...finished, progress });
+  const build = buildAgain(o, m, ctx, card, { ...finished, progress: goesOnFrom, wasOnGithub });
   const phase = { kind: 'taking-up', what: whatStarts(finished) } as const;
   return runBuild(ctx, { ...build, phase, tipAtLastStop: finished.tipAtHandOver });
 }

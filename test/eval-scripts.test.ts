@@ -166,6 +166,11 @@ for (const ticket of ['EVAL-2', null]) {
   });
 }
 
+const caseWith = (retryNote: object) => ({
+  ...architectCase,
+  invocation: { ...invocation, note: null, retryNotes: [retryNote], notePath: 'n.md' },
+});
+
 test('a case file takes the root cause of a bug, and refuses one without its command', () => {
   const { to, about } = header;
   const rootCause = {
@@ -177,13 +182,19 @@ test('a case file takes the root cause of a bug, and refuses one without its com
     evidence: ['lib/a.ts:3 — it joins'],
     structure: 'yes',
   };
-  const caseWith = (retryNote: object) => ({
-    ...architectCase,
-    invocation: { ...invocation, note: null, retryNotes: [retryNote], notePath: 'n.md' },
-  });
   assert.deepEqual(readEvalCase(caseFile(caseWith(rootCause))), caseWith(rootCause));
   const withoutCommand = Object.fromEntries(Object.entries(rootCause).filter(([key]) => key !== 'reproduce'));
   assert.throws(() => readEvalCase(caseFile(caseWith(withoutCommand))), /invocation\.retryNotes is not a list/);
+});
+
+test('a case file takes a card that is no longer docs-only, and refuses one that does not say what is open', () => {
+  const { to, about } = header;
+  for (const open of [[], ['ana on the pull request: Why pnpm?']]) {
+    const evalCase = caseWith({ reason: 'left-docs-only', to, about, open });
+    assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
+  }
+  const withoutOpen = caseWith({ reason: 'left-docs-only', to, about });
+  assert.throws(() => readEvalCase(caseFile(withoutOpen)), /invocation\.retryNotes is not a list/);
 });
 
 const comment = { n: 1, author: 'ana', text: 'Rename it', place: { file: 'lib/a.ts', line: 3 }, decided: null };

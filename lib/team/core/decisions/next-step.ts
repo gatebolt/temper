@@ -4,7 +4,7 @@ import { newCardIn } from '../roles/architect.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type { Model, TaskRef } from '../types.ts';
 import { bugStep, rootCauseIn } from './bug-steps.ts';
-import { builtAsIn, routeIn } from './built-as.ts';
+import { builtAsIn, ofThisRoute, routeIn } from './built-as.ts';
 import { changesToMake, commentsToRead } from './comment-round.ts';
 import { docsOnlyStep } from './docs-only-steps.ts';
 import {
@@ -29,6 +29,7 @@ import {
   type PlacedRound,
   type Progress,
 } from './history.ts';
+import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
@@ -100,6 +101,7 @@ export function nextStep({ plan, events }: Progress): Step {
     cardSplit,
     builtAs: builtAsIn(events),
     rootCause: rootCauseIn(events),
+    leftOpen: leftOpenIn(events),
     soFar,
   };
 }
@@ -193,7 +195,7 @@ function cardFixStep(plan: readonly PlanTask[], events: Events): Step | null {
 
 function fixOrReviewStep(events: Events, task: TaskRef, choose: (round: number) => ModelChoice): Step | null {
   const built = lastRound(events, 'engineer', task);
-  const failure = lastFailureToFix(events, task);
+  const failure = ofThisRoute(events, lastFailureToFix(events, task));
   if (failure !== null && isFixOwed(failure, built)) {
     const fix = engineerStep(events, task, choose, (round) => fixNote(failure.event, 'engineer', round));
     return stepAfterFailure(events, judgeOf(failure.event), fix);
@@ -248,7 +250,7 @@ function decisionStep(events: Events, streak: Streak, fix: RoleStep): RoleStep {
 }
 
 function docsStep(events: Events): Step | null {
-  const written = lastRound(events, 'tech-writer', 'card');
+  const written = ofThisRoute(events, lastRound(events, 'tech-writer', 'card'));
   if (written === null) return cardStep(events, 'tech-writer', NO_NOTE);
   const tested = lastRound(events, 'qa', 'card');
   const failures = tested !== null && isLater(tested, written) ? qaFailures(tested.round.handoff).docs : [];
@@ -278,11 +280,11 @@ function mergeStep(events: Events): Step | null {
 }
 
 function checkStep(events: Events): Step | null {
-  const doubt = openDoubt(events);
+  const doubt = ofThisRoute(events, openDoubt(events));
   // What the user put right on main has to reach the branch.
   if (doubt !== null && !isBaseMergedAfter(events, doubt.at)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
-  const checked = lastRound(events, 'check', 'card');
+  const checked = ofThisRoute(events, lastRound(events, 'check', 'card'));
   if (doubt === null && hasPassedSinceLastChange(events, checked)) return null;
   const last = (doubt ?? checked)?.round.handoff;
   const step = cardStep(events, 'check', (round) => (last === undefined ? null : ownFindingsNote(last, round)));

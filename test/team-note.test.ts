@@ -10,6 +10,7 @@ import type {
   CardSplitNote,
   Finding,
   HandoffFacts,
+  LeftDocsOnlyNote,
   MemoryFullNote,
   Note,
   NoteHeader,
@@ -441,6 +442,36 @@ test('the root cause of a bug is told whole, with a line for each piece of evide
 test('the root cause stands below the refusal in the note file, right above the note', () => {
   const text = noteFileText(reviewNote, [rootCause, refused]);
   assert.equal(text, [retryNoteText(refused), ROOT_CAUSE_TEXT, noteText(reviewNote)].join('\n\n'));
+});
+
+const leftDocsOnly: LeftDocsOnlyNote = {
+  reason: 'left-docs-only',
+  to: 'architect',
+  about: { role: 'architect', task: 'card', round: 1 },
+  open: ['The Tech writer asked: Which Node\nversion?', 'ana on the pull request: Why pnpm?'],
+};
+const LEFT_DOCS_ONLY_TEXT = [
+  'No longer docs-only:',
+  'from: watcher',
+  'to: architect',
+  'about: architect, the whole card, round 1',
+  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. What is open here is part of the card, and an answer of the user in this note is about it. Design and plan what is still missing, and no work that is done.',
+];
+
+test('a card that is no longer docs-only is told with what stood open then, a line for each', () => {
+  assert.equal(
+    retryNoteText(leftDocsOnly),
+    [
+      ...LEFT_DOCS_ONLY_TEXT,
+      'open:',
+      '- The Tech writer asked: Which Node version?',
+      '- ana on the pull request: Why pnpm?',
+    ].join('\n'),
+  );
+});
+
+test('without anything open, the note says only that the card is no longer docs-only', () => {
+  assert.equal(retryNoteText({ ...leftDocsOnly, open: [] }), LEFT_DOCS_ONLY_TEXT.join('\n'));
 });
 
 test('a root cause never makes a round one that may have old tests', () => {

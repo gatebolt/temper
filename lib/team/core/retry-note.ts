@@ -6,6 +6,7 @@ import type {
   Answered,
   CardSplitNote,
   FailedTryNote,
+  LeftDocsOnlyNote,
   MemoryFullNote,
   PieceInNote,
   PieceOfCard,
@@ -34,6 +35,8 @@ const WHICH_CRITERIA_COUNT = 'what to know: these criteria count, whatever the c
 const LEFT_OUT = '. The user took it out, so its criteria do not count';
 const NOBODY_BUILDS_THESE =
   'nobody builds these, and the plan keeps them as they are. Criteria of theirs that still count need new tasks.';
+const WHOLE_TEAM_BUILDS_NOW =
+  'what to know: the Tech writer built this card alone until the user took the label docs-only off. Its changes are on the branch, and the whole team builds the card now. What is open here is part of the card, and an answer of the user in this note is about it. Design and plan what is still missing, and no work that is done.';
 const NO_ANSWER = 'none: the card was moved to Ready without one. Decide it yourself if you can, or ask again.';
 
 export function movedWorkToNewCard(retryNotes: readonly RetryNote[]): boolean {
@@ -80,6 +83,8 @@ export function retryNoteText(note: RetryNote): string {
       return cardSplitText(note);
     case 'root-cause-found':
       return rootCauseText(note);
+    case 'left-docs-only':
+      return leftDocsOnlyText(note);
   }
 }
 
@@ -130,6 +135,15 @@ function rootCauseText(note: RootCauseNote): string {
     `reproduce: ${oneLine(note.reproduce)}`,
     ...listLines('evidence', note.evidence.map(oneLine)),
     `structure: ${note.structure}`,
+  ].join('\n');
+}
+
+function leftDocsOnlyText(note: LeftDocsOnlyNote): string {
+  return [
+    'No longer docs-only:',
+    ...headerLines({ ...note, from: 'watcher' }),
+    WHOLE_TEAM_BUILDS_NOW,
+    ...(note.open.length === 0 ? [] : listLines('open', note.open.map(oneLine))),
   ].join('\n');
 }
 

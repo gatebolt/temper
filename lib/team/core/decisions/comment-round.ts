@@ -1,6 +1,6 @@
 import { COMMENTS, commentAnswersIn } from '../roles/comment-answers.ts';
 import type { PrComment, RequestedChange } from '../types.ts';
-import { routeIn } from './built-as.ts';
+import { routeIn, routeStartedAt } from './built-as.ts';
 import type { CardEvent, PlacedRound } from './history.ts';
 
 type Events = readonly CardEvent[];
@@ -21,7 +21,9 @@ export function commentsToRead(events: Events): readonly PrComment[] | null {
 
 export function changesToMake(events: Events): PlacedChanges | null {
   const set = newestSet(events);
-  if (set === null || set.report === null) return null;
+  if (set === null || set.report === null || set.report.round.handoff.role !== 'tech-lead') return null;
+  // Comments from before the whole team started are part of its plan.
+  if (set.at < routeStartedAt(events)) return null;
   const { at, round } = set.report;
   const [first, ...others] = commentAnswersIn(round.handoff)
     .filter(({ kind }) => kind === 'change')

@@ -119,6 +119,7 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
     evidence: isFilledTextList,
     structure: isOneOf(['yes', 'no']),
   },
+  'left-docs-only': { open: isTextList },
 };
 
 export function hasExactly(value: JsonObject, keys: readonly string[]): boolean {

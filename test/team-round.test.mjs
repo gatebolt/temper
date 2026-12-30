@@ -329,6 +329,30 @@ test('the root cause comes before the split of the card, a decision and a refusa
     ['root-cause-found', 'card-split', 'decision', 'handoff-refused']);
 });
 
+const LEFT_OPEN = ['The Tech writer asked: Which Node version?'];
+
+test('what stood open when docs-only came off is told to the Architect and the Tech lead, and to no other role', () => {
+  const t = cardAtWork();
+  const toldIn = (role, leftOpen) =>
+    orderRound(t.card, { ...PLANS_FIX, role, leftOpen, reviewed: REVIEWER.reviewed }, t.worktree)
+      .order.invocation.retryNotes.filter(({ reason }) => reason === 'left-docs-only');
+  const told = Object.keys(ROLE_SPECS).filter((role) => toldIn(role, LEFT_OPEN).length === 1);
+  assert.deepEqual(told.toSorted(), ['architect', 'tech-lead']);
+  const about = { role: 'architect', task: 'card', round: 1 };
+  for (const open of [LEFT_OPEN, []]) {
+    assert.deepEqual(toldIn('architect', open), [{ reason: 'left-docs-only', to: 'architect', about, open }]);
+  }
+  assert.deepEqual(toldIn('architect', null), []);
+});
+
+test('what stood open when docs-only came off comes after the root cause and before the split of the card', () => {
+  const cardSplit = { pieces: [], criteria: ['C1'], droppedTasks: [] };
+  const step = { ...PLANS_FIX, leftOpen: LEFT_OPEN, cardSplit };
+  const t = cardAtWork();
+  const { retryNotes } = orderRound(t.card, step, t.worktree).order.invocation;
+  assert.deepEqual(retryNotes.map(({ reason }) => reason), ['root-cause-found', 'left-docs-only', 'card-split']);
+});
+
 test('the plan of a bug without a design may name any file', async () => {
   const events = [A_BUG, INVESTIGATED];
   const { result, plan } = await play(cardAtWork(), PLANS_FIX, { events });
