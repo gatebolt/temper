@@ -495,6 +495,6 @@ test('a split that breaks a rule does not say which pieces are planned, so no do
 test('an answer about the whole card that leaves a piece uncovered is not told to cover it in the plan', () => {
   const note: Note = { ...QUESTION, about: { role: 'check', task: 'card', round: 1 } };
   assert.deepEqual(problemsOf(FIRST_PIECE, ANSWER_REPORT, note, SECOND_PLANNED), [
-    'nobody covers C3 of the piece Import, but the question is about the whole card: leave the plan as it is, and put the work in your answer',
+    'nobody covers C3 of the piece Import, but the question is about the whole card: keep what the plan had for it, or else put the plan back as it was, and put that work in your answer',
   ]);
 });

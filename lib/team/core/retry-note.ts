@@ -30,8 +30,7 @@ const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const NO_TEST_CAN_FAIL =
   'what to know: the plan gives this task `- Tests: none`, as no test can fail for it. Your rules say what takes the place of a failing test.';
-const MEET_EACH_CRITERION =
-  'what to do: make the docs meet each of these, as the card words it. This comes on top of your usual job.';
+const MEET_EACH_CRITERION = 'what to do: make the docs meet each of these. This comes on top of your usual job.';
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const FAILED_TRY: Record<FailedTryNote['reason'], { title: string; whatToDo: readonly string[] }> = {
   'handoff-refused': { title: 'Handoff refused:', whatToDo: [] },

@@ -22,7 +22,7 @@ Write the plan at the path your rules give, and commit it. Code reads the task l
 
 Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. A task that only adds tests names them under both. Write `- Tests: none` when no test can fail, as for setup. Except on a chore, another task has tests.
 
-Every task's files come from the design. Every acceptance criterion you plan for has one owner: a task when it needs any code, or the Tech writer when it needs only docs. Your rules show how to give one to the Tech writer. Order the tasks so each one builds on work already done, and the tests pass after each.
+Every task's files come from the design. Every acceptance criterion you plan for goes to tasks or to the Tech writer, never to both. Your rules say which. Order the tasks so each one builds on work already done, and the tests pass after each.
 
 No task is only docs, and your rules say which files are docs. The Tech writer runs after the tasks.
 

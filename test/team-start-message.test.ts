@@ -461,7 +461,7 @@ const DOCS_RULE = [
   '- C3 — README.md — explain how to export to CSV, with an example',
   '```',
   '',
-  'A doc here is *.md or under docs/ or examples/, written as one plain path without spaces. A criterion that needs any code or other file goes to a task, also when that file is only text. Never give one to both. Leave the section out when there is no such criterion.',
+  'A doc here is *.md or under docs/ or examples/, written as one plain path without spaces. A criterion that needs any code or other file goes to a task, also when that file is only text. Leave the section out when there is no such criterion.',
 ].join('\n');
 
 test('the Tech lead is told right after the task lines how to give a criterion to the Tech writer', () => {
@@ -850,7 +850,7 @@ test('a role with an answer has the same starting lines and keys as without, and
 });
 
 const NO_NEW_TASK =
-  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion or file either: leave the plan as it is, and put the work in your answer.';
+  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion or file either, and put that work in your answer.';
 
 const NO_SPLIT =
   'Do not split the card for it either: when you change the plan, give 5 points at most, and leave split out.';

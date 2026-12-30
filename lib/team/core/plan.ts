@@ -45,8 +45,6 @@ export const PLAN_TASK_LINES: readonly string[] = [
   '- Tests: <test file>, <test file>',
   '- Criteria: C1, C2',
 ];
-export const LEAVE_PLAN =
-  'the question is about the whole card: leave the plan as it is, and put the work in your answer';
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
 const MARKUP = /[`*]/g;
@@ -332,6 +330,8 @@ function coverageProblems(covered: readonly string[], { mustCover, note }: PlanA
 
 // An answer about the whole card adds nothing to the plan.
 export function nobodyCovers(what: string, note: Note | null): string {
-  if (isQuestionAboutCard(note)) return `nobody covers ${what}, but ${LEAVE_PLAN}`;
+  if (isQuestionAboutCard(note)) {
+    return `nobody covers ${what}, but the question is about the whole card: keep what the plan had for it, or else put the plan back as it was, and put that work in your answer`;
+  }
   return `nobody covers ${what}: name it in a task, or under "${DOCS_SECTION}" when only docs are needed`;
 }

@@ -372,7 +372,7 @@ test('the Tech writer is told which criteria are theirs, with the file and what 
     'about: tech-writer, the whole card, round 1',
     'criteria:',
     '- C3 — README.md — explain how to export to CSV, with an example',
-    'what to do: make the docs meet each of these, as the card words it. This comes on top of your usual job.',
+    'what to do: make the docs meet each of these. This comes on top of your usual job.',
   ]);
 });
 

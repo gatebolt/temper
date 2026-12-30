@@ -1,5 +1,5 @@
 import { DOCS_SECTION, idsOf, isSameAs } from '../docs-criteria.ts';
-import { LEAVE_PLAN, type Plan, type PlanTask } from '../plan.ts';
+import type { Plan, PlanTask } from '../plan.ts';
 import { isQuestionAboutCard } from '../roles/answer.ts';
 import type { DocsCriterion, Note } from '../types.ts';
 import { finishedTasks, type Progress } from './history.ts';
@@ -27,7 +27,7 @@ function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, pr
   const before = progress.plan?.docsCriteria ?? [];
   const lines = linesOf(id, after.docsCriteria);
   const added = isQuestionAboutCard(note) ? newForWriter(id, lines, before) : [];
-  if (added.length > 0) return added.map((what) => `${what} is new for the Tech writer, but ${LEAVE_PLAN}`);
+  if (added.length > 0) return added.map(newForWriterProblem);
   if (pieces !== null && !isSplitWrong && isAddedForUnplannedPiece(id, lines, before, pieces)) {
     return [`for the Tech writer: ${id} is of a piece that is not planned yet`];
   }
@@ -43,6 +43,10 @@ function ownerProblems(id: string, after: Plan, { note, pieces, isSplitWrong, pr
 function newForWriter(id: string, lines: readonly DocsCriterion[], before: readonly DocsCriterion[]): string[] {
   if (!idsOf(before).includes(id)) return [id];
   return lines.filter((line) => !before.some(isSameAs(line))).map(({ file }) => `${id} — ${file}`);
+}
+
+function newForWriterProblem(what: string): string {
+  return `${what} is new for the Tech writer, but the question is about the whole card: take it out of "${DOCS_SECTION}", and put that work in your answer`;
 }
 
 // A line that the plan had before may stay, also when its piece was taken out since.
