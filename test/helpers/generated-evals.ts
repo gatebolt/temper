@@ -12,5 +12,5 @@ function generateEvals(): string {
   return evals;
 }
 
-// A copy of evals/ with the files that git does not keep.
+// A temp copy, so that tests write nothing into the repo's evals/.
 export const GENERATED_EVALS = generateEvals();

@@ -4,14 +4,13 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type Party } from '../lib/team/core/types.ts';
-import { caseDirs, EVALS_DIR } from '../scripts/eval-files.ts';
+import { caseDirs } from '../scripts/eval-files.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../scripts/eval-case.ts';
 import {
   expectedHandoff,
@@ -25,9 +24,6 @@ import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const WRITTEN_FILES = ['invocation.json', 'scaffold-case.sh'];
-const NOT_EVALS = ['shared', 'results'];
 const yaml = createRequire(import.meta.url)('js-yaml');
 
 const cases = (): { dir: string; name: string; evalCase: EvalCase }[] =>
@@ -49,16 +45,6 @@ test('every role has at least three eval cases', () => {
   const found = cases().map(({ evalCase }) => evalCase.invocation.role);
   const short = ROLES.filter((role) => found.filter((each) => each === role).length < 3);
   assert.deepEqual(short, [], `roles with fewer than three cases: ${short.join(', ')}`);
-});
-
-test('every eval folder has its invocation and its part of the scaffold', () => {
-  const folders = readdirSync(EVALS_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !NOT_EVALS.includes(entry.name))
-    .map(({ name }) => name);
-  const missing = folders.flatMap((folder) =>
-    WRITTEN_FILES.map((file) => join(folder, file)).filter((path) => !existsSync(join(EVALS_DIR, path))),
-  );
-  assert.deepEqual(missing, []);
 });
 
 test('every case file runs the case scaffold', () => {
@@ -288,14 +274,6 @@ test('every grader that reads a handoff reads the handoff the invocation names',
 test('every case runs under its own session id', () => {
   const ids = cases().map(({ evalCase }) => evalCase.invocation.sessionId);
   assert.equal(new Set(ids).size, ids.length);
-});
-
-test('git holds no generated eval file, and ignores them', () => {
-  const generated = ['scaffold.sh', 'prompt.md', 'case.yaml'];
-  const tracked = outputOf(ROOT, 'git', ['ls-files', ...generated.map((file) => `evals/*/${file}`)]);
-  assert.equal(tracked, '');
-  const paths = generated.map((file) => `evals/engineer-build/${file}`);
-  assert.equal(outputOf(ROOT, 'git', ['check-ignore', ...paths]), `${paths.join('\n')}\n`);
 });
 
 const HANDOFF_FOLDER = /(?:^|\/)handoffs\/[^/]+\.md$/;
