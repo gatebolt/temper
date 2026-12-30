@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { withTrailers } from './conventional.ts';
 import type { GitHost } from './githost/github.ts';
-import { userIdentity } from './land.ts';
+import { userIdentity } from './safe-git.ts';
 import { statePaths } from './paths.ts';
 import type { PrRecord } from './prs.ts';
 import { fillFromGithub, scratchGit } from './scratch-gates.ts';

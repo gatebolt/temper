@@ -1,7 +1,6 @@
 import type { Card } from '../board.ts';
 import { withTrailers } from '../conventional.ts';
-import { userIdentity } from '../land.ts';
-import { isTicketBranch, runGit, ticketBranches } from '../safe-git.ts';
+import { isTicketBranch, runGit, ticketBranches, userIdentity } from '../safe-git.ts';
 import { oneLine } from '../watch/text.ts';
 import { isRunBranch } from '../workflow.ts';
 import type { NotTaken } from './card-types.ts';

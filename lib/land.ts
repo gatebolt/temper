@@ -10,7 +10,7 @@ import type { Board, Card } from './board.ts';
 import { statePaths } from './paths.ts';
 import { isNoLongerTeamsDraft, leaveToUserFromNowOn, type PrRecord, type PrStore } from './prs.ts';
 import {
-  distrustedConfig, globalGitConfig, requireRepoPath, safeGit as git, ticketBranches, worktreesDirProblem,
+  distrustedConfig, requireRepoPath, safeGit as git, ticketBranches, userIdentity, worktreesDirProblem,
 } from './safe-git.ts';
 import {
   Aborted, GATES_COMMAND, fillFromGithub, gatesOnMain, newScratchFolder, runGates, scratchGit,
@@ -131,13 +131,6 @@ function gitDirOf(scratch: string) {
     if (!st.isDirectory()) return null;
     return `${st.dev}:${st.ino}\n${readFileSync(path.join(scratch, '.git', 'config'), 'utf8')}`;
   } catch { return null; }
-}
-
-export function userIdentity(clone: string) {
-  const local = (key: string) => { try { return git(clone, ['config', '--local', '--get', key]); } catch { return ''; } };
-  const get = (key: string) => globalGitConfig(key) || local(key);
-  return [['user.name', get('user.name')], ['user.email', get('user.email')]]
-    .filter(([, v]) => v).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 }
 
 export function sectionText(description: string, heading: string) {
