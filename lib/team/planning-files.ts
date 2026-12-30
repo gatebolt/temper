@@ -152,7 +152,8 @@ function readCardPlan(
     ...docsOwnerProblems(plan, { known: criteria, note, pieces, isSplitWrong, progress }),
     ...(pieces === null || isSplitWrong ? [] : pieceTasksProblems(plan, pieces, note)),
   ];
-  return ofSplit.length + problems.length === 0 ? plan : refusedPlan(file, ofSplit, problems);
+  const { tasks, docsCriteria } = plan;
+  return ofSplit.length + problems.length === 0 ? { tasks, docsCriteria } : refusedPlan(file, ofSplit, problems);
 }
 
 function changedPlanProblems(

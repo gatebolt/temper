@@ -521,6 +521,15 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
     });
   }
 
+  test('hears of a bad line for the Tech writer and of what else is wrong at once', async () => {
+    const docs = DOCS_FOR_C2.replace('README.md', 'src/a.ts');
+    const { result } = await playPlan(cardAtWork(), `${docs}\n${planText({ criteria: 'C1', files: `${CODE}, ${TEST}, lib/other.ts` })}`);
+    assert.deepEqual(result, {
+      kind: 'refused',
+      refused: `${planPath('kan-12-export-csv')}: 2 problems: (1) C2: src/a.ts is not a doc, which is *.md or under docs/ or examples/: the section is for docs only; (2) task 1: lib/other.ts is not in the design`,
+    });
+  });
+
   test('may give a criterion to the Tech writer', async () => {
     const { result, plan } = await playPlan(cardAtWork(), `${DOCS_FOR_C2}\n${planText({ criteria: 'C1' })}`);
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
@@ -985,9 +994,9 @@ describe('a card that is split', { concurrency: 4 }, () => {
     ],
   };
   const reportOf = (order) => exampleFor(order, PLANS_PIECE);
-  const planPiece = (t, tasks, { criteria = ['C1', 'C2'], extra = [] } = {}) => {
+  const planPiece = (t, tasks, { criteria = ['C1', 'C2'], extra = [], docs = '' } = {}) => {
     const file = planPath(t.card.slug);
-    const actionsFor = (order) => [...extra, writeFile(file, planOf(...tasks)), commitOnly(file), ...handOver(order, reportOf(order))];
+    const actionsFor = (order) => [...extra, writeFile(file, `${docs}${planOf(...tasks)}`), commitOnly(file), ...handOver(order, reportOf(order))];
     return play(t, NEXT_PIECE, { card: { ...t.card, criteria, designFiles: DESIGN_FOR_BOTH }, ...ONE_PIECE, actionsFor });
   };
 
@@ -1001,6 +1010,14 @@ describe('a card that is split', { concurrency: 4 }, () => {
   test('has the plan of the next piece refused when it does not cover that piece', async () => {
     const { result } = await planPiece(cardAtWork(), [FIRST_OF_TWO, { ...SECOND_TASK, criteria: ['C1'] }]);
     assert.deepEqual(result, { kind: 'refused', refused: inPlanFile(`nobody covers C2 of the piece Rows: ${NOBODY}`) });
+  });
+
+  test('has a bad line for the Tech writer refused once, and not also as a piece that nobody covers', async () => {
+    const { result } = await planPiece(cardAtWork(), [FIRST_OF_TWO], { docs: DOCS_FOR_C2.replace('README.md', 'src/a.ts') });
+    assert.deepEqual(result, {
+      kind: 'refused',
+      refused: inPlanFile('C2: src/a.ts is not a doc, which is *.md or under docs/ or examples/: the section is for docs only'),
+    });
   });
 
   test('has the plan of the next piece refused when the design changed with it', async () => {

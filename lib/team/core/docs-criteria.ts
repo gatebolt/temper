@@ -4,7 +4,8 @@ import { DOC_FILES, isDocFile, isPathInRepo } from './paths.ts';
 import { isMeantAsTaskHeading } from './task-heading.ts';
 import type { DocsCriterion, Refusal, TextFormat } from './types.ts';
 
-export type DocsSection = { docsCriteria: DocsCriterion[]; problems: string[] };
+// `refusedIds` are the criteria that its refused lines name.
+export type DocsSection = { docsCriteria: DocsCriterion[]; problems: string[]; refusedIds: string[] };
 
 export const DOCS_SECTION = '## For the Tech writer';
 export const DOCS_CRITERION: TextFormat = {
@@ -37,6 +38,7 @@ const MARKUP = /[`*]|^_.*_$|^\[.*[\])]$|^<.*>$|^(["']).*\1$/;
 const SEVERAL_PATHS = /[\s,;]/;
 const FOLDER = /\/$|^(?:docs|examples)$/;
 const HORIZONTAL_RULE = /^ *([-*_])(?: *\1){2,}$/;
+const CRITERION_ID = /\bC\d+\b/g;
 const INDENTED = /^\s+\S/;
 const STARTS_WITH_CRITERION = new RegExp(`^C\\d+ +${DASH}`);
 
@@ -77,23 +79,45 @@ export function docsPathProblem(file: string): string | null {
   return isPathInRepo(file) ? null : 'a path from the root of the repo, such as docs/export.md';
 }
 
-// `lines` have no code blocks and no comments. What can be read is given beside the problems, as an accepted plan is
-// read whatever is wrong with its section.
-export function readDocsSection(lines: readonly string[]): DocsSection {
-  const inSection = linesInSection(lines);
-  const read = inSection.filter((line) => !isFencedBlock(line)).map(readLine);
-  const written = read.flatMap((criterion) => ('refused' in criterion ? [] : [criterion]));
-  const docsCriteria = written.filter((criterion, index) => written.findIndex(isSameAs(criterion)) === index);
+// `lines` are the plan without code blocks and comments. An older plan can have text that only looks like the section, so
+// this gives what can be read, whatever is wrong with the rest.
+export function acceptedDocsCriteria(lines: readonly string[]): DocsCriterion[] {
+  const read = linesUnder(lines, (line) => line === DOCS_SECTION).map(readLine);
+  return eachOnce(read.flatMap((criterion) => ('refused' in criterion ? [] : [criterion])));
+}
+
+// `markdownLines` are the whole plan, to find what a code block hides. The lines under a badly written heading are read
+// too, so that all their problems are said at once.
+export function readDocsSection(lines: readonly string[], markdownLines: readonly string[]): DocsSection {
+  const inSection = linesUnder(lines, (line) => MEANT_AS_DOCS_SECTION.test(line));
+  const read = inSection.filter((line) => !isFencedBlock(line)).map((line) => ({ line, criterion: readLine(line) }));
+  const written = read.flatMap(({ criterion }) => ('refused' in criterion ? [] : [criterion]));
+  const refused = read.flatMap(({ line, criterion }) => ('refused' in criterion ? [{ line, ...criterion }] : []));
+  const docsCriteria = eachOnce(written);
   const repeated = docsCriteria.filter((criterion) => written.filter(isSameAs(criterion)).length > 1);
+  const inBlocks = linesInFencedBlocks(aboveFirstTask(markdownLines));
+  // The rules show the section in a code block, and a copy of that hides it whole.
+  const isHidden = !lines.includes(DOCS_SECTION) && inBlocks.some((line) => line.trim() === DOCS_SECTION);
+  const hasCodeBlock = isHidden || inSection.some(isFencedBlock);
   return {
     docsCriteria,
     problems: [
       ...headingProblems(lines, inSection.length > 0),
-      ...(inSection.some(isFencedBlock) ? [IN_CODE_BLOCK] : []),
-      ...read.flatMap((criterion) => ('refused' in criterion ? [criterion.refused] : [])),
+      ...(hasCodeBlock ? [IN_CODE_BLOCK] : []),
+      ...refused.map((line) => line.refused),
       ...repeated.map(({ id, file }) => `for the Tech writer: ${id} — ${file} is there twice`),
     ],
+    refusedIds: [...refused.map(({ line }) => line), ...(hasCodeBlock ? inBlocks : [])].flatMap(idsNamedIn),
   };
+}
+
+function eachOnce(written: readonly DocsCriterion[]): DocsCriterion[] {
+  return written.filter((criterion, index) => written.findIndex(isSameAs(criterion)) === index);
+}
+
+function idsNamedIn(line: string): string[] {
+  const criterion = writtenDocsCriterion(line.trim().replace(LIST_MARKER, ''));
+  return criterion === null ? (line.match(CRITERION_ID) ?? []) : [criterion.id];
 }
 
 export function isSameAs({ id, file }: DocsCriterion): (other: DocsCriterion) => boolean {
@@ -105,21 +129,19 @@ export function idsOf(docsCriteria: readonly DocsCriterion[]): string[] {
   return [...new Set(docsCriteria.map(({ id }) => id))];
 }
 
-// The rules show the section in a code block, and a copy of that would hide it whole.
-export function fencedSectionProblems(markdownLines: readonly string[]): string[] {
-  const firstTask = markdownLines.findIndex(isMeantAsTaskHeading);
-  const aboveTasks = firstTask === -1 ? markdownLines : markdownLines.slice(0, firstTask);
-  return linesInFencedBlocks(aboveTasks).some((line) => line.trim() === DOCS_SECTION) ? [IN_CODE_BLOCK] : [];
+function aboveFirstTask(lines: readonly string[]): readonly string[] {
+  const firstTask = lines.findIndex(isMeantAsTaskHeading);
+  return firstTask === -1 ? lines : lines.slice(0, firstTask);
 }
 
 // An indented line goes on with the line right above it.
-function linesInSection(lines: readonly string[]): string[] {
+function linesUnder(lines: readonly string[], isHeading: (line: string) => boolean): string[] {
   const inSection: string[] = [];
   let isInSection = false;
   let canGoOn = false;
   for (const line of lines) {
     if (endsSection(line)) {
-      isInSection = line === DOCS_SECTION;
+      isInSection = isHeading(line);
       canGoOn = false;
     } else if (HORIZONTAL_RULE.test(line)) {
       canGoOn = false;
@@ -158,7 +180,7 @@ function headingProblems(lines: readonly string[], hasLines: boolean): string[] 
   if (first === -1) return misnamed;
   return [
     ...misnamed,
-    ...(lines.slice(0, first).some(isMeantAsTaskHeading) ? [`"${DOCS_SECTION}" goes above the first task`] : []),
+    ...(aboveFirstTask(lines).length < first ? [`"${DOCS_SECTION}" goes above the first task`] : []),
     ...(lines.includes(DOCS_SECTION, first + 1) ? [`"${DOCS_SECTION}" is there twice`] : []),
     ...(hasLines ? [] : [`"${DOCS_SECTION}" has no line: write one, or leave the section out`]),
   ];

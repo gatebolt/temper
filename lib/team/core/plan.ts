@@ -1,5 +1,5 @@
 import { fileOutsideDesign } from './design.ts';
-import { DOCS_SECTION, fencedSectionProblems, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
+import { acceptedDocsCriteria, DOCS_SECTION, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
 import { DASH, repoPath } from './line-format.ts';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
 import { isQuestionAboutCard } from './roles/answer.ts';
@@ -18,6 +18,9 @@ export type PlanTask = {
 
 export type Plan = { tasks: readonly PlanTask[]; docsCriteria: readonly DocsCriterion[] };
 
+// With what is wrong with its section for the Tech writer. That stops no other check.
+export type ReadPlan = Plan & { section: Pick<DocsSection, 'problems' | 'refusedIds'> };
+
 // Tasks may name any of `criteria`, and together must cover those in `mustCover`.
 type PlanAgainst = {
   cardType: CardType;
@@ -30,7 +33,7 @@ type Section = { n: number; name: string; lines: string[] };
 type ListKey = 'Files' | 'Tests' | 'Criteria';
 type FixedKey = 'Model' | ListKey;
 type Unreadable = { unreadable: readonly string[] };
-type PlanParts = { tasks: readonly PlanTask[]; docs: DocsSection } & Unreadable;
+type ReadTasks = { tasks: readonly PlanTask[] } & Unreadable;
 
 export const MODELS: readonly Model[] = ['Haiku', 'Sonnet', 'Opus'];
 const TASK_HEADING_LINE = '### Task N: <name>';
@@ -53,29 +56,38 @@ const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
 export function readPlan(markdown: string, against: PlanAgainst): Plan | Refusal {
   const plan = readPlanLines(markdown);
   if ('unreadable' in plan) return refusedFor(plan.unreadable);
-  return refusalOf(planProblems(plan, against)) ?? plan;
+  const { tasks, docsCriteria } = plan;
+  return refusalOf(planProblems(plan, against)) ?? { tasks, docsCriteria };
 }
 
 // The card can have changed since a plan was accepted, so it is not held against the card again. An older plan can have
 // text that only looks like the section for the Tech writer, so nothing in that section refuses it.
 export function readAcceptedPlan(markdown: string): Plan | Refusal {
-  const { tasks, docs, unreadable } = readParts(markdown);
-  return refusalOf(unreadable) ?? { tasks, docsCriteria: docs.docsCriteria };
+  const lines = linesOf(markdown);
+  if ('unreadable' in lines) return refusedFor(lines.unreadable);
+  const { tasks, unreadable } = readTasks(lines);
+  return refusalOf(unreadable) ?? { tasks, docsCriteria: acceptedDocsCriteria(lines) };
 }
 
-export function readPlanLines(markdown: string): Plan | Unreadable {
-  const { tasks, docs, unreadable } = readParts(markdown);
-  const problems = [...unreadable, ...docs.problems];
-  return problems.length > 0 ? { unreadable: problems } : { tasks, docsCriteria: docs.docsCriteria };
+export function readPlanLines(markdown: string): ReadPlan | Unreadable {
+  const lines = linesOf(markdown);
+  if ('unreadable' in lines) return lines;
+  const { tasks, unreadable } = readTasks(lines);
+  const { docsCriteria, ...section } = readDocsSection(lines, markdown.split('\n'));
+  return unreadable.length > 0
+    ? { unreadable: [...unreadable, ...section.problems] }
+    : { tasks, docsCriteria, section };
 }
 
-export function planProblems({ tasks, docsCriteria }: Plan, against: PlanAgainst): string[] {
+export function planProblems({ tasks, docsCriteria, section }: ReadPlan, against: PlanAgainst): string[] {
+  const ofTasks = tasks.flatMap(({ criteria }) => criteria);
   return [
+    ...section.problems,
     ...noTestsProblems(tasks, against.cardType),
     ...designProblems(tasks, against.designFiles),
     ...unknownCriterionProblems(tasks, against.criteria),
     ...unknownDocsCriterionProblems(docsCriteria, against.criteria),
-    ...coverageProblems([...tasks.flatMap(({ criteria }) => criteria), ...idsOf(docsCriteria)], against),
+    ...coverageProblems([...ofTasks, ...idsOf(docsCriteria), ...section.refusedIds], against),
   ];
 }
 
@@ -172,17 +184,12 @@ function taskNumbered(wanted: number, tasks: readonly PlanTask[]): PlanTask | un
   return tasks.find(({ n }) => n === wanted);
 }
 
-function readParts(markdown: string): PlanParts {
-  const written = markdown.split('\n');
-  const kept = withoutFencedBlocksOrComments(written);
-  if ('refused' in kept) return { tasks: [], docs: { docsCriteria: [], problems: [] }, unreadable: [kept.refused] };
-  const lines = kept.map((line) => line.trimEnd());
-  const { docsCriteria, problems } = readDocsSection(lines);
-  const fenced = lines.includes(DOCS_SECTION) ? [] : fencedSectionProblems(written);
-  return { ...readTasks(lines), docs: { docsCriteria, problems: [...problems, ...fenced] } };
+function linesOf(markdown: string): string[] | Unreadable {
+  const lines = withoutFencedBlocksOrComments(markdown.split('\n'));
+  return 'refused' in lines ? { unreadable: [lines.refused] } : lines.map((line) => line.trimEnd());
 }
 
-function readTasks(lines: readonly string[]): Omit<PlanParts, 'docs'> {
+function readTasks(lines: readonly string[]): ReadTasks {
   const sections = readSections(lines);
   if ('unreadable' in sections) return { tasks: [], ...sections };
   const read = sections.map(readTask);

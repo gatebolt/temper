@@ -22,6 +22,7 @@ import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+import { withNothingRefused } from './helpers/read-plan.ts';
 
 const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
 
@@ -282,7 +283,9 @@ function whyRefused(dir: string, { progress }: Started, { report, plan }: Work):
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
     (split === null ? null : refusalOf(splitTaskProblems(progress.plan?.tasks ?? [], tasks, split))?.refused) ??
-    (pieces === null ? null : refusalOf(pieceTasksProblems(read, pieces, invocation.note))?.refused) ??
+    (pieces === null
+      ? null
+      : refusalOf(pieceTasksProblems(withNothingRefused(read), pieces, invocation.note))?.refused) ??
     null
   );
 }
@@ -416,6 +419,19 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
       plan: `## For the Tech writer\n\n- C5 — README.md — explain it\n\n${plan}`,
     }),
     refused: `${planOf(FULL_TASK)}: C5 is given to task 3 and to the Tech writer: keep one`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a bad line for the Tech writer and a file outside the design',
+    change: (right) => {
+      const { report, plan } = inPlan('- Criteria: C1, C2, C4', '- Criteria: C1, C2')(right);
+      const outside = plan.replace('- Files: ', '- Files: src/other.js, ');
+      return { report, plan: `## For the Tech writer\n\n- C4 — src/a.js — x\n\n${outside}` };
+    },
+    refused:
+      `${planOf(OVERSIZE)}: 2 problems: ` +
+      '(1) C4: src/a.js is not a doc, which is *.md or under docs/ or examples/: the section is for docs only; ' +
+      '(2) task 1: src/other.js is not in the design',
   },
   {
     dir: OVERSIZE,

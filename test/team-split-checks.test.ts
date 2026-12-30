@@ -9,6 +9,7 @@ import type { SplitPiece } from '../lib/team/core/split.ts';
 import type { DoneHandoff, Fields, Note } from '../lib/team/core/types.ts';
 import { accepted, ANSWER, follow, planWith } from './helpers/follow-card.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
+import { withNothingRefused } from './helpers/read-plan.ts';
 import {
   BOTH_PIECES,
   eventsBefore,
@@ -278,7 +279,7 @@ function problemsWithDocs(after: Plan, handoff: DoneHandoff, note: Note | null, 
   const known = criteriaOfSplit(progress, pieces.split);
   return [
     ...docsOwnerProblems(after, { known, note, pieces, isSplitWrong: false, progress }),
-    ...pieceTasksProblems(after, pieces, note),
+    ...pieceTasksProblems(withNothingRefused(after), pieces, note),
   ];
 }
 

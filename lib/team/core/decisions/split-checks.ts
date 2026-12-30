@@ -1,5 +1,5 @@
 import { idsOf, isSameAs } from '../docs-criteria.ts';
-import { nobodyCovers, refusedFor, type Plan, type PlanTask } from '../plan.ts';
+import { nobodyCovers, refusedFor, type PlanTask, type ReadPlan } from '../plan.ts';
 import { MOST_POINTS, type SplitPiece } from '../split.ts';
 import type { DocsCriterion, DoneHandoff, Note, Refusal } from '../types.ts';
 import { droppedTasks, finishedTasks, startedTasks, type Progress } from './history.ts';
@@ -88,7 +88,11 @@ export function refusedPlan(file: string, ofSplit: readonly string[], problems: 
 }
 
 // A criterion that nobody knows is a problem of the plan already, so a task is judged by its other ones.
-export function pieceTasksProblems({ tasks, docsCriteria }: Plan, pieces: PlannedPieces, note: Note | null): string[] {
+export function pieceTasksProblems(
+  { tasks, docsCriteria, section }: ReadPlan,
+  pieces: PlannedPieces,
+  note: Note | null,
+): string[] {
   const dropped = droppedTasks(pieces.progress.events);
   const known = criteriaOfSplit(pieces.progress, pieces.split);
   const after = tasks
@@ -96,7 +100,7 @@ export function pieceTasksProblems({ tasks, docsCriteria }: Plan, pieces: Planne
     .map((task) => ({ ...task, criteria: task.criteria.filter((id) => known.includes(id)) }));
   const mixed = mixedTasks(after, pieces);
   const owners = tasksThatOwn(after, pieces);
-  const elsewhere = [...mixed.flatMap(criteriaOfTask), ...idsOf(docsCriteria)];
+  const elsewhere = [...mixed.flatMap(criteriaOfTask), ...idsOf(docsCriteria), ...section.refusedIds];
   return [
     ...mixed.map(mixedTaskProblem),
     ...pieces.planned.flatMap((piece) => uncoveredPieceProblem(piece, owners, elsewhere, note) ?? []),
@@ -115,7 +119,7 @@ function mixedTaskProblem({ n, criteria }: PlanTask): string {
   return `task ${n}: its criteria ${criteria.join(', ')} must all be of one piece that is planned by now`;
 }
 
-// `elsewhere` are those of the Tech writer and those of a mixed task, which is a problem already.
+// `elsewhere` are those of the Tech writer, and those of a mixed task or a refused line, which are problems already.
 function uncoveredPieceProblem(
   piece: SplitPiece,
   owners: readonly PlanTask[],

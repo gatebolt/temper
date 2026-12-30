@@ -15,6 +15,7 @@ const AGAINST = {
 } as const satisfies Parameters<typeof readPlan>[1];
 const TASK_LINES = ['- Model: Sonnet — a new module', '- Files: lib/csv.ts', '- Tests: test/csv.test.ts'];
 const TASK_1 = ['### Task 1: write it', ...TASK_LINES, '- Criteria: C1'].join('\n');
+const COVERS_BOTH = TASK_1.replace('C1', 'C1, C2');
 const HEADING = '## For the Tech writer';
 const LINE = '- C2 — ./README.md — explain the export';
 const EXPLAINED: DocsCriterion = { id: 'C2', file: 'README.md', what: 'explain the export' };
@@ -71,7 +72,7 @@ for (const [what, lines, expected] of [
 }
 
 test('a plan without the section gives the Tech writer no criteria', () => {
-  assert.deepEqual(docsCriteriaOf(TASK_1.replace('C1', 'C1, C2')), []);
+  assert.deepEqual(docsCriteriaOf(COVERS_BOTH), []);
 });
 
 test('the section ends at the next heading of its own level or above', () => {
@@ -80,9 +81,8 @@ test('the section ends at the next heading of its own level or above', () => {
 });
 
 test('a section in a comment, or in a code block below a task, is not read', () => {
-  const covered = TASK_1.replace('C1', 'C1, C2');
-  assert.deepEqual(docsCriteriaOf(planOf('<!--', section('- C2'), '-->', covered)), []);
-  assert.deepEqual(docsCriteriaOf(planOf(covered, '```', section('- C2'), '```')), []);
+  assert.deepEqual(docsCriteriaOf(planOf('<!--', section('- C2'), '-->', COVERS_BOTH)), []);
+  assert.deepEqual(docsCriteriaOf(planOf(COVERS_BOTH, '```', section('- C2'), '```')), []);
 });
 
 const SHAPE = 'a line for the Tech writer is "- <criterion> — <doc file> — <what>"';
@@ -164,11 +164,16 @@ for (const [what, markdown, refused, kept] of [
   ],
   [
     'the whole section in a code block, as the rules show it',
-    planOf('```text', section('- C2 — README.md — x'), '```', TASK_1.replace('C1', 'C1, C2')),
+    planOf('```text', section('- C2 — README.md — x'), '```', COVERS_BOTH),
     FENCED,
     [],
   ],
-  ['a line that names no criterion', planOf(section('- docs — a.md — x'), TASK_1), `${SHAPE}: - docs — a.md — x`, []],
+  [
+    'a line that names no criterion',
+    planOf(section('- docs — a.md — x'), COVERS_BOTH),
+    `${SHAPE}: - docs — a.md — x`,
+    [],
+  ],
   [
     'a code file',
     planOf(section('- C2 — src/a.ts — x'), TASK_1),
@@ -207,13 +212,13 @@ for (const [what, markdown, refused, kept] of [
   ],
   [
     'the section with no line',
-    planOf(section(), TASK_1),
+    planOf(section(), COVERS_BOTH),
     `"${HEADING}" has no line: write one, or leave the section out`,
     [],
   ],
   [
     'the section with only a rule',
-    planOf(section('---'), TASK_1),
+    planOf(section('---'), COVERS_BOTH),
     `"${HEADING}" has no line: write one, or leave the section out`,
     [],
   ],
@@ -249,6 +254,56 @@ test('each bad line of the section is listed together with the task lines that c
   const noModel = TASK_1.replace(`${TASK_LINES[0]}\n`, '');
   assert.deepEqual(readPlan(planOf(section('- C2 — README.md', '- C2 — src/a.ts — x'), noModel), AGAINST), {
     refused: `3 problems: (1) task 1 has no "- Model:" line; (2) ${SHAPE}: - C2 — README.md; (3) C2: src/a.ts ${NOT_A_DOC}: the section is for docs only`,
+  });
+});
+
+const THREE = { ...AGAINST, criteria: ['C1', 'C2', 'C3'], mustCover: ['C1', 'C2', 'C3'] };
+const CODE_LINE = '- C2 — src/a.ts — x';
+const CODE_PROBLEM = `C2: src/a.ts ${NOT_A_DOC}: the section is for docs only`;
+
+test('a problem of the section comes first, and hides no other problem of the plan', () => {
+  const outside = { ...THREE, designFiles: ['test/csv.test.ts'] };
+  assert.deepEqual(readPlan(planOf(section(CODE_LINE), TASK_1), outside), {
+    refused: `3 problems: (1) ${CODE_PROBLEM}; (2) task 1: lib/csv.ts is not in the design; (3) nobody covers C3: ${NOBODY}`,
+  });
+});
+
+for (const [what, markdown, refused] of [
+  [
+    'a line for two criteria',
+    planOf(section('- C2, C3 — README.md — x'), TASK_1),
+    `${SHAPE}: - C2, C3 — README.md — x`,
+  ],
+  [
+    'a code block in the section',
+    planOf(section('```', '- C2 — README.md — x', '- C3 — README.md — x', '```'), TASK_1),
+    FENCED,
+  ],
+  [
+    'the whole section in a code block',
+    planOf('```', section('- C2 — README.md — x', '- C3 — README.md — x'), '```', TASK_1),
+    FENCED,
+  ],
+  [
+    'a wrong heading',
+    planOf('### For the Tech writer', '- C2 — README.md — x', '- C3 — README.md — x', TASK_1),
+    `${RIGHT_HEADING}: ### For the Tech writer`,
+  ],
+] satisfies [string, string, string][]) {
+  test(`${what} is one problem, and what it names is not said to be uncovered`, () => {
+    assert.deepEqual(readPlan(markdown, THREE), { refused });
+  });
+}
+
+test('what a refused line only mentions in what to write is still uncovered', () => {
+  assert.deepEqual(readPlan(planOf(section(`${CODE_LINE}, unlike C3`), TASK_1), THREE), {
+    refused: `2 problems: (1) ${CODE_PROBLEM}; (2) nobody covers C3: ${NOBODY}`,
+  });
+});
+
+test('the lines under a wrong heading are read too, so a second problem there is said at once', () => {
+  assert.deepEqual(readPlan(planOf('### For the Tech writer', CODE_LINE, TASK_1), AGAINST), {
+    refused: `2 problems: (1) ${RIGHT_HEADING}: ### For the Tech writer; (2) ${CODE_PROBLEM}`,
   });
 });
 
