@@ -7,3 +7,5 @@ evals/results/
 evals/*/scaffold.sh
 evals/*/prompt.md
 evals/*/case.yaml
+evals/*/graders/handoff-written.md
+evals/*/graders/skill-*.md

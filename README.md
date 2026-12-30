@@ -2131,9 +2131,11 @@ your plan's limits. The evals' sandbox stays on, and nothing on your machine is 
 The report is in `evals/results/`, in a folder named after the time of the run.
 
 Git keeps only what is written by hand: each eval's `invocation.json`,
-`scaffold-case.sh` and graders, and the `scaffold-base.sh` they share. `pnpm evals`
-generates each `prompt.md`, `scaffold.sh` and `case.yaml` in the temporary folder it runs
-from, so a changed brief needs no other step. To read what a role is told in one eval:
+`scaffold-case.sh` and own graders, and the `scaffold-base.sh` they share. `pnpm evals`
+generates the rest in the temporary folder it runs from, so a changed brief needs no
+other step: each `prompt.md`, `scaffold.sh` and `case.yaml`, and the graders that check
+that the handoff was written and that the role loaded its skills. To read what a role is
+told in one eval:
 
 ```
 pnpm evals:prompt engineer-build

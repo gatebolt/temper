@@ -1,8 +1,10 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handoffPathFor } from '../lib/team/core/card-files.ts';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
-import type { Model, Role } from '../lib/team/core/types.ts';
+import type { Invocation, Model, Role } from '../lib/team/core/types.ts';
 import { readEvalCase, type EvalCase } from './eval-case.ts';
 import { scaffoldScript } from './eval-scaffold.ts';
 
@@ -48,7 +50,23 @@ export function writeCaseFiles(evalsDir: string): void {
     writeFileSync(join(dir, 'case.yaml'), caseFile(basename(dir)));
     writeFileSync(join(dir, 'prompt.md'), promptOf(dir));
     writeFileSync(join(dir, 'scaffold.sh'), scaffoldScript(evalsDir, dir, invocation));
+    writeGraders(join(dir, 'graders'), invocation);
   }
+}
+
+function writeGraders(graders: string, invocation: Invocation): void {
+  mkdirSync(graders, { recursive: true });
+  const handoffWritten = ['type: file_exists', `path: ${handoffPathFor(invocation)}`];
+  writeFileSync(join(graders, 'handoff-written.md'), graderOf(handoffWritten));
+  for (const skill of ROLE_SPECS[invocation.role].skills) {
+    const [plugin, name] = skill.split(':');
+    const pattern = `'"content"\\s*:\\s*"Launching skill: (?:${plugin}:)?${name}"'`;
+    writeFileSync(join(graders, `skill-${name}.md`), graderOf(['type: regex', 'target: trace', `pattern: ${pattern}`]));
+  }
+}
+
+function graderOf(lines: string[]): string {
+  return ['---', ...lines, '---', ''].join('\n');
 }
 
 function caseFile(name: string): string {
