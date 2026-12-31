@@ -11,6 +11,7 @@ export const FENCE_PLACEHOLDER = CODE_FENCE;
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
 const STARTS_MARKUP = /[\\[\]`*<]/g;
+const STARTS_BLOCK = /^(?:\d+(?=[.)]\s)|(?=[#>~|+=-]))/;
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
 // Escapes and code spans are matched too, so that a comment opener in one of them stays text.
@@ -22,6 +23,11 @@ type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
 // On one line and with no markup, so that a link or a line in it is not taken for one of temper's own.
 export function asPlainText(text: string): string {
   return oneLine(text).replace(STARTS_MARKUP, '\\$&');
+}
+
+// For a text that stands at the start of a line or a list item, where a heading, a list or a fence could begin.
+export function asPlainLine(text: string): string {
+  return asPlainText(text).replace(STARTS_BLOCK, '$&\\');
 }
 
 export function fencedText(body: string): string {

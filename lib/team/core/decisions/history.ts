@@ -63,10 +63,10 @@ export type PieceDropped = {
 export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
 // A card without this event is a Story.
 export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
+// What the card itself says, before anybody has worked on it. The second kind: it is the second try at a bug.
+export type StartEvent = BuiltAsEvent | { kind: 'fix-did-not-help' };
 export type CardEvent =
-  | BuiltAsEvent
-  // The card is the second try at a bug.
-  | { kind: 'fix-did-not-help' }
+  | StartEvent
   | RoundEvent
   | GateInDoubt
   | LandingFailed

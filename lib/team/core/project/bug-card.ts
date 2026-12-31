@@ -2,7 +2,7 @@
 import { sectionText, withSection } from '../../../description.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { LABEL } from '../../../workflow.ts';
-import { asPlainText, fencedText } from '../markdown.ts';
+import { asPlainLine, asPlainText, fencedText } from '../markdown.ts';
 import { screenshotStarts } from '../roles/qa.ts';
 import { testText } from './e2e-tests.ts';
 import type { Journey } from './journeys.ts';
@@ -114,7 +114,7 @@ function runInWords({ n, row }: TriedRun, linkTo: FailedTest['linkTo']): string 
 export function withLook(description: string, { why, differently }: LookAtFix): string {
   if (description.split('\n').some((line) => line.trim() === WHY_NO_HELP)) return description;
   const written = sectionText(description, EARLIER_TRIES);
-  const look = [WHY_NO_HELP, asPlainText(why), '### What to do differently', asPlainText(differently)];
+  const look = [WHY_NO_HELP, asPlainLine(why), '### What to do differently', asPlainLine(differently)];
   return withSection(description, EARLIER_TRIES, inParagraphs([...(written === '' ? [] : [written]), ...look]));
 }
 

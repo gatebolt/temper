@@ -768,8 +768,9 @@ test('qa-e2e-card has the tests of its card in the file that temper writes', () 
 test('tech-lead-fix-did-not-help has a first fix that git finds by its card, and a bug that is still there', () => {
   const workspace = tempDir('first-fix-');
   outputOf(workspace, 'bash', [join(FIX_DID_NOT_HELP, 'scaffold.sh')]);
-  const firstFix = ['log', '--format=', '--name-only', '--grep', 'Temper-Card: EVAL-71'];
-  assert.equal(outputOf(workspace, 'git', firstFix).trim(), 'src/stats.js');
+  const fixOf = (ticket: string) =>
+    outputOf(workspace, 'git', ['log', '--format=', '--name-only', '--grep', `Temper-Card: ${ticket}$`]).trim();
+  assert.deepEqual([fixOf('EVAL-71'), fixOf('EVAL-7')], ['src/stats.js', '']);
   const greetAda = () => outputOf(workspace, process.execPath, ['src/cli.js', 'Ada']);
   assert.equal(greetAda() + greetAda(), 'Hello, Ada!\n'.repeat(2));
   assert.equal(outputOf(workspace, process.execPath, ['src/stats.js', 'Ada']), 'greeted: 1\n');

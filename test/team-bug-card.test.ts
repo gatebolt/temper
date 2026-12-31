@@ -265,4 +265,16 @@ describe('why the first fix did not help', () => {
     assert.equal(written, `${without}\n\n## Earlier tries\n\n${WRITTEN}`);
     assert.deepEqual(criteriaOf(written), ['C1']);
   });
+
+  for (const start of ['~~~ ', '## Acceptance criteria', '- ~~~ ', '1. ~~~ ', '> ~~~ ', '```'])
+    test(`leaves the criteria readable when its words start with ${start}`, () => {
+      for (const look of [
+        { ...LOOK, why: `${start}the count` },
+        { ...LOOK, differently: start },
+      ]) {
+        const written = withLook(description, look);
+        assert.deepEqual(criteriaOf(written), ['C1'], written);
+        assert.match(sectionIn(written, 'Earlier tries'), /### What to do differently\n\n\S/);
+      }
+    });
 });
