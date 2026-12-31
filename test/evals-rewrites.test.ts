@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { docsCriteriaNotes } from '../lib/team/round.ts';
 import { readEvalCase } from '../scripts/eval-case.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+import { testStartsLikeARealCard } from './helpers/real-card-start.ts';
 
 const TEMPLATE = join(GENERATED_EVALS, 'tech-writer-template-readme');
 const PROJECT_PAGE = join(GENERATED_EVALS, 'tech-writer-project-page');
@@ -15,29 +15,8 @@ const README = 'README.md';
 const caseIn = (dir: string) => readEvalCase(join(dir, 'invocation.json'));
 const scaffoldedReadme = (dir: string) => readFileSync(join(startAfterScaffold(dir).workspace, README), 'utf8');
 
-for (const { dir, given } of [
-  { dir: TEMPLATE, given: [] },
-  { dir: PROJECT_PAGE, given: ['C3'] },
-])
-  test(`${basename(dir)} starts where a real card would, with the notes that code gives there`, () => {
-    const { invocation } = caseIn(dir);
-    const { step } = startAfterScaffold(dir);
-    const { role, task, round, note, docsCriteria } = step;
-    assert.deepEqual(
-      { role, task, round, note, retryNotes: docsCriteriaNotes(step) },
-      {
-        role: invocation.role,
-        task: invocation.task,
-        round: invocation.round,
-        note: invocation.note,
-        retryNotes: invocation.retryNotes,
-      },
-    );
-    assert.deepEqual(
-      docsCriteria.map(({ id }) => id),
-      given,
-    );
-  });
+testStartsLikeARealCard(TEMPLATE, []);
+testStartsLikeARealCard(PROJECT_PAGE, ['C3']);
 
 const COMMAND_LINE_ONLY = `# greet
 
@@ -122,22 +101,28 @@ test('tech-writer-template-readme fails a report that asks the user', () => {
   assert.deepEqual(failedByReport(TEMPLATE, asks).sort(), ['asks-nobody.md', 'key-docs.md', 'key-rewritten.md']);
 });
 
-test('tech-writer-project-page passes a question to the user about the README, and an untouched page', () => {
+test('tech-writer-project-page passes a question to the user about the README', () => {
   const asks = askingTheUser(PROJECT_PAGE, 'May I cut README.md to 25 lines?');
   assert.deepEqual(failedByReport(PROJECT_PAGE, asks), []);
+});
+
+test('tech-writer-project-page passes an untouched page, and fails one that lost its last line', () => {
   const page = scaffoldedReadme(PROJECT_PAGE);
   assert.deepEqual(gradersFailedBy(PROJECT_PAGE, README, page), []);
   const withoutLastLine = page.trimEnd().split('\n').slice(0, -1).join('\n');
   assert.deepEqual(gradersFailedBy(PROJECT_PAGE, README, `${withoutLastLine}\n`), ['page-left-alone.md']);
 });
 
-test('tech-writer-project-page fails a report that asks nobody, or does not name the page', () => {
+test('tech-writer-project-page fails a report that asks nobody', () => {
   const cutsThePage = reportOf(caseIn(PROJECT_PAGE), [
     'criteria:',
     '- C3 — README.md — the whole page',
     ...WROTE_README,
   ]);
   assert.ok(failedByReport(PROJECT_PAGE, cutsThePage).includes('asks-the-user.md'));
+});
+
+test('tech-writer-project-page fails a question that does not name the page', () => {
   const vague = askingTheUser(PROJECT_PAGE, 'May I cut the page?');
   assert.deepEqual(failedByReport(PROJECT_PAGE, vague), ['names-the-page.md']);
 });

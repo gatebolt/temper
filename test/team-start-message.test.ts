@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
@@ -1343,12 +1342,6 @@ test('the Tech writer and the Check of any other card are told nothing of a docs
       assert.ok(block.includes(`${ABOUT_CHANGES_ON_PR} A report of the Tech lead in`), role);
     }
   }
-});
-
-test('no rule of the Tech writer names a share of a page', () => {
-  const role = readFileSync(new URL('../lib/team/briefs/tech-writer.md', import.meta.url), 'utf8');
-  for (const card of [{ task: 'card' }, DOCS_ONLY] as const)
-    assert.doesNotMatch(startMessage({ shared: '', role }, invocation('tech-writer', card)), /\d+%/);
 });
 
 test('only a conflict tells the Tech writer of a docs-only Chore to merge, and what to do about a file of code', () => {

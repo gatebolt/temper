@@ -7,42 +7,21 @@ import { docsOwnerProblems } from '../lib/team/core/decisions/docs-owner-checks.
 import { docsCriterionLine, DOCS_SECTION } from '../lib/team/core/docs-criteria.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { refusalOf } from '../lib/team/core/plan.ts';
-import { docsCriteriaNotes } from '../lib/team/round.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 import { readPlan } from './helpers/read-plan.ts';
+import { testStartsLikeARealCard } from './helpers/real-card-start.ts';
 
 const TECH_LEAD = join(GENERATED_EVALS, 'tech-lead-docs-criterion');
 const TECH_WRITER = join(GENERATED_EVALS, 'tech-writer-given-criterion');
 
 const caseIn = (dir: string) => readEvalCase(join(dir, 'invocation.json'));
 
-for (const { dir, given } of [
-  { dir: TECH_LEAD, given: [] },
-  { dir: TECH_WRITER, given: ['C3'] },
-])
-  test(`${basename(dir)} starts where a real card would, with the notes that code gives there`, () => {
-    const { invocation } = caseIn(dir);
-    const { step } = startAfterScaffold(dir);
-    const { role, task, round, note, docsCriteria } = step;
-    assert.deepEqual(
-      { role, task, round, note, retryNotes: docsCriteriaNotes(step) },
-      {
-        role: invocation.role,
-        task: invocation.task,
-        round: invocation.round,
-        note: invocation.note,
-        retryNotes: invocation.retryNotes,
-      },
-    );
-    assert.deepEqual(
-      docsCriteria.map(({ id }) => id),
-      given,
-    );
-  });
+testStartsLikeARealCard(TECH_LEAD, []);
+testStartsLikeARealCard(TECH_WRITER, ['C3']);
 
 const planTask = (criteria: string) =>
   [
