@@ -135,3 +135,7 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 |---|---|---|---|---|
 | 58 | 0 | `lib/land.ts:1-6` | The header still describes git commands, the mirror and the push, which moved to other files | |
 | 59 | 0 | `lib/team/phase-in-words.ts:12,44`, `lib/team/stop-in-words.ts:14` | "the gates on main" is wrong for a project's ticket, whose base is the project branch (older than this branch) | |
+| 60 | 7 | `lib/team/screenshots-on-disk.ts` | A person's own commit from a clock minutes ahead is the head when QA starts: QA's new files look old, both tries are refused with a wrong reason, and the card is Blocked. It passes with time | |
+| 61 | 7 | `lib/team/core/proof-refusals.ts` | The refusal "fits in no line" doesn't mention `looked at`, which a piece of a loop needs. QA's rules do | |
+| 62 | 7 | `lib/team/core/qa-proof.ts` | `(./long.sh &)` and `nohup x & echo started` still count as ended, so they can prove a pass | |
+| 63 | 7 | `lib/team/core/qa-lines.ts:28` | The same wrong line has two texts, here and in `handoff.ts`; the second can't be reached | |
