@@ -23,6 +23,11 @@ export const QA_LINE: TextFormat = {
     '<id> pass|fail — ran `<command>`, `<command>` — saw <what>, or <id> pass|fail — looked at `<screenshot>` — saw <what>',
   pattern: new RegExp(`^(?<id>\\S+) +(?:${SEEN}|${NOT_RUN})$`),
 };
+// On a QA card, where each line is about one step of a test.
+export const STEP_LINE: TextFormat = {
+  ...QA_LINE,
+  shape: `${QA_LINE.shape}, or <id> not-run — <id of the failed step>`,
+};
 
 export function qaLines(items: readonly string[]): QaLine[] | Refusal {
   const lines: QaLine[] = [];
@@ -60,11 +65,12 @@ export function notRunProblem(lines: readonly QaLine[], ids: readonly string[]):
 }
 
 function isLaterStepOfItsTest({ id, failedStep }: NotRunLine, ids: readonly string[]): boolean {
-  const test = testOfStep(id);
-  return test !== null && test === testOfStep(failedStep) && ids.indexOf(failedStep) < ids.indexOf(id);
+  const test = placeOfStep(id)?.test;
+  return test !== undefined && test === placeOfStep(failedStep)?.test && ids.indexOf(failedStep) < ids.indexOf(id);
 }
 
-function testOfStep(id: string): string | null {
+// Null for a criterion, which is no step of a test.
+export function placeOfStep(id: string): { test: string; step: string } | null {
   const lastDot = id.lastIndexOf('.');
-  return lastDot === -1 ? null : id.slice(0, lastDot);
+  return lastDot === -1 ? null : { test: id.slice(0, lastDot), step: id.slice(lastDot + 1) };
 }

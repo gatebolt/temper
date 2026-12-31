@@ -913,7 +913,7 @@ describe("every role's example handoff is accepted, with a log that matches it",
 
   function whatQaDid(example) {
     if (example.role !== 'qa') return [];
-    const commands = qaLines(example.fields.criteria).flatMap(({ ran }) => ran);
+    const commands = qaLines(example.fields.criteria).flatMap(({ ran = [] }) => ran);
     return [...commands.map(bash), ...screenshotsOf(example).map((file) => edit(write(file, 'pixels')))];
   }
 

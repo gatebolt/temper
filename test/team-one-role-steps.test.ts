@@ -7,13 +7,14 @@ import {
   eventsAtStart,
   isOneRoleCard,
   isOneRoleRun,
+  isQaRun,
   isRunOver,
   needsQaFile,
   routeIn,
 } from '../lib/team/core/decisions/built-as.ts';
 import type { AcceptedRound, CardEvent, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
-import { oneRoleStep } from '../lib/team/core/decisions/one-role-steps.ts';
+import { e2eStep, oneRoleStep } from '../lib/team/core/decisions/one-role-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import { cardStep, NO_NOTE } from '../lib/team/core/decisions/role-step.ts';
 import {
@@ -23,6 +24,7 @@ import {
   notStarted,
   questionForUser,
   stopped,
+  testsFailed,
   withoutBranchChoices,
   worktreeFolderTaken,
 } from '../lib/team/core/decisions/stops.ts';
@@ -30,6 +32,7 @@ import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { clashProblem, whyNotBuildable } from '../lib/team/core/decisions/type-stops.ts';
 import { DESIGN_FILES_HEADING } from '../lib/team/core/design.ts';
 import { projectDesignPath } from '../lib/team/core/card-files.ts';
+import type { Run } from '../lib/team/core/project/run-table.ts';
 import { rulesBlock } from '../lib/team/core/rules.ts';
 import type { NeedsYou } from '../lib/team/core/ticket/needs-you.ts';
 import { progressLines } from '../lib/team/core/ticket/progress.ts';
@@ -48,13 +51,14 @@ const SO_FAR: RoundSoFar = {
   model: 'Opus',
   reason: 'every later step builds on the design',
 };
+const FIELDS = {
+  architect: { design: 'design.md', files: '2' },
+  researcher: { answer: 'Yes.', recommendation: 'One file.', research: 'notes.md' },
+  qa: { result: 'fail', criteria: ['J1.1 fail — ran `x` — saw y'], docs: 'pass — ok', screenshots: 'none' },
+};
 const DESIGNED: CardEvent = { kind: 'round', ...roundOf('architect', 1) };
 
-function roundOf(role: 'architect' | 'researcher', round: number): AcceptedRound {
-  const fields: Fields =
-    role === 'architect'
-      ? { design: 'design.md', files: '2' }
-      : { answer: 'Yes.', recommendation: 'One file.', research: 'notes.md' };
+function roundOf(role: keyof typeof FIELDS, round: number, fields: Fields = FIELDS[role]): AcceptedRound {
   const start = {
     role,
     task: 'card',
@@ -66,8 +70,11 @@ function roundOf(role: 'architect' | 'researcher', round: number): AcceptedRound
   return { handoff, startCommit: commitOf('start'), endCommit: commitOf('end') };
 }
 
-function asked(to: 'user' | 'researcher'): CardEvent & { kind: 'asked' } {
-  const about = { role: 'architect', task: 'card', round: 1, sessionId: sessionOf('s1'), summary: 'Asked.' } as const;
+function asked(
+  to: 'user' | 'researcher' | 'architect',
+  role: 'architect' | 'qa' = 'architect',
+): CardEvent & { kind: 'asked' } {
+  const about = { role, task: 'card', round: 1, sessionId: sessionOf('s1'), summary: 'Asked.' } as const;
   const handoff: QuestionHandoff = { ...about, kind: 'question', to, questions: ['One file, or a database?'] };
   return { kind: 'asked', handoff, soFar: SO_FAR, endCommit: commitOf('asked') };
 }
@@ -114,6 +121,79 @@ describe('the steps of a run without a pull request', () => {
     assert.deepEqual(turnAfter({ plan: null, events: START }, cardStep(START, 'architect', NO_NOTE)), {
       kind: 'end-run',
     });
+  });
+});
+
+describe('the steps of a QA card', () => {
+  const E2E = eventsAtStart({ type: 'qa', labels: [] });
+  const TESTED: CardEvent = { kind: 'round', ...roundOf('qa', 1) };
+  const STOPPED: CardEvent = { kind: 'stopped', soFar: null };
+  const MERGED: CardEvent = { kind: 'base-merged' };
+  const next = (...events: CardEvent[]): Step => nextStep({ plan: null, events: [...E2E, ...events] });
+  const inShort = (...events: CardEvent[]): string => {
+    const step = next(...events);
+    return step.kind === 'run' ? `${step.role} r${step.round}` : step.kind;
+  };
+
+  test('QA tests, and then the run ends', () => {
+    assert.equal(inShort(), 'qa r1');
+    assert.equal(inShort(TESTED), 'end-run');
+    assert.deepEqual(e2eStep([...E2E, TESTED]), { kind: 'end-run' });
+  });
+
+  test('a stop after the report of QA: the base is merged, and QA tests again', () => {
+    assert.equal(inShort(TESTED, STOPPED, { kind: 'retried' }), 'merge-base');
+    assert.equal(inShort(TESTED, STOPPED, { kind: 'retried' }, MERGED), 'qa r2');
+    const again: CardEvent = { kind: 'round', ...roundOf('qa', 2) };
+    assert.equal(inShort(TESTED, STOPPED, { kind: 'retried' }, MERGED, again), 'end-run');
+  });
+
+  test('an answer of the user: the base is merged, and QA goes on in its round', () => {
+    const answer: CardEvent = { kind: 'user-answered', answer: 'One file.', comments: ['c1'] };
+    const events = [asked('user', 'qa'), STOPPED, answer];
+    assert.equal(inShort(asked('user', 'qa')), 'ask-question');
+    assert.equal(inShort(...events), 'merge-base');
+    const step = next(...events, { ...MERGED, intoRound: { from: commitOf('asked'), to: commitOf('merged') } });
+    assert.ok(step.kind === 'run');
+    assert.deepEqual([step.role, step.round, step.soFar], ['qa', 1, SO_FAR]);
+    assert.deepEqual(
+      step.answers.map((said) => 'answer' in said && said.answer),
+      ['One file.'],
+    );
+  });
+
+  test('a question to the Architect is answered with no merge in between', () => {
+    assert.equal(inShort(asked('architect', 'qa')), 'architect r1');
+    const answered: CardEvent = { kind: 'answered', ...roundOf('architect', 1, { answer: 'One file.' }) };
+    assert.equal(inShort(asked('architect', 'qa'), answered), 'qa r1');
+  });
+
+  test('a QA card is built as an e2e test, whatever its labels, and needs the QA file', () => {
+    for (const labels of [[], ['docs-only'], ['designed']]) {
+      const qaCard = { type: 'qa', labels };
+      assert.deepEqual(builtAs(qaCard), { type: 'e2e', docsOnly: false });
+      assert.equal(clashProblem(qaCard), null);
+      assert.equal(isRunOver(qaCard), false);
+    }
+    assert.equal(routeIn(E2E), 'e2e');
+    assert.deepEqual([isOneRoleCard({ type: 'qa' }), isOneRoleRun(E2E), needsQaFile(E2E)], [true, true, true]);
+    assert.deepEqual([isQaRun(E2E), isQaRun(START), isQaRun([])], [true, false, false]);
+  });
+
+  test('PROGRESS says so, and is read back', () => {
+    const now = { kind: 'temper' } as const;
+    const lines = progressLines({ ticket: 'KAN-14', branch: RUN, events: E2E, now, because: 'x', next: 'y' });
+    assert.ok(lines.includes('- temper: builds it as an e2e test'), lines.join('\n'));
+    const read = readProgress(lines);
+    assert.ok(!('refused' in read), JSON.stringify(read));
+    assert.deepEqual(read.events, E2E);
+  });
+
+  test('all four ways on after a failed run are offered', () => {
+    const run: Run = { n: 1, result: 'failed', tests: [], commit: 'a', at: 'b', screenshots: [] };
+    const needs = testsFailed(run, 'project/KAN-1-ship-it');
+    assert.equal(needs.choices.length, 4);
+    assert.deepEqual(withoutBranchChoices(needs), needs);
   });
 });
 

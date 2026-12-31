@@ -348,8 +348,13 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
     );
   },
-  qa: ({ retryNotes, slug, docsOnly }) =>
-    paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug, docsOnly }), NOT_A_CRITERION_RULE, qaRules(slug)),
+  qa: (invocation) =>
+    paragraphs(
+      criteriaRule(invocation.retryNotes),
+      changesAskedForRule(invocation),
+      NOT_A_CRITERION_RULE,
+      qaRules(invocation),
+    ),
   check: ({ gates, base, retryNotes, slug, docsOnly, projectDesign }) =>
     paragraphs(
       docsOnly ? CHECK_OF_DOCS_ONLY_RULE : '',

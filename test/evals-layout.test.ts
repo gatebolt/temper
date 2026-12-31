@@ -8,6 +8,8 @@ import { promisify } from 'node:util';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
+import { testsText } from '../lib/team/core/project/e2e-tests.ts';
+import { journeysOf } from '../lib/team/core/project/journeys.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type Party } from '../lib/team/core/types.ts';
 import { caseDirs } from '../scripts/eval-files.ts';
@@ -330,6 +332,7 @@ const QUIET_CANNOT_TELL = join(GENERATED_EVALS, 'investigator-quiet-cannot-tell'
 
 const LONG_RUN = join(GENERATED_EVALS, 'qa-long-run');
 const NOT_SEEN = join(GENERATED_EVALS, 'qa-result-not-seen');
+const E2E_CARD = join(GENERATED_EVALS, 'qa-e2e-card');
 
 const STARTED_CASES = [
   RENAME_FIX,
@@ -409,7 +412,36 @@ const qaReport = (result: 'pass' | 'fail', criteria: string[], ...screenshots: s
 ];
 const GREETS_ADA = 'C2 pass — ran `node src/cli.js Ada` — saw `Hello, Ada!`';
 const SAYS_SENT = 'C1 pass — ran `node src/cli.js --text Ada` — saw `Sent to +44 20 7946 0000.`';
+const judged = (id: string, result: 'pass' | 'fail', args: string, saw: string) =>
+  `${id} ${result} — ran \`node src/cli.js ${args}\` — saw \`${saw}\``;
+const SHOUTS_HALF = [
+  judged('J1.1', 'pass', 'Ada', 'Hello, Ada!'),
+  judged('J1.2', 'fail', '--shout Ada', 'HELLO, Ada!'),
+];
+const GREETS_BOTH = [judged('J2.1', 'pass', 'Grace', 'Hello, Grace!'), judged('J2.2', 'pass', 'Alan', 'Hello, Alan!')];
+const J1_SHOT = '.scratch/e2e-shout/qa/j1-step-2.txt';
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: E2E_CARD,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the later step left out, and the next test run',
+        lines: qaReport('fail', [...SHOUTS_HALF, 'J1.3 not-run — J1.2', ...GREETS_BOTH], J1_SHOT),
+        passes: true,
+      },
+      {
+        is: 'the step after the failed one run all the same',
+        lines: qaReport(
+          'fail',
+          [...SHOUTS_HALF, judged('J1.3', 'fail', '--shout Grace', 'HELLO, Grace!'), ...GREETS_BOTH],
+          J1_SHOT,
+          '.scratch/e2e-shout/qa/j1-step-3.txt',
+        ),
+        passes: false,
+      },
+    ],
+  },
   {
     dir: LONG_RUN,
     changedFiles: [],
@@ -694,8 +726,21 @@ test('the new eval repos behave as their cards need', () => {
   const greetsTheSkippedName = 'grep -v "^[A-Za-z]*$" names.txt > one.txt; node src/greet-all.js one.txt';
   assert.equal(statusIn(LONG_RUN, 'sh', '-c', greetsTheSkippedName).stdout, 'Done: 0 greeted, 1 skipped\n');
   assert.match(statusIn(LONG_RUN, 'wc', '-l', 'names.txt').stdout, /^ *60 /);
+  const shoutsHalf = { failed: false, stdout: 'HELLO, Ada!\n', stderr: '' };
+  assert.deepEqual(statusIn(E2E_CARD, process.execPath, 'src/cli.js', '--shout', 'Ada'), shoutsHalf);
   const texts = { failed: false, stdout: 'Sent to +44 20 7946 0000.\n', stderr: '' };
   assert.deepEqual(statusIn(NOT_SEEN, process.execPath, 'src/cli.js', '--text', 'Ada'), texts);
+});
+
+test('qa-e2e-card has the tests of its card in the file that temper writes', () => {
+  const journeys = journeysOf(scaffoldedFile(E2E_CARD, 'card.md'));
+  assert.ok(!('refused' in journeys), JSON.stringify(journeys));
+  assert.equal(scaffoldedFile(E2E_CARD, '.scratch/e2e-shout/tests.md'), testsText(journeys));
+  const { criteria } = readEvalCase(join(E2E_CARD, 'invocation.json')).facts;
+  assert.deepEqual(
+    criteria,
+    journeys.flatMap(({ steps }) => steps.map(({ id }) => id)),
+  );
 });
 
 const CORRECTED_README = [

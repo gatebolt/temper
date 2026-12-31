@@ -1,7 +1,7 @@
 import { LABEL } from '../../../workflow.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
-type Route = 'team' | 'bug' | 'docs-only' | 'project-design';
+type Route = 'team' | 'bug' | 'docs-only' | 'project-design' | 'e2e';
 export type Labelled = { type: string | null; labels: readonly string[] };
 
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
@@ -10,11 +10,12 @@ export const STARTED_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore'
 export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 
 // Has its own run, of one role and without a pull request.
-export const isOneRoleCard = ({ type }: Pick<Labelled, 'type'>): boolean => type === 'initiative';
+export const isOneRoleCard = ({ type }: Pick<Labelled, 'type'>): boolean => type === 'initiative' || type === 'qa';
 
 // Null: a type that temper doesn't build.
 export function builtAs(card: Labelled): BuiltAs | null {
   if (card.type === 'initiative') return { type: 'project', docsOnly: false };
+  if (card.type === 'qa') return { type: 'e2e', docsOnly: false };
   const type = TYPES.find((known) => known === card.type);
   if (type === undefined) return null;
   return { type, docsOnly: type === 'chore' && card.labels.includes(LABEL.docsOnly) };
@@ -34,13 +35,17 @@ export function routeIn(events: readonly CardEvent[]): Route {
   const { type, docsOnly } = builtAsIn(events);
   if (docsOnly) return 'docs-only';
   if (type === 'project') return 'project-design';
+  if (type === 'e2e') return 'e2e';
   return type === 'bug' ? 'bug' : 'team';
 }
 
-export const isOneRoleRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'project-design';
+export const isQaRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'e2e';
+
+export const isOneRoleRun = (events: readonly CardEvent[]): boolean =>
+  isQaRun(events) || routeIn(events) === 'project-design';
 
 export const isRunOver = ({ type, labels }: Labelled): boolean =>
-  isOneRoleCard({ type }) && labels.includes(LABEL.designed);
+  type === 'initiative' && labels.includes(LABEL.designed);
 
 export function needsQaFile(events: readonly CardEvent[]): boolean {
   const route = routeIn(events);

@@ -9,6 +9,7 @@ import {
   SPIKE_CHOICES,
   type ClashingType,
 } from './choices.ts';
+import type { BuiltAs } from './history.ts';
 import { WAY_ON } from './ways-on.ts';
 
 type BoardCard = Labelled & { isUnderAnotherCard: boolean; column: string };
@@ -53,10 +54,10 @@ export function typeProblem(card: Labelled): NeedsYou | null {
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
 
-// Null too for a card that typeProblem stops.
+// Null too for a card that typeProblem stops, and for one whose labels change nothing.
 export function clashProblem(card: Labelled): NeedsYou | null {
   const type = builtAs(card)?.type;
-  if (type === undefined || type === 'chore' || type === 'project' || !hasDocsOnly(card)) return null;
+  if (type === undefined || !isClashingType(type) || !hasDocsOnly(card)) return null;
   return {
     happened: `This card has two labels that don't go together. ${MEANS[type]} docs-only means only text may change.`,
     wayOn: WAY_ON.notBuildable,
@@ -77,6 +78,10 @@ export function withoutKnownType(card: Labelled): NeedsYou {
     wayOn: WAY_ON.notBuildable,
     choices: [buildFromReady([step]), BUILD_IT_YOURSELF],
   };
+}
+
+function isClashingType(type: BuiltAs['type']): type is ClashingType {
+  return Object.hasOwn(MEANS, type);
 }
 
 const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);

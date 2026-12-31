@@ -11,6 +11,7 @@ import {
   changedNothing,
   droppedTasks,
   hasDoneCardStep,
+  hasStoppedSinceMerge,
   isBaseMergedAfter,
   isFailing,
   isLater,
@@ -19,7 +20,6 @@ import {
   lastChangeAt,
   lastFailureToFix,
   lastRound,
-  lastStopAt,
   newestDecisionAfter,
   nextRoundNumber,
   openDoubt,
@@ -32,7 +32,7 @@ import {
 import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
-import { oneRoleStep, type EndRun } from './one-role-steps.ts';
+import { e2eStep, oneRoleStep, type EndRun } from './one-role-steps.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
@@ -141,6 +141,8 @@ function stepWithoutPlan(events: Events): Step | null {
   switch (routeIn(events)) {
     case 'project-design':
       return oneRoleStep(events);
+    case 'e2e':
+      return e2eStep(events);
     case 'docs-only':
       return stepOfDocsOnly(events);
     default:
@@ -308,11 +310,6 @@ function checkStep(events: Events): Step | null {
 
 function hasPassedSinceLastChange(events: Events, checked: PlacedRound | null): boolean {
   return checked !== null && checked.at > lastChangeAt(events) && !isFailing(checked.round.handoff);
-}
-
-function hasStoppedSinceMerge(events: Events): boolean {
-  const stoppedAt = lastStopAt(events);
-  return stoppedAt !== -1 && !isBaseMergedAfter(events, stoppedAt);
 }
 
 function engineerStep(

@@ -2,23 +2,34 @@ import { screenshotsDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-format.ts';
 import { fileName, isPathInRepo } from '../paths.ts';
-import { isFailedLine, notRunProblem, QA_LINE, qaLines, type QaLine } from '../qa-lines.ts';
+import { isFailedLine, notRunProblem, placeOfStep, QA_LINE, qaLines, STEP_LINE, type QaLine } from '../qa-lines.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, SessionResult, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
-const DOCS: TextFormat = { shape: 'pass|fail — <what>', pattern: new RegExp(`^(pass|fail) +${DASH} +.+$`) };
+const DOCS: TextFormat = {
+  shape: 'pass|fail — <what>',
+  pattern: new RegExp(`^(?<result>pass|fail) +${DASH} +(?<what>.+)$`),
+};
 const NO_SCREENSHOTS: TextFormat = { shape: 'none', pattern: /^none$/ };
 const SCREENSHOT: TextFormat = { shape: '<file>', pattern: /\S/ };
 
-const KEYS: readonly KeyRule[] = [
+const keysWith = (criterionLine: TextFormat): readonly KeyRule[] => [
   { key: 'result', shape: 'value', required: true, choices: ['pass', 'fail'] },
-  { key: 'criteria', shape: 'list', required: true, itemFormat: QA_LINE },
+  { key: 'criteria', shape: 'list', required: true, itemFormat: criterionLine },
   { key: 'docs', shape: 'value', required: true, valueFormat: DOCS },
   { key: 'screenshots', shape: 'value-or-list', required: true, valueFormat: NO_SCREENSHOTS, itemFormat: SCREENSHOT },
 ];
+const KEYS = keysWith(QA_LINE);
+const KEYS_ON_QA_CARD = keysWith(STEP_LINE);
 
-export function screenshotPrefix(criterionId: string): string {
-  return `${criterionId.toLowerCase()}-`;
+export function screenshotPrefix(id: string): string {
+  const place = placeOfStep(id);
+  return (place === null ? `${id}-` : `${place.test}-step-${place.step}`).toLowerCase();
+}
+
+function isScreenshotOf(id: string, name: string): boolean {
+  const prefix = screenshotPrefix(id);
+  return name.startsWith(prefix) && (placeOfStep(id) === null || /^[.-]/.test(name.slice(prefix.length)));
 }
 
 function idsProblem(lines: readonly QaLine[], ids: readonly string[]): string | null {
@@ -44,8 +55,14 @@ export function qaFailures({ fields }: DoneHandoff): { product: string[]; docs: 
   return { product: itemsOf(fields.criteria).filter(isFailedLine), docs };
 }
 
-function didDocsFail({ docs }: Fields): boolean {
-  return DOCS.pattern.exec(String(docs))?.[1] === 'fail';
+function didDocsFail(fields: Fields): boolean {
+  return whyDocsFailed({ fields }) !== null;
+}
+
+// Null when they passed.
+export function whyDocsFailed({ fields }: Pick<DoneHandoff, 'fields'>): string | null {
+  const read = DOCS.pattern.exec(String(fields.docs))?.groups;
+  return read?.result === 'fail' ? read.what : null;
 }
 
 export function screenshotsIn(result: SessionResult): string[] {
@@ -78,7 +95,7 @@ function screenshotsProblem(
     return `screenshots: ${elsewhere} is not in ${folder}: save every screenshot there, and name it by its path from the top of the worktree`;
   }
   const fileNames = paths.map((path) => fileName(path).toLowerCase());
-  const unshown = failedIds.find((id) => !fileNames.some((name) => name.startsWith(screenshotPrefix(id))));
+  const unshown = failedIds.find((id) => !fileNames.some((name) => isScreenshotOf(id, name)));
   return unshown === undefined
     ? null
     : `screenshots: ${unshown} failed and no file name starts ${screenshotPrefix(unshown)}`;
@@ -112,16 +129,47 @@ const failedHandoff = [
   '',
 ].join('\n');
 
+const failedOnQaCard = [
+  'from: qa',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Ran both tests: the export of J1 has no row for a person without a city, and J2 passes.',
+  'result: fail',
+  'criteria:',
+  '- J1.1 pass — ran `bin/export-csv people.json` — saw `Exported 3 people`',
+  '- J1.2 fail — ran `cat people.csv` — saw two rows below `name,city`, and none for Ann',
+  '- J1.3 not-run — J1.2',
+  '- J2.1 pass — ran `bin/export-csv nobody.json` — saw `Nothing to export`',
+  'docs: pass — README.md describes the export command',
+  'screenshots:',
+  '- .scratch/export-csv/qa/j1-step-2.png',
+  'done',
+  '',
+].join('\n');
+
 export const qa: RoleSpec = {
   role: 'qa',
   skills: [],
   findingPrefix: null,
-  keys: () => KEYS,
+  keys: ({ cardType }) => (cardType === 'e2e' ? KEYS_ON_QA_CARD : KEYS),
   validate,
   examples: [
     {
       text: failedHandoff,
       facts: { ...STORY_FACTS, changedFiles: [], committedFiles: [] },
+      task: 'card',
+      round: 1,
+    },
+    {
+      text: failedOnQaCard,
+      facts: {
+        ...STORY_FACTS,
+        cardType: 'e2e',
+        criteria: ['J1.1', 'J1.2', 'J1.3', 'J2.1'],
+        designFiles: null,
+        changedFiles: [],
+        committedFiles: [],
+      },
       task: 'card',
       round: 1,
     },

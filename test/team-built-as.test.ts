@@ -24,6 +24,7 @@ for (const [what, card, expected] of [
   ['a Chore with the label Docs-Only', labelled('chore', 'Docs-Only'), { type: 'chore', docsOnly: false }],
   ['an Improvement with docs-only', labelled('improvement', 'docs-only'), { type: 'improvement', docsOnly: false }],
   ['an Initiative', labelled('initiative'), { type: 'project', docsOnly: false }],
+  ['a QA card', labelled('qa'), { type: 'e2e', docsOnly: false }],
   ['a Spike', labelled('spike'), null],
   ['an Epic', labelled('epic'), null],
   ['a card with an unknown type', labelled('task'), null],

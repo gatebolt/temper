@@ -4,9 +4,10 @@ import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
-export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project'>;
+export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project' | 'e2e'>;
 
 const READY = `Move the card to ${COLUMN.ready}`;
+const THIS_CARD_READY = `Move this card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
 export const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
 export const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
@@ -89,6 +90,38 @@ export const QA_CHOICES: Choices = [
   },
   { ...waitUntil('the second part of TEMPER-110 is done'), want: 'Wait until temper can run it' },
 ];
+
+export function failedTestsChoices(projectBranch: string): Choices {
+  return [
+    {
+      want: 'Have temper fix it',
+      steps: [
+        `Make a card with the label \`type:bug\` for each failed test, beside this card, in ${COLUMN.ready}`,
+        THIS_CARD_READY,
+      ],
+      then: 'temper fixes the bugs, and then runs all tests of this card again.',
+    },
+    {
+      want: 'Fix it on the project branch',
+      steps: [`Fix it on ${projectBranch}, and push it`, THIS_CARD_READY],
+      then: 'temper runs all tests of this card again.',
+    },
+    {
+      want: 'Go on although it failed',
+      steps: [`Move this card to ${COLUMN.done}`],
+      then: GOES_ON_WITH_PROJECT,
+    },
+    FOR_LATER,
+  ];
+}
+
+export function putTestsRight(card: string): Choice {
+  return {
+    want: 'Put it right',
+    steps: [`On ${card}, put right what the lines above name`, THIS_CARD_READY],
+    then: 'temper runs its tests.',
+  };
+}
 
 const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
   bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },

@@ -19,7 +19,7 @@ export type EvalCase = { invocation: Invocation; facts: CaseFacts };
 
 type Check = { test: Test; is: string };
 
-const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike', 'project'];
+const CARD_TYPES: readonly CardType[] = ['story', 'improvement', 'bug', 'chore', 'spike', 'project', 'e2e'];
 const REVIEW_RANGE = /^\S+\.\.\S+$/;
 
 const orNull =

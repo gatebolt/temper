@@ -1,9 +1,12 @@
-import { screenshotsDir } from './card-files.ts';
+import { screenshotsDir, testsPath } from './card-files.ts';
 import { screenshotPrefix } from './roles/qa.ts';
+import type { Invocation } from './types.ts';
 
 export const LONGEST_QA_COMMAND_MS = 3 * 60 * 60_000;
 
 const SHOWN_CRITERION = 'C2';
+const SHOWN_STEP = 'J1.2';
+const STEP_SHOT = screenshotPrefix(SHOWN_STEP);
 
 const NAME_COMMANDS_RULE =
   "After `ran`, name each command that you judged by, between backticks, exactly as you gave it to Bash: the whole call, pipes included. temper looks each one up in the session's log.";
@@ -12,7 +15,21 @@ const LOOKED_AT_RULE =
   "A command with a backtick or a line break doesn't fit in the line: let it end, save what it printed to a file with the screenshots, and give `looked at` with that file.";
 const SAW_RULE = 'After `saw`, write what was there, word for word when it is short, and never what you expected.';
 
-export function qaRules(slug: string): string {
-  const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`. A text file with what a terminal printed is a screenshot too. A screenshot from an earlier round doesn't count: take it again.`;
-  return [NAME_COMMANDS_RULE, SEEN_TO_THE_END_RULE, LOOKED_AT_RULE, SAW_RULE, shots].join('\n\n');
+const FAILED_CRITERION_SHOT = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
+const FAILED_STEP_SHOT = `A failed step needs a screenshot whose file name starts \`${STEP_SHOT}-\` or is \`${STEP_SHOT}.png\`, when \`${SHOWN_STEP}\` failed.`;
+const TESTS_IN_ORDER_RULE =
+  'Before each test, bring the product to what its `Start:` line says. Do its steps in order, exactly as `Do` says, and compare what you see with `Expect`. When a step fails, leave out the later steps of that test, and give each of them the line `<id> not-run — <id of the failed step>`. Then go on with the next test.';
+const TWO_READINGS_RULE =
+  'Leave the designs under `.scratch/` alone. When a step can be read in two ways, ask the user.';
+
+export function qaRules({ slug, cardType }: Pick<Invocation, 'slug' | 'cardType'>): string {
+  const isQaCard = cardType === 'e2e';
+  const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. ${isQaCard ? FAILED_STEP_SHOT : FAILED_CRITERION_SHOT} A text file with what a terminal printed is a screenshot too. A screenshot from an earlier round doesn't count: take it again.`;
+  const ofQaCard = isQaCard ? e2eRules(slug) : [];
+  return [...ofQaCard, NAME_COMMANDS_RULE, SEEN_TO_THE_END_RULE, LOOKED_AT_RULE, SAW_RULE, shots].join('\n\n');
+}
+
+function e2eRules(slug: string): string[] {
+  const goByFile = `This card is an end-to-end test. Its tests are in \`${testsPath(slug)}\`, as the cards had them when this run began: go by that file, and not by the text on the cards. In its tables, \`\\|\` stands for \`|\`. Where your brief or these rules say criterion, take a step: its id stands before it, such as \`${SHOWN_STEP}\`.`;
+  return [goByFile, TESTS_IN_ORDER_RULE, TWO_READINGS_RULE];
 }

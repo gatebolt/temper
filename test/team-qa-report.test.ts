@@ -8,8 +8,9 @@ import { noteFileText } from '../lib/team/core/note.ts';
 import { qaLines } from '../lib/team/core/qa-lines.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { qaFailures } from '../lib/team/core/roles/qa.ts';
+import { rulesBlock } from '../lib/team/core/rules.ts';
 import { startMessage } from '../lib/team/core/start-message.ts';
-import type { DoneHandoff, Handoff, Invocation, Refusal, RetryNote } from '../lib/team/core/types.ts';
+import type { CardType, DoneHandoff, Handoff, Invocation, Refusal, RetryNote } from '../lib/team/core/types.ts';
 import { follow, oneTask, testedAs } from './helpers/follow-card.ts';
 import { startLines } from './helpers/handoff-text.ts';
 import { reviewInput } from './helpers/review-input.ts';
@@ -257,7 +258,7 @@ const JOURNEYS = ['J1.1', 'J1.2', 'J1.3', 'J2.1'];
 
 test('a step may be not-run after a failed step of the same test', () => {
   const criteria = [stepPasses('J1.1'), stepFails('J1.2'), 'J1.3 not-run — J1.2', stepPasses('J2.1')];
-  const read = report({ result: 'fail', ids: JOURNEYS, criteria, screenshots: [`${SHOTS}j1.2-list.png`] });
+  const read = report({ result: 'fail', ids: JOURNEYS, criteria, screenshots: [`${SHOTS}j1-step-2.png`] });
   assert.ok('kind' in read, JSON.stringify(read));
 });
 
@@ -287,6 +288,44 @@ for (const [what, ids, criteria, wrong] of [
       refused: `qa handoff: criteria: ${wrong} is not-run, but only a step after a failed step of the same test may be: run it, or ask`,
     });
   });
+
+for (const [ids, file, isShown] of [
+  [['J1.1', 'J1.2', 'J1.3'], 'j1-step-3.png', true],
+  [['J1.1', 'J1.2', 'J1.3'], 'j1-step-3-list.png', true],
+  [['J1.1', 'J1.2', 'J1.3'], 'j1-step-30.png', false],
+  [['J1.1', 'J1.2', 'J1.3'], 'j1.3-list.png', false],
+  [['KAN-14.J1.1'], 'KAN-14.J1-step-1.png', true],
+  [['KAN-14.J1.1'], 'j1-step-1.png', false],
+  [['C1', 'C2'], 'c2-list.png', true],
+  [['C1', 'C2'], 'c2.png', false],
+] satisfies [string[], string, boolean][]) {
+  const failed = ids[ids.length - 1];
+  test(`${file} ${isShown ? 'shows' : 'does not show'} that ${failed} failed`, () => {
+    const criteria = [...ids.slice(0, -1).map(stepPasses), stepFails(failed)];
+    const read = report({ result: 'fail', ids, criteria, screenshots: [`${SHOTS}${file}`] });
+    assert.equal('kind' in read, isShown, JSON.stringify(read));
+  });
+}
+
+test('only on a QA card is QA told of not-run, in the shape, the example and the rules', () => {
+  const rulesOn = (cardType: CardType) =>
+    rulesBlock({
+      ...reviewInput('qa'),
+      ...{ note: null, retryNotes: [], notePath: null, ticket: 'KAN-14', slug: 'kan-14-links', task: 'card' },
+      ...{ round: 1, sessionId: 's1', base: 'main', cardType, docsOnly: false, projectDesign: null, gates: [] },
+    } as Invocation);
+  const onQaCard = rulesOn('e2e');
+  assert.ok(onQaCard.includes('saw <what>, or <id> not-run — <id of the failed step>'), onQaCard);
+  assert.ok(onQaCard.includes('- J1.3 not-run — J1.2\n'));
+  assert.ok(onQaCard.includes('- .scratch/export-csv/qa/j1-step-2.png'));
+  assert.match(onQaCard, /Its tests are in `\.scratch\/kan-14-links\/tests\.md`, as the cards had them/);
+  assert.match(
+    onQaCard,
+    /A failed step needs a screenshot whose file name starts `j1-step-2-` or is `j1-step-2\.png`, when `J1\.2` failed\./,
+  );
+  assert.doesNotMatch(onQaCard, /starts with its id and a dash/);
+  assert.doesNotMatch(rulesOn('story'), /not-run|tests\.md|end-to-end/);
+});
 
 const template = (name: string) => readFileSync(new URL(`../lib/team/briefs/${name}.md`, import.meta.url), 'utf8');
 const REFUSED: RetryNote = {

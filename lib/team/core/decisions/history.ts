@@ -305,6 +305,11 @@ export function lastStopAt(events: readonly CardEvent[]): number {
   return events.findLastIndex(({ kind }, at) => kind === 'stopped' && events[at + 1]?.kind !== 'claude-back');
 }
 
+export function hasStoppedSinceMerge(events: readonly CardEvent[]): boolean {
+  const stoppedAt = lastStopAt(events);
+  return stoppedAt !== -1 && !isBaseMergedAfter(events, stoppedAt);
+}
+
 // The Check itself runs after the clear-out, and landing takes its report out.
 export function isScratchClearedForCheck(events: readonly CardEvent[]): boolean {
   return events.findLastIndex(({ kind }) => kind === 'scratch-cleared') > events.findLastIndex(leavesNotes);

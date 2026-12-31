@@ -13,6 +13,7 @@ import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
 import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import type { Run } from '../lib/team/core/project/run-table.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
@@ -867,6 +868,20 @@ const READY_TO_BUILD = { type: 'story', labels: [], isUnderAnotherCard: false, c
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
+const FAILED_TEST = {
+  ...{ id: 'J1', title: 'A click is counted', failedAt: 'step 3', ticket: null },
+  ...{ expected: 'It prints `clicks: 1`', saw: '`clicks: 0`' },
+};
+const PASSED_TEST = { ...FAILED_TEST, id: 'J2', failedAt: null, expected: '', saw: '' };
+const DOCS_FAILED = { ...PASSED_TEST, id: 'docs', title: 'The docs', saw: 'README.md names no port' };
+const runWith = (...tests: Run['tests']): Run => ({
+  n: 2,
+  result: 'failed',
+  tests,
+  commit: '4f2a91c',
+  at: '30 December 2026, 14:05 UTC',
+  screenshots: [],
+});
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
 const WITH_DOCS_ONLY = { labels: ['docs-only'] };
 type StopFunction = Exclude<keyof typeof stops | keyof typeof typeStops, (typeof TEXTS)[number]>;
@@ -902,6 +917,8 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
+  testsFailed: ['ready', [stops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), PROJECT)]],
+  testsUnreadable: ['ready', [stops.testsUnreadable('[KAN-14: QA](https://k.example/14)', 'J1 has no steps')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
     'none',
@@ -962,7 +979,8 @@ test('without a branch on GitHub, each stop still has a choice, and none finishe
   }
 });
 
-const GOES_ON = /goes on|tries again|decides itself|follows/;
+const GOES_ON = /goes on|tries again|decides itself|follows|runs (?:its|all) tests/;
+const TO_READY = /^Move (?:the|this) card to Ready$/;
 const HEADINGS = ['**Card:**', '**What happened:**', '**Built so far:**', '**What you can do:**'];
 const LONG = 'a long line\n'.repeat(2_000);
 
@@ -971,7 +989,9 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
     for (const needs of everyNeed) {
       assert.ok(needs);
       assert.equal(needs.wayOn, wayOn);
-      const goesOnFromReady = needs.choices.some(({ steps, then }) => steps.includes(READY) && GOES_ON.test(then));
+      const goesOnFromReady = needs.choices.some(
+        ({ steps, then }) => steps.some((step) => TO_READY.test(step)) && GOES_ON.test(then),
+      );
       if (wayOn !== 'answer') assert.equal(goesOnFromReady, wayOn === 'ready');
       const takesAnswer = needs.choices.some(({ steps }) => steps.includes(ANSWER_STEP));
       assert.equal(takesAnswer, wayOn === 'answer');
@@ -1219,4 +1239,60 @@ test('a project that cannot go on gives the step that puts it right, and leaves 
     },
     FOR_LATER,
   ]);
+});
+
+const J1_FAILED = 'J1: A click is counted: failed at step 3. Expected: It prints `clicks: 1`. Saw: `clicks: 0`';
+
+for (const [what, run, happened] of [
+  ['a test', runWith(FAILED_TEST, PASSED_TEST), ['1 of 2 tests did not pass', J1_FAILED]],
+  [
+    'a test and the docs',
+    runWith(FAILED_TEST, PASSED_TEST, DOCS_FAILED),
+    ['1 of 2 tests did not pass, and the docs are wrong', J1_FAILED, 'The docs: README.md names no port'],
+  ],
+  ['only the docs', runWith(PASSED_TEST, DOCS_FAILED), ['the docs are wrong', 'The docs: README.md names no port']],
+] satisfies [string, Run, string[]][]) {
+  test(`a failed run of a QA card says what failed: ${what}`, () => {
+    const [first, ...details] = happened;
+    const again = 'temper runs all tests of this card again.';
+    const readyAgain = 'Move this card to Ready';
+    assert.deepEqual(stops.testsFailed(run, PROJECT), {
+      happened: `Run 2 failed: ${first}:\n${fenced(...details)}`,
+      wayOn: 'ready',
+      choices: [
+        {
+          want: 'Have temper fix it',
+          steps: ['Make a card with the label `type:bug` for each failed test, beside this card, in Ready', readyAgain],
+          then: 'temper fixes the bugs, and then runs all tests of this card again.',
+        },
+        { want: 'Fix it on the project branch', steps: [`Fix it on ${PROJECT}, and push it`, readyAgain], then: again },
+        {
+          want: 'Go on although it failed',
+          steps: ['Move this card to Done'],
+          then: 'temper goes on with the project.',
+        },
+        FOR_LATER,
+      ],
+    });
+  });
+}
+
+test('what QA saw is cut to size in what a failed run says', () => {
+  const { happened } = stops.testsFailed(runWith({ ...FAILED_TEST, saw: 'x'.repeat(5_000) }), PROJECT);
+  assert.ok(happened.includes(`Saw: ${'x'.repeat(300)}…\n`));
+});
+
+test('tests that cannot be read name their card, and what is wrong there', () => {
+  const card = '[KAN-14: QA of Links](https://k.example/14)';
+  assert.deepEqual(stops.testsUnreadable(card, 'J1 has no steps in its table'), {
+    happened: `temper cannot read the tests on ${card}:\n${fenced('J1 has no steps in its table')}`,
+    wayOn: 'ready',
+    choices: [
+      {
+        want: 'Put it right',
+        steps: [`On ${card}, put right what the lines above name`, 'Move this card to Ready'],
+        then: 'temper runs its tests.',
+      },
+    ],
+  });
 });

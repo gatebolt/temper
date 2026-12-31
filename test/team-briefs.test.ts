@@ -111,6 +111,8 @@ const PLACEHOLDER = /<[a-z]>/g;
 const REAL_PREFIX_HEADS = PREFIX_HEADS.map(
   (head) => new RegExp(`^${escapedForRegExp(head).replace(PLACEHOLDER, '(?:<[a-z]>|\\d+)')}$`),
 );
+// A line in each test of a QA card, and no note.
+const START_OF_TEST = 'Start:';
 
 function mentions(text: string, pattern: RegExp): string[] {
   return [...text.matchAll(pattern)].map(([, name]) => name);
@@ -259,7 +261,8 @@ test('a start message names only real note prefixes', () => {
     for (const context of contextsOf(role)) {
       const standing = context.retryNotes.map((note) => retryNoteText(note).split('\n')[0]);
       const unknown = typedPrefixes(messageFor(role, context)).filter(
-        (text) => !standing.includes(text) && !REAL_PREFIX_HEADS.some((head) => head.test(text)),
+        (text) =>
+          text !== START_OF_TEST && !standing.includes(text) && !REAL_PREFIX_HEADS.some((head) => head.test(text)),
       );
       assert.deepEqual(unknown, [], `${role} names a note prefix that does not exist`);
     }
