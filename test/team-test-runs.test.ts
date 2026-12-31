@@ -36,9 +36,14 @@ const LISTED = [
   'make check-a | tail -5',
   'cd web && make check-a 2>&1',
   'temper status; make check-a',
+  'cd web && \\\n make check-a',
+  'make \\\n check-a',
+  'cd web && \\\n pnpm typecheck',
+  'pnpm \\\n typecheck',
+  'node check.js --check test/a.test.ts',
 ];
 for (const command of LISTED) {
-  test(`a test run: ${command}`, () => assert.equal(runsOf(command).length, 1));
+  test(`a test run: ${JSON.stringify(command)}`, () => assert.equal(runsOf(command).length, 1));
 }
 
 const LEFT_OUT = [
@@ -58,10 +63,24 @@ const LEFT_OUT = [
   'uv run ruff check test/a.test.ts',
   'bash -c "cat test/a.test.ts"',
   'prettier --write test/a.test.ts',
+  'git status && \\\n git add test/a.test.ts',
+  'git diff && \\\n cat test/a.test.ts',
+  'nl -ba test/a.test.ts',
+  'cmp test/a.test.ts b.ts',
+  'jq -Rs . test/a.test.ts',
+  'perl -pi -e s/a/b/ test/a.test.ts',
+  'ln -s test/a.test.ts b.ts',
+  'basename test/a.test.ts',
+  'dirname test/a.test.ts',
+  'shasum test/a.test.ts',
+  'read -r file test/a.test.ts',
+  'temper-board comment "see test/a.test.ts"',
+  'node --check test/a.test.ts',
+  'node --no-warnings -c test/a.test.ts',
   "cat > notes.md <<'EOF'\nnode check.js test/a.test.ts\nEOF",
 ];
 for (const command of LEFT_OUT) {
-  test(`not a test run: ${command}`, () => assert.deepEqual(runsOf(command), []));
+  test(`not a test run: ${JSON.stringify(command)}`, () => assert.deepEqual(runsOf(command), []));
 }
 
 test('a proof command or gate is found whatever folder either of them names', () => {
@@ -70,6 +89,43 @@ test('a proof command or gate is found whatever folder either of them names', ()
     assert.equal(runsOf(command, known).length, 1, command);
   }
   assert.deepEqual(runsOf('cd web && ls', known), []);
+});
+
+const SAME_COMMAND = [
+  ['pnpm typecheck', 'pnpm run typecheck', 'pnpm --silent typecheck', 'pnpm run -s typecheck'],
+  ['npm run typecheck', 'npm run-script typecheck', 'npm --silent run typecheck'],
+  ['yarn typecheck', 'yarn run typecheck', 'yarn -s typecheck'],
+  ['pnpm -F web typecheck', 'pnpm -F web run typecheck', 'pnpm run -F web typecheck'],
+  ['yarn workspace web typecheck', 'yarn workspace web run typecheck'],
+];
+for (const spellings of SAME_COMMAND) {
+  test(`a gate is found in each spelling of: ${spellings[0]}`, () => {
+    for (const gate of spellings) {
+      for (const command of spellings)
+        assert.equal(runsOf(command, { gates: [gate] }).length, 1, `${gate}: ${command}`);
+    }
+  });
+}
+
+const OTHER_COMMANDS = [
+  ['pnpm typecheck', 'pnpm lint'],
+  ['pnpm typecheck', 'pnpm -F web typecheck'],
+  ['pnpm -F api typecheck', 'pnpm -F web typecheck'],
+  ['pnpm typecheck', 'yarn typecheck'],
+  ['npm run ci', 'npm ci'],
+  ['bun run build', 'bun build'],
+];
+for (const [gate, command] of OTHER_COMMANDS) {
+  test(`the gate ${gate} is another command than: ${command}`, () => {
+    assert.deepEqual(runsOf(command, { gates: [gate] }), []);
+    assert.deepEqual(runsOf(gate, { gates: [command] }), []);
+  });
+}
+
+test('a line break that a quoted word means stays in it', () => {
+  const known = { proofCommands: ["make check NAME='one\ntwo'"] };
+  assert.equal(runsOf("make check NAME='one\ntwo' | tail", known).length, 1);
+  assert.deepEqual(runsOf("make check NAME='onetwo'", known), []);
 });
 
 test('a gate of several commands is run by all of them in order, not by one alone', () => {

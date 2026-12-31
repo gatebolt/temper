@@ -1,4 +1,10 @@
-import { runsATest, simpleCommandsIn, startedCommands, type StartedCommand } from '../../test-commands.ts';
+import {
+  inOneSpelling,
+  runsATest,
+  simpleCommandsIn,
+  startedCommands,
+  type StartedCommand,
+} from '../../test-commands.ts';
 import type { LoggedCommand, LoggedExit } from './logged-commands.ts';
 import { hidesItsResult } from './own-result.ts';
 import { testFilesIn } from './proof.ts';
@@ -19,8 +25,8 @@ type Known = {
 // Naming a test file proves no test run for these, nor for a package script of the same name.
 const HANDLES_FILES_WITHOUT_RUNNING_THEM = new Set(
   [
-    'git gh cat head tail less wc ls stat file find grep rg sort diff echo printf',
-    'sed awk tee touch cp mv rm mkdir chmod',
+    'git gh temper-board cat nl head tail less wc ls stat file find grep rg jq sort diff cmp shasum',
+    'read echo printf basename dirname sed awk perl tee touch cp mv ln rm mkdir chmod',
     'lint format eslint oxlint biome prettier tsc ruff black mypy rubocop gofmt',
     'for case test [ [[',
   ].flatMap((programs) => programs.split(' ')),
@@ -44,14 +50,16 @@ function testRunRule({ testFiles, proofCommands, gates, worktree }: Known): (com
 }
 
 // The folder doesn't count: a call starts in the folder an earlier `cd` went to, which its text does not name.
-function withoutFolders(written: string): string[][] {
-  return simpleCommandsIn(written).filter(([program]) => program !== 'cd');
+function withoutFolders(written: string): (readonly string[])[] {
+  return simpleCommandsIn(written)
+    .filter(([program]) => program !== 'cd')
+    .map(inOneSpelling);
 }
 
-function startsAllInOrder(started: readonly StartedCommand[], parts: readonly string[][]): boolean {
+function startsAllInOrder(started: readonly StartedCommand[], parts: readonly (readonly string[])[]): boolean {
   const missing = [...parts];
   for (const { words } of started) {
-    if (missing.length && beginsWith(words, missing[0])) missing.shift();
+    if (missing.length && beginsWith(inOneSpelling(words), missing[0])) missing.shift();
   }
   return parts.length > 0 && !missing.length;
 }
@@ -60,8 +68,16 @@ function beginsWith(words: readonly string[], start: readonly string[]): boolean
   return start.every((word, index) => word === words[index]);
 }
 
-function mayRunItsFiles({ program, startsAnother }: StartedCommand): boolean {
-  return !startsAnother && !HANDLES_FILES_WITHOUT_RUNNING_THEM.has(program);
+function mayRunItsFiles(started: StartedCommand): boolean {
+  const { program, startsAnother } = started;
+  return !startsAnother && !HANDLES_FILES_WITHOUT_RUNNING_THEM.has(program) && !onlyChecksSyntax(started);
+}
+
+// Node's own flags stand before the script: those after it are the script's.
+function onlyChecksSyntax({ program, words }: StartedCommand): boolean {
+  const args = words.slice(1);
+  const script = args.findIndex((arg) => !arg.startsWith('-'));
+  return program === 'node' && args.slice(0, script).some((arg) => arg === '-c' || arg === '--check');
 }
 
 function asTestRun({ startedAt, command, exit }: LoggedCommand): TestRun {

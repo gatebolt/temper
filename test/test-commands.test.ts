@@ -15,6 +15,14 @@ const STARTS_A_TEST = [
   'uv run pytest -q',
   'temper status; npm test',
   'bash -c "temper status; npm test"',
+  'cd web && \\\n  npm test',
+  'cd web && \\\nnpm test',
+  'CI=1 \\\n npx vitest run',
+  'timeout 600 \\\n npm test',
+  'npx \\\n vitest run',
+  "bash -c 'npx \\\n vitest run'",
+  'npm\\\n test',
+  'uv run --frozen pytest -q',
 ];
 
 const STARTS_NO_TEST = [
@@ -29,12 +37,13 @@ const STARTS_NO_TEST = [
   'npx temper',
   'node bin/temper.js',
   'bash npm test',
+  'uv run --frozen ruff check',
 ];
 
 for (const command of STARTS_A_TEST) {
-  test(`a test is started by: ${command}`, () => assert.equal(runsATest(command), true));
+  test(`a test is started by: ${JSON.stringify(command)}`, () => assert.equal(runsATest(command), true));
 }
 
 for (const command of STARTS_NO_TEST) {
-  test(`no test is started by: ${command}`, () => assert.equal(runsATest(command), false));
+  test(`no test is started by: ${JSON.stringify(command)}`, () => assert.equal(runsATest(command), false));
 }
