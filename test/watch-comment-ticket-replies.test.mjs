@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
+import { writePause } from '../lib/vm/pause.ts';
 import { HANG } from './helpers/build-rig.mjs';
 import { callsToGh, moveToOtherProject, restart, setPullRequest } from './helpers/finished-project.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
@@ -10,6 +11,7 @@ import {
 } from './helpers/project-comments.mjs';
 import { isLetGo, poll, polls, pollUntil } from './helpers/qa-card.mjs';
 import { stopWatchers } from './helpers/team-watcher.mjs';
+import { fake } from './helpers/watch-setup.mjs';
 
 const ONE_RUN = ['Run 1: passed'];
 
@@ -23,7 +25,7 @@ describe('no second ticket is made', { concurrency: 1 }, () => {
       await untilSaid(t, 'stopped');
       await starting(t);
       const [before, after] = await nothingMoreHappens(t, () => said(t));
-      assert.deepEqual([before, after.moments], [after, ['seen', 'stopped']]);
+      assert.deepEqual([before, after.moments], [after, ['made', 'stopped']]);
     });
   }
 
@@ -36,7 +38,7 @@ describe('no second ticket is made', { concurrency: 1 }, () => {
     await polls(t, 2);
     restart(t);
     await polls(t, 3);
-    assert.deepEqual(said(t), { tickets: [], moments: ['seen'], onSmall: [] });
+    assert.deepEqual(said(t), { tickets: [], moments: ['made'], onSmall: [] });
   });
 
   test('when the user closes it by hand, and the pull request says that nothing was changed', async () => {
@@ -47,7 +49,7 @@ describe('no second ticket is made', { concurrency: 1 }, () => {
     await untilSaid(t, 'ready');
     assert.match(replyAt(t, 'ready'), /is Done, and nothing was changed for it\.\n/);
     await polls(t, 3);
-    assert.deepEqual(said(t), { tickets: [TICKET], moments: ['seen', 'stopped', 'ready'], onSmall: [] });
+    assert.deepEqual(said(t), { tickets: [TICKET], moments: ['made', 'stopped', 'ready'], onSmall: [] });
   });
 
   test('when the user moves it to another project, and nothing more is said about it here', async () => {
@@ -58,7 +60,7 @@ describe('no second ticket is made', { concurrency: 1 }, () => {
     await t.move(TICKET, 'Done');
     restart(t);
     await polls(t, 4);
-    assert.deepEqual(said(t), { tickets: [TICKET], moments: ['seen', 'stopped'], onSmall: [] });
+    assert.deepEqual(said(t), { tickets: [TICKET], moments: ['made', 'stopped'], onSmall: [] });
   });
 
   test('when the user moves it to Backlog, where it stays as it is', async () => {
@@ -74,7 +76,7 @@ describe('no second ticket is made', { concurrency: 1 }, () => {
   test('when the comment is edited or deleted', async () => {
     const t = await readyByHand({ [`${TICKET} ${LEAD}`]: [[HANG]] });
     writes(t, 7, WANTS);
-    await untilSaid(t, 'seen');
+    await untilSaid(t, 'made');
     const [{ description }] = ticketsOf(t);
     editsComment(t, 7, 'Something else');
     await polls(t, 3);
@@ -93,7 +95,7 @@ describe('a comment that asks for nothing', { concurrency: 1 }, () => {
     await untilSaid(t, 'ready');
     await untilReady(t);
     assert.match(replyAt(t, 'ready'), /nothing was changed for it\. You only say that the export works well\./);
-    assert.deepEqual([rolesOn(t), runsOfLastQa(t), momentsOn(t)], [[LEAD], ONE_RUN, ['seen', 'ready']]);
+    assert.deepEqual([rolesOn(t), runsOfLastQa(t), momentsOn(t)], [[LEAD], ONE_RUN, ['made', 'ready']]);
     assert.ok(!t.comments('lastQa').some((text) => text.includes('run again after')));
   });
 
@@ -108,7 +110,7 @@ describe('a comment that asks for nothing', { concurrency: 1 }, () => {
     await doneByUser(t, TICKET, 43);
     await untilSaid(t, 'ready', { times: 2 });
     await polls(t, 3);
-    assert.deepEqual(momentsOn(t), ['seen', 'ready', 'read', 'ready']);
+    assert.deepEqual(momentsOn(t), ['made', 'ready', 'read', 'ready']);
     assert.match(replyAt(t, 'ready'), /is in the project now\./);
   });
 });
@@ -124,7 +126,7 @@ describe('a ticket that needs the user', { concurrency: 1 }, () => {
     await untilSaid(t, 'stopped', { times: 2 });
     assert.match(replyAt(t, 'stopped'), /I need an answer from you: Which file\? Answer on /);
     await polls(t, 3);
-    assert.deepEqual(momentsOn(t), ['seen', 'stopped', 'stopped']);
+    assert.deepEqual(momentsOn(t), ['made', 'stopped', 'stopped']);
   });
 
   test('of a failed install only the card says what is wrong', async () => {
@@ -143,12 +145,30 @@ test('a ticket that the user moves to Done while its pull request is open: what 
   await untilSaid(t, 'read');
   await doneByUser(t, TICKET, 43, 'OPEN');
   await polls(t, 4);
-  assert.deepEqual(momentsOn(t), ['seen', 'read']);
+  assert.deepEqual(momentsOn(t), ['made', 'read']);
   const readsOfComments = () => callsToGh(t).filter(([, route]) => route.startsWith('repos/o/app/issues/')).length;
   const before = readsOfComments();
   await polls(t, 2);
   assert.equal(readsOfComments(), before);
   setPullRequest(t, 43, { state: 'MERGED' });
   await untilSaid(t, 'ready');
-  assert.match(replyAt(t, 'ready'), /is in the project now\./);
+  const { url } = fake;
+  const qaCard = `[KAN-3: Test the project](${url}/dashboard/workspace/ws1/project/${t.kan.project.id}/task/${t.tasks.lastQa.id})`;
+  assert.ok(replyAt(t, 'ready').includes(`is in the project now. ${qaCard} stays in Done, as you moved it there, so the e2e tests don't run again. ` +
+    'To run them, move that card to Ready.\n'), replyAt(t, 'ready'));
+});
+
+test('a ticket whose reply fails does not keep the next one from its own', async () => {
+  const t = await readyByHand();
+  writePause(t.home, 'user');
+  for (const id of [7, 8]) {
+    writes(t, id, WANTS);
+    await untilSaid(t, 'made', { times: id - 6 });
+  }
+  const { description } = await t.card(TICKET);
+  await t.kan.board.updateCard(t.tasks[TICKET].id, { description: `PR: https://github.com/o/app/pull/999\n\n${description}` });
+  await t.move(TICKET, 'Done');
+  await t.move('KAN-5', 'Done');
+  await untilSaid(t, 'ready');
+  assert.match(replyAt(t, 'ready'), /<!-- temper:pr-reply ready comment-8 -->$/);
 });

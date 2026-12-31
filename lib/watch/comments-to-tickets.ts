@@ -1,10 +1,10 @@
 import type { Card } from '../board.ts';
 import { numberInPrLine } from '../pr-line.ts';
 import { prStore } from '../prs.ts';
+import { answeredByTeam } from '../team/core/decisions/comment-round.ts';
 import { askedOn, commentTicketText, forOneTicket } from '../team/core/project/comment-ticket.ts';
 import { ticketsBelow } from '../team/core/project/tree.ts';
-import { namedInReplies } from '../team/core/pull-request/new-comments.ts';
-import { isByTemper } from '../team/core/pull-request/reply-mark.ts';
+import { newComments } from '../team/core/pull-request/new-comments.ts';
 import type { PrComment } from '../team/core/types.ts';
 import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards.ts';
 import { redactedComments } from '../team/pull-request-replies.ts';
@@ -16,38 +16,59 @@ import { conversationOf } from './pr-comments.ts';
 import { projectBranchOf } from './project-branch.ts';
 import { isProjectToFollow } from './project-upkeep.ts';
 import { listAgain, refresh } from './sub-tickets.ts';
+import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
-type OnProject = { o: CycleOptions; m: Memo; ctx: Ctx; initiative: Card };
+// Of one Initiative in this poll. `lastPullRequest`: the one that was read. `failures`: why comments can be unread, or
+// without a ticket.
+type Dealing = { lastPullRequest: number | null; failures: string[] };
+export type DealtWith = ReadonlyMap<string, Readonly<Dealing>>;
+type OnProject = { o: CycleOptions; m: Memo; ctx: Ctx; initiative: Card; dealing: Dealing };
 // `cardId`: the Initiative for the last pull request, and the ticket for a small one. `updatedAt`: when GitHub has said
 // it already.
 type PullToRead = { cardId: string; number: number; url: string; updatedAt?: string };
 
 // What people write on the last pull request of a project, and on its small ones that are merged, becomes tickets of the
-// project. An open small one has a team that reads its comments.
-export async function commentsToTickets(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
+// project. An open small one has a team that reads its comments. Gives how far it came, by the id of the Initiative.
+export async function commentsToTickets(o: CycleOptions, m: Memo, ctx: Ctx): Promise<DealtWith> {
+  const dealtWith = new Map<string, Dealing>();
+  const prs = prStore(o.paths.prs);
   for (const initiative of ctx.cards.filter((card) => isProjectToFollow(card, ctx.cards))) {
-    if (o.signal?.aborted) return;
-    await readProject({ o, m, ctx, initiative });
+    if (o.signal?.aborted) break;
+    const last = prs.get(initiative.id);
+    const dealing: Dealing = { lastPullRequest: last?.number ?? null, failures: [] };
+    await readProject({ o, m, ctx, initiative, dealing }, last);
+    dealtWith.set(initiative.id, dealing);
   }
+  return dealtWith;
 }
 
-// Each part is on its own, so that one that fails doesn't keep the others from their turn.
-async function readProject(on: OnProject): Promise<void> {
-  const last = prStore(on.o.paths.prs).get(on.initiative.id);
+async function readProject(on: OnProject, last: PullToRead | null): Promise<void> {
   const small = finishedPulls(on);
   const pulls = [...(last === null ? [] : [last]), ...small];
   // Before anything is asked of GitHub: nothing else finishes them.
   await finishHalfMade(on, new Set(pulls.map(({ number }) => number)));
-  if (last !== null) await apart(on, on.initiative, () => readPull(on, last));
+  if (last !== null) await dealWith(on, () => readPull(on, last));
   if (small.length === 0) return;
-  await apart(on, on.initiative, async () => {
-    for (const pull of mergedOnes(on, small)) await apart(on, on.initiative, () => readPull(on, pull));
+  await dealWith(on, async () => {
+    for (const pull of mergedOnes(on, small)) await dealWith(on, () => readPull(on, pull));
   });
 }
 
+// On its own, so that one that fails doesn't keep the others from their turn.
 const apart = ({ o }: OnProject, card: Card, work: () => Promise<void>): Promise<boolean> =>
   onCard(o, card.ticket, () => unlessItFails(o, card, work));
+
+async function dealWith(on: OnProject, work: () => Promise<void>, card = on.initiative): Promise<void> {
+  await apart(on, card, async () => {
+    try {
+      await work();
+    } catch (err) {
+      on.dealing.failures.push(firstLine(err));
+      throw err;
+    }
+  });
+}
 
 function finishedPulls({ ctx, initiative }: OnProject): PullToRead[] {
   const { repo } = ctx.host;
@@ -75,7 +96,7 @@ async function finishHalfMade(on: OnProject, numbers: ReadonlySet<number>): Prom
     (card) => mayBeHalfMade(card) && !m.wholeCommentTickets.has(card.id) && isOfProject(card),
   );
   for (const ticket of halfMade) {
-    await apart(on, ticket, () => makeWhole(on, { ...ticket, isIt: ({ id }) => id === ticket.id }));
+    await dealWith(on, () => makeWhole(on, { ...ticket, isIt: ({ id }) => id === ticket.id }), ticket);
   }
 }
 
@@ -85,7 +106,7 @@ async function makeWhole(
 ): Promise<void> {
   ctx.dirty = true;
   // It doesn't bring the last QA card back: only what is understood as a change does that, see `testLateTickets`.
-  const waits = { blocks: null, reopensDone: false };
+  const waits = { blocks: null, reopensDone: null };
   const { id } = await makeCardOnce(ctx.board, {
     title,
     description,
@@ -99,7 +120,7 @@ async function makeWhole(
 }
 
 async function readPull(on: OnProject, pull: PullToRead): Promise<void> {
-  const { o, m, ctx, initiative } = on;
+  const { o, ctx, initiative } = on;
   const conversation = conversationOf(on, pull, pull.updatedAt);
   const thread = threadOn(ctx.host, pull.number);
   if (!conversation.isReadAlready) {
@@ -111,21 +132,21 @@ async function readPull(on: OnProject, pull: PullToRead): Promise<void> {
   const inProject = treeOf(initiative, ctx.cards);
   for (const ticket of ctx.cards.filter(({ description }) => askedOn(description)?.pullRequest === pull.number)) {
     // What becomes of one that the user took out of the project is not about this pull request.
-    await sayStage({ o, m, ctx, thread }, ticket, inProject.includes(ticket) ? stageOf(ticket) : 'made');
+    const stage = inProject.includes(ticket) ? stageOf(ticket) : 'made';
+    await apart(on, ticket, () => sayStage({ ...on, thread }, ticket, stage));
   }
 }
 
 async function withoutTicket(on: OnProject, pull: PullToRead, all: readonly PrComment[]): Promise<PrComment[]> {
   const { ctx, initiative } = on;
-  const told = namedInReplies(all);
-  const byPeople = all.filter(({ id, text }) => !isByTemper(text) && !told.has(id));
+  const unanswered = newComments(all, []);
   const isOnCard = ({ id }: PrComment) => ctx.cards.some((card) => isMadeOf(card, pull, [id]));
-  if (byPeople.every(isOnCard)) return [];
+  if (unanswered.every(isOnCard)) return [];
   await listAgain(ctx);
-  const fresh = byPeople.filter((comment) => !isOnCard(comment));
+  const fresh = unanswered.filter((comment) => !isOnCard(comment));
   if (fresh.length === 0 || pull.cardId === initiative.id) return fresh;
-  const taken = await takenByTeam(on, pull);
-  return fresh.filter(({ id }) => !taken.includes(id));
+  const answered = await answeredBeforeMerge(on, pull);
+  return fresh.filter(({ id }) => !answered.includes(id));
 }
 
 function isMadeOf({ description }: Card, { number }: PullToRead, ids: readonly string[]): boolean {
@@ -133,12 +154,11 @@ function isMadeOf({ description }: Card, { number }: PullToRead, ids: readonly s
   return asked?.pullRequest === number && ids.some((id) => asked.ids.includes(id));
 }
 
-// Before the merge. The reply that says so can be lost with it.
-async function takenByTeam({ o, ctx }: OnProject, { cardId }: PullToRead): Promise<readonly string[]> {
+// The reply that says so can be lost with the merge.
+async function answeredBeforeMerge({ o, ctx }: OnProject, { cardId }: PullToRead): Promise<readonly string[]> {
   const card = ctx.cards.find(({ id }) => id === cardId);
   if (card === undefined) return [];
-  const events = placeOf(o, card, await ctx.board.comments(card))?.events ?? [];
-  return events.flatMap((event) => (event.kind === 'commented' ? event.comments : []));
+  return answeredByTeam(placeOf(o, card, await ctx.board.comments(card))?.events ?? []);
 }
 
 async function makeTicket(

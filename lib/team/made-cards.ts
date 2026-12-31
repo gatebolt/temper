@@ -12,8 +12,9 @@ export type WantedCard = {
   parent: Pick<Card, 'id'> | null;
   // Waits for the new card.
   blocks: Card | null;
-  // Whether the card that waits has its turn again when it is Done.
-  reopensDone: boolean;
+  // When the card that waits is Done, it has its turn again, and says so with this link of the new card. Null: it stays
+  // Done.
+  reopensDone: ((made: Card) => string) | null;
 };
 
 // Kaneo may have failed while the card was made. One that the user changed can look the same: see `isInPlace`.
@@ -38,15 +39,15 @@ export async function makeCardOnce(board: Board, wanted: WantedCard): Promise<Ca
   if (blocks !== null && !blockedBy.includes(card.id)) await board.link(card.id, blocks.id, 'blocks');
   // By the user, while it was half made.
   if (history.some(isMove)) return card;
-  if (blocks !== null && reopensDone) await reopenIfDone(board, blocks, card);
+  if (blocks !== null && reopensDone !== null) await reopenIfDone(board, blocks, reopensDone(card));
   // Last, so that it never starts without its links.
   await board.moveCard(card.id, COLUMN.ready);
   return card;
 }
 
-async function reopenIfDone(board: Board, blocked: Card, { ticket }: Card): Promise<void> {
+async function reopenIfDone(board: Board, blocked: Card, link: string): Promise<void> {
   if ((await board.columnOf(blocked.id)) !== COLUMN.done) return;
-  const why = `${ticket} changes the project, so its tests run again after it`;
+  const why = `${link} changes the project, so its tests run again after it`;
   await board.moveCard(blocked.id, COLUMN.ready, why);
 }
 

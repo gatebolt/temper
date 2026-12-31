@@ -20,6 +20,7 @@ import { botId } from '../team/restored-card.ts';
 import { COLUMN, treeOf } from '../workflow.ts';
 import { block } from './block.ts';
 import { redactedCardLink } from './card-link.ts';
+import type { DealtWith } from './comments-to-tickets.ts';
 import { isForbidden, onCard, unlessItFails } from './forbidden.ts';
 import { lastPullRequest } from './last-pull-request-facts.ts';
 import { failedAgain, isLasting } from './lasting-failure.ts';
@@ -30,7 +31,7 @@ import { refresh } from './sub-tickets.ts';
 import { firstLine } from './text.ts';
 import type { Ctx, CycleOptions, Memo } from './types.ts';
 
-type OnProject = { o: CycleOptions; m: Memo; ctx: Ctx; prs: PrStore; initiative: Card };
+type OnProject = { o: CycleOptions; m: Memo; ctx: Ctx; prs: PrStore; dealtWith: DealtWith; initiative: Card };
 type Found = Pick<FoundPr, 'number' | 'url' | 'isDraft'> & { branch: string; state: 'open' | 'merged' | 'closed' };
 
 const STATE = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const;
@@ -38,12 +39,12 @@ const ALREADY_OPEN = /already exists/;
 
 // The one pull request of each project into main: opened once every card is Done, and a draft while one is not. Upkeep
 // follows it, and only the user merges it.
-export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx): Promise<void> {
+export async function projectPrs(o: CycleOptions, m: Memo, ctx: Ctx, dealtWith: DealtWith): Promise<void> {
   const prs = prStore(o.paths.prs);
   for (const initiative of ctx.cards.filter((card) => isProjectToFollow(card, ctx.cards))) {
     if (o.signal?.aborted) return;
     await onCard(o, initiative.ticket, () =>
-      unlessItFails(o, initiative, () => askIfItLasts({ o, m, ctx, prs, initiative }, lookAtProject)),
+      unlessItFails(o, initiative, () => askIfItLasts({ o, m, ctx, prs, dealtWith, initiative }, lookAtProject)),
     );
   }
 }
@@ -82,7 +83,7 @@ async function lookAtProject(on: OnProject): Promise<void> {
   // First, as main can fail to come in at every poll.
   if (!isOver && rec !== null) {
     await holdBack(on, rec);
-    await finishBugOfRedChecks(ctx, initiative, rec);
+    await finishBugOfRedChecks(on, initiative, rec);
   }
   if ((await isMainSettled(on, branch, isOver)) && isOver) await giveToUser(on, branch, rec);
 }
@@ -212,6 +213,7 @@ function remember({ ctx, prs, initiative }: OnProject, opened: Opened, phase: Pr
 
 async function giveToUser(on: OnProject, branch: string, rec: PrRecord | null): Promise<void> {
   if (rec !== null && isNoLongerTeamsDraft(rec)) return;
+  if (!isEachCommentDealtWith(on, rec)) return;
   const listed = await listedAgain(on);
   if (listed === null || !listed.isOver) return;
   const { again } = listed;
@@ -219,6 +221,16 @@ async function giveToUser(on: OnProject, branch: string, rec: PrRecord | null): 
   if (rec === null && addsNothingTo(on.ctx, on.ctx.main, branch)) return endWithoutPullRequest(again);
   const opened = await openOrMarkReady(again, branch, rec);
   if (opened !== null) await follow(again, { ...opened, branch }, 'ci');
+}
+
+// The user can merge a ready pull request at once, and nobody reads a comment after that. False when the next poll is to
+// read them, as with a pull request that was only just found. Throws what kept temper from them.
+function isEachCommentDealtWith({ dealtWith, initiative }: OnProject, rec: PrRecord | null): boolean {
+  const dealing = dealtWith.get(initiative.id);
+  if (dealing === undefined || dealing.lastPullRequest !== (rec?.number ?? null)) return false;
+  const [failure] = dealing.failures;
+  if (failure !== undefined) throw new Error(failure);
+  return true;
 }
 
 // False when the next poll is to try again, or the user was asked.

@@ -79,11 +79,11 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await followUps(o, ctx);
   await rollUps(o, ctx);
   await refreshIfDirty(ctx);
-  await commentsToTickets(o, m, ctx);
+  const dealtWith = await commentsToTickets(o, m, ctx);
   await refreshIfDirty(ctx);
   await testLateTickets(o, ctx);
   await refreshIfDirty(ctx);
-  await projectPrs(o, m, ctx);
+  await projectPrs(o, m, ctx, dealtWith);
   await refreshIfDirty(ctx);
   await handBackLeftovers(o, ctx);
 }

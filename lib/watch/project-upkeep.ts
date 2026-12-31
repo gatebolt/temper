@@ -175,9 +175,10 @@ async function letGoOfHalfMade(ctx: Ctx, chore: Card): Promise<void> {
 }
 
 async function wantedChore(
-  { ctx, initiative }: OnBranch,
+  { o, ctx, initiative }: OnBranch,
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
 ): Promise<WantedCard> {
   const blocks = await lastQaCardOf(ctx, initiative);
-  return { title, description, isIt, type: 'chore', parent: initiative, blocks, reopensDone: true };
+  const reopensDone = (made: Card) => redactedCardLink(o, ctx, made);
+  return { title, description, isIt, type: 'chore', parent: initiative, blocks, reopensDone };
 }

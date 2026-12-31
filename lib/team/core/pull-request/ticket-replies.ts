@@ -6,12 +6,12 @@ import { TEMPER_SPEAKS, type Moment, type PrReply } from './reply-mark.ts';
 
 // `card`: the finished link. `comments`: those of `ids` that are still on GitHub.
 export type AskedTicket = { card: string; ids: readonly string[]; comments: readonly PrComment[] };
-// `whyNothing`: what temper understood when nothing had to change.
-type Ended = { isMerged: boolean; whyNothing: string | null };
+// The last QA card, when it is in Done and so doesn't run again. `card`: the finished link.
+export type QaCardInDone = { card: string; isByUser: boolean };
 
 export function madeReply(ticket: AskedTicket): PrReply {
   const next = 'The Tech lead reads it first, and I say here what we understood.';
-  return replyAbout(ticket, 'seen', [`I made ${ticket.card} of this. ${next} ${DONT_MERGE}`]);
+  return replyAbout(ticket, 'made', [`I made ${ticket.card} of this. ${next} ${DONT_MERGE}`]);
 }
 
 // `questions`: one on each line. Null when the ticket has stopped for another reason, which only the card may show.
@@ -34,14 +34,20 @@ export function understoodReply(ticket: AskedTicket, understood: string): PrRepl
   return replyAbout(ticket, 'read', [`We understood: ${sentence(understood)} ${next}`]);
 }
 
-export function endedReply(ticket: AskedTicket, { isMerged, whyNothing }: Ended): PrReply {
-  const { card } = ticket;
-  if (isMerged) {
-    const next = 'All e2e tests run again before this is ready to merge.';
-    return replyAbout(ticket, 'ready', [`${card} is in the project now. ${next}`]);
-  }
-  const why = whyNothing === null ? '' : ` ${sentence(whyNothing)}`;
-  return replyAbout(ticket, 'ready', [`${card} is Done, and nothing was changed for it.${why}`]);
+export function mergedReply(ticket: AskedTicket, qaCard: QaCardInDone | null): PrReply {
+  return replyAbout(ticket, 'ready', [`${ticket.card} is in the project now. ${whenItIsTested(qaCard)}`]);
+}
+
+function whenItIsTested(qaCard: QaCardInDone | null): string {
+  if (qaCard === null) return 'All e2e tests run again before this is ready to merge.';
+  const byWhom = qaCard.isByUser ? ', as you moved it there' : '';
+  return `${qaCard.card} stays in Done${byWhom}, so the e2e tests don't run again. To run them, move that card to Ready.`;
+}
+
+// `why`: what temper understood when nothing had to change.
+export function unchangedReply(ticket: AskedTicket, why: string | null): PrReply {
+  const because = why === null ? '' : ` ${sentence(why)}`;
+  return replyAbout(ticket, 'ready', [`${ticket.card} is Done, and nothing was changed for it.${because}`]);
 }
 
 function replyAbout(

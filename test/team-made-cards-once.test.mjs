@@ -27,7 +27,7 @@ async function project() {
     const byId = (id) => cards.find((card) => card.id === id);
     return makeCardOnce(board, {
       isIt: ({ description }) => description.startsWith(MARKER), type: 'chore', title: 'Made',
-      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), reopensDone: true, ...over,
+      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), reopensDone: ({ ticket, title }) => `[${ticket}: ${title}](link)`, ...over,
     });
   };
   t.made = async () => (await usersBoard.listCards()).filter(({ description }) => description.startsWith(MARKER));
@@ -50,7 +50,7 @@ test('the card is in Ready under its parent, and the card that it blocks has its
   const returned = await t.make();
   assert.equal(returned.id, (await assertMadeOnce(t)).id);
   const said = fake.state.comments.filter(({ taskId }) => taskId === t.ids.qa).map(({ content }) => content);
-  assert.match(said.join('\n'), /Moved to Ready\n\nKAN-3 changes the project, so its tests run again after it/);
+  assert.match(said.join('\n'), /Moved to Ready\n\n\[KAN-3: Made\]\(link\) changes the project, so its tests run again after it/);
 });
 
 test('it can block nothing, and have labels', async () => {
@@ -63,7 +63,7 @@ test('it can block nothing, and have labels', async () => {
 
 test('a card that is Done stays there when it is not to have its turn again', async () => {
   const t = await project();
-  await t.make({ reopensDone: false });
+  await t.make({ reopensDone: null });
   const [{ id, column }] = await t.made();
   const qaCard = await t.usersBoard.getCard(t.ids.qa);
   assert.deepEqual([column, qaCard.blockedBy, qaCard.column], ['Ready', [id], 'Done']);

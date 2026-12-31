@@ -3,9 +3,10 @@ import { describe, test } from 'node:test';
 import { commentTicketText, whatWasUnderstood, withUnderstanding } from '../lib/team/core/project/comment-ticket.ts';
 import { isByTemper, markIn } from '../lib/team/core/pull-request/reply-mark.ts';
 import {
-  endedReply,
   madeReply,
+  mergedReply,
   needsUserReply,
+  unchangedReply,
   understoodReply,
 } from '../lib/team/core/pull-request/ticket-replies.ts';
 
@@ -27,7 +28,7 @@ describe('what temper says on a pull request about the ticket of a comment', () 
       'it was made',
       madeReply(TOLD),
       `I made ${CARD} of this. The Tech lead reads it first, and I say here what we understood. Don't merge yet.`,
-      'seen',
+      'made',
     ],
     [
       'it asks something',
@@ -55,19 +56,26 @@ describe('what temper says on a pull request about the ticket of a comment', () 
     ],
     [
       'it is in',
-      endedReply(TOLD, { isMerged: true, whyNothing: null }),
+      mergedReply(TOLD, null),
       `${CARD} is in the project now. All e2e tests run again before this is ready to merge.`,
       'ready',
     ],
     [
-      'it was closed by hand',
-      endedReply(TOLD, { isMerged: false, whyNothing: null }),
-      `${CARD} is Done, and nothing was changed for it.`,
+      'it is in, and the user has put the last QA card in Done',
+      mergedReply(TOLD, { card: '[KAN-3: Test it](x)', isByUser: true }),
+      `${CARD} is in the project now. [KAN-3: Test it](x) stays in Done, as you moved it there, so the e2e tests don't run again. To run them, move that card to Ready.`,
       'ready',
     ],
     [
+      'it is in, and the last QA card is still in Done',
+      mergedReply(TOLD, { card: '[KAN-3: Test it](x)', isByUser: false }),
+      `${CARD} is in the project now. [KAN-3: Test it](x) stays in Done, so the e2e tests don't run again. To run them, move that card to Ready.`,
+      'ready',
+    ],
+    ['it was closed by hand', unchangedReply(TOLD, null), `${CARD} is Done, and nothing was changed for it.`, 'ready'],
+    [
       'it asked for nothing',
-      endedReply(TOLD, { isMerged: false, whyNothing: 'You only say thanks' }),
+      unchangedReply(TOLD, 'You only say thanks'),
       `${CARD} is Done, and nothing was changed for it. You only say thanks.`,
       'ready',
     ],

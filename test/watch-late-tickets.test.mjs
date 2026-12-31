@@ -45,7 +45,7 @@ describe('the last QA card stays in Done', { concurrency: 1 }, () => {
   test('for a ticket of a comment that is not understood yet', async () => {
     const t = await readyToMerge({ [`${TICKET} ${LEAD}`]: [HANG] });
     writes(t, 7, WANTS);
-    await untilSaid(t, 'seen');
+    await untilSaid(t, 'made');
     await pollThrough(t, () => rolesThatRan(t).includes(LEAD), 'the Tech lead to start');
     await polls(t, 3);
     assert.deepEqual([ticketsOf(t).length, t.columnNow('lastQa')], [1, 'Done']);
