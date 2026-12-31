@@ -158,3 +158,6 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 81 | 9a | `lib/watch/settle-runs.ts:71,80` | No test names `clearRun` before the move, or `[]` for tests that can't be read. Also: NEEDS YOU twice when only its comment's reply is lost after a restart | |
 | 82 | 9a | `README.md:816,869` | Still says that a QA card goes to Blocked and that the user runs the tests: goes with task 11 | |
 | 83 | 9a | `lib/team/made-cards.ts` | temper is killed with a Bug card half made, and the user moves the QA card to Done before the restart gets to it: that card stays in Backlog and the project waits for it | |
+| 84 | 9b | `evals/tech-lead-fix-did-not-help/` | No grader checks that `src/cli.js` is unchanged, or that no `plan.md` was written (M5 of the review of 9b) | |
+| 85 | 9b | `test/watch-failed-test.test.mjs` | No test for a kill before the advice is written on the card; a probe showed that it works (M6) | |
+| 86 | 9b | `README.md:795,968` | Goes with task 11 (M7) | |
