@@ -24,6 +24,7 @@ import {
   whatWasTried,
 } from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
+import { cardWithTest } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
@@ -105,13 +106,14 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
-export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'branch' | 'progress'>): NeedsYou {
-  const { o, branch, progress } = build;
+export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'card' | 'branch' | 'progress'>): NeedsYou {
+  const { o, card, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
   if (isCommentRun(progress.events)) return questionAboutComment(redactedAll(step.question, o));
   const piece = pieceOfAsker(progress, step.question.handoff);
-  return questionForUser(redactedAll(step.question, o), piece === null ? null : redacted(pieceName(piece), o));
+  const pieceInWords = piece === null ? null : redacted(pieceName(piece), o);
+  return questionForUser(redactedAll(step.question, o), pieceInWords, cardWithTest(redacted(card.description, o)));
 }
 
 // What the user still has to be asked goes first: a move to Ready would else count as the answer.

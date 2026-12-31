@@ -193,10 +193,10 @@ describe('the steps of a QA card', () => {
     assert.deepEqual(read.events, E2E);
   });
 
-  test('all four ways on after a failed run are offered', () => {
+  test('all five ways on after a failed run are offered', () => {
     const run: Run = { n: 1, result: 'failed', tests: [], commit: 'a', at: 'b', screenshots: [] };
     const needs = testsFailed(run, { tests: [], fixes: [], others: [] }, 'project/KAN-1-ship-it');
-    assert.equal(needs.choices.length, 4);
+    assert.equal(needs.choices.length, 5);
     assert.deepEqual(withoutBranchChoices(needs), needs);
   });
 });

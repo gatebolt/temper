@@ -198,7 +198,7 @@ describe('a test that fails a third time', { concurrency: 1 }, () => {
     const needsYou = await askedAfterThirdFailure(t);
     const [first, second, ...others] = madeCards(t);
     assert.deepEqual(others, []);
-    const what = `Run 3 failed, and the fixes on ${linkOf(t, first)} and ${linkOf(t, second)} did not help:\n\`\`\`text\nJ1: A click is counted: failed at step 2.`;
+    const what = `Run 3 failed again, after ${linkOf(t, first)} and ${linkOf(t, second)}:\n\`\`\`text\nJ1: A click is counted: failed at step 2.`;
     assert.ok(needsYou.includes(what), needsYou);
     assert.match(needsYou, /\*\*Built so far:\*\* 4 of 4 tickets of this project are Done\./);
     await t.say('qa', `Answer: Count it in stats, with ${BOT_PASSWORD}`);
@@ -236,7 +236,7 @@ describe('a test that fails a third time', { concurrency: 1 }, () => {
     await pollThrough(t, () => isBlocked(t) && t.needsYou('qa').length > 0, 'the question');
     await polls(t, 3);
     assert.deepEqual([isLost, t.needsYou('qa').length], [true, 1]);
-    assert.match(t.needsYou('qa')[0], /Run 3 failed, and the fixes on [^]*J1: A click is counted: failed at step 2/);
+    assert.match(t.needsYou('qa')[0], /Run 3 failed again, after [^]*J1: A click is counted: failed at step 2/);
   });
 
   test('beside one that fails for the first time: that one gets its card, and the user is asked about the other', async () => {

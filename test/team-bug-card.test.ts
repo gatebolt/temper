@@ -6,7 +6,7 @@ import { cardLink } from '../lib/watch/card-link.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
 import { ticketFor, withLook, type FailedTest } from '../lib/team/core/project/bug-card.ts';
 import type { Journey } from '../lib/team/core/project/journeys.ts';
-import { bugCardIn, foundByLine, isBugMadeByTemper } from '../lib/team/core/project/made-cards.ts';
+import { bugCardIn, cardWithTest, foundByLine, isBugMadeByTemper } from '../lib/team/core/project/made-cards.ts';
 import type { TestResult } from '../lib/team/core/project/run-table.ts';
 import type { Tries } from '../lib/team/core/project/tries.ts';
 
@@ -103,6 +103,12 @@ describe('the card of a failed test', () => {
     assert.deepEqual(bugCardIn(description), { qaCard: 'KAN-14', run: 1, test: 'J1', attempt: 1 });
     assert.deepEqual(criteriaOf(description), ['C1']);
     assert.equal(isBugMadeByTemper({ description }), true);
+  });
+
+  test('says which card has the test: the one that ran it, or the one that the test names', () => {
+    assert.equal(cardWithTest(`${foundByLine(QA_LINK, 1, 'J1')}\n\nTry: 1 of 2`), QA_LINK);
+    assert.equal(cardWithTest(`${foundByLine(QA_LINK, 1, 'KAN-9.J1')}\n\nTry: 1 of 2`), 'KAN-9');
+    assert.equal(cardWithTest('A bug that the user found'), null);
   });
 
   test('is the same for a test of the last QA card', () => {

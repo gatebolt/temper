@@ -583,6 +583,21 @@ test('a question of the Investigator lists what it tried, and how the user can h
   assert.equal(wayOnIn(needsYouText(needs, ON)), 'answer');
 });
 
+test('a question about a Bug card that a test led to says where to put the test right', () => {
+  const card = linkOf(14);
+  const { choices } = questionForUser(questionOfInvestigator(), null, card);
+  assert.deepEqual(choices[1], {
+    want: 'Close the card, as the test is wrong or it is no bug after all',
+    steps: [
+      `If the test is wrong, put it right on ${card}`,
+      'Move this card to Done',
+      'Close its draft pull request on GitHub, if there is one',
+    ],
+    then: 'temper builds nothing on this card, and runs the tests again.',
+  });
+  assert.deepEqual([choices[0], ...choices.slice(2)], [HELP_FIND_IT[0], FOR_LATER]);
+});
+
 test('a question about a sub-ticket names it, with its markup shown as written', () => {
   assert.equal(
     questionForUser(openQuestion(), 'KAN-3 (Import [*.csv])').happened,
@@ -1244,16 +1259,24 @@ for (const [what, asked, happened] of [
     `:\n${fenced(J1_FAILED)}\n${linkOf(23)} and ${linkOf(24)} are for what else failed in this run.`,
   ],
 ] satisfies [string, testStops.Asked, string][]) {
-  test(`a run that failed after two fixes says what they did not help, and asks: ${what}`, () => {
+  test(`a run that failed after two fixes says after which cards, and asks: ${what}`, () => {
     const again = 'temper runs all tests of this card again.';
     assert.deepEqual(testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), asked, PROJECT), {
-      happened: `Run 2 failed, and the fixes on ${linkOf(19)} and ${linkOf(22)} did not help${happened}`,
+      happened: `Run 2 failed again, after ${linkOf(19)} and ${linkOf(22)}${happened}`,
       wayOn: 'answer',
       choices: [
         {
           want: 'Say what to do',
           steps: [ANSWER_STEP],
           then: `${again} A test that still fails gets a new Bug card with your answer on it.`,
+        },
+        {
+          want: 'Change the test, as the product is right',
+          steps: [
+            "Put the test right under `## Journeys` on this card. One with another card's number before it stands on that card",
+            'Move this card to Ready',
+          ],
+          then: again,
         },
         {
           want: 'Fix it on the project branch',

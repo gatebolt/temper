@@ -5,13 +5,13 @@ import { failedTestsChoices, putTestsRight } from './choices.ts';
 import { withDetails } from './stops.ts';
 import { WAY_ON } from './ways-on.ts';
 
-// What failed again after two fixes. `fixes` and `others` are finished links: of the cards that did not help, and of those
+// What failed again after two Bug cards. `fixes` and `others` are finished links: of those two cards, and of those
 // for what else failed in the run.
 export type Asked = { tests: readonly TestResult[]; fixes: readonly string[]; others: readonly string[] };
 
 // Everything must be redacted already, as the texts of the tests are cut to size here.
 export function testsFailed({ n }: Run, { tests, fixes, others }: Asked, projectBranch: string): NeedsYou {
-  const what = `Run ${n} failed, and the fixes on ${listInWords(fixes)} did not help`;
+  const what = `Run ${n} failed again, after ${listInWords(fixes)}`;
   const failures = withDetails(what, tests.map(failureInWords));
   const are = others.length === 1 ? 'is' : 'are';
   const alsoFailed = others.length === 0 ? '' : `\n${listInWords(others)} ${are} for what else failed in this run.`;

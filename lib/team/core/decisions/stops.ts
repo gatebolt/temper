@@ -95,7 +95,12 @@ export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: s
 }
 
 // Both are changed to fit the card here, so they must be redacted already. `piece` is null for the whole card.
-export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: string | null): NeedsYou {
+// `cardWithTest`: of the test that led to this Bug card.
+export function questionForUser(
+  { handoff, whyUser }: OpenQuestion,
+  piece: string | null,
+  cardWithTest: string | null = null,
+): NeedsYou {
   const { role, task, to, questions } = handoff;
   const asker = partyInWords(role);
   const about = piece === null ? '' : `, at work on ${asPlainText(piece)},`;
@@ -107,7 +112,10 @@ export function questionForUser({ handoff, whyUser }: OpenQuestion, piece: strin
     questions,
     wayOn: WAY_ON.question,
     // An Investigator may ask the user only while it looks for the root cause.
-    choices: role === 'investigator' ? rootCauseChoices(asker) : answerChoices(asker, 'decides itself, or asks again'),
+    choices:
+      role === 'investigator'
+        ? rootCauseChoices(asker, cardWithTest)
+        : answerChoices(asker, 'decides itself, or asks again'),
   };
 }
 

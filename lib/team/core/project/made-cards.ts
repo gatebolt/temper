@@ -20,7 +20,7 @@ export type FoundBy = { qaCard: string; run: number; test: string; attempt: 1 | 
 
 const MAIN_MARKER = /^Main into (\S+), at ([0-9a-f]{12})$/;
 const RED_CHECKS_MARKER = /^Red checks on pull request (\d+), at ([0-9a-f]{12})$/;
-const FOUND_BY = /^Found by: \[?([A-Z0-9-]+-\d+):.* \(run (\d+), (\S+)\)$/;
+const FOUND_BY = /^Found by: (\[?([A-Z0-9-]+-\d+):.*) \(run (\d+), (\S+)\)$/;
 const ATTEMPT = /^Try: ([12]) of 2$/;
 const JOURNEY_ID = /J\d+$/;
 
@@ -118,8 +118,15 @@ export function bugCardIn(description: string): FoundBy | null {
   const foundBy = lineIn(description, FOUND_BY);
   const attempt = lineIn(description, ATTEMPT);
   if (foundBy === null || attempt === null) return null;
-  const [qaCard, run, test] = foundBy;
+  const [, qaCard, run, test] = foundBy;
   return { qaCard, run: Number(run), test, attempt: attempt[0] === '1' ? 1 : 2 };
+}
+
+// The last QA card runs the tests of others too, and those have the number of their card in front.
+export function cardWithTest(description: string): string | null {
+  const [ranBy, , , test] = lineIn(description, FOUND_BY) ?? [];
+  if (ranBy === undefined) return null;
+  return test.includes('.') ? test.slice(0, test.lastIndexOf('.')) : ranBy;
 }
 
 // Those that the last pull request lists as found and fixed on the way. The docs that QA found wrong are no bug.

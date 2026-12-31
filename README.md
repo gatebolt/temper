@@ -804,7 +804,8 @@ The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, an
   from it, and the Engineer turns it into the first failing test. The Investigator asks you
   when it can't make the bug happen, or when the docs or the tests show that the behaviour is
   intended. The card then lists what it tried. Answer, and it tries again. When it isn't a bug
-  after all, move the card to Done, and close its draft pull request if there is one.
+  after all, move the card to Done, and close its draft pull request if there is one. When a test of a
+  QA card led to it, put that test right first.
 - **A Chore** changes no behaviour, so its tests pass before the first change and after the last.
 
 Once temper has started a card, it goes on as the type it was started as, also when you change
@@ -941,9 +942,9 @@ Screenshots: j1-step-3.png
 - **The same test fails again.** It gets a second Bug card. The Tech lead first finds out why the
   first fix didn't help, and temper writes that on the card. For docs there is a second Chore,
   without that look.
-- **It fails a third time.** The QA card goes to Blocked and names the fixes that were tried. Your
-  `Answer:` stands on the next Bug card. Or fix it on the project branch yourself and move the QA
-  card to Ready. Both give the test two new tries. Or move the card to Done, and temper goes on
+- **It fails a third time.** The QA card goes to Blocked and names both Bug cards. Your
+  `Answer:` stands on the next Bug card. Or fix it on the project branch yourself, or change the test
+  when that is what is wrong, and move the QA card to Ready. Each of these gives the test two new tries. Or move the card to Done, and temper goes on
   although the test failed.
 
 When you stop temper while QA tests, or it restarts, the QA card goes to Blocked. Move it to Ready, and

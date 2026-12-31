@@ -97,6 +97,14 @@ export function failedTestsChoices(projectBranch: string): Choices {
       then: `${RUNS_ALL_TESTS_AGAIN} A test that still fails gets a new Bug card with your answer on it.`,
     },
     {
+      want: 'Change the test, as the product is right',
+      steps: [
+        "Put the test right under `## Journeys` on this card. One with another card's number before it stands on that card",
+        THIS_CARD_READY,
+      ],
+      then: RUNS_ALL_TESTS_AGAIN,
+    },
+    {
       want: 'Fix it on the project branch',
       steps: [`Fix it on ${projectBranch}, and push it`, THIS_CARD_READY],
       then: RUNS_ALL_TESTS_AGAIN,
@@ -161,14 +169,25 @@ export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choi
   ];
 }
 
-export function rootCauseChoices(asker: string): [Choice, ...Choice[]] {
+const CLOSE_CARD: Choice = {
+  want: "Close the card, as it isn't a bug after all",
+  steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
+  then: BUILDS_NOTHING,
+};
+
+function closeCardOfTest(cardWithTest: string): Choice {
+  return {
+    ...afterSteps([`If the test is wrong, put it right on ${cardWithTest}`], CLOSE_CARD),
+    want: 'Close the card, as the test is wrong or it is no bug after all',
+    then: 'temper builds nothing on this card, and runs the tests again.',
+  };
+}
+
+// `cardWithTest`: null for a bug that no test led to.
+export function rootCauseChoices(asker: string, cardWithTest: string | null): [Choice, ...Choice[]] {
   return [
     { want: 'Help it find the bug', steps: [ANSWER_STEP], then: `${asker} tries again with your answer.` },
-    {
-      want: "Close the card, as it isn't a bug after all",
-      steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
-      then: BUILDS_NOTHING,
-    },
+    cardWithTest === null ? CLOSE_CARD : closeCardOfTest(cardWithTest),
     FOR_LATER,
   ];
 }
