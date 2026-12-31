@@ -11,3 +11,6 @@
 | 7 | 3 | `lib/team/core/test-runs.ts:78` | `node -r ./setup.js --check <test file>` is listed, as the flag's value is taken for the script. Rare. | |
 | 8 | 4 | `lib/team/core/test-runs.ts:57` | the bare `catch {}` in `followEach` also takes a real fault of temper for a command that can't be read, and its reason is lost. Rethrow what isn't a `RangeError`, and word the outer catch in `session-test-runs.ts` for it. | |
 | 9 | 4 | `lib/team/quiet-look.ts` | no test covers the `tasks:` argument of a look. | |
+| 10 | 5 | `lib/guard/shell.ts:17` with `:172` | arithmetic with `>` and something outside `PLAIN_ARITHMETIC` (`$#`, `${x:-0}`, `${#a[@]}`, a real line break) is refused as a file write when the folder is the clone; it was allowed before. | |
+| 11 | 5 | `lib/guard/shell.ts:17` | `echo $((⏎ n << 3⏎))` over real lines is refused as a heredoc; it was allowed before. Rare. | |
+| 12 | 5 | `lib/guard/shell.ts:165` | the comment "When in doubt it is null" is hard to follow. | |
