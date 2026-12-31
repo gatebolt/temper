@@ -1,3 +1,4 @@
+import { DOC_FILES, isDocFile } from '../paths.ts';
 import {
   ROLE_NAMES,
   type BlockingFinding,
@@ -32,18 +33,15 @@ export const COMMIT: KeyRule = {
   itemFormat: SHA,
 };
 
-type CommitRule = { mayCommit: string; allowedFile: RegExp | null };
+type CommitRule = { mayCommit: string; isAllowed: (file: string) => boolean };
 
-const NO_FILES: CommitRule = { mayCommit: 'nothing outside .scratch/', allowedFile: null };
-const DOC_FILES: CommitRule = {
-  mayCommit: 'only doc files, which are *.md or under docs/ or examples/',
-  allowedFile: /\.md$|^(?:docs|examples)\//,
-};
+const COMMITS_NOTHING: CommitRule = { mayCommit: 'nothing outside .scratch/', isAllowed: () => false };
+const COMMITS_DOCS: CommitRule = { mayCommit: `only doc files, which are ${DOC_FILES}`, isAllowed: isDocFile };
 
 export function strayCommitProblem(role: Role, committedFiles: readonly string[]): string | null {
   if (role === 'engineer') return null;
-  const { mayCommit, allowedFile } = role === 'tech-writer' ? DOC_FILES : NO_FILES;
-  const strayFiles = committedFiles.filter((file) => !allowedFile?.test(file));
+  const { mayCommit, isAllowed } = role === 'tech-writer' ? COMMITS_DOCS : COMMITS_NOTHING;
+  const strayFiles = committedFiles.filter((file) => !isAllowed(file));
   if (strayFiles.length === 0) return null;
   const howToUndo =
     'with a new commit, such as git revert <commit>, and never rewrite commits, as they may be on GitHub already';

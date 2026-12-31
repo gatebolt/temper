@@ -21,6 +21,7 @@ import {
   stepNamed,
   testedAs,
   type Walk,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import {
@@ -42,7 +43,7 @@ const IMPORT_AND_PRINT = [TASK_1, TASK_2, TASK_3, taskFor(4, 'C4')];
 
 const statesIn = (progress: Progress) => piecesOf(progress)?.map(({ state }) => state);
 const namesOf = (progress: Progress, tasks: number[]) => tasks.map((task) => pieceOfTask(progress, task)?.name ?? null);
-const landed = ({ events }: Walk, plan: Progress['plan']): Progress => ({ plan, events });
+const landed = ({ events }: Walk, tasks: PlanTask[]): Progress => ({ plan: planWith(tasks), events });
 const engineersIn = ({ order }: Walk) => order.filter((name) => name.startsWith('engineer'));
 function pieceOf(progress: Progress, ticket: string): Piece {
   const piece = piecesOf(progress)?.find((one) => one.ticket === ticket);
@@ -216,7 +217,7 @@ test('of two pieces that are back once the card has landed, both are built befor
 
 test('the docs after a piece that is back right after QA failed on them have what QA found, and are written once', () => {
   const { plan, events } = upTo('qa card r1', ONLY_EXPORT);
-  const failed = follow([...(plan ?? [])], { rounds: { 'qa card r1': testedAs('pass', 'fail') } }, events);
+  const failed = follow(plan ?? [], { rounds: { 'qa card r1': testedAs('pass', 'fail') } }, events);
   const qaFailed = { plan, events: failed.events.slice(0, events.length + 1) };
   const walk = walkOn(moved(qaFailed, IMPORT, 'back'), IMPORT_PLANNED);
   assert.equal(stepNamed('tech-writer card r2', walk).note?.reason, 'qa-failed');
@@ -224,7 +225,7 @@ test('the docs after a piece that is back right after QA failed on them have wha
 });
 
 for (const [what, plan, events] of [
-  ['is split', [...(IN_THREE.plan ?? [])], IN_THREE.events],
+  ['is split', [...(IN_THREE.plan?.tasks ?? [])], IN_THREE.events],
   ['is not split', oneTask, []],
 ] satisfies [string, PlanTask[], readonly CardEvent[]][]) {
   test(`the docs of a card that ${what} are written once when no piece is planned after them`, () => {

@@ -7,6 +7,7 @@ import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { findingIdsOf, noteFileText } from '../lib/team/core/note.ts';
+import type { Plan } from '../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
 import { reviewRecord } from '../lib/team/core/ticket/review-record.ts';
@@ -36,6 +37,7 @@ import {
   testedAs,
   twoTasks,
   type Walk,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { startLines } from './helpers/handoff-text.ts';
@@ -48,6 +50,7 @@ import {
   followSplit,
   IMPORT,
   roleAfter,
+  SPLIT_AFTER_DOCS,
   SPLIT_IN_ANSWER,
 } from './helpers/split-card.ts';
 
@@ -141,7 +144,10 @@ test('after an answer that splits the card, the Engineer that asked goes on in i
 });
 
 test('what follows the last task of a piece is the Tech lead, and what follows that Tech lead is not known', () => {
-  const before = (name: string): Progress => ({ plan: FIRST_PIECE, events: eventsBefore(name, followSplit()) });
+  const before = (name: string): Progress => ({
+    plan: planWith(FIRST_PIECE),
+    events: eventsBefore(name, followSplit()),
+  });
   const during = before('reviewer 2 r1');
   const after = turnAfter(during, nextStep(during));
   assert.equal(after !== null && nameOf(after), 'tech-lead card r2');
@@ -151,11 +157,11 @@ test('what follows the last task of a piece is the Tech lead, and what follows t
 
 test('a Tech lead that asks while it plans the next piece goes on planning it', () => {
   const events = eventsBefore('tech-lead card r2', followSplit());
-  const techLead = roleAfter({ plan: FIRST_PIECE, events });
+  const techLead = roleAfter({ plan: planWith(FIRST_PIECE), events });
   const asked = [...events, asks(techLead, 'architect')];
-  const answered = [...asked, answers(roleAfter({ plan: FIRST_PIECE, events: asked }))];
-  assertGoesOnTheSame({ plan: FIRST_PIECE, events: answered });
-  const goesOn = roleAfter({ plan: FIRST_PIECE, events: answered });
+  const answered = [...asked, answers(roleAfter({ plan: planWith(FIRST_PIECE), events: asked }))];
+  assertGoesOnTheSame({ plan: planWith(FIRST_PIECE), events: answered });
+  const goesOn = roleAfter({ plan: planWith(FIRST_PIECE), events: answered });
   assert.deepEqual([nameOf(goesOn), goesOn.note], ['tech-lead card r2', techLead.note]);
 });
 
@@ -320,7 +326,7 @@ test('the review of a split task starts where its Engineer began, before the spl
   const before = follow(oneTask);
   const events: CardEvent[] = before.events.slice(0, before.order.indexOf('engineer 1 r1'));
   const run = (): RoleStep => {
-    const step = nextStep({ plan: twoTasks, events });
+    const step = nextStep({ plan: planWith(twoTasks), events });
     assert.ok(step.kind === 'run', step.kind);
     return step;
   };
@@ -352,7 +358,7 @@ test('the tasks of a split are known as such, and the one after them is not', ()
   const soFar: RoundSoFar = { startCommit: 'a', sessions: ['s1'], failedTries: [], model: 'Opus', reason: 'x' };
   const beforeSplit = [design, plan, ...events.slice(2, 4)];
   const full: CardEvent = { kind: 'memory-full', worker, soFar, tip: 'b', tokens: null, next: 'split' };
-  const techLead = nextStep({ plan: twoTasks, events: [...beforeSplit, full] });
+  const techLead = nextStep({ plan: planWith(twoTasks), events: [...beforeSplit, full] });
   assert.ok(techLead.kind === 'run');
   const split: CardEvent = {
     kind: 'answered',
@@ -499,7 +505,7 @@ for (const [what, answer, findings, shown] of [
     const report = readHandoff(name, lines.join('\n'), { ...STORY_FACTS, changedFiles: [], committedFiles: [], note });
     assert.ok('kind' in report && report.kind === 'done', JSON.stringify(report));
     const rounds = { ...DOCS_FAILED_AFTER_MINOR_FINDING, 'tech-writer card r2': report };
-    const record = reviewRecord({ plan: twoTasks, events: follow(twoTasks, { rounds }).events }).split('\n');
+    const record = reviewRecord({ plan: planWith(twoTasks), events: follow(twoTasks, { rounds }).events }).split('\n');
     assert.deepEqual(
       record.filter((line) => line.includes('W1')),
       shown,
@@ -604,7 +610,10 @@ test("the Reviewer's reason compares its model with the Engineer's", () => {
 
 test('what follows a step when it passes is known before the step is done', () => {
   const { order, events } = follow(twoTasks);
-  const during = (name: string): Progress => ({ plan: twoTasks, events: events.slice(0, order.indexOf(name)) });
+  const during = (name: string): Progress => ({
+    plan: planWith(twoTasks),
+    events: events.slice(0, order.indexOf(name)),
+  });
   const nameAfter = (progress: Progress) => {
     const after = turnAfter(progress, nextStep(progress));
     return after === null ? null : nameOf(after);
@@ -624,7 +633,7 @@ test('what follows the Tech lead is not known before there is a plan', () => {
 test('after a fix comes its review, and then the judge that asked for it', () => {
   const script = { rounds: { 'tech-writer card r1': found(blockingFinding('W1')) } };
   const { order, events } = follow(twoTasks, script);
-  const progress = { plan: twoTasks, events: events.slice(0, order.indexOf('reviewer card r1')) };
+  const progress = { plan: planWith(twoTasks), events: events.slice(0, order.indexOf('reviewer card r1')) };
   const after = turnAfter(progress, nextStep(progress));
   assert.equal(after !== null && nameOf(after), 'tech-writer card r2');
 });
@@ -638,7 +647,7 @@ test('a finished Tech lead with no plan is a mistake in temper', () => {
 
 test('nothing follows a pull request that is ready to merge', () => {
   const { events } = follow(oneTask);
-  assert.throws(() => nextStep({ plan: oneTask, events }), {
+  assert.throws(() => nextStep({ plan: planWith(oneTask), events }), {
     message: 'the pull request is ready to merge, so there is no next step',
   });
 });
@@ -956,11 +965,11 @@ test('a landing that fails after the decision asks the user, whatever failed bef
 
 test('what follows a decision is the fix, and nothing follows a question to the user', () => {
   const twice = follow(oneTask, SAME_FINDING_TWICE);
-  const deciding = { plan: oneTask, events: twice.events.slice(0, twice.order.indexOf('tech-lead card r2')) };
+  const deciding = { plan: planWith(oneTask), events: twice.events.slice(0, twice.order.indexOf('tech-lead card r2')) };
   const after = turnAfter(deciding, nextStep(deciding));
   assert.equal(after !== null && nameOf(after), 'engineer 1 r3');
   const { events } = follow(oneTask, { landings: [GATE_FAILED, GATE_FAILED, GATE_FAILED] });
-  const asking = { plan: oneTask, events };
+  const asking = { plan: planWith(oneTask), events };
   assert.equal(turnAfter(asking, nextStep(asking)), null);
 });
 
@@ -1070,7 +1079,7 @@ for (const [judge, task, id, sentUp, nothingLeft, looksAgain] of [
   test(`what follows each step is known when the ${judge}'s finding went to a new card`, () => {
     const { events } = follow(oneTask, { rounds });
     for (const at of events.keys()) {
-      const progress = { plan: oneTask, events: events.slice(0, at) };
+      const progress = { plan: planWith(oneTask), events: events.slice(0, at) };
       assert.doesNotThrow(() => turnAfter(progress, nextStep(progress)));
     }
   });
@@ -1116,6 +1125,283 @@ test('a file sent up for a later review does not bring the docs of an earlier QA
     'engineer card r3',
     'reviewer card r2',
     'tech-writer card r2',
+    'merge-base',
+  ]);
+});
+
+const forWriter = (id: string, file = 'README.md') => ({ id, file, what: 'explain it' });
+const TASKS_WITH_C1 = [{ ...planned(1, 'Sonnet'), criteria: ['C1'] }];
+const WITH_C3 = planWith(TASKS_WITH_C1, [forWriter('C3')]);
+const WITH_C3_AND_C4 = planWith(TASKS_WITH_C1, [forWriter('C3'), forWriter('C4')]);
+const WITH_CHANGELOG = planWith(TASKS_WITH_C1, [forWriter('C3'), forWriter('C3', 'CHANGELOG.md')]);
+const CHANGES_PLAN: Outcome = { fields: { answer: ANSWER, plan: 'plan.md' } };
+const PRODUCT_FAILS_TWICE = {
+  'qa card r1': testedAs('fail', 'pass'),
+  'qa card r2': testedAs('fail', 'pass'),
+  'tech-lead card r2': CHANGES_PLAN,
+};
+const afterDecision = (newPlan: Plan, rounds: Script['rounds'] = {}) =>
+  orderAfter(
+    'reviewer card r2',
+    follow(WITH_C3, {
+      rounds: { ...PRODUCT_FAILS_TWICE, ...rounds },
+      newPlans: { 'tech-lead card r2': newPlan },
+    }),
+  ).slice(0, 2);
+
+test('only the Tech writer is given the docs criteria, and QA is next once they are answered', () => {
+  const walk = follow(WITH_C3);
+  assert.deepEqual(walk.order, follow(TASKS_WITH_C1).order);
+  for (const step of walk.roleSteps) {
+    assert.deepEqual(step.docsCriteria, step.role === 'tech-writer' ? WITH_C3.docsCriteria : [], nameOf(step));
+  }
+});
+
+for (const [what, newPlan] of [
+  ['another criterion', WITH_C3_AND_C4],
+  ['a second file for one that they answered', WITH_CHANGELOG],
+] satisfies [string, Plan][]) {
+  test(`a decision that gives the Tech writer ${what} runs them again before QA`, () => {
+    assert.deepEqual(afterDecision(newPlan), ['tech-writer card r2', 'merge-base']);
+  });
+}
+
+for (const [what, newPlan, answer] of [
+  ['gives the Tech writer nothing new', WITH_C3, 'C3 — README.md — it is there'],
+  ['gives them the file that they wrote with ./', WITH_C3, 'C3 — ./README.md — it is there'],
+  [
+    'leaves them no criterion',
+    planWith([{ ...TASKS_WITH_C1[0], criteria: ['C1', 'C3'] }]),
+    'C3 — README.md — it is there',
+  ],
+] satisfies [string, Plan, string][]) {
+  test(`a decision that ${what} goes on to QA`, () => {
+    const rounds = { 'tech-writer card r1': { fields: { criteria: [answer] } } };
+    assert.deepEqual(afterDecision(newPlan, rounds), ['merge-base', 'qa card r3']);
+  });
+}
+
+test('after a new plan, a Tech writer who answered in another doc than the plan names runs once more, and only once', () => {
+  const inOtherDoc: Outcome = { fields: { criteria: ['C3 — docs/export.md — it is there'] } };
+  const rounds = { ...PRODUCT_FAILS_TWICE, 'tech-writer card r1': inOtherDoc, 'tech-writer card r2': inOtherDoc };
+  const { order } = follow(WITH_C3, { rounds, newPlans: { 'tech-lead card r2': WITH_C3 } });
+  assert.deepEqual(
+    order.filter((name) => name.startsWith('tech-writer')),
+    ['tech-writer card r1', 'tech-writer card r2'],
+  );
+  assert.ok(order.indexOf('tech-writer card r2') > order.indexOf('tech-lead card r2'));
+  assert.equal(order.at(-1), 'land');
+});
+
+test('an answer that gives the Tech writer a second file does not put them before the role that asked', () => {
+  const events = eventsBefore('check card r1', follow(WITH_C3));
+  const asked = [...events, asks(roleAfter({ plan: WITH_C3, events }), 'tech-lead')];
+  const techLead = roleAfter({ plan: WITH_C3, events: asked });
+  const progress = { plan: WITH_CHANGELOG, events: [...asked, answers(techLead, { plan: 'plan.md' })] };
+  assert.equal(nameOf(nextStep(progress)), 'clear-scratch');
+});
+
+test('a plan with more for the Tech writer never takes the reason from their note', () => {
+  const newPlans = { 'tech-lead card r2': WITH_C3_AND_C4 };
+  const qaFails = {
+    'qa card r1': testedAs('pass', 'fail'),
+    'qa card r2': testedAs('pass', 'fail'),
+    'tech-lead card r2': CHANGES_PLAN,
+  };
+  const afterQa = follow(WITH_C3, { rounds: qaFails, newPlans });
+  assert.equal(stepNamed('tech-writer card r3', afterQa).note?.reason, 'qa-failed');
+  assert.deepEqual(orderAfter('tech-writer card r3', afterQa).slice(0, 2), ['merge-base', 'qa card r3']);
+  const stillW1: Outcome = {
+    findings: [blockingFinding('W1')],
+    previous: [{ id: 'W1', status: 'still', text: 'it is wrong' }],
+  };
+  const blocks = {
+    'tech-writer card r1': found(blockingFinding('W1')),
+    'tech-writer card r2': stillW1,
+    'tech-lead card r2': CHANGES_PLAN,
+  };
+  const afterOwn = follow(WITH_C3, { rounds: blocks, newPlans });
+  assert.equal(stepNamed('tech-writer card r3', afterOwn).note?.reason, 'docs-blocking');
+  assert.deepEqual(orderAfter('tech-writer card r3', afterOwn).slice(0, 2), ['merge-base', 'qa card r1']);
+});
+
+const ANSWERS_C3: Outcome = { fields: { criteria: ['C3 — README.md — it is there'] } };
+for (const [what, answered, mayMakeCard] of [
+  ['leaves a criterion of theirs unanswered stays', { fields: {} }, false],
+  ['answers all of theirs may go', ANSWERS_C3, true],
+] satisfies [string, Outcome, boolean][]) {
+  test(`the work of a blocking report of the Tech writer that ${what} on the card`, () => {
+    const rounds = {
+      'tech-writer card r1': { ...found(blockingFinding('W1')), ...answered },
+      'engineer card r1': NEEDS_README,
+    };
+    const { note } = stepNamed('architect card r2', follow(WITH_C3, { rounds }));
+    assert.equal(note?.reason === 'decision-needed' && note.mayMakeCard, mayMakeCard);
+  });
+}
+
+test('what follows a Tech writer with docs criteria is the step after them', () => {
+  const progress = { plan: WITH_C3, events: eventsBefore('tech-writer card r1', follow(WITH_C3)) };
+  const after = turnAfter(progress, nextStep(progress));
+  assert.equal(after !== null && nameOf(after), 'merge-base');
+});
+
+const C1_FAILS = 'C1 fail — the header row is missing';
+const C2_FAILS = 'C2 fail — a comma splits a field';
+const DOCS_FAIL = 'docs: fail — the README on the flag';
+const TASK_1 = { ...planned(1, 'Sonnet'), criteria: ['C1'] };
+const TASK_2 = planned(2, 'Sonnet');
+const TASK_3 = { ...planned(3, 'Sonnet'), criteria: ['C2'] };
+const WRITER_HAS_C2 = planWith([TASK_1, TASK_2], [forWriter('C2')]);
+const C2_IN_TASK_3 = planWith([TASK_1, TASK_2, TASK_3]);
+const BOTH_CRITERIA_FAIL: Outcome = { fields: { ...testedAs('fail', 'pass').fields, criteria: [C1_FAILS, C2_FAILS] } };
+
+function qaFailuresIn({ note }: RoleStep): readonly string[] | null {
+  return note?.reason === 'qa-failed' ? note.failures : null;
+}
+
+const failsAtQa = (...outcomes: Outcome[]): Record<string, Outcome> =>
+  Object.fromEntries(outcomes.map((outcome, index) => [`qa card r${index + 1}`, outcome]));
+
+for (const [what, plan, failed, next] of [
+  [
+    'of the Tech writer goes to them alone',
+    WRITER_HAS_C2,
+    testedAs('fail', 'pass'),
+    { 'tech-writer card r2': [C2_FAILS] },
+  ],
+  [
+    'of the Tech writer goes to them, and one of a task to the Engineer',
+    WRITER_HAS_C2,
+    BOTH_CRITERIA_FAIL,
+    { 'engineer card r1': [C1_FAILS], 'reviewer card r1': null, 'tech-writer card r2': [C2_FAILS] },
+  ],
+  [
+    'of the Tech writer goes to them in one round with what failed in the docs',
+    WRITER_HAS_C2,
+    testedAs('fail', 'fail'),
+    { 'tech-writer card r2': [C2_FAILS, DOCS_FAIL] },
+  ],
+  [
+    'of a task goes to the Engineer beside one that the Tech writer owns',
+    planWith([TASK_1, { ...TASK_2, criteria: ['C2'] }], [forWriter('C3')]),
+    testedAs('fail', 'pass'),
+    { 'engineer card r1': [C2_FAILS], 'reviewer card r1': null },
+  ],
+] satisfies [string, Plan, Outcome, Record<string, string[] | null>][]) {
+  test(`a criterion that fails QA: one ${what}`, () => {
+    const walk = follow(plan, { rounds: failsAtQa(failed) });
+    assert.deepEqual(orderAfter('qa card r1', walk), [...Object.keys(next), ...QA_TO_LANDING]);
+    for (const [name, failures] of Object.entries(next)) {
+      assert.deepEqual(qaFailuresIn(stepNamed(name, walk)), failures, name);
+    }
+  });
+}
+
+test('a criterion of the Tech writer that fails QA twice: the Tech lead decides, and they go on with that', () => {
+  const failed = testedAs('fail', 'pass');
+  const walk = follow(WRITER_HAS_C2, { rounds: failsAtQa(failed, failed) });
+  assert.deepEqual(orderAfter('qa card r2', walk).slice(0, 4), [
+    'tech-lead card r2',
+    'tech-writer card r3',
+    'merge-base',
+    'qa card r3',
+  ]);
+  const { note } = stepNamed('tech-lead card r2', walk);
+  assert.deepEqual(note?.reason === 'decision-needed' && note.open, [C2_FAILS]);
+  const fix = stepNamed('tech-writer card r3', walk);
+  assert.deepEqual([fix.decision?.answer, qaFailuresIn(fix)], [ANSWER, [C2_FAILS]]);
+});
+
+const C2_MOVES_TO_TASK_3: Script = {
+  rounds: {
+    ...failsAtQa(testedAs('fail', 'pass'), testedAs('fail', 'pass')),
+    'tech-lead card r2': CHANGES_PLAN,
+  },
+  newPlans: { 'tech-lead card r2': C2_IN_TASK_3 },
+};
+
+test('a failed criterion that a decision moves from the Tech writer to a new task is fixed in that task alone', () => {
+  const walk = follow(WRITER_HAS_C2, C2_MOVES_TO_TASK_3);
+  assert.deepEqual(orderAfter('tech-lead card r2', walk), [
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r3',
+    'merge-base',
+    'qa card r3',
+    'clear-scratch',
+    'check card r1',
+    'land',
+  ]);
+});
+
+const ANSWERED_BY_USER: CardEvent = { kind: 'user-answered', answer: 'Go on.', comments: ['m1'] };
+
+test('a criterion that a decision moved to a task goes to the Engineer when it fails QA after a Tech writer round', () => {
+  const failsAgain = { ...C2_MOVES_TO_TASK_3.rounds, 'qa card r3': testedAs('fail', 'pass') };
+  const { asked, events } = follow(WRITER_HAS_C2, { ...C2_MOVES_TO_TASK_3, rounds: failsAgain });
+  assert.ok(asked);
+  const answered: CardEvent[] = [...events, ANSWERED_BY_USER];
+  const next = roleAfter({ plan: C2_IN_TASK_3, events: answered });
+  assert.deepEqual([nameOf(next), qaFailuresIn(next)], ['engineer card r1', [C2_FAILS]]);
+});
+
+test('the user is shown every criterion that failed QA, whoever had to fix it', () => {
+  const rounds = failsAtQa(BOTH_CRITERIA_FAIL, BOTH_CRITERIA_FAIL, BOTH_CRITERIA_FAIL);
+  const { asked } = follow(WRITER_HAS_C2, { rounds });
+  const failures = asked?.tried.filter(({ text }) => text.startsWith('QA'));
+  assert.equal(failures?.length, 3);
+  for (const { text } of failures) assert.ok(text.endsWith(`:\n${C1_FAILS}\n${C2_FAILS}`), text);
+});
+
+const CHECK_BLOCKS_AND_PLAN_CHANGES: Record<string, Outcome> = {
+  'check card r1': asksFor('tech-lead', 'K1'),
+  'check card r2': asksFor('tech-lead', 'K2'),
+  'tech-lead card r2': CHANGES_PLAN,
+  'qa card r3': testedAs('fail', 'pass'),
+};
+
+test('a criterion that fails QA once its new task is built goes to the Engineer, though the Tech writer answered it', () => {
+  const walk = follow(WRITER_HAS_C2, {
+    rounds: CHECK_BLOCKS_AND_PLAN_CHANGES,
+    newPlans: { 'tech-lead card r2': C2_IN_TASK_3 },
+  });
+  assert.deepEqual(orderAfter('tech-lead card r2', walk).slice(0, 2), ['engineer 3 r1', 'reviewer 3 r1']);
+  assert.deepEqual(orderAfter('qa card r3', walk).slice(0, 3), ['engineer card r3', 'reviewer card r3', 'merge-base']);
+  assert.deepEqual(qaFailuresIn(stepNamed('engineer card r3', walk)), [C2_FAILS]);
+});
+
+test('an old failure stays with the Tech writer when a later decision moves it, whatever plan came before it', () => {
+  const rounds = {
+    ...CHECK_BLOCKS_AND_PLAN_CHANGES,
+    'qa card r4': testedAs('fail', 'pass'),
+    'tech-lead card r3': CHANGES_PLAN,
+  };
+  const newPlans = { 'tech-lead card r2': WRITER_HAS_C2, 'tech-lead card r3': C2_IN_TASK_3 };
+  assert.deepEqual(orderAfter('tech-lead card r3', follow(WRITER_HAS_C2, { rounds, newPlans })).slice(0, 5), [
+    'engineer 3 r1',
+    'reviewer 3 r1',
+    'tech-writer card r3',
+    'merge-base',
+    'qa card r5',
+  ]);
+});
+
+test('an old failure stays with the Tech writer when a task from before the split names the criterion too', () => {
+  const { plan, events } = SPLIT_AFTER_DOCS;
+  const tasks = [...plan.tasks, planned(3, 'Sonnet')];
+  const failed = testedAs('fail', 'pass');
+  const script: Script = {
+    rounds: { 'qa card r3': failed, 'qa card r4': failed, 'tech-lead card r5': CHANGES_PLAN },
+    newPlans: {
+      'tech-lead card r4': planWith(tasks, [forWriter('C2')]),
+      'tech-lead card r5': planWith([...tasks, { ...planned(4, 'Sonnet'), criteria: ['C2'] }]),
+    },
+  };
+  assert.deepEqual(orderAfter('tech-lead card r5', follow(plan, script, events)).slice(0, 4), [
+    'engineer 4 r1',
+    'reviewer 4 r1',
+    'tech-writer card r4',
     'merge-base',
   ]);
 });

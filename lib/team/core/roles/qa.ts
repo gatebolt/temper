@@ -66,9 +66,18 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
   return `result: pass, but ${failedIds.length > 0 ? failedIds[0] : 'the docs'} failed`;
 }
 
-export function qaFailures({ fields }: DoneHandoff): { product: string[]; docs: string[] } {
+export function qaFailures(
+  { fields }: DoneHandoff,
+  ofTechWriter: readonly string[],
+): { product: string[]; docs: string[] } {
+  const failed = itemsOf(fields.criteria).flatMap((line) => {
+    const [, id, result] = CRITERION.pattern.exec(line) ?? [];
+    return result === 'fail' ? [{ line, isOfTechWriter: ofTechWriter.includes(id) }] : [];
+  });
+  const linesOf = (techWriter: boolean) =>
+    failed.filter(({ isOfTechWriter }) => isOfTechWriter === techWriter).map(({ line }) => line);
   const docs = didDocsFail(fields) ? [`docs: ${String(fields.docs)}`] : [];
-  return { product: itemsOf(fields.criteria).filter((item) => CRITERION.pattern.exec(item)?.[2] === 'fail'), docs };
+  return { product: linesOf(false), docs: [...linesOf(true), ...docs] };
 }
 
 function didDocsFail({ docs }: Fields): boolean {

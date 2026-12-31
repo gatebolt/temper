@@ -1,4 +1,4 @@
-import type { PlanTask } from '../plan.ts';
+import type { Plan, PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
@@ -91,12 +91,14 @@ export type CardEvent =
 export type PieceBack = PieceMoved & { to: 'back' };
 // What sends a finished card back to the team.
 export type WorkForTeam = Extract<CardEvent, { kind: 'landing-failed' | 'commented' }> | PieceBack;
-export type Progress = { plan: readonly PlanTask[] | null; events: readonly CardEvent[] };
+export type Progress = { plan: Plan | null; events: readonly CardEvent[] };
 
 // `at` is the place in the card's events, so that a higher one is later.
 export type PlacedRound = { at: number; round: AcceptedRound };
 export type FailedWork = RoundEvent | LandingFailed;
 export type PlacedFailure = { at: number; event: FailedWork };
+// The ids of the criteria that were the Tech writer's in the QA round at that place in the events.
+export type OfTechWriter = (testedAt: number) => readonly string[];
 
 export function roundsOf(events: readonly CardEvent[], role: Role, task: TaskRef): PlacedRound[] {
   return events.flatMap((event, at) =>
@@ -212,7 +214,7 @@ export function workerIn(event: CardEvent): Worker | null {
 }
 
 export function startedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => isStarted(events, n));
+  return (plan?.tasks ?? []).filter(({ n }) => isStarted(events, n));
 }
 
 export function isStarted(events: readonly CardEvent[], task: number): boolean {
@@ -229,7 +231,7 @@ function workerThatPaused(event: CardEvent): Worker | null {
 }
 
 export function finishedTasks({ plan, events }: Progress): PlanTask[] {
-  return (plan ?? []).filter(({ n }) => {
+  return (plan?.tasks ?? []).filter(({ n }) => {
     const reviewed = lastRound(events, 'reviewer', n);
     return reviewed !== null && !isFailing(reviewed.round.handoff);
   });
@@ -248,16 +250,22 @@ export function isSentUp({ handoff }: Pick<AcceptedRound, 'handoff'>): boolean {
   return handoff.fields[OUTSIDE_DESIGN.key] !== undefined;
 }
 
-export function lastFailureToFix(events: readonly CardEvent[], task: TaskRef): PlacedFailure | null {
-  const failures = events.flatMap((event, at) => (isFailureToFix(event, task) ? [{ at, event }] : []));
+export function lastFailureToFix(
+  events: readonly CardEvent[],
+  task: TaskRef,
+  ofTechWriter: OfTechWriter,
+): PlacedFailure | null {
+  const failures = events.flatMap((event, at) =>
+    isFailureToFix(event, task, () => ofTechWriter(at)) ? [{ at, event }] : [],
+  );
   return failures.at(-1) ?? null;
 }
 
-function isFailureToFix(event: CardEvent, task: TaskRef): event is FailedWork {
+function isFailureToFix(event: CardEvent, task: TaskRef, ofTechWriter: () => readonly string[]): event is FailedWork {
   if (event.kind === 'landing-failed') return task === 'card';
   if (event.kind !== 'round' || event.handoff.task !== task) return false;
   const { handoff } = event;
-  return handoff.role === 'qa' ? qaFailures(handoff).product.length > 0 : isFailing(handoff);
+  return handoff.role === 'qa' ? qaFailures(handoff, ofTechWriter()).product.length > 0 : isFailing(handoff);
 }
 
 // The Engineer's rounds since the last clean review: an older fix is reviewed already.

@@ -12,6 +12,7 @@ import {
 import { nextStep, type Step } from '../../lib/team/core/decisions/next-step.ts';
 import { piecesOf } from '../../lib/team/core/decisions/pieces.ts';
 import { walkTheChain, type Elsewhere } from '../../lib/team/core/decisions/walk-the-chain.ts';
+import { DOCS_SECTION, docsCriterionLine } from '../../lib/team/core/docs-criteria.ts';
 import { FINDINGS_KEY, findingLine, NO_FINDINGS, PREVIOUS_KEY } from '../../lib/team/core/findings.ts';
 import { handoffName } from '../../lib/team/core/handoff-name.ts';
 import { readAcceptedReport } from '../../lib/team/core/handoff.ts';
@@ -21,7 +22,7 @@ import { readAcceptedPlan, type PlanTask } from '../../lib/team/core/plan.ts';
 import { ROLE_SPECS } from '../../lib/team/core/role-table.ts';
 import { progressLines } from '../../lib/team/core/ticket/progress.ts';
 import { readProgress, type RecordedPlace } from '../../lib/team/core/ticket/read-progress.ts';
-import type { DoneHandoff, HandoffName, PrComment, QuestionHandoff } from '../../lib/team/core/types.ts';
+import type { DocsCriterion, DoneHandoff, HandoffName, PrComment, QuestionHandoff } from '../../lib/team/core/types.ts';
 import { startLines } from './handoff-text.ts';
 
 type Written = { name: HandoffName; text: string; at: string };
@@ -40,8 +41,12 @@ export const commitOf = hashOf;
 export const sessionOf = (name: string) =>
   hashOf(name).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
 
-export function planText(plan: readonly PlanTask[]): string {
-  return plan
+export function planText(tasks: readonly PlanTask[], docsCriteria: readonly DocsCriterion[] = []): string {
+  const docsSection =
+    docsCriteria.length === 0
+      ? ''
+      : [DOCS_SECTION, ...docsCriteria.map((one) => `- ${docsCriterionLine(one)}`), '', ''].join('\n');
+  const taskLines = tasks
     .flatMap(({ n, name, model, reason, files, tests, criteria }) => [
       `### Task ${n}: ${name}`,
       `- Model: ${model} — ${reason}`,
@@ -51,6 +56,7 @@ export function planText(plan: readonly PlanTask[]): string {
       '',
     ])
     .join('\n');
+  return `${docsSection}${taskLines}`;
 }
 
 function reportText(handoff: DoneHandoff | QuestionHandoff): string {
@@ -206,7 +212,7 @@ function writtenAndRead(events: readonly CardEvent[]): RecordedPlace {
 export function cardOnBranch({ plan, events }: Progress): CardOnBranch {
   const written: Written[] = [];
   const real = events.map((event, index) => realEvent(event, index, written));
-  const text = plan === null ? null : planText(plan);
+  const text = plan === null ? null : planText(plan.tasks, plan.docsCriteria);
   const readPlan = text === null ? null : readAcceptedPlan(text);
   assert.ok(readPlan === null || !('refused' in readPlan), JSON.stringify(readPlan));
   const answers = real.flatMap((event): [string, string][] =>

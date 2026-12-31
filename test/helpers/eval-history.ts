@@ -9,12 +9,13 @@ import { splitToMake } from '../../lib/team/core/decisions/pieces.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import { readHandoff } from '../../lib/team/core/handoff.ts';
 import { parseHandoffName } from '../../lib/team/core/handoff-name.ts';
-import { readPlan, type PlanTask } from '../../lib/team/core/plan.ts';
+import type { Plan } from '../../lib/team/core/plan.ts';
 import type { CardSplitNote, HandoffFacts, RetryNote, Role } from '../../lib/team/core/types.ts';
-import { noTestsPlannedNotes } from '../../lib/team/round.ts';
+import { docsCriteriaNotes, noTestsPlannedNotes } from '../../lib/team/round.ts';
 import { LABEL } from '../../lib/workflow.ts';
 import { handoffFacts, readEvalCase, type EvalCase } from '../../scripts/eval-case.ts';
 import { tempDir } from './temp-dir.ts';
+import { readPlan } from './read-plan.ts';
 
 export type CaseStart = { workspace: string; progress: Progress; step: RoleStep };
 
@@ -79,7 +80,7 @@ function subTicketsOf(evalCase: EvalCase): string[] {
 }
 
 // The plan of a split card covers only the pieces that are planned.
-function planIn(workspace: string, evalCase: EvalCase): PlanTask[] | null {
+function planIn(workspace: string, evalCase: EvalCase): Plan | null {
   const { invocation, facts } = evalCase;
   const file = join(workspace, '.scratch', invocation.slug, 'plan.md');
   if (!existsSync(file)) return null;
@@ -87,6 +88,7 @@ function planIn(workspace: string, evalCase: EvalCase): PlanTask[] | null {
     cardType: invocation.cardType,
     ...facts,
     mustCover: splitNoteOf(evalCase) === undefined ? facts.criteria : [],
+    note: null,
   });
   assert.ok(!('refused' in plan), JSON.stringify(plan));
   return plan;
@@ -106,7 +108,7 @@ export function startAfterScaffold(dir: string): CaseStart {
     engineer: facts.designFiles!,
     'tech-writer': ['README.md'],
   };
-  let known: PlanTask[] | null = null;
+  let known: Plan | null = null;
   const labels = invocation.docsOnly ? [LABEL.docsOnly] : [];
   const events: CardEvent[] = eventsAtStart({ type: invocation.cardType, labels });
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
@@ -123,7 +125,12 @@ export function startAfterScaffold(dir: string): CaseStart {
         : outputOf(workspace, 'git', ['diff', '--name-only', reviewRange]).split('\n').filter(Boolean);
     const committedFiles = filesChangedBy[role] ?? [];
     const ofReport = {
-      invocation: { ...invocation, note, retryNotes: [...noTestsPlannedNotes(step), ...answers], reviewRange },
+      invocation: {
+        ...invocation,
+        note,
+        retryNotes: [...docsCriteriaNotes(step), ...noTestsPlannedNotes(step), ...answers],
+        reviewRange,
+      },
       facts,
     } as EvalCase;
     const handoff = readHandoff(file, text, handoffFacts(ofReport, { changedFiles, committedFiles }));

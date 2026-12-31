@@ -1,5 +1,5 @@
 import type { HeaderKey } from '../lib/team/core/parties.ts';
-import type { Note, RequestedChange, RetryNote } from '../lib/team/core/types.ts';
+import type { DocsCriterion, Note, RequestedChange, RetryNote } from '../lib/team/core/types.ts';
 import { PARTIES, ROLES } from '../lib/team/core/types.ts';
 
 export type Test = (value: unknown) => boolean;
@@ -93,6 +93,9 @@ const PIECE_FIELDS: Record<string, Test> = {
   ticket: isTextOrNull,
   isLeftOut: isOneOf([true, false]),
 };
+const DOCS_CRITERION_FIELDS: Record<keyof DocsCriterion, Test> = { id: isText, file: isText, what: isText };
+const isFilledDocsCriterionList: Test = (value) =>
+  Array.isArray(value) && value.length > 0 && value.every((criterion) => hasFields(criterion, DOCS_CRITERION_FIELDS));
 const EVERY_RETRY_NOTE: Record<string, Test> = { to: isOneOf(ROLES), about: isAbout };
 const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'handoff-refused': { why: isText },
@@ -109,6 +112,7 @@ const RETRY_NOTE_FIELDS: Record<RetryNote['reason'], Record<string, Test>> = {
   'memory-full': { tokens: isSizeOrNull, commits: isTextOrNull },
   'task-split': {},
   'no-tests-planned': {},
+  'docs-criteria': { criteria: isFilledDocsCriterionList },
   'card-split': {
     pieces: (value) => Array.isArray(value) && value.every((piece) => hasFields(piece, PIECE_FIELDS)),
     criteria: isFilledTextList,

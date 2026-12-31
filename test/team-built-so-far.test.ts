@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Progress } from '../lib/team/core/decisions/history.ts';
 import { builtSoFar } from '../lib/team/core/ticket/built-so-far.ts';
-import { A_BUG, asksFor, follow, NEEDS_NEW_STRUCTURE, planned, type Script } from './helpers/follow-card.ts';
+import { A_BUG, asksFor, follow, NEEDS_NEW_STRUCTURE, planned, type Script, planWith } from './helpers/follow-card.ts';
 import { leaveOut } from './helpers/moved-pieces.ts';
 import { BOTH_PIECES, eventsBefore, followSplit } from './helpers/split-card.ts';
 
 const THREE_TASKS = [planned(1, 'Haiku'), planned(2, 'Sonnet'), planned(3, 'Opus')];
 const before = (step: string, script: Script = {}): Progress => ({
-  plan: THREE_TASKS,
+  plan: planWith(THREE_TASKS),
   events: eventsBefore(step, follow(THREE_TASKS, script)),
 });
 
@@ -39,7 +39,7 @@ test('two of three tasks are counted once their review is clean', () => {
 test('a finished card names each step up to the pull request', () => {
   const { events } = follow(THREE_TASKS);
   assert.equal(
-    builtSoFar({ plan: THREE_TASKS, events }),
+    builtSoFar({ plan: planWith(THREE_TASKS), events }),
     'the design, the plan, 3 of 3 tasks, the docs, QA, the Check and the pull request.',
   );
 });
@@ -54,9 +54,9 @@ test('QA and the Check that failed, or came before a later fix, are not named', 
 
 test('a split card counts its sub-tickets, as the tasks of later ones are not planned yet', () => {
   const walk = followSplit();
-  const firstBuilt = { plan: BOTH_PIECES.slice(0, 2), events: eventsBefore('tech-lead card r2', walk) };
+  const firstBuilt = { plan: planWith(BOTH_PIECES.slice(0, 2)), events: eventsBefore('tech-lead card r2', walk) };
   assert.equal(builtSoFar(firstBuilt), 'the design, the plan, 2 tasks and 1 of 2 sub-tickets.');
-  const oneTask = { plan: BOTH_PIECES.slice(0, 2), events: eventsBefore('engineer 2 r1', walk) };
+  const oneTask = { plan: planWith(BOTH_PIECES.slice(0, 2)), events: eventsBefore('engineer 2 r1', walk) };
   assert.equal(builtSoFar(oneTask), 'the design, the plan and 1 task.');
 });
 
@@ -67,5 +67,8 @@ test('a sub-ticket that the user took out is not counted', () => {
       ? [event, { kind: 'split-made', tickets: ['KAN-2', 'KAN-3'] } as const]
       : [event],
   );
-  assert.equal(builtSoFar(leaveOut({ plan, events }, 'KAN-3')), 'the design, the plan, 2 tasks and 1 of 1 sub-ticket.');
+  assert.equal(
+    builtSoFar(leaveOut({ plan: planWith(plan), events }, 'KAN-3')),
+    'the design, the plan, 2 tasks and 1 of 1 sub-ticket.',
+  );
 });

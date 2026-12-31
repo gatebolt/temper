@@ -18,6 +18,7 @@ import {
   type Role,
 } from '../lib/team/core/types.ts';
 import { ENGINEER_HANDOFF_PATH, reviewInput } from './helpers/review-input.ts';
+import { readPlan } from './helpers/read-plan.ts';
 
 type Changes = Partial<Omit<Invocation, keyof NoteFile | 'role' | 'reviewRange' | 'engineerHandoff'>> &
   (NoteFile | Record<never, never>);
@@ -316,6 +317,31 @@ test('a Reviewer of a task without tests is told to judge the reason, and only t
   assert.doesNotMatch(rulesBlock(invocation('reviewer')), rule);
 });
 
+function withDocsCriteria(...ids: string[]): Invocation {
+  const about = { role: 'tech-writer', task: 'card', round: 1 } as const;
+  const criteria = ids.map((id) => ({ id, file: 'README.md', what: 'explain the export' }));
+  const docsCriteria: RetryNote = { reason: 'docs-criteria', to: 'tech-writer', about, criteria };
+  return invocation('tech-writer', { task: 'card', note: null, retryNotes: [docsCriteria], notePath: 'n.md' });
+}
+
+test('the Tech writer is told which criteria are theirs and how to answer them', () => {
+  const block = rulesBlock(withDocsCriteria('C3', 'C4', 'C3'));
+  assert.match(block, /Its first line is `Criteria for you:`\./);
+  assert.match(
+    block,
+    /^- criteria, required for C3 and C4, unless you give findings: .*"- <criterion> — <doc file> — <what>" lines$/m,
+  );
+  assert.match(block, /The plan gives you these criteria: C3, C4\. /);
+  assert.match(block, /\ncriteria:\n- C3 — README\.md — /, 'the example has them');
+});
+
+test('a Tech writer with no criteria of their own is told nothing of them', () => {
+  assert.doesNotMatch(
+    rulesBlock(invocation('tech-writer', { task: 'card' })),
+    /^- criteria|\ncriteria:|gives you these/m,
+  );
+});
+
 test('an Engineer on a split task may give a reason in place of a failing test, and sends no file up', () => {
   const block = rulesBlock(onSplitTask('engineer'));
   assert.match(block, /^- commit, required: /m);
@@ -425,6 +451,32 @@ test('the Tech lead is given the plan lines that code reads', () => {
     assert.ok(block.includes(line), line);
   }
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
+});
+
+const DOCS_RULE = [
+  'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file. Write it without the fence, and nothing else in the section:',
+  '',
+  '```text',
+  '## For the Tech writer',
+  '',
+  '- C3 — README.md — explain how to export to CSV, with an example',
+  '```',
+  '',
+  'A doc here is *.md or under docs/ or examples/, written as one plain path without spaces. A criterion that needs any code or other file goes to a task, also when that file is only text. Leave the section out when there is no such criterion.',
+].join('\n');
+
+test('the Tech lead is told right after the task lines how to give a criterion to the Tech writer', () => {
+  assert.ok(rulesBlock(invocation('tech-lead')).includes(`- Criteria: C1, C2\n\`\`\`\n\n${DOCS_RULE}\n`));
+  assert.ok(!rulesBlock(invocation('tech-writer')).includes(DOCS_RULE));
+});
+
+test('the section for the Tech writer that the Tech lead is shown is one that code reads', () => {
+  const [, shown] = /```text\n(## For the Tech writer\n[^`]*)```/.exec(rulesBlock(invocation('tech-lead'))) ?? [];
+  const criteria = { criteria: ['C1', 'C3'], mustCover: ['C1', 'C3'], note: null };
+  const task = '### Task 1: x\n- Model: Haiku — x\n- Files: a.ts\n- Tests: a.test.ts\n- Criteria: C1';
+  const read = readPlan(`${shown}\n${task}`, { cardType: 'story', designFiles: null, ...criteria });
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.equal(read.docsCriteria.length, 1);
 });
 
 test('the Tech lead is told a split comes with a plan, and is shown the plan example', () => {
@@ -799,7 +851,7 @@ test('a role with an answer has the same starting lines and keys as without, and
 });
 
 const NO_NEW_TASK =
-  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer.';
+  'The question is about the whole card, so do not add a task to the plan: the role that asked would then never get your answer. Give the Tech writer no new criterion or file either, and put that work in your answer.';
 
 const NO_SPLIT =
   'Do not split the card for it either: when you change the plan, give 5 points at most, and leave split out.';
@@ -851,9 +903,9 @@ test('a Tech lead with a full memory in its note is told to split that task, and
 });
 
 const SPLIT_CARD_RULE =
-  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. A criterion is finished once every task that covers it is, and goes in no piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
+  'Over 5 points, split the card and plan its first piece in the same report. Put the pieces in the order to build them. Each piece has 5 points or less and works on its own. Each unfinished criterion of the card is in exactly one piece, and no piece has one that the card lacks. Put a docs-only criterion in a piece that also has code. A criterion is finished once every task that covers it is, and goes in no piece. One given to the Tech writer is not finished, so it goes in a piece. A task that has been started belongs to the first piece with all its criteria. The plan then has the finished tasks as they are, and new tasks for the first piece only. A later piece gets no line for the Tech writer yet either. When the card cannot be split like this, ask the user. When they answer that it goes on as it is, plan the whole card and give 5.';
 const ON_SPLIT_CARD =
-  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task until your note asks you to plan it.';
+  'The card is split already, and is not split again. All criteria of a new task belong to one piece, and a piece that is not planned yet gets no task and no line for the Tech writer until your note asks you to plan it.';
 const PLAN_PIECE_NOW =
   'Plan the piece in your note now. Keep the finished tasks as they are, and put the new ones after them.';
 const POINTS_OF_PIECE =

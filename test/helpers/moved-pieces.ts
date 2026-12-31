@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { CardEvent, PieceMoved, Progress } from '../../lib/team/core/decisions/history.ts';
 import { withSplitMade } from '../../lib/team/core/decisions/pieces.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
-import { follow, type Walk } from './follow-card.ts';
+import { follow, planWith, type Walk } from './follow-card.ts';
 import { eventsBefore, roleAfter, splitInto, taskFor } from './split-card.ts';
 
 type NewPlans = Record<string, PlanTask[]>;
@@ -14,7 +14,7 @@ const SPLIT_WALK = follow(FIRST_PLAN, { rounds: { 'tech-lead card r1': { fields:
 // A card in three pieces: Export (KAN-2) with C1, Import (KAN-3) with C2 and C3, and Print (KAN-4) with C4. Task 1 of
 // Export is to be built.
 export const IN_THREE: Progress = {
-  plan: FIRST_PLAN,
+  plan: planWith(FIRST_PLAN),
   events: withSplitMade(eventsBefore('engineer 1 r1', SPLIT_WALK), ['KAN-2', 'KAN-3', 'KAN-4']),
 };
 export const IMPORT_PLANNED: NewPlans = {
@@ -53,14 +53,16 @@ export function stoppedAtWork(progress: Progress): Progress {
 }
 
 export function walkOn({ plan, events }: Progress, newPlans: NewPlans = {}): Walk {
-  return follow([...(plan ?? [])], { newPlans }, events);
+  return follow(plan ?? [], { newPlans }, events);
 }
 
 export function upTo(name: string, progress: Progress, newPlans: NewPlans = {}): Progress {
   const { order, events } = walkOn(progress, newPlans);
   const at = order.indexOf(name);
   assert.notEqual(at, -1, `${name} is not in ${order.join(', ')}`);
-  const plan = order.slice(0, at).reduce((newest, step) => newPlans[step] ?? newest, progress.plan);
+  const plan = order
+    .slice(0, at)
+    .reduce((newest, step) => (newPlans[step] ? planWith(newPlans[step]) : newest), progress.plan);
   return { plan, events: events.slice(0, progress.events.length + at) };
 }
 

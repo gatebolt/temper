@@ -29,6 +29,7 @@ import { assertReadyToLand, decides, fix, noteFileOf, session, sessionsBy } from
 import { cardOnBranch } from './helpers/going-on.ts';
 import { AT_LANDING, moved, moveOf } from './helpers/moved-pieces.ts';
 import { goOnText } from './helpers/needs-you-choices.mjs';
+import { planWith } from './helpers/follow-card.ts';
 
 before(openBuildRigs);
 after(closeBuildRigs);
@@ -56,7 +57,7 @@ async function finished({ work, ...options } = {}) {
   return t;
 }
 
-const PLAN = [{ n: 1, name: 'One', model: 'Sonnet', reason: 'an ordinary change', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }];
+const PLAN = planWith([{ n: 1, name: 'One', model: 'Sonnet', reason: 'an ordinary change', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }]);
 const EVENTS = TEAM.map((worker) => {
   const [role, task] = worker.split(' ');
   const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,

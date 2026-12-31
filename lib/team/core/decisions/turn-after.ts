@@ -1,5 +1,7 @@
+import { docsCriterionLine } from '../docs-criteria.ts';
 import { endsAsAnswer, isAnswered } from '../roles/answer.ts';
 import { COMMENTS, commentAnswerItem } from '../roles/comment-answers.ts';
+import { DOCS_ANSWERS } from '../roles/docs-answers.ts';
 import type { Fields } from '../types.ts';
 import type { CardEvent, Progress } from './history.ts';
 import { isForUser, nextStep, type Step, type StepForUser } from './next-step.ts';
@@ -40,8 +42,9 @@ function passed(step: Exclude<Step, StepForUser | { kind: 'land' | 'end-run' }>)
   }
 }
 
-function passedFields({ role, note }: RoleStep): Fields {
+function passedFields({ role, note, docsCriteria }: RoleStep): Fields {
   if (isAnswered(note)) return { answer: '', recommendation: '', research: '' };
+  if (docsCriteria.length > 0) return { [DOCS_ANSWERS.key]: docsCriteria.map(docsCriterionLine) };
   if (role === 'engineer' || note?.reason !== 'changes-requested') return {};
   const answers = note.comments.map(({ n }) => commentAnswerItem({ n, kind: 'change', words: 'it is changed' }));
   return { [COMMENTS.key]: answers };

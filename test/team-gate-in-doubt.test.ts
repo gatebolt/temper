@@ -19,8 +19,10 @@ import {
   NEEDS_README,
   type Script,
   twoTasks,
+  planWith,
 } from './helpers/follow-card.ts';
 
+const PLAN = planWith(twoTasks);
 const BLOCKS = asksFor('architect', 'K1');
 const STOPPED: CardEvent[] = [{ kind: 'stopped', soFar: null }, { kind: 'retried' }];
 const MERGED: CardEvent = { kind: 'base-merged' };
@@ -33,10 +35,10 @@ function eventsBefore(name: string, script: Script = {}): CardEvent[] {
   return events.slice(0, order.indexOf(name));
 }
 
-const stepAfter = (events: readonly CardEvent[]) => nextStep({ plan: twoTasks, events });
+const stepAfter = (events: readonly CardEvent[]) => nextStep({ plan: PLAN, events });
 
 function roleAfter(events: readonly CardEvent[]): RoleStep {
-  const step = nextStep({ plan: twoTasks, events });
+  const step = nextStep({ plan: PLAN, events });
   assert.ok(step.kind === 'run', step.kind);
   return step;
 }
@@ -46,7 +48,7 @@ function orderUntilLanding(before: readonly CardEvent[]): string[] {
   const order: string[] = [];
   while (order.at(-1) !== 'land') {
     assert.ok(order.length < 20, order.join(', '));
-    const step = nextStep({ plan: twoTasks, events });
+    const step = nextStep({ plan: PLAN, events });
     assert.ok(
       step.kind !== 'ask-user' && step.kind !== 'ask-question' && step.kind !== 'wait-for-sub-ticket',
       step.kind,
@@ -115,12 +117,12 @@ test('code that others commit during a Check that ends with a gate in doubt is t
 });
 
 test('a gate that fails on the card only makes the doubted Check a failed one, and the Engineer starts', () => {
-  const { plan, events } = blamedOnCard({ plan: twoTasks, events: IN_DOUBT });
-  assert.equal(plan, twoTasks);
+  const { plan, events } = blamedOnCard({ plan: PLAN, events: IN_DOUBT });
+  assert.equal(plan, PLAN);
   assert.equal(events.length, IN_DOUBT.length);
   const engineer = roleAfter(events);
   assert.deepEqual([nameOf(engineer), findingIdsOf(engineer.note)], ['engineer card r1', ['K1']]);
-  assert.throws(() => blamedOnCard({ plan: twoTasks, events: CHECKED }), /no gate is in doubt/);
+  assert.throws(() => blamedOnCard({ plan: PLAN, events: CHECKED }), /no gate is in doubt/);
 });
 
 test('a card that stopped after its last Check merges main once before it lands', () => {
@@ -157,7 +159,7 @@ const SO_FAR: RoundSoFar = { startCommit: 'c1', sessions: ['s1'], failedTries: [
 test('a wait for Claude is no stop: the Check goes on without a merge', () => {
   const waited: CardEvent[] = [...BEFORE_CHECK, { kind: 'stopped', soFar: SO_FAR }, { kind: 'claude-back' }];
   assert.deepEqual(roleAfter(waited).soFar, SO_FAR);
-  assert.equal(nextStep({ plan: twoTasks, events: [...waited, ...STOPPED] }).kind, 'merge-base');
+  assert.equal(nextStep({ plan: PLAN, events: [...waited, ...STOPPED] }).kind, 'merge-base');
 });
 
 test('what main brought into an open round is not the work of that round', () => {

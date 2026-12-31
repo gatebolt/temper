@@ -7,6 +7,7 @@ import type { PlanTask } from '../lib/team/core/plan.ts';
 import { estimatesFor, memoryAtEnd, nearlyFull } from '../lib/team/memory-on-card.ts';
 import type { EndedRole, OnTeam, RoleWork } from '../lib/team/role-steps.ts';
 import type { CycleOptions } from '../lib/watch/types.ts';
+import { planWith } from './helpers/follow-card.ts';
 
 const LIMIT = 200_000;
 const WARNING = 'The Engineer (task 2) has filled 62% of its memory: 124000 of 200000 tokens';
@@ -79,7 +80,7 @@ function estimatesWith(
   const work = { o, card: { ticket: 'KAN-1' } } as unknown as RoleWork;
   const notFull = { full: null, compactionsSeen: 0 };
   const team = { progress: { plan: null, events }, worktree: { fileSizesAt }, ...notFull } as unknown as OnTeam;
-  return { estimates: estimatesFor(work, team, plan), posts };
+  return { estimates: estimatesFor(work, team, plan && planWith(plan)), posts };
 }
 
 test('a new plan gets an estimate by the sizes of its files, and any other report gets none', () => {

@@ -6,7 +6,7 @@ import { commitAtStop, eventsToGoOnFrom, newCardToMake, withStop } from '../lib/
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import type { Walk } from '../lib/team/core/decisions/walk-the-chain.ts';
 import type { Now } from '../lib/team/core/ticket/progress.ts';
-import { accepted, follow, MAKES_CARD, twoTasks } from './helpers/follow-card.ts';
+import { accepted, follow, MAKES_CARD, twoTasks, planWith } from './helpers/follow-card.ts';
 
 const STOPPED: Now = { kind: 'stopped', tip: null, answersBefore: null };
 const BETWEEN: Now = { kind: 'temper' };
@@ -24,7 +24,7 @@ const soFar: RoundSoFar = {
 const atWork = (worker: Pick<RoleStep, 'role' | 'task' | 'round'>): Now => ({ kind: 'role', worker, soFar });
 
 function stepAfter(events: readonly CardEvent[]): RoleStep {
-  const step = nextStep({ plan: twoTasks, events });
+  const step = nextStep({ plan: planWith(twoTasks), events });
   assert.ok(step.kind === 'run', step.kind);
   return step;
 }
@@ -32,7 +32,7 @@ function stepAfter(events: readonly CardEvent[]): RoleStep {
 function walkOf(events: readonly CardEvent[], changed: Partial<Walk> = {}): Walk {
   const texts = { planText: null, designText: null, designFiles: null };
   return {
-    progress: { plan: twoTasks, events },
+    progress: { plan: planWith(twoTasks), events },
     provenUpTo: 'proven',
     checked: [],
     unclear: null,

@@ -6,6 +6,7 @@ import { pieceOfAsker, pieceOfWork } from '../lib/team/core/decisions/piece-of-w
 import {
   cardSplitIn,
   criteriaThatCount,
+  docsCriteriaThatCount,
   pieceOfTask,
   piecesOf,
   pieceToPlan,
@@ -28,8 +29,10 @@ import {
   GATE_FAILED,
   STILL_R1,
   type Walk,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
+import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
 import {
   answers,
   asks,
@@ -53,15 +56,15 @@ const pieceNames = (progress: Progress, tasks: number[]) =>
 
 const WALK = followSplit();
 const before = (name: string, plan: PlanTask[] = BOTH_PIECES, walk: Walk = WALK): Progress => ({
-  plan,
+  plan: planWith(plan),
   events: eventsBefore(name, walk),
 });
-const LANDED: Progress = { plan: BOTH_PIECES, events: WALK.events };
+const LANDED: Progress = { plan: planWith(BOTH_PIECES), events: WALK.events };
 
 test('each piece waits, is built and is done, from the first plan to landing', () => {
   const plannedAgainAt = WALK.order.indexOf('tech-lead card r2');
   const states = WALK.order.map((name, at) => {
-    const plan = at > plannedAgainAt ? BOTH_PIECES : FIRST_PIECE;
+    const plan = planWith(at > plannedAgainAt ? BOTH_PIECES : FIRST_PIECE);
     return [name, statesIn({ plan, events: WALK.events.slice(0, at) })];
   });
   const FIRST_BUILT = ['being-built', 'waiting'];
@@ -97,13 +100,17 @@ test('a piece has the points, the name and the criteria that the split gave it, 
 test('each task is in the piece that has its criteria, and the whole card is in none', () => {
   assert.deepEqual(pieceNames(LANDED, [1, 2, 3]), ['Export', 'Export', 'Import']);
   assert.equal(pieceOfTask(LANDED, 'card'), null);
-  assert.equal(pieceOfTask({ plan: oneTask, events: follow(oneTask).events }, 1), null, 'on a card that is not split');
+  assert.equal(
+    pieceOfTask({ plan: planWith(oneTask), events: follow(oneTask).events }, 1),
+    null,
+    'on a card that is not split',
+  );
 });
 
 test('a task that was finished before the split is in no piece', () => {
   assert.deepEqual(pieceNames(SPLIT_IN_ANSWER, [1, 2]), [null, 'Quoting']);
   const sameCriterion = [taskFor(1, 'C2'), taskFor(2, 'C2')];
-  assert.deepEqual(pieceNames({ ...SPLIT_IN_ANSWER, plan: sameCriterion }, [1, 2]), [null, 'Quoting']);
+  assert.deepEqual(pieceNames({ ...SPLIT_IN_ANSWER, plan: planWith(sameCriterion) }, [1, 2]), [null, 'Quoting']);
 });
 
 const FOR_FIRST_PIECE = [...BOTH_PIECES, taskFor(4, 'C1')];
@@ -126,7 +133,7 @@ test('a task that is added after the Check is in no piece, and both pieces stay 
 
 test('a piece whose last review is done again is being built, though the next piece has a plan', () => {
   const events = eventsBefore('engineer 3 r1', WALK).toSpliced(WALK.order.indexOf('reviewer 2 r1'), 1);
-  assert.equal(statesIn({ plan: BOTH_PIECES, events })?.[0], 'being-built');
+  assert.equal(statesIn({ plan: planWith(BOTH_PIECES), events })?.[0], 'being-built');
 });
 
 test('on a card that is split after its docs were written, the first piece is being built', () => {
@@ -137,7 +144,7 @@ test('on a card that is split after its docs were written, the first piece is be
 
 test('the last piece of a card ends at the first work on the whole card, and the docs are written again', () => {
   const { plan, events: split } = SPLIT_AFTER_DOCS;
-  const both = [...plan, taskFor(3, 'C2')];
+  const both = [...plan.tasks, taskFor(3, 'C2')];
   const fixedLater = [...both, taskFor(4, 'C2')];
   const walk = follow(
     plan,
@@ -152,7 +159,7 @@ test('the last piece of a card ends at the first work on the whole card, and the
     const isAfter = (name: string) => at > walk.order.indexOf(name);
     const newest = isAfter('tech-lead card r5') ? fixedLater : both;
     return {
-      plan: isAfter('tech-lead card r4') ? newest : plan,
+      plan: isAfter('tech-lead card r4') ? planWith(newest) : plan,
       events: walk.events.slice(0, split.length + at),
     };
   };
@@ -259,9 +266,9 @@ test('a decision that changes the plan of a piece does not plan the next one', (
 
 test('an answer that changes the plan of a piece does not plan the next one', () => {
   const { events } = before('engineer 2 r1');
-  const asked = [...events, asks(roleAfter({ plan: FIRST_PIECE, events }), 'tech-lead')];
-  const answered = answers(roleAfter({ plan: FIRST_PIECE, events: asked }), { plan: 'plan.md' });
-  const progress = { plan: WIDER_FIRST_PIECE, events: [...asked, answered] };
+  const asked = [...events, asks(roleAfter({ plan: planWith(FIRST_PIECE), events }), 'tech-lead')];
+  const answered = answers(roleAfter({ plan: planWith(FIRST_PIECE), events: asked }), { plan: 'plan.md' });
+  const progress = { plan: planWith(WIDER_FIRST_PIECE), events: [...asked, answered] };
   assertGoesOnTheSame(progress);
   assert.deepEqual(statesIn(progress), ['being-built', 'waiting']);
 });
@@ -272,7 +279,7 @@ test('the next piece is planned only once the one before it is done', () => {
   assert.equal(nextOf(before('tech-lead card r2', FIRST_PIECE)), 'Import');
   assert.equal(nextOf(before('engineer 3 r1')), null);
   assert.equal(nextOf(before('tech-writer card r1')), null);
-  assert.equal(nextOf({ plan: oneTask, events: follow(oneTask).events }), null);
+  assert.equal(nextOf({ plan: planWith(oneTask), events: follow(oneTask).events }), null);
 });
 
 test('the criteria that count are those of the split and of the work before it, whatever is on the card', () => {
@@ -285,7 +292,7 @@ test('the criteria of a task that was built before the split and is reviewed aga
   const [design, , built] = WALK.events;
   const [split] = SPLIT_IN_ANSWER.events.slice(-1);
   const events = [design, built, split];
-  assert.deepEqual(criteriaThatCount({ plan, events }, []), ['C1', 'C2', 'C3']);
+  assert.deepEqual(criteriaThatCount({ plan: planWith(plan), events }, []), ['C1', 'C2', 'C3']);
 });
 
 test('the criteria that count are in the order of their numbers', () => {
@@ -298,12 +305,12 @@ test('the criteria that count are in the order of their numbers', () => {
 });
 
 test('on a card that is not split the criteria on the card count', () => {
-  assert.deepEqual(criteriaThatCount({ plan: oneTask, events: [] }, ['C4', 'C1']), ['C4', 'C1']);
+  assert.deepEqual(criteriaThatCount({ plan: planWith(oneTask), events: [] }, ['C4', 'C1']), ['C4', 'C1']);
 });
 
 test('the new tasks of a task that is split after the card are in its piece', () => {
   const { events } = before('engineer 2 r1');
-  const { model, reason } = roleAfter({ plan: FIRST_PIECE, events });
+  const { model, reason } = roleAfter({ plan: planWith(FIRST_PIECE), events });
   const full: CardEvent = {
     kind: 'memory-full',
     worker: { role: 'engineer', task: 2, round: 1 },
@@ -312,9 +319,9 @@ test('the new tasks of a task that is split after the card are in its piece', ()
     tokens: null,
     next: 'split',
   };
-  const techLead = roleAfter({ plan: FIRST_PIECE, events: [...events, full] });
+  const techLead = roleAfter({ plan: planWith(FIRST_PIECE), events: [...events, full] });
   const answered = answers(techLead, { plan: 'plan.md', tasks: '3', 'split-into': '2' });
-  const progress = { plan: WIDER_FIRST_PIECE, events: [...events, full, answered] };
+  const progress = { plan: planWith(WIDER_FIRST_PIECE), events: [...events, full, answered] };
   assertGoesOnTheSame(progress);
   assert.deepEqual(pieceNames(progress, [1, 2, 3]), ['Export', 'Export', 'Export']);
   assert.deepEqual(statesIn(progress), ['being-built', 'waiting']);
@@ -329,7 +336,7 @@ test('only a report of the Tech lead with a split that can be read splits the ca
   };
   const byArchitect: CardEvent = { ...design, handoff: { ...design.handoff, fields: SPLIT_IN_TWO } };
   assert.equal(splitIn([design, unreadable]), null);
-  assert.equal(piecesOf({ plan: FIRST_PIECE, events: [design, unreadable] }), null);
+  assert.equal(piecesOf({ plan: planWith(FIRST_PIECE), events: [design, unreadable] }), null);
   assert.equal(splitIn([byArchitect]), null);
   assert.deepEqual(splitIn([design, plan]), { at: 1, pieces: [EXPORT, IMPORT] });
 });
@@ -407,7 +414,7 @@ test('that they were made changes nothing in what comes next, at any step of the
   const steps = WALK.order.map((_, at) => WALK.events.slice(0, at)).slice(splitAt);
   const plannedAgainAt = WALK.order.indexOf('tech-lead card r2');
   for (const events of steps) {
-    const progress = { plan: events.length > plannedAgainAt ? BOTH_PIECES : FIRST_PIECE, events };
+    const progress = { plan: planWith(events.length > plannedAgainAt ? BOTH_PIECES : FIRST_PIECE), events };
     assertGoesOnTheSame(withTickets(progress));
     assert.deepEqual(withoutTickets(withTickets(progress)), withoutTickets(progress));
   }
@@ -447,8 +454,8 @@ const TASK_FAILED_TWICE = followSplit({
 test('who decides, answers or splits something about a task works on the sub-ticket of that task', () => {
   assert.equal(ticketBefore('tech-lead card r2', FIRST_PIECE, TASK_FAILED_TWICE), 'KAN-41');
   const { events } = withTickets(before('engineer 3 r1'));
-  const engineer = roleAfter({ plan: BOTH_PIECES, events });
-  const asked = { plan: BOTH_PIECES, events: [...events, asks(engineer, 'tech-lead')] };
+  const engineer = roleAfter({ plan: planWith(BOTH_PIECES), events });
+  const asked = { plan: planWith(BOTH_PIECES), events: [...events, asks(engineer, 'tech-lead')] };
   assert.equal(ticketOf(asked), 'KAN-42');
   const { role, task, round, model, reason } = engineer;
   const full: CardEvent = {
@@ -459,12 +466,12 @@ test('who decides, answers or splits something about a task works on the sub-tic
     tokens: null,
     next: 'split',
   };
-  assert.equal(ticketOf({ plan: BOTH_PIECES, events: [...events, full] }), 'KAN-42');
+  assert.equal(ticketOf({ plan: planWith(BOTH_PIECES), events: [...events, full] }), 'KAN-42');
 });
 
 test('work on a card that is not split, or before its sub-tickets are made, is on the card itself', () => {
   assert.equal(ticketOf(before('architect card r1', FIRST_PIECE)), null);
-  assert.equal(ticketOf({ plan: oneTask, events: follow(oneTask).events.slice(0, 2) }), null);
+  assert.equal(ticketOf({ plan: planWith(oneTask), events: follow(oneTask).events.slice(0, 2) }), null);
   assert.equal(ticketOf(JUST_SPLIT), null);
 });
 
@@ -530,7 +537,7 @@ test('a question names its piece after a stop too, and none on a card that is no
   const { plan, events } = afterQuestion(withTickets(before('engineer 3 r1')), 'user');
   const stopped: Progress = { plan, events: [...events, { kind: 'stopped', soFar: null }] };
   assert.equal(pieceOfAsker(stopped, askerOfUser(stopped))?.name, 'Import');
-  const unsplit = { plan: oneTask, events: eventsBefore('engineer 1 r1', follow(oneTask)) };
+  const unsplit = { plan: planWith(oneTask), events: eventsBefore('engineer 1 r1', follow(oneTask)) };
   const asked = afterQuestion(unsplit, 'user');
   assert.equal(pieceOfAsker(asked, askerOfUser(asked)), null);
 });
@@ -553,4 +560,59 @@ test('going back along the questions ends, whatever the events say', () => {
   for (const events of [[], [question], [question, question, question]]) {
     assert.equal(pieceOfWork({ plan: null, events }, passedOn), null);
   }
+});
+
+const docsFor = (...ids: string[]) => ids.map((id) => ({ id, file: 'README.md', what: 'explain it' }));
+const docsIdsIn = (progress: Progress) => docsCriteriaThatCount(progress).map(({ id }) => id);
+
+test('the Tech writer has the criteria that the plan gives them, and none before there is a plan', () => {
+  const plan = planWith([taskFor(1, 'C1')], docsFor('C2', 'C3'));
+  assert.deepEqual(docsCriteriaThatCount({ plan, events: [] }), plan.docsCriteria);
+  assert.deepEqual(docsCriteriaThatCount({ plan: null, events: [] }), []);
+});
+
+test('a criterion that a task names is not for the Tech writer', () => {
+  assert.deepEqual(docsIdsIn({ plan: planWith([taskFor(1, 'C1', 'C2')], docsFor('C2', 'C3')), events: [] }), ['C3']);
+});
+
+test('the Tech writer has nothing of a piece that was left out, until it is back', () => {
+  const plan = planWith([taskFor(1, 'C1')], docsFor('C2', 'C4'));
+  const left = moved({ ...IN_THREE, plan }, 'KAN-3', 'left-out');
+  assert.deepEqual(docsIdsIn(left), ['C4']);
+  assert.deepEqual(docsIdsIn(moved(left, 'KAN-3', 'back')), ['C2', 'C4']);
+});
+
+test('a criterion of a dropped task can be for the Tech writer once its piece is back', () => {
+  const halfBuilt = stoppedAtWork(upTo('engineer 3 r1', IN_THREE, IMPORT_PLANNED));
+  const back = moved(upTo('tech-lead card r3', moved(halfBuilt, 'KAN-3', 'left-out')), 'KAN-3', 'back');
+  const tasks = back.plan?.tasks ?? [];
+  assert.deepEqual(docsIdsIn({ ...back, plan: planWith(tasks, docsFor('C3')) }), ['C3']);
+});
+
+test('a later piece that is all docs is done once it is planned, and the card goes on to the Tech writer', () => {
+  const plan = planWith(FIRST_PIECE, docsFor('C3'));
+  const walk = followSplit({ newPlans: { 'tech-lead card r2': plan } });
+  assert.deepEqual(walk.order.slice(-7), [
+    'tech-lead card r2',
+    'tech-writer card r1',
+    'merge-base',
+    'qa card r1',
+    'clear-scratch',
+    'check card r1',
+    'land',
+  ]);
+  assert.deepEqual(statesIn({ plan, events: eventsBefore('tech-writer card r1', walk) }), ['done', 'done']);
+});
+
+test('the Tech writer has what a planned piece still had open, though a task from before the split names it', () => {
+  const shared = [taskFor(1, 'C1', 'C2'), taskFor(2, 'C3'), taskFor(3, 'C2')];
+  const events = eventsBefore('engineer 2 r1', follow(shared));
+  const split = splitInto('3 points — Import — C3', '2 points — Quoting — C2');
+  const plan = planWith(shared.slice(0, 2), docsFor('C1', 'C2'));
+  const asked = [...events, asks(roleAfter({ plan: planWith(shared), events }), 'tech-lead')];
+  const answered = [...asked, answers(roleAfter({ plan: planWith(shared), events: asked }), split)];
+  assert.deepEqual(docsIdsIn({ plan, events: answered }), [], 'Quoting is not planned yet');
+  const walk = follow(plan, {}, answered);
+  const planned = walk.events.slice(0, answered.length + walk.order.indexOf('tech-writer card r1'));
+  assert.deepEqual(docsIdsIn({ plan, events: planned }), ['C2']);
 });

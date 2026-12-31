@@ -24,6 +24,7 @@ export const ROLE_NAMES: Record<Role, string> = {
   investigator: 'Investigator',
 };
 export type TaskRef = number | 'card';
+export type DocsCriterion = { id: string; file: string; what: string };
 export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'project';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';
 export type QaLevel = 1 | 2 | 3;
@@ -124,7 +125,8 @@ export type RoleContext = Pick<
 >;
 export type TextFormat = { shape: string; pattern: RegExp };
 export type KeyCondition = { key: string; values: readonly string[] };
-export type KeyAbsence = { unlessGiven: readonly string[] };
+// `items`: what the key must answer.
+export type KeyAbsence = { unlessGiven: readonly string[]; items?: readonly string[] };
 export type KeyRule = {
   key: string;
   meaning?: string;
@@ -171,6 +173,13 @@ export type MemoryFullNote = {
 export type TaskSplitNote = { reason: 'task-split'; to: Role; about: About };
 // Stands on every round of a task with `- Tests: none`, unless the card is a chore.
 export type NoTestsPlannedNote = { reason: 'no-tests-planned'; to: Role; about: About };
+// Stands on every round of the Tech writer when the plan gives them criteria.
+export type DocsCriteriaNote = {
+  reason: 'docs-criteria';
+  to: Role;
+  about: About;
+  criteria: readonly DocsCriterion[];
+};
 export type PieceOfCard = { name: string; criteria: readonly string[]; ticket: string | null };
 export type PieceInNote = PieceOfCard & { isLeftOut: boolean };
 // `criteria` are all that count, whatever the card says since it was split.
@@ -194,6 +203,7 @@ export type RetryNote =
   | MemoryFullNote
   | TaskSplitNote
   | NoTestsPlannedNote
+  | DocsCriteriaNote
   | CardSplitNote
   | RootCauseNote
   | LeftDocsOnlyNote;

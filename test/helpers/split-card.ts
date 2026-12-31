@@ -4,7 +4,7 @@ import { nextStep } from '../../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../../lib/team/core/decisions/role-step.ts';
 import type { PlanTask } from '../../lib/team/core/plan.ts';
 import type { Fields, Party } from '../../lib/team/core/types.ts';
-import { accepted, ANSWER, asksFor, follow, planned, type Script, type Walk } from './follow-card.ts';
+import { accepted, ANSWER, asksFor, follow, planned, planWith, type Script, type Walk } from './follow-card.ts';
 
 export function taskFor(n: number, ...criteria: string[]): PlanTask {
   return { ...planned(n, 'Sonnet'), criteria };
@@ -58,11 +58,14 @@ export const SPLIT_REST = splitInto('2 points — Quoting — C2', '3 points —
 export const TASK_1_FINISHED = eventsBefore('engineer 2 r1', follow(PLAN_OF_THREE));
 const ENGINEER_ASKED = [
   ...TASK_1_FINISHED,
-  asks(roleAfter({ plan: PLAN_OF_THREE, events: TASK_1_FINISHED }), 'tech-lead'),
+  asks(roleAfter({ plan: planWith(PLAN_OF_THREE), events: TASK_1_FINISHED }), 'tech-lead'),
 ];
 export const SPLIT_IN_ANSWER: Progress = {
-  plan: PLAN_OF_THREE.slice(0, 2),
-  events: [...ENGINEER_ASKED, answers(roleAfter({ plan: PLAN_OF_THREE, events: ENGINEER_ASKED }), SPLIT_REST)],
+  plan: planWith(PLAN_OF_THREE.slice(0, 2)),
+  events: [
+    ...ENGINEER_ASKED,
+    answers(roleAfter({ plan: planWith(PLAN_OF_THREE), events: ENGINEER_ASKED }), SPLIT_REST),
+  ],
 };
 
 // The Check fails twice on a finished task, the decision adds tasks 2 and 3, and the answer to the Engineer of task 2
@@ -79,12 +82,15 @@ const DECIDED = eventsBefore(
     newPlans: { 'tech-lead card r2': ADDED_BY_DECISION },
   }),
 );
-const DECIDED_AND_ASKED = [...DECIDED, asks(roleAfter({ plan: ADDED_BY_DECISION, events: DECIDED }), 'tech-lead')];
+const DECIDED_AND_ASKED = [
+  ...DECIDED,
+  asks(roleAfter({ plan: planWith(ADDED_BY_DECISION), events: DECIDED }), 'tech-lead'),
+];
 const SPLIT_ADDED = splitInto('2 points — Export — C1', '3 points — Import — C2');
 export const SPLIT_AFTER_DOCS = {
-  plan: ADDED_BY_DECISION.slice(0, 2),
+  plan: planWith(ADDED_BY_DECISION.slice(0, 2)),
   events: [
     ...DECIDED_AND_ASKED,
-    answers(roleAfter({ plan: ADDED_BY_DECISION, events: DECIDED_AND_ASKED }), SPLIT_ADDED),
+    answers(roleAfter({ plan: planWith(ADDED_BY_DECISION), events: DECIDED_AND_ASKED }), SPLIT_ADDED),
   ],
 };

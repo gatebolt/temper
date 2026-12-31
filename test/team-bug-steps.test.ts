@@ -24,6 +24,7 @@ import {
   stepNamed,
   STILL_R1,
   type Script,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { answers, asks, BOTH_PIECES, FIRST_PIECE, SPLIT_IN_TWO } from './helpers/split-card.ts';
@@ -36,7 +37,7 @@ const followBug = (script: Script = {}, plan: PlanTask[] = oneTask) => follow(pl
 
 function stepAfter(events: readonly CardEvent[]): Step {
   const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-  const progress = { plan: isPlanned ? oneTask : null, events };
+  const progress = { plan: isPlanned ? planWith(oneTask) : null, events };
   assertGoesOnTheSame(progress);
   return nextStep(progress);
 }
