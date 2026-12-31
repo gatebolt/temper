@@ -139,3 +139,6 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 61 | 7 | `lib/team/core/proof-refusals.ts` | The refusal "fits in no line" doesn't mention `looked at`, which a piece of a loop needs. QA's rules do | |
 | 62 | 7 | `lib/team/core/qa-proof.ts` | `(./long.sh &)` and `nohup x & echo started` still count as ended, so they can prove a pass | |
 | 63 | 7 | `lib/team/core/qa-lines.ts:28` | The same wrong line has two texts, here and in `handoff.ts`; the second can't be reached | |
+| 64 | 8a | `lib/team/core/project/run-table.ts` | A screenshot named `a, b.png` is read back as two; "and N more" is lost when a read run is written again | |
+| 66 | 8a | `lib/team/core/rules-beyond-keys.ts:351-357` | On a QA card QA gets the two paragraphs about comments on a pull request, which never apply there | |
+| 67 | 8a | `lib/team/core/project/e2e-tests.ts` | `changedTests` gives `['all']` when the tests can't be read now, so the comment says "Changed … : all" though nobody knows | |
