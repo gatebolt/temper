@@ -10,6 +10,7 @@ import { makeCardOnce, mayBeHalfMade, type WantedCard } from '../team/made-cards
 import { redactedComments } from '../team/pull-request-replies.ts';
 import { placeOf } from '../team/restored-card.ts';
 import { COLUMN, treeOf } from '../workflow.ts';
+import { redactedCardLink } from './card-link.ts';
 import { sayStage, stageOf, threadOn } from './comment-replies.ts';
 import { onCard, unlessItFails } from './forbidden.ts';
 import { conversationOf } from './pr-comments.ts';
@@ -48,23 +49,32 @@ async function readProject(on: OnProject, last: PullToRead | null): Promise<void
   const pulls = [...(last === null ? [] : [last]), ...small];
   // Before anything is asked of GitHub: nothing else finishes them.
   await finishHalfMade(on, new Set(pulls.map(({ number }) => number)));
-  if (last !== null) await dealWith(on, () => readPull(on, last));
+  if (last !== null) await readOrSayWhyNot(on, last);
   if (small.length === 0) return;
-  await dealWith(on, async () => {
-    for (const pull of mergedOnes(on, small)) await dealWith(on, () => readPull(on, pull));
+  await dealWith(on, 'the merged pull requests of this project could not be listed', async () => {
+    for (const pull of mergedOnes(on, small)) await readOrSayWhyNot(on, pull);
   });
 }
+
+const readOrSayWhyNot = (on: OnProject, pull: PullToRead): Promise<void> =>
+  dealWith(on, `the comments on ${pull.url} could not be read or made into a ticket`, () => readPull(on, pull));
 
 // On its own, so that one that fails doesn't keep the others from their turn.
 const apart = ({ o }: OnProject, card: Card, work: () => Promise<void>): Promise<boolean> =>
   onCard(o, card.ticket, () => unlessItFails(o, card, work));
 
-async function dealWith(on: OnProject, work: () => Promise<void>, card = on.initiative): Promise<void> {
+// `failure`: what the user is told when it goes on failing. The same at every poll, as only equal failures count together.
+async function dealWith(
+  on: OnProject,
+  failure: string,
+  work: () => Promise<void>,
+  card = on.initiative,
+): Promise<void> {
   await apart(on, card, async () => {
     try {
       await work();
     } catch (err) {
-      on.dealing.failures.push(firstLine(err));
+      on.dealing.failures.push(`${failure}: ${firstLine(err)}`);
       throw err;
     }
   });
@@ -90,13 +100,17 @@ function mergedOnes({ o, ctx, initiative }: OnProject, small: readonly PullToRea
 }
 
 async function finishHalfMade(on: OnProject, numbers: ReadonlySet<number>): Promise<void> {
-  const { m, ctx } = on;
-  const isOfProject = ({ description }: Card) => numbers.has(askedOn(description)?.pullRequest ?? NaN);
+  const { o, m, ctx } = on;
+  const isOfProject = ({ description }: Card) => {
+    const asked = askedOn(description);
+    return asked !== null && numbers.has(asked.pullRequest);
+  };
   const halfMade = ctx.cards.filter(
     (card) => mayBeHalfMade(card) && !m.wholeCommentTickets.has(card.id) && isOfProject(card),
   );
   for (const ticket of halfMade) {
-    await dealWith(on, () => makeWhole(on, { ...ticket, isIt: ({ id }) => id === ticket.id }), ticket);
+    const failure = `${redactedCardLink(o, ctx, ticket)} could not be finished`;
+    await dealWith(on, failure, () => makeWhole(on, { ...ticket, isIt: ({ id }) => id === ticket.id }), ticket);
   }
 }
 
@@ -105,15 +119,15 @@ async function makeWhole(
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
 ): Promise<void> {
   ctx.dirty = true;
-  // It doesn't bring the last QA card back: only what is understood as a change does that, see `testLateTickets`.
-  const waits = { blocks: null, reopensDone: null };
   const { id } = await makeCardOnce(ctx.board, {
     title,
     description,
     isIt,
     type: 'improvement',
     parent: initiative,
-    ...waits,
+    // It doesn't bring the last QA card back: only what is understood as a change does that, see `testLateTickets`.
+    blocks: null,
+    reopensDone: null,
   });
   m.wholeCommentTickets.add(id);
   await refresh(ctx);

@@ -79,7 +79,9 @@ describe('the last pull request is not made ready while its comments are not dea
     writeFileSync(t.clockFile, String(15 * MIN));
     await polls(t, 4);
     assert.deepEqual([stateOf(t), t.needsYou('init').length], [[true, 'Blocked', 0], 1]);
-    assert.ok(t.needsYou('init')[0].includes(DOWN), t.needsYou('init')[0]);
+    for (const why of [DOWN, 'the comments on https://github.com/o/app/pull/42 could not be read or made into a ticket']) {
+      assert.ok(t.needsYou('init')[0].includes(why), t.needsYou('init')[0]);
+    }
     passes();
     await t.move('init', 'Ready');
     await pollUntil(t, () => ticketsOf(t).length === 1, 'the ticket');
