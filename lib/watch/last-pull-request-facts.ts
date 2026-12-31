@@ -2,6 +2,7 @@ import type { Card } from '../board.ts';
 import { prTitle, withTrailers } from '../conventional.ts';
 import { sectionText } from '../description.ts';
 import { redact } from '../events.ts';
+import type { GitHost } from '../githost/github.ts';
 import { numberInPrLine } from '../pr-line.ts';
 import { lastPullRequestText, whatYouGetIn, type ProjectTicket } from '../team/core/project/last-pull-request.ts';
 import { DOCS_ROW, runsIn } from '../team/core/project/run-table.ts';
@@ -35,7 +36,9 @@ export async function lastPullRequest(
     whatYouGet: whatYouGetIn(redacted(initiative.description)),
     tickets: tickets.map(asTicket),
     wholeApp: await wholeAppTested(o, ctx, qaCardOf(initiative, cards) as Card),
-    bugsFixed: tickets.filter(isBugMadeByTemper).map((card) => redactedCardLink(o, ctx, card)),
+    bugsFixed: tickets
+      .filter((card) => isBugMadeByTemper(card) && isPullRequestMerged(host, card))
+      .map((card) => redactedCardLink(o, ctx, card)),
     leftOpen: tickets.flatMap((card) => remarksOn(card).map((remark) => redacted(`${card.ticket}: ${remark}`))),
   });
   const { id, ticket } = initiative;
@@ -56,6 +59,11 @@ async function wholeAppTested(o: CycleOptions, ctx: Ctx, qaCard: Card): Promise<
   }
   const afterRun = run === undefined ? '' : `, after run ${run.n}: ${run.result}`;
   return `not by temper: ${link} was moved to Done by hand${afterRun}`;
+}
+
+function isPullRequestMerged(host: GitHost, card: Card): boolean {
+  const number = numberInPrLine(card, host.repo);
+  return number !== null && host.prState(number) === 'merged';
 }
 
 const reviewRecordOf = ({ description }: Card): string => sectionText(description, 'Review record');

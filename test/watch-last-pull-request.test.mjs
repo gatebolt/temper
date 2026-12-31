@@ -121,6 +121,21 @@ test('its tickets stand in the order of their numbers, whether in an Epic or dir
   assert.deepEqual([...body.matchAll(/^\| \[(KAN-\d+):/gm)].map(([, ticket]) => ticket), ['KAN-2', 'KAN-5', 'KAN-6']);
 });
 
+test('only a Bug card whose fix was merged counts as fixed', async () => {
+  const bug = (key, run, pullRequest, record = '') => ({
+    key, type: 'bug', parent: 'init', column: 'Done', title: `Bug ${key}`,
+    description: `${pullRequest === null ? '' : `PR: https://github.com/o/app/pull/${pullRequest}\n\n`}Found by: KAN-3: Test the project (run ${run}, J1)\n\nTry: 1 of 2\n\n${record}`,
+  });
+  const t = await finishedProject({ cards: [
+    bug('merged', 1, 51), bug('noFix', 2, null), bug('openDraft', 3, 52), bug('notMerged', 4, 53, REVIEW_RECORD), bug('closed', 5, 54, REVIEW_RECORD),
+  ] });
+  const small = (number, state, draft = false) => ({ number, state, draft, head: `fix/${number}`, base: PROJECT, checks: [], comments: [], url: `https://github.com/o/app/pull/${number}` });
+  t.setGh({ prs: [small(51, 'MERGED'), small(52, 'OPEN', true), small(53, 'OPEN'), small(54, 'CLOSED')] });
+  await poll(t);
+  const { body } = pullRequests(t).find(({ base }) => base === 'main');
+  assert.equal(/^Bugs found and fixed on the way: .*$/m.exec(body)[0], `Bugs found and fixed on the way: 1 (${linkTo(t, 'merged', 'KAN-4', 'Bug merged')})`);
+});
+
 test("secrets on the cards don't reach the pull request, and a docs-only ticket is not called tested", async () => {
   const record = REVIEW_RECORD.replace('rename rows', `rename ${BOT_PASSWORD}`);
   const t = await openedPullRequest({
