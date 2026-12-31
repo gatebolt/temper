@@ -82,7 +82,7 @@ async function writeRun({ o, card, tests }: Build, ctx: Ctx, run: Run): Promise<
 }
 
 // The only place that works out the room, as a run keeps its parts only with the same room.
-export function textsOfRun(run: Run, changed: readonly string[] = []): string[] {
+function textsOfRun(run: Run, changed: readonly string[] = []): string[] {
   return runComments(run, BOT_COMMENT_ROOM, changed);
 }
 
