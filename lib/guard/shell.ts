@@ -11,7 +11,10 @@ const WRAPPER_VALUE_FLAGS: Record<string, RegExp> = {
 };
 
 // A split can stand inside an operator, so the whole run of operator characters is joined before any is read.
-const OPERATOR_RUN = /(?:\\\n|[\d&|;<>($-])+/y;
+// `(` is not one of them: `$(` and `(` on two lines can be commands to zsh, where `$((` is arithmetic.
+const OPERATOR_RUN = /(?:\\\n|[\d&|;<>$-])+/y;
+// Nothing that runs a command, and nothing that can hide a parenthesis.
+const PLAIN_ARITHMETIC = /^(?:\\\n|\$\{\w+\}|\$(?!(?:\\\n)*\()|[\w \t()[\]+\-*/%<>=!&|^~?:,])*$/;
 const ENDS_IN_CONTINUATION = /(?<!\\)(?:\\\\)*\\$/;
 
 // Throws on unbalanced quotes or parentheses.
@@ -159,16 +162,24 @@ class Parser {
     this.i = j + 1;
   }
 
+  // `$((a); b)` is a subshell in a substitution: arithmetic closes both parentheses together. When in doubt it is null,
+  // so that the text is checked as commands.
+  arithmeticEnd(open: number): number | null {
+    let depth = 0;
+    for (let j = open; j < this.src.length; j++) {
+      if (this.src[j] === '(') depth++;
+      else if (this.src[j] === ')' && --depth === 0) {
+        const isArithmetic = this.src[j + 1] === ')' && PLAIN_ARITHMETIC.test(this.src.slice(open + 1, j));
+        return isArithmetic ? j + 2 : null;
+      }
+    }
+    return null;
+  }
+
   dollar() {
     const s = this.src;
-    if (s.startsWith('$((', this.i)) {
-      let depth = 0;
-      for (let j = this.i + 1; j < s.length; j++) {
-        if (s[j] === '(') depth++;
-        else if (s[j] === ')' && --depth === 0) { this.i = j + 1; return '$((…))'; }
-      }
-      throw new Error('unterminated arithmetic');
-    }
+    const end = s.startsWith('$((', this.i) ? this.arithmeticEnd(this.i + 2) : null;
+    if (end !== null) { this.i = end; return '$((…))'; }
     if (s[this.i + 1] === '(') { this.i += 2; this.sub(')'); return '$(…)'; }
     return null;
   }

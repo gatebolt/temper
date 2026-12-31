@@ -629,6 +629,41 @@ test('a command is refused when the split is inside an operator', async () => {
   ]) await assertDenied(bash(cmd, worktree), cmd);
 });
 
+test('a subshell inside a substitution is read as commands, not as arithmetic', async () => {
+  for (const cmd of [
+    'echo $(\\\n(temper stop) )',
+    'echo "$(\\\n(temper stop) )"',
+    'echo $(\\\n(temper stop); echo b)',
+    'x=$(\\\n(cd a; temper stop) | cat)',
+    'echo $(\\\n(git push origin main) )',
+    'x=$(\\\n(cd web && gh pr create) 2>&1)',
+    'echo $(\\\n\\\n(temper stop))',
+    'echo $((temper stop) )',
+    'echo $((echo a); (temper stop))',
+    'echo $((echo ")"; temper stop) )',
+    'echo $((echo "("; temper stop))',
+    'echo $((echo a # ))\ntemper stop) )',
+    'echo $((temper stop)\\\n)',
+    'echo $\\\n(( $(temper stop) ))',
+    'echo $(( $\\\n(temper stop) ))',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+});
+
+test('real arithmetic is allowed', async () => {
+  for (const cmd of [
+    'echo $(((1)+(2)))',
+    'echo $(( (1+2)*3 ))',
+    'echo "$((x << 2))"',
+    'echo $(\\\n(1+2))',
+    'echo $(( ${count} > 0 ? 1 : 0 ))',
+    'echo $(( ${#names} + 16#f ))',
+    // Would be a write into the clone if it were read as commands.
+    `cd ${loop} && echo $((count > 3))`,
+    `cd ${loop} && echo $((count \\\n > 3))`,
+    `cd ${loop} && echo $(( \${count} > 3 ))`,
+  ]) await assertAllowed(bash(cmd, worktree), cmd);
+});
+
 test('a heredoc ends where bash ends it when its lines are split', async () => {
   for (const cmd of [
     'cat <<EOF\ntext\nEO\\\nF\ntemper stop',
