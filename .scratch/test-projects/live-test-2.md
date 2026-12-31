@@ -239,7 +239,7 @@ They must become **three** tickets, as each of them is found in a poll of its ow
 **T1, the clear one:**
 
 - [ ] Only the Tech lead works at first. Then the card has, below the comment: `We understood: `, `Where: `, `Now: `, `After: ` and `## Acceptance criteria` with C1 alone. Each of the three has its source in brackets, and that of `After:` is in quotes and stands word for word in the comment. The title is a new one, and says what changes.
-- [ ] The reply: `We understood: … The team builds it on [<T1>: …](…). Is that wrong? Say so in a new comment.`
+- [ ] The reply: `We understood: … The team builds it on [<T1>: …](…). Is that wrong? Say so in a new comment. Don't merge yet.`
 - [ ] QA-I goes from Done to Ready, with `[<T1>: …](…) changes the project, so its tests run again after it`. Not before T1 is understood.
 - [ ] T1 is built as any ticket, with a small pull request of its own, about 25 minutes.
 - [ ] The reply `[<T1>: …](…) is in the project now. All e2e tests run again before this is ready to merge.`
