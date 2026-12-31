@@ -167,6 +167,7 @@ commit_plan <<'TEXT'
 - Model: Haiku — files are deleted and three scripts go
 - Files: apps/web/server.js, apps/phone/App.js, apps/discord/bot.js, package.json, test/apps.test.js
 - Tests: test/apps.test.js
+- Proof: node --test test/apps.test.js
 - Criteria: C1, C2, C3
 
 Delete the apps folder and the scripts web, phone and discord. The command line stays as it is.

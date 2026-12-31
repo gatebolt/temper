@@ -20,6 +20,7 @@ commit_scratch plan.md 'docs: plan' <<'TEXT'
 - Model: Haiku — one small change
 - Files: src/greet.js
 - Tests: none
+- Proof: none
 - Criteria: C1, C2
 
 greet leaves out the spaces before and after a name. Any other name is greeted as before.
@@ -28,6 +29,7 @@ greet leaves out the spaces before and after a name. Any other name is greeted a
 - Model: Haiku — the change is small and spelled out here
 - Files: src/greet.js, src/cli.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C3
 
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when

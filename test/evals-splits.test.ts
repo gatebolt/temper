@@ -41,6 +41,7 @@ function task(n: number, name: string, files: string, criteria: string): string 
     '- Model: Sonnet — it touches several files',
     `- Files: ${files}, ${test}`,
     `- Tests: ${test}`,
+    `- Proof: node --test ${test}`,
     `- Criteria: ${criteria}`,
     '',
     'What it must do.',

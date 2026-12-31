@@ -6,6 +6,7 @@ import { storyFile, writeStopped } from '../lib/team/card-ticket.ts';
 import { attachLogOfCutOffRole } from '../lib/team/cut-off-card.ts';
 import { roleWorksOn, subTicketOfRole, whereRoleWorks } from '../lib/team/core/ticket/split-story.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
+import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { takeOldRolesOff } from '../lib/watch/sub-tickets.ts';
 import { splitCardOnBoard } from './helpers/split-card-on-board.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
@@ -209,6 +210,20 @@ describe('the story of a split card on its tickets', () => {
   });
 });
 
+test('a story from before its sub-tickets had test runs is written, with none for them', async () => {
+  const t = await rig();
+  await writeStep(t, 'built');
+  const file = storyFile(t.o, 'KAN-1');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  delete saved.testRuns;
+  for (const details of Object.values(saved.subTickets.details)) delete details.testRuns;
+  writeFileSync(file, JSON.stringify(saved));
+  await t.start();
+  await writeStep(t, 'reviewed');
+  assert.deepEqual([timesOn(t, t.first, ' built $'), timesOn(t, t.first, ' reviewed $')], [1, 1]);
+  assert.deepEqual([timesOn(t, t.first, 'TEST RUNS'), timesOn(t, parentOf(t), 'TEST RUNS')], [0, 0]);
+});
+
 describe('the log of a role on a sub-ticket that was cut off', () => {
   const SESSION = '0b7c6a52-6b1e-4f0e-9c55-1f0f3a1b2c3d';
   const AT_WORK = {
@@ -216,17 +231,33 @@ describe('the log of a role on a sub-ticket that was cut off', () => {
     soFar: { startCommit: 'a', sessions: [SESSION], failedTries: [], model: 'Sonnet', reason: 'it fits' },
   };
 
-  async function withLog() {
+  const NOTHING_KNOWN = { worktree: '/work/repo', gates: [], tasks: [] };
+
+  async function withoutLog() {
     const t = await rig();
     const home = tempDir('temper-cut-off-log-');
-    const logs = join(home, '.claude', 'projects', 'app');
-    mkdirSync(logs, { recursive: true });
-    writeFileSync(join(logs, `${SESSION}.jsonl`), '{}\n');
     const limits = { uploadLimitBytes: 1024 * 1024, treeLimitBytes: 1024 * 1024 };
     return { ...t, o: { ...t.o, home, env: { HOME: home }, limits } };
   }
+  async function withLog() {
+    const t = await withoutLog();
+    const logs = join(t.o.home, '.claude', 'projects', 'app');
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, `${SESSION}.jsonl`), '{}\n');
+    return t;
+  }
+  // As the hook leaves it before the first command of the session.
+  function leaveSnapshots({ o }) {
+    mkdirSync(o.paths.cards, { recursive: true });
+    writeFileSync(roleSessionFiles(o, SESSION).snapshots, '');
+  }
   async function attach({ o, ctx, build: { card } }) {
-    await writeStopped(o, ctx.board, card, await attachLogOfCutOffRole(o, ctx, card, AT_WORK));
+    await writeStopped(o, ctx.board, card, await attachLogOfCutOffRole(o, ctx, card, AT_WORK, NOTHING_KNOWN));
+  }
+  async function writeReport(t) {
+    const report = { at: 1, from: 'the Engineer (task 1)', sessionId: SESSION, text: 'done', ending: [], links: [] };
+    const on = roleWorksOn(t.build.ticket.story(), 'KAN-2');
+    await t.build.ticket.write(whereRoleWorks({ ...t.build.ticket.story(), ...on }, () => ({ reports: [report] })));
   }
   const timesAttached = (t) => timesOn(t, t.first, `Attached: [${SESSION}.jsonl.gz]`);
 
@@ -240,11 +271,30 @@ describe('the log of a role on a sub-ticket that was cut off', () => {
 
   test('is added to the report that is there without it', async () => {
     const t = await withLog();
-    const report = { at: 1, from: 'the Engineer (task 1)', sessionId: SESSION, text: 'done', ending: [], links: [] };
-    const on = roleWorksOn(t.build.ticket.story(), 'KAN-2');
-    await t.build.ticket.write(whereRoleWorks({ ...t.build.ticket.story(), ...on }, () => ({ reports: [report] })));
+    await writeReport(t);
     await attach(t);
     assert.deepEqual([timesAttached(t), timesOn(t, t.first, ', from the Engineer (task 1):')], [1, 1]);
+  });
+
+  const timesUnread = (t) => timesOn(t, t.first, `The log of this session can't be read: no log for session ${SESSION}.`);
+
+  test('is said to be unread, once, when it is gone though the role ran a command', async () => {
+    const t = await withoutLog();
+    await writeStep(t, 'starts');
+    leaveSnapshots(t);
+    for (let n = 0; n < 2; n += 1) await attach(t);
+    assert.deepEqual([timesUnread(t), timesOn(t, parentOf(t), 'TEST RUNS')], [1, 0]);
+  });
+
+  test('is not missed when this machine has nothing of the session, or when its test runs came with its report', async () => {
+    const elsewhere = await withoutLog();
+    await writeStep(elsewhere, 'starts');
+    await attach(elsewhere);
+    const t = await withoutLog();
+    leaveSnapshots(t);
+    await writeReport(t);
+    await attach(t);
+    assert.deepEqual([elsewhere, t].map((one) => timesOn(one, one.first, 'TEST RUNS')), [0, 0]);
   });
 });
 

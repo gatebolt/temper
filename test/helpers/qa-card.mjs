@@ -73,9 +73,9 @@ const qaReport = (lines, { result, docs = 'pass — README.md describes it', scr
   'summary: Ran the tests.', `result: ${result}`, 'criteria:', ...lines.map((line) => `- ${line}`), `docs: ${docs}`, `screenshots:${screenshots}`,
 ].join('\n')]);
 
-// `before`: what this QA does first. `ids`: the tests, each with three steps.
-export const passes = (t, { ids = ['J1'], before = [], docs } = {}) => session(notes(t), ...before, bash(TRY),
-  qaReport(stepsOf(ids).map((id) => `${id} pass — ran \`${TRY}\` — ${SAW}`), { result: docs === undefined ? 'pass' : 'fail', docs }));
+// `before`: what this QA does first. `ids`: the tests, each with three steps. `ran`: its command for each step.
+export const passes = (t, { ids = ['J1'], before = [], docs, ran = TRY } = {}) => session(notes(t), ...before, bash(ran),
+  qaReport(stepsOf(ids).map((id) => `${id} pass — ran \`${ran}\` — ${SAW}`), { result: docs === undefined ? 'pass' : 'fail', docs }));
 
 // Each of `failed` fails at its second step, and the others of `ids` pass. `printed`: what the terminal showed then.
 export function fails(t, { saw = '`clicks: 0`', printed, slug = QA_SLUG, failed = ['J1'], ids = failed, docs } = {}) {

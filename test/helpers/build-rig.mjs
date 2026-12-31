@@ -64,6 +64,7 @@ export const planOf = (...tasks) => tasks.map(({ code, test, criteria }, i) => `
 - Model: Sonnet — an ordinary change
 - Files: ${code}, ${test}
 - Tests: ${test}
+- Proof: node --test ${test}
 - Criteria: ${criteria}`).join('\n\n');
 const designOf = (...tasks) => ['## Files', '', ...tasks.flatMap(({ code, test }) => [
   `- ${code} — new — turns rows into CSV`, `- ${test} — new — tests it`,

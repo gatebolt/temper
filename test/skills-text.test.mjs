@@ -1073,7 +1073,7 @@ test('the README tells one way to go on after a restart or a crash, and what eac
   assert.match(section, /changed `Install:` line only after it has started again/);
   assert.match(section, /temper there finds the finished pull requests again from their cards/);
   assert.doesNotMatch(all, /TEMPER-126/);
-  assert.match(all, /temper keeps five comments on the card/);
+  assert.match(all, /temper keeps six comments on the card/);
   assert.doesNotMatch(all, /lost its place|lose their place|half-built card after a restart until|temper has restarted/);
 });
 

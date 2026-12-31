@@ -47,11 +47,12 @@ export function planText(tasks: readonly PlanTask[], docsCriteria: readonly Docs
       ? ''
       : [DOCS_SECTION, ...docsCriteria.map((one) => `- ${docsCriterionLine(one)}`), '', ''].join('\n');
   const taskLines = tasks
-    .flatMap(({ n, name, model, reason, files, tests, criteria }) => [
+    .flatMap(({ n, name, model, reason, files, tests, proof, criteria }) => [
       `### Task ${n}: ${name}`,
       `- Model: ${model} — ${reason}`,
       `- Files: ${files.join(', ')}`,
       `- Tests: ${tests.join(', ') || 'none'}`,
+      `- Proof: ${proof ?? 'none'}`,
       `- Criteria: ${criteria.join(', ') || 'C1'}`,
       '',
     ])

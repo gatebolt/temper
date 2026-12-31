@@ -28,6 +28,7 @@ import {
   type RoleEnd,
 } from './core/ticket/story-changes.ts';
 import type { CardStory } from './core/ticket/story.ts';
+import type { SessionTestRuns } from './core/ticket/test-runs.ts';
 import type { QuestionHandoff, SessionResult, TryAgain } from './core/types.ts';
 import { verdictOn, type Verdict } from './failed-tries.ts';
 import { nextAfter, wasStoppedAsFull, type FullSession } from './full-memory.ts';
@@ -39,6 +40,7 @@ import { resultOfRound } from './round-result.ts';
 import { soFarOf, workerOf, type Round } from './round.ts';
 import { accountFor } from './session-accounts.ts';
 import { isUnaccepted, reasonOf, redacted, redactedAll, whyTryAgain } from './session-result.ts';
+import { sessionTestRuns, tasksOfRole } from './session-test-runs.ts';
 import { saveUnfinishedWork } from './unfinished-work.ts';
 
 export type RoleWork = {
@@ -55,6 +57,7 @@ export type EndedRole = {
   result: SessionResult;
   log: string | null;
   report: string | null;
+  testRuns: SessionTestRuns;
   accepted: AcceptedRound | null;
   asked: { handoff: QuestionHandoff; endCommit: string } | null;
   problem: NeedsYou | null;
@@ -109,6 +112,21 @@ export async function announceRole(
 
 // What is done here is done once, however often the ticket has to be written again.
 export function settleEndedRole(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): EndedRole {
+  const role = roleAtItsEnd(work, team, round, ended);
+  const { sessionId, gates } = round.order.invocation;
+  const testRuns = sessionTestRuns(work.o, {
+    sessionId,
+    worktree: round.order.worktree,
+    from: workerOf(round),
+    at: ended.endedAt,
+    gates,
+    tasks: tasksOfRole(team.progress.plan, round.step.task),
+    report: role.report,
+  });
+  return { ...role, testRuns };
+}
+
+function roleAtItsEnd(work: RoleWork, team: OnTeam, round: Round, ended: SessionEnded): Omit<EndedRole, 'testRuns'> {
   const { o, m, card, branch } = work;
   const { order, startCommit } = round;
   // A token rotated while the role ran must be known before its log is redacted.
@@ -206,7 +224,7 @@ export async function saveRole(
   { next, place, isLastChance }: StepOnCard & { isLastChance: boolean },
 ): Promise<NeedsYou | null> {
   const { o, m, card, branch, ticket } = work;
-  const { round, ended, result, report } = role;
+  const { round, ended, result, report, testRuns } = role;
   const worker = workerOf(round);
   const { sessionId } = round.order.invocation;
   const { endedAt: at, context } = ended;
@@ -227,6 +245,7 @@ export async function saveRole(
     ],
     links,
     missing,
+    testRuns,
     next,
   };
   const saved = whereRoleWorks(ticket.story(), (before) => {

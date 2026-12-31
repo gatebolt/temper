@@ -67,7 +67,16 @@ for (const [how, stoppedByWatcher, did] of [
 }
 
 const PLAN: PlanTask[] = [
-  { n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: ['C1'] },
+  {
+    n: 1,
+    name: 'Export',
+    model: 'Sonnet',
+    reason: 'ordinary',
+    files: ['lib/a.ts'],
+    tests: [],
+    proof: null,
+    criteria: ['C1'],
+  },
 ];
 
 function estimatesWith(

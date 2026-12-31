@@ -21,6 +21,7 @@ commit_plan <<'TEXT'
 - Model: Haiku — one small script
 - Files: src/greet-all.js, test/greet-all.test.js, names.txt
 - Tests: test/greet-all.test.js
+- Proof: node --test test/greet-all.test.js
 - Criteria: C1, C2
 
 src/greet-all.js greets each name of the file, waits 3 seconds after each, and ends with a count.

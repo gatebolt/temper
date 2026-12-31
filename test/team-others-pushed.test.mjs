@@ -18,6 +18,7 @@ const PLANS = session(writeFile(PLAN, `### Task 1: Write ${CODE}
 - Model: Sonnet — an ordinary change
 - Files: ${CODE}, ${TEST}
 - Tests: ${TEST}
+- Proof: node --test ${TEST}
 - Criteria: C1, C2`), commit(PLAN), report());
 const FIRST_BUILD = session(
   writeFile(TEST, testOf(1)), bash(RUN_TEST), writeFile(CODE, codeOf(1)), bash(RUN_TEST), commit(CODE, TEST), report(),

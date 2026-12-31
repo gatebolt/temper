@@ -37,6 +37,7 @@ const taskText = (n, { code = CODE, tests = [TEST], criteria = 'C1, C2' } = {}) 
 - Model: Sonnet — an ordinary change
 - Files: ${code}, ${tests.join(', ')}
 - Tests: ${tests.join(', ')}
+- Proof: node --test ${tests[0]}
 - Criteria: ${criteria}`;
 const plans = (...tasks) => [writeFile(PLAN, tasks.join('\n\n')), commit(PLAN)];
 const PLANS = session(...plans(taskText(1)), report());

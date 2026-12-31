@@ -5,6 +5,7 @@ import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
 import { findingIdsOf, isOnSplitCard, mayHaveOldTests } from './note.ts';
 import { PLAN_TASK_LINES } from './plan.ts';
+import { PROOF_LINE_RULE } from './proof-line.ts';
 import { keepToProjectRule, projectDesignRules } from './project/design-rules.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { docsCriteriaIn, hasNoDesign, isCutOff, isWithoutTests, movedWorkToNewCard, NEW_CARD } from './retry-note.ts';
@@ -39,7 +40,10 @@ import type { Invocation, KeyRule, Note, RetryNote, Role } from './types.ts';
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
-const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}\n\n${PLAN_DOCS_RULE}`;
+const PLAN_LINES_RULE = `When you write a plan, give each task these lines:\n\n${fencedText(PLAN_TASK_LINES.join('\n'))}\n\n${PLAN_DOCS_RULE}\n\n${PROOF_LINE_RULE}`;
+
+const WRONG_COMMAND_RULE =
+  "When you are asked about a command that can't run the test, find the cause and correct the `- Proof:` line in the plan. For a finished task, or in a round about the whole card, give the right command in your answer and leave the plan as it is, as a finished task may not change. Ask the user when only they can put it right.";
 
 function changesForAnswerRule(invocation: Invocation): string {
   return isAnswered(invocation.note) ? changesAskedForRule(invocation) : '';
@@ -216,9 +220,46 @@ function outsideDesignRule(invocation: Invocation): string {
   return `${whenNeeded}, do not ask a question, even when the fix also needs a choice that only the user can make: the Architect asks them if it must. Put back what you changed in this round, with a new commit if you committed it, commit only your handoff, and give ${OUTSIDE_DESIGN.key} alone, with one line for each file. The Architect then decides, and a new round goes on from there.`;
 }
 
+const RULES_WIN = 'When the plan and these rules differ, these rules win.';
+const FAILS_BEFORE_CODE_RULE =
+  'A test that runs and fails for the right reason before the code is what you want, so do not ask about that.';
+
+function proofCommandRule(invocation: Invocation): string {
+  const { task, cardType, retryNotes } = invocation;
+  if (isWithoutTests(retryNotes)) return RULES_WIN;
+  const isChore = cardType === 'chore';
+  // A chore's Engineer gets no note that its task has no tests.
+  const unlessNone = isChore ? ', unless that is `none`' : '';
+  const [start, itsFiles, withoutFiles] =
+    task === 'card'
+      ? [
+          'This round has no `- Proof:` line of its own: a command that names a test file of any task will do.',
+          'a test file of any task',
+          'no task has one',
+        ]
+      : [
+          `Start from the command on your task's \`- Proof:\` line${unlessNone}.`,
+          'one of your test files',
+          'the line is `none`',
+        ];
+  const stillNames = `the new one still names ${itsFiles}${isChore ? `, unless ${withoutFiles}` : ''}`;
+  return [
+    start,
+    `When the command itself is wrong, such as a wrong folder or package name, correct it: ${stillNames}.`,
+    'Run and report the right one, and leave the plan as it is: only the Tech lead changes it.',
+    "When you can't correct it, ask the Tech lead, and give the command, the error and what you tried.",
+    'A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.',
+    ...(hasKey(invocation, TEST_FAILED) ? [FAILS_BEFORE_CODE_RULE] : []),
+    RULES_WIN,
+  ].join(' ');
+}
+
 const OLD_WORK_ON_CHORE_RULE = `This card is a Chore, so its work needs no failing test and no reason for that, whatever your brief says. ${TEST_FAILED.key} and ${WHY_NO_TEST.key} are no keys on this card, also when the example or your note shows them.`;
-const PASSED_BEFORE_RULE =
-  'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+
+function passedBeforeRule({ task }: Invocation): string {
+  const whose = task === 'card' ? 'every task' : 'your task';
+  return `List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test. A command such as type checking may come beside it, and stands alone only when ${whose} has \`- Tests: none\`.`;
+}
 
 function noTestsRule({ note }: Invocation): string {
   return `The plan gives your task \`- Tests: none\`, so it needs no failing test, whatever your brief says. Give a ${WHY_NO_TEST.key} line for ${toExplain(note)}. Under ${TEST_PASSED.key}, list a command that shows the repo still works, such as type checking. When a test could show what the task changes, ask the Tech lead for a test file before you write the code.`;
@@ -232,7 +273,8 @@ function testOrderRules(invocation: Invocation): string {
   const { note, task, retryNotes } = invocation;
   if (isWithoutTests(retryNotes)) return noTestsRule(invocation);
   if (!hasKey(invocation, TEST_FAILED)) {
-    return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
+    const passedBefore = passedBeforeRule(invocation);
+    return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${passedBefore}` : passedBefore;
   }
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
@@ -324,6 +366,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       isAboutFullTask(invocation.note)
         ? SPLIT_TASK_RULE
         : answeringRule(invocation, 'plan', 'points and the keys its value calls for', planKept(invocation)),
+      invocation.note?.reason === 'question' ? WRONG_COMMAND_RULE : '',
       noNewTaskRule(invocation),
       splitCardRule(invocation),
       criteriaRule(invocation.retryNotes),
@@ -337,6 +380,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       isAboutComments(invocation) ? MAKE_CHANGES_RULE : '',
       conflictRule(invocation),
       outsideDesignRule(invocation),
+      proofCommandRule(invocation),
       testOrderRules(invocation),
       'A new file that is there at the last pass must be committed.',
     ),

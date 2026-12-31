@@ -52,9 +52,10 @@ export async function finishedAgain(o: CycleOptions, ctx: Ctx, card: Card): Prom
   });
 }
 
-function walkOfFinished(place: RecordedPlace, reports: BranchReports, said: Elsewhere): Walk | Refusal {
+export function walkOfFinished(place: RecordedPlace, reports: BranchReports, said: Elsewhere): Walk | Refusal {
   const walk = walkTheChain(place, reports, said);
-  return 'refused' in walk ? walkOfRebased(place, reports, said) : walk;
+  const isRebased = 'refused' in walk && !('tasksWithoutProof' in walk);
+  return isRebased ? walkOfRebased(place, reports, said) : walk;
 }
 
 // For a card whose place cannot be told. Null when temper never wrote PROGRESS on it, as far as this machine knows.

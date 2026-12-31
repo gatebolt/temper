@@ -29,6 +29,7 @@ const planTask = (criteria: string) =>
     '- Model: Haiku — it is spelled out',
     '- Files: src/greet.js, src/cli.js, test/greet.test.js',
     '- Tests: test/greet.test.js',
+    '- Proof: node --test test/greet.test.js',
     `- Criteria: ${criteria}`,
     '',
     'What it must do.',

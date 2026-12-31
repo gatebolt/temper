@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
+import { prStore } from '../lib/prs.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
 import { finishedAgain } from '../lib/team/finished-again.ts';
@@ -11,7 +12,9 @@ import { whyNothingIsLeft } from '../lib/team/lost-work.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
 import { restoreCard } from '../lib/team/restored-card.ts';
 import { progressOnCard } from '../lib/team/ticket-writer.ts';
+import { cardSpeaker } from '../lib/watch/card-speaker.ts';
 import { reapLeftovers } from '../lib/watch/leftovers.ts';
+import { prComments } from '../lib/watch/pr-comments.ts';
 import { claimed, sessionIds } from './helpers/build-checks.mjs';
 import {
   BRANCH, buildRig, closeBuildRigs, CODE, commit, FAILS, GOOD_WORK, HANG, openBuildRigs, REPO_FILES, report, rolesThatRan,
@@ -375,6 +378,63 @@ test('a plan that an unproven round of the Tech lead changed is put back to the 
   assert.match(stopped.progress.events.at(-1).what, /^The Tech lead \(the whole card, round 2\)/);
   assert.equal(readFileSync(join(t.worktree, plan), 'utf8'), proven);
   assert.equal(git(t.worktree, 'show', `HEAD:${plan}`), proven.trim());
+});
+
+const OLD_PLAN = /the plan was written before plans had a "- Proof:" line, and temper can't go on with it: task 1 has none\./;
+
+// A plan without the line, accepted by an older temper.
+function planWasWrittenBefore(t) {
+  const plan = `${SCRATCH}/plan.md`;
+  const [file] = t.fake.state.comments.filter(({ content }) => content.includes('**PROGRESS**'));
+  const [, end] = /^- tech-lead, the whole card, round 1: .*\.\.([0-9a-f]+)/m.exec(file.content);
+  const text = git(t.worktree, 'show', `${end}:${plan}`).replace(/^- Proof: .*\n/m, '');
+  const old = commitFiles(t.worktree, { [plan]: `${text}\n` });
+  editOnCard(t, 'PROGRESS', (progress) => progress.replace(`..${end}`, `..${old.slice(0, end.length)}`));
+  rmSync(t.storyFile);
+}
+
+describe('a plan from before plans had a proof line', { concurrency: 3 }, () => {
+  for (const [what, worker] of [
+    ['before any code is on the branch', 'engineer 1'],
+    ['with code on the branch', 'reviewer 1'],
+  ]) {
+    test(`stops the card after a restart, ${what}, and no role starts`, async () => {
+      const t = await killedWhile(worker);
+      planWasWrittenBefore(t);
+      const [before, { build }] = [rolesThatRan(t), t];
+      await t.claim();
+      t.build = build; // its session is still there to be closed
+      assert.equal(await t.column(), 'Blocked');
+      assert.match(t.needsYou().at(-1), OLD_PLAN);
+      assert.deepEqual([rolesThatRan(t), t.m.stoppedCards.size], [before, 0]);
+    });
+  }
+
+  test('stops a finished card that gets a comment, and no role starts', async () => {
+    const t = await claimed();
+    await t.finish();
+    planWasWrittenBefore(t);
+    t.m.finishedCards.clear();
+    const [pullRequest] = t.github.state().prs;
+    const comment = { id: 1, body: 'Rename it', created_at: '2026-01-01T00:00:00Z', user: { login: 'ana', type: 'User' } };
+    t.github.setState({
+      permissions: { ana: 'write' }, prs: [{ ...pullRequest, draft: false, comments: [comment], updatedAt: 'with the comment' }],
+    });
+    const before = rolesThatRan(t);
+    const card = await t.ctx.board.getCard(t.task.id);
+    const { takeNewComments } = prComments(t.o, t.m, t.ctx, cardSpeaker(t.o, t.m, t.ctx));
+    assert.equal(await takeNewComments(card, prStore(t.o.paths.prs).get(card.id)), 'blocked');
+    assert.equal(await t.column(), 'Blocked');
+    assert.match(t.needsYou().at(-1), OLD_PLAN);
+    assert.deepEqual([rolesThatRan(t), t.m.finishedCards.size], [before, 0]);
+  });
+
+  test('that the Tech lead committed and temper never accepted leaves the Tech lead to go on', async () => {
+    const t = await killedWhile('tech-lead card');
+    commitFiles(t.worktree, { [`${SCRATCH}/plan.md`]: `### Task 1: Write it\n- Files: ${CODE}\n` });
+    const { stopped } = await restored(t);
+    assert.equal(nextStep(stopped.progress).role, 'tech-lead');
+  });
 });
 
 test('a card with steps that ended does not get main before its install', async () => {

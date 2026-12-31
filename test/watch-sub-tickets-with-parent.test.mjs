@@ -41,7 +41,9 @@ test('a sub-ticket goes to Backlog and comes back with its parent, and one that 
   await poll(t);
   await moveParentAway(t, 'Backlog');
   assert.deepEqual(columnsNow(t, BOTH), { first: 'Backlog', second: 'Backlog' });
-  assert.match(t.comments('first').at(-1), /Moved to Backlog\n\nKAN-1 is in Backlog, and this sub-ticket goes with it$/);
+  const movedToBacklog = t.comments('first').filter((text) => text.includes('Moved to Backlog'));
+  assert.equal(movedToBacklog.length, 1);
+  assert.match(movedToBacklog[0], /Moved to Backlog\n\nKAN-1 is in Backlog, and this sub-ticket goes with it$/);
   await bringParentBack(t);
   assert.deepEqual(columnsNow(t, BOTH), { first: 'In Progress', second: 'Backlog' });
 });

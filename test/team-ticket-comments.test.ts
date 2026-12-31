@@ -3,13 +3,20 @@ import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
 import { missingSteps, resultInWords, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
+import {
+  testRunLines,
+  withTestRuns,
+  withWorktreeAsDot,
+  type SessionTestRuns,
+} from '../lib/team/core/ticket/test-runs.ts';
+import type { TestRun } from '../lib/team/core/test-runs.ts';
 import type { DoneHandoff, Note, QuestionHandoff, SessionResult } from '../lib/team/core/types.ts';
 
 const STARTED_AT = Date.UTC(2026, 11, 23, 10, 1);
 const ROOM = 9_900;
 const LOG = { name: 'full log', url: 'https://kaneo.test/log' };
 const START_MESSAGE = { name: 'start message', url: 'https://kaneo.test/start' };
-const NO_DETAILS = { steps: [], notes: [], reports: [], investigations: [], fullMemory: [] };
+const NO_DETAILS = { steps: [], notes: [], reports: [], investigations: [], fullMemory: [], testRuns: [] };
 const FENCED_BODY = /^(`{3,})text\n([\s\S]*?)\n\1$/gm;
 
 type Report = CardStory['reports'][number];
@@ -26,17 +33,31 @@ function report(text: string | null, changes: Partial<Report> = {}): Report {
   return { at: at(10, 4), from: 'the Architect', text, ending: [], links: [], ...changes };
 }
 
-function textsOf(name: 'PROGRESS' | 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory, room = ROOM): string[] {
+function textsOf(
+  name: 'PROGRESS' | 'STATUS' | 'NOTES' | 'REPORTS' | 'TEST RUNS',
+  story: CardStory,
+  room = ROOM,
+): string[] {
   return ticketComments(story, room)
     .filter(({ heading }) => heading.includes(`**${name}**`))
     .map(({ text }) => text);
 }
 
-function onlyText(name: 'STATUS' | 'NOTES' | 'REPORTS', story: CardStory): string {
+function onlyText(name: 'STATUS' | 'NOTES' | 'REPORTS' | 'TEST RUNS', story: CardStory): string {
   const texts = textsOf(name, story);
   assert.equal(texts.length, 1);
   return texts[0];
 }
+
+function testRun(command: string, changes: Partial<TestRun> = {}): TestRun {
+  return { at: at(10, 5), command, result: 'passed', isHidden: false, ...changes };
+}
+
+function sessionRuns(runs: TestRun[], changes: Partial<SessionTestRuns> = {}): SessionTestRuns {
+  return { at: at(10, 9), from: 'the Engineer (task 1)', sessionId: 'a-session', runs, problem: null, ...changes };
+}
+
+const lineOf = (command: string) => testRunLines(sessionRuns([testRun(command)]), STARTED_AT)[0];
 
 function fencedBodies(texts: readonly string[]): string[] {
   return texts.flatMap((text) => [...text.matchAll(FENCED_BODY)].map(([, , body]) => body));
@@ -84,6 +105,132 @@ test('FULL MEMORY comes last, and there is none until a memory was full', () => 
   const titlesOf = (of: CardStory) => ticketComments(of, ROOM).map(({ heading }) => /\*\*(.*)\*\*/.exec(heading)?.[1]);
   assert.deepEqual(titlesOf(story), ['STATUS', 'NOTES', 'REPORTS', 'INVESTIGATIONS', 'FULL MEMORY']);
   assert.ok(!titlesOf(newStory(STARTED_AT)).includes('FULL MEMORY'));
+});
+
+test('TEST RUNS is there from the first entry on, after REPORTS', () => {
+  const comments = ticketComments(storyWith({ testRuns: [sessionRuns([testRun('npm test')])] }), ROOM);
+  assert.deepEqual(
+    comments.map(({ heading }) => /\*\*(.*)\*\*/.exec(heading)?.[1]),
+    ['STATUS', 'NOTES', 'REPORTS', 'TEST RUNS'],
+  );
+});
+
+test('TEST RUNS gives each run of each session, with its time, result and command', () => {
+  const runs = [
+    testRun('docker compose run --rm e2e vitest run src/a.test.ts', { at: at(17, 26), result: 'failed' }),
+    testRun('npm test | tail -5', { at: at(17, 58), isHidden: true }),
+    testRun('npm test', { at: at(18, 2), result: 'no-result' }),
+    testRun('timeout 60 npm test', { at: at(18, 3), result: 'timed-out' }),
+    testRun('make check-a', { at: null }),
+    testRun('npm test', { at: at(0, 5, 24) }),
+  ];
+  const check = sessionRuns([], {
+    at: at(0, 9, 24),
+    from: 'the Check',
+    sessionId: 'b',
+    problem: "The log of this session can't be read: it is empty.",
+  });
+  assert.equal(
+    onlyText('TEST RUNS', storyWith({ testRuns: [sessionRuns(runs, { at: at(18, 5) }), check] })),
+    [
+      '🧪 **TEST RUNS** — build started 2026-12-23 10:01 UTC',
+      'Every test and gate that a role ran, from the log of its session. Times are UTC; a time without a date is on the day the build started.',
+      '',
+      '18:05, the Engineer (task 1):',
+      '```text',
+      '17:26  failed     docker compose run --rm e2e vitest run src/a.test.ts',
+      '17:58  passed     npm test | tail -5  (a pipe, ; or line break can hide its result)',
+      '18:02  no result  npm test',
+      '18:03  timed out  timeout 60 npm test',
+      '--:--  passed     make check-a',
+      '2026-12-24 00:05  passed     npm test',
+      '```',
+      '',
+      '2026-12-24 00:09, the Check:',
+      '```text',
+      "The log of this session can't be read: it is empty.",
+      '```',
+    ].join('\n'),
+  );
+});
+
+test('the problem of a session stands under the runs that could be read', () => {
+  const one = sessionRuns([testRun('npm test')], { problem: 'Some commands could not be read.' });
+  assert.deepEqual(testRunLines(one, STARTED_AT), ['10:05  passed     npm test', 'Some commands could not be read.']);
+});
+
+test('a test command is one line, whatever is in it', () => {
+  assert.equal(lineOf('cd web && \\\n  npm test'), '10:05  passed     cd web && npm test');
+  assert.equal(lineOf('npm\rtest\u2028a\u202eb\u0007c'), '10:05  passed     npm test a b c');
+});
+
+test('a test command shows where its lines break', () => {
+  assert.equal(
+    lineOf('cd - >/dev/null\n\n  npm test\r\necho ok\n'),
+    '10:05  passed     cd - >/dev/null ⏎ npm test ⏎ echo ok',
+  );
+  assert.equal(lineOf('npm test a\\\\\nnpm test b'), '10:05  passed     npm test a\\\\ ⏎ npm test b');
+});
+
+const SHORTENED = [
+  ['cd /work/repo; npm test', 'cd .; npm test'],
+  ['cd "/work/repo" && npm test', 'cd "." && npm test'],
+  ['npm test --dir=/work/repo/web /work/repo', 'npm test --dir=./web .'],
+  ['npm test /work/repo/work/repo/a', 'npm test ./work/repo/a'],
+];
+for (const [command, shown] of SHORTENED) {
+  test(`the worktree is shown as a dot: ${command}`, () =>
+    assert.equal(withWorktreeAsDot(command, '/work/repo'), shown));
+}
+
+for (const path of [
+  '/work/repo-2/a',
+  '/work/repo.old',
+  '/work/repo2',
+  '/work/repo\\ 2',
+  '/old/work/repo/a',
+  '~/work/repo',
+]) {
+  test(`another folder than the worktree stays as it is: ${path}`, () => {
+    assert.equal(withWorktreeAsDot(`npm test ${path}`, '/work/repo'), `npm test ${path}`);
+  });
+}
+
+test('a test command over 300 characters is cut, and no character is cut in half', () => {
+  const start = '10:05  passed     ';
+  assert.equal(lineOf('x'.repeat(300)), `${start}${'x'.repeat(300)}`);
+  assert.equal(lineOf('x'.repeat(301)), `${start}${'x'.repeat(300)}…`);
+  assert.equal(lineOf(`${'x'.repeat(299)}🧪🧪`), `${start}${'x'.repeat(299)}🧪…`);
+});
+
+test('backticks in a test command do not end its block', () => {
+  const testRuns = [sessionRuns([testRun('npm test ```'), testRun('npm test')])];
+  const [body] = fencedBodies(textsOf('TEST RUNS', storyWith({ testRuns })));
+  assert.deepEqual(body.split('\n'), ['10:05  passed     npm test ```', '10:05  passed     npm test']);
+});
+
+test('a long list of test runs goes on in a next part, with every run once', () => {
+  const commands = Array.from({ length: 200 }, (_, n) => `node --test test/number-${n}.test.ts`);
+  const testRuns = [sessionRuns(commands.map((command) => testRun(command)))];
+  const texts = textsOf('TEST RUNS', storyWith({ testRuns }), 2_000);
+  assertAllFit(texts, 2_000);
+  assert.ok(texts.length > 1);
+  assert.match(texts[1], /^10:09, the Engineer \(task 1\), continued:$/m);
+  const listed = fencedBodies(texts).flatMap((body) => body.split('\n').filter(Boolean));
+  assert.deepEqual(
+    listed.map((line) => line.slice('10:05  passed     '.length)),
+    commands,
+  );
+});
+
+test('the test runs of a session are kept once, and one with nothing to say is left out', () => {
+  const first = sessionRuns([testRun('npm test')]);
+  const other = sessionRuns([testRun('make check-a')], { sessionId: 'b' });
+  const again = sessionRuns([testRun('npm test'), testRun('make check-a')]);
+  assert.deepEqual(withTestRuns(withTestRuns([first], other), again), [again, other]);
+  assert.deepEqual(withTestRuns([first], sessionRuns([], { sessionId: 'b' })), [first]);
+  const unread = sessionRuns([], { sessionId: 'b', problem: 'it is empty' });
+  assert.deepEqual(withTestRuns([first], unread), [first, unread]);
 });
 
 test('STATUS says who works now, what is next, what each step came to and the cost', () => {

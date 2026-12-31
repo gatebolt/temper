@@ -24,6 +24,7 @@ commit_scratch plan.md 'docs: plan' <<'TEXT'
 - Model: Haiku — one line, spelled out here
 - Files: package.json
 - Tests: none
+- Proof: none
 - Criteria: C3
 
 Add a script named check to package.json that runs npm test, then node scripts/lint.js, joined with &&.
@@ -33,6 +34,7 @@ Add a script named check to package.json that runs npm test, then node scripts/l
 - Model: Haiku — the change is small and spelled out here
 - Files: src/greet.js, src/cli.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C1, C2
 
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
