@@ -13,6 +13,7 @@ import type { PrComment } from '../team/core/types.ts';
 import type { FinishedCard } from '../team/finished-cards.ts';
 import type { timeAndCostTable } from '../time-cost.ts';
 import type { WatchList } from '../watch-list.ts';
+import type { Stage } from './comment-replies.ts';
 import type { Failure } from './lasting-failure.ts';
 import type { CannotGoOn, KeptApart } from './project-upkeep.ts';
 import type { WatchSettings } from './settings.ts';
@@ -128,6 +129,10 @@ export type Memo = {
   // By card id: GitHub's `updated_at` when the comments on its pull request were last dealt with. `isReadAgain`: also
   // at the poll after that, as a comment can come within the same second as a read.
   conversationsRead: Map<string, { updatedAt: string; isReadAgain: boolean }>;
+  // By card id of a ticket made of comments: how far it was when the pull request was last told of it.
+  commentTickets: Map<string, Stage>;
+  // The ids of such tickets that Kaneo has whole, wherever the user puts them, so that Kaneo is asked once.
+  wholeCommentTickets: Set<string>;
   // By card id: the column where a card without a record of its pull request was last looked at. Null once the pull
   // request has ended: what the user then does with the card is a new start.
   lookedForPullRequest: Map<string, string | null>;

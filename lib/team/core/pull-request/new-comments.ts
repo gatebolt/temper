@@ -17,6 +17,16 @@ export function isToldOf(all: readonly PrComment[], ids: readonly string[]): boo
   return ids.every((id) => named.includes(id));
 }
 
+export function namedInReplies(all: readonly PrComment[]): ReadonlySet<string> {
+  return new Set(marksOfReplies(all).flatMap(({ ids }) => ids));
+}
+
+// Not when temper has understood these comments again since it last said so, as their ticket can go on after its end.
+export function isEndTold(all: readonly PrComment[], ids: readonly string[]): boolean {
+  const saidOfThem = marksOfReplies(all).filter((mark) => ids.every((id) => mark.ids.includes(id)));
+  return saidOfThem.findLast(({ moment }) => moment === 'read' || moment === 'ready')?.moment === 'ready';
+}
+
 export function promisedComments(all: readonly PrComment[]): Promised | null {
   const marks = marksOfReplies(all);
   const open = marks.flatMap(({ moment, ids }, at) => {

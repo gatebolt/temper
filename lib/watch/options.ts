@@ -176,6 +176,8 @@ export function memoOf(opts: WatchOptions): Memo {
       prReplies: new Map(),
       seenComments: new Map(),
       conversationsRead: new Map(),
+      commentTickets: new Map(),
+      wholeCommentTickets: new Set(),
       lookedForPullRequest: new Map(),
       notLookedAt: new Set(),
       saidToGoOn: new Set(),

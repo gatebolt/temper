@@ -1,7 +1,7 @@
 // The ticket that temper makes of what the user wrote on a pull request of a project. Every text comes in redacted.
 import type { Card } from '../../../board.ts';
 import { hasCriteriaSection } from '../criteria.ts';
-import { asPlainText, fencedText, QUOTE_MARKER } from '../markdown.ts';
+import { asPlainText, fencedText, fromPlainText, QUOTE_MARKER } from '../markdown.ts';
 import { cutTo } from '../ticket/needs-you.ts';
 import type { PrComment } from '../types.ts';
 import { asCode, linesOutsideCode } from './made-cards.ts';
@@ -25,6 +25,7 @@ export type Understanding =
 
 const ASKED_ON = /^Asked on: pull request (\d+) \(((?:comment|review|line)-\d+(?:, (?:comment|review|line)-\d+)*)\)$/;
 const UNDERSTOOD = 'We understood: ';
+const NOTHING = 'nothing has to change. ';
 const MOST_COMMENTS = 20;
 const LONGEST_COMMENT = 10_000;
 const LONGEST_TOGETHER = 60_000;
@@ -47,6 +48,14 @@ export function awaitsUnderstanding({ description }: Pick<Card, 'description'>):
 export function understoodIn(description: string): string | null {
   const line = linesOutsideCode(description).findLast((one) => one.startsWith(UNDERSTOOD));
   return line === undefined ? null : line.slice(UNDERSTOOD.length).trim();
+}
+
+export function whatWasUnderstood(description: string): Pick<Understanding, 'asksFor' | 'understood'> | null {
+  const understood = understoodIn(description);
+  if (understood === null) return null;
+  return understood.startsWith(NOTHING)
+    ? { asksFor: 'nothing', understood: fromPlainText(understood.slice(NOTHING.length)) }
+    : { asksFor: 'change', understood: fromPlainText(understood) };
 }
 
 // As many as fit on one ticket, oldest first. The rest is for the next one.
@@ -116,7 +125,7 @@ export function commentsIn(description: string): string[] {
 export function withUnderstanding(description: string, it: Understanding): string {
   if (hasCriteriaSection(description)) return description;
   if (it.asksFor === 'nothing') {
-    const understood = `nothing has to change. ${asPlainText(it.understood)}`;
+    const understood = `${NOTHING}${asPlainText(it.understood)}`;
     return understoodIn(description) === understood
       ? description
       : inParagraphs([description.trimEnd(), `${UNDERSTOOD}${understood}`]);

@@ -62,8 +62,8 @@ test('the last QA card is Done: one pull request into main, and In Review once i
   setPullRequest(t, 1, { checks: ['pass'] });
   await poll(t);
   assert.equal(t.columnNow('init'), 'In Review');
-  assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. temper does not read comments on this pull request yet: ` +
-    'for a change, make a card in Ready under this Initiative'));
+  assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. For a change, comment on it: ` +
+    'temper makes a ticket of your comment'));
   assert.deepEqual(t.calls(), []);
 });
 
