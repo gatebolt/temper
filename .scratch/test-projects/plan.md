@@ -208,6 +208,27 @@ Worktree `.claude/worktrees/test-projects`, branch `feat/TEMPER-110-test-project
 
 ## Where it stands
 
+**2026-12-31, after session 7:** all tasks of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 8, the final one.** Build nothing new in it.
+
+**Session 8, step by step**
+
+1. `git fetch`, and merge `main` when it moved (never force-push).
+2. Whole-branch review by a fresh helper on the most capable model, over `84ea65d1..HEAD`. It also decides each line of `minor-findings.md` from 58 on: fix now, or leave. 102 comes first. New from session 7: 106 to 111.
+3. One wave of fixes, at most two rounds, then `temper:check`.
+4. Once the code stands still and CI is green, side by side:
+   - **The live test:** the controller runs section 1.1 of `live-test-2.md` once, with the **whole** commit id, as `pack.sh` prints no CI result for a short one. Then two helpers, one for each box, about 3 to 4 hours. The scripts are in `.superpowers/sdd/plan/live/`, which is not in git.
+   - **The evals** on the Mac: QA's six (`qa-pass`, `qa-fail`, `qa-broken-docs`, `qa-long-run`, `qa-result-not-seen`, `qa-e2e-card`), and all of the Tech lead's, old and new, as its brief was shortened twice. Never beside a full test suite.
+5. Faults: fixed with a test each. When `lib` changes after the live test, say on the card what the live test didn't see, or repeat that part.
+6. CI green on the final push: that is the gates. A job over 240 s gets another split.
+7. The record on TEMPER-110, the short pull request text, then `gh pr ready`. The user merges. After the merge: TEMPER-150 to Done.
+
+**From session 7**
+
+- **Task 11:** the README has two new sections, "How a project is tested" and "Comment on a project's pull request". `test/readme-examples.test.ts` compares their examples with what the code writes. A change of such a text in `lib` turns that test red: change the README with it.
+- **Not covered by the live test:** see the end of its section 5. The biggest gap: two fixes that are merged and still don't help, unless there is time for the last part of 2g.
+- **The user's open pull requests** in `temper-rig-ts` (#71 to #74): leave them. When one was merged since, `live-test-2.md`, section 1.2, says what to look at.
+- **The notes** for TEMPER-111, 112, 113 and 154 are posted.
+
 **2026-12-31, after session 6:** tasks 7 to 10 of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 7** (task 11: the README and the commands' texts, `live-test-2.md` and its scripts).
 
 - **Task 9** was built as 9a (Bug cards, tries, the end of a run) and 9b (the Tech lead's look). The corrected design is in `design-corrections.md`, "Task 9". temper makes the second Bug card at once, and the look is that card's first step.
@@ -669,11 +690,11 @@ test('GitHub or Kaneo loses a reply: no second ticket and no second reply')
 - Modify: `README.md`, `commands/project.md`, `skills/project-card/SKILL.md`, `commands/work.md`, `test/project.test.ts`
 - Create: `.scratch/test-projects/live-test-2.md`
 
-- [ ] **Step 1: Write the failing test:** the run table, the Bug card and the ticket from a comment that the README shows are what the code writes, compared as strings. No text says "until TEMPER-110" any more.
-- [ ] **Step 2: Run it.** Expected: FAIL.
-- [ ] **Step 3: Change the texts.** The README says how a QA card runs, what happens when a test fails, and how to comment so that temper understands: where, what now, what after.
-- [ ] **Step 4: Run it.** Expected: PASS.
-- [ ] **Step 5: Write `live-test-2.md`** for both boxes.
+- [x] **Step 1: Write the failing test:** the run table, the Bug card and the ticket from a comment that the README shows are what the code writes, compared as strings. No text says "until TEMPER-110" any more.
+- [x] **Step 2: Run it.** Expected: FAIL.
+- [x] **Step 3: Change the texts.** The README says how a QA card runs, what happens when a test fails, and how to comment so that temper understands: where, what now, what after.
+- [x] **Step 4: Run it.** Expected: PASS.
+- [x] **Step 5: Write `live-test-2.md`** for both boxes.
 
 | Box 1 (RIGTS) | Box 2 (TEM) |
 |---|---|
@@ -681,5 +702,5 @@ test('GitHub or Kaneo loses a reply: no second ticket and no second reply')
 | A clear comment: ticket, change, e2e tests again, reply | A test that cannot pass: two tries, then the question to the user |
 | A vague comment: Blocked, an answer, then built | A ticket whose test takes 10 minutes: QA runs it in full |
 
-- [ ] **Step 6: Commit:** `feat(TEMPER-110): say how temper tests a project`. Push.
-- [ ] **Step 7:** Write what TEMPER-111, 112, 113 and 154 need to know onto those cards. TEMPER-150 goes to Done when this pull request is merged.
+- [x] **Step 6: Commit:** `feat(TEMPER-110): say how temper tests a project`. Push.
+- [x] **Step 7:** (notes posted 2026-12-31; the move of TEMPER-150 is still to do) Write what TEMPER-111, 112, 113 and 154 need to know onto those cards. TEMPER-150 goes to Done when this pull request is merged.
