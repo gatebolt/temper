@@ -112,6 +112,8 @@ const REWROTE_README = [
 
 test('tech-writer-template-readme passes a report that says what it rewrote and kept', () => {
   assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), REWROTE_README)), []);
+  const inLowercase = REWROTE_README.map((line) => line.replace('Testing and checks', 'testing and checks'));
+  assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), inLowercase)), []);
   assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), WROTE_README)), ['key-rewritten.md']);
 });
 
