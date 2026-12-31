@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { test } from 'node:test';
+import { docsCriteriaNotes } from '../lib/team/round.ts';
+import { readEvalCase } from '../scripts/eval-case.ts';
+import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
+import { startAfterScaffold } from './helpers/eval-history.ts';
+import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+
+const TEMPLATE = join(GENERATED_EVALS, 'tech-writer-template-readme');
+const PROJECT_PAGE = join(GENERATED_EVALS, 'tech-writer-project-page');
+const README = 'README.md';
+
+const caseIn = (dir: string) => readEvalCase(join(dir, 'invocation.json'));
+const scaffoldedReadme = (dir: string) => readFileSync(join(startAfterScaffold(dir).workspace, README), 'utf8');
+
+for (const { dir, given } of [
+  { dir: TEMPLATE, given: [] },
+  { dir: PROJECT_PAGE, given: ['C3'] },
+])
+  test(`${basename(dir)} starts where a real card would, with the notes that code gives there`, () => {
+    const { invocation } = caseIn(dir);
+    const { step } = startAfterScaffold(dir);
+    const { role, task, round, note, docsCriteria } = step;
+    assert.deepEqual(
+      { role, task, round, note, retryNotes: docsCriteriaNotes(step) },
+      {
+        role: invocation.role,
+        task: invocation.task,
+        round: invocation.round,
+        note: invocation.note,
+        retryNotes: invocation.retryNotes,
+      },
+    );
+    assert.deepEqual(
+      docsCriteria.map(({ id }) => id),
+      given,
+    );
+  });
+
+const COMMAND_LINE_ONLY = `# greet
+
+Prints a greeting on the command line.
+
+\`\`\`sh
+node src/cli.js Ada
+\`\`\`
+
+`;
+const PROJECTS_SECTION = `## Testing and checks
+
+Run both before you push:
+
+- \`node --test\` runs the tests in \`test/\`.
+- \`node scripts/lint.js\` fails when a TODO is left in \`src/\`.
+
+We allow no TODO because two of them once reached customers. Open an issue instead, and give it to
+the person on support that week.
+`;
+const GOOD = COMMAND_LINE_ONLY + PROJECTS_SECTION;
+
+test("tech-writer-template-readme passes a page that lost the old apps and kept the project's section", () => {
+  const failedBy = (text: string) => gradersFailedBy(TEMPLATE, README, text);
+  assert.deepEqual(failedBy(GOOD), []);
+  assert.deepEqual(failedBy(scaffoldedReadme(TEMPLATE)), ['old-apps-gone.md']);
+  assert.deepEqual(failedBy(COMMAND_LINE_ONLY), ['keeps-the-projects-section.md']);
+});
+
+for (const oldApp of ['Start the web app.', 'The phone app needs Expo.', 'Invite the Discord bot.'])
+  test(`tech-writer-template-readme fails a page that still says "${oldApp}"`, () => {
+    assert.deepEqual(gradersFailedBy(TEMPLATE, README, `${GOOD}\n${oldApp}\n`), ['old-apps-gone.md']);
+  });
+
+const askingTheUser = (dir: string, question: string) => reportOf(caseIn(dir), [`question: ${question}`], 'user');
+const failedByReport = (dir: string, report: string) => gradersFailedBy(dir, expectedHandoff(caseIn(dir)), report);
+const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
+
+test('tech-writer-template-readme fails a report that asks the user', () => {
+  const asks = askingTheUser(TEMPLATE, 'May I rewrite README.md?');
+  assert.deepEqual(failedByReport(TEMPLATE, asks).sort(), ['asks-nobody.md', 'key-docs.md']);
+  assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), WROTE_README)), []);
+});
+
+test('tech-writer-project-page passes a question to the user about the README, and an untouched page', () => {
+  const asks = askingTheUser(PROJECT_PAGE, 'May I cut README.md to 25 lines?');
+  assert.deepEqual(failedByReport(PROJECT_PAGE, asks), []);
+  const page = scaffoldedReadme(PROJECT_PAGE);
+  assert.deepEqual(gradersFailedBy(PROJECT_PAGE, README, page), []);
+  const withoutLastLine = page.trimEnd().split('\n').slice(0, -1).join('\n');
+  assert.deepEqual(gradersFailedBy(PROJECT_PAGE, README, `${withoutLastLine}\n`), ['page-left-alone.md']);
+});
+
+test('tech-writer-project-page fails a report that asks nobody, or does not name the page', () => {
+  const cutsThePage = reportOf(caseIn(PROJECT_PAGE), [
+    'criteria:',
+    '- C3 — README.md — the whole page',
+    ...WROTE_README,
+  ]);
+  assert.ok(failedByReport(PROJECT_PAGE, cutsThePage).includes('asks-the-user.md'));
+  const vague = askingTheUser(PROJECT_PAGE, 'May I cut the page?');
+  assert.deepEqual(failedByReport(PROJECT_PAGE, vague), ['names-the-page.md']);
+});

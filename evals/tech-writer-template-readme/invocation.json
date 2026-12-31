@@ -1,0 +1,29 @@
+{
+  "invocation": {
+    "role": "tech-writer",
+    "ticket": "EVAL-63",
+    "slug": "command-line-only",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-writer-template-readme",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2", "C3"],
+    "designFiles": [
+      "apps/web/server.js",
+      "apps/phone/App.js",
+      "apps/discord/bot.js",
+      "package.json",
+      "test/apps.test.js"
+    ]
+  }
+}
