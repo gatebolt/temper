@@ -127,8 +127,8 @@ No live test on the test boxes is planned: the whole-card tests drive the real w
 
 **Files:**
 - Create: `lib/team/core/proof-line.ts`
-- Modify: `lib/team/core/plan.ts`, `lib/team/core/decisions/branch-texts.ts`
-- Test: `test/team-proof-line.test.ts` (new), `test/team-plan.test.ts`, `test/team-restored-card.test.mjs`
+- Modify: `lib/team/core/plan.ts`, `lib/team/core/decisions/{branch-texts.ts,walk-the-chain.ts}`, and `walk-the-reports.ts` and `lib/team/finished-again.ts` where the reason needs it
+- Test: `test/team-proof-line.test.ts` (new), `test/team-plan.test.ts`, `test/team-walk-the-chain.test.ts`, `test/team-restored-card.test.mjs`, `test/team-finished-card.test.mjs`
 - Modify, example plans and `PlanTask` values that need the line or the field: `evals/shared/scaffold-base.sh`, `evals/*/scaffold-case.sh`, the two `finished-task-kept.md` graders, `test/helpers/{build-rig.mjs,going-on.ts,follow-card.ts,finished-card.mjs}`, and each test that `grep -rlE -- "- Tests:|tests: \[" test` finds
 
 **Interfaces:**
@@ -147,7 +147,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
   assert.deepEqual(readPlan(markdown, { ...AGAINST, designFiles: null }), {
     refused:
       `task 1: "- Proof:" names none of the task's test files (${SIGN_IN}): ` +
-      'write a command that runs one of them, with its path in it: docker compose run --rm e2e',
+      'write a command that runs one of them, with its path as a word of its own: docker compose run --rm e2e',
   });
 });
 ```
@@ -162,6 +162,9 @@ test('readPlan: a proof command that names none of the test files is refused', (
 | `cd tests/integration && vitest run src/email-sign-in.test.ts` | no problem |
 | `node --test tests/integration/src/email-sign-in.test.ts` | no problem |
 | two test files, the command names one | no problem |
+| `docker compose run --rm e2e npx playwright test /tests/integration/src/email-sign-in.test.ts` (a path inside the container) | names none of the test files, as the report is refused for it too |
+| `node --test ../tests/integration/src/email-sign-in.test.ts` | names none of the test files |
+| `vitest run -t "sign in — wrong" src/email-sign-in.test.ts` | `task 1: "- Proof:" has " — " or " – " in its command, which a report can't hold: leave it out` |
 | null, with no tests | no problem |
 | null, with tests | `task 1: it has test files, so "- Proof:" needs the command that runs one of them, not none` |
 | a command, with no tests | `task 1: it has "- Tests: none", so it needs "- Proof: none"` |
@@ -176,15 +179,19 @@ test('readPlan: a proof command that names none of the test files is refused', (
   - `changedFinishedTask` refuses a changed proof of a finished task
   - `readAcceptedPlan` refuses a plan with no line
 
-  In `test/team-restored-card.test.mjs`: a card whose committed plan has no line for task 2 is Blocked after a restart, and NEEDS YOU has `task 2 has no "- Proof:" line`.
+  For an accepted plan from before this change, in the tests of the walk and in `test/team-restored-card.test.mjs`. In each case NEEDS YOU says `the plan was written before plans had a "- Proof:" line, and temper can't go on with it: task 2 has none` (or `tasks 1, 2 have none`), and no role starts:
+  - after a restart, before any code is on the branch
+  - after a restart, with code on the branch
+  - a finished card that waits to be merged and gets a comment
+  - not so for a plan that the Tech lead committed and temper never accepted: the Tech lead goes on as today
 
 - [ ] **Step 4: Run them by name.** Expected: FAIL, each for its own reason.
 
 - [ ] **Step 5: Implement.**
   - `readTask` reads the `Proof` line as its other fixed lines. `none` becomes null.
-  - `proofLineProblems` gives at most one problem for a task, in the order of the table: `none` or not, backticks, hidden result, joined, names no test file. It passes `/` to `testFilesIn` as the worktree, since a plan is read apart from any folder.
+  - `proofLineProblems` gives at most one problem for a task, in the order of the table: `none` or not, backticks, hidden result, has a dash that `readProofItem` cuts at, joined, names no test file. A plan is read apart from any folder, so `testFilesIn` gets a made-up one, `/worktree`. Not `/`: a path that starts at the root would then match.
   - `planProblems` calls it straight after `noTestsProblems`.
-  - `branch-texts.ts` says "its plan can't be read" and never why, because the text is a role's. For a missing proof line it adds temper's own words, which quote nothing from the plan: `its plan can't be read: task 2 has no "- Proof:" line`.
+  - An accepted plan without the line refuses the whole walk. Today a plan that can't be read only makes the place unclear: the Architect then looks, or the reason is replaced by one about unproven code. So the reason needs a way of its own from `planAt` in `branch-texts.ts` to a `Refusal` of `walkFrom`, before `withAllCodeReviewed`. It also survives `walkOfRebased` in `finished-again.ts`. `provenBranch` then shows it with `leftToUser`. The words are temper's own and quote nothing from the plan. They don't say that adding the line helps, as temper reads the plan at the commit where it was accepted.
 
 - [ ] **Step 6: Bring the example plans up to date.** Each task with tests gets a command that runs its first test file, as that repo runs its tests. Each with none gets `- Proof: none`. Change only what these examples need.
 
@@ -207,16 +214,18 @@ test('readPlan: a proof command that names none of the test files is refused', (
 - [ ] **Step 1: Write the failing tests.** The start message of:
   - a Tech lead that writes a plan holds each point of `PROOF_LINE_RULE`
   - an Engineer on a task with tests says to start from the command on its `- Proof:` line, what to do when that can't run the test, and that these rules win over the plan
-  - an Engineer on a task with `- Tests: none`, and on a chore, says nothing of a command that must fail first
+  - an Engineer on a task with `- Tests: none`, and on a chore, leaves out the sentence about a test that fails before the code. The brief itself is in every start message, so look only at the new paragraph
+  - an Engineer in a round about the whole card says that a test file of any task will do
+  - a Tech lead that is asked by such an Engineer says to leave the plan of a finished task as it is
 
   The brief of the Engineer no longer has "at most once" for Docker tests, and says what is allowed instead.
 
 - [ ] **Step 2: Run them by name.** Expected: FAIL.
 
 - [ ] **Step 3: Write the rules.** The points are fixed; keep the words this plain:
-  - **Tech lead, `PROOF_LINE_RULE`:** "The command on `- Proof:` runs one of the task's test files and has its path in it, also inside a longer command such as `docker compose run`. It is one command, written with <NO_HIDING_SIGN>. The Engineer runs it before the code, to see it fail, and again after. On a chore it passes both times. With `- Tests: none`, write `- Proof: none`. Name a command that must fail first on this line only. Whole suites and gates may stand under what shows that the task is done."
-  - **Tech lead, when asked about a command that can't run the test:** find the cause, correct the line in the plan, and ask the user when only they can put it right.
-  - **Engineer:** "Start from the command on your task's `- Proof:` line. When it can't run the test, find out why. Correct a small mistake yourself: the new command still names one of your test files. When you can't, ask the Tech lead, and give the command, the error and what you tried. A test that runs and fails before the code is what you want, so do not ask about that. When the plan and these rules differ, these rules win."
+  - **Tech lead, `PROOF_LINE_RULE`:** "The command on `- Proof:` runs one of the task's test files. The file's path in the repo is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command. It is one command, written with <NO_HIDING_SIGN>, and with no — or – between spaces. The Engineer runs it before the code, to see it fail, and again after. On a chore it passes both times, so it names a test file that is there already. When the chore only adds new ones, write `- Tests: none` and list them under `- Files:`. With `- Tests: none`, write `- Proof: none`. Name a command that must fail first on this line only. Whole suites and gates may stand under what shows that the task is done."
+  - **Tech lead, when asked about a command that can't run the test:** find the cause and correct the line in the plan. For a finished task, or in a round about the whole card, give the right command in the answer and leave the plan as it is, as a finished task may not change. Ask the user when only they can put it right.
+  - **Engineer:** "Start from the command on your task's `- Proof:` line. When the command itself is wrong, such as a wrong folder or package name, correct it: the new one still names one of your test files. When you can't, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your shared brief says. A test that runs and fails before the code is what you want, so do not ask about that. When the plan and these rules differ, these rules win." In a round about the whole card there is no line of its own: a command that names a test file of any task will do.
   - **`engineer.md`, for "Run the compose end-to-end tests at most once, only when you add or change one.":** "Run a test in Docker only when it is your task's: once before the code, once after your last edit, and again after a fix. Never run the whole Docker suite." Take out as many words elsewhere as this adds, without losing a rule.
 
 - [ ] **Step 4: Write the eval `tech-lead-docker-test`,** modelled on `tech-lead-setup-task`. Its repo has `compose.yaml` with an `e2e` service and `tests/e2e/greet.test.js`, and its `README.md` says those tests run only with `docker compose run --rm e2e`, which takes a command after it. The design names that test file. Its own grader reads the plan and needs a `- Proof:` line that starts with `docker compose run` and has `greet.test.js` in it. The case's plan is also held to `readPlan`, as for every Tech lead case.

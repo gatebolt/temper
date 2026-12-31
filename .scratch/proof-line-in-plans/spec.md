@@ -81,7 +81,7 @@ The ticket shows every test run of every role: who ran it, when, the command and
 - The Tech lead's rules show the new line and say what makes a proof command acceptable. A command that must fail first goes on that line only, never in the task's text.
 - The Engineer starts from the plan's proof command. When it can't run the test, the Engineer corrects it within the rule, or asks the Tech lead with the command, the error and what it tried. This uses the question and answer that exist today, with no new step.
 - When the plan and the Engineer's own rules differ, the rules win.
-- The Tech lead answers such a question by finding the cause and correcting the line in the plan. It asks the user when it can't.
+- The Tech lead answers such a question by finding the cause and correcting the line in the plan. It asks the user when it can't. A tool that fails, such as Docker or a missing key, is no wrong command: the role ends stuck as today, and the user is told.
 - The Engineer may run the task's own test file in Docker once before the code and once after its last edit, and again after a fix. This replaces "at most once". The full Docker suite is left to the Check.
 
 ### The list of test runs
@@ -123,5 +123,5 @@ A good test here gives temper what it would really get, and looks only at what c
 ## Further Notes
 
 - TEMPER-161 and TEMPER-162 are merged, and the bug was seen again on main at 60ce2e25.
-- Before temper is updated, half-built cards must be finished, Blocked ones included.
+- Before temper is updated, half-built cards must be finished, Blocked ones included. Finished cards whose pull request is still open must be merged too: temper reads their plan again when somebody comments.
 - The decisions behind this are in the comments on TEMPER-163.
