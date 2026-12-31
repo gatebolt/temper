@@ -208,6 +208,12 @@ Worktree `.claude/worktrees/test-projects`, branch `feat/TEMPER-110-test-project
 
 ## Where it stands
 
+**2026-12-31, session 8 (the final one), under way:** the whole-branch review, `temper:check`, the evals and the live test on both boxes are done. The faults of the live test are being fixed. The ledger (`.superpowers/sdd/plan/progress.md`) has each step.
+
+- **`snrdev-temper-01` is off limits** until the user says otherwise, read-only commands too: the user works there. `snrdev-temper-02` may be used for a retest. Both were put back after the live test (8 of 8 the same).
+- **Live test reports:** `.superpowers/sdd/plan/live/box1/report.md` and `box2/report.md`. The fixes: `live-fixes-brief.md`. A replay of QA's real reports: `replay.mjs`.
+- **After the fixes:** a review of them, the evals of each role whose text changed, CI green on the final push, the record on TEMPER-110, one card for what was left out, the short pull request text, `.scratch/test-projects/` cleared, then `gh pr ready`.
+
 **2026-12-31, after session 7:** all tasks of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 8, the final one.** Build nothing new in it.
 
 **Session 8, step by step**
