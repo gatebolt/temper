@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { proofProblem, type Evidence, type Run } from '../lib/team/core/check-proof.ts';
+import { proofProblem } from '../lib/team/core/check-proof.ts';
+import type { Evidence, Run } from '../lib/team/core/evidence.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
 import { noteFileText } from '../lib/team/core/note.ts';

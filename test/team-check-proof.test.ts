@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  failedGates,
-  isRunOf,
-  proofProblem,
-  type Changes,
-  type Evidence,
-  type ProofProblem,
-  type Run,
-} from '../lib/team/core/check-proof.ts';
+import { failedGates, isRunOf, proofProblem, type ProofProblem } from '../lib/team/core/check-proof.ts';
+import type { Changes, Evidence, Run } from '../lib/team/core/evidence.ts';
 import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type CommandProof, type DoneHandoff, type Role, type StuckHandoff } from '../lib/team/core/types.ts';

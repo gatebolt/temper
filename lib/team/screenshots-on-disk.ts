@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { runGit } from '../safe-git.ts';
-import type { Evidence } from './core/check-proof.ts';
+import type { Evidence } from './core/evidence.ts';
 import { readInside } from './worktree-safety.ts';
 
 type ScreenshotsThatDoNotCount = Pick<Evidence, 'screenshotsNotThere' | 'screenshotsFromBefore'>;

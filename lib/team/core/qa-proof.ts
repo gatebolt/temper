@@ -1,4 +1,4 @@
-import type { Evidence, Run } from './check-proof.ts';
+import type { Evidence, Run } from './evidence.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { gaveResult } from './logged-commands.ts';
