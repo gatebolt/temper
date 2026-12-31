@@ -3,8 +3,10 @@ import { continueStory } from '../team/card-ticket.ts';
 import { cardNames } from '../team/card-worktree.ts';
 import type { StoppedCard } from '../team/card-types.ts';
 import { isRunOver } from '../team/core/decisions/built-as.ts';
+import { askedOn, awaitsUnderstanding } from '../team/core/project/comment-ticket.ts';
 import { goesOnSoon, temperStopped, waitsForResume } from '../team/core/ticket/story-changes.ts';
 import { noWorkOfTeam, whyNothingIsLeft } from '../team/lost-work.ts';
+import { dropRunOfUser } from '../team/one-role-runs.ts';
 import { isFreedByMove } from '../team/piece-moves.ts';
 import { replyAfterMove } from '../team/pull-request-replies.ts';
 import {
@@ -149,12 +151,21 @@ async function lookAtNotHeld(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Pr
   const mayBeFreed = canSubTicketFree(ctx, card, wayOn);
   const { answersBefore } = waitsFor(o, place, comments);
   if (!mayBeFreed && (answersBefore === null || answersIn(comments, botId(o), answersBefore).length === 0)) return;
+  await goOnOrSayWhyNot(o, m, ctx, card, comments);
+}
+
+async function goOnOrSayWhyNot(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, comments: readonly Comment[]) {
   const restored = await restoreCard(o, ctx, card);
   if (restored !== null) return holdOrBlock(o, m, ctx, card, restored);
+  const place = placeOf(o, card, comments);
+  if (place === null && saysWhatToBuild(card)) return dropRunOfUser(o, m, ctx, card);
   const branch = place?.branch ?? cardNames(card).branch;
   const cannot = (await whyNothingIsLeft(o, ctx, card, comments)) ?? (await noWorkOfTeam(o, ctx, card, branch));
   await holdOrBlock(o, m, ctx, card, { cannot });
 }
+
+// The user wrote the criteria of a comment that was still to be understood.
+const saysWhatToBuild = (card: Card): boolean => askedOn(card.description) !== null && !awaitsUnderstanding(card);
 
 function canSubTicketFree({ subTickets, cards }: Ctx, card: Card, wayOn: ReturnType<typeof standingWayOn>): boolean {
   return wayOn === 'sub-ticket' || subTickets.some((one) => parentOf(one, cards)?.id === card.id);

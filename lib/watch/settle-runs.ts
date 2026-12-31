@@ -8,7 +8,7 @@ import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { endOfRun, moveAfterRun, sayRunEnded } from '../team/e2e-run.ts';
 import { testsOnCards } from '../team/e2e-tests.ts';
 import { lastMoveAt } from '../team/moved-on.ts';
-import { clearRun } from '../team/one-role-runs.ts';
+import { clearRun } from '../team/clear-run.ts';
 import { botId } from '../team/restored-card.ts';
 import { COLUMN } from '../workflow.ts';
 import { block } from './block.ts';

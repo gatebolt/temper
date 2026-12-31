@@ -22,7 +22,7 @@ Write the plan at the path your rules give, and commit it. Code reads the task l
 
 Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. A task that only adds tests names them under both. Write `- Tests: none` when no test can fail, as for setup. Except on a chore, another task has tests.
 
-Every task's files come from the design. A task covers each criterion you plan for. Order the tasks so each builds on work done, and the tests pass after each.
+Every task's files come from the design. At least one task covers each criterion you plan for. Order the tasks so each builds on work done, and the tests pass after each.
 
 Plan code and tests only. The docs belong to the Tech writer, who runs after the tasks, so no task is only docs.
 
@@ -54,6 +54,6 @@ Find out why. Change and plan nothing.
 
 ## When the card is a comment
 
-Follow your rules, and plan nothing.
+Follow your rules. Plan nothing.
 
 <!-- temper:rules -->

@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { afterEach, describe, test } from 'node:test';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
 import { commentTicketText } from '../lib/team/core/project/comment-ticket.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
 import { memoOf } from '../lib/watch/options.ts';
-import { HANG, report } from './helpers/build-rig.mjs';
+import { DONE, HANG, report } from './helpers/build-rig.mjs';
 import { atEachWrite } from './helpers/each-write.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
+import { gate } from './helpers/role-rig.mjs';
 import { kill, pullRequests, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
-import { BOT_PASSWORD, fake, git, lastQaCard, setup, story } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake, git, lastQaCard, MIN, setup, story } from './helpers/watch-setup.mjs';
 
 const TICKET = 'KAN-3';
 const LEAD = 'tech-lead card';
@@ -24,13 +26,24 @@ const IN_REPO = [CODE_IN_EXAMPLE, 'README.md:1'];
 const understands = (...edits) => session(report(CHANGE, IN_REPO, IN_REPO, IN_REPO, ...edits));
 const ofKind = (kind) => understands(['kind: improvement', `kind: ${kind}`]);
 const quoting = (quote) => understands(['"tell me which file it wrote"', `"${quote}"`]);
+const usageLimit = (resetsAt) => [
+  { raw: JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } }) },
+  { apiError: 'rate_limit', resultEvent: { ...DONE.resultEvent, is_error: true, result: 'You have hit your limit' } },
+];
 const VAGUE = "This doesn't feel right.";
 const ASKS = session(asksUser('tech-lead', 'What should be different?'));
 const ANSWER = 'say which file it wrote, by its name';
 const NOTHING_LEFT = { branches: '', onGithub: ['main', 'project/KAN-1-ship-it'], pullRequests: [] };
+const withCriteria = (description) => `${description}\n\n## Acceptance criteria\n\n- [ ] C1: it is blue`;
 const TRIES = { tries: 150, everyMs: 5 };
 
 afterEach(stopWatchers);
+
+const refused = () => Response.json({ message: 'it is 500' }, { status: 500 });
+const answerLost = async (url, init) => {
+  await globalThis.fetch(url, init);
+  throw new TypeError('ECONNRESET');
+};
 
 const poll = (t) => runCycle(t.opts);
 const polls = async (t, times) => { for (let n = 0; n < times; n += 1) await poll(t); };
@@ -168,11 +181,23 @@ describe('a comment that is not clear', { concurrency: 1 }, () => {
     assert.deepEqual(criteriaOf(taskOf(t).description), ['C1']);
   });
 
+  test('the user writes the criteria and an answer while temper is away: the team builds it, and nothing more is asked', async () => {
+    const t = await ticketFrom(VAGUE, { lead: ASKS });
+    await askedAgain(t, 1);
+    restart(t);
+    const byUser = withCriteria(taskOf(t).description);
+    await t.kan.board.updateCard(t.tasks.c.id, { description: byUser });
+    await t.say('c', `Answer: ${ANSWER}`);
+    await untilTeamStarts(t);
+    assert.deepEqual([rolesThatRan(t), taskOf(t).description.includes(byUser)], [[LEAD, 'architect card'], true]);
+    assert.equal(t.needsYou('c').length, 1);
+  });
+
   for (const [what, inBetween] of [['', () => {}], [', also after a restart', restart]]) {
     test(`the user writes the criteria and moves it to Ready: the team builds that, and nothing was pushed${what}`, async () => {
       const t = await ticketFrom(VAGUE, { lead: ASKS });
       await askedAgain(t, 1);
-      const byUser = `${taskOf(t).description}\n\n## Acceptance criteria\n\n- [ ] C1: it is blue`;
+      const byUser = withCriteria(taskOf(t).description);
       await t.kan.board.updateCard(t.tasks.c.id, { description: byUser });
       inBetween(t);
       await t.move('c', 'Ready');
@@ -183,6 +208,95 @@ describe('a comment that is not clear', { concurrency: 1 }, () => {
       assert.equal(t.needsYou('c').length, 1);
     });
   }
+});
+
+describe('what the user writes while the Tech lead works', { concurrency: 1 }, () => {
+  // The Tech lead reports once the gate is open.
+  async function atWork(text, first, ...later) {
+    const t = await ticketFrom(text, { lead: [] });
+    const { closed, open } = gate(t);
+    const script = { [`${TICKET} ${LEAD}`]: [[closed, ...first], ...later], [`${TICKET} architect card`]: [HANG] };
+    writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(script));
+    await pollUntil(t, () => isStarted(t, LEAD), 'the Tech lead to start');
+    return { t, open };
+  }
+
+  test('criteria are built, also when the report says that nothing has to change', async () => {
+    const { t, open } = await atWork('Thanks!', session(report(NOTHING)));
+    const byUser = withCriteria(taskOf(t).description);
+    await t.kan.board.updateCard(t.tasks.c.id, { description: byUser });
+    open();
+    await untilTeamStarts(t);
+    assert.deepEqual([rolesThatRan(t), taskOf(t).description, t.needsYou('c')], [[LEAD, 'architect card'], byUser, []]);
+  });
+
+  test('an answer can be quoted in that same report', async () => {
+    const { t, open } = await atWork(VAGUE, quoting(ANSWER));
+    await t.say('c', `Answer: ${ANSWER}`);
+    open();
+    await untilTeamStarts(t);
+    assert.deepEqual([rolesThatRan(t), t.needsYou('c')], [[LEAD, 'architect card'], []]);
+  });
+
+  test('an answer can be quoted in the second try', async () => {
+    const { t, open } = await atWork(VAGUE, quoting('make it blue'), quoting(ANSWER));
+    await t.say('c', `Answer: ${ANSWER}`);
+    open();
+    await untilTeamStarts(t);
+    assert.deepEqual([rolesThatRan(t), t.needsYou('c')], [[LEAD, LEAD, 'architect card'], []]);
+  });
+
+  test('an answer from the time that temper waited for Claude can be quoted', async () => {
+    const resetsAt = Math.floor((Date.now() + 60 * MIN) / 1000);
+    const t = await ticketFrom(VAGUE, { lead: [usageLimit(resetsAt), quoting(ANSWER)] });
+    await pollUntil(t, () => t.status().waitsFor !== null, 'temper to wait for Claude');
+    await t.say('c', `Answer: ${ANSWER}`);
+    writeFileSync(t.clockFile, String(120 * MIN));
+    await untilTeamStarts(t);
+    assert.deepEqual(t.needsYou('c'), []);
+  });
+});
+
+test('the words of the Tech lead are no words of the user', async () => {
+  const own = quoting('You only say that the export works well.');
+  const t = await ticketFrom('Thanks!', { lead: [session(report(NOTHING)), own, own] });
+  await pollUntil(t, () => t.columnNow('c') === 'Done' && memoOf(t.opts).build === null, 'the ticket to be Done');
+  await t.move('c', 'Ready');
+  await askedAgain(t, 1);
+  assert.match(t.needsYou('c')[0], /after-from: nobody wrote "You only say that the export works well\."/);
+  assert.deepEqual(rolesThatRan(t), [LEAD, LEAD, LEAD]);
+});
+
+test('a ticket that was Done for nothing is read again when the user answers, also after a lost reply and a kill', async () => {
+  const t = await ticketFrom('Thanks!', { lead: [session(report(NOTHING)), quoting(ANSWER)] });
+  let isLost = false;
+  t.fetch = async (url, init) => {
+    const isMoveToDone = /\/task\/status\//.test(String(url)) && /"done"/i.test(String(init?.body));
+    if (!isMoveToDone || isLost) return globalThis.fetch(url, init);
+    isLost = true;
+    return answerLost(url, init);
+  };
+  await waitFor(async () => (await poll(t).catch(() => {}), isLost), 'the lost reply', TRIES);
+  await kill(t);
+  assert.equal(t.columnNow('c'), 'Done');
+  await t.say('c', `Answer: ${ANSWER}`);
+  await t.move('c', 'Ready');
+  await untilTeamStarts(t);
+  assert.deepEqual(rolesThatRan(t), [LEAD, LEAD, 'architect card']);
+});
+
+test('Kaneo never moves the ticket to Done: the ticket says so, and Ready lets temper read it again', async () => {
+  const t = await ticketFrom('Thanks!', { lead: session(report(NOTHING)) });
+  const isMoveToDone = (url, init) => String(url).includes('/task/status/') && /"done"/i.test(String(init?.body));
+  t.fetch = (...request) => (isMoveToDone(...request)
+    ? Response.json({ message: 'no such column' }, { status: 400 }) : globalThis.fetch(...request));
+  await askedAgain(t, 1);
+  assert.match(t.needsYou('c')[0], /no such column/);
+  assert.doesNotMatch(t.needsYou('c')[0], /worktree/);
+  t.fetch = globalThis.fetch;
+  await t.move('c', 'Ready');
+  await pollUntil(t, () => t.columnNow('c') === 'Done' && memoOf(t.opts).build === null, 'the ticket to be Done');
+  assert.equal(t.needsYou('c').length, 1);
 });
 
 test('a comment that asks for nothing puts the ticket in Done, without a pull request', async () => {
@@ -204,22 +318,16 @@ test('a ticket that the user moves to Backlog during the look stays there as it 
   assert.deepEqual([t.columnNow('c'), taskOf(t).description, taskOf(t).title], ['Backlog', before, 'Your comment on pull request #44']);
 });
 
-const refused = () => Response.json({ message: 'it is 500' }, { status: 500 });
-const answerLost = async (url, init) => {
-  await globalThis.fetch(url, init);
-  throw new TypeError('ECONNRESET');
-};
-
 describe('Kaneo fails at each write of the end', { concurrency: 1 }, () => {
   const isOverIn = (t, column) =>
     t.columnNow('c') === column && taskOf(t).description.includes('We understood: ') && memoOf(t.opts).build === null;
 
   const OF_BUG = { lead: ofKind('bug'), column: 'Ready', writes: ['/task/status/', '/task/title/', '/task/description/', '/label'] };
-  const OF_NOTHING = { lead: session(report(NOTHING)), column: 'Done', writes: ['/task/status/', '/task/description/'] };
+  const OF_NOTHING = { lead: session(report(NOTHING)), column: 'Done', writes: ['/task/status/', '/task/description/'], last: '/task/status/' };
   const hasReported = (t) => /^- tech-lead, the whole card, round 1: passed, /m.test(t.comment('c', 'PROGRESS'));
 
-  // From the report of the Tech lead on, and until the run is over.
-  async function endedThrough(instead, afterFailure, { lead, column, writes }) {
+  // From the report of the Tech lead on, and until the run is over. After `last`, a new run can start.
+  async function endedThrough(instead, afterFailure, { lead, column, writes, last = null }) {
     const t = await ticketFrom(WANTS, { lead, next: { [`${TICKET} investigator card`]: [HANG] } });
     await pollUntil(t, () => isStarted(t, LEAD), 'the Tech lead to start');
     let hasFailed = false;
@@ -228,7 +336,8 @@ describe('Kaneo fails at each write of the end', { concurrency: 1 }, () => {
       return instead(url, init);
     });
     const failing = t.fetch;
-    t.fetch = (...request) => (hasReported(t) ? failing : globalThis.fetch)(...request);
+    const isPastLast = () => last !== null && [...seen].some((name) => name.includes(last));
+    t.fetch = (...request) => (hasReported(t) && !isPastLast() ? failing : globalThis.fetch)(...request);
     await waitFor(async () => {
       await poll(t).catch(() => {});
       if (hasFailed) await afterFailure(t);
@@ -252,9 +361,9 @@ describe('Kaneo fails at each write of the end', { concurrency: 1 }, () => {
     }
   }
 
-  test('and temper is killed, when nothing has to change: the ticket is Done, and says why once', async () => {
+  test('and temper is killed, when nothing has to change: the ticket is Done and says why once, though the comment can be read again', async () => {
     const t = await endedThrough(refused, kill, OF_NOTHING);
     assert.equal(taskOf(t).description.split('We understood: ').length, 2);
-    assert.deepEqual([t.needsYou('c'), rolesThatRan(t)], [[], [LEAD]]);
+    assert.deepEqual([t.needsYou('c'), rolesThatRan(t).every((name) => name === LEAD)], [[], true]);
   });
 });

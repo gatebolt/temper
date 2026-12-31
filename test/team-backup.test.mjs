@@ -12,7 +12,7 @@ import { fakeBin } from './helpers/fake-bin.mjs';
 import { fakeGh, fakeGhEnv } from './helpers/fake-gh.mjs';
 import { sealProcessEnv } from './helpers/hermetic.mjs';
 
-const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', type: 'story' };
+const CARD = { id: 'card-1', ticket: 'KAN-12', title: 'Export the list as CSV', type: 'story', description: '' };
 const { branch: BRANCH } = cardNames(CARD);
 const URL = 'https://github.com/o/r/pull/1';
 const SECRET = 'ghp-"quoted"-secret';

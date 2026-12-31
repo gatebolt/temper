@@ -1022,7 +1022,7 @@ test('the README tells who builds each card type, and nothing temper ships waits
 test('the README shows a NEEDS YOU as temper writes it', () => {
   const example = exampleWith(readFileSync(join(ROOT, 'README.md'), 'utf8'), 'NEEDS YOU').trimEnd();
   const [, card] = /^\*\*Card:\*\* (.*)$/m.exec(example);
-  const clash = clashProblem({ type: 'bug', labels: ['type:bug', 'docs-only'] });
+  const clash = clashProblem({ type: 'bug', labels: ['type:bug', 'docs-only'], description: '' });
   assert.equal(example, needsYouText(clash, { card, builtSoFar: NOTHING_YET }));
 });
 

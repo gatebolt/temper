@@ -1,7 +1,7 @@
 // The ticket that temper makes of what the user wrote on a pull request of a project. Every text comes in redacted.
 import type { Card } from '../../../board.ts';
 import { hasCriteriaSection } from '../criteria.ts';
-import { asPlainText, fencedText } from '../markdown.ts';
+import { asPlainText, fencedText, QUOTE_MARKER } from '../markdown.ts';
 import { cutTo } from '../ticket/needs-you.ts';
 import type { PrComment } from '../types.ts';
 import { asCode, linesOutsideCode } from './made-cards.ts';
@@ -98,6 +98,19 @@ const shortened = ({ text }: PrComment): string => cutTo(LONGEST_COMMENT, text.r
 
 // Behind `> ` too, as some readers of a card go by the start of a line and don't know code blocks.
 const quoted = (text: string): string => fencedText(text).replace(/^/gm, '> ');
+
+// The user's own words alone: temper and the Tech lead never start a line with `> `.
+export function commentsIn(description: string): string[] {
+  const comments: string[][] = [];
+  let isInComment = false;
+  for (const line of description.split('\n')) {
+    const isQuoted = QUOTE_MARKER.test(line);
+    if (isQuoted && !isInComment) comments.push([]);
+    if (isQuoted) comments.at(-1)?.push(line);
+    isInComment = isQuoted;
+  }
+  return comments.map((lines) => lines.join('\n'));
+}
 
 // Can be written again without a change. What the user wrote as criteria stays.
 export function withUnderstanding(description: string, it: Understanding): string {

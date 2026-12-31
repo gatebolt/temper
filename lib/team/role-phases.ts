@@ -51,6 +51,7 @@ import { soFarOf, whyTriedAgain, workerOf } from './round.ts';
 import { saveOldestLook } from './saved-looks.ts';
 import { addSession } from './session-accounts.ts';
 import { reasonOf, redacted } from './session-result.ts';
+import { readWhatUserSaid } from './understand-run.ts';
 
 type AfterRole = { onCard: StepOnCard; advance: Advance };
 
@@ -69,6 +70,7 @@ export async function announce(build: Build, { round }: PhaseOf<'ordered'>): Pro
 
 export async function start(build: Build, ctx: Ctx, { round }: PhaseOf<'announced'>): Promise<Advance> {
   const { o, m, card, branch } = build;
+  await readWhatUserSaid(build, ctx);
   addSession(o, card, round.order.invocation.sessionId);
   const team = { options: o, safetyNetDir: m.safetyNet as string, clone: ctx.clone, projectId: ctx.projectId };
   try {
@@ -108,6 +110,8 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   if (now.state === 'ended' && now.stoppedByWatcher) return { phase };
   if (now.state === 'ended') {
     await stopLook(build.look);
+    // Again, as the user can write while the Tech lead works, and the report can quote that.
+    await readWhatUserSaid(build, ctx);
     return endRole(build, ctx, phase);
   }
   const memory = lookAtMemory(build, phase);
@@ -153,6 +157,7 @@ async function actOnFullMemory(
   const stopping = { ...phase, full };
   build.phase = stopping;
   await Promise.all([phase.session.stop(), stopLook(build.look)]);
+  await readWhatUserSaid(build, ctx);
   return endRole(build, ctx, stopping);
 }
 

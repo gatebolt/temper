@@ -10,6 +10,7 @@ import { readHandoff } from '../lib/team/core/handoff.ts';
 import {
   askedOn,
   awaitsUnderstanding,
+  commentsIn,
   commentTicketText,
   firstTitleOf,
   forOneTicket,
@@ -194,7 +195,10 @@ describe('how much one ticket holds', () => {
 });
 
 describe('the source of an answer', () => {
-  const said = [ticketOf(commentOf(`${CLEAR}\nIt says\r\n> nothing now`)).description, 'name the link\n  in quotes'];
+  const said = [
+    ...commentsIn(ticketOf(commentOf(`${CLEAR}\nIt says\r\n> nothing now`)).description),
+    'name the link\n  in quotes',
+  ];
   const worktree = realpathSync(tempDir('sources-'));
   mkdirSync(join(worktree, 'lib'));
   writeFileSync(join(worktree, 'lib/errors.ts'), 'one\ntwo\n');
@@ -216,6 +220,15 @@ describe('the source of an answer', () => {
       assert.equal(isQuoteOf(said, source), true, source);
     for (const source of ['"which link is wrong"', '""', '" "', '">"'])
       assert.equal(isQuoteOf(said, source), false, source);
+  });
+
+  test('only the comments on the card count, and neither what temper wrote there nor what the Tech lead did', () => {
+    const second = commentOf('And here?', { id: 'line-3', place: { file: 'lib/errors.ts', line: 12 } });
+    const { description } = ticketOf(commentOf(CLEAR), second);
+    const comments = [CLEAR, 'And here?'].map((text) => `> \`\`\`text\n> ${text}\n> \`\`\``);
+    assert.deepEqual(commentsIn(withUnderstanding(description, NOTHING)), comments);
+    for (const source of ['"You asked:"', '"On `lib/errors.ts`"', '"You only say thanks."', `"${PULL.url}"`])
+      assert.equal(isQuoteOf(comments, source), false, source);
   });
 
   test('one that nobody wrote, and a line that is not there, are refused', () => {

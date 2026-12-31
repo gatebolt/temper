@@ -7,9 +7,18 @@ import { COLUMN, LABEL } from '../workflow.ts';
 import type { Advance, Build } from './build.ts';
 import { lineNotThere } from './cited-lines.ts';
 import { isWhereTemperPutIt, movedTo, readColumn } from './closing.ts';
+import { clearRun } from './clear-run.ts';
+import { hasCriteriaSection } from './core/criteria.ts';
+import { isCommentRun } from './core/decisions/built-as.ts';
 import { lastRound } from './core/decisions/history.ts';
 import { fileOfLocation, lineOfLocation } from './core/line-format.ts';
-import { firstTitleOf, isQuoteOf, withUnderstanding, type Understanding } from './core/project/comment-ticket.ts';
+import {
+  commentsIn,
+  firstTitleOf,
+  isQuoteOf,
+  withUnderstanding,
+  type Understanding,
+} from './core/project/comment-ticket.ts';
 import { sourcesOf, understandingIn } from './core/roles/comment-understanding.ts';
 import type { DoneHandoff, Refusal } from './core/types.ts';
 import { placeOnCard } from './progress-on-card.ts';
@@ -30,17 +39,23 @@ const BUILD_IT: MoveOfTicket = {
   why: 'The Tech lead has understood the comment, so the team builds it',
   next: 'the team builds it',
 };
+export const USER_SAYS_WHAT_TO_BUILD = 'The card says what to build now';
 const NOTHING_TO_BUILD: MoveOfTicket = {
   to: COLUMN.done,
   why: 'Nothing has to change for this comment. The end of this card says why',
   next: 'nothing: this card is done',
 };
 
-// What a quote can come from: the comments on the card, and each answer, also one from before this run.
-export async function saidOnCard(o: CycleOptions, { board, cards }: Ctx, card: Card): Promise<string[]> {
+// What a quote can come from. An answer from before this run counts too.
+export async function readWhatUserSaid(build: Build, ctx: Ctx): Promise<void> {
+  const { o, card, progress } = build;
+  if (isCommentRun(progress.events)) build.onTeam = { ...build.onTeam, said: await saidByUser(o, ctx, card) };
+}
+
+async function saidByUser(o: CycleOptions, { board, cards }: Ctx, card: Card): Promise<string[]> {
   const { description } = cards.find(({ id }) => id === card.id) ?? card;
   const answers = answersIn(await board.comments(card), o.keys.botUser()!.id, new Map());
-  return [description, ...answers.map(({ text }) => text)].map((text) => redacted(text, o));
+  return [...commentsIn(description), ...answers.map(({ text }) => text)].map((text) => redacted(text, o));
 }
 
 // Both must be redacted, as a secret stands on the card as `***`.
@@ -72,22 +87,32 @@ export async function endUnderstanding(build: Build, ctx: Ctx): Promise<Advance 
     return { phase: { kind: 'closing' }, changes: { ending: movedTo(column) } };
   }
   const it = redactedAll(understandingOf(build), o);
-  const move = it.asksFor === 'nothing' ? NOTHING_TO_BUILD : BUILD_IT;
+  const move = it.asksFor === 'change' ? BUILD_IT : await moveForNothing(ctx, card);
   const { next } = move;
   const place = placeOnCard(build, { progress, now: { kind: 'temper' }, next });
   await ticket.write({ now: 'the comment is understood', next, ...place });
-  if (it.asksFor === 'nothing') {
+  if (move === NOTHING_TO_BUILD) {
     // Nobody looks at a card in Done again, so its text comes before the move.
     await writeOnCard(ctx, card, it);
+    // A branch that is left there after the move would bring this report back when the user reopens the ticket.
+    clearRun(o, ctx, card);
+    build.worktree = null;
     await moveTicket(build, ctx, move);
   } else {
     await moveTicket(build, ctx, move);
-    await nameTicket(ctx, card, it);
+    if (it.asksFor === 'change') await nameTicket(ctx, card, it);
     // Last: until then the card still waits to be understood, so a run that was cut off does the rest.
     await writeOnCard(ctx, card, it);
   }
   ctx.dirty = true;
   return null;
+}
+
+// What the user wrote as criteria meanwhile is built all the same.
+async function moveForNothing({ board }: Ctx, { id }: Card): Promise<MoveOfTicket> {
+  const now = await board.findCard(id);
+  const isToBuild = now !== null && hasCriteriaSection(now.description);
+  return isToBuild ? { ...BUILD_IT, why: USER_SAYS_WHAT_TO_BUILD } : NOTHING_TO_BUILD;
 }
 
 function understandingOf({ progress }: Build): Understanding {
