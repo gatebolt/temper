@@ -95,7 +95,7 @@ export function memoryFullAgain(step: RoleStep, tokens: number | null, branch: s
 }
 
 // Both are changed to fit the card here, so they must be redacted already. `piece` is null for the whole card.
-// `cardWithTest`: of the test that led to this Bug card.
+// `cardWithTest`: the finished link of the card with the test that led to this Bug card.
 export function questionForUser(
   { handoff, whyUser }: OpenQuestion,
   piece: string | null,

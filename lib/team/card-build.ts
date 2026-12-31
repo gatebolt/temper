@@ -137,7 +137,7 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     tick: (newest) => tick(build, newest),
     moveSubTickets: (newest) => moveSubTickets(build, newest),
     stop: (newest, why, steps) =>
-      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, whoIsAtWork(build), why) }, steps),
+      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, newest, whoIsAtWork(build), why) }, steps),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
   };
 }

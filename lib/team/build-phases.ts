@@ -261,7 +261,7 @@ async function takeStep(build: Build, ctx: Ctx, worktree: CardWorktree, step: St
     case 'ask-user':
     case 'ask-question':
     case 'wait-for-sub-ticket':
-      return blocked(askUser(step, build));
+      return blocked(askUser(step, build, ctx));
   }
 }
 

@@ -1,6 +1,6 @@
 import { MARKER, type Card, type Comment } from '../board.ts';
 import { answersIn } from '../watch/answers.ts';
-import { redactedCardLink } from '../watch/card-link.ts';
+import { linksOnBoard, redactedCardLink } from '../watch/card-link.ts';
 import { listAgain } from '../watch/sub-tickets.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import type { Asked } from './core/decisions/test-stops.ts';
@@ -74,13 +74,6 @@ async function makeTicket({ o, ctx, qaCard, on, comments }: OnQaCard, { test, tr
   const wanted = { isIt, type, labels, title, description, parent, blocks: qaCard };
   // The run ends the QA card's turn itself, so one that is Done was put there by the user.
   return makeCardOnce(ctx.board, { ...wanted, reopensDone: null });
-}
-
-function linksOnBoard(o: CycleOptions, ctx: Ctx): (ticket: string) => string {
-  return (ticket) => {
-    const card = ctx.cards.find((one) => one.ticket === ticket);
-    return card === undefined ? `${ticket} (no longer on the board)` : redactedCardLink(o, ctx, card);
-  };
 }
 
 function saidSince(o: CycleOptions, comments: readonly Comment[], askedAt: number | null): string[] {

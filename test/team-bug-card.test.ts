@@ -106,9 +106,10 @@ describe('the card of a failed test', () => {
   });
 
   test('says which card has the test: the one that ran it, or the one that the test names', () => {
-    assert.equal(cardWithTest(`${foundByLine(QA_LINK, 1, 'J1')}\n\nTry: 1 of 2`), QA_LINK);
+    assert.equal(cardWithTest(`${foundByLine(QA_LINK, 1, 'J1')}\n\nTry: 1 of 2`), 'KAN-14');
     assert.equal(cardWithTest(`${foundByLine(QA_LINK, 1, 'KAN-9.J1')}\n\nTry: 1 of 2`), 'KAN-9');
     assert.equal(cardWithTest('A bug that the user found'), null);
+    assert.equal(cardWithTest('Found by: KAN-3: a session (run 2, smoke)'), null);
   });
 
   test('is the same for a test of the last QA card', () => {

@@ -37,7 +37,7 @@ export async function blockCutOffCard(
   build.answersBefore = answersBefore;
   build.unsaved = refusedByKaneo;
   build.atStop = { ...leaveWorktree(build), whyNotSaved: whyFilesNotCommitted };
-  build.ending = { kind: 'block', needs: needsWhenCutOff(build, whoWasAtWork(build, wasAt), null) };
+  build.ending = { kind: 'block', needs: needsWhenCutOff(build, ctx, whoWasAtWork(build, wasAt), null) };
   await close(build, ctx);
   card.column = COLUMN.blocked;
 }

@@ -2,6 +2,7 @@ import type { Board } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { answersNow, type Answers } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
+import { linksOnBoard } from '../watch/card-link.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
@@ -106,22 +107,28 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
-export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'card' | 'branch' | 'progress'>): NeedsYou {
+export function askUser(
+  step: StepForUser,
+  build: Pick<Build, 'o' | 'card' | 'branch' | 'progress'>,
+  ctx: Ctx,
+): NeedsYou {
   const { o, card, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
   if (isCommentRun(progress.events)) return questionAboutComment(redactedAll(step.question, o));
   const piece = pieceOfAsker(progress, step.question.handoff);
   const pieceInWords = piece === null ? null : redacted(pieceName(piece), o);
-  return questionForUser(redactedAll(step.question, o), pieceInWords, cardWithTest(redacted(card.description, o)));
+  const withTest = cardWithTest(card.description);
+  const linkToTest = withTest === null ? null : linksOnBoard(o, ctx)(withTest);
+  return questionForUser(redactedAll(step.question, o), pieceInWords, linkToTest);
 }
 
 // What the user still has to be asked goes first: a move to Ready would else count as the answer.
-export function needsWhenCutOff(build: Build, atWork: string | null, why: string | null): NeedsYou {
+export function needsWhenCutOff(build: Build, ctx: Ctx, atWork: string | null, why: string | null): NeedsYou {
   const { worktree, progress, branch } = build;
   if (worktree === null) return notStarted(whyStopped('temper stopped before the team started', why));
   const question = stepForUser(progress);
-  return question !== null ? askUser(question, build) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
+  return question !== null ? askUser(question, build, ctx) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
 }
 
 export const movedTo = (column: string): Ending => ({ kind: 'leave', column });
