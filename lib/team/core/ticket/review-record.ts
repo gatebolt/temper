@@ -4,6 +4,7 @@ import { pieceName } from '../decisions/piece-steps.ts';
 import { piecesOf } from '../decisions/pieces.ts';
 import { findingLine } from '../findings.ts';
 import { roleAtWork } from '../parties.ts';
+import { lastOfEachPage, PAGES_REWRITTEN, rewrittenInWords, rewrittenPagesIn } from '../roles/rewritten-pages.ts';
 import type { DoneHandoff, Finding } from '../types.ts';
 
 // GitHub notifies whoever is named, and closes or links the issue that is named by number or by address.
@@ -25,6 +26,8 @@ export function reviewRecord(progress: Progress): string {
   const tasksDone = handoffs
     .filter(({ role }) => role === builder)
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);
+  const pages = lastOfEachPage(handoffs.flatMap(rewrittenPagesIn));
+  const rewritten = pages.map((page) => `- ${rewrittenInWords(page)}`);
   const minorFindings = handoffs.flatMap((handoff, at) =>
     handoff.findings
       .filter((finding) => finding.severity === 'minor' && !isSettledLater(finding, handoff, handoffs.slice(at + 1)))
@@ -38,6 +41,7 @@ export function reviewRecord(progress: Progress): string {
     TASKS_DONE,
     ...tasksDone,
     '',
+    ...(rewritten.length === 0 ? [] : [PAGES_REWRITTEN, ...rewritten, '']),
     ...(minorFindings.length === 0 ? ['No minor findings.'] : [MINOR_FINDINGS, ...minorFindings]),
   ].join('\n');
 }

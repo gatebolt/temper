@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
-import { missingSteps, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
+import { missingSteps, resultInWords, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 import {
   testRunLines,
@@ -682,8 +682,27 @@ for (const [what, worker, note, result, expected] of [
     'The Architect: stopped, as Claude could not be used',
   ],
   ['any other round', 'the Architect', null, acceptedDone('architect', {}), 'The Architect: Did it.'],
+  [
+    'what the Tech writer rewrote',
+    'the Tech writer',
+    null,
+    acceptedDone('tech-writer', { rewritten: ['README.md — the template was wrong — kept: Testing and checks'] }),
+    'The Tech writer: Did it. Pages rewritten: README.md: the template was wrong. Kept: Testing and checks.',
+  ],
+  [
+    'markup in a rewritten page, which cannot pass as a link of temper',
+    'the Tech writer',
+    null,
+    acceptedDone('tech-writer', { rewritten: ['README.md — see [this](https://x.test) — kept: `nothing`'] }),
+    'The Tech writer: Did it. Pages rewritten: README.md: see \\[this\\](https://x.test). Kept: \\`nothing\\`.',
+  ],
 ] satisfies [string, string, Note | null, SessionResult, string][]) {
   test(`STATUS tells ${what}`, () => {
     assert.equal(roundEndInWords(worker, note, result), expected);
   });
 }
+
+test('the result of a report with a rewritten page is its bare summary', () => {
+  const done = acceptedDone('tech-writer', { rewritten: ['README.md — the template was wrong — kept: nothing'] });
+  assert.equal(resultInWords(done), 'Did it.');
+});

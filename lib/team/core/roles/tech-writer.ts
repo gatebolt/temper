@@ -18,6 +18,7 @@ import { COMMENTS, commentAnswersIn, commentAnswersProblem } from './comment-ans
 import { docsAnswersKey, docsAnswersProblem } from './docs-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, COMMIT } from './field-checks.ts';
+import { REWRITTEN, rewrittenProblem } from './rewritten-pages.ts';
 
 export const NO_DOCS: TextFormat = { shape: 'none — <why>', pattern: new RegExp(`^none ${DASH} .+$`) };
 const DOC_PATH: TextFormat = { shape: '<path>', pattern: /^\S+$/ };
@@ -28,6 +29,7 @@ const NO_DOC_YET = 'docs: this card asks for a change in the docs, and none is m
 const KEYS: readonly KeyRule[] = [
   OPTIONAL_COMMIT,
   { key: 'docs', shape: 'value-or-list', required: true, valueFormat: NO_DOCS, itemFormat: DOC_PATH },
+  REWRITTEN,
   { key: FINDINGS_KEY, shape: 'list', required: false },
 ];
 
@@ -87,6 +89,7 @@ function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
     commentsProblem(handoff, facts.note) ??
     docsAnswersProblem(handoff, docsCriteriaIn(facts.retryNotes)) ??
     docsProblem(handoff, facts) ??
+    rewrittenProblem(handoff) ??
     unsaidChangeProblem(handoff, facts)
   );
 }
@@ -253,6 +256,20 @@ const docsCriteriaFacts: HandoffFacts = {
   ],
 };
 
+const rewrittenHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Rewrote the README for the command line, which is all that is left.',
+  'commit: 3e8a6b1',
+  'docs:',
+  '- README.md',
+  'rewritten:',
+  "- README.md — it was the starter template's text, and this card made it wrong — kept: the Releases section",
+  'done',
+  '',
+].join('\n');
+
 export const techWriter: RoleSpec = {
   role: 'tech-writer',
   skills: ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing'],
@@ -271,5 +288,11 @@ export const techWriter: RoleSpec = {
     { text: docsOnlyHandoff, facts: docsOnlyFacts, task: 'card', round: 1 },
     { text: commentsHandoff, facts: commentsFacts, task: 'card', round: 2 },
     { text: docsCriteriaHandoff, facts: docsCriteriaFacts, task: 'card', round: 1 },
+    {
+      text: rewrittenHandoff,
+      facts: { ...STORY_FACTS, changedFiles: ['README.md'], committedFiles: ['README.md'] },
+      task: 'card',
+      round: 1,
+    },
   ],
 };

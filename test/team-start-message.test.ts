@@ -1386,7 +1386,7 @@ test("QA is told that a comment on the pull request is none of the card's criter
 
 const DOCS_ONLY = { task: 'card', cardType: 'chore', docsOnly: true } as const;
 const DOCS_ONLY_WRITER = [
-  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.',
+  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes, without asking first. A page of which you change most still goes under `rewritten`. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.',
   'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.',
   'While this card has changed no doc, "docs: none — <why>" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.',
 ];
@@ -1423,7 +1423,7 @@ test('the Tech writer and the Check of any other card are told nothing of a docs
   for (const cardType of ['story', 'chore'] as const) {
     for (const role of ['tech-writer', 'check'] as const) {
       const block = rulesBlock(invocation(role, { task: 'card', cardType }));
-      assert.doesNotMatch(block, /docs-only|the limit of 40%|name nobody/, role);
+      assert.doesNotMatch(block, /docs-only|without asking first|name nobody/, role);
       assert.ok(block.includes(`${ABOUT_CHANGES_ON_PR} A report of the Tech lead in`), role);
     }
   }

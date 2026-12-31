@@ -29,6 +29,15 @@ function round(role: Role, task: TaskRef, summary: string, findings: Finding[] =
   };
 }
 
+function rewrite(task: TaskRef, ...pages: string[]): CardEvent {
+  const event = round('tech-writer', task, 'corrected the docs');
+  assert.ok(event.kind === 'round');
+  return { ...event, handoff: { ...event.handoff, fields: { rewritten: pages } } };
+}
+
+const TEMPLATE_PAGE = 'README.md — the template was wrong — kept: Testing and checks';
+const TEMPLATE_LINE = '- README.md: the template was wrong. Kept: Testing and checks.';
+
 const ROUNDS = [
   round('architect', 'card', 'three files to change'),
   round('engineer', 1, 'added the export button'),
@@ -163,4 +172,44 @@ test('a record without remarks leaves nothing open, and an empty section is no r
   for (const empty of ['', 'Filled in by temper.']) {
     assert.deepEqual([isTeamsRecord(empty), leftOpenIn(empty)], [false, []]);
   }
+});
+
+test('the review record names each page that was rewritten, between what was done and the minor findings', () => {
+  const rounds = [round('engineer', 1, 'added the export button'), rewrite('card', TEMPLATE_PAGE)];
+  assert.deepEqual(recordOf(rounds), [
+    'What each task did:',
+    '- The Engineer (task 1, round 1): added the export button',
+    '',
+    'Pages rewritten:',
+    TEMPLATE_LINE,
+    '',
+    'No minor findings.',
+  ]);
+});
+
+test('a page that was rewritten in two rounds is there once, as in the newest', () => {
+  const newest = './README.md — the commands changed — kept: nothing';
+  const lines = recordOf([rewrite('card', TEMPLATE_PAGE), { kind: 'base-merged' }, rewrite('card', newest)]);
+  assert.deepEqual(
+    lines.filter((line) => line.includes('README.md')),
+    ['- README.md: the commands changed. Kept: nothing.'],
+  );
+});
+
+test('a docs-only Chore names its rewritten pages too', () => {
+  const lines = recordOf([DOCS_ONLY, rewrite('card', TEMPLATE_PAGE)]);
+  assert.deepEqual(lines.slice(3, 5), ['Pages rewritten:', TEMPLATE_LINE]);
+});
+
+test('a rewritten page notifies nobody and links no issue', () => {
+  const page = 'README.md — #12 asked for it, says @ana — kept: nothing';
+  const record = inertOnGithub(reviewRecord({ plan: null, events: [rewrite('card', page)] }));
+  assert.ok(record.includes('README.md: #\u200B12 asked for it, says @\u200Bana. Kept: nothing.'));
+});
+
+test('the pages that were rewritten leave nothing open', () => {
+  const minor: Finding = { id: 'R1', severity: 'minor', location: null, text: 'rename rows' };
+  const rounds = [...ROUNDS, round('reviewer', 2, 'one name', [minor])];
+  const openWith = (events: CardEvent[]) => leftOpenIn(reviewRecord({ plan: null, events }));
+  assert.deepEqual(openWith([...rounds, rewrite('card', TEMPLATE_PAGE)]), openWith(rounds));
 });

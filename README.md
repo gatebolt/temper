@@ -1124,7 +1124,9 @@ Improvement or a Chore:
    Tech lead tries once more. Each acceptance criterion
    goes to a task, or to the Tech writer when only docs can meet it.
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
-4. The Tech writer updates the docs, and meets the criteria that the plan gives them.
+4. The Tech writer updates the docs, and meets the criteria that the plan gives them. It fixes
+   what the card made wrong without asking. It asks before a large rewrite would replace text that
+   is still right and is, or may be, your project's own.
 5. temper merges the newest main into the branch.
 6. QA tries the product against each criterion. For each one it names what it ran and what
    it saw, and temper checks in the session's log that it ran.
@@ -1276,6 +1278,8 @@ On a [docs-only Chore](#docs-only-chores) nobody senior decides, so you are aske
   says whether the card may change the file.
 - **Models.** Each round, the Engineer gets a stronger model, up to Opus.
 - **Minor findings** never start a fix. They go into the pull request's description.
+- **A page that the Tech writer rewrote** is named in the pull request's description too, with
+  why and what was kept.
 - **What fails on main too.** When a gate fails, in the Check or at landing, temper runs the
   gates a second time, on main. If a gate or a GitHub check fails on main too, the card goes
   straight to Blocked, as a fix on the card's branch can't help. The card also goes to Blocked
@@ -1303,7 +1307,8 @@ temper keeps six comments on the card and edits them in place:
   it as it is. On a card that temper split, PROGRESS is on the parent only.
 - **STATUS** says what is happening now and what comes next. It links the pull request,
   and lists each step with its result and cost. A role's second try is named there and in
-  NOTES, as in `The Architect (try 2 of 2)`.
+  NOTES, as in `The Architect (try 2 of 2)`. A page that the Tech writer rewrote is named there
+  too, with why and what was kept.
 - **NOTES** holds what temper told each role, with each start message attached.
 - **REPORTS** holds what each role wrote back and how its session ended: errors, times,
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
@@ -2307,7 +2312,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 66 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 68 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2316,7 +2321,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 198 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 204 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.
