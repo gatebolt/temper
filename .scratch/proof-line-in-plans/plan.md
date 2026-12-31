@@ -296,7 +296,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
 
 ```text
 17:26  failed     docker compose run --rm e2e vitest run src/a.test.ts
-17:58  passed     npm test | tail -5  (doesn't count: the command hides its result)
+17:58  passed     npm test | tail -5  (doesn't count: a pipe, ; or line break can hide its result)
 18:02  no result  npm test
 ```
 
@@ -322,6 +322,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
   - Proof commands are those on the `- Proof:` lines of `tasks`, and those that the report gives under a key with a `proof` rule. A refused report counts too, so it is read with `readLines` and `readProofItem`. When `readProofItem` refuses an item because its command hides its result, its `item` is that command. A report that can't be read gives none.
   - A session with no log and no snapshots file never ran a command, as in `readEarlierTry` of `session-result.ts`: it is no problem and gives no entry. Any other log that can't be read is a problem, an empty one too.
   - The whole entry goes through `redactedAll` before it is stored, and so before a command is put on one line or cut. The reason that a log can't be read comes from `reasonOf`, which does that itself.
+  - `sessionTestRuns` never throws, whatever a role wrote: it also catches what `testRunsIn` throws, as for thousands of nested commands, and says then that the test runs can't be read.
   - `attachLogOfCutOffRole` runs before the settings and the plan are read. Its caller in `restored-card.ts` gives it the worktree, the gates and the tasks of the plan on the branch. What can't be read is an empty list, and it never throws.
   - `savedStory` fills in missing parts of the story, but not of its sub-tickets. It must do both, as the tickets of finished cards are written again from the file.
 
