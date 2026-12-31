@@ -51,7 +51,7 @@ describe('what temper says on a pull request about the ticket of a comment', () 
     [
       'it is understood',
       understoodReply(TOLD, UNDERSTOOD),
-      `We understood: ${UNDERSTOOD} The team builds it on ${CARD}. Is that wrong? Say so in a new comment.`,
+      `We understood: ${UNDERSTOOD} The team builds it on ${CARD}. Is that wrong? Say so in a new comment. Don't merge yet.`,
       'read',
     ],
     [

@@ -1053,7 +1053,7 @@ temper replies on the pull request, below a quote of your comment and with a lin
 | The reply | When |
 |---|---|
 | `🔧 temper: I made KAN-21 of this. The Tech lead reads it first, and I say here what we understood. Don't merge yet.` | The ticket is made |
-| `🔧 temper: We understood: The error must name the link that the user typed. The team builds it on KAN-21. Is that wrong? Say so in a new comment.` | Your comment is clear |
+| `🔧 temper: We understood: The error must name the link that the user typed. The team builds it on KAN-21. Is that wrong? Say so in a new comment. Don't merge yet.` | Your comment is clear |
 | `🔧 temper: before anything is built, I need an answer from you: What should be different in the error for a wrong link? Answer on KAN-21. A new comment here becomes a ticket of its own.` | It isn't clear |
 | `🔧 temper: KAN-21 is in the project now. All e2e tests run again before this is ready to merge.` | The change is made |
 | `🔧 temper: KAN-21 is Done, and nothing was changed for it. You only say thanks.` | Nothing had to change |

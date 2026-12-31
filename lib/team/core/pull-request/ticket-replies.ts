@@ -30,7 +30,7 @@ export function needsUserReply(ticket: AskedTicket, at: number, questions: strin
 }
 
 export function understoodReply(ticket: AskedTicket, understood: string): PrReply {
-  const next = `The team builds it on ${ticket.card}. Is that wrong? Say so in a new comment.`;
+  const next = `The team builds it on ${ticket.card}. Is that wrong? Say so in a new comment. ${DONT_MERGE}`;
   return replyAbout(ticket, 'read', [`We understood: ${sentence(understood)} ${next}`]);
 }
 
