@@ -149,3 +149,5 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 72 | 8b | `lib/team/e2e-run.ts` | **For task 9:** STATUS says "the e2e tests passed" for every move; a move after a failed run needs its own words | |
 | 73 | 8b | `lib/team/e2e-run.ts`, `closing.ts` | Kaneo moved the QA card to Done and failed on that move's comment; then `temper stop` (or a refusal for good) moves it from Done to Blocked. It costs a second run. A fix needs a new kind of ending in three files | |
 | 74 | 8b | `lib/watch/settle-runs.ts` | Giving up on a run that Kaneo keeps refusing (5 failures, 15 minutes) is kept in memory only: after a restart, with the late ticket Done by then, the old run counts again | |
+| 75 | 8b | `lib/watch/settle-runs.ts` | After a kill in the window and 15 minutes of failures on that card, the QA card is Blocked for nothing even when no ticket waits beside it: one rerun. Count a failure in `unsettledRuns` only when `unfinishedBeside` isn't empty | |
+| 76 | 8b | `lib/watch/settle-runs.ts` | A QA card that falls between two pages of the board's list isn't settled in that poll | |
