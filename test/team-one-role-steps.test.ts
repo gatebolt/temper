@@ -24,10 +24,10 @@ import {
   notStarted,
   questionForUser,
   stopped,
-  testsFailed,
   withoutBranchChoices,
   worktreeFolderTaken,
 } from '../lib/team/core/decisions/stops.ts';
+import { testsFailed } from '../lib/team/core/decisions/test-stops.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import { clashProblem, whyNotBuildable } from '../lib/team/core/decisions/type-stops.ts';
 import { DESIGN_FILES_HEADING } from '../lib/team/core/design.ts';

@@ -2,7 +2,6 @@ import { COLUMN } from '../../../workflow.ts';
 import { sizeInWords } from '../context-size.ts';
 import { asPlainText, fencedText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, roleAtWork, workerInWords } from '../parties.ts';
-import { asCell, DOCS_ROW, failuresIn, nameOfTest, type Run, type TestResult } from '../project/run-table.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { MOST_POINTS } from '../split.ts';
 import { CANNOT_TELL } from '../ticket/built-so-far.ts';
@@ -15,7 +14,6 @@ import {
   buildFromReady,
   CLOSE_PULL_REQUEST,
   CODE_NEEDED_CHOICES,
-  failedTestsChoices,
   FINISH_YOURSELF,
   finishFrom,
   finishYourself,
@@ -28,7 +26,6 @@ import {
   keepBothChoices,
   keepBothSteps,
   putRightOn,
-  putTestsRight,
   readyChoices,
   rootCauseChoices,
   ROLES_CAN_WRITE_HOOKS,
@@ -275,37 +272,6 @@ export function projectCannotGoOn(happened: string, toPutRight: string): NeedsYo
     happened,
     wayOn: WAY_ON.pullRequest,
     choices: [goOnWithProject(toPutRight), FOR_LATER],
-  };
-}
-
-// For a run of a QA card, which must be redacted already, as its texts are cut to size here.
-export function testsFailed(run: Run, projectBranch: string): NeedsYou {
-  const failures = failuresIn(run);
-  const countTests = (rows: readonly TestResult[]): number => rows.filter(({ id }) => id !== DOCS_ROW).length;
-  const failedTests = countTests(failures);
-  const what = [
-    ...(failedTests > 0 ? [`${failedTests} of ${countTests(run.tests)} tests did not pass`] : []),
-    ...(failures.length > failedTests ? ['the docs are wrong'] : []),
-  ].join(', and ');
-  return {
-    happened: withDetails(`Run ${run.n} failed: ${what}`, failures.map(failureInWords)),
-    wayOn: WAY_ON.toPutRight,
-    choices: failedTestsChoices(projectBranch),
-  };
-}
-
-function failureInWords(test: TestResult): string {
-  const name = asCell(nameOfTest(test));
-  if (test.failedAt === null) return `${name}: ${asCell(test.saw)}`;
-  return `${name}: failed at ${test.failedAt}. Expected: ${asCell(test.expected)}. Saw: ${asCell(test.saw)}`;
-}
-
-// `card`: the finished link of the card that has these tests.
-export function testsUnreadable(card: string, why: string): NeedsYou {
-  return {
-    happened: withDetails(`temper cannot read the tests on ${card}`, [why]),
-    wayOn: WAY_ON.toPutRight,
-    choices: [putTestsRight(card)],
   };
 }
 

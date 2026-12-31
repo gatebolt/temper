@@ -11,6 +11,7 @@ import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
+import * as testStops from '../lib/team/core/decisions/test-stops.ts';
 import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
 import type { Run } from '../lib/team/core/project/run-table.ts';
@@ -884,7 +885,10 @@ const runWith = (...tests: Run['tests']): Run => ({
 });
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
 const WITH_DOCS_ONLY = { labels: ['docs-only'] };
-type StopFunction = Exclude<keyof typeof stops | keyof typeof typeStops, (typeof TEXTS)[number]>;
+type StopFunction = Exclude<
+  keyof typeof stops | keyof typeof testStops | keyof typeof typeStops,
+  (typeof TEXTS)[number]
+>;
 type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
 const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
@@ -917,8 +921,8 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
-  testsFailed: ['ready', [stops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), PROJECT)]],
-  testsUnreadable: ['ready', [stops.testsUnreadable('[KAN-14: QA](https://k.example/14)', 'J1 has no steps')]],
+  testsFailed: ['ready', [testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), PROJECT)]],
+  testsUnreadable: ['ready', [testStops.testsUnreadable('[KAN-14: QA](https://k.example/14)', 'J1 has no steps')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
     'none',
@@ -959,7 +963,9 @@ function putRightFor(kind: 'login' | 'billing'): NeedsYou | null {
 }
 
 test('every way a card can stop is looked at here', () => {
-  const exported = Object.keys({ ...stops, ...typeStops }).filter((name) => !TEXTS.some((text) => text === name));
+  const exported = Object.keys({ ...stops, ...testStops, ...typeStops }).filter(
+    (name) => !TEXTS.some((text) => text === name),
+  );
   assert.deepEqual(
     exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
     [],
@@ -1234,7 +1240,7 @@ for (const [what, run, happened] of [
     const [first, ...details] = happened;
     const again = 'temper runs all tests of this card again.';
     const readyAgain = 'Move this card to Ready';
-    assert.deepEqual(stops.testsFailed(run, PROJECT), {
+    assert.deepEqual(testStops.testsFailed(run, PROJECT), {
       happened: `Run 2 failed: ${first}:\n${fenced(...details)}`,
       wayOn: 'ready',
       choices: [
@@ -1256,13 +1262,13 @@ for (const [what, run, happened] of [
 }
 
 test('what QA saw is cut to size in what a failed run says', () => {
-  const { happened } = stops.testsFailed(runWith({ ...FAILED_TEST, saw: 'x'.repeat(5_000) }), PROJECT);
+  const { happened } = testStops.testsFailed(runWith({ ...FAILED_TEST, saw: 'x'.repeat(5_000) }), PROJECT);
   assert.ok(happened.includes(`Saw: ${'x'.repeat(300)}…\n`));
 });
 
 test('tests that cannot be read name their card, and what is wrong there', () => {
   const card = '[KAN-14: QA of Links](https://k.example/14)';
-  assert.deepEqual(stops.testsUnreadable(card, 'J1 has no steps in its table'), {
+  assert.deepEqual(testStops.testsUnreadable(card, 'J1 has no steps in its table'), {
     happened: `temper cannot read the tests on ${card}:\n${fenced('J1 has no steps in its table')}`,
     wayOn: 'ready',
     choices: [

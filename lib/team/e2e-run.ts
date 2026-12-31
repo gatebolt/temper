@@ -9,7 +9,7 @@ import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build } from './build.ts';
 import { isWhereTemperPutIt, movedTo, readColumn } from './closing.ts';
 import { lastRound } from './core/decisions/history.ts';
-import { testsFailed } from './core/decisions/stops.ts';
+import { testsFailed } from './core/decisions/test-stops.ts';
 import { changedTests } from './core/project/e2e-tests.ts';
 import { nextRunNumber, partsWritten, runComments, runOf, type Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';

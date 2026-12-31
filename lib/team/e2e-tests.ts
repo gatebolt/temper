@@ -6,7 +6,7 @@ import type { Build } from './build.ts';
 import type { CardWorktree } from './card-types.ts';
 import { testsPath } from './core/card-files.ts';
 import { isQaRun } from './core/decisions/built-as.ts';
-import { testsUnreadable } from './core/decisions/stops.ts';
+import { testsUnreadable } from './core/decisions/test-stops.ts';
 import { WAY_ON } from './core/decisions/ways-on.ts';
 import { journeysToRun, testsText, type UnreadableTests } from './core/project/e2e-tests.ts';
 import type { Journey } from './core/project/journeys.ts';
