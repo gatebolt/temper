@@ -942,10 +942,10 @@ Screenshots: j1-step-3.png
 - **The same test fails again.** It gets a second Bug card. The Tech lead first finds out why the
   first fix didn't help, and temper writes that on the card. For docs there is a second Chore,
   without that look.
-- **It fails a third time.** The QA card goes to Blocked and names both Bug cards. Your
-  `Answer:` stands on the next Bug card. Or fix it on the project branch yourself, or change the test
-  when that is what is wrong, and move the QA card to Ready. Each of these gives the test two new tries. Or move the card to Done, and temper goes on
-  although the test failed.
+- **It fails a third time.** The QA card goes to Blocked and names both cards that were made
+  for it. Your `Answer:` stands on the next one. Or fix it on the project branch yourself, or change the
+  test when that is what is wrong, and move the QA card to Ready. Each of these gives the test two new
+  tries. Or move the card to Done, and temper goes on although the test failed.
 
 When you stop temper while QA tests, or it restarts, the QA card goes to Blocked. Move it to Ready, and
 it runs all its tests again.

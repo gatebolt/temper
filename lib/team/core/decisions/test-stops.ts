@@ -5,7 +5,7 @@ import { failedTestsChoices, putTestsRight } from './choices.ts';
 import { withDetails } from './stops.ts';
 import { WAY_ON } from './ways-on.ts';
 
-// What failed again after two Bug cards. `fixes` and `others` are finished links: of those two cards, and of those
+// What failed again after two cards to fix it. `fixes` and `others` are finished links: of those two cards, and of those
 // for what else failed in the run.
 export type Asked = { tests: readonly TestResult[]; fixes: readonly string[]; others: readonly string[] };
 
