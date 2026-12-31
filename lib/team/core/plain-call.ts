@@ -19,11 +19,11 @@ const UNUSUAL_COMMAND = new RegExp(
 );
 const JOINT = /&&[ \t\n]*|;[ \t]*\n[ \t\n]*|;|\n[ \t\n]*/g;
 const EMPTY_OR_OPEN_PIPE = /^$|\|$/;
-const OUTER_BLANKS = /^[ \t\n]+|[ \t\n]*;?[ \t\n]*$/g;
+const OUTER_BLANKS = /^[ \t\n]+|[ \t\n;]+$/g;
 const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 const TO_FILES = /(?:[ \t]+(?:2>&1|\d?>>?[ \t]*(?!["']?\/dev\/)(?:"[^"]*"|'[^']*'|[^\s"'&;|<>]+)))+$/;
 const MKDIR = /^mkdir[ \t][^|]*$/;
-const SETUP = /^(?:(?:cd|mkdir)(?:[ \t][^|]*)?|(?:\w+=[^\s|<>]*[ \t]*)+)$/;
+const SETUP = /^(?:(?:cd|mkdir)(?:[ \t][^|]*)?|(?:\w+=[^\s|<>]*(?:[ \t]+|$))+)$/;
 
 // The named statements in a call that is a plain list of commands. What else a call can hold is not read here.
 export function piecesOf(written: string, logged: string): Piece[] {

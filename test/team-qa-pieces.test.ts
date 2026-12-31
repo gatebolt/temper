@@ -167,3 +167,13 @@ for (const [what, call, exit] of [
     assert.ok(refusalOf('pass', X, call, exit)?.endsWith(waysOn));
     assert.equal(refusalOf('pass', call, call, exit), null);
   });
+
+for (const [what, call] of [
+  ['a value with many signs', `A=${'--define=alpha'.repeat(60)} x && ${X}; ${EXIT}`],
+  ['many blanks', `echo a${' '.repeat(5_000)}b && ${X}; ${EXIT}`],
+])
+  test(`a long call is judged at once: ${what}`, { timeout: 2_000 }, () => {
+    const start = performance.now();
+    assert.match(refusalOf('pass', X, call) ?? 'accepted', /^criteria: C1 ran: /);
+    assert.ok(performance.now() - start < 500);
+  });
