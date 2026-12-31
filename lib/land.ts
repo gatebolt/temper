@@ -1,8 +1,5 @@
-// The runner's own code, never Claude: lands a card from the watcher's clone onto GitHub, working in a private
-// scratch clone. A ticket's branch is pushed and gets a PR to main, or to its project's branch. A card session could
-// have written the clone's git config and hooks, so every git command here turns hooks and fsmonitor off, and a land
-// refuses to start while the config names a command to run. The card's commits are taken into the host's mirror and
-// pushed from there, never from the clone. Pushes are never forced.
+// The runner's own code, never Claude: lands a card from the watcher's clone onto GitHub and tells the board. The gates
+// are in land-gates.ts, the push in push-ticket.ts, and why a land ends early in not-landed.ts.
 import { trustedWorktreeOf } from './clone-worktrees.ts';
 import { redact } from './events.ts';
 import { movedAwayTo, newLand, removeScratches, type Land, type LandOptions } from './land-run.ts';
