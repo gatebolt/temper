@@ -142,3 +142,8 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 64 | 8a | `lib/team/core/project/run-table.ts` | A screenshot named `a, b.png` is read back as two; "and N more" is lost when a read run is written again | |
 | 66 | 8a | `lib/team/core/rules-beyond-keys.ts:351-357` | On a QA card QA gets the two paragraphs about comments on a pull request, which never apply there | |
 | 67 | 8a | `lib/team/core/project/e2e-tests.ts` | `changedTests` gives `['all']` when the tests can't be read now, so the comment says "Changed … : all" though nobody knows | |
+| 68 | 8b | `lib/watch/settle-runs.ts:43` | **For task 9, which changes this path:** a failed run is settled after a restart, Kaneo moves the card to Blocked and loses the reply: NEEDS YOU then says "temper stopped between two steps" without the failed tests. The run's comment has them | |
+| 69 | 8b | `lib/team/take-up.ts`, `freshForQa` | The user deleted the run's branch in the clone while the QA card is held: each Ready gives the same NEEDS YOU until temper restarts. A run could start again at once | |
+| 70 | 8b | `lib/team/closing.ts`, `builtOfCard` | It goes by one list of cards where the rest of the run puts two together: the count in NEEDS YOU can be one off | |
+| 71 | 8b | `lib/team/closing.ts` | "0 of 0 tickets of this Epic are Done" for a QA card outside any project | |
+| 72 | 8b | `lib/team/e2e-run.ts` | **For task 9:** STATUS says "the e2e tests passed" for every move; a move after a failed run needs its own words | |
