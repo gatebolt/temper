@@ -209,7 +209,7 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
 function testRunsSection({ startedAt, testRuns }: CardStory): Section {
   return {
     title: '🧪 **TEST RUNS**',
-    explanation: `Every test that a role ran, from the log of its session. ${TIMES}`,
+    explanation: `Every test and gate that a role ran, from the log of its session. ${TIMES}`,
     entries: testRuns.map((one) => {
       const name = `${timeOf(one.at, startedAt)}, ${one.from}`;
       return { ...blockEntry(name, testRunLines(one, startedAt).join('\n')), lead: `${name}:` };

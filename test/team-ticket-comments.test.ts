@@ -3,7 +3,12 @@ import { test } from 'node:test';
 import { sessionEnding, ticketComments, type EndedFacts } from '../lib/team/core/ticket/comments.ts';
 import { missingSteps, roundEndInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
-import { testRunLines, withTestRuns, type SessionTestRuns } from '../lib/team/core/ticket/test-runs.ts';
+import {
+  testRunLines,
+  withTestRuns,
+  withWorktreeAsDot,
+  type SessionTestRuns,
+} from '../lib/team/core/ticket/test-runs.ts';
 import type { TestRun } from '../lib/team/core/test-runs.ts';
 import type { DoneHandoff, Note, QuestionHandoff, SessionResult } from '../lib/team/core/types.ts';
 
@@ -129,7 +134,7 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
     onlyText('TEST RUNS', storyWith({ testRuns: [sessionRuns(runs, { at: at(18, 5) }), check] })),
     [
       '🧪 **TEST RUNS** — build started 2026-12-23 10:01 UTC',
-      'Every test that a role ran, from the log of its session. Times are UTC; a time without a date is on the day the build started.',
+      'Every test and gate that a role ran, from the log of its session. Times are UTC; a time without a date is on the day the build started.',
       '',
       '18:05, the Engineer (task 1):',
       '```text',
@@ -155,9 +160,41 @@ test('the problem of a session stands under the runs that could be read', () => 
 });
 
 test('a test command is one line, whatever is in it', () => {
-  assert.equal(lineOf('cd web && \\\n  npm test'), '10:05  passed     cd web && \\ npm test');
+  assert.equal(lineOf('cd web && \\\n  npm test'), '10:05  passed     cd web && npm test');
   assert.equal(lineOf('npm\rtest\u2028a\u202eb\u0007c'), '10:05  passed     npm test a b c');
 });
+
+test('a test command shows where its lines break', () => {
+  assert.equal(
+    lineOf('cd - >/dev/null\n\n  npm test\r\necho ok\n'),
+    '10:05  passed     cd - >/dev/null ⏎ npm test ⏎ echo ok',
+  );
+  assert.equal(lineOf('npm test a\\\\\nnpm test b'), '10:05  passed     npm test a\\\\ ⏎ npm test b');
+});
+
+const SHORTENED = [
+  ['cd /work/repo; npm test', 'cd .; npm test'],
+  ['cd "/work/repo" && npm test', 'cd "." && npm test'],
+  ['npm test --dir=/work/repo/web /work/repo', 'npm test --dir=./web .'],
+  ['npm test /work/repo/work/repo/a', 'npm test ./work/repo/a'],
+];
+for (const [command, shown] of SHORTENED) {
+  test(`the worktree is shown as a dot: ${command}`, () =>
+    assert.equal(withWorktreeAsDot(command, '/work/repo'), shown));
+}
+
+for (const path of [
+  '/work/repo-2/a',
+  '/work/repo.old',
+  '/work/repo2',
+  '/work/repo\\ 2',
+  '/old/work/repo/a',
+  '~/work/repo',
+]) {
+  test(`another folder than the worktree stays as it is: ${path}`, () => {
+    assert.equal(withWorktreeAsDot(`npm test ${path}`, '/work/repo'), `npm test ${path}`);
+  });
+}
 
 test('a test command over 300 characters is cut, and no character is cut in half', () => {
   const start = '10:05  passed     ';

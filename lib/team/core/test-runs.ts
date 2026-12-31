@@ -42,7 +42,8 @@ export function testRunsIn(commands: readonly LoggedCommand[], known: KnownTests
   const planned = followEach([...proofCommands, ...gates], commandsToMatch);
   const reported = followEach(reportCommands, (command) => (mayBeATest(command) ? commandsToMatch(command) : []));
   const written = [...planned.found, ...reported.found];
-  const logged = followEach(commands, (one) => (isTestRun(one.command, written, known) ? [asTestRun(one)] : []));
+  const started = commands.filter(({ wasRefused }) => !wasRefused);
+  const logged = followEach(started, (one) => (isTestRun(one.command, written, known) ? [asTestRun(one)] : []));
   return {
     runs: inStartOrder(logged.found.flat()),
     isComplete: [planned, reported, logged].every(({ isComplete }) => isComplete),

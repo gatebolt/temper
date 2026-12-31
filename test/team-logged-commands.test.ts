@@ -69,6 +69,21 @@ for (const [what, results] of WITHOUT_RESULT) {
   });
 }
 
+test('only a command that a hook refused before it started was refused', () => {
+  const HOOK_ERROR = 'PreToolUse:Bash hook error: not allowed';
+  const lines = [
+    [bash('a'), errored('a', HOOK_ERROR)],
+    [bash('b'), errored('b', `Exit code 1\n${HOOK_ERROR}`)],
+    [bash('c'), succeeded('c'), result('c', HOOK_ERROR)],
+    [bash('d'), result('d', HOOK_ERROR, {}, false)],
+    [bash('e')],
+  ].flat();
+  assert.deepEqual(
+    read(text(...lines)).commands.map(({ wasRefused }) => wasRefused),
+    [true, false, false, false, false],
+  );
+});
+
 test("a helper's result that does not say how the command ran is no result, not a pass", () => {
   const moved = 'Command did not finish in time and was moved to the background with ID: b1.';
   const helper = text(bash('a'), result('a', 'ok', undefined, false), bash('b'), result('b', moved));
@@ -148,6 +163,7 @@ test("a helper's command whose result has no details counts by the end in the he
     exit: 'passed',
     startedAt: null,
     backgroundEndedAt: Date.parse(ENDED),
+    wasRefused: false,
   });
 });
 
@@ -172,7 +188,14 @@ test('only Bash calls are commands', () => {
 test('a last line cut in half is left out', () => {
   const cut = `${text(bash('a'))}${JSON.stringify(succeeded('a')).slice(0, 40)}`;
   assert.deepEqual(read(cut).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'no-result', startedAt: null, backgroundEndedAt: null },
+    {
+      toolUseId: 'a',
+      command: 'pnpm test',
+      exit: 'no-result',
+      startedAt: null,
+      backgroundEndedAt: null,
+      wasRefused: false,
+    },
   ]);
 });
 
@@ -194,7 +217,14 @@ test("a helper's commands count and its skills do not", () => {
 test("a call a helper's log repeats from the session counts once, as the session has it", () => {
   const replay = text(bash('a', 'pnpm lint'), errored('a', 'Exit code 1'));
   assert.deepEqual(read(text(bash('a'), succeeded('a')), [replay]).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'passed', startedAt: null, backgroundEndedAt: null },
+    {
+      toolUseId: 'a',
+      command: 'pnpm test',
+      exit: 'passed',
+      startedAt: null,
+      backgroundEndedAt: null,
+      wasRefused: false,
+    },
   ]);
 });
 

@@ -1309,12 +1309,13 @@ temper keeps six comments on the card and edits them in place:
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
   One over `uploadLimitBytes` stays on the VM, and the card says where.
   A report that temper can't accept has the line `report not accepted: <why>`.
-- **TEST RUNS** is there from the first test on. It lists every test that a role ran, with its
-  time, result and command, from the log of its session: test tools and scripts, the task's test
-  files, the proof commands, the gates and what QA's report says it ran, except commands that only
-  read or handle files. A run whose result can be hidden is marked
-  `(a pipe, ; or line break can hide its result)`. When a log or some of its commands can't be
-  read, the list says so. It has three known gaps:
+- **TEST RUNS** is there from the first test on. It lists every test and gate that a role ran,
+  with its time, result and command, from the log of its session: test tools and scripts, the
+  task's test files, the proof commands, the gates and what QA's report says it ran, except
+  commands that only read or handle files. A command refused before it started isn't listed.
+  In a command, `⏎` is a line break and `.` can stand for the card's worktree. A run whose result
+  can be hidden is marked `(a pipe, ; or line break can hide its result)`. When a log or some of
+  its commands can't be read, the list says so. It has three known gaps:
   - A test inside another command, such as `docker compose exec` or a script that hides it, or
     with a tool that temper doesn't know, such as `make test`, is missed unless it names a test
     file or is one of the commands above.

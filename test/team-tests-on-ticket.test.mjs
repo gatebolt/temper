@@ -23,6 +23,7 @@ after(closeBuildRigs);
 const SESSION = '0b7c6a52-6b1e-4f0e-9c55-1f0f3a1b2c3d';
 const STARTED = Date.UTC(2026, 11, 29, 9, 0);
 const TWO_LINES = 'first-half\nsecond-half';
+const SECRET_PATH = '/work/repo/hidden-path';
 const MAY_HIDE = '  (a pipe, ; or line break can hide its result)';
 
 const call = (command, n) => [
@@ -35,7 +36,7 @@ const logOfCommands = (...commands) => commands.flatMap(call).map((line) => `${J
 // `log` null: the session left none.
 function runsIn(log, { hasSnapshots = false, ...known } = {}) {
   const home = tempDir('temper-session-tests-');
-  const options = { home, env: { HOME: home }, paths: statePaths(home), secrets: () => [SECRET, TWO_LINES] };
+  const options = { home, env: { HOME: home }, paths: statePaths(home), secrets: () => [SECRET, TWO_LINES, SECRET_PATH] };
   const logs = join(home, '.claude', 'projects', 'app');
   mkdirSync(logs, { recursive: true });
   mkdirSync(options.paths.cards, { recursive: true });
@@ -89,6 +90,21 @@ describe('the test runs of a session', () => {
     const [first, second] = testRunLines(one, STARTED);
     assert.equal(first, `09:05  passed     npm test -- ***${MAY_HIDE}`);
     assert.doesNotMatch(JSON.stringify(one) + second, /half|hunter/);
+  });
+
+  test('show the worktree as a dot, once every secret is taken out', () => {
+    const log = logOfCommands(`cd /work/repo; npm test -- ${'x'.repeat(270)} last`, `npm test ${SECRET_PATH}`);
+    const one = runsIn(log);
+    assert.match(testRunLines(one, STARTED)[0], /passed {5}cd \.; npm test -- x+ last {2}\(/);
+    assert.equal(one.runs[1].command, 'npm test ***');
+  });
+
+  test('leave out a command that a hook refused before it started', () => {
+    const [started, answered] = call('npm test', 'refused');
+    const refused = { type: 'tool_result', tool_use_id: 'call-refused', is_error: true, content: 'PreToolUse:Bash hook error: not allowed' };
+    const lines = [started, { ...answered, message: { content: [refused] } }];
+    const log = lines.map((line) => `${JSON.stringify(line)}\n`).join('') + logOfCommands(RUN_TEST);
+    assert.deepEqual(commandsOf(runsIn(log)), [RUN_TEST]);
   });
 
   test('are none, and no problem, when it left no log and ran no command', () => {

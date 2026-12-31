@@ -1,4 +1,3 @@
-import { oneLine } from '../../../watch/text.ts';
 import type { TestRun } from '../test-runs.ts';
 import { timeOf } from './date-and-time.ts';
 
@@ -21,6 +20,10 @@ const RESULT_IN_WORDS: Record<TestRun['result'], string> = {
 const RESULT_WIDTH = Math.max(...Object.values(RESULT_IN_WORDS).map((words) => words.length));
 const GAP = '  ';
 const HIDDEN = `${GAP}(a pipe, ; or line break can hide its result)`;
+const LINE_BREAK = ' ⏎ ';
+const CONTINUED_LINE = / ?(?<!\\)\\\n[ \t]*/g;
+const MAY_STAND_BEFORE_A_PATH = /(?:^|[\s'"`;&|<>(){}=:,])$/;
+const MAY_FOLLOW_A_FOLDER = /^(?:$|[\s'"`;&|<>(){}:,/])/;
 // They can break a line, or show its words in another order.
 const CONTROL_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
@@ -40,8 +43,25 @@ export function testRunLines({ runs, problem }: SessionTestRuns, startedAt: numb
   return problem === null ? lines : [...lines, problem];
 }
 
+// The command must be redacted already: a secret that holds the path is no longer recognised.
+export function withWorktreeAsDot(command: string, worktree: string): string {
+  const [start, ...others] = command.split(worktree);
+  return others.reduce((before, after) => {
+    const isWholePath = MAY_STAND_BEFORE_A_PATH.test(before) && MAY_FOLLOW_A_FOLDER.test(after);
+    return `${before}${isWholePath ? '.' : worktree}${after}`;
+  }, start);
+}
+
 function commandInWords(command: string): string {
-  const characters = [...oneLine(command).replace(CONTROL_CHARACTER, ' ')];
+  const characters = [...linesInOne(command).replace(CONTROL_CHARACTER, ' ')];
   const start = characters.slice(0, LONGEST_COMMAND).join('');
   return characters.length > LONGEST_COMMAND ? `${start}…` : start;
+}
+
+function linesInOne(command: string): string {
+  const lines = command.replace(CONTINUED_LINE, ' ').split('\n');
+  return lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(LINE_BREAK);
 }

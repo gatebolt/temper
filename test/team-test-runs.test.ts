@@ -17,6 +17,7 @@ const logged = (command: string, startedAt: number | null = null, exit: LoggedEx
   exit,
   startedAt,
   backgroundEndedAt: null,
+  wasRefused: false,
 });
 const runsOf = (command: string, known: Partial<typeof KNOWN> = {}) =>
   testRunsIn([logged(command)], { ...KNOWN, ...known }).runs;
@@ -196,6 +197,15 @@ for (const [exit, result] of RESULTS) {
     ]);
   });
 }
+
+test('a command that was refused before it started is no run, and is not told as one that is missing', () => {
+  const refused = ['npm test', TOO_DEEP[0]].map((command) => ({
+    ...logged(command, 5, 'no-result'),
+    wasRefused: true,
+  }));
+  const { runs, isComplete } = testRunsIn([...refused, logged('make check-a')], KNOWN);
+  assert.deepEqual([runs.map(({ command }) => command), isComplete], [['make check-a'], true]);
+});
 
 test('a run is hidden when its command hides the result', () => {
   assert.equal(runsOf('npm test | tail -5')[0].isHidden, true);

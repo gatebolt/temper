@@ -6,7 +6,7 @@ import { readProofItem } from './core/proof.ts';
 import { commandsRunFor } from './core/qa-lines.ts';
 import { ROLE_SPECS } from './core/role-table.ts';
 import { testRunsIn, type KnownTests } from './core/test-runs.ts';
-import type { SessionTestRuns } from './core/ticket/test-runs.ts';
+import { withWorktreeAsDot, type SessionTestRuns } from './core/ticket/test-runs.ts';
 import type { TaskRef } from './core/types.ts';
 import { roleSessionFiles } from './role-command.ts';
 import { readSessionLog } from './session-log.ts';
@@ -35,8 +35,10 @@ const PROOF_KEYS = new Set(
 
 // It never throws, whatever a role wrote: the card goes on without the list.
 export function sessionTestRuns(options: ResultOptions, session: EndedSession): SessionTestRuns {
-  const { at, from, sessionId } = session;
-  return redactedAll({ at, from, sessionId, ...outcomeOf(options, session) }, options);
+  const { at, from, sessionId, worktree } = session;
+  const redacted = redactedAll({ at, from, sessionId, ...outcomeOf(options, session) }, options);
+  const runs = redacted.runs.map((run) => ({ ...run, command: withWorktreeAsDot(run.command, worktree) }));
+  return { ...redacted, runs };
 }
 
 export function tasksOfRole(plan: Plan | null, task: TaskRef): readonly PlanTask[] {
