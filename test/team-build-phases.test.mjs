@@ -15,7 +15,7 @@ const shownFor = (needs) => needsYouText(needs, ON_CARD);
 
 const SECRET = 'hunter-2-secret';
 const BRANCH = 'feat/KAN-1-export-csv';
-const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: [] }]);
+const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], proof: null, criteria: [] }]);
 
 function roundBy(role, task = 'card', outcome = {}) {
   const report = { sessionId: 's1', summary: 'Did the job.', fields: {}, proof: [], findings: [], previous: [] };

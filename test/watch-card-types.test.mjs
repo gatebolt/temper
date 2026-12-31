@@ -16,6 +16,7 @@ const PLAN_WITHOUT_TESTS = `### Task 1: Write ${CODE}
 - Model: Sonnet — an ordinary change
 - Files: ${CODE}
 - Tests: none
+- Proof: none
 - Criteria: C1, C2`;
 const TIDIES = [
   bash(GATE), writeFile(CODE, codeOf(1)), bash(GATE), commit(CODE),

@@ -27,6 +27,7 @@ commit_scratch plan.md 'docs: plan' <<'TEXT'
 - Model: Haiku — the change is small and spelled out here
 - Files: src/greet.js, src/cli.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C1, C2
 
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
@@ -36,6 +37,7 @@ greet(name, { shout: true }) returns the greeting in capitals, and the command l
 - Model: Sonnet — it touches several files
 - Files: src/languages.js, src/locale.js, src/config.js, src/greet.js, src/cli.js, test/greet.test.js, test/languages.test.js, test/locale.test.js, test/config.test.js
 - Tests: test/greet.test.js, test/languages.test.js, test/locale.test.js, test/config.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C3, C4, C5, C6
 
 The command line takes the language from --lang, then LC_ALL, then LANG, then ~/.greetrc, and greets in it.
@@ -45,6 +47,7 @@ An unknown language prints the error and exits 1.
 - Model: Haiku — one small change
 - Files: src/greet.js, src/cli.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C7
 
 The command line takes one name or more, and greet joins them with "and".

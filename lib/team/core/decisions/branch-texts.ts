@@ -1,7 +1,8 @@
 import { designFilesIn } from '../design.ts';
 import { readAcceptedReport } from '../handoff.ts';
 import { roleAtWork } from '../parties.ts';
-import { readAcceptedPlan } from '../plan.ts';
+import { readAcceptedPlan, type Plan } from '../plan.ts';
+import type { PlanWithoutProof } from '../proof-line.ts';
 import type { DoneHandoff, HandoffName, QuestionHandoff, Refusal } from '../types.ts';
 import type { CardEvent, CommitRange, LandingFailure, Progress, Worker } from './history.ts';
 
@@ -27,7 +28,7 @@ export function reportAt(
   name: HandoffName,
   at: string,
   reports: BranchReports,
-): DoneHandoff | QuestionHandoff | Refusal {
+): DoneHandoff | QuestionHandoff | PlanWithoutProof | Refusal {
   const handoff = readFrom(reports.report(name, at), 'report', (text) => readAcceptedReport(name, text));
   if ('refused' in handoff || handoff.kind === 'question') return handoff;
   const plan = givesPlan(handoff) ? planAt(at, reports) : [];
@@ -47,7 +48,12 @@ function readFrom<T extends object>(
   return 'refused' in parsed ? { refused: `its ${what} can't be read` } : parsed;
 }
 
-const planAt = (at: string, reports: BranchReports) => readFrom(reports.plan(at), 'plan', readAcceptedPlan);
+function planAt(at: string, reports: BranchReports): Plan | PlanWithoutProof | Refusal {
+  const text = reports.plan(at);
+  const plan = text === null ? null : readAcceptedPlan(text);
+  return plan !== null && 'tasksWithoutProof' in plan ? plan : readFrom(text, 'plan', readAcceptedPlan);
+}
+
 export const designAt = (at: string, reports: BranchReports) => readFrom(reports.design(at), 'design', designFilesIn);
 
 export function givesPlan({ role, fields }: DoneHandoff): boolean {
@@ -59,7 +65,7 @@ export function givesDesign({ role, fields }: DoneHandoff): boolean {
 }
 
 export function progressOf(events: Events, reports: BranchReports): Progress {
-  return { plan: readGiven(newestGiver(events, givesPlan), (at) => planAt(at, reports)), events };
+  return { plan: readGiven<Plan>(newestGiver(events, givesPlan), (at) => planAt(at, reports)), events };
 }
 
 export function newestGiver(events: Events, isGiver: (handoff: DoneHandoff) => boolean): string | null {

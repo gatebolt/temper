@@ -446,6 +446,7 @@ test('the Tech lead is given the plan lines that code reads', () => {
     '- Model: Haiku|Sonnet|Opus — <reason>',
     '- Files: <code file>, <code file>',
     '- Tests: <test file>, <test file>',
+    '- Proof: <command that runs one of those test files>',
     '- Criteria: C1, C2',
   ]) {
     assert.ok(block.includes(line), line);
@@ -473,7 +474,8 @@ test('the Tech lead is told right after the task lines how to give a criterion t
 test('the section for the Tech writer that the Tech lead is shown is one that code reads', () => {
   const [, shown] = /```text\n(## For the Tech writer\n[^`]*)```/.exec(rulesBlock(invocation('tech-lead'))) ?? [];
   const criteria = { criteria: ['C1', 'C3'], mustCover: ['C1', 'C3'], note: null };
-  const task = '### Task 1: x\n- Model: Haiku — x\n- Files: a.ts\n- Tests: a.test.ts\n- Criteria: C1';
+  const task =
+    '### Task 1: x\n- Model: Haiku — x\n- Files: a.ts\n- Tests: a.test.ts\n- Proof: node --test a.test.ts\n- Criteria: C1';
   const read = readPlan(`${shown}\n${task}`, { cardType: 'story', designFiles: null, ...criteria });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.equal(read.docsCriteria.length, 1);

@@ -26,7 +26,9 @@ const AGAINST = {
 const MODEL = '- Model: Sonnet — a new module';
 const FILES = '- Files: lib/csv.ts, test/csv.test.ts';
 const TESTS = '- Tests: test/csv.test.ts';
+const PROOF = '- Proof: node --test test/csv.test.ts';
 const NO_TESTS = '- Tests: none';
+const NO_PROOF = '- Proof: none';
 const CRITERIA = '- Criteria: C1, C2';
 
 function task(n: number, ...lines: string[]): string {
@@ -35,7 +37,7 @@ function task(n: number, ...lines: string[]): string {
 
 const NOBODY_COVERS_C2 =
   'nobody covers C2: name it in a task, or under "## For the Tech writer" when only docs are needed';
-const WHOLE = task(1, MODEL, FILES, TESTS, CRITERIA);
+const WHOLE = task(1, MODEL, FILES, TESTS, PROOF, CRITERIA);
 
 test('readPlan: a task heading in an HTML comment is skipped', () => {
   const read = readPlan(`<!-- ### Task 2: later -->\n${WHOLE}\n<!--\nTask two: later\n-->`, AGAINST);
@@ -51,6 +53,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
     '- Model: Haiku — one small file',
     '- Files: ./lib/csv.ts, lib/old.ts, test/csv.test.ts ',
     '- Tests: ./test/csv.test.ts ',
+    '- Proof: node --test test/csv.test.ts ',
     '- Criteria: C1',
     '',
     'Write the rows first.',
@@ -60,6 +63,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
     '- Model: Opus – the hard part',
     FILES,
     TESTS,
+    PROOF,
     '- Criteria: C2',
     '',
   ].join('\n');
@@ -73,6 +77,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
         reason: 'one small file',
         files: ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts'],
         tests: ['test/csv.test.ts'],
+        proof: 'node --test test/csv.test.ts',
         criteria: ['C1'],
       },
       {
@@ -82,6 +87,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
         reason: 'the hard part',
         files: ['lib/csv.ts', 'test/csv.test.ts'],
         tests: ['test/csv.test.ts'],
+        proof: 'node --test test/csv.test.ts',
         criteria: ['C2'],
       },
     ]),
@@ -89,7 +95,7 @@ test('readPlan: each task is read, with free text around its fixed lines', () =>
 });
 
 test('readAcceptedPlan: an accepted plan is read, whatever the design and the criteria are by now', () => {
-  const accepted = task(1, MODEL, '- Files: not/in/the/design.ts', NO_TESTS, '- Criteria: C9');
+  const accepted = task(1, MODEL, '- Files: not/in/the/design.ts', NO_TESTS, NO_PROOF, '- Criteria: C9');
   const read = readAcceptedPlan(accepted);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual([read.tasks[0].files, read.tasks[0].criteria], [['not/in/the/design.ts'], ['C9']]);
@@ -97,14 +103,28 @@ test('readAcceptedPlan: an accepted plan is read, whatever the design and the cr
 });
 
 test('readPlan: a card with no design takes any file', () => {
-  const anywhere = task(1, MODEL, '- Files: any/where.ts', '- Tests: any/where.ts', CRITERIA);
+  const anywhere = task(
+    1,
+    MODEL,
+    '- Files: any/where.ts',
+    '- Tests: any/where.ts',
+    '- Proof: node any/where.ts',
+    CRITERIA,
+  );
   const read = readPlan(anywhere, { ...AGAINST, designFiles: null });
   assert.ok(!('refused' in read));
   assert.deepEqual(read.tasks[0].files, ['any/where.ts']);
 });
 
 test("readPlan: a test file named only under Tests is one of the task's files", () => {
-  const plan = task(1, MODEL, '- Files: src/cli.ts', '- Tests: test/cli.test.ts', CRITERIA);
+  const plan = task(
+    1,
+    MODEL,
+    '- Files: src/cli.ts',
+    '- Tests: test/cli.test.ts',
+    '- Proof: node --test test/cli.test.ts',
+    CRITERIA,
+  );
   const read = readPlan(plan, { ...AGAINST, designFiles: ['src/cli.ts', 'test/cli.test.ts'] });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual(read.tasks[0].files, ['src/cli.ts', 'test/cli.test.ts']);
@@ -122,9 +142,26 @@ test('readPlan: fenced lines and prose about a task are ignored', () => {
     'Task 3: nor this',
     '~~~',
   ];
-  const read = readPlan(task(1, MODEL, FILES, TESTS, CRITERIA, ...fenced, 'Task 1 writes the rows.'), AGAINST);
+  const read = readPlan(task(1, MODEL, FILES, TESTS, PROOF, CRITERIA, ...fenced, 'Task 1 writes the rows.'), AGAINST);
   assert.ok(!('refused' in read));
   assert.deepEqual([read.tasks.length, read.tasks[0].files], [1, ['lib/csv.ts', 'test/csv.test.ts']]);
+});
+
+test('readPlan: a proof command that names none of the test files is refused', () => {
+  const SIGN_IN = 'tests/integration/src/email-sign-in.test.ts';
+  const markdown = task(
+    1,
+    MODEL,
+    '- Files: lib/csv.ts',
+    `- Tests: ${SIGN_IN}`,
+    '- Proof: docker compose run --rm e2e',
+    CRITERIA,
+  );
+  assert.deepEqual(readPlan(markdown, { ...AGAINST, designFiles: null }), {
+    refused:
+      `task 1: "- Proof:" names none of the task's test files (${SIGN_IN}): ` +
+      'write a command that runs one of them, with its path as a word of its own: docker compose run --rm e2e',
+  });
 });
 
 const HEADING = 'a task heading is "### Task N: <name>"';
@@ -136,94 +173,97 @@ for (const [what, markdown, reason] of [
   ['a heading with no colon', `${WHOLE}\n### Task 2 - x`, `${HEADING}: ### Task 2 - x`],
   [
     'a gap in the numbers',
-    `${WHOLE}\n${task(3, MODEL, FILES, TESTS, CRITERIA)}`,
+    `${WHOLE}\n${task(3, MODEL, FILES, TESTS, PROOF, CRITERIA)}`,
     'tasks are numbered in order from 1: expected Task 2, got Task 3',
   ],
   [
     'a first task that is not 1',
-    task(2, MODEL, FILES, TESTS, CRITERIA),
+    task(2, MODEL, FILES, TESTS, PROOF, CRITERIA),
     'tasks are numbered in order from 1: expected Task 1, got Task 2',
   ],
   [
     'a lowercase model',
-    task(1, '- Model: sonnet — x', FILES, TESTS, CRITERIA),
+    task(1, '- Model: sonnet — x', FILES, TESTS, PROOF, CRITERIA),
     `task 1: ${MODEL_SHAPE}: - Model: sonnet — x`,
   ],
   [
     'a model with no reason',
-    task(1, '- Model: Sonnet', FILES, TESTS, CRITERIA),
+    task(1, '- Model: Sonnet', FILES, TESTS, PROOF, CRITERIA),
     `task 1: ${MODEL_SHAPE}: - Model: Sonnet`,
   ],
-  ['no model line', task(1, FILES, TESTS, CRITERIA), 'task 1 has no "- Model:" line'],
-  ['no files line', task(1, MODEL, TESTS, CRITERIA), 'task 1 has no "- Files:" line'],
-  ['no criteria line', `${WHOLE}\n${task(2, MODEL, FILES, TESTS)}`, 'task 2 has no "- Criteria:" line'],
-  ['a capitalised key', task(1, MODEL, FILES, TESTS, '- criteria: C1, C2'), 'task 1 has no "- Criteria:" line'],
-  ['a line given twice', task(1, MODEL, FILES, TESTS, CRITERIA, FILES), 'task 1 has two "- Files:" lines'],
+  ['no model line', task(1, FILES, TESTS, PROOF, CRITERIA), 'task 1 has no "- Model:" line'],
+  ['no files line', task(1, MODEL, TESTS, PROOF, CRITERIA), 'task 1 has no "- Files:" line'],
+  ['no criteria line', `${WHOLE}\n${task(2, MODEL, FILES, TESTS, PROOF)}`, 'task 2 has no "- Criteria:" line'],
+  ['a capitalised key', task(1, MODEL, FILES, TESTS, PROOF, '- criteria: C1, C2'), 'task 1 has no "- Criteria:" line'],
+  ['a line given twice', task(1, MODEL, FILES, TESTS, PROOF, CRITERIA, FILES), 'task 1 has two "- Files:" lines'],
   [
     'an empty file entry',
-    task(1, MODEL, '- Files: lib/csv.ts,', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/csv.ts,', TESTS, PROOF, CRITERIA),
     'task 1: "- Files:" is a comma-separated list with no empty entry',
   ],
   [
     'an empty criteria line',
-    task(1, MODEL, FILES, TESTS, '- Criteria:'),
+    task(1, MODEL, FILES, TESTS, PROOF, '- Criteria:'),
     'task 1: "- Criteria:" is a comma-separated list with no empty entry',
   ],
   [
     'a file outside the design',
-    task(1, MODEL, '- Files: lib/other.ts, test/csv.test.ts', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/other.ts, test/csv.test.ts', TESTS, PROOF, CRITERIA),
     'task 1: lib/other.ts is not in the design',
   ],
   [
     'a criterion not on the card',
-    task(1, MODEL, FILES, TESTS, '- Criteria: C1, C2, C3'),
+    task(1, MODEL, FILES, TESTS, PROOF, '- Criteria: C1, C2, C3'),
     'task 1: C3 is not a criterion on the card',
   ],
-  ['an uncovered criterion', task(1, MODEL, FILES, TESTS, '- Criteria: C1'), NOBODY_COVERS_C2],
+  ['an uncovered criterion', task(1, MODEL, FILES, TESTS, PROOF, '- Criteria: C1'), NOBODY_COVERS_C2],
   ['a bold heading', `${WHOLE}\n**Task 2: x**`, `${HEADING}: **Task 2: x**`],
   ['a bare heading', `${WHOLE}\nTask 2: x`, `${HEADING}: Task 2: x`],
   ['a number in words', `${WHOLE}\n### task two: x`, `${HEADING}: ### task two: x`],
   [
     'a path in backticks',
-    task(1, MODEL, '- Files: `lib/csv.ts`', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: `lib/csv.ts`', TESTS, PROOF, CRITERIA),
     'task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`',
   ],
   [
     'a path in bold',
-    task(1, MODEL, '- Files: **lib/csv.ts**', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: **lib/csv.ts**', TESTS, PROOF, CRITERIA),
     'task 1: "- Files:" takes plain paths, not markup: **lib/csv.ts**',
   ],
   [
     'a file named twice',
-    task(1, MODEL, '- Files: lib/csv.ts, ./lib/csv.ts', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/csv.ts, ./lib/csv.ts', TESTS, PROOF, CRITERIA),
     'task 1: "- Files:" lists lib/csv.ts twice',
   ],
   [
     'a criterion named twice',
-    task(1, MODEL, FILES, TESTS, '- Criteria: C1, C2, C1'),
+    task(1, MODEL, FILES, TESTS, PROOF, '- Criteria: C1, C2, C1'),
     'task 1: "- Criteria:" lists C1 twice',
   ],
-  ['no tests line', task(1, MODEL, FILES, CRITERIA), 'task 1 has no "- Tests:" line'],
+  ['no tests line', task(1, MODEL, FILES, PROOF, CRITERIA), 'task 1 has no "- Tests:" line'],
   [
     'a test file outside the design',
-    task(1, MODEL, FILES, '- Tests: test/a.test.ts', CRITERIA),
+    task(1, MODEL, FILES, '- Tests: test/a.test.ts', '- Proof: node --test test/a.test.ts', CRITERIA),
     'task 1: test/a.test.ts is not in the design',
   ],
   [
     'no tests in the whole plan of a card that is not a chore',
-    task(1, MODEL, FILES, NO_TESTS, CRITERIA),
+    task(1, MODEL, FILES, NO_TESTS, NO_PROOF, CRITERIA),
     `no task names a test file: only on a chore may every task have "- Tests: none"`,
   ],
   [
     'a test path in backticks',
-    task(1, MODEL, FILES, '- Tests: `test/csv.test.ts`', CRITERIA),
+    task(1, MODEL, FILES, '- Tests: `test/csv.test.ts`', PROOF, CRITERIA),
     'task 1: "- Tests:" takes plain paths, not markup: `test/csv.test.ts`',
   ],
   [
     'a test file named twice',
-    task(1, MODEL, FILES, '- Tests: test/csv.test.ts, ./test/csv.test.ts', CRITERIA),
+    task(1, MODEL, FILES, '- Tests: test/csv.test.ts, ./test/csv.test.ts', PROOF, CRITERIA),
     'task 1: "- Tests:" lists test/csv.test.ts twice',
   ],
+  ['no proof line', task(1, MODEL, FILES, TESTS, CRITERIA), 'task 1 has no "- Proof:" line'],
+  ['two proof lines', task(1, MODEL, FILES, TESTS, PROOF, PROOF, CRITERIA), 'task 1 has two "- Proof:" lines'],
+  ['an empty proof line', task(1, MODEL, FILES, TESTS, '- Proof:', CRITERIA), 'task 1: "- Proof:" is empty'],
 ] as const) {
   test(`readPlan: ${what} is refused`, () => {
     assert.deepEqual(readPlan(markdown, AGAINST), { refused: reason });
@@ -233,23 +273,23 @@ for (const [what, markdown, reason] of [
 for (const [what, markdown, refused] of [
   [
     'with no tests that also misses a criterion hears of both',
-    task(1, MODEL, FILES, NO_TESTS, '- Criteria: C1'),
+    task(1, MODEL, FILES, NO_TESTS, NO_PROOF, '- Criteria: C1'),
     '2 problems: (1) no task names a test file: only on a chore may every task have "- Tests: none"; ' +
       `(2) ${NOBODY_COVERS_C2}`,
   ],
   [
     'with two tasks that each lack a line hears of both tasks',
-    `${task(1, FILES, TESTS, CRITERIA)}\n${task(2, MODEL, FILES, CRITERIA)}`,
+    `${task(1, FILES, TESTS, PROOF, CRITERIA)}\n${task(2, MODEL, FILES, PROOF, CRITERIA)}`,
     '2 problems: (1) task 1 has no "- Model:" line; (2) task 2 has no "- Tests:" line',
   ],
   [
     'with a bad model line and no criteria line hears of both lines',
-    task(1, '- Model: sonnet — x', FILES, TESTS),
+    task(1, '- Model: sonnet — x', FILES, TESTS, PROOF),
     `2 problems: (1) task 1: ${MODEL_SHAPE}: - Model: sonnet — x; (2) task 1 has no "- Criteria:" line`,
   ],
   [
     'with several faults in one line hears of each',
-    task(1, MODEL, '- Files: `lib/csv.ts`, **lib/old.ts**, , lib/a.ts, ./lib/a.ts', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: `lib/csv.ts`, **lib/old.ts**, , lib/a.ts, ./lib/a.ts', TESTS, PROOF, CRITERIA),
     '4 problems: (1) task 1: "- Files:" is a comma-separated list with no empty entry; ' +
       '(2) task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`; ' +
       '(3) task 1: "- Files:" takes plain paths, not markup: **lib/old.ts**; ' +
@@ -257,40 +297,46 @@ for (const [what, markdown, refused] of [
   ],
   [
     'with one path in backticks twice hears of the markup once, and of the repeat',
-    task(1, MODEL, '- Files: `lib/csv.ts`, `lib/csv.ts`', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: `lib/csv.ts`, `lib/csv.ts`', TESTS, PROOF, CRITERIA),
     '2 problems: (1) task 1: "- Files:" takes plain paths, not markup: `lib/csv.ts`; ' +
       '(2) task 1: "- Files:" lists lib/csv.ts twice',
   ],
   [
     'with one path in backticks and again without hears of the markup and of the repeat',
-    task(1, MODEL, '- Files: `./lib/csv.ts`, lib/csv.ts', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: `./lib/csv.ts`, lib/csv.ts', TESTS, PROOF, CRITERIA),
     '2 problems: (1) task 1: "- Files:" takes plain paths, not markup: `./lib/csv.ts`; ' +
       '(2) task 1: "- Files:" lists lib/csv.ts twice',
   ],
   [
     'with a wrong number and a missing line hears of both',
-    `${WHOLE}\n${task(3, MODEL, FILES, TESTS)}`,
+    `${WHOLE}\n${task(3, MODEL, FILES, TESTS, PROOF)}`,
     '2 problems: (1) tasks are numbered in order from 1: expected Task 2, got Task 3; ' +
       '(2) task 3 has no "- Criteria:" line',
   ],
   [
+    'with a bad proof command and a criterion that is not on the card hears of both',
+    task(1, MODEL, FILES, TESTS, '- Proof: `node --test test/csv.test.ts`', '- Criteria: C1, C2, C8'),
+    '2 problems: (1) task 1: "- Proof:" takes the plain command, with no backticks around it; ' +
+      '(2) task 1: C8 is not a criterion on the card',
+  ],
+  [
     'with two files outside the design hears of both',
-    task(1, MODEL, '- Files: lib/a.ts, lib/b.ts', TESTS, CRITERIA),
+    task(1, MODEL, '- Files: lib/a.ts, lib/b.ts', TESTS, PROOF, CRITERIA),
     '2 problems: (1) task 1: lib/a.ts is not in the design; (2) task 1: lib/b.ts is not in the design',
   ],
   [
     'with two criteria that are not on the card hears of both',
-    task(1, MODEL, FILES, TESTS, '- Criteria: C1, C2, C8, C9'),
+    task(1, MODEL, FILES, TESTS, PROOF, '- Criteria: C1, C2, C8, C9'),
     '2 problems: (1) task 1: C8 is not a criterion on the card; (2) task 1: C9 is not a criterion on the card',
   ],
   [
     'with badly written headings and a missing line hears only of the headings',
-    `${task(1, MODEL, FILES, TESTS)}\n**Task 2: x**\n## Task 3: y`,
+    `${task(1, MODEL, FILES, TESTS, PROOF)}\n**Task 2: x**\n## Task 3: y`,
     `2 problems: (1) ${HEADING}: **Task 2: x**; (2) ${HEADING}: ## Task 3: y`,
   ],
   [
     'with a missing line hears nothing yet of what the plan says',
-    task(1, MODEL, '- Files: lib/other.ts', TESTS),
+    task(1, MODEL, '- Files: lib/other.ts', TESTS, PROOF),
     'task 1 has no "- Criteria:" line',
   ],
 ] as const) {
@@ -300,9 +346,28 @@ for (const [what, markdown, refused] of [
 }
 
 test('readAcceptedPlan: every line that cannot be read is listed', () => {
-  assert.deepEqual(readAcceptedPlan(task(1, FILES, CRITERIA)), {
+  assert.deepEqual(readAcceptedPlan(task(1, FILES, PROOF, CRITERIA)), {
     refused: '2 problems: (1) task 1 has no "- Model:" line; (2) task 1 has no "- Tests:" line',
   });
+});
+
+test('readPlan: a whole suite may be asked for in the text of a task', () => {
+  const doneWhen = ['', 'Done when:', '- `docker compose run --rm e2e` passes'];
+  const read = readPlan(task(1, MODEL, FILES, TESTS, PROOF, CRITERIA, ...doneWhen), AGAINST);
+  assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
+  assert.equal(read.tasks[0].proof, 'node --test test/csv.test.ts');
+});
+
+test('readAcceptedPlan: a plan from before the proof line is refused, naming each task without one', () => {
+  const withLine = task(2, MODEL, FILES, TESTS, PROOF, CRITERIA);
+  const withoutLine = (n: number) => task(n, MODEL, FILES, TESTS, CRITERIA);
+  const reasonFor = (...tasks: string[]) => {
+    const read = readAcceptedPlan(tasks.join('\n'));
+    return 'refused' in read ? read.refused : 'it was read';
+  };
+  const old = 'the plan was written before plans had a "- Proof:" line, and temper can\'t go on with it';
+  assert.equal(reasonFor(WHOLE, withLine, withoutLine(3)), `${old}: task 3 has none`);
+  assert.equal(reasonFor(withoutLine(1), withLine, withoutLine(3)), `${old}: tasks 1, 3 have none`);
 });
 
 test('refusalOf: none is no refusal, one keeps its words, and more are numbered on one line', () => {
@@ -312,7 +377,7 @@ test('refusalOf: none is no refusal, one keeps its words, and more are numbered 
 });
 
 test('readPlan: a criterion that a task may name need not be covered', () => {
-  const onlyFirst = task(1, MODEL, FILES, TESTS, '- Criteria: C1');
+  const onlyFirst = task(1, MODEL, FILES, TESTS, PROOF, '- Criteria: C1');
   const read = readPlan(onlyFirst, { ...AGAINST, mustCover: ['C1'] });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual(read.tasks[0].criteria, ['C1']);
@@ -320,12 +385,12 @@ test('readPlan: a criterion that a task may name need not be covered', () => {
 
 test('readPlan: an unclosed code block is refused, not silently skipped', () => {
   assert.deepEqual(readPlan(`${WHOLE}\n\`\`\`\n### Task 2: hidden`, AGAINST), {
-    refused: 'the code block opened on line 6 is never closed',
+    refused: 'the code block opened on line 7 is never closed',
   });
 });
 
 test("readPlan: a chore's task with no tests reads as an empty list", () => {
-  const read = readPlan(task(1, MODEL, FILES, NO_TESTS, CRITERIA), { ...AGAINST, cardType: 'chore' });
+  const read = readPlan(task(1, MODEL, FILES, NO_TESTS, NO_PROOF, CRITERIA), { ...AGAINST, cardType: 'chore' });
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual(read.tasks[0].tests, []);
 });
@@ -335,7 +400,8 @@ test('readPlan: the lines the Tech lead is shown are read once filled in', () =>
     .replace('N: <name>', '1: write it')
     .replace('Haiku|Sonnet|Opus — <reason>', 'Sonnet — a new module')
     .replace('<code file>, <code file>', 'lib/csv.ts, lib/old.ts')
-    .replace('<test file>, <test file>', 'test/csv.test.ts');
+    .replace('<test file>, <test file>', 'test/csv.test.ts')
+    .replace('<command that runs one of those test files>', 'node --test test/csv.test.ts');
   const read = readPlan(filled, AGAINST);
   assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
   assert.deepEqual(read.tasks[0].files, ['lib/csv.ts', 'lib/old.ts', 'test/csv.test.ts']);
@@ -343,7 +409,17 @@ test('readPlan: the lines the Tech lead is shown are read once filled in', () =>
 
 function planned(n: number, changes: Partial<PlanTask> = {}): PlanTask {
   const files = [`lib/part-${n}.ts`];
-  return { n, name: `Part ${n}`, model: 'Sonnet', reason: 'new', files, tests: [], criteria: ['C1'], ...changes };
+  return {
+    n,
+    name: `Part ${n}`,
+    model: 'Sonnet',
+    reason: 'new',
+    files,
+    tests: [],
+    proof: null,
+    criteria: ['C1'],
+    ...changes,
+  };
 }
 
 const FINISHED_KEPT = 'task 1 is finished, so the plan must keep it as it is';
@@ -357,6 +433,7 @@ for (const [what, after, problem] of [
   ['another reason', [planned(1, { reason: 'risky' })], FINISHED_KEPT],
   ['another file in place of one', [planned(1, { files: ['lib/more.ts'] })], FINISHED_KEPT],
   ['another test', [planned(1, { tests: ['test/part-1.test.ts'] })], FINISHED_KEPT],
+  ['another proof', [planned(1, { proof: 'node --test test/part-1.test.ts' })], FINISHED_KEPT],
   ['another criterion', [planned(1, { criteria: ['C2'] })], FINISHED_KEPT],
   ['no first task', [planned(2)], FINISHED_KEPT],
   ['another value in a line that tasks may get later', [{ ...planned(1), later: 'new' } as PlanTask], FINISHED_KEPT],
@@ -467,9 +544,9 @@ test('finishedTaskOutsideDesign: names the finished task and the file that its d
 for (const cardType of ['story', 'improvement', 'bug'] as const) {
   test(`readPlan: a task of a ${cardType} may have no tests when another task has some`, () => {
     const setup =
-      '### Task 2: the setup\n- Model: Haiku — two lines\n- Files: lib/old.ts\n- Tests: none\n- Criteria: C2';
+      '### Task 2: the setup\n- Model: Haiku — two lines\n- Files: lib/old.ts\n- Tests: none\n- Proof: none\n- Criteria: C2';
     const read = readPlan(`${WHOLE}\n${setup}`, { ...AGAINST, cardType });
     assert.ok(!('refused' in read), 'refused' in read ? read.refused : '');
-    assert.deepEqual(read.tasks[1].tests, []);
+    assert.deepEqual([read.tasks[1].tests, read.tasks[1].proof], [[], null]);
   });
 }

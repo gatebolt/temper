@@ -1,4 +1,5 @@
 import { endsAsAnswer } from '../roles/answer.ts';
+import type { PlanWithoutProof } from '../proof-line.ts';
 import type { HandoffName, Refusal } from '../types.ts';
 import { aboutStep, givesDesign, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
 import { LEFT_DOCS_ONLY, routeIn } from './built-as.ts';
@@ -20,13 +21,18 @@ type StepWithOwn = { ownSteps: CardEvent[]; step: RoleStep };
 
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 
-export function walkReports(reports: BranchReports, whyByReports: string, start: readonly BuiltAsEvent[]): Proven {
+export function walkReports(
+  reports: BranchReports,
+  whyByReports: string,
+  start: readonly BuiltAsEvent[],
+): Proven | PlanWithoutProof {
   const written = stepsIn(reports.all());
   const events: CardEvent[] = [...start];
   const commentedLater: Commented[] = []; // the branch doesn't show them
   let provenUpTo = reports.base;
   for (const [index, step] of written.entries()) {
     const found = foundStep(step, written[index + 1], { events, provenUpTo }, reports);
+    if ('tasksWithoutProof' in found) return found;
     if ('refused' in found) {
       return { events, provenUpTo, unclear: `${whyByReports}. ${aboutStep(step.name, found).refused}`, commentedLater };
     }
@@ -56,13 +62,15 @@ function foundStep(
   later: WrittenStep | undefined,
   { events, provenUpTo }: Pick<Proven, 'events' | 'provenUpTo'>,
   reports: BranchReports,
-): CardEvent[] | Refusal {
+): CardEvent[] | PlanWithoutProof | Refusal {
   if (later === undefined) return { refused: NOT_ACCEPTED };
   const next = stepsUpTo(name, events, reports);
   if (next === null) return { refused: 'its report is not the one that comes next' };
   const { ownSteps, step } = next;
   const endCommit = later.firstCommit;
   const handoff = reportAt(name, endCommit, reports);
+  // Only the plan tells what comes next, so here any report of the Architect counts as that of a look.
+  if ('tasksWithoutProof' in handoff && isOfArchitectOnCard(later.name)) return { refused: NOT_ACCEPTED };
   if ('refused' in handoff) return handoff;
   const startCommit = step.soFar?.startCommit ?? provenUpTo;
   const found = [...ownSteps, foundEvent(step, { handoff, startCommit, endCommit })];
@@ -81,8 +89,10 @@ function foundEvent(step: RoleStep, { handoff, startCommit, endCommit }: FoundRe
 
 // temper had not accepted the report before a look, so the look is not the step that comes next.
 function isLook(name: HandoffName, before: Events, reports: BranchReports): boolean {
-  return name.role === 'architect' && name.task === 'card' && stepsUpTo(name, before, reports) === null;
+  return isOfArchitectOnCard(name) && stepsUpTo(name, before, reports) === null;
 }
+
+const isOfArchitectOnCard = ({ role, task }: HandoffName): boolean => role === 'architect' && task === 'card';
 
 // temper's own steps up to the one of this report, and that one. Null: it is not the report that comes next.
 function stepsUpTo(name: HandoffName, events: Events, reports: BranchReports): StepWithOwn | null {

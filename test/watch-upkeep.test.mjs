@@ -248,7 +248,7 @@ describe('a finished card that temper holds', () => {
     roundBy('architect', 'card'), roundBy('tech-lead', 'card'), roundBy('engineer', 1), roundBy('reviewer', 1),
     roundBy('tech-writer', 'card'), { kind: 'base-merged' }, roundBy('qa', 'card'), { kind: 'scratch-cleared' }, roundBy('check', 'card'),
   ];
-  const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: [] }]);
+  const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], proof: null, criteria: [] }]);
   const FIXING = {
     'land-failed': 'the gates failed, and temper will fix it',
     'ci-failed': 'CI failed on the pull request, and temper will fix it',

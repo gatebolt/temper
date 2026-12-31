@@ -99,6 +99,7 @@ const planTask = (n: number, files: string, tests: string, criteria: string) =>
     '- Model: Haiku — it is spelled out',
     `- Files: ${files}`,
     `- Tests: ${tests}`,
+    `- Proof: ${tests === 'none' ? 'none' : `node --test ${tests}`}`,
     `- Criteria: ${criteria}`,
     '',
     'What it must do.',
