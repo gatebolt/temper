@@ -40,7 +40,7 @@ export const SPLIT_INTO: KeyRule = {
 
 export const WHY_NO_HELP: KeyRule = {
   key: 'why',
-  meaning: 'why the first fix did not help',
+  meaning: 'what the first fix changed, with a file and line, and why it did not help',
   shape: 'value',
   required: true,
 };
@@ -245,7 +245,7 @@ const lookHandoff = [
   'to: watcher',
   'about: the whole card, round 1',
   'summary: Found why a quote is still lost: the first fix came after the place that drops it.',
-  'why: The first fix doubles quotes in lib/export/rows.ts, but quoteField has dropped them before, at lib/export/csv.ts:12.',
+  'why: The first fix doubles quotes at lib/export/rows.ts:8, but quoteField has dropped them before, at lib/export/csv.ts:12.',
   'differently: Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.',
   'done',
   '',
