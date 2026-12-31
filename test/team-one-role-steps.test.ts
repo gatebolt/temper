@@ -210,6 +210,7 @@ describe('the steps of a card made of a comment', () => {
     const step = nextStep({ plan: null, events: COMMENT });
     assert.ok(step.kind === 'run');
     assert.deepEqual([step.role, step.task, step.builtAs.type, step.note], ['tech-lead', 'card', 'comment', null]);
+    assert.equal(step.reason, 'nothing is built until the comment is understood');
     assert.deepEqual(turnAfter({ plan: null, events: COMMENT }, step), { kind: 'end-run' });
     for (const after of [[LOOK], [LOOK, { kind: 'stopped', soFar: null } as const]])
       assert.deepEqual(nextStep({ plan: null, events: [...COMMENT, ...after] }), { kind: 'end-run' });

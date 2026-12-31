@@ -3,12 +3,15 @@ import { cardStep, designStep, NO_NOTE, type RoleStep } from './role-step.ts';
 
 export type EndRun = { kind: 'end-run' };
 
+const WHY_READ = 'nothing is built until the comment is understood';
+
 export function oneRoleStep(events: readonly CardEvent[]): RoleStep | EndRun {
   return designStep(events) ?? { kind: 'end-run' };
 }
 
 export function understandStep(events: readonly CardEvent[]): RoleStep | EndRun {
-  return hasDoneCardStep(events, 'tech-lead') ? { kind: 'end-run' } : cardStep(events, 'tech-lead', NO_NOTE);
+  if (hasDoneCardStep(events, 'tech-lead')) return { kind: 'end-run' };
+  return { ...cardStep(events, 'tech-lead', NO_NOTE), reason: WHY_READ };
 }
 
 // The product or the tests may have changed while the card was stopped, so QA tests again after every stop.
