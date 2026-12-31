@@ -916,8 +916,8 @@ the way and what the reviews left open.
 When the other cards of an Epic are Done, QA runs the tests on the Epic's QA card, on a fresh
 checkout of the project branch. It goes by the tests, your [QA file](#set-up-a-repo) and the docs,
 and not by the design or the plan. It does each step in full, however long that takes: one command
-may run for up to 3 hours. What it didn't see is never a pass. The last QA card runs the tests of
-every Epic again, and then its own.
+may run for up to 3 hours. When a step fails, QA leaves out the later steps of that test. What it
+didn't see is never a pass. The last QA card runs the tests of every Epic again, and then its own.
 
 Each run is a new comment on the QA card. The screenshots are attached to the card's REPORTS comment:
 
