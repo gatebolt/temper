@@ -436,6 +436,19 @@ test('the Tech lead is given the plan lines that code reads', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
 });
 
+const LOOK_AT_FIX_RULE =
+  'This card is the second try at a bug. Its "Earlier tries" names the card of the first fix. Find that fix with `git log --grep "Temper-Card: <that ticket>"`, read its diff, and run the steps of this card as far as you need. Say under why, with a file and line, why the test still fails, and under differently what the next fix must do that the first one didn\'t. temper writes both on the card, and the Investigator starts from them. When that card has no commit, say that nothing was changed. Write no plan and change no code. When only the user can decide what is right, ask them.';
+
+test('the Tech lead who looks at a fix that did not help is told how, and nothing about a plan', () => {
+  const note: Note = { ...noteTo('tech-lead'), reason: 'fix-did-not-help' };
+  const projectDesign = '.scratch/links/design.md';
+  const changes: Changes = { task: 'card', cardType: 'bug', projectDesign, note, notePath: 'n.md' };
+  const block = rulesBlock(invocation('tech-lead', changes));
+  assert.ok(block.includes(LOOK_AT_FIX_RULE), block);
+  assert.doesNotMatch(block, /give each task these lines|The plan keeps to the project's design|Over 5 points/);
+  assert.ok(!rulesBlock(invocation('tech-lead')).includes(LOOK_AT_FIX_RULE));
+});
+
 test('the Tech lead is told a split comes with a plan, and is shown the plan example', () => {
   const block = rulesBlock(invocation('tech-lead'));
   assert.match(block, /^- plan, required when points is 1, 2, 3, 5, 8 or 13 and left out otherwise: /m);

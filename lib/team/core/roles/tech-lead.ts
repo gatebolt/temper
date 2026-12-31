@@ -37,6 +37,19 @@ export const SPLIT_INTO: KeyRule = {
   valueFormat: COUNT,
 };
 
+export const WHY_NO_HELP: KeyRule = {
+  key: 'why',
+  meaning: 'why the first fix did not help',
+  shape: 'value',
+  required: true,
+};
+export const DIFFERENTLY: KeyRule = {
+  key: 'differently',
+  meaning: 'what this fix does differently',
+  shape: 'value',
+  required: true,
+};
+
 const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [ANSWER, ...planKeys(true), SPLIT_INTO];
 
 function planKeys(required: KeyRule['required']): KeyRule[] {
@@ -48,6 +61,7 @@ function planKeys(required: KeyRule['required']): KeyRule[] {
 
 function keys({ note, retryNotes }: RoleContext): readonly KeyRule[] {
   if (note?.reason === 'changes-requested') return [COMMENTS];
+  if (note?.reason === 'fix-did-not-help') return [WHY_NO_HELP, DIFFERENTLY];
   if (note?.reason === 'memory-full') return KEYS_ON_FULL_MEMORY;
   return withAnswer(isOnSplitCard({ note, retryNotes }) ? KEYS_ON_SPLIT_CARD : KEYS, note);
 }
@@ -217,6 +231,24 @@ const pieceHandoff = [
   '',
 ].join('\n');
 
+const fixDidNotHelp: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'fix-did-not-help',
+};
+
+const lookHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Found why a quote is still lost: the first fix came after the place that drops it.',
+  'why: The first fix doubles quotes in lib/export/rows.ts, but quoteField has dropped them before, at lib/export/csv.ts:12.',
+  'differently: Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
@@ -232,5 +264,11 @@ export const techLead: RoleSpec = {
     { text: commentsHandoff, facts: { ...planFacts, note: commentsNote }, task: 'card', round: 2 },
     { text: splitTaskHandoff, facts: { ...planFacts, note: fullMemory }, task: 'card', round: 2 },
     { text: pieceHandoff, facts: { ...planFacts, note: nextPiece }, task: 'card', round: 2 },
+    {
+      text: lookHandoff,
+      facts: { ...planFacts, cardType: 'bug', designFiles: null, note: fixDidNotHelp },
+      task: 'card',
+      round: 1,
+    },
   ],
 };

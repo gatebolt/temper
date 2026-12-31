@@ -70,6 +70,7 @@ const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> 
   conflict: { files: isFilledTextList },
   'wip-saved': { commit: isText },
   'root-cause': {},
+  'fix-did-not-help': {},
   investigate: { problem: isText },
   'quiet-session': {
     quietMinutes: isWholeAboveZero,

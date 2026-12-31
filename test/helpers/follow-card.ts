@@ -73,6 +73,7 @@ export const CONFLICT: LandingFailure = { reason: 'conflict', files: ['lib/a.ts'
 
 export const A_BUG: BuiltAsEvent = { kind: 'built-as', type: 'bug', docsOnly: false };
 export const DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: true };
+export const SECOND_TRY: readonly CardEvent[] = [A_BUG, { kind: 'fix-did-not-help' }];
 // The user took `docs-only` off.
 export const LEFT: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 export const ROOT_CAUSE = {
@@ -81,6 +82,10 @@ export const ROOT_CAUSE = {
   evidence: ['lib/a.ts:3 — the fields are joined as they are'],
   structure: 'no',
 } satisfies RootCause;
+export const LOOK = {
+  why: 'lib/a.ts:3 counts only the first click, and the first fix changed how lib/b.ts prints it',
+  differently: 'Count each click in lib/a.ts.',
+};
 export const NEEDS_NEW_STRUCTURE: Outcome = { fields: { ...ROOT_CAUSE, structure: 'yes' } };
 
 export function commented(first: PrComment, ...others: PrComment[]): CardEvent {
@@ -103,9 +108,16 @@ function fieldsOf({ role, note }: RoleStep): Fields {
   if (note?.reason === 'decision-needed') return { answer: ANSWER };
   if (note?.reason === 'plan-piece') return { plan: 'plan.md' };
   if (note?.reason === 'root-cause') return ROOT_CAUSE;
+  if (note?.reason === 'fix-did-not-help') return LOOK;
   if (role === 'engineer' || note?.reason !== 'changes-requested') return {};
   return { ...answersComments(...note.comments.map(() => 'change' as const)).fields };
 }
+
+export const isPlanned = (events: readonly CardEvent[]): boolean =>
+  events.some(
+    (event) =>
+      event.kind === 'round' && event.handoff.role === 'tech-lead' && event.handoff.fields.differently === undefined,
+  );
 
 export function accepted(step: RoleStep, outcome: Outcome = {}): AcceptedRound {
   const { role, task, round } = step;
@@ -164,8 +176,7 @@ export function follow(plan: PlanTask[], script: Script = {}, before: readonly C
   const walk: Walk = { order: [], roleSteps: [], events: [...before], asked: null };
   while (walk.events.at(-1)?.kind !== 'ready-to-merge') {
     assert.ok(walk.order.length < 50, `the card never lands: ${walk.order.join(', ')}`);
-    const isPlanned = walk.events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-    const progress = { plan: isPlanned ? newestPlan : null, events: walk.events };
+    const progress = { plan: isPlanned(walk.events) ? newestPlan : null, events: walk.events };
     const step = nextStep(progress);
     assertGoesOnTheSame(progress);
     walk.order.push(nameOf(step));

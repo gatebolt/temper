@@ -50,6 +50,8 @@ export type Note = NoteHeader &
     | { reason: 'conflict'; files: [string, ...string[]] }
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
+    // The Tech lead finds out why, before the Investigator starts on the second try.
+    | { reason: 'fix-did-not-help' }
     | { reason: 'investigate'; problem: string }
     | {
         reason: 'quiet-session';

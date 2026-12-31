@@ -2,6 +2,7 @@ import type { PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
+import { DIFFERENTLY } from '../roles/tech-lead.ts';
 import type {
   CardType,
   DoneHandoff,
@@ -64,6 +65,8 @@ export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
 export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
 export type CardEvent =
   | BuiltAsEvent
+  // The card is the second try at a bug.
+  | { kind: 'fix-did-not-help' }
   | RoundEvent
   | GateInDoubt
   | LandingFailed
@@ -148,8 +151,12 @@ export function isDecision({ role, fields }: DoneHandoff): boolean {
   return (role === 'architect' || role === 'tech-lead') && fields.answer !== undefined;
 }
 
+// At the fix that did not help, before the card has a plan.
+export const isLookAtFix = ({ role, fields }: DoneHandoff): boolean =>
+  role === 'tech-lead' && fields[DIFFERENTLY.key] !== undefined;
+
 export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' | 'tech-lead'): boolean {
-  return roundsOf(events, role, 'card').some(({ round }) => !isDecision(round.handoff));
+  return roundsOf(events, role, 'card').some(({ round }) => !isDecision(round.handoff) && !isLookAtFix(round.handoff));
 }
 
 // A decision is about the failure right before it, so one that comes after another failure is not about this one.

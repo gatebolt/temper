@@ -43,6 +43,7 @@ import {
   nameOf,
   planned,
   ROOT_CAUSE,
+  SECOND_TRY,
   STILL_R1,
   twoTasks,
   type Script,
@@ -87,7 +88,7 @@ function walked({ recorded, reports, elsewhere }: CardOnBranch, changed: Partial
 function walkedWithoutProgress(
   { reports }: CardOnBranch,
   changed: Partial<BranchReports> = {},
-  start: readonly BuiltAsEvent[] = [],
+  start: readonly CardEvent[] = [],
 ): Walk {
   const walk = walkWithoutProgress({ ...reports, ...changed }, start);
   assert.ok(!('refused' in walk), 'refused' in walk ? walk.refused : '');
@@ -942,6 +943,18 @@ test('a finished Bug that was rebased has its root cause, and a comment starts t
   const step = nextAfter(walk);
   assert.equal(nameOf(step), 'tech-lead card r2');
   assert.deepEqual(step.rootCause, ROOT_CAUSE);
+});
+
+test('a second try at a bug, without PROGRESS or rebased, goes on at the same step and is not looked at again', () => {
+  const { events } = follow(twoTasks, {}, SECOND_TRY);
+  const card = cardWith(events.slice(0, 7));
+  const kinds = ['built-as', 'fix-did-not-help', 'round tech-lead card r1', 'round investigator card r1'];
+  for (const walk of [walkedWithoutProgress(card, {}, SECOND_TRY), walkedRebased(card)]) {
+    assert.deepEqual(kindsAndNames(walk), [...kinds, 'round tech-lead card r2', 'round engineer 1 r1']);
+    assert.equal(nameOf(nextAfter(walk)), 'reviewer 1 r1');
+  }
+  const onlyLooked = walkedWithoutProgress(cardWith(events.slice(0, 4), null), {}, SECOND_TRY);
+  assert.equal(nameOf(nextAfter(onlyLooked)), 'investigator card r1');
 });
 
 const DOCS_AFTER_RED_CI = cardWith(follow([], LAND_FAILS, [DOCS_ONLY]).events.slice(0, 7), null);

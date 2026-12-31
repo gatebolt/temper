@@ -30,6 +30,7 @@ import {
   PUBLIC_SUMMARY_RULE,
   WHEN_UNCLEAR,
 } from './rules-about-comments.ts';
+import { LOOK_AT_FIX_RULE } from './rules-about-fixes.ts';
 import { qaRules } from './rules-for-qa.ts';
 import type { Invocation, KeyRule, Note, RetryNote, Role } from './types.ts';
 
@@ -313,8 +314,9 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       changesForAnswerRule(invocation),
     );
   },
-  'tech-lead': (invocation) =>
-    paragraphs(
+  'tech-lead': (invocation) => {
+    if (invocation.note?.reason === 'fix-did-not-help') return LOOK_AT_FIX_RULE;
+    return paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,
       keepToProjectRule('tech-lead', invocation),
       isAboutFullTask(invocation.note)
@@ -324,7 +326,8 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       splitCardRule(invocation),
       criteriaRule(invocation.retryNotes),
       changesForAnswerRule(invocation),
-    ),
+    );
+  },
   engineer: (invocation) =>
     paragraphs(
       wholeCardFixRule(invocation),

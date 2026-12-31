@@ -81,6 +81,7 @@ const EVENTS = {
   ],
   'user-answered': [{ kind: 'user-answered', answer: 'All.', comments: ['cm4x8k2', 'cm4x8k9'] }],
   retried: [{ kind: 'retried' }],
+  'fix-did-not-help': [{ kind: 'fix-did-not-help' }],
   'claude-back': [{ kind: 'claude-back' }],
   commented: [
     {
@@ -247,6 +248,7 @@ test('the lines are those of the agreed format', () => {
     `- engineer, task 2, round 3: asked you, ${from}..${to}, ${sessions}${failed}`,
     '- you: answered in comment cm4x8k2 cm4x8k9',
     '- you: moved the card to Ready',
+    '- temper: the first fix did not help',
     '- temper: Claude answers again',
     '- you: commented on the pull request, comment-12 line-7',
     `- others: committed ${from}..${to}`,

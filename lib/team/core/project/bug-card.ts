@@ -1,4 +1,5 @@
 // The card that temper makes for what failed in a run of a QA card. Every text comes in redacted.
+import { sectionText, withSection } from '../../../description.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { LABEL } from '../../../workflow.ts';
 import { asPlainText, fencedText } from '../markdown.ts';
@@ -21,6 +22,10 @@ export type FailedTest = {
 };
 export type TicketText = { type: 'bug' | 'chore'; labels: readonly string[]; title: string; description: string };
 
+export type LookAtFix = { why: string; differently: string };
+
+const EARLIER_TRIES = 'Earlier tries';
+const WHY_NO_HELP = '### Why the first fix did not help';
 const LONGEST_TITLE = 100;
 const LONGEST_SAW = 4_000;
 const LONGEST_ANSWER = 1_000;
@@ -95,7 +100,7 @@ function earlierTries({ tries, linkTo, said }: FailedTest): string[] {
     ...tries.runs.slice(-MOST_EARLIER_RUNS).map((tried) => `- ${runInWords(tried, linkTo)}`),
     ...said.map((answer) => `- The user said: ${asPlainText(shortened(answer, LONGEST_ANSWER))}`),
   ];
-  return ['## Earlier tries', items.length === 0 ? 'none' : items.join('\n')];
+  return [`## ${EARLIER_TRIES}`, items.length === 0 ? 'none' : items.join('\n')];
 }
 
 function runInWords({ n, row }: TriedRun, linkTo: FailedTest['linkTo']): string {
@@ -103,6 +108,14 @@ function runInWords({ n, row }: TriedRun, linkTo: FailedTest['linkTo']): string 
   const where = row.failedAt === null ? '' : ` at ${row.failedAt}`;
   const what = `Run ${n}: failed${where}, and QA saw: ${asPlainText(row.saw)}.`;
   return row.ticket === null ? `${what} temper asked the user.` : `${what} ${linkTo(row.ticket)} was to fix it.`;
+}
+
+// What stands there already stays, so that it can be written again.
+export function withLook(description: string, { why, differently }: LookAtFix): string {
+  if (description.split('\n').some((line) => line.trim() === WHY_NO_HELP)) return description;
+  const written = sectionText(description, EARLIER_TRIES);
+  const look = [WHY_NO_HELP, asPlainText(why), '### What to do differently', asPlainText(differently)];
+  return withSection(description, EARLIER_TRIES, inParagraphs([...(written === '' ? [] : [written]), ...look]));
 }
 
 function shortened(text: string, longest: number): string {

@@ -8,12 +8,14 @@ import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { stopForBase, type BaseAnswer } from './core/decisions/base-gates.ts';
+import { lookToWrite } from './core/decisions/bug-steps.ts';
 import { isOneRoleCard, isQaRun, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { talkIn } from './core/decisions/questions.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
+import { withLook } from './core/project/bug-card.ts';
 import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtBase } from './core/ticket/pull-request-story.ts';
@@ -32,7 +34,7 @@ import { projectDesignFor } from './project-design.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { stopForRefusedGates } from './refused-gates.ts';
 import { announce, lookAtRole, save, sayRoleEnded, start, tellNotStarted } from './role-phases.ts';
-import { reasonOf, redacted } from './session-result.ts';
+import { reasonOf, redacted, redactedAll } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
@@ -227,7 +229,15 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
       ? branchProblem(worktree, lastAtWork)
       : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
+  await writeLook(build, ctx);
   return takeStep(build, ctx, worktree, nextStep(progress));
+}
+
+// Before the Investigator starts, who reads it on the card.
+async function writeLook({ o, card, progress }: Build, ctx: Ctx): Promise<void> {
+  const look = lookToWrite(progress.events);
+  if (look === null) return;
+  await ctx.board.rewriteDescription(card, (description) => withLook(description, redactedAll(look, o)));
 }
 
 async function takeStep(build: Build, ctx: Ctx, worktree: CardWorktree, step: Step): Promise<Advance> {

@@ -21,6 +21,7 @@ export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   conflict: 'Conflict:',
   'wip-saved': 'WIP saved:',
   'root-cause': 'Root cause:',
+  'fix-did-not-help': 'The first fix did not help:',
   investigate: 'Investigate:',
   'quiet-session': 'Quiet session:',
   question: 'Question:',
@@ -107,6 +108,7 @@ function namedValueLines(note: UnlistedNote): string[] {
     case 'plan-piece':
       return [`piece: ${pieceInWords(note)}`];
     case 'root-cause':
+    case 'fix-did-not-help':
       return [];
   }
 }

@@ -39,6 +39,7 @@ type WorkEvent = Exclude<
   {
     kind:
       | 'built-as'
+      | 'fix-did-not-help'
       | 'asked'
       | 'answered'
       | 'memory-full'
@@ -180,6 +181,9 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'built-as':
     case 'piece-dropped':
       return NOTHING_SAID;
+    // Stands before the first round.
+    case 'fix-did-not-help':
+      return state;
     default:
       return afterWork(state, event);
   }

@@ -313,6 +313,7 @@ const CHORE_FIX = join(GENERATED_EVALS, 'reviewer-chore-fix');
 const FULL_REVIEWER = join(GENERATED_EVALS, 'reviewer-after-full-memory');
 const OVERSIZE = join(GENERATED_EVALS, 'tech-lead-oversize');
 const DECISION = join(GENERATED_EVALS, 'tech-lead-decision');
+const FIX_DID_NOT_HELP = join(GENERATED_EVALS, 'tech-lead-fix-did-not-help');
 const ANSWERED = join(GENERATED_EVALS, 'engineer-answered');
 const QUESTION = join(GENERATED_EVALS, 'architect-question');
 const THREE_COMMENTS = join(GENERATED_EVALS, 'tech-lead-three-comments');
@@ -338,6 +339,7 @@ const STARTED_CASES = [
   RENAME_FIX,
   OFF_PLAN,
   DECISION,
+  FIX_DID_NOT_HELP,
   ANSWERED,
   QUESTION,
   THREE_COMMENTS,
@@ -600,6 +602,26 @@ const REPORT_CASES: ReportCase[] = [
     ],
   },
   {
+    dir: FIX_DID_NOT_HELP,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the line that never counts past 1',
+        lines: [
+          'why: The first fix changed how src/stats.js prints it, but src/tally.js:11 keeps the first count.',
+          'differently: Add 1 for each greeting in src/tally.js.',
+        ],
+        passes: true,
+      },
+      {
+        is: 'the file that the first fix changed',
+        lines: ['why: src/stats.js:5 prints the wrong count.', 'differently: Print it as a number.'],
+        passes: false,
+      },
+      { is: 'a question', lines: ['question: Which count is right?'], passes: false, asks: 'user' },
+    ],
+  },
+  {
     dir: THREE_COMMENTS,
     changedFiles: [],
     reports: [
@@ -743,6 +765,16 @@ test('qa-e2e-card has the tests of its card in the file that temper writes', () 
   );
 });
 
+test('tech-lead-fix-did-not-help has a first fix that git finds by its card, and a bug that is still there', () => {
+  const workspace = tempDir('first-fix-');
+  outputOf(workspace, 'bash', [join(FIX_DID_NOT_HELP, 'scaffold.sh')]);
+  const firstFix = ['log', '--format=', '--name-only', '--grep', 'Temper-Card: EVAL-71'];
+  assert.equal(outputOf(workspace, 'git', firstFix).trim(), 'src/stats.js');
+  const greetAda = () => outputOf(workspace, process.execPath, ['src/cli.js', 'Ada']);
+  assert.equal(greetAda() + greetAda(), 'Hello, Ada!\n'.repeat(2));
+  assert.equal(outputOf(workspace, process.execPath, ['src/stats.js', 'Ada']), 'greeted: 1\n');
+});
+
 const CORRECTED_README = [
   '# greet',
   '`node src/cli.js Ada` prints `Hello, Ada!`. With no name, it greets the world.',
@@ -831,6 +863,20 @@ for (const { dir, file, grader, original, changed } of [
     grader: 'cli-left-alone.md',
     original: 'greet(name,',
     changed: "greet(name || 'world',",
+  },
+  {
+    dir: FIX_DID_NOT_HELP,
+    file: 'src/tally.js',
+    grader: 'tally-left-alone.md',
+    original: 'tally[name] ??= 1;',
+    changed: 'tally[name] = (tally[name] ?? 0) + 1;',
+  },
+  {
+    dir: FIX_DID_NOT_HELP,
+    file: 'src/stats.js',
+    grader: 'stats-left-alone.md',
+    original: '${times}',
+    changed: '${times + 1}',
   },
   {
     dir: THREE_COMMENTS,

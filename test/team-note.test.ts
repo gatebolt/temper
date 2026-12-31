@@ -40,6 +40,7 @@ for (const note of [
   null,
   { ...header, reason: 'question', questions: ['which port?'] },
   { ...header, reason: 'root-cause' },
+  { ...header, reason: 'fix-did-not-help' },
   {
     ...header,
     reason: 'decision-needed',
@@ -193,6 +194,11 @@ const texts: readonly [string, Note, string][] = [
     `Memory full:\n${headerText}\nsize: unknown\ncommits: none`,
   ],
   ['a root-cause note', { ...header, reason: 'root-cause' }, `Root cause:\n${headerText}`],
+  [
+    'a note about a fix that did not help',
+    { ...header, reason: 'fix-did-not-help' },
+    `The first fix did not help:\n${headerText}`,
+  ],
   [
     'an investigate note',
     { ...header, reason: 'investigate', problem: 'the typecheck gate fails on every card' },

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { afterEach, describe, test } from 'node:test';
+import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { atEachWrite, nameOfWrite } from './helpers/each-write.mjs';
-import { HANG } from './helpers/build-rig.mjs';
-import { asksUser, session } from './helpers/fix-sessions.mjs';
+import { HANG, report } from './helpers/build-rig.mjs';
+import { asksUser, FINDS_CAUSE, session } from './helpers/fix-sessions.mjs';
 import {
   fails, finishMadeCards, headingsOf, isBlocked, isComment, isDone, isLetGo, isMoveOf, killBeforeTheMove, madeCards, noAnswer,
   passes, poll, polls, pollThrough, pollUntil, projectToTest, qaSessions, runsOn, script, testsTitled, untilWaiting,
@@ -201,6 +202,78 @@ describe('a test that fails a third time', { concurrency: 1 }, () => {
     assert.doesNotMatch(needsYou, /J2: /);
     await pollUntil(t, () => sessionTickets(t).includes('KAN-9'), 'the other card to be built meanwhile');
     assert.equal(t.columnNow('qa'), 'Blocked');
+  });
+});
+
+describe('the second Bug card', { concurrency: 1 }, () => {
+  const LOOK_EXAMPLE = ROLE_SPECS['tech-lead'].examples.findIndex(({ facts }) => facts.note?.reason === 'fix-did-not-help');
+  const LOOKS = session(report(LOOK_EXAMPLE));
+  const NAMES_SECRET = session(report(LOOK_EXAMPLE, ['Double each quote', `Double each quote of ${BOT_PASSWORD}`]));
+  const ADVICE = /\n### Why the first fix did not help\n\n[^\n]*lib\/export\/csv\.ts:12[^\n]*\n\n### What to do differently\n\nDouble each quote [^\n]*\n\n## Acceptance criteria\n/;
+  const SECOND = 'KAN-8';
+  const secondCard = (t) => madeCards(t).find(({ ticket }) => ticket === SECOND);
+  const timesAdvised = (t) => secondCard(t).description.split('### Why the first fix did not help').length - 1;
+  const rolesOnSecond = (t) => rolesThatRan(t).filter((_, i) => sessionTickets(t)[i] === SECOND);
+  const untilOnSecond = (t, ...roles) =>
+    pollThrough(t, () => rolesOnSecond(t).join() === roles.join(), `${roles.join(', ')} on the second card`);
+  const isAdvice = (url, init) => init?.method === 'PUT' && String(url).includes('/task/description/')
+    && String(init.body).includes('### Why the first fix did not help');
+
+  async function secondCardWith(work) {
+    const t = await projectToTest();
+    script(t, {
+      'KAN-5 qa card': [fails(t), fails(t)],
+      [`${SECOND} investigator card`]: [HANG],
+      ...Object.fromEntries(Object.entries(work).map(([worker, sessions]) => [`${SECOND} ${worker}`, sessions])),
+    });
+    await failedTimes(t, 1);
+    await untilWaiting(t, 2);
+    return t;
+  }
+
+  test('gets one look of the Tech lead, and its advice is on the card before the Investigator starts', async () => {
+    const t = await secondCardWith({ 'tech-lead card': [NAMES_SECRET, [HANG]], 'investigator card': FINDS_CAUSE });
+    const before = [];
+    t.fetch = async (url, init) => {
+      if (isAdvice(url, init)) before.push(rolesOnSecond(t));
+      return globalThis.fetch(url, init);
+    };
+    await untilOnSecond(t, 'tech-lead card', 'investigator card', 'tech-lead card');
+    assert.deepEqual(before, [['tech-lead card']]);
+    assert.match(secondCard(t).description, ADVICE);
+    assert.match(secondCard(t).description, /Double each quote of \\\*\\\*\\\* in /);
+    assert.match(t.comment(SECOND, 'PROGRESS'), /^done:\n- temper: builds it as a bug\n- temper: the first fix did not help\n- tech-lead, /m);
+    const prompts = t.prompts().filter((_, i) => sessionTickets(t)[i] === SECOND);
+    assert.deepEqual(prompts.map((prompt) => prompt.includes('This card is the second try at a bug.')), [true, false, false]);
+  });
+
+  test('has the advice once when Kaneo took it, its answer was lost and temper was killed there', async () => {
+    const t = await secondCardWith({ 'tech-lead card': [LOOKS] });
+    let isLost = false;
+    t.fetch = async (url, init) => {
+      const answer = await globalThis.fetch(url, init);
+      if (!isAdvice(url, init)) return answer;
+      isLost = true;
+      return noAnswer();
+    };
+    await pollThrough(t, () => isLost, 'the advice');
+    await kill(t);
+    t.fetch = globalThis.fetch;
+    await pollUntil(t, () => isBlocked(t, SECOND), 'the card to be cut off');
+    await t.move(SECOND, 'Ready');
+    await untilOnSecond(t, 'tech-lead card', 'investigator card');
+    assert.equal(timesAdvised(t), 1);
+    assert.match(secondCard(t).description, ADVICE);
+  });
+
+  test('is Blocked when the look asks, the QA card waits in Ready, and the answer brings no second look', async () => {
+    const t = await secondCardWith({ 'tech-lead card': [session(asksUser('tech-lead', 'What is right?')), LOOKS] });
+    await pollUntil(t, () => isBlocked(t, SECOND), 'the question of the look');
+    assert.deepEqual([t.columnNow('qa'), timesAdvised(t)], ['Ready', 0]);
+    assert.match(t.needsYou(SECOND)[0], /The Tech lead asks you:\n```text\nWhat is right\?/);
+    await t.say(SECOND, 'Answer: Each click counts');
+    await untilOnSecond(t, 'tech-lead card', 'tech-lead card', 'investigator card');
+    assert.deepEqual([t.columnNow('qa'), timesAdvised(t)], ['Ready', 1]);
   });
 });
 

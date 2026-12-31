@@ -1,4 +1,5 @@
 import { LABEL } from '../../../workflow.ts';
+import { bugCardIn } from '../project/made-cards.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent } from './history.ts';
 
 type Route = 'team' | 'bug' | 'docs-only' | 'project-design' | 'e2e';
@@ -21,9 +22,11 @@ export function builtAs(card: Labelled): BuiltAs | null {
   return { type, docsOnly: type === 'chore' && card.labels.includes(LABEL.docsOnly) };
 }
 
-export function eventsAtStart(card: Labelled): BuiltAsEvent[] {
+export function eventsAtStart(card: Labelled & { description?: string }): CardEvent[] {
   const { type, docsOnly } = builtAs(card) ?? AS_STORY;
-  return type === 'story' ? [] : [{ kind: 'built-as', type, docsOnly }];
+  if (type === 'story') return [];
+  const isSecondTry = type === 'bug' && bugCardIn(card.description ?? '')?.attempt === 2;
+  return [{ kind: 'built-as', type, docsOnly }, ...(isSecondTry ? [{ kind: 'fix-did-not-help' } as const] : [])];
 }
 
 export function builtAsIn(events: readonly CardEvent[]): BuiltAs {

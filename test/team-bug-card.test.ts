@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { cardLink } from '../lib/watch/card-link.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
-import { ticketFor, type FailedTest } from '../lib/team/core/project/bug-card.ts';
+import { ticketFor, withLook, type FailedTest } from '../lib/team/core/project/bug-card.ts';
 import type { Journey } from '../lib/team/core/project/journeys.ts';
 import { bugCardIn, foundByLine, isBugMadeByTemper } from '../lib/team/core/project/made-cards.ts';
 import type { TestResult } from '../lib/team/core/project/run-table.ts';
@@ -226,5 +226,43 @@ describe('earlier tries', () => {
       description,
       /\n- Run 1: failed, and QA saw: README\.md names no port\. \[KAN-19: a fix\]\(\S+\) was to fix it\.\n/,
     );
+  });
+});
+
+describe('why the first fix did not help', () => {
+  const LOOK = {
+    why: 'src/count.ts:4 keeps the first count, and <!-- the fix changed `stats`',
+    differently: 'Count each click',
+  };
+  const WRITTEN = [
+    '### Why the first fix did not help',
+    'src/count.ts:4 keeps the first count, and \\<!-- the fix changed \\`stats\\`',
+    '### What to do differently',
+    'Count each click',
+  ].join('\n\n');
+  const { description } = ticketFor(failedWith({ said: ['Count it in stats'] }));
+
+  test('stands under the earlier tries, after what the user wrote there, and the rest of the card stays', () => {
+    const edited = description.replace('Count it in stats', 'Count it in stats\n\nI looked too: it is not the cache.');
+    const written = withLook(edited, LOOK);
+    assert.equal(
+      sectionIn(written, 'Earlier tries'),
+      `- The user said: Count it in stats\n\nI looked too: it is not the cache.\n\n${WRITTEN}`,
+    );
+    assert.equal(written.replace(`\n\n${WRITTEN}`, ''), edited);
+    assert.deepEqual([criteriaOf(written), bugCardIn(written)], [['C1'], bugCardIn(description)]);
+  });
+
+  test('is written once', () => {
+    const written = withLook(description, LOOK);
+    assert.equal(withLook(written, { why: 'another reason', differently: 'another way' }), written);
+  });
+
+  test('gets the section back when the user took it out', () => {
+    const without = description.replace('## Earlier tries\n\n- The user said: Count it in stats\n\n', '');
+    assert.doesNotMatch(without, /Earlier tries/);
+    const written = withLook(without, LOOK);
+    assert.equal(written, `${without}\n\n## Earlier tries\n\n${WRITTEN}`);
+    assert.deepEqual(criteriaOf(written), ['C1']);
   });
 });

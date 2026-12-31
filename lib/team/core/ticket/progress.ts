@@ -32,7 +32,7 @@ export type Place = {
 };
 export type EventWithoutFacts = Extract<
   CardEvent,
-  { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
+  { kind: 'fix-did-not-help' | 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
 >;
 // What temper itself did or met, with its facts.
 type OwnEvent = Extract<
@@ -45,6 +45,7 @@ type OwnEvent = Extract<
 export const COMMIT_LENGTH = 12;
 export const BETWEEN_STEPS = 'temper, between two steps';
 export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
+  'fix-did-not-help': 'temper: the first fix did not help',
   'base-merged': 'temper: merged the base branch',
   'scratch-cleared': 'temper: took .scratch/ out of the branch',
   'ready-to-merge': 'temper: the pull request is ready to merge',
