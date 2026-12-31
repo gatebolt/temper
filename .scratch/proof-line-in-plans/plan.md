@@ -331,3 +331,35 @@ test('readPlan: a proof command that names none of the test files is refused', (
 - [ ] **Step 6: Run each changed test file once.** Expected: PASS.
 
 - [ ] **Step 7: Commit** as `feat(TEMPER-163): show every test run on the ticket`
+
+### Task 5: Close the guard's hole for commands split over lines
+
+Added on 2026-12-31, as the user decided: the hole was on main before this work, and is fixed in this pull request.
+
+**Files:**
+- Modify: `lib/guard/shell.ts` (`parseShell`), `lib/test-commands.ts` (its own clean-up of continuations goes)
+- Test: `test/guard.test.mjs`, `test/guard-test-runs.test.ts`; the tests of continuations in `test/test-commands.test.ts` and `test/team-test-runs.test.ts` stay and still pass
+
+**Interfaces:**
+- `parseShell(src: string): Command[]` keeps its type. What changes: a backslash with a line break right after it joins the two lines, as in bash. Today it becomes a line break inside a word, so the guard sees a program named "\n" and lets it through.
+
+- [ ] **Step 1: Write the failing tests.** `decide` refuses each of these with the same reason as the command on one line (⏎ is a real line break):
+  - `cd web && \⏎  temper stop` and `cd web && \⏎temper stop`
+  - `tem\⏎per stop`, `temper \⏎ stop` and `"tem\⏎per" stop`
+  - `CI=1 \⏎ npm test | tail` for a role whose tests run alone
+  - a git, gh, docker, board and file-writing command that the guard refuses on one line, each split before its program and once between its words
+  - the same inside `bash -c "…"`, `$(…)` and a heredoc that a shell runs
+
+  Allowed as before: `cd web && \⏎ npm run build`, `git commit -m 'one \⏎ two'`, and a backslash and line break inside single quotes, which bash keeps as they are. A backslash before a carriage return is no continuation.
+
+- [ ] **Step 2: Run them by name.** Expected: the refusals FAIL, as `decide` allows them.
+
+- [ ] **Step 3: Implement** in the parser, once for each place where bash joins lines: outside quotes, inside double quotes, and in a heredoc whose delimiter has no quotes. A continuation between words leaves no empty word. Don't add a pass over the text before parsing: it would also join lines inside single quotes.
+
+- [ ] **Step 4: Take the clean-up of continuations out of `lib/test-commands.ts`,** as the parser now does it, and run its tests again.
+
+- [ ] **Step 5: Show that nothing else changed.** Compare the old and the new `decide` on the commands of the guard's tests, with a throwaway script outside the repo: only commands with a backslash and a line break may differ, and each of those must equal the decision for the joined command.
+
+- [ ] **Step 6: Run each changed test file and the three guard test files once.** Expected: PASS.
+
+- [ ] **Step 7: Commit** as `fix(TEMPER-163): let no command past the guard by splitting its lines`

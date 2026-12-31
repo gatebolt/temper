@@ -63,6 +63,10 @@ The ticket shows every test run of every role: who ran it, when, the command and
 
 30. As the user, I want a card whose plan lacks the line to stop with a message that names the task, so that I know what to add.
 
+### The guard
+
+31. As the user, I want the guard to refuse a command that a role must not run, also when it is split over lines with a backslash, so that nothing gets past it by how it is written.
+
 ## Implementation Decisions
 
 ### The plan
@@ -93,6 +97,11 @@ The ticket shows every test run of every role: who ran it, when, the command and
 - Knowing a test tool or test script uses what the guard uses to refuse joined test commands. That knowledge moves to where both can use it, if it must.
 - Secrets are taken out before anything is stored or written, as for the rest of the ticket.
 - When a log can't be read, the section says so for that session. This never stops the card.
+
+### The guard
+
+- The guard's shell parser joins lines after a backslash as bash does. Added by the user on 2026-12-31, after a review found that such commands got past the guard on main.
+- Nothing else that the guard refuses or allows changes.
 
 ### Code
 
