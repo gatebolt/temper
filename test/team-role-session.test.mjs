@@ -226,6 +226,19 @@ describe('a role session', { concurrency: 4 }, () => {
     });
   }
 
+  test("only the Engineer's session is told that test commands run alone", async () => {
+    const t = rig();
+    const engineer = await t.start([HANG], t.orderFor({ role: 'engineer' }));
+    const reviewer = await t.start([HANG], t.orderFor({ role: 'reviewer' }));
+    const contextOf = ({ order }) => {
+      const { settings } = roleSessionFiles(t.options, order.invocation.sessionId);
+      return JSON.parse(readFileSync(settings.replace(/json$/, 'context.json'), 'utf8'));
+    };
+    assert.equal(contextOf(engineer).testsRunAlone, true);
+    assert.equal(Object.hasOwn(contextOf(reviewer), 'testsRunAlone'), false);
+    await Promise.all([engineer.stop(), reviewer.stop()]);
+  });
+
   test('the guard its settings name refuses a board write and allows a read', async () => {
     const t = rig();
     const session = await t.start([HANG]);

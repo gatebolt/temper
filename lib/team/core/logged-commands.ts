@@ -1,5 +1,7 @@
+import { backgroundEnds, type BackgroundEnd } from './background-ends.ts';
+
 export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
-export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit };
+export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit; backgroundEndedAt: number | null };
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
 export class NothingLogged extends Error {}
 
@@ -74,7 +76,13 @@ function failedByItself(content: unknown): boolean {
   return code !== undefined && !KILLED_CODES.has(code);
 }
 
-function exitOf(result: Result | undefined): LoggedExit {
+// A shell reports 128 plus the signal's number for a command that a signal stopped.
+function exitOfEnd({ exitCode }: BackgroundEnd): LoggedExit {
+  if (exitCode === null || exitCode > 128) return 'no-result';
+  return exitCode === 0 ? 'passed' : 'failed';
+}
+
+function exitOfResult(result: Result | undefined): LoggedExit {
   if (!result) return 'no-result';
   const { isError, content, details } = result;
   if (isError) return failedByItself(content) ? 'failed' : 'no-result';
@@ -87,12 +95,14 @@ function exitOf(result: Result | undefined): LoggedExit {
   return typeof meaning === 'string' ? 'failed' : 'passed';
 }
 
-function commandsIn({ uses, results }: Calls): LoggedCommand[] {
-  return [...uses].flatMap(([toolUseId, { name, input }]) =>
-    name === 'Bash' && typeof input.command === 'string'
-      ? [{ toolUseId, command: input.command, exit: exitOf(results.get(toolUseId)) }]
-      : [],
-  );
+function commandsIn({ uses, results }: Calls, ends: ReadonlyMap<string, BackgroundEnd>): LoggedCommand[] {
+  return [...uses].flatMap(([toolUseId, { name, input }]) => {
+    if (name !== 'Bash' || typeof input.command !== 'string') return [];
+    const end = ends.get(toolUseId);
+    // The result of a background command's call only says that it started.
+    const exit = end ? exitOfEnd(end) : exitOfResult(results.get(toolUseId));
+    return [{ toolUseId, command: input.command, exit, backgroundEndedAt: end?.at ?? null }];
+  });
 }
 
 function skillsIn({ uses, results }: Calls): string[] {
@@ -106,8 +116,9 @@ export function readLoggedCommands(log: { session: string; helpers: readonly str
   const helpers = log.helpers.flatMap((helper) => linesOf(helper, "a helper's log"));
   if (!session.length) throw new NothingLogged("the session's log has no readable line");
   // The session's lines go first: a helper's log can repeat them, and the first line for an id wins.
+  const lines = [...session, ...helpers];
   return {
-    commands: commandsIn(callsIn([...session, ...helpers])),
+    commands: commandsIn(callsIn(lines), backgroundEnds(lines)),
     skills: skillsIn(callsIn(session)),
   };
 }

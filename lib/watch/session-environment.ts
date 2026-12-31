@@ -24,6 +24,7 @@ type SessionToSpawn = {
   sessionKeyFile: string;
   snapshots: SnapshotPaths;
   readOnlyDir?: string;
+  testsRunAlone: boolean;
 };
 
 const writeSettings = (o: Options, session: SessionToSpawn) =>
@@ -40,6 +41,7 @@ const writeSettings = (o: Options, session: SessionToSpawn) =>
     contextTokens: o.limits.contextTokens,
     snapshots: session.snapshots,
     readOnlyDir: session.readOnlyDir,
+    testsRunAlone: session.testsRunAlone,
   });
 
 // Wrappers call the watcher's Node by absolute path: a version manager's per-shell dir can disappear.

@@ -24,8 +24,8 @@ test("the session's commands and its helpers' are read from their files", () => 
   writeFileSync(helper, line('b', 'pnpm lint'));
   assert.deepEqual(readSessionLog(home, SESSION, {}), {
     commands: [
-      { toolUseId: 'a', command: 'pnpm test', exit: 'no-result' },
-      { toolUseId: 'b', command: 'pnpm lint', exit: 'no-result' },
+      { toolUseId: 'a', command: 'pnpm test', exit: 'no-result', backgroundEndedAt: null },
+      { toolUseId: 'b', command: 'pnpm lint', exit: 'no-result', backgroundEndedAt: null },
     ],
     skills: [],
   });

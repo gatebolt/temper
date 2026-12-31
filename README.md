@@ -1541,7 +1541,9 @@ What temper does about it:
   default-branch query, `temper-board` only to read cards, and only in the card's own
   project, no Kaneo API calls but through `temper-board`, no cloud or deploy CLIs, no
   privileged Docker runs, no `temper` command, and writes only inside the card's
-  worktree and the temp folder.
+  worktree and the temp folder. The Engineer's test commands run only by
+  themselves, so that each result is recorded. A test run in the background counts by
+  its exit code, if no file changed while it ran.
 - **Only the watcher pushes**, never forced, and only from its own mirror. All
   its GitHub git (fetch, ls-remote, push) runs there, naming GitHub by its URL,
   with `gh`'s credential given on the command line. It takes a card's commits
@@ -2110,7 +2112,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 55 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 56 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2119,7 +2121,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 165 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 168 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

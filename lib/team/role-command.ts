@@ -52,6 +52,7 @@ export function roleCommand(
     sessionKeyFile: keyFile,
     snapshots: { worktree, file: files.snapshots },
     readOnlyDir: looksAt,
+    testsRunAlone: invocation.role === 'engineer',
   });
   return {
     ...spawn,
