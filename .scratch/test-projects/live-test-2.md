@@ -2,7 +2,7 @@
 
 For two helpers who know nothing of how this was built, one for each box, side by side. You play the user on a real board. Read section 0, 1, your own half, 4 and 5 before you start.
 
-Written on 2026-12-31 and compared with the code at `f63d2983`. Section 6 says what was tried out beforehand and what was not.
+Written on 2026-12-31, compared with the code at `f63d2983`, and brought up to date after the final review (`faa9931e`). Section 6 says what was tried out beforehand and what was not.
 
 | | Box 1 | Box 2 |
 |---|---|---|
@@ -261,7 +261,7 @@ When the Tech lead asks something about T1: write down the question. It is a fau
 ../u.sh user.mjs say T2 'Answer: Only the README has to change. Its usage section does not say what the number after --table is. Below the code block there, add this line: "The number after --table is the one on the card on the table."'
 ```
 
-- [ ] T2 goes on within 2 minutes and is understood. Its report is **not** refused with `nobody wrote "…"`. `../look.sh T2 1g REPORTS`: which sources quote the comment, and which your answer?
+- [ ] T2 goes on within 2 minutes and is understood. Its report is **not** refused with `"…" is no quote of the user`. `../look.sh T2 1g REPORTS`: which sources quote the comment, and which your answer?
 - [ ] As only docs change, T2 now has `type:chore` and `docs-only`, and `type:improvement` is gone. Only the Tech writer and the Check work on it. The same for T3.
 - [ ] T3: the heading in the README is the new one. All its replies are on the small pull request, none on the last one.
 - [ ] **After all three are Done:** QA-I runs once, `Run 2: passed`, three rows. Then the last pull request is ready again and I is in In Review. `../last-pr.sh`: six rows, `LAYOUT RIGHT`, `passed, 3 of 3 tests`.
@@ -365,6 +365,7 @@ The new cells: J1, step 2, ``Run `npx greet --tally Ada Linus ada` ``, still `Ad
 - [ ] `show.mjs` shows it as a table with the links, and `temper reads: run 1 failed: J1 step 2 <ticket>; J2 step 1 <ticket>`.
 - [ ] Two cards, each once, under C, `type:bug`, in Ready: `Bug: A guest stands on the list twice fails at step 2` and `Bug: The guests keep the order of the list fails at step 1`. `made.mjs` says run 1, J1 and J2, `try 1 of 2`.
 - [ ] Each has the parts in this order: `Found by:`, `Try: 1 of 2`, `## Steps to reproduce`, `## Expected`, `## What happened`, `## Evidence`, `## Earlier tries` with `none`, `## Acceptance criteria` with `C1: J1 passes from step 1 to the last step`. Steps and Expected are those of the test, word for word.
+- [ ] Under `## Evidence`, after `Screenshots:`, stands what QA saved of the failed step as text: `` `j1-step-2….txt`: `` and its content in a code block behind `> `. When QA saved only an image, the card names it. When it saved a text file and the card has no content of it, that is a fault.
 - [ ] QA-C is in Ready with `Run 1 failed: [<BUG1>: …](…) and [<BUG2>: …](…) are to fix it. All tests run again after them`. Nobody was asked.
 - [ ] D1 doesn't start.
 
@@ -442,7 +443,7 @@ Wait 2 minutes: no second question. Then the user answers, and puts the test rig
 **Wait** for ` I [^ ]+ column: In Review`, then `../last-pr.sh; ../project.sh; ../main.sh`.
 
 - [ ] `LAYOUT RIGHT`, `passed, 3 of 3 tests`, seven rows. BUG1 has its pull request and `pass`. The cards that you closed have `none`, or the number of a draft that is still open.
-- [ ] `Bugs found and fixed on the way:` counts every Bug card, so it says `4`, though only one or two of them were fixed. **Known before the test,** see section 6. Write down what it says.
+- [ ] `Bugs found and fixed on the way:` counts only Bug cards whose pull request was merged: `1`, or `2` when BUG2 was built and merged too. The cards that you closed by hand don't count.
 - [ ] `MAIN SAME`.
 
 **With more than 45 minutes left,** and only then: show a look at a fix that was really made:
@@ -527,5 +528,4 @@ Also: **one comment of a run word for word**, and what `show.mjs` made of it; on
 
 **Odd, seen in the code. Write down what it looks like, it needs no new proof:**
 
-- `Bugs found and fixed on the way` also counts a Bug card that the user closed without a fix (`lib/watch/last-pull-request-facts.ts`).
 - "Thanks!" makes a draft of the last pull request for some minutes, and leaves a row in its table.
