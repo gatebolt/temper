@@ -109,9 +109,9 @@ export async function lookAtRole(build: Build, ctx: Ctx, phase: PhaseOf<'running
   // temper is about to stop, and that stop then says why the card stopped.
   if (now.state === 'ended' && now.stoppedByWatcher) return { phase };
   if (now.state === 'ended') {
-    await stopLook(build.look);
     // Again, as the user can write while the Tech lead works, and the report can quote that.
     await readWhatUserSaid(build, ctx);
+    await stopLook(build.look);
     return endRole(build, ctx, phase);
   }
   const memory = lookAtMemory(build, phase);
@@ -153,11 +153,12 @@ async function actOnFullMemory(
     await tellGoesOn(build, phase.round, full);
     return { phase, changes: { seenMemory: seen } };
   }
+  // Before the stop, as only a role that still runs is looked at again after a failure.
+  await readWhatUserSaid(build, ctx);
   // First, as the ending after an error must still know why the role was stopped.
   const stopping = { ...phase, full };
   build.phase = stopping;
   await Promise.all([phase.session.stop(), stopLook(build.look)]);
-  await readWhatUserSaid(build, ctx);
   return endRole(build, ctx, stopping);
 }
 

@@ -318,6 +318,37 @@ test('a ticket that the user moves to Backlog during the look stays there as it 
   assert.deepEqual([t.columnNow('c'), taskOf(t).description, taskOf(t).title], ['Backlog', before, 'Your comment on pull request #44']);
 });
 
+describe('Kaneo fails when temper reads what the user said', { concurrency: 1 }, () => {
+  const isReadOfComments = (t, url, init) =>
+    (init?.method ?? 'GET') === 'GET' && String(url).includes(`/comment/${t.tasks.c.id}`);
+
+  test('once, as the memory of the Tech lead is full: a fresh session goes on', async () => {
+    const t = await ticketFrom(WANTS, { lead: [[{ compact: 210_000 }, HANG], understands()] });
+    let failures = 0;
+    t.fetch = async (url, init) => {
+      const isFull = /the memory of .* was full/.test(t.events());
+      if (failures > 0 || !isFull || !isReadOfComments(t, url, init)) return globalThis.fetch(url, init);
+      failures += 1;
+      return refused();
+    };
+    await pollThrough(t, () => isStarted(t, 'architect card'), 'the Architect to start');
+    assert.deepEqual([failures, rolesThatRan(t), t.needsYou('c')], [1, [LEAD, LEAD, 'architect card'], []]);
+  });
+
+  test('every other time, from the start of the first try to the end of the second: the run goes on all the same', async () => {
+    const t = await ticketFrom(WANTS, { lead: [quoting('make it blue'), understands()] });
+    let reads = 0;
+    t.fetch = async (url, init) => {
+      if (!isReadOfComments(t, url, init)) return globalThis.fetch(url, init);
+      reads += 1;
+      return reads % 2 === 1 ? refused() : globalThis.fetch(url, init);
+    };
+    await pollThrough(t, () => isStarted(t, 'architect card'), 'the Architect to start');
+    assert.ok(reads > 4, String(reads));
+    assert.deepEqual([rolesThatRan(t), t.needsYou('c')], [[LEAD, LEAD, 'architect card'], []]);
+  });
+});
+
 describe('Kaneo fails at each write of the end', { concurrency: 1 }, () => {
   const isOverIn = (t, column) =>
     t.columnNow('c') === column && taskOf(t).description.includes('We understood: ') && memoOf(t.opts).build === null;
