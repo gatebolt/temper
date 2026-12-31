@@ -93,7 +93,7 @@ function passed(id: string, title: string): TestResult {
   return { id, title, failedAt: null, expected: '', saw: '', ticket: null };
 }
 
-const didFail = ({ id, failedAt }: TestResult): boolean => failedAt !== null || id === DOCS_ROW;
+export const didFail = ({ id, failedAt }: TestResult): boolean => failedAt !== null || id === DOCS_ROW;
 
 export function failuresIn({ tests }: Pick<Run, 'tests'>): TestResult[] {
   return tests.filter(didFail);
@@ -108,6 +108,11 @@ export function asCell(text: string): string {
   return characters.length <= LONGEST_CELL
     ? characters.join('')
     : `${characters.slice(0, LONGEST_CELL).join('')}${ELLIPSIS}`;
+}
+
+// A title that the comment of a run has cut is still the same one.
+export function isSameTest(one: Pick<TestResult, 'id' | 'title'>, other: Pick<TestResult, 'id' | 'title'>): boolean {
+  return asCell(nameOfTest(one)) === asCell(nameOfTest(other));
 }
 
 // `room`: the characters that one comment has for the text. `changed`: the tests that the user edited since the run began.
@@ -167,6 +172,17 @@ function ticketCell(ticket: string): string {
   const roomForTitle = ROOM_FOR_TICKET - escapedCell(`[]${address}`).length;
   if (title === undefined || roomForTitle < SHORTEST_TITLE) return cutEscaped(whole, ROOM_FOR_TICKET);
   return `[${cutEscaped(title, roomForTitle)}]${address}`;
+}
+
+// `links`: by the id of the test. Only the last cell of their rows changes, so what stands around the table stays.
+export function withTickets(text: string, links: ReadonlyMap<string, string>): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const link = links.get(testIn(line)?.id ?? '');
+      return link === undefined ? line : rowOf([...cellsOf(line).slice(0, -1), ticketCell(link)]);
+    })
+    .join('\n');
 }
 
 function cutEscaped(text: string, longest: number): string {

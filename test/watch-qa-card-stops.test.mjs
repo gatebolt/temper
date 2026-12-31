@@ -5,8 +5,8 @@ import { HANG, writeFile } from './helpers/build-rig.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import {
-  commitOfProject, fails, headingsOf, isBlocked, isComment, isDone, killBeforeTheMove, leftInClone, noAnswer, noted, NOTHING_LEFT, passes, poll, polls,
-  pollThrough, pollUntil, projectToTest, pushProduct, qaSessions, runsOn, script, taskOf, testedCommit, untilQaWorks,
+  commitOfProject, fails, finishMadeCards, headingsOf, isBlocked, isComment, isDone, killBeforeTheMove, leftInClone, noAnswer, noted, NOTHING_LEFT, passes, poll, polls,
+  pollThrough, pollUntil, projectToTest, pushProduct, qaSessions, runsOn, script, taskOf, testedCommit, untilQaWorks, untilWaiting,
 } from './helpers/qa-card.mjs';
 import { watchUntilStopped } from './helpers/stopped-watcher.mjs';
 import { kill, stopWatchers, watch } from './helpers/team-watcher.mjs';
@@ -61,14 +61,15 @@ describe('temper is killed', { concurrency: 1 }, () => {
     assert.deepEqual([leftInClone(t), t.assignee('qa')], [NOTHING_LEFT, 'u_owner']);
   });
 
-  test('after the comment of a failed run and before the move: Blocked with its tests, and Ready tests again', async () => {
+  test('after the comment of a failed run and before the move: Ready behind a Bug card, and all tests run again after it', async () => {
     const t = await runKilledBeforeTheMove(fails);
     script(t, { 'KAN-5 qa card': [HANG, passes(t)].map((actions) => [actions].flat()) });
-    await pollUntil(t, () => t.columnNow('qa') === 'Blocked', 'the move');
-    assert.deepEqual([headingsOf(t), qaSessions(t), t.needsYou('qa').length], [['Run 1: failed'], 1, 1]);
-    assert.match(t.needsYou('qa')[0], /Run 1 failed: 1 of 1 tests did not pass:\n```text\nJ1: A click is counted: failed at step 2/);
-    assert.match(t.needsYou('qa')[0], /\*\*Built so far:\*\* 2 of 2 tickets/);
-    await t.move('qa', 'Ready');
+    const cards = await untilWaiting(t, 1);
+    assert.deepEqual([headingsOf(t), qaSessions(t), t.needsYou('qa'), cards.length], [['Run 1: failed'], 1, [], 1]);
+    assert.match(cards[0].description, /\n### J1: A click is counted\n/);
+    assert.match(t.comment('qa', 'STATUS'), /the e2e tests failed: run 1/);
+    assert.deepEqual([leftInClone(t).branches, t.assignee('qa')], ['', 'u_owner']);
+    await finishMadeCards(t);
     await pollUntil(t, () => isDone(t), 'the second run');
     assert.deepEqual([headingsOf(t), qaSessions(t)], [['Run 1: failed', 'Run 2: passed'], 2]);
   });

@@ -885,6 +885,8 @@ const runWith = (...tests: Run['tests']): Run => ({
 });
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
 const WITH_DOCS_ONLY = { labels: ['docs-only'] };
+const linkOf = (number: number) => `[KAN-${number}: a fix](https://k.example/${number})`;
+const TWO_FIXES: testStops.Asked = { tests: [FAILED_TEST], fixes: [linkOf(19), linkOf(22)], others: [] };
 type StopFunction = Exclude<
   keyof typeof stops | keyof typeof testStops | keyof typeof typeStops,
   (typeof TEXTS)[number]
@@ -921,7 +923,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
-  testsFailed: ['ready', [testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), PROJECT)]],
+  testsFailed: ['answer', [testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), TWO_FIXES, PROJECT)]],
   testsUnreadable: ['ready', [testStops.testsUnreadable('[KAN-14: QA](https://k.example/14)', 'J1 has no steps')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
@@ -1227,29 +1229,35 @@ test('a project that cannot go on gives the step that puts it right, and leaves 
 
 const J1_FAILED = 'J1: A click is counted: failed at step 3. Expected: It prints `clicks: 1`. Saw: `clicks: 0`';
 
-for (const [what, run, happened] of [
-  ['a test', runWith(FAILED_TEST, PASSED_TEST), ['1 of 2 tests did not pass', J1_FAILED]],
+for (const [what, asked, happened] of [
+  ['a test', TWO_FIXES, `:\n${fenced(J1_FAILED)}`],
   [
-    'a test and the docs',
-    runWith(FAILED_TEST, PASSED_TEST, DOCS_FAILED),
-    ['1 of 2 tests did not pass, and the docs are wrong', J1_FAILED, 'The docs: README.md names no port'],
+    'a test and the docs, beside another test',
+    { ...TWO_FIXES, tests: [FAILED_TEST, DOCS_FAILED], others: [linkOf(23)] },
+    `:\n${fenced(J1_FAILED, 'The docs: README.md names no port')}\n${linkOf(23)} is for what else failed in this run.`,
   ],
-  ['only the docs', runWith(PASSED_TEST, DOCS_FAILED), ['the docs are wrong', 'The docs: README.md names no port']],
-] satisfies [string, Run, string[]][]) {
-  test(`a failed run of a QA card says what failed: ${what}`, () => {
-    const [first, ...details] = happened;
+  [
+    'a test, beside two others',
+    { ...TWO_FIXES, others: [linkOf(23), linkOf(24)] },
+    `:\n${fenced(J1_FAILED)}\n${linkOf(23)} and ${linkOf(24)} are for what else failed in this run.`,
+  ],
+] satisfies [string, testStops.Asked, string][]) {
+  test(`a run that failed after two fixes says what they did not help, and asks: ${what}`, () => {
     const again = 'temper runs all tests of this card again.';
-    const readyAgain = 'Move this card to Ready';
-    assert.deepEqual(testStops.testsFailed(run, PROJECT), {
-      happened: `Run 2 failed: ${first}:\n${fenced(...details)}`,
-      wayOn: 'ready',
+    assert.deepEqual(testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), asked, PROJECT), {
+      happened: `Run 2 failed, and the fixes on ${linkOf(19)} and ${linkOf(22)} did not help${happened}`,
+      wayOn: 'answer',
       choices: [
         {
-          want: 'Have temper fix it',
-          steps: ['Make a card with the label `type:bug` for each failed test, beside this card, in Ready', readyAgain],
-          then: 'temper fixes the bugs, and then runs all tests of this card again.',
+          want: 'Say what to do',
+          steps: [ANSWER_STEP],
+          then: `${again} A test that still fails gets a new Bug card with your answer on it.`,
         },
-        { want: 'Fix it on the project branch', steps: [`Fix it on ${PROJECT}, and push it`, readyAgain], then: again },
+        {
+          want: 'Fix it on the project branch',
+          steps: [`Fix it on ${PROJECT}, and push it`, 'Move this card to Ready'],
+          then: again,
+        },
         {
           want: 'Go on although it failed',
           steps: ['Move this card to Done'],
@@ -1262,7 +1270,8 @@ for (const [what, run, happened] of [
 }
 
 test('what QA saw is cut to size in what a failed run says', () => {
-  const { happened } = testStops.testsFailed(runWith({ ...FAILED_TEST, saw: 'x'.repeat(5_000) }), PROJECT);
+  const tests = [{ ...FAILED_TEST, saw: 'x'.repeat(5_000) }];
+  const { happened } = testStops.testsFailed(runWith(...tests), { ...TWO_FIXES, tests }, PROJECT);
   assert.ok(happened.includes(`Saw: ${'x'.repeat(300)}…\n`));
 });
 

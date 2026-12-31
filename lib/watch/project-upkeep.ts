@@ -179,5 +179,5 @@ async function wantedChore(
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
 ): Promise<WantedCard> {
   const blocks = await lastQaCardOf(ctx, initiative);
-  return { title, description, isIt, type: 'chore', parent: initiative, blocks, column: COLUMN.ready };
+  return { title, description, isIt, type: 'chore', parent: initiative, blocks };
 }

@@ -27,7 +27,7 @@ async function project() {
     const byId = (id) => cards.find((card) => card.id === id);
     return makeCardOnce(board, {
       isIt: ({ description }) => description.startsWith(MARKER), type: 'chore', title: 'Made',
-      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), column: 'Ready', ...over,
+      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), ...over,
     });
   };
   t.made = async () => (await usersBoard.listCards()).filter(({ description }) => description.startsWith(MARKER));
@@ -59,6 +59,14 @@ test('it can block nothing, and have labels', async () => {
   const [{ labels }] = await t.made();
   assert.deepEqual(labels.sort(), ['docs-only', 'type:chore']);
   assert.equal(await t.columnOf(t.ids.qa), 'Done');
+});
+
+test('it can have no parent', async () => {
+  const t = await project();
+  await t.make({ parent: null });
+  const [{ parentId, column, type }, ...others] = await t.made();
+  assert.deepEqual([parentId, column, type, others], [null, 'Ready', 'chore', []]);
+  assert.equal(await t.columnOf(t.ids.qa), 'Ready');
 });
 
 test('one list that lacks the card does not make a second one', async () => {

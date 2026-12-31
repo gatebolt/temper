@@ -4,6 +4,7 @@ import { leaveWithUser } from '../watch/block.ts';
 import { redactedCardLink } from '../watch/card-link.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import { listAgain } from '../watch/sub-tickets.ts';
+import { listInWords } from '../watch/text.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { blocked, worktreeOf, type Advance, type Build } from './build.ts';
@@ -14,6 +15,7 @@ import { changedTests } from './core/project/e2e-tests.ts';
 import { nextRunNumber, partsWritten, runComments, runOf, type Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { CardStory } from './core/ticket/story.ts';
+import { settleFailures, type RunOnCard } from './e2e-cards.ts';
 import { testsOnCards } from './e2e-tests.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { redactedAll } from './session-result.ts';
@@ -29,23 +31,32 @@ export async function endE2eRun(build: Build, ctx: Ctx): Promise<Advance | null>
   const column = await readColumn(build, ctx.board);
   // Deleted: the next poll ends the build.
   if (column === null) return { phase: build.phase };
-  if (!isWhereTemperPutIt(build, column)) {
-    return { phase: { kind: 'closing' }, changes: { ending: movedTo(column) } };
-  }
+  if (!isWhereTemperPutIt(build, column)) return leftToUser(column);
   build.run ??= await runToWrite(build, ctx);
   await writeRun(build, ctx, build.run);
   // Kept, as a ticket that the run did not test can be Done at the next try. A ticket can also come until the card is in
   // Done, so that end alone is worked out again.
-  if (build.runEnd === null || isMoveToDone(build.runEnd)) build.runEnd = await endOfRun(o, ctx, card, build.run);
+  if (build.runEnd === null || isMoveToDone(build.runEnd)) {
+    build.runEnd = await endOfRun(o, ctx, card, { run: build.run, tests: build.tests });
+  }
   const end = build.runEnd;
   if (end.kind === 'ask') return blocked(end.needs);
-  const said = sayRunPassed(build.run, end);
+  // Making cards takes time, and the user can have moved this one meanwhile.
+  const columnNow = await readColumn(build, ctx.board);
+  if (columnNow === null) return { phase: build.phase };
+  if (!isWhereTemperPutIt(build, columnNow)) return leftToUser(columnNow);
+  const said = sayRunEnded(build.run, end);
   await ticket.write({ ...said, ...placeOnCard(build, { progress, now: { kind: 'temper' }, next: said.next }) });
   // Kaneo may move the card without an answer, and that is no move of the user.
   build.column = end.to;
   await moveAfterRun(o, ctx, card, end);
   return null;
 }
+
+const leftToUser = (column: string): Advance => ({
+  phase: { kind: 'closing' },
+  changes: { ending: movedTo(column) },
+});
 
 const isMoveToDone = (end: RunEnd): boolean => end.kind === 'move' && end.to === COLUMN.done;
 
@@ -75,25 +86,39 @@ export function textsOfRun(run: Run, changed: readonly string[] = []): string[] 
 }
 
 // Of a run that is on the card already.
-export async function endOfRun(o: CycleOptions, ctx: Ctx, card: Card, run: Run): Promise<RunEnd> {
-  if (run.result === 'failed') return afterFailedRun(o, ctx, card, run);
+export async function endOfRun(o: CycleOptions, ctx: Ctx, card: Card, on: RunOnCard): Promise<RunEnd> {
+  const { run } = on;
+  if (run.result === 'failed') return afterFailedRun(o, ctx, card, on);
   await listAgain(ctx);
   const unfinished = unfinishedBeside(card, ctx.cards);
   if (unfinished.length === 0) {
     return { kind: 'move', to: COLUMN.done, why: `Run ${run.n} passed`, next: 'nothing: this card is done' };
   }
-  const links = unfinished.map((other) => redactedCardLink(o, ctx, other)).join(', ');
-  const [are, them] = unfinished.length === 1 ? ['is', 'it'] : ['are', 'them'];
-  const why = `${links} ${are} not Done yet, so the tests run again after ${them}`;
-  return { kind: 'move', to: COLUMN.ready, why, next: `the tests run again once ${links} ${are} Done` };
+  const links = unfinished.map((other) => redactedCardLink(o, ctx, other));
+  return waitFor(links, ({ cards, are, them }) => `${cards} ${are} not Done yet, so the tests run again after ${them}`);
 }
 
-async function afterFailedRun(o: CycleOptions, ctx: Ctx, card: Card, run: Run): Promise<RunEnd> {
-  return { kind: 'ask', needs: testsFailed(run, await baseOf(o, ctx, card)) };
+async function afterFailedRun(o: CycleOptions, ctx: Ctx, card: Card, on: RunOnCard): Promise<RunEnd> {
+  const { made, asked } = await settleFailures(o, ctx, card, on);
+  if (asked !== null) return { kind: 'ask', needs: testsFailed(on.run, asked, await baseOf(o, ctx, card)) };
+  return waitFor(
+    made,
+    ({ cards, are, them }) => `Run ${on.run.n} failed: ${cards} ${are} to fix it. All tests run again after ${them}`,
+  );
 }
 
-export function sayRunPassed({ n }: Run, { next }: MoveOfRun): Pick<CardStory, 'now'> & { next: string } {
-  return { now: `the e2e tests passed: run ${n}`, next };
+function waitFor(links: readonly string[], whyIn: (words: Record<'cards' | 'are' | 'them', string>) => string): RunEnd {
+  const cards = listInWords(links);
+  const [are, them] = links.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  const next = `the tests run again once ${cards} ${are} Done`;
+  return { kind: 'move', to: COLUMN.ready, why: whyIn({ cards, are, them }), next };
+}
+
+export function sayRunEnded(
+  { n, result }: Pick<Run, 'n' | 'result'>,
+  { next }: MoveOfRun,
+): Pick<CardStory, 'now'> & { next: string } {
+  return { now: `the e2e tests ${result}: run ${n}`, next };
 }
 
 export async function moveAfterRun(o: CycleOptions, ctx: Ctx, card: Card, { to, why }: MoveOfRun): Promise<void> {

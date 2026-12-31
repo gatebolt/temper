@@ -15,17 +15,27 @@ const LONGEST_CHECK_IN_TITLE = 100;
 const shortCommit = (commit: string): string => commit.slice(0, 12);
 
 type Marker = { of: string; commit: string };
+// `test`: its id in the run.
+export type FoundBy = { qaCard: string; run: number; test: string; attempt: 1 | 2 };
 
 const MAIN_MARKER = /^Main into (\S+), at ([0-9a-f]{12})$/;
 const RED_CHECKS_MARKER = /^Red checks on pull request (\d+), at ([0-9a-f]{12})$/;
+const FOUND_BY = /^Found by: \[?([A-Z0-9-]+-\d+):.* \(run (\d+), (\S+)\)$/;
+const ATTEMPT = /^Try: ([12]) of 2$/;
+const JOURNEY_ID = /J\d+$/;
 
 // A whole line of its own, wherever the user has moved it to. Null in a log or another code block, as anything can stand there.
-function markerIn(description: string, form: RegExp): Marker | null {
+function lineIn(description: string, form: RegExp): string[] | null {
   for (const line of linesOutsideCode(description)) {
-    const [, of, commit] = form.exec(line.trim()) ?? [];
-    if (of !== undefined) return { of, commit };
+    const found = form.exec(line.trim());
+    if (found !== null) return found.slice(1);
   }
   return null;
+}
+
+function markerIn(description: string, form: RegExp): Marker | null {
+  const [of, commit] = lineIn(description, form) ?? [];
+  return of === undefined ? null : { of, commit };
 }
 
 // A code block that the user never closed ends with the text.
@@ -85,7 +95,7 @@ function listOfNames(names: readonly string[]): string[] {
   return [...shown, ...(more > 0 ? [`- and ${more} more`] : [])];
 }
 
-const asCode = (name: string): string => (name.includes('`') ? asPlainText(name) : `\`${oneLine(name)}\``);
+export const asCode = (name: string): string => (name.includes('`') ? asPlainText(name) : `\`${oneLine(name)}\``);
 
 function firstCriterion({ kind }: WhyApart, main: string): string {
   return kind === 'gate'
@@ -97,9 +107,24 @@ function firstCriterion({ kind }: WhyApart, main: string): string {
 export const isRedChecksOn = (pullRequest: number, { description }: Described, commit?: string): boolean =>
   isMarked(markerIn(description, RED_CHECKS_MARKER), String(pullRequest), commit);
 
-// Those that the last pull request lists as found and fixed on the way.
+// `qaCardLink`: the finished link of the QA card.
+export const foundByLine = (qaCardLink: string, run: number, test: string): string =>
+  `Found by: ${qaCardLink} (run ${run}, ${test})`;
+
+export const attemptLine = (attempt: number): string => `Try: ${attempt} of 2`;
+
+// Null for a card that no run of a QA card led to.
+export function bugCardIn(description: string): FoundBy | null {
+  const foundBy = lineIn(description, FOUND_BY);
+  const attempt = lineIn(description, ATTEMPT);
+  if (foundBy === null || attempt === null) return null;
+  const [qaCard, run, test] = foundBy;
+  return { qaCard, run: Number(run), test, attempt: attempt[0] === '1' ? 1 : 2 };
+}
+
+// Those that the last pull request lists as found and fixed on the way. The docs that QA found wrong are no bug.
 export const isBugMadeByTemper = ({ description }: Described): boolean =>
-  markerIn(description, RED_CHECKS_MARKER) !== null;
+  markerIn(description, RED_CHECKS_MARKER) !== null || JOURNEY_ID.test(bugCardIn(description)?.test ?? '');
 
 export function redChecksText({ number, url, commit, checks, log }: RedChecks): CardText {
   const description = [

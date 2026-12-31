@@ -191,7 +191,7 @@ describe('the steps of a QA card', () => {
 
   test('all four ways on after a failed run are offered', () => {
     const run: Run = { n: 1, result: 'failed', tests: [], commit: 'a', at: 'b', screenshots: [] };
-    const needs = testsFailed(run, 'project/KAN-1-ship-it');
+    const needs = testsFailed(run, { tests: [], fixes: [], others: [] }, 'project/KAN-1-ship-it');
     assert.equal(needs.choices.length, 4);
     assert.deepEqual(withoutBranchChoices(needs), needs);
   });

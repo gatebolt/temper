@@ -1,22 +1,24 @@
 // Why a QA card waits for the user.
-import { asCell, DOCS_ROW, failuresIn, nameOfTest, type Run, type TestResult } from '../project/run-table.ts';
+import { listInWords } from '../../../watch/text.ts';
+import { asCell, nameOfTest, type Run, type TestResult } from '../project/run-table.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { failedTestsChoices, putTestsRight } from './choices.ts';
 import { withDetails } from './stops.ts';
 import { WAY_ON } from './ways-on.ts';
 
-// For a run of a QA card, which must be redacted already, as its texts are cut to size here.
-export function testsFailed(run: Run, projectBranch: string): NeedsYou {
-  const failures = failuresIn(run);
-  const countTests = (rows: readonly TestResult[]): number => rows.filter(({ id }) => id !== DOCS_ROW).length;
-  const failedTests = countTests(failures);
-  const what = [
-    ...(failedTests > 0 ? [`${failedTests} of ${countTests(run.tests)} tests did not pass`] : []),
-    ...(failures.length > failedTests ? ['the docs are wrong'] : []),
-  ].join(', and ');
+// What failed again after two fixes. `fixes` and `others` are finished links: of the cards that did not help, and of those
+// for what else failed in the run.
+export type Asked = { tests: readonly TestResult[]; fixes: readonly string[]; others: readonly string[] };
+
+// Everything must be redacted already, as the texts of the tests are cut to size here.
+export function testsFailed({ n }: Run, { tests, fixes, others }: Asked, projectBranch: string): NeedsYou {
+  const what = `Run ${n} failed, and the fixes on ${listInWords(fixes)} did not help`;
+  const failures = withDetails(what, tests.map(failureInWords));
+  const are = others.length === 1 ? 'is' : 'are';
+  const alsoFailed = others.length === 0 ? '' : `\n${listInWords(others)} ${are} for what else failed in this run.`;
   return {
-    happened: withDetails(`Run ${run.n} failed: ${what}`, failures.map(failureInWords)),
-    wayOn: WAY_ON.toPutRight,
+    happened: `${failures}${alsoFailed}`,
+    wayOn: WAY_ON.fixFailedAfterDecision,
     choices: failedTestsChoices(projectBranch),
   };
 }

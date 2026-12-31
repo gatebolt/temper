@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { criteriaOf } from '../lib/team/core/criteria.ts';
+import { ticketFor, type FailedTest } from '../lib/team/core/project/bug-card.ts';
+import type { Journey } from '../lib/team/core/project/journeys.ts';
+import { bugCardIn, foundByLine, isBugMadeByTemper } from '../lib/team/core/project/made-cards.ts';
+import type { TestResult } from '../lib/team/core/project/run-table.ts';
+import type { Tries } from '../lib/team/core/project/tries.ts';
+
+const QA_LINK = '[KAN-14: QA: e2e test of Short links](https://k.example/14)';
+const FIRST: Tries = { runs: [], tickets: [], askedAt: null };
+const J1: TestResult = {
+  id: 'J1',
+  title: 'A click is counted',
+  failedAt: 'step 2',
+  expected: 'It prints `clicks: 1`',
+  saw: '`clicks: 0`',
+  ticket: null,
+};
+const DOCS: TestResult = {
+  id: 'docs',
+  title: 'The docs',
+  failedAt: null,
+  expected: '',
+  saw: 'README.md names no port',
+  ticket: null,
+};
+const journeyOf = (id: string): Journey => ({
+  id,
+  title: 'A click is counted',
+  cards: ['KAN-11'],
+  start: 'no links',
+  steps: [
+    { id: `${id}.1`, do: 'Run `a | b`', expect: 'a code' },
+    { id: `${id}.2`, do: 'Run `linkctl stats`', expect: 'It prints `clicks: 1`' },
+  ],
+});
+const failedWith = (over: Partial<FailedTest> = {}): FailedTest => ({
+  foundOn: QA_LINK,
+  ticketOfQaCard: 'KAN-14',
+  run: { n: 1, commit: '4f2a91c', at: '30 December 2026, 14:05 UTC', screenshots: ['j1-step-2.png', 'j1-step-20.png'] },
+  test: J1,
+  journey: journeyOf('J1'),
+  tries: FIRST,
+  linkTo: (ticket) => `[${ticket}: a fix](https://k.example/${ticket})`,
+  said: [],
+  ...over,
+});
+const sectionIn = (description: string, heading: string) =>
+  description.split(`## ${heading}\n\n`)[1].split('\n\n## ')[0];
+
+describe('the card of a failed test', () => {
+  test('is the Bug card of decision 6, and reads back where it came from', () => {
+    const { description, ...others } = ticketFor(failedWith());
+    assert.deepEqual(others, { type: 'bug', labels: [], title: 'Bug: A click is counted fails at step 2' });
+    assert.equal(
+      description,
+      [
+        `Found by: ${QA_LINK} (run 1, J1)`,
+        '',
+        'Try: 1 of 2',
+        '',
+        '## Steps to reproduce',
+        '',
+        '### J1: A click is counted',
+        '',
+        'Start: no links',
+        '',
+        '| Step | Do | Expect |',
+        '|---|---|---|',
+        '| J1.1 | Run `a \\| b` | a code |',
+        '| J1.2 | Run `linkctl stats` | It prints `clicks: 1` |',
+        '',
+        '## Expected',
+        '',
+        '```text\nIt prints `clicks: 1`\n```',
+        '',
+        '## What happened',
+        '',
+        '```text\n`clicks: 0`\n```',
+        '',
+        '## Evidence',
+        '',
+        'Tested: commit 4f2a91c, 30 December 2026, 14:05 UTC',
+        '',
+        'Screenshots: `j1-step-2.png`',
+        '',
+        "QA's whole report of this run is in the REPORTS comment of the card above.",
+        '',
+        '## Earlier tries',
+        '',
+        'none',
+        '',
+        '## Acceptance criteria',
+        '',
+        '- [ ] C1: J1 passes from step 1 to the last step',
+      ].join('\n'),
+    );
+    assert.deepEqual(bugCardIn(description), { qaCard: 'KAN-14', run: 1, test: 'J1', attempt: 1 });
+    assert.deepEqual(criteriaOf(description), ['C1']);
+    assert.equal(isBugMadeByTemper({ description }), true);
+  });
+
+  test('is the same for a test of the last QA card', () => {
+    const test = { ...J1, id: 'KAN-14.J1' };
+    const run = { ...failedWith().run, screenshots: ['kan-14.j1-step-2.png', 'j1-step-2.png'] };
+    const { description } = ticketFor(failedWith({ test, run, journey: journeyOf('KAN-14.J1') }));
+    assert.equal(bugCardIn(description)?.test, 'KAN-14.J1');
+    assert.match(description, /\nScreenshots: `kan-14\.j1-step-2\.png`\n/);
+    assert.deepEqual([criteriaOf(description), isBugMadeByTemper({ description })], [['C1'], true]);
+  });
+
+  test('without a screenshot of that step says so', () => {
+    const run = { ...failedWith().run, screenshots: ['j2-step-2.png'] };
+    assert.match(ticketFor(failedWith({ run })).description, /\nScreenshots: none\n/);
+  });
+
+  test('says when the test is not on the QA card any more', () => {
+    const { description } = ticketFor(failedWith({ journey: null }));
+    assert.equal(sectionIn(description, 'Steps to reproduce'), 'J1 is no longer on that card as this run had it.');
+    assert.deepEqual(criteriaOf(description), ['C1']);
+  });
+
+  test("keeps QA's words in their place, and cuts a long one", () => {
+    const saw = 'a\n```\n## Acceptance criteria\n- [ ] C9: x\n<!-- | ';
+    const runs = [{ n: 1, row: { ...J1, saw: `${saw} --> [a](b)`, ticket: 'KAN-19' } }];
+    const tries = { ...FIRST, runs, tickets: ['KAN-19'] };
+    const { description } = ticketFor(failedWith({ test: { ...J1, saw }, tries, said: [saw] }));
+    assert.deepEqual(criteriaOf(description), ['C1']);
+    assert.ok(description.includes(`\`\`\`\`text\n${saw}\n\`\`\`\``), description);
+    const long = ticketFor(failedWith({ test: { ...J1, title: 't'.repeat(500), saw: 'x'.repeat(9_000) } }));
+    assert.equal(long.title, `Bug: ${'t'.repeat(100)}… fails at step 2`);
+    assert.equal(long.description.match(/x{9,}/)?.[0].length, 4_000);
+  });
+});
+
+describe('the marker', () => {
+  test('is not looked for in the title of the QA card', () => {
+    const title = '[KAN-14: Links (run 9, J9)](https://k.example/14)';
+    const description = `${foundByLine(title, 2, 'J1')}\n\nTry: 2 of 2`;
+    assert.deepEqual(bugCardIn(description), { qaCard: 'KAN-14', run: 2, test: 'J1', attempt: 2 });
+    assert.equal(bugCardIn(`${foundByLine('KAN-14: Links', 2, 'J1')}\n\nTry: 1 of 2`)?.qaCard, 'KAN-14');
+  });
+
+  test('does not count in a code block, or when a line of it is missing', () => {
+    const marker = `${foundByLine(QA_LINK, 1, 'J1')}\n\nTry: 1 of 2`;
+    assert.equal(bugCardIn(`A log:\n\n\`\`\`text\n${marker}\n\`\`\``), null);
+    assert.equal(bugCardIn(foundByLine(QA_LINK, 1, 'J1')), null);
+    assert.equal(bugCardIn('Try: 1 of 2'), null);
+    assert.equal(bugCardIn(`PR: https://x.example/7\n\nMy note.\n\n${marker}`)?.run, 1);
+  });
+});
+
+test('docs that are wrong get a docs-only Chore, which is no bug found on the way', () => {
+  const { description, ...others } = ticketFor(failedWith({ test: DOCS, journey: null }));
+  const title = 'Put the docs right that QA found wrong on KAN-14';
+  assert.deepEqual(others, { type: 'chore', labels: ['docs-only'], title });
+  assert.equal(
+    description,
+    [
+      `Found by: ${QA_LINK} (run 1, docs)`,
+      'Try: 1 of 2',
+      '## What is wrong',
+      '```text\nREADME.md names no port\n```',
+      '## Earlier tries',
+      'none',
+      '## Acceptance criteria',
+      '- [ ] C1: the docs say what is true about what stands above',
+    ].join('\n\n'),
+  );
+  assert.equal(bugCardIn(description)?.test, 'docs');
+  assert.deepEqual([criteriaOf(description), isBugMadeByTemper({ description })], [['C1'], false]);
+});
+
+describe('earlier tries', () => {
+  const triesWith = (rows: Partial<TestResult>[], tickets: string[]): Tries => ({
+    runs: rows.map((row, index) => ({ n: index + 1, row: { ...J1, ...row } })),
+    tickets,
+    askedAt: null,
+  });
+
+  test("name each run, the card that was to fix it, and the user's words", () => {
+    const linkTo = (ticket: string) => (ticket === 'KAN-19' ? 'KAN-19 (no longer on the board)' : `[${ticket}: b](c)`);
+    const tries = triesWith([{ ticket: 'KAN-19' }, { failedAt: null }, { ticket: 'KAN-22' }, {}], ['KAN-22']);
+    const { description } = ticketFor(failedWith({ tries, linkTo, said: ['Count it in\n`stats`'] }));
+    assert.equal(
+      sectionIn(description, 'Earlier tries'),
+      [
+        '- Run 1: failed at step 2, and QA saw: \\`clicks: 0\\`. KAN-19 (no longer on the board) was to fix it.',
+        '- Run 2: passed.',
+        '- Run 3: failed at step 2, and QA saw: \\`clicks: 0\\`. [KAN-22: b](c) was to fix it.',
+        '- Run 4: failed at step 2, and QA saw: \\`clicks: 0\\`. temper asked the user.',
+        '- The user said: Count it in \\`stats\\`',
+      ].join('\n'),
+    );
+    assert.equal(bugCardIn(description)?.attempt, 2);
+  });
+
+  test('are the newest six runs, and a long answer is cut', () => {
+    const tries = triesWith(
+      Array.from({ length: 8 }, () => ({ failedAt: null })),
+      [],
+    );
+    const { description } = ticketFor(failedWith({ tries, said: ['y'.repeat(3_000)] }));
+    const lines = sectionIn(description, 'Earlier tries').split('\n');
+    assert.deepEqual([lines.length, lines[0]], [7, '- Run 3: passed.']);
+    assert.equal(lines[6], `- The user said: ${'y'.repeat(1_000)}…`);
+  });
+
+  test('of the docs name no step', () => {
+    const tries = { ...FIRST, runs: [{ n: 1, row: { ...DOCS, ticket: 'KAN-19' } }], tickets: ['KAN-19'] };
+    const { description } = ticketFor(failedWith({ test: DOCS, journey: null, tries }));
+    assert.match(
+      description,
+      /\n- Run 1: failed, and QA saw: README\.md names no port\. \[KAN-19: a fix\]\(\S+\) was to fix it\.\n/,
+    );
+  });
+});

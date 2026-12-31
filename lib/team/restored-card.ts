@@ -325,15 +325,17 @@ export function waitsFor(
   place: RecordedPlace | null,
   comments: readonly Comment[],
 ): Pick<StoppedCard, 'wayOn' | 'answersBefore'> {
-  const wayOn = standingWayOn(o, comments);
-  if (place !== null) {
-    const older = place.now.kind === 'stopped' ? place.now.answersBefore : null;
-    if (older === null) return { wayOn: wayOn === 'sub-ticket' ? wayOn : 'ready', answersBefore: null };
+  const older = place?.now.kind === 'stopped' ? place.now.answersBefore : null;
+  if (older !== null) {
     const known = [...answersNow(comments, botId(o))].filter(([id]) => older.includes(id));
     return { wayOn: 'answer', answersBefore: new Map(known) };
   }
-  if (wayOn !== 'answer') return { wayOn: 'ready', answersBefore: null };
-  return { wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+  const wayOn = standingWayOn(o, comments);
+  // temper can ask without a build, and then PROGRESS does not say so. A question from before a stop is answered.
+  if (wayOn === 'answer' && (place === null || isToldOfStop(o, comments))) {
+    return { wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+  }
+  return { wayOn: place !== null && wayOn === 'sub-ticket' ? wayOn : 'ready', answersBefore: null };
 }
 
 export function standingWayOn(o: CycleOptions, comments: readonly Comment[]): ReturnType<typeof wayOnIn> {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import type { Comment } from '../lib/board.ts';
 import type { Journey } from '../lib/team/core/project/journeys.ts';
 import {
@@ -12,6 +12,7 @@ import {
   runComments,
   runOf,
   runsIn,
+  withTickets,
   type Run,
   type TestResult,
 } from '../lib/team/core/project/run-table.ts';
@@ -144,8 +145,8 @@ for (const count of [9, 20, 39])
     assert.deepEqual(rowsPerPart(runComments({ ...run, screenshots: [] }, ROOM)), rowsPerPart(first));
     const [read] = runsIn(commentsWith(first), BOT);
     const ticket = `[KAN-19: ${'t'.repeat(400)}](https://k.example/19)`;
-    const withTickets = { ...read, tests: read.tests.map((each) => ({ ...each, ticket })) };
-    assert.deepEqual(rowsPerPart(runComments(withTickets, ROOM)), rowsPerPart(first));
+    const ticketed = { ...read, tests: read.tests.map((each) => ({ ...each, ticket })) };
+    assert.deepEqual(rowsPerPart(runComments(ticketed, ROOM)), rowsPerPart(first));
   });
 
 const ticketCellIn = (text: string) =>
@@ -205,6 +206,39 @@ for (const [name, lineEnd] of Object.entries({ CR: '\r', LS: '\u2028', PS: '\u20
     assert.deepEqual([read.commit, read.at, read.screenshots], [RUN.commit, RUN.at, ['a b.png']]);
     assert.equal(read.tests[0].expected, 'a page Tested: commit evil, never');
   });
+
+describe('the tickets that come later into the comment of a run', () => {
+  const linkTo = (ticket: string) => `[${ticket}: a | b](https://k.example/${ticket})`;
+
+  test('change only the last cell of their rows, also when they are put there twice', () => {
+    const docs = { ...PASSED, id: DOCS_ROW, title: 'The docs', saw: 'README.md names no port' };
+    const run = { ...RUN, tests: [{ ...CLICK, ticket: null, saw: 'a | b' }, RUN.tests[1], docs] };
+    const [text] = runComments(run, ROOM, ['J1']);
+    const links = new Map([
+      ['J1', linkTo('KAN-19')],
+      [DOCS_ROW, linkTo('KAN-20')],
+    ]);
+    const after = withTickets(text, links);
+    const changed = after.split('\n').filter((line) => !text.split('\n').includes(line));
+    assert.deepEqual(changed, [
+      '| J1: A click is counted | fail | step 3 | It prints `clicks: 1` | a \\| b | [KAN-19: a \\| b](https://k.example/KAN-19) |',
+      '| The docs | fail |  |  | README.md names no port | [KAN-20: a \\| b](https://k.example/KAN-20) |',
+    ]);
+    assert.match(after, /\nChanged on the card since this run began: J1\./);
+    assert.equal(withTickets(after, links), after);
+    const tests = [{ ...run.tests[0], ticket: 'KAN-19' }, run.tests[1], { ...docs, ticket: 'KAN-20' }];
+    assert.deepEqual(runsIn(commentsWith([after]), BOT), [placed({ ...run, tests }, 'c1')]);
+  });
+
+  test('are read back from every part of a long run', () => {
+    const run = manyFailures(20);
+    const links = new Map(run.tests.map(({ id }) => [id, linkTo('KAN-19')]));
+    const texts = runComments(run, ROOM).map((text) => withTickets(text, links));
+    assert.ok(texts.length > 1);
+    const [read] = runsIn(commentsWith(texts), BOT);
+    assert.deepEqual(read.tests, manyFailures(20, 'KAN-19').tests);
+  });
+});
 
 test('a run that was quoted, that somebody else wrote or that lacks a part is not a run', () => {
   const texts = runComments(manyFailures(20), ROOM);

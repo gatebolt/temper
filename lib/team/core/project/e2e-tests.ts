@@ -38,7 +38,7 @@ export function testsText(tests: readonly Journey[]): string {
   return `${tests.map(testText).join('\n\n')}\n`;
 }
 
-function testText({ id, title, start, steps }: Journey): string {
+export function testText({ id, title, start, steps }: Journey): string {
   const rows = steps.map((step) => rowOf([step.id, step.do, step.expect]));
   return [`### ${id}: ${title}`, '', `Start: ${start}`, '', ...tableStart(JOURNEY_COLUMNS), ...rows].join('\n');
 }

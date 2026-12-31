@@ -24,6 +24,7 @@ const STARTS_ON_CARD = 'temper starts on the card.';
 const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
 const GOES_ON_WITH_PROJECT = 'temper goes on with the project.';
+const RUNS_ALL_TESTS_AGAIN = 'temper runs all tests of this card again.';
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
 export const FOR_LATER: Choice = {
@@ -82,17 +83,14 @@ export const SPIKE_CHOICES: Choices = [
 export function failedTestsChoices(projectBranch: string): Choices {
   return [
     {
-      want: 'Have temper fix it',
-      steps: [
-        `Make a card with the label \`type:bug\` for each failed test, beside this card, in ${COLUMN.ready}`,
-        THIS_CARD_READY,
-      ],
-      then: 'temper fixes the bugs, and then runs all tests of this card again.',
+      want: 'Say what to do',
+      steps: [ANSWER_STEP],
+      then: `${RUNS_ALL_TESTS_AGAIN} A test that still fails gets a new Bug card with your answer on it.`,
     },
     {
       want: 'Fix it on the project branch',
       steps: [`Fix it on ${projectBranch}, and push it`, THIS_CARD_READY],
-      then: 'temper runs all tests of this card again.',
+      then: RUNS_ALL_TESTS_AGAIN,
     },
     {
       want: 'Go on although it failed',

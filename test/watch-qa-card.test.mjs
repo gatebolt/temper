@@ -5,9 +5,9 @@ import { HANG } from './helpers/build-rig.mjs';
 import { alive } from './helpers/alive.mjs';
 import { choiceText } from './helpers/needs-you-choices.mjs';
 import {
-  branchesOnGithub, commitOfProject, DONE, fails, headingsOf, isBlocked, isDone, leftInClone, noted, NOTHING_LEFT, passes,
+  branchesOnGithub, commitOfProject, DONE, fails, finishMadeCards, headingsOf, isBlocked, isDone, leftInClone, noted, NOTHING_LEFT, passes,
   poll, polls, pollUntil, PROJECT, projectToTest, pushProduct, QA_SLUG, qaSessions, runsOn, script, taskOf, testedCommit,
-  untilQaWorks,
+  untilQaWorks, untilWaiting,
 } from './helpers/qa-card.mjs';
 import { longCall, MINUTE, SAYS_WORKING } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
@@ -95,21 +95,15 @@ describe('a passed run', { concurrency: 1 }, () => {
 });
 
 describe('a failed run', { concurrency: 1 }, () => {
-  test('Blocks the card with the failed test, and Ready tests again what was fixed meanwhile', async () => {
+  test('names the failed test, and the card tests again what was fixed meanwhile', async () => {
     const t = await projectToTest({ files: { '.claude/temper.md': '- Install: cp clicks.txt installed.txt\n- Gates: none\n' } });
     const isInstalledAgain = { sh: 'cmp clicks.txt installed.txt' };
     script(t, { 'KAN-5 qa card': [fails(t), passes(t, { before: [isInstalledAgain] })] });
-    await pollUntil(t, () => isBlocked(t), 'the failed run');
-    const [needsYou] = t.needsYou('qa');
-    assert.ok(needsYou.includes('**What happened:** Run 1 failed: 1 of 1 tests did not pass:\n```text\n' +
-      'J1: A click is counted: failed at step 2. Expected: example.com opens. Saw: `clicks: 0`\n```\n' +
-      '**Built so far:** 2 of 2 tickets of this project are Done.'), needsYou);
-    assert.ok(needsYou.includes(choiceText('B', 'Fix it on the project branch',
-      [`Fix it on ${PROJECT}, and push it`, 'Move this card to Ready'], 'temper runs all tests of this card again.')), needsYou);
+    await untilWaiting(t, 1);
     const [firstRun] = runsOn(t);
     assert.match(firstRun, /\| J1: A click is counted \| fail \| step 2 \| example\.com opens \| `clicks: 0` \|[^]*Screenshots: j1-step-2\.png/);
     pushProduct(t, 2);
-    await t.move('qa', 'Ready');
+    await finishMadeCards(t);
     await pollUntil(t, () => isDone(t), 'the second run');
     const [first, second, ...others] = runsOn(t);
     assert.deepEqual([first, others, qaSessions(t)], [firstRun, [], 2]);
@@ -119,18 +113,10 @@ describe('a failed run', { concurrency: 1 }, () => {
     assert.deepEqual(noted(t).map((text) => text.split('\n')[0]), ['clicks: 1', 'clicks: 2']);
   });
 
-  test('of the docs alone fails too', async () => {
-    const t = await projectToTest();
-    script(t, { 'KAN-5 qa card': passes(t, { docs: 'fail — README.md names no command' }) });
-    await pollUntil(t, () => isBlocked(t), 'the failed run');
-    assert.match(runsOn(t)[0], /\| J1: [^|]+\| pass \|[^]*\| The docs \| fail \| +\| +\| README\.md names no command \|/);
-    assert.match(t.needsYou('qa')[0], /Run 1 failed: the docs are wrong/);
-  });
-
   test('shows no secret that QA saw, also where the text is cut', async () => {
     const t = await projectToTest();
     script(t, { 'KAN-5 qa card': fails(t, { saw: `${'x'.repeat(290)}${BOT_PASSWORD}` }) });
-    await pollUntil(t, () => isBlocked(t), 'the failed run');
+    await untilWaiting(t, 1);
     const said = t.comments('qa').join('\n');
     assert.match(runsOn(t)[0], /x\*\*\*/);
     assert.equal(said.includes(BOT_PASSWORD.slice(0, 9)), false, said);

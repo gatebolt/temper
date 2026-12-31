@@ -4,7 +4,9 @@ import { continueStory } from '../team/card-ticket.ts';
 import { runsIn, type Run } from '../team/core/project/run-table.ts';
 import { doneSoFar } from '../team/core/project/tree-questions.ts';
 import { temperStopped } from '../team/core/ticket/story-changes.ts';
-import { endOfRun, moveAfterRun, sayRunPassed } from '../team/e2e-run.ts';
+import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
+import { endOfRun, moveAfterRun, sayRunEnded } from '../team/e2e-run.ts';
+import { testsOnCards } from '../team/e2e-tests.ts';
 import { lastMoveAt } from '../team/moved-on.ts';
 import { clearRun } from '../team/one-role-runs.ts';
 import { botId } from '../team/restored-card.ts';
@@ -65,14 +67,26 @@ async function runToSettle(o: CycleOptions, { board }: Ctx, card: Card): Promise
 }
 
 async function settleRun(o: CycleOptions, ctx: Ctx, card: Card, run: Run): Promise<void> {
-  const end = await endOfRun(o, ctx, card, run);
+  const tests = await testsOnCards(o, ctx, card);
+  const end = await endOfRun(o, ctx, card, { run, tests: 'refused' in tests ? [] : tests });
   // The user may have moved it since the board was read.
   if ((await ctx.board.columnOf(card.id)) !== card.column) return;
   if (end.kind === 'ask') {
     await continueStory(o, ctx.board, card, temperStopped('and the card waits for you'));
-    return block(o, ctx, card, { ...end.needs, built: doneSoFar(card, ctx.cards) });
+    return askAbout(o, ctx, card, { ...end.needs, built: doneSoFar(card, ctx.cards) });
   }
-  await continueStory(o, ctx.board, card, sayRunPassed(run, end));
-  await moveAfterRun(o, ctx, card, end);
+  await continueStory(o, ctx.board, card, sayRunEnded(run, end));
+  // A branch that is left there after the move would look like a run that stopped.
   clearRun(o, ctx, card);
+  await moveAfterRun(o, ctx, card, end);
+}
+
+async function askAbout(o: CycleOptions, ctx: Ctx, card: Card, needs: NeedsYou): Promise<void> {
+  try {
+    await block(o, ctx, card, needs);
+  } catch (err) {
+    // Kaneo may have moved the card without an answer, and nothing would ask the question then.
+    if ((await ctx.board.columnOf(card.id)) !== COLUMN.blocked) throw err;
+    await block(o, ctx, card, needs);
+  }
 }

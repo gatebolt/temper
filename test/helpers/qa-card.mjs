@@ -8,7 +8,7 @@ import { push } from './finished-project.mjs';
 import { session } from './fix-sessions.mjs';
 import { kill, pullRequests, rolesThatRan } from './team-watcher.mjs';
 import { waitFor } from './wait-for.mjs';
-import { fake, git, project, sessionTickets, setup } from './watch-setup.mjs';
+import { fake, git, project, sessionTickets, setup, testsNaming } from './watch-setup.mjs';
 
 export const PROJECT = 'project/KAN-1-ship-it';
 export const QA_SLUG = 'kan-5-test-the-epic';
@@ -77,11 +77,46 @@ const qaReport = (lines, { result, docs = 'pass — README.md describes it', scr
 export const passes = (t, { ids = ['J1'], before = [], docs } = {}) => session(notes(t), ...before, bash(TRY),
   qaReport(stepsOf(ids).map((id) => `${id} pass — ran \`${TRY}\` — ${SAW}`), { result: docs === undefined ? 'pass' : 'fail', docs }));
 
-// J1 fails at its second step.
-export function fails(t, { saw = '`clicks: 0`', slug = QA_SLUG } = {}) {
-  const shot = `.scratch/${slug}/qa/j1-step-2.png`;
-  const lines = [`J1.1 pass — ran \`${TRY}\` — ${SAW}`, `J1.2 fail — ran \`${TRY}\` — saw ${saw}`, 'J1.3 not-run — J1.2'];
-  return session(notes(t), bash(TRY), writeFile(shot, 'a picture'), qaReport(lines, { result: 'fail', screenshots: `\n- ${shot}` }));
+// Each of `failed` fails at its second step, and the others of `ids` pass.
+export function fails(t, { saw = '`clicks: 0`', slug = QA_SLUG, failed = ['J1'], ids = failed, docs } = {}) {
+  const shots = failed.map((id) => `.scratch/${slug}/qa/${id.toLowerCase()}-step-2.png`);
+  const linesOf = (id) => (failed.includes(id)
+    ? [`${id}.1 pass — ran \`${TRY}\` — ${SAW}`, `${id}.2 fail — ran \`${TRY}\` — saw ${saw}`, `${id}.3 not-run — ${id}.2`]
+    : stepsOf([id]).map((step) => `${step} pass — ran \`${TRY}\` — ${SAW}`));
+  return session(notes(t), bash(TRY), ...shots.map((shot) => writeFile(shot, 'a picture')),
+    qaReport(ids.flatMap(linesOf), { result: 'fail', docs, screenshots: shots.map((shot) => `\n- ${shot}`).join('') }));
+}
+
+// A QA card with the tests J1, J2 and so on, each with a title of its own.
+export const testsTitled = (...titles) => {
+  const [heading, one] = testsNaming(['KAN-3', 'KAN-4']).split('### J1: A click is counted');
+  return [heading.trim(), ...titles.map((title, index) => `### J${index + 1}: ${title}${one}`)].join('\n\n');
+};
+
+// The cards that temper made, oldest first. A test can use the ticket of each as its key.
+export function madeCards(t) {
+  const { tasks, relations } = fake.state;
+  const made = tasks.filter(({ title }) => /^(?:Bug: |Put the docs right )/.test(title));
+  return made.map((task) => {
+    const ticket = `KAN-${task.number}`;
+    t.tasks[ticket] = Object.assign(task, { projectId: t.kan.project.id });
+    const parent = relations.find(({ relationType, targetTaskId }) => relationType === 'subtask' && targetTaskId === task.id);
+    const blocks = relations.filter(({ relationType, sourceTaskId }) => relationType === 'blocks' && sourceTaskId === task.id);
+    return {
+      ticket, title: task.title, description: task.description, column: t.columnNow(ticket), labels: t.labelsNow(ticket).sort(),
+      parentId: parent?.sourceTaskId ?? null, blocks: blocks.map(({ targetTaskId }) => targetTaskId),
+    };
+  });
+}
+
+// Until the QA card waits for the cards of that failed run. Nobody has started on them yet.
+export async function untilWaiting(t, runs, key = 'qa') {
+  await pollThrough(t, () => runsOn(t, key).length === runs && t.columnNow(key) === 'Ready' && isLetGo(t), `run ${runs} to fail`);
+  return madeCards(t);
+}
+
+export async function finishMadeCards(t) {
+  for (const { ticket, column } of madeCards(t)) if (column !== 'Done') await t.move(ticket, 'Done');
 }
 
 export const isComment = (init, text) => init?.method === 'POST' && String(init.body).includes(text);
@@ -89,10 +124,10 @@ export const isMoveOf = (t, key, url, init) => init?.method === 'PUT' && String(
 export const noAnswer = () => { throw new TypeError('ECONNREFUSED'); };
 
 // Once the run is on the card, Kaneo does not take the move, until temper is killed.
-export async function killBeforeTheMove(t, key = 'qa') {
+export async function killBeforeTheMove(t, key = 'qa', runs = 1) {
   t.fetch = (url, init) =>
-    (isMoveOf(t, key, url, init) && runsOn(t, key).length > 0 ? noAnswer() : globalThis.fetch(url, init));
-  await pollThrough(t, () => runsOn(t, key).length > 0, 'the run on the card');
+    (isMoveOf(t, key, url, init) && runsOn(t, key).length >= runs ? noAnswer() : globalThis.fetch(url, init));
+  await pollThrough(t, () => runsOn(t, key).length >= runs, 'the run on the card');
   await polls(t, 1).catch(() => {});
   await kill(t);
   t.fetch = globalThis.fetch;
