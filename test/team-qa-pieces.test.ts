@@ -22,8 +22,8 @@ type Case = [what: string, named: string, call: string, exit?: LoggedExit];
 const SHOWN: Case[] = [
   ['behind the folder', `${X}; ${EXIT}`, `cd /w/tem-19; ${X}; ${EXIT}; npx greet --tally; ${EXIT}`],
   ['with a folder that the call went to in another way', `cd /w && ${X}`, `cd /w; ${X}; ${EXIT}`],
-  ['on a line of its own', X, `mkdir -p a b\nnpx greet Bob; ${EXIT}\n${X}; ${EXIT}\nnpx greet`, 'failed'],
-  ['last, with an error code', 'npx greet', `${X}; ${EXIT}; npx greet`, 'failed'],
+  ['on a line of its own', X, `mkdir -p a b\nnpx greet Bob; ${EXIT}\n${X}; ${EXIT}\nnpx greet Eve`],
+  ['with an error code that the call shows', `npx greet; ${EXIT}`, `${X}; ${EXIT}; npx greet; ${EXIT}`],
   ['without its file', `${X}; ${EXIT}`, `${X} > $d/c1.txt 2>&1; ${EXIT} >> "$d/c1.txt"; cat $d/c1.txt`],
   ['without its 2>&1', X, `${X} 2>&1; ${EXIT}`],
   ['without the mkdir', `d=qa; ${X} > $d/a.txt; cat $d/a.txt`, `d=qa; mkdir -p $d; ${X} > $d/a.txt; cat $d/a.txt`],
@@ -32,7 +32,6 @@ const SHOWN: Case[] = [
   ['after an exit in a text', X, `echo exit "exit 1"; ${X}`],
   ['in a chain that passed', X, `npm ci && ${X} && echo ok`],
   ['after a folder, a value and a mkdir in its chain', X, `cd /w && d="a b" && mkdir -p $d && ${X}; ${EXIT}`],
-  ['before a pattern in a call that failed', X, `cd /w; ${X}; grep -c a .scratch/*/b`, 'failed'],
   ['after a pattern and a heading in a call that passed', X, `echo === a ===; ls qa/*; ${X}; ${EXIT}`],
   ['after && and a line break', X, `cd /w &&\n  ${X};\n${EXIT}`],
   ['with output to nowhere, as the name says', `${X} 2>/dev/null`, `${X} 2>/dev/null; ${EXIT}`],
@@ -71,19 +70,21 @@ for (const [what, named, call, exit] of NOT_SPLIT)
   });
 
 const NOT_SHOWN: Case[] = [
-  ['in a call that zsh gave up at a pattern', X, `echo a?b; ${X}`, 'failed'],
-  ['in a call that zsh gave up at a home folder', X, `echo ~nobody-here; ${X}`, 'failed'],
+  ['in a call that failed later on', X, `${X}; npm test`, 'failed'],
+  ['last, in a call that failed', 'npx greet', `${X}; ${EXIT}; npx greet`, 'failed'],
+  ['in a call at which zsh gave up', X, `npm test; status=$?; ${X}; echo $status`, 'failed'],
+  ['in a call that no shell can read', X, `${X}; done`, 'failed'],
   ['after bye, which ends zsh', X, `bye; ${X}`],
-  ['after shopt, which can make bash give up', X, `shopt -s failglob; ${X}`],
-  ['in a call that no shell can read: a lone ]]', X, `${X}; ]]`, 'failed'],
   ['in a text with an escaped quote', X, `echo $'a\\'; ${X}; b' "'"`],
   ['after an exit in a variable', X, `a=exit; $a; ${X}`],
   ['after an exit in quotes', X, `"exit" 0; ${X}`],
   ['after an exit behind a redirection', X, `2>&1 exit 0; ${X}`],
+  ['after an exit behind &>', X, `&> a.txt exit 0; ${X}`],
+  ['after an exit behind time -p', X, `time -p exit 0; ${X}`],
+  ['after an exit behind -, as zsh has it', X, `- exit; ${X}`],
+  ['after set -n, which only reads', X, `set -n; ${X}`],
   ['after an exit behind a value', X, `A=1 exit 0; ${X}`],
   ['after an exit behind a longer value', X, `A+=1 B[0]=2 exit 0; ${X}`],
-  ['in a call that no shell can read: ;&>', X, `${X};&> a.txt echo b`, 'failed'],
-  ['after shift, which can make bash give up', X, `shift a; ${X}`, 'failed'],
   ['in a pipe', X, `${X} | tail; ${EXIT}`],
   ['at the end of a pipe', X, `echo a | ${X}; ${EXIT}`],
   ['at the end of a pipe over two lines', X, `echo a |\n${X}\n${EXIT}`],
@@ -127,28 +128,11 @@ const NOT_SHOWN: Case[] = [
   ['after an exit in { }', X, `[ -f a ] || { echo no; exit 1; }\n${X}`],
   ['after return', X, `return; ${X}`],
   ['after exec', X, `exec npm ci; ${X}`],
-  ['after break, at which zsh stops', X, `break; ${X}`],
   ['after set -e', X, `set -euo pipefail; npm ci; ${X}`],
   ['after a chain that may have stopped', X, `npm ci && ${X}; ${EXIT}`],
   ['after a value from a command that may have failed', X, `a=$(npm ci) && ${X}; ${EXIT}`],
   ['after a value from a command in quotes', X, `a="$(npm ci)" && ${X}; ${EXIT}`],
   ['after a pipe that starts with cd', X, `cd a | npm ci && ${X}; ${EXIT}`],
-  ['in a chain that failed', X, `npm ci && ${X}`, 'failed'],
-  ['in a call that zsh gave up', X, `echo === a ===; ${X}`, 'failed'],
-  ['in a call that stopped at a missing value', X, `echo "\${a:?none}"; ${X}`, 'failed'],
-  ['in a call that stopped at a bad sum', X, `echo $((1/0)); ${X}`, 'failed'],
-  ['in a call that a sourced file may have ended', X, `. ./env.sh; ${X}`, 'failed'],
-  ['in a call that no shell can read: brackets', X, `${X}; echo a (b)`, 'failed'],
-  ['in a call that no shell can read: nothing between ;', X, `${X}; ; echo a`, 'failed'],
-  ['in a call that no shell can read: & before ;', X, `echo a &; ${X}`, 'failed'],
-  ['in a call that no shell can read: an open quote', X, `${X}; echo "a`, 'failed'],
-  ['in a call that no shell can read: an open block', X, `${X}; if a; then b`, 'failed'],
-  ['in a call that no shell can read: a lone done', X, `${X}; done`, 'failed'],
-  ['in a call that no shell can read: a lone then', X, `${X}; then echo a`, 'failed'],
-  ['in a call that no shell can read: an open chain', X, `${X}; echo a &&`, 'failed'],
-  ['in a call that no shell can read: no file after >', X, `${X}; echo a >`, 'failed'],
-  ['in a call that no shell can read: two joints', X, `${X}; true || && echo a`, 'failed'],
-  ['in a call that no shell can read: an open pipe', X, `${X}; echo a |`, 'failed'],
   ['with a value put in by a loop', 'npx greet Ada', 'for a in Ada Bob; do npx greet $a; done'],
   ['in a call that timed out', X, `${X}; sleep 100`, 'timed-out'],
   ['in a call that was cut off', X, `${X}; sleep 100`, 'no-result'],
@@ -174,7 +158,12 @@ test('a piece that nobody saw end is refused with the reason', () => {
   assert.match(refusalOf('pass', X, `${X}; sleep 100`, 'timed-out') ?? 'accepted', /nobody saw `npx greet Ada` end/);
 });
 
-test('a piece that may not have been reached is refused with the whole call', () => {
-  const call = `npm ci && ${X}; ${EXIT}`;
-  assert.ok(refusalOf('pass', X, call)?.includes(`but "${call}" is: when you judged by that, name the whole call`));
-});
+for (const [what, call, exit] of [
+  ['may not have been reached', `npm ci && ${X}; ${EXIT}`, 'passed'],
+  ['ran in a call that failed', `${X}; npm test`, 'failed'],
+] as const)
+  test(`a piece that ${what} is refused with both ways on: the whole call, or the command alone`, () => {
+    const waysOn = `but "${call}" is: when you judged by that, name the whole call exactly as you gave it to Bash, or run \`${X}\` now in a call of its own`;
+    assert.ok(refusalOf('pass', X, call, exit)?.endsWith(waysOn));
+    assert.equal(refusalOf('pass', call, call, exit), null);
+  });

@@ -1,27 +1,24 @@
+import type { LoggedExit } from './logged-commands.ts';
 import { commandInFolder } from './own-result.ts';
 
 type Statement = { text: string; masked: string; startsChain: boolean };
-// `mayBeCutOff`: when the call failed, zsh can have given up before it.
-export type Piece = { isReached: boolean; isInLastChain: boolean; mayBeCutOff: boolean };
+export type Piece = { call: readonly Statement[]; start: number };
 
 const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g;
 const RUNS_IN_QUOTES = /^"[\s\S]*(?:`|\$[({])/;
-const JOINED_REDIRECTION = /\d*[<>]&/g;
+const JOINED_REDIRECTION = /\d*[<>]&|&>>?/g;
 const UNUSUAL_SIGN = /[\\`(){}&]|\|\||<<|\$'|(?:^|[ \t\n;|&])#/;
-const ZSH_CAN_GIVE_UP = /\*|\[(?![ \t])|(?<!\$)\?|(?:^|[ \t])(?:=[^ \t]|~\w)/;
 const UNUSUAL_COMMANDS = [
-  'if then elif else fi for foreach while until repeat select do done end case esac function coproc',
-  'exit return break continue bye logout suspend exec set setopt shopt emulate ulimit trap timeout gtimeout',
-  'eval source command builtin noglob nocorrect readonly declare typeset local export integer float unset alias',
-  'shift history \\. ! \\[\\[ \\]\\]',
+  'if for while until select repeat function exit return bye exec set setopt emulate trap timeout gtimeout',
+  'eval source command builtin noglob nocorrect \\. - ! \\[\\[',
 ].flatMap((words) => words.split(' '));
-const VALUE_OR_TIME = '(?:\\w+(?:\\[\\S*\\])?\\+?=\\S*|time)[ \\t]+';
-const HIDDEN_NAME = '[^ \\t\\n=;|&]*["\'$<>]';
+const VALUE_OR_TIME = '(?:\\w+(?:\\[\\S*\\])?\\+?=\\S*|time(?:[ \\t]+-p)?)[ \\t]+';
+const HIDDEN_NAME = '&?[^ \\t\\n=;|&]*["\'$<>]';
 const UNUSUAL_COMMAND = new RegExp(
   `(?:^|[;\\n|]|&&)[ \\t]*(?:${VALUE_OR_TIME})*(?:${HIDDEN_NAME}|(?:${UNUSUAL_COMMANDS.join('|')})(?=[ \\t\\n;|&<>]|$))`,
 );
 const JOINT = /&&[ \t\n]*|;[ \t]*\n[ \t\n]*|;|\n[ \t\n]*/g;
-const LACKS_A_WORD = /^\||[|<>]$|[|<>][ \t]+[|<>]/;
+const EMPTY_OR_OPEN_PIPE = /^$|\|$/;
 const OUTER_BLANKS = /^[ \t\n]+|[ \t\n]*;?[ \t\n]*$/g;
 const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 const TO_FILES = /(?:[ \t]+(?:2>&1|\d?>>?[ \t]*(?!["']?\/dev\/)(?:"[^"]*"|'[^']*'|[^\s"'&;|<>]+)))+$/;
@@ -36,16 +33,17 @@ export function piecesOf(written: string, logged: string): Piece[] {
   const kept = namesMkdir ? call : call.filter(({ masked }) => !MKDIR.test(masked));
   if (named.length === 0) return [];
   return kept.flatMap((first, index) => {
-    if (!isNamedBy(named, kept.slice(index, index + named.length))) return [];
-    const start = call.indexOf(first);
-    const before = call.slice(0, start);
-    const chainStart = call.findLastIndex(({ startsChain }, at) => at <= start && startsChain);
-    return {
-      isReached: before.slice(chainStart).every(({ masked }) => SETUP.test(masked)),
-      mayBeCutOff: before.some(({ masked }) => ZSH_CAN_GIVE_UP.test(masked)),
-      isInLastChain: !call.slice(start + 1).some(({ startsChain }) => startsChain),
-    };
+    const isNamed = isNamedBy(named, kept.slice(index, index + named.length));
+    return isNamed ? [{ call, start: call.indexOf(first) }] : [];
   });
+}
+
+// A shell can give up in the middle of a call for many reasons, but then the call never passes.
+export function wasReached({ call, start }: Piece, exit: LoggedExit): boolean {
+  if (exit !== 'passed') return false;
+  const chainStart = call.findLastIndex(({ startsChain }, at) => at <= start && startsChain);
+  const isInLastChain = !call.slice(start + 1).some(({ startsChain }) => startsChain);
+  return isInLastChain || call.slice(chainStart, start).every(({ masked }) => SETUP.test(masked));
 }
 
 // Empty for a call that is not plain. A shell may never run a statement of it, or refuse it as a whole.
@@ -55,11 +53,9 @@ function statementsOf(call: string): Statement[] {
     RUNS_IN_QUOTES.test(quoted) ? quoted : `${quoted[0]}${'q'.repeat(quoted.length - 2)}${quoted[0]}`,
   );
   const masked = withoutQuoted.replace(JOINED_REDIRECTION, (found) => 'q'.repeat(found.length));
-  const hasOpenQuote = /["']/.test(text.replace(QUOTED, ''));
-  const signs = masked.replaceAll('&&', ';;');
-  if (hasOpenQuote || UNUSUAL_SIGN.test(signs) || UNUSUAL_COMMAND.test(withoutQuoted)) return [];
+  if (UNUSUAL_SIGN.test(masked.replaceAll('&&', ';;')) || UNUSUAL_COMMAND.test(withoutQuoted)) return [];
   const statements = splitAtJoints(text, masked);
-  return statements.some((one) => one.masked === '' || LACKS_A_WORD.test(one.masked)) ? [] : statements;
+  return statements.some((one) => EMPTY_OR_OPEN_PIPE.test(one.masked)) ? [] : statements;
 }
 
 function splitAtJoints(text: string, masked: string): Statement[] {

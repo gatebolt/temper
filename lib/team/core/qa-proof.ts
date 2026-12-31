@@ -3,7 +3,7 @@ import { itemsOf } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { endedWithCode } from './logged-commands.ts';
 import { endsInBackground, isSameApartFromFolder, mentions } from './own-result.ts';
-import { piecesOf } from './plain-call.ts';
+import { piecesOf, wasReached } from './plain-call.ts';
 import * as refusals from './proof-refusals.ts';
 import { fitsInLine, qaLines, type SeenLine } from './qa-lines.ts';
 import type { DoneHandoff, Refusal } from './types.ts';
@@ -36,11 +36,7 @@ const wasSeenToEnd = (run: Run): boolean =>
 
 function isShownByPiece(command: string, result: SeenLine['result'], run: Run): boolean {
   const pieces = piecesOf(command, run.command);
-  if (result === 'fail') return pieces.length > 0;
-  const ran = pieces.some(({ isReached, isInLastChain, mayBeCutOff }) =>
-    run.exit === 'passed' ? isReached || isInLastChain : isReached && !mayBeCutOff,
-  );
-  return ran && wasSeenToEnd(run);
+  return result === 'fail' ? pieces.length > 0 : pieces.some((piece) => wasReached(piece, run.exit));
 }
 
 function commandProblem({ id, result }: SeenLine, command: string, evidence: SeenEvidence): string | null {
