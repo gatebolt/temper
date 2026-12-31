@@ -1116,8 +1116,9 @@ Improvement or a Chore:
    goes to a task, or to the Tech writer when only docs can meet it.
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs, and meets the criteria that the plan gives them. It fixes
-   what the card made wrong without asking, and asks before a large rewrite would replace your
-   project's own text that is still right.
+   what the card made wrong without asking. It asks before a large rewrite would replace your
+   project's own text that is still right. It also asks when it can't tell whether that text is
+   your project's.
 5. temper merges the newest main into the branch.
 6. QA tries the product against each criterion. For each one it names what it ran and what
    it saw, and temper checks in the session's log that it ran.

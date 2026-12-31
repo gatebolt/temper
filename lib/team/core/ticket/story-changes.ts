@@ -124,13 +124,13 @@ export function roundEndInWords(worker: string, note: Note | null, result: Sessi
   if (handoff?.kind === 'done' && note?.reason === 'question') {
     return `${who} answered ${askerInWords(note)}: ${asPlainText(answerIn(handoff).answer)}`;
   }
-  return `${who}: ${resultInWords(result)}`;
+  return `${who}: ${resultInWords(result, asPlainText)}`;
 }
 
-export function resultInWords(result: SessionResult): string {
+export function resultInWords(result: SessionResult, writePage = (words: string) => words): string {
   switch (result.kind) {
     case 'accepted':
-      return acceptedInWords(result.handoff);
+      return acceptedInWords(result.handoff, writePage);
     case 'refused':
       return 'its report was refused';
     case 'no-handoff':
@@ -144,14 +144,17 @@ export function resultInWords(result: SessionResult): string {
   }
 }
 
-function acceptedInWords(handoff: Extract<SessionResult, { kind: 'accepted' }>['handoff']): string {
+function acceptedInWords(
+  handoff: Extract<SessionResult, { kind: 'accepted' }>['handoff'],
+  writePage: (words: string) => string,
+): string {
   const { kind, summary } = handoff;
-  if (kind === 'done') return doneInWords(handoff);
+  if (kind === 'done') return doneInWords(handoff, writePage);
   return kind === 'question' ? `asked a question: ${summary}` : `got stuck: ${summary}`;
 }
 
-function doneInWords(handoff: DoneHandoff): string {
-  const pages = rewrittenPagesIn(handoff).map(rewrittenInWords);
+function doneInWords(handoff: DoneHandoff, writePage: (words: string) => string): string {
+  const pages = rewrittenPagesIn(handoff).map((page) => writePage(rewrittenInWords(page)));
   if (pages.length === 0) return handoff.summary;
   return [asSentence(handoff.summary), PAGES_REWRITTEN, ...pages].join(' ');
 }
