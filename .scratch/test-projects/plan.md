@@ -208,6 +208,22 @@ Worktree `.claude/worktrees/test-projects`, branch `feat/TEMPER-110-test-project
 
 ## Where it stands
 
+**2026-12-31, after session 5:** tasks 7 and 8 of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 6** (tasks 9 and 10, each starting with the attack on its design).
+
+- **Before task 7:** `lib/land.ts` is split (130 lines; `clone-worktrees`, `pr-line`, `push-ticket`, `land-gates`, `land-run`, `not-landed` beside it), and names that said main for any base say base (`gatesOnBase` and so on).
+- **Task 7:** QA's lines are read in `lib/team/core/qa-lines.ts` and checked against the log in `core/qa-proof.ts`, not as `CommandProof`s. A pass needs a run that ended by itself, or a file written since the round began; a fail needs only a run in the log.
+- **Task 8:** came out at over twice the plan's lines, and was built as 8a (pure) and 8b (running). The corrected design is in `design-corrections.md`, "Task 8".
+- **For task 9:**
+  - Replace only `afterFailedRun` in `lib/team/e2e-run.ts`; it is called in the running watcher and after a restart. Today it Blocks the QA card with the failed tests.
+  - Write a run's comment again with `textsOfRun`, always with the same `room`. A ticket cell is kept within `ROOM_FOR_TICKET` by the writer.
+  - Failed docs are a row of the run with the id `docs`: that row gives the docs Chore.
+  - Minor findings 68 (a failed run settled after a restart) and 72 (STATUS says "passed" for every move) are on its path, and 49 (`makeCardOnce` with another column).
+- **For task 10:** a ticket that the user adds after the last QA card is Done brings that card back (S1 of pull request 1). `endOfRun` already sends it to Ready when a card beside it isn't Done.
+- **For task 11:** the README and `commands/project.md` still say that temper can't run a QA card.
+- **For the live test:** look at how Kaneo shows a run's table in a comment; that has never been seen in a real Kaneo.
+- **Evals for the final session:** the changed QA cases (`qa-pass`, `qa-fail`, `qa-broken-docs`), and the new `qa-long-run`, `qa-result-not-seen` and `qa-e2e-card`. None has been run with Claude yet.
+- **CI:** 118 test jobs, fitted over two runs (`fit/fit-new.mjs`). `ci-fail.sh <job id>` shows why a job is red.
+
 **2026-12-30, pull request 1 merged** by the user as 84ea65d1 (#78). This worktree is pull request 2. **Next: session 5** (see "Pull request 2, once the user has merged the first"). The notes below, from after session 4, still hold.
 
 **2026-12-30, after session 4:** pull request 1 is finished: reviewed, live-tested on both boxes, CI green, and ready for the user to merge (https://github.com/gatebolt/temper/pull/78). The chain stops here. **Next: the user merges, then pull request 2** in a new worktree from `main` (see "Pull request 2, once the user has merged the first").
@@ -490,7 +506,7 @@ test('Kaneo made the card and failed: the next poll finds it by its first line a
   - each command becomes a `CommandProof` with `mustExit: 'any'`, checked against the session's log as for other roles
 - Removes: `QaLevel`, the key `level`, the note `qa-level` and `<n>` in `QA level <n> failed:`, which becomes `QA failed:`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('a pass without what was run or looked at is refused, and the refusal shows the right line')
@@ -501,10 +517,10 @@ test('stuck and question reports are never read as pass or fail')               
 test('no text that QA gets has the word "level"')                                 // TEMPER-150, old bug 21
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The brief says: run every step in full, however long it takes. A result you did not see is not a pass: it fails, or you ask. A long command runs in the foreground with a timeout that fits it.
-- [ ] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): let QA pass only what it ran and saw`. Push, and open the draft of pull request 2.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** The brief says: run every step in full, however long it takes. A result you did not see is not a pass: it fails, or you ask. A long command runs in the foreground with a timeout that fits it.
+- [x] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): let QA pass only what it ran and saw`. Push, and open the draft of pull request 2.
 
 ### Task 8: A QA card runs
 
@@ -521,7 +537,7 @@ test('no text that QA gets has the word "level"')                               
   - `runComments(run: Run, room: number): string[]`: one comment, or several when it is over `room`, headed `## Run 1: failed` and `## Run 1: failed (part 2 of 2)`; a cell is cut at 300 characters, as QA's whole report is attached anyway
   - `runsIn(comments: readonly Comment[], botId: string): Run[]`, oldest first; a run with a part missing is not a run yet
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('it writes the table of decision 6, and reads back what it wrote')
@@ -545,10 +561,10 @@ test('a quiet QA on a QA card is looked at like any role')                      
 test('the user edits a test while QA runs: the run counts for the text it started with, and the card says so')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The run's comment is written before the card moves. Before it is posted, the card's comments are read for one of the same run. A QA card in In Progress whose newest run has no missing cell is finished without a session.
-- [ ] **Step 4: Run the changed test files once.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): run an epic's e2e test on its qa card`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** The run's comment is written before the card moves. Before it is posted, the card's comments are read for one of the same run. A QA card in In Progress whose newest run has no missing cell is finished without a session.
+- [x] **Step 4: Run the changed test files once.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): run an epic's e2e test on its qa card`. Push.
 
 ### Task 9: A failed test becomes a Bug card, two tries, then the user
 

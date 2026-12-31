@@ -147,3 +147,5 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 70 | 8b | `lib/team/closing.ts`, `builtOfCard` | It goes by one list of cards where the rest of the run puts two together: the count in NEEDS YOU can be one off | |
 | 71 | 8b | `lib/team/closing.ts` | "0 of 0 tickets of this Epic are Done" for a QA card outside any project | |
 | 72 | 8b | `lib/team/e2e-run.ts` | **For task 9:** STATUS says "the e2e tests passed" for every move; a move after a failed run needs its own words | |
+| 73 | 8b | `lib/team/e2e-run.ts`, `closing.ts` | Kaneo moved the QA card to Done and failed on that move's comment; then `temper stop` (or a refusal for good) moves it from Done to Blocked. It costs a second run. A fix needs a new kind of ending in three files | |
+| 74 | 8b | `lib/watch/settle-runs.ts` | Giving up on a run that Kaneo keeps refusing (5 failures, 15 minutes) is kept in memory only: after a restart, with the late ticket Done by then, the old run counts again | |
