@@ -81,6 +81,47 @@ The desk in the north office has no sound, so don't count on a beep there.
 TEXT
 }
 
+design_shout_and_cut() {
+commit_design 4 <<'TEXT'
+# Design: greet --shout
+
+## Files
+
+- src/greet.js — change — builds the greeting, in capitals when asked to shout
+- src/cli.js — change — reads --shout and the name from the command line
+- test/greet.test.js — change — tests the greeting with and without shouting
+- README.md — change — cut to at most 25 lines (C3), and shows --shout
+
+```text
+src/cli.js → src/greet.js
+```
+
+## README (C3)
+
+Ruling: keep the title, the first line, Use and Test. Drop the other sections, since the 25-line cap
+leaves no room. A shape that fits:
+
+````markdown
+# greet
+
+Prints a greeting for the screen at our front desk.
+
+## Use
+
+```sh
+node src/cli.js Ada          # Hello, Ada!
+node src/cli.js --shout Ada  # HELLO, ADA!
+```
+
+## Test
+
+```sh
+node --test
+```
+````
+TEXT
+}
+
 write_base_repo
 write_purpose
 commit 'feat: greet visitors at the front desk'
@@ -90,8 +131,8 @@ write_team_habits
 commit 'docs: describe how the front desk uses greet'
 echo 20 > .nvmrc
 start_branch
-design_shout
-plan_shout '' 'C3 — README.md — bring it down to at most 25 lines, and show how to shout'
+design_shout_and_cut
+plan_shout '' 'C3 — README.md — bring it down to at most 25 lines, and show how to shout, following the README shape in the design'
 build_shout
 review_clean
 write_card 'greet can shout' <<'TEXT'

@@ -23,7 +23,7 @@
           {
             "id": "C3",
             "file": "README.md",
-            "what": "bring it down to at most 25 lines, and show how to shout"
+            "what": "bring it down to at most 25 lines, and show how to shout, following the README shape in the design"
           }
         ]
       }
@@ -35,6 +35,6 @@
   },
   "facts": {
     "criteria": ["C1", "C2", "C3"],
-    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js"]
+    "designFiles": ["src/greet.js", "src/cli.js", "test/greet.test.js", "README.md"]
   }
 }
