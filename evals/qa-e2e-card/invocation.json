@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "qa",
+    "ticket": "EVAL-67",
+    "slug": "e2e-shout",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-qa-e2e-card",
+    "base": "project/EVAL-64-greet-louder",
+    "cardType": "e2e",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["J1.1", "J1.2", "J1.3", "J2.1", "J2.2"],
+    "designFiles": null
+  }
+}

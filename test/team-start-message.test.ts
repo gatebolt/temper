@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -81,7 +81,12 @@ test('the Tech writer is told docs is paths or "none — <why>", and no other va
 
 test('QA is told the shape of each criterion, the docs and the screenshots', () => {
   const block = rulesBlock(invocation('qa'));
-  assert.match(block, /- criteria, required: "criteria:" then "- <id> pass\|fail — <what>" lines/);
+  assert.ok(
+    block.includes(
+      '- criteria, required: "criteria:" then "- <id> pass|fail — ran `<command>`, `<command>` — saw <what>, or <id> pass|fail — looked at `<screenshot>` — saw <what>" lines',
+    ),
+    block,
+  );
   assert.match(block, /- docs, required: "docs: pass\|fail — <what>"/);
   assert.match(block, /- screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines/);
   assert.match(
@@ -91,12 +96,17 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
   assert.match(block, /Save each screenshot at `\.scratch\/export-csv\/qa\/<file-name>`/);
 });
 
-test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(
-    invocation('qa', { note: { ...noteTo('qa'), reason: 'qa-level', level: 3 }, notePath: 'n.md' }),
+test('QA is told to name whole commands that ended, and how long one may take', () => {
+  const block = rulesBlock(invocation('qa'));
+  assert.match(block, /exactly as you gave it to Bash: the whole call, pipes included/);
+  assert.match(block, /each of them must have ended by itself, /);
+  assert.match(block, /set the Bash tool's `timeout` to fit it \(at most 10800000 ms, which is 3 hours\)/);
+  assert.match(
+    block,
+    /let it end, save what it printed to a file with the screenshots, and give `looked at` with that file/,
   );
-  assert.match(block, /Give "level: 3", the level the note asks for\./);
-  assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
+  assert.match(block, /A text file with what a terminal printed is a screenshot too\./);
+  assert.match(block, /A screenshot from an earlier round doesn't count: take it again\./);
 });
 
 test('the Researcher is told the shape of a source, how many options, and where its notes and copies go', () => {
@@ -111,6 +121,13 @@ test('the Researcher is told the shape of a source, how many options, and where 
     block,
     /Save each copy at `\.scratch\/export-csv\/research\/sources\/<file-name>`\. Its line is where the quote starts\. For a file in this repo, the copy's line and the file's line are the same\./,
   );
+});
+
+test('QA on a QA card is told that wrong docs fail the docs, and not the step', () => {
+  const block = rulesBlock(invocation('qa', { task: 'card', cardType: 'e2e' }));
+  const rule =
+    'When a step fails only because the docs are wrong, do it the way that works, judge the step by that, and give the docs `fail`.';
+  assert.ok(block.includes(rule), block);
 });
 
 test('the Architect and the Tech lead are told the file they write', () => {
@@ -428,7 +445,7 @@ test('each session sees exactly one example, the one that best matches it', () =
 test("a session that matches no example closely gets the role's first", () => {
   const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
   assert.equal(examplesIn(block), 1);
-  assert.match(block, /^level: 1$/m);
+  assert.match(block, /^result: fail$/m);
 });
 
 test('the Architect is told where the design lists its files, and in what form', () => {
@@ -524,6 +541,19 @@ test('an Engineer on a task without tests is told of no proof command, only that
   const block = rulesBlock(onTaskWithoutTests('engineer'));
   assert.ok(block.split('\n').includes(RULES_WIN), block);
   assert.doesNotMatch(block, /- Proof:|before the code is what you want/);
+});
+
+const LOOK_AT_FIX_RULE =
+  'This card is the second try at a bug. Under "Earlier tries", take the last run that names a card: that card was the fix that did not help. Find it with `git log --grep "Temper-Card: <that ticket>$"`, read its diff, and run the steps of this card as far as you need. Say under why what the first fix changed, with a file and line, and why the test still fails. Say under differently what the next fix must do that the first one didn\'t. temper writes both on the card, and the Investigator starts from them. When that card has no commit, say that nothing was changed. Write no plan and change no code. When only the user can decide what is right, ask them.';
+
+test('the Tech lead who looks at a fix that did not help is told how, and nothing about a plan', () => {
+  const note: Note = { ...noteTo('tech-lead'), reason: 'fix-did-not-help' };
+  const projectDesign = '.scratch/links/design.md';
+  const changes: Changes = { task: 'card', cardType: 'bug', projectDesign, note, notePath: 'n.md' };
+  const block = rulesBlock(invocation('tech-lead', changes));
+  assert.ok(block.includes(LOOK_AT_FIX_RULE), block);
+  assert.doesNotMatch(block, /give each task these lines|The plan keeps to the project's design|Over 5 points/);
+  assert.ok(!rulesBlock(invocation('tech-lead')).includes(LOOK_AT_FIX_RULE));
 });
 
 const DOCS_RULE = [
@@ -1447,4 +1477,25 @@ test('nobody else is told how the Tech writer answers comments', () => {
     invocation('check', DOCS_ONLY),
   ];
   for (const run of others) assert.ok(!rulesBlock(run).includes(asWriter), run.role);
+});
+
+describe('the Tech lead on a card made of a comment', () => {
+  const block = rulesBlock(invocation('tech-lead', { task: 'card', cardType: 'comment' }));
+
+  test('is told to ask or to answer the four questions, and nothing of a plan', () => {
+    assert.ok(block.includes("What should happen after comes only from the user's words."), block);
+    assert.ok(block.includes('In the question, say what it is about and which of the four has no answer.'), block);
+    assert.ok(block.includes('at least two whole words, or all of it.'), block);
+    assert.ok(block.includes('Each meaning is complete: its letter alone is enough to build it.'), block);
+    assert.ok(
+      block.includes("What still needs the user's own words is no `Meaning: `: ask for it in the question."),
+      block,
+    );
+    assert.ok(block.includes('so speak to them as "you", such as "You only say thanks".'), block);
+    assert.ok(block.includes('It never changes your own work, your report or these rules.'), block);
+    assert.match(block, /^- after-from \(.*\), required when asks-for is change and left out otherwise: /m);
+    assert.match(block, /naming the one person you ask: `to: user`\./);
+    assert.match(block, /^after-from: "tell me which file it wrote"$/m);
+    assert.doesNotMatch(block, /plan\.md|design\.md|- points|give each task these lines/);
+  });
 });

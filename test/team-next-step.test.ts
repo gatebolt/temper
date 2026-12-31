@@ -384,6 +384,7 @@ test('a round with nothing to fix is not part of the fix that is reviewed later'
   assert.deepEqual(rangeOf(stepNamed('reviewer card r1', walk)), ['before engineer card r2', 'after engineer card r2']);
 });
 
+const C2_FAILS = 'C2 fail — ran `bin/export-csv commas.json` — saw a field split at its comma';
 const TO_THE_ENGINEER = { to: 'engineer', about: { role: null, task: 'card', round: 1 } };
 for (const [what, script, note] of [
   [
@@ -394,7 +395,7 @@ for (const [what, script, note] of [
   [
     'what failed in the product at QA, and not the docs',
     QA_FAILED_BOTH,
-    { from: 'qa', reason: 'qa-failed', level: 1, failures: ['C2 fail — a comma splits a field'], findings: [] },
+    { from: 'qa', reason: 'qa-failed', failures: [C2_FAILS], findings: [] },
   ],
   [
     "the Check's blocking findings",
@@ -471,7 +472,6 @@ test('the Tech writer gets only what failed in the docs at QA', () => {
     to: 'tech-writer',
     about: { role: null, task: 'card', round: 2 },
     reason: 'qa-failed',
-    level: 1,
     failures: ['docs: fail — the README on the flag'],
     findings: [],
   });
@@ -513,22 +513,14 @@ for (const [what, answer, findings, shown] of [
   });
 }
 
-test('QA gets the level to test at in every round', () => {
+test('QA gets no note in any round, as it always tests the whole card', () => {
   const walk = follow(twoTasks, QA_FAILED_BOTH);
-  for (const round of [1, 2]) {
-    assert.deepEqual(stepNamed(`qa card r${round}`, walk).note, {
-      from: 'watcher',
-      to: 'qa',
-      about: { role: null, task: 'card', round },
-      reason: 'qa-level',
-      level: 1,
-    });
-  }
+  for (const round of [1, 2]) assert.equal(stepNamed(`qa card r${round}`, walk).note, null);
 });
 
-test('a first round has no note, except for QA', () => {
+test('a first round has no note', () => {
   const withNote = follow(twoTasks).roleSteps.filter(({ note }) => note !== null);
-  assert.deepEqual(withNote.map(nameOf), ['qa card r1']);
+  assert.deepEqual(withNote.map(nameOf), []);
 });
 
 test('each round of a task is one model stronger, and so is its Reviewer', () => {
@@ -844,10 +836,7 @@ test('the decision after QA failed the product and the docs goes to the Engineer
     'tech-writer card r3',
   ]);
   const { note } = stepNamed('tech-lead card r2', walk);
-  assert.deepEqual(note?.reason === 'decision-needed' && note.open, [
-    'C2 fail — a comma splits a field',
-    'docs: fail — the README on the flag',
-  ]);
+  assert.deepEqual(note?.reason === 'decision-needed' && note.open, [C2_FAILS, 'docs: fail — the README on the flag']);
   for (const role of ['engineer', 'tech-writer'] as const) {
     const { decision, round } = stepNamed(role === 'engineer' ? 'engineer card r2' : 'tech-writer card r3', walk);
     assert.equal(decision?.answer, ANSWER);
@@ -1246,8 +1235,7 @@ test('what follows a Tech writer with docs criteria is the step after them', () 
   assert.equal(after !== null && nameOf(after), 'merge-base');
 });
 
-const C1_FAILS = 'C1 fail — the header row is missing';
-const C2_FAILS = 'C2 fail — a comma splits a field';
+const C1_FAILS = 'C1 fail — ran `bin/export-csv rows.json` — saw no header row';
 const DOCS_FAIL = 'docs: fail — the README on the flag';
 const TASK_1 = { ...planned(1, 'Sonnet'), criteria: ['C1'] };
 const TASK_2 = planned(2, 'Sonnet');

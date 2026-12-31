@@ -16,14 +16,13 @@ and it runs anywhere, macOS included.
 
 **What temper builds today.** A single Story, Improvement, Bug or Chore, and a
 whole tree. After a tree's "go" the Architect designs the project. Then the team
-builds it ticket by ticket on the project's own branch, and temper opens one pull
-request to main for all of it. Two cards it can't do yet: the watcher moves a
-Spike to Blocked until TEMPER-154, and a QA card until the second part of
-TEMPER-110. The user does that card's work and moves it to Done. In a tree, only
-what waits for the card waits. Those two numbers are cards on temper's own board,
-which the user can't open: TEMPER-154 is research cards, for Spikes, and the
-second part of TEMPER-110 is testing a project. Name the subject whenever you name
-a number. Grill and file these cards as below all the same.
+builds it ticket by ticket on the project's own branch, QA runs the tests on the QA
+cards, and temper opens one pull request to main for all of it. One card it can't do
+yet: the watcher moves a Spike to Blocked until TEMPER-154. The user finds the
+answer and moves the card to Done. In a tree, only what waits for the card waits.
+TEMPER-154, research cards, is a card on temper's own board, which the user can't
+open: name the subject whenever you name the number. Grill and file a Spike as below
+all the same.
 
 Load `temper:progress` before the first step. Every line this session posts uses
 its shape.
@@ -387,8 +386,8 @@ Then show the user:
 3. the tests of each QA card in full, as the go approves them too;
 4. what the user has to do: merge the pull request of `Say how to start and try the
    app`, when the tree has it, as Claude Code loads that file and nothing else
-   starts before; run the tests of the QA cards, and answer the Spikes, for now
-   (*What temper builds today*, at the top); merge the last pull request.
+   starts before; answer the Spikes, for now (*What temper builds today*, at the
+   top); merge the last pull request.
 
 Then ask once: *Go?* A no says what to change: change it, and come back here.
 
@@ -407,9 +406,14 @@ The command ends here. Tell the user:
 - **Building:** the Architect designs the project first, on the Initiative. Then
   temper builds the tickets one by one. Each gets a small pull request into the
   project's branch, and temper merges it.
+- **Testing:** QA runs the tests of each QA card on the project's branch. A test that
+  fails gets a Bug card, and the tests run again after the fix. When a test fails for
+  the third time, the QA card goes to Blocked and asks the user.
 - **The end:** once every card is Done, temper opens one pull request to main. Only
-  the user merges it. temper doesn't read comments on it yet: for a change, make a
-  card in Ready under the Initiative.
+  the user merges it. For a change, they comment on it before the merge, and say
+  where, what happens now and what should happen after. temper makes a ticket of the
+  comment, asks on the ticket when it isn't clear, and runs all tests again after the
+  change.
 - **Following along:** `temper status` on the VM shows the current card and
   phase, the queue, open PRs, Blocked and Paused cards; `temper logs` follows the
   events as they come.

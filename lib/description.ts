@@ -7,6 +7,11 @@ export function sectionOf(description: string, heading: string) {
   return { lines, start, end: next < 0 ? lines.length : next };
 }
 
+export function sectionText(description: string, heading: string) {
+  const { lines, start, end } = sectionOf(description, heading);
+  return start < 0 ? '' : lines.slice(start + 1, end).join('\n').trim();
+}
+
 export function withSection(description: string, heading: string, text: string): string {
   const section = [`## ${heading}`, '', ...text.split('\n')];
   const { lines, start, end } = sectionOf(description, heading);

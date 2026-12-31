@@ -10,6 +10,7 @@ import { isFollowed, type Sent } from './card-speaker.ts';
 import { lastQaCardOf, refresh } from './sub-tickets.ts';
 import type { Ctx, CycleOptions } from './types.ts';
 
+type OnBoard = { o: CycleOptions; ctx: Ctx };
 type CiFailed = Extract<LandingFailure, { reason: 'ci-failed' }>;
 
 // Each fix makes a new commit that can be red again, so after this many the user is asked.
@@ -18,7 +19,7 @@ const MOST_BUG_CARDS = 2;
 // The checks of a project's last pull request are red: a Bug card for its team, which has no other way to work on it.
 // `checks` and `log` have no secrets in them.
 export async function makeBugOfRedChecks(
-  { o, ctx }: { o: CycleOptions; ctx: Ctx },
+  { o, ctx }: OnBoard,
   initiative: Card,
   { number, url }: PrRecord,
   { commit, checks, log }: CiFailed,
@@ -33,7 +34,7 @@ export async function makeBugOfRedChecks(
   }
   // Whatever its commit, one that is open is for the same trouble.
   const isIt = (card: Card) => isRedChecksOn(number, card) && (isOpen(card) || isOfCommit(card));
-  const bug = await makeBug(ctx, initiative, { ...redChecksText({ number, url, commit, checks, log }), isIt });
+  const bug = await makeBug({ o, ctx }, initiative, { ...redChecksText({ number, url, commit, checks, log }), isIt });
   await refresh(ctx);
   // An open card of the project would keep it from being over.
   if (isProjectOver(initiative, ctx.cards)) {
@@ -45,20 +46,21 @@ export async function makeBugOfRedChecks(
 }
 
 // The checks aren't looked at again while the project has an open card, so nothing else finishes one.
-export async function finishBugOfRedChecks(ctx: Ctx, initiative: Card, { number }: PrRecord): Promise<void> {
+export async function finishBugOfRedChecks({ o, ctx }: OnBoard, initiative: Card, { number }: PrRecord): Promise<void> {
   const bug = ctx.cards.find((card) => isRedChecksOn(number, card) && isOpen(card) && mayBeHalfMade(card));
-  if (bug !== undefined) await makeBug(ctx, initiative, { ...bug, isIt: ({ id }) => id === bug.id });
+  if (bug !== undefined) await makeBug({ o, ctx }, initiative, { ...bug, isIt: ({ id }) => id === bug.id });
 }
 
 const isOpen = ({ column }: Card): boolean => column !== COLUMN.done;
 
 async function makeBug(
-  ctx: Ctx,
+  { o, ctx }: OnBoard,
   initiative: Card,
   { title, description, isIt }: Pick<WantedCard, 'title' | 'description' | 'isIt'>,
 ): Promise<Card> {
   const blocks = await lastQaCardOf(ctx, initiative);
   ctx.dirty = true;
-  const wanted = { title, description, isIt, type: 'bug', parent: initiative, blocks, column: COLUMN.ready };
+  const reopensDone = (made: Card) => redactedCardLink(o, ctx, made);
+  const wanted = { title, description, isIt, type: 'bug', parent: initiative, blocks, reopensDone };
   return makeCardOnce(ctx.board, wanted);
 }

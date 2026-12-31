@@ -1,4 +1,5 @@
-import type { LoggedCommand } from './logged-commands.ts';
+import type { Changes, ChangesDuringRun, Evidence, Run } from './evidence.ts';
+import { endedWithCode } from './logged-commands.ts';
 import {
   commandInFolder,
   isSameApartFromFolder,
@@ -9,34 +10,12 @@ import {
 } from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
 import { proofUnder, testFilesIn } from './proof.ts';
+import { whatQaDidNotSee } from './qa-proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { GATES } from './roles/check.ts';
 import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
-import type { CardType, CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
+import type { CommandProof, DoneHandoff, Refusal, StuckHandoff } from './types.ts';
 
-export type Changes = {
-  changedBeforeRun: readonly string[];
-  differsInCommit: readonly string[];
-  leftUncommitted: readonly string[];
-};
-export type ChangesDuringRun = { changed: readonly string[] } | 'unknown';
-// folder is where the command started: the log often says where it ended.
-// duringRun is set only for a run the proof lists that ran in the background to a recorded end.
-export type Run = Pick<LoggedCommand, 'command' | 'exit'> & { duringRun: ChangesDuringRun | null } & (
-    { folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string }
-  );
-export type Evidence = {
-  runs: readonly Run[];
-  skills: readonly string[];
-  testFiles: readonly string[];
-  testFilesAtStart: readonly string[];
-  cardType: CardType;
-  mayHaveOldTests: boolean;
-  worktree: string;
-  whyRunsWereLost: string | null;
-  whySkillsWereLost: string | null;
-  withoutSecrets: (text: string) => string;
-};
 export type ProofProblem = Refusal | { brokenTool: string };
 
 type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
@@ -59,6 +38,7 @@ const RULES_ABOUT_RUNS: readonly Rule[] = [
   nothingChangedAfterTheLastRun,
   nothingWasLeftUncommitted,
   everyChoreTestPassedBeforeTheFirstChange,
+  whatQaDidNotSee,
 ];
 
 export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evidence): ProofProblem | null {
@@ -291,7 +271,7 @@ function filesMayHaveChangedDuring(run: Run): run is RunWithChanges {
 }
 
 function gaveResult(run: Run): boolean {
-  return (run.exit === 'passed' || run.exit === 'failed') && !filesMayHaveChangedDuring(run);
+  return endedWithCode(run) && !filesMayHaveChangedDuring(run);
 }
 
 function endedAsItMust(proof: CommandProof, run: Run): boolean {
@@ -299,7 +279,8 @@ function endedAsItMust(proof: CommandProof, run: Run): boolean {
 }
 
 function exitedAsItMust({ mustExit }: CommandProof, { exit, duringRun }: Run): boolean {
-  if (mustExit !== 'any') return exit === (mustExit === 'fail' ? 'failed' : 'passed');
+  if (mustExit === 'pass') return exit === 'passed';
+  if (mustExit === 'fail') return exit === 'failed' || exit === 'timed-out';
   const wasStoppedInBackground = exit === 'no-result' && duringRun !== null;
   return exit !== 'background' && !wasStoppedInBackground;
 }

@@ -3,16 +3,19 @@ import type { KeyRecord } from '../keys.ts';
 import type { Answers } from '../watch/answers.ts';
 import type { StopSteps } from '../watch/stop-steps.ts';
 import type { Backup } from './backup.ts';
+import type { BaseQuestion } from './base-question.ts';
 import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-types.ts';
 import type { Wait } from './core/decisions/claude-trouble.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
+import type { Journey } from './core/project/journeys.ts';
+import type { Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { PieceOnCard } from './core/ticket/story.ts';
 import type { TryAgain } from './core/types.ts';
+import type { RunEnd } from './e2e-run.ts';
 import type { FullSession, SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
-import type { MainQuestion } from './main-question.ts';
 import type { Look } from './quiet-look.ts';
 import type { RoleSession } from './role-session.ts';
 import type { EndedRole, RoleWork } from './role-steps.ts';
@@ -50,8 +53,8 @@ export type Phase =
   | { kind: 'running'; round: Round; session: RoleSession; full: FullSession | null }
   | { kind: 'ended'; role: EndedRole }
   | { kind: 'saving'; role: EndedRole }
-  // Gates failed in the Check, and temper asks main whether they fail there too.
-  | { kind: 'asking-main'; question: MainQuestion; failed: string; lastAtWork: string }
+  // Gates failed in the Check, and temper asks the base whether they fail there too.
+  | { kind: 'asking-base'; question: BaseQuestion; failed: string; lastAtWork: string }
   // The Architect found work that is not part of this card.
   | { kind: 'making-card'; wanted: NewCard; made: Card | null; isLinked: boolean; lastAtWork: string }
   // `made`: the sub-tickets of the split card so far. `then`: where the card goes on.
@@ -84,6 +87,10 @@ type Changing = {
   isWorkSaved: boolean;
   // How often Claude could not be used since a session last ended for another reason.
   waitsInARow: number;
+  // Of a QA card: what QA tests, and once QA is done the run and where it sends the card.
+  tests: readonly Journey[];
+  run: Run | null;
+  runEnd: RunEnd | null;
   installCommand: string | null;
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.
@@ -113,7 +120,7 @@ type Changing = {
   // Null too for a run without a pull request.
   backup: Backup | null;
   prUrl: string | null;
-  // The last role, install or question to main, which may have left something running.
+  // The last role, install or question to the base, which may have left something running.
   atWork: { running(): boolean } | null;
   // Of the Investigator, at the role that runs now.
   look: Look;

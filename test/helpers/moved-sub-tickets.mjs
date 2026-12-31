@@ -1,5 +1,5 @@
-import { commit, DESCRIPTION, engineerOf, HANG, report, TEST, TWO_TASKS, writeFile } from './build-rig.mjs';
-import { session } from './fix-sessions.mjs';
+import { commit, DESCRIPTION, engineerOf, HANG, report, TEST, TRIES_EXPORT, TWO_TASKS, writeFile } from './build-rig.mjs';
+import { edit, session } from './fix-sessions.mjs';
 import { building, inRepo, poll, pollUntil, untilRole } from './full-memory.mjs';
 import { TWO_PIECES } from './split-card-work.mjs';
 import { count, fake } from './watch-setup.mjs';
@@ -13,8 +13,8 @@ export const HALF_DONE_IN_SHARED = [
   writeFile(TEST, 'throw new Error("not yet");'), writeFile(OWN_FILE, 'export const half = 1;'), commit(TEST, OWN_FILE), HANG,
 ];
 // The report of a card without its second criterion.
-export const TESTS_FIRST = session(report(
-  0, ['result: fail', 'result: pass'], ['- C2 fail — a field with a comma splits into two columns\n', ''],
+export const TESTS_FIRST = session(...TRIES_EXPORT, report(
+  0, ['result: fail', 'result: pass'], edit('qa', /^- C2 fail .*\n/m, ''),
   ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none'],
 ));
 

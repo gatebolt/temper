@@ -5,6 +5,8 @@ export type Conversation = {
   updatedAt(number: number): string;
   comments(number: number): PrComment[]; // oldest first; temper's own replies are among them
   post(number: number, text: string): void;
+  // The pull requests into this branch, by number: when each was last updated.
+  mergedInto(base: string): ReadonlyMap<number, string>;
 };
 
 type Author = { login: string; type: string } | null;
@@ -14,6 +16,7 @@ type LineComment = IssueComment & {
   path: string; subject_type: 'line' | 'file'; line: number | null; original_line: number | null;
   pull_request_review_id: number | null;
 };
+type ClosedPullRequest = { number: number; merged_at: string | null; updated_at: string };
 type Written = { user: Author; writtenAt: string; comment: Omit<PrComment, 'author'> };
 
 const WRITE_ACCESS = ['admin', 'write'];
@@ -75,6 +78,11 @@ export function conversationOn(repo: string, gh: GhCalls): Conversation {
     post(number, text) {
       gh.write(['api', `repos/${repo}/issues/${number}/comments`, '--method', 'POST', '--silent', '--input', '-'],
         JSON.stringify({ body: text }));
+    },
+    mergedInto(base) {
+      const query = `state=closed&base=${encodeURIComponent(base)}&per_page=100`;
+      const closed = gh.everyPage<ClosedPullRequest[]>(`repos/${repo}/pulls?${query}`).flat();
+      return new Map(closed.filter((one) => one.merged_at !== null).map((one) => [one.number, one.updated_at]));
     },
   };
 }

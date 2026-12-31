@@ -15,6 +15,7 @@ const NO_TIME = '--:--';
 const RESULT_IN_WORDS: Record<TestRun['result'], string> = {
   passed: 'passed',
   failed: 'failed',
+  'timed-out': 'timed out',
   'no-result': 'no result',
 };
 const RESULT_WIDTH = Math.max(...Object.values(RESULT_IN_WORDS).map((words) => words.length));

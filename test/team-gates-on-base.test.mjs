@@ -42,7 +42,7 @@ const withCheck = (red, gates, checks = [blockingCheck(...gates), cleanCheckOf(.
   work: { 'engineer card': fix(2), 'reviewer card': session(...cleanReview), 'check card': checks },
 });
 
-const lookedAtMain = (t) => t.posts.some((line) => line.includes('on main: '));
+const lookedAtBase = (t) => t.posts.some((line) => line.includes('on main: '));
 const scratchLeft = (t) => existsSync(t.o.paths.land) && readdirSync(t.o.paths.land).length > 0;
 const now = (t) => /\*\*Now:\*\* (.*)\. \*\*Next:\*\*/.exec(t.comment('STATUS'))?.[1];
 const LOOKS_AT_MAIN = 'a gate failed, and temper runs the gates on main to see whether it fails there too';
@@ -82,7 +82,7 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     const t = await withCheck('', [GATE]);
     await assertReadyToLand(t);
     assert.deepEqual(rolesThatRan(t), [...TO_THE_CHECK, ...FIX]);
-    assert.equal(lookedAtMain(t), false);
+    assert.equal(lookedAtBase(t), false);
   });
 
   test('with a gate that main has lost since the Check started gets a fix, and no gate runs on main', async () => {
@@ -92,7 +92,7 @@ describe('a Check that blocks', { concurrency: 3 }, () => {
     const said = new Set();
     await t.pollUntil(() => said.add(now(t)) && rolesThatRan(t).includes('engineer card'), 'the fix');
     assert.equal(said.has(LOOKS_AT_MAIN), false);
-    assert.equal(lookedAtMain(t), false);
+    assert.equal(lookedAtBase(t), false);
   });
 
   test('with a gate after one that fails on main stops the card, as nobody can tell', async () => {

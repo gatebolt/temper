@@ -110,7 +110,11 @@ export function startAfterScaffold(dir: string): CaseStart {
   };
   let known: Plan | null = null;
   const labels = invocation.docsOnly ? [LABEL.docsOnly] : [];
-  const events: CardEvent[] = eventsAtStart({ type: invocation.cardType, labels });
+  const events: CardEvent[] = eventsAtStart({
+    type: invocation.cardType,
+    labels,
+    description: readFileSync(join(workspace, 'card.md'), 'utf8'),
+  });
   for (const file of outputOf(workspace, 'git', oldestFirst).split('\n').filter(Boolean)) {
     const step = runStep(known, events);
     const { role, task, round, note, answers, model, reason } = step;

@@ -1,6 +1,7 @@
 import type { Card } from '../board.ts';
 import { buildQueue } from '../build-queue.ts';
 import { continueStory } from '../team/card-ticket.ts';
+import type { RecordedPlace } from '../team/core/ticket/read-progress.ts';
 import { goesOnSoon } from '../team/core/ticket/story-changes.ts';
 import { blockCutOffCard } from '../team/cut-off-card.ts';
 import { workAtEnd } from '../team/finished-cards.ts';
@@ -33,14 +34,21 @@ export async function blockCutOffCards(o: CycleOptions, m: Memo, ctx: Ctx, notTo
 // Gives whether it was. Only the user brings such a card on.
 export async function blockIfCutOff(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
   const comments = await ctx.board.comments(card);
-  const now = placeOf(o, card, comments)?.now.kind;
+  const place = placeOf(o, card, comments);
+  const now = place?.now.kind;
   const isDragged = now === 'stopped' && isToldOfStop(o, comments);
   if (isDragged) return false;
+  if (place !== null && isUnderstood(place)) return blockUnlessHeldToGoOn(o, m, ctx, card);
   if (now === 'stopped' && (await wasMovedOn(o, ctx, card, comments))) return blockUnlessHeldToGoOn(o, m, ctx, card);
   return now === 'done' ? blockUnlessHeldAgain(o, m, ctx, card) : restoreAndBlock(o, m, ctx, card);
 }
 
-// temper ended after the move to In Progress and before the card started, so nothing of it was cut off.
+// The Tech lead has said what the comment of this card asks for, and only temper's own steps are left.
+const isUnderstood = ({ events }: RecordedPlace): boolean =>
+  events.some((event) => event.kind === 'built-as' && event.type === 'comment') &&
+  events.some(({ kind }) => kind === 'round');
+
+// Nothing of the card was cut off: it had not started yet, or its roles were done.
 async function blockUnlessHeldToGoOn(o: CycleOptions, m: Memo, ctx: Ctx, card: Card): Promise<boolean> {
   const restored = await restoreCard(o, ctx, card);
   if (restored === null) return false;

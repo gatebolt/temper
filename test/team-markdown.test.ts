@@ -41,6 +41,8 @@ for (const [what, lines, kept] of [
   ['a fence line in a comment, which opens nothing', ['<!--', '```', '-->', 'c'], ['', '', '', 'c']],
   ['a comment opener in a fenced block, which opens nothing', ['```', '<!--', '```', 'c -->'], ['```', 'c -->']],
   ['a comment opener written as code', ['`<!--` b -->'], ['`<!--` b -->']],
+  ['an escaped comment opener, which is text', ['a \\<!-- b --> c'], ['a \\<!-- b --> c']],
+  ['a comment opener after an escaped backslash', ['a \\\\<!-- b --> c'], ['a \\\\ c']],
   ['a comment opener never closed, which is text', ['a <!-- b', 'c'], ['a <!-- b', 'c']],
 ] as const) {
   test(`withoutFencedBlocksOrComments: ${what}`, () => {

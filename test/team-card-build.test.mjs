@@ -49,7 +49,7 @@ test('a whole Story: every role in turn, everything on the ticket, and the card 
     assert.equal(count(notes, `, to ${worker}:`), 1, worker);
     assert.equal(count(reports, `, from ${worker}:`), 1, worker);
   }
-  assert.match(notes, /QA level: 1/);
+  assert.match(notes, /, to QA: no note\n/);
   assert.match(reports, /summary: Ran every gate, all passed/);
   assert.equal(count(reports, 'exit: code 0'), TEAM.length);
   for (const id of sessionIds(t)) {

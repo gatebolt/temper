@@ -24,7 +24,7 @@ const facts: HandoffFacts = {
   designFiles: null,
   changedFiles: [],
   committedFiles: [],
-  changedByCardAndMain: [],
+  changedByCardAndBase: [],
 };
 
 function handoff(...lines: string[]): string {

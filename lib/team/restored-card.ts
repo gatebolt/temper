@@ -12,7 +12,7 @@ import {
 import { block } from '../watch/block.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN, ROLE_LABEL } from '../workflow.ts';
+import { COLUMN, isRunBranch, ROLE_LABEL } from '../workflow.ts';
 import { continueStory, savedStory, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, type BranchOfCard } from './card-worktree.ts';
@@ -194,11 +194,13 @@ export function placeInStory(o: CycleOptions, card: Card): RecordedPlace | null 
   return placeIn(progressInStory(o, card), card);
 }
 
-function placeIn(lines: string[] | null, { ticket }: Card): RecordedPlace | null {
+// Null too for the branch of a run that is over: the card is an ordinary one since then.
+function placeIn(lines: string[] | null, card: Card): RecordedPlace | null {
   if (lines === null) return null;
+  const { ticket } = card;
   const place = readProgress(lines);
   if ('refused' in place || place.ticket !== ticket || !isTicketBranch(place.branch, ticket)) return null;
-  return place;
+  return isRunBranch(place.branch) === isOneRoleCard(card) ? place : null;
 }
 
 // A stop writes PROGRESS first and its NEEDS YOU last.
@@ -329,15 +331,17 @@ export function waitsFor(
   place: RecordedPlace | null,
   comments: readonly Comment[],
 ): Pick<StoppedCard, 'wayOn' | 'answersBefore'> {
-  const wayOn = standingWayOn(o, comments);
-  if (place !== null) {
-    const older = place.now.kind === 'stopped' ? place.now.answersBefore : null;
-    if (older === null) return { wayOn: wayOn === 'sub-ticket' ? wayOn : 'ready', answersBefore: null };
+  const older = place?.now.kind === 'stopped' ? place.now.answersBefore : null;
+  if (older !== null) {
     const known = [...answersNow(comments, botId(o))].filter(([id]) => older.includes(id));
     return { wayOn: 'answer', answersBefore: new Map(known) };
   }
-  if (wayOn !== 'answer') return { wayOn: 'ready', answersBefore: null };
-  return { wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+  const wayOn = standingWayOn(o, comments);
+  // temper can ask without a build, and then PROGRESS does not say so. A question from before a stop is answered.
+  if (wayOn === 'answer' && (place === null || isToldOfStop(o, comments))) {
+    return { wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) };
+  }
+  return { wayOn: place !== null && wayOn === 'sub-ticket' ? wayOn : 'ready', answersBefore: null };
 }
 
 export function standingWayOn(o: CycleOptions, comments: readonly Comment[]): ReturnType<typeof wayOnIn> {

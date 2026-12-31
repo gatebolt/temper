@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../board.ts';
+import { isCardWorktree, worktreeEntry } from '../clone-worktrees.ts';
 import { withTrailers } from '../conventional.ts';
-import { isCardWorktree, worktreeEntry } from '../land.ts';
 import { IGNORE_NESTED_CHANGES, runGit, safeGit, ticketBranches, userIdentity } from '../safe-git.ts';
 import { slugOf } from '../watch/project-branch.ts';
 import { committedFile } from './card-branch.ts';
@@ -24,7 +24,7 @@ import {
   nulSeparated,
 } from './mirror-git.ts';
 import type { ClonedRepo, OnBase } from './on-base.ts';
-import { broughtByMain } from './own-changes.ts';
+import { broughtByBase } from './own-changes.ts';
 import { commitOfUndo } from './undo-commit.ts';
 import {
   deleteInside,
@@ -74,7 +74,7 @@ export function namesOfBranch(ticket: string, branch: string): CardNames {
   return { ticket, slug: branch.slice(branch.indexOf('/') + 1).toLowerCase(), branch };
 }
 
-export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type'>): BranchOfCard[] {
+export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type' | 'description'>): BranchOfCard[] {
   const { inClone, onGithub } = branchNamesOfCard(on, card);
   return [...new Set([...inClone, ...onGithub])].map((branch) => {
     const isInClone = inClone.includes(branch);
@@ -93,7 +93,7 @@ export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type'>):
   });
 }
 
-export function existingBranch(repo: ClonedRepo, card: Pick<Card, 'ticket' | 'type'>): string | null {
+export function existingBranch(repo: ClonedRepo, card: Pick<Card, 'ticket' | 'type' | 'description'>): string | null {
   refuseUnsafeClone(repo);
   const { inClone, onGithub } = branchNamesOfCard(repo, card);
   return inClone[0] ?? onGithub[0] ?? null;
@@ -174,7 +174,7 @@ function cardWorktree(on: OnBase, { ticket, branch }: CardNames, worktree: MadeW
       refuseUnsafeClone(on);
       return safeGit(on.clone, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
     },
-    broughtByMain: (since) => broughtByMain(worktree.path, since, fetchedBase(on)),
+    broughtByBase: (since) => broughtByBase(worktree.path, since, fetchedBase(on)),
     isCodeChanged(from, to) {
       refuseUnsafe();
       return changesBetween(worktree.path, from, to).length > 0;

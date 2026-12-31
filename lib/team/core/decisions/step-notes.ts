@@ -17,7 +17,6 @@ import type {
   NoteHeader,
   PieceOfCard,
   PrComment,
-  QaLevel,
   Role,
   TaskRef,
 } from '../types.ts';
@@ -25,7 +24,6 @@ import { requestedChange, type CommentReader, type PlacedChanges } from './comme
 import { isLater, type AcceptedRound, type FailedWork, type LandingFailure } from './history.ts';
 import { failuresIn, findingsStillOpen, judgeInWords, waitsForArchitect, type Judge, type Streak } from './loops.ts';
 
-const QA_LEVEL: QaLevel = 1;
 // A criterion that fails QA, or a branch that cannot land, is always work of this card.
 const FINDS_MOVABLE_WORK: readonly Judge[] = ['reviewer', 'tech-writer', 'check'];
 
@@ -58,10 +56,6 @@ export function ownFindingsNote(last: DoneHandoff, round: number): Note | null {
 
 export function docsFailedNote(failures: readonly string[], last: DoneHandoff, round: number): Note {
   return qaFailedNote('tech-writer', failures, last.findings, round);
-}
-
-export function qaLevelNote(round: number): Note {
-  return { from: 'watcher', to: 'qa', about: workOf('card', round), reason: 'qa-level', level: QA_LEVEL };
 }
 
 export function commentsNote(comments: readonly PrComment[], to: CommentReader, round: number): Note {
@@ -225,7 +219,7 @@ function findingsNote(judged: DoneHandoff, to: Role, listed: readonly Finding[],
 
 function qaFailedNote(to: Role, failures: readonly string[], findings: Finding[], round: number): Note {
   const header: NoteHeader = { from: 'qa', to, about: workOf('card', round) };
-  return { ...header, reason: 'qa-failed', level: QA_LEVEL, failures: atLeastOne(failures), findings };
+  return { ...header, reason: 'qa-failed', failures: atLeastOne(failures), findings };
 }
 
 function landingNote(failure: LandingFailure, to: Role, round: number): Note {

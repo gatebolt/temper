@@ -12,6 +12,7 @@ import {
   changedNothing,
   droppedTasks,
   hasDoneCardStep,
+  hasStoppedSinceMerge,
   isBaseMergedAfter,
   isFailing,
   isLater,
@@ -20,7 +21,6 @@ import {
   lastChangeAt,
   lastFailureToFix,
   lastRound,
-  lastStopAt,
   newestDecisionAfter,
   nextRoundNumber,
   openDoubt,
@@ -33,7 +33,7 @@ import {
 import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
-import { oneRoleStep, type EndRun } from './one-role-steps.ts';
+import { e2eStep, oneRoleStep, understandStep, type EndRun } from './one-role-steps.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, docsCriteriaThatCount, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
@@ -54,7 +54,6 @@ import {
   fixNote,
   ownFindingsNote,
   planPieceNote,
-  qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
   type AskUser,
@@ -146,6 +145,10 @@ function stepWithoutPlan(events: Events): Step | null {
   switch (routeIn(events)) {
     case 'project-design':
       return oneRoleStep(events);
+    case 'e2e':
+      return e2eStep(events);
+    case 'comment':
+      return understandStep(events);
     case 'docs-only':
       return stepOfDocsOnly(events);
     default:
@@ -303,7 +306,7 @@ function docsFailuresIn(progress: Progress, { at, round }: PlacedRound): string[
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
   if (tested === null || tested.at <= lastChangeAt(events)) {
-    return mergeStep(events) ?? cardStep(events, 'qa', qaLevelNote);
+    return mergeStep(events) ?? cardStep(events, 'qa', NO_NOTE);
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
   return null;
@@ -314,7 +317,7 @@ function mergeStep(events: Events): Step | null {
 }
 
 function checkStep(events: Events): Step | null {
-  // What the user put right on main has to reach the branch, its gates included.
+  // What the user put right on the base has to reach the branch, its gates included.
   if (hasStoppedSinceMerge(events)) return { kind: 'merge-base' };
   if (!isScratchClearedForCheck(events)) return { kind: 'clear-scratch' };
   const doubt = ofThisRoute(events, openDoubt(events));
@@ -328,11 +331,6 @@ function checkStep(events: Events): Step | null {
 
 function hasPassedSinceLastChange(events: Events, checked: PlacedRound | null): boolean {
   return checked !== null && checked.at > lastChangeAt(events) && !isFailing(checked.round.handoff);
-}
-
-function hasStoppedSinceMerge(events: Events): boolean {
-  const stoppedAt = lastStopAt(events);
-  return stoppedAt !== -1 && !isBaseMergedAfter(events, stoppedAt);
 }
 
 function engineerStep(

@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  failedGates,
-  isRunOf,
-  proofProblem,
-  type Changes,
-  type ChangesDuringRun,
-  type Evidence,
-  type ProofProblem,
-  type Run,
-} from '../lib/team/core/check-proof.ts';
+import { failedGates, isRunOf, proofProblem, type ProofProblem } from '../lib/team/core/check-proof.ts';
+import type { Changes, ChangesDuringRun, Evidence, Run } from '../lib/team/core/evidence.ts';
 import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type CommandProof, type DoneHandoff, type Role, type StuckHandoff } from '../lib/team/core/types.ts';
@@ -70,6 +62,8 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
   };
   return {
     ...found,
+    screenshotsNotThere: [],
+    screenshotsFromBefore: [],
     testFiles: [TEST_FILE],
     cardType: 'story',
     mayHaveOldTests: false,
@@ -361,6 +355,24 @@ for (const exit of ['passed', 'failed', 'no-result'] as const) {
     role: 'investigator',
   });
 }
+accepts({
+  what: 'a hang that timeout stopped, as the reproduce command',
+  runs: [withoutChanges('timed-out')],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
+accepts({
+  what: 'a hang that timeout stopped in the background, as the reproduce command',
+  runs: [inBackground(withoutChanges('timed-out'), { changed: [] })],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
+refuses(`reproduce: ${FILES_CHANGED}, with your code undone if you wrote any`, {
+  what: 'a hang that timeout stopped in the background while files changed',
+  runs: [inBackground(withoutChanges('timed-out'), { changed: ['lib/csv.ts', 'lib/b.ts'] })],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
 refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   what: 'a reproduce command that only passed',
   runs: [withoutChanges('passed')],
@@ -657,6 +669,7 @@ test('the gates that failed are read from the runs, by the last one that gave a 
   assert.deepEqual(failedIn([gateRun('passed')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('failed'), gateRun('passed')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed')], GATE_IN_REPORT), ['npm test']);
+  assert.deepEqual(failedIn([gateRun('passed'), gateRun('timed-out')], GATE_IN_REPORT), ['npm test']);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('no-result')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed', { differsInCommit: ['a.ts'] })], GATE_IN_REPORT), []);
 });

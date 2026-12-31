@@ -1,6 +1,6 @@
 import { backgroundEnds, type BackgroundEnd } from './background-ends.ts';
 
-export type LoggedExit = 'passed' | 'failed' | 'background' | 'no-result';
+export type LoggedExit = 'passed' | 'failed' | 'timed-out' | 'background' | 'no-result';
 export type LoggedCommand = {
   toolUseId: string;
   command: string;
@@ -28,6 +28,12 @@ type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 const EXIT_CODE = /^Exit code (\d+)/;
 // 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
 const KILLED_CODES = new Set(['137', '143']);
+// What GNU timeout exits with when the time ran out. It can show a hang, and never that something passed.
+const TIMED_OUT_CODE = 124;
+
+export function endedWithCode({ exit }: Pick<LoggedCommand, 'exit'>): boolean {
+  return exit === 'passed' || exit === 'failed' || exit === 'timed-out';
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -83,21 +89,23 @@ function callsIn(lines: Line[]): Calls {
   return calls;
 }
 
-function failedByItself(content: unknown): boolean {
+function exitOfError(content: unknown): LoggedExit {
   const code = typeof content === 'string' ? EXIT_CODE.exec(content)?.[1] : undefined;
-  return code !== undefined && !KILLED_CODES.has(code);
+  if (code === undefined || KILLED_CODES.has(code)) return 'no-result';
+  return Number(code) === TIMED_OUT_CODE ? 'timed-out' : 'failed';
 }
 
 // A shell reports 128 plus the signal's number for a command that a signal stopped.
 function exitOfEnd({ exitCode }: BackgroundEnd): LoggedExit {
   if (exitCode === null || exitCode > 128) return 'no-result';
+  if (exitCode === TIMED_OUT_CODE) return 'timed-out';
   return exitCode === 0 ? 'passed' : 'failed';
 }
 
 function exitOfResult(result: Result | undefined): LoggedExit {
   if (!result) return 'no-result';
   const { isError, content, details } = result;
-  if (isError) return failedByItself(content) ? 'failed' : 'no-result';
+  if (isError) return exitOfError(content);
   // A helper's log can leave the details out, even for a command moved to the background: that proves no pass.
   if (!details || details.interrupted === true) return 'no-result';
   if (typeof details.backgroundTaskId === 'string') return 'background';

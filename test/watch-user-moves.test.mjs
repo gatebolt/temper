@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import {
-  notStarted, pullRequestStopped, stopped, stoppedUntilMainIsRight,
+  notStarted, pullRequestStopped, stopped, stoppedUntilBaseIsRight,
 } from '../lib/team/core/decisions/stops.ts';
 import { ANSWER_STEP, needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
@@ -551,7 +551,7 @@ describe('after a restart', () => {
   for (const [what, needs] of [
     ['asked the user', ASKED],
     ['waits for Ready', stopped('It failed.', 'feat/x')],
-    ['stopped at landing', stoppedUntilMainIsRight('It failed.', 'feat/x', 'main')],
+    ['stopped at landing', stoppedUntilBaseIsRight('It failed.', 'feat/x', 'main')],
   ]) {
     test(`a card that ${what} is told nothing until the user does something`, async () => {
       const t = await blockedCard(blockedBy(needs));

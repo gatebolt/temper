@@ -6,8 +6,7 @@ export type Promised = { ids: readonly string[]; isChanged: boolean };
 const ANSWERS_NOTHING = /^(?:stopped-|seen$)/;
 
 export function newComments(all: readonly PrComment[], taken: readonly string[]): PrComment[] {
-  const answered = marksOfReplies(all).filter(({ moment }) => !ANSWERS_NOTHING.test(moment));
-  const known = new Set([...taken, ...answered.flatMap(({ ids }) => ids)]);
+  const known = new Set([...taken, ...answeredIn(all)]);
   return all.filter(({ id, text }) => !isByTemper(text) && !known.has(id));
 }
 
@@ -15,6 +14,17 @@ export function newComments(all: readonly PrComment[], taken: readonly string[])
 export function isToldOf(all: readonly PrComment[], ids: readonly string[]): boolean {
   const named = marksOfReplies(all).flatMap((mark) => (mark.moment.startsWith('stopped-') ? [] : mark.ids));
   return ids.every((id) => named.includes(id));
+}
+
+// By their ids. One that a team has only read, or stopped with, is not among them.
+export function answeredIn(all: readonly PrComment[]): string[] {
+  return marksOfReplies(all).flatMap(({ moment, ids }) => (ANSWERS_NOTHING.test(moment) ? [] : ids));
+}
+
+// Not when temper has understood these comments again since it last said so, as their ticket can go on after its end.
+export function isEndTold(all: readonly PrComment[], ids: readonly string[]): boolean {
+  const saidOfThem = marksOfReplies(all).filter((mark) => ids.every((id) => mark.ids.includes(id)));
+  return saidOfThem.findLast(({ moment }) => moment === 'read' || moment === 'ready')?.moment === 'ready';
 }
 
 export function promisedComments(all: readonly PrComment[]): Promised | null {

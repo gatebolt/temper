@@ -3,7 +3,7 @@ import type { PlanWithoutProof } from '../proof-line.ts';
 import type { HandoffName, Refusal } from '../types.ts';
 import { aboutStep, givesDesign, progressOf, reportAt, type BranchReports, type FoundReport } from './branch-texts.ts';
 import { LEFT_DOCS_ONLY, routeIn } from './built-as.ts';
-import type { BuiltAsEvent, CardEvent, Worker } from './history.ts';
+import type { CardEvent, Worker } from './history.ts';
 import { nextStep, type Step } from './next-step.ts';
 import type { RoleStep } from './role-step.ts';
 
@@ -21,11 +21,7 @@ type StepWithOwn = { ownSteps: CardEvent[]; step: RoleStep };
 
 const NOT_ACCEPTED = 'nothing shows that its report was accepted';
 
-export function walkReports(
-  reports: BranchReports,
-  whyByReports: string,
-  start: readonly BuiltAsEvent[],
-): Proven | PlanWithoutProof {
+export function walkReports(reports: BranchReports, whyByReports: string, start: Events): Proven | PlanWithoutProof {
   const written = stepsIn(reports.all());
   const events: CardEvent[] = [...start];
   const commentedLater: Commented[] = []; // the branch doesn't show them

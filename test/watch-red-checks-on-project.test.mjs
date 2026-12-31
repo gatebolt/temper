@@ -8,7 +8,7 @@ import { goToNewComputer } from './helpers/new-computer.mjs';
 import { claimAgain, claimNothing } from './helpers/project-with-main.mjs';
 import { pullRequests } from './helpers/team-watcher.mjs';
 import { pollUntil } from './helpers/typed-cards.mjs';
-import { BOT_PASSWORD, count, fake, leaveOut, leaveToLanding } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, count, fake, leaveOut, leaveToLanding, sessionTickets } from './helpers/watch-setup.mjs';
 
 const BUG = /^Red checks on the project's pull request/;
 const FAILED = { status: 'completed', conclusion: 'failure' };
@@ -105,12 +105,11 @@ describe('red checks on the last pull request', () => {
     assert.match(body, /\n\| \[KAN-4: \S.*\| #2 \| none \|\n/);
   });
 
-  test('the last QA card has its turn after the Bug card, and goes to the user as today', async () => {
+  test('the last QA card has its turn after the Bug card', async () => {
     const t = await withBug();
     await t.move('bug', 'Done');
     claimAgain(t);
-    await pollUntil(t, () => t.columnNow('lastQa') === 'Blocked', 'the last QA card to be asked about');
-    assert.match(t.needsYou('lastQa').at(-1), /temper can't run a QA card yet/);
+    await pollUntil(t, () => sessionTickets(t).includes('KAN-3'), 'QA to start');
     assert.deepEqual(stateOf(t), HELD_BACK);
   });
 });

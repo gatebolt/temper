@@ -3,6 +3,7 @@ import { findTranscript } from '../transcripts.ts';
 import { itemsOf, readLines } from './core/handoff-lines.ts';
 import type { Plan, PlanTask } from './core/plan.ts';
 import { readProofItem } from './core/proof.ts';
+import { commandsRunFor } from './core/qa-lines.ts';
 import { ROLE_SPECS } from './core/role-table.ts';
 import { testRunsIn } from './core/test-runs.ts';
 import type { SessionTestRuns } from './core/ticket/test-runs.ts';
@@ -79,7 +80,8 @@ function proofCommandsIn(report: string): string[] {
   const lines = readLines(report);
   if ('refused' in lines) return [];
   const proof = Object.entries(lines.fields).filter(([key]) => PROOF_KEYS.has(key));
-  return proof.flatMap(([, value]) => itemsOf(value)).map(commandOf);
+  const ranByQa = itemsOf(lines.fields.criteria).flatMap(commandsRunFor);
+  return [...proof.flatMap(([, value]) => itemsOf(value)).map(commandOf), ...ranByQa];
 }
 
 function commandOf(item: string): string {

@@ -1,7 +1,7 @@
-import { stopped, stoppedUntilMainIsRight } from './stops.ts';
+import { stopped, stoppedUntilBaseIsRight } from './stops.ts';
 
-// What main's newest commit says of the gates that failed on the card. A `gate` is its command, and why it failed.
-export type MainAnswer =
+// What the base's newest commit says of the gates that failed on the card. A `gate` is its command, and why it failed.
+export type BaseAnswer =
   | { kind: 'card-only' }
   | { kind: 'fails-too'; gate: string }
   | { kind: 'earlier-gate-fails'; gate: string }
@@ -9,21 +9,21 @@ export type MainAnswer =
 type Stop = { reason: string; whatToDo: typeof stopped };
 
 // Null when the failure is the card's own, so that a fix can help. `failed` says what failed on the card.
-export function stopForMain(answer: MainAnswer, { main, failed }: { main: string; failed: string }): Stop | null {
-  const cannotTell = `${failed}\ntemper cannot tell whether it fails on ${main} too, so it starts no fix`;
-  const untilMainIsRight = (happened: string, branch: string) => stoppedUntilMainIsRight(happened, branch, main);
+export function stopForBase(answer: BaseAnswer, { base, failed }: { base: string; failed: string }): Stop | null {
+  const cannotTell = `${failed}\ntemper cannot tell whether it fails on ${base} too, so it starts no fix`;
+  const untilBaseIsRight = (happened: string, branch: string) => stoppedUntilBaseIsRight(happened, branch, base);
   switch (answer.kind) {
     case 'card-only':
       return null;
     case 'fails-too':
       return {
-        reason: `this gate fails on ${main} too, so temper starts no fix: ${answer.gate}`,
-        whatToDo: untilMainIsRight,
+        reason: `this gate fails on ${base} too, so temper starts no fix: ${answer.gate}`,
+        whatToDo: untilBaseIsRight,
       };
     case 'earlier-gate-fails':
       return {
         reason: `${cannotTell}: another gate before it fails there: ${answer.gate}`,
-        whatToDo: untilMainIsRight,
+        whatToDo: untilBaseIsRight,
       };
     case 'could-not-run':
       return { reason: `${cannotTell}: the gates could not run there: ${answer.why}`, whatToDo: stopped };

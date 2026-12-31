@@ -16,6 +16,12 @@ export function criteriaOf(description: string): string[] | Refusal {
   return readNumbers(section.filter(isItem));
 }
 
+// True too when the card can't be read: `criteriaOf` then says what is wrong with it.
+export function hasCriteriaSection(description: string): boolean {
+  const sections = sectionsUnder(HEADING, description);
+  return 'refused' in sections || sections.length > 0;
+}
+
 // Each with the lines under it, as on the card. One that can't be found is left out.
 export function criteriaTexts(description: string): ReadonlyMap<string, string> {
   const sections = sectionsUnder(HEADING, description);

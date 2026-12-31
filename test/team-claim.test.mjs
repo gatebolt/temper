@@ -38,7 +38,6 @@ describe('a card that temper cannot build goes to Blocked, with nothing made', {
     ['a Bug with docs-only', { card: DOCS_ONLY_BUG }, CLASH],
     ['a Bug with docs-only in a repo that is not ready', { card: DOCS_ONLY_BUG,
       files: { ...temperMd('- Gates: none\n'), ...NO_QA_FILE } }, CLASH],
-    ['a QA card', { card: { labels: ['type:qa'] } }, /temper can't run a QA card yet\. .* second part of TEMPER-110/],
     ['a Story with cards under it', { others: [{ title: 'child', column: 'Backlog', labels: ['type:story'], parent: 0 }] },
       /This card is above or below another card that is no Epic or Initiative/],
     ['a Story with no criteria numbers', { card: { description: DESCRIPTION.replaceAll(/C\d: /g, '') } },

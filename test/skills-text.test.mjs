@@ -996,14 +996,15 @@ test('the criteria examples are ones temper reads', () => {
   assert.match(skill('project-card'), /acceptance criteria as `\/temper:project` shows in its section 2, step 5/);
 });
 
-test('project says once which cards temper builds and which not yet, and project-card points to it', () => {
+test('project says once that temper builds all but a Spike, and project-card points to it', () => {
   const [, said, rest] = project().match(/\*\*What temper builds today\.\*\*(.*?)(Load `temper:progress`.*)$/s);
   assert.match(said, /^ A single Story, Improvement, Bug or Chore, and a whole tree\./);
   assert.match(said, /temper opens one pull request to main for all of it/);
-  assert.match(said, /a Spike to Blocked until TEMPER-154, and a QA card until the second part of TEMPER-110/);
+  assert.match(said, /QA runs the tests on the QA cards/);
+  assert.match(said, /One card it can't do yet: the watcher moves a Spike to Blocked until TEMPER-154/);
   assert.match(rest.slice(rest.indexOf('## 3. The "go"')), /\*What temper builds today\*.* ask once: \*Go\?\*/);
   const card = skill('project-card').replace(/\n\s*/g, ' ');
-  for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-1(10|54)/);
+  for (const text of [rest, card]) assert.doesNotMatch(text, /TEMPER-154/);
   assert.match(card, /say so, and ask once: \*Grill it as an Initiative tree instead\?\*/);
   assert.match(card, /For a Spike, say what happens to it in Ready today \(\*What temper builds today\*\)/);
 });
@@ -1013,7 +1014,7 @@ test('the README tells who builds each card type, and nothing temper ships waits
   const today = all.slice(all.indexOf('#### What temper builds today'), all.indexOf('#### Docs-only Chores'));
   for (const row of ['| Story, Improvement or Chore |', '| Bug | the Investigator', '| Chore with the label `docs-only` |']) assert.ok(today.includes(row), row);
   assert.match(today, /\*\*A Spike\*\* goes to Blocked until TEMPER-154/);
-  assert.match(today, /\*\*A QA card\*\* goes to Blocked until the second part of TEMPER-110/);
+  assert.ok(today.includes('| QA card | [QA, which runs the e2e tests on the card]'));
   const shipped = spawnSync('git', ['ls-files', 'skills', 'commands', 'agents', 'lib', 'bin', 'README.md'], { cwd: ROOT, encoding: 'utf8' })
     .stdout.split('\n').filter(Boolean);
   assert.deepEqual(shipped.filter((f) => /TEMPER-129/.test(readFileSync(join(ROOT, f), 'utf8'))), []);
@@ -1022,7 +1023,7 @@ test('the README tells who builds each card type, and nothing temper ships waits
 test('the README shows a NEEDS YOU as temper writes it', () => {
   const example = exampleWith(readFileSync(join(ROOT, 'README.md'), 'utf8'), 'NEEDS YOU').trimEnd();
   const [, card] = /^\*\*Card:\*\* (.*)$/m.exec(example);
-  const clash = clashProblem({ type: 'bug', labels: ['type:bug', 'docs-only'] });
+  const clash = clashProblem({ type: 'bug', labels: ['type:bug', 'docs-only'], description: '' });
   assert.equal(example, needsYouText(clash, { card, builtSoFar: NOTHING_YET }));
 });
 
@@ -1135,15 +1136,11 @@ test('project asks about every vague word in a test, and checks the tree before 
   assert.ok(checked > text.indexOf('## 3. The "go"') && checked < text.indexOf('ask once: *Go?*'));
 });
 
-const OUTDATED = /Record the design|single cards today|pauses (its|the whole) project/;
-const SECOND_PART = /second part of TEMPER-110|- TEMPER-110: its second part/g;
+const OUTDATED = /Record the design|single cards today|pauses (its|the whole) project|doesn't read comments on it|run the tests of the QA cards|you run the tests|TEMPER-110/;
 const shippedDocs = () => DOCS.map((file) => [file, readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ')]);
 
-test('no command, skill or the README says that a project is not built, but for its QA cards', () => {
-  for (const [file, text] of shippedDocs()) {
-    assert.doesNotMatch(text, OUTDATED, file);
-    assert.doesNotMatch(text.replace(SECOND_PART, '').replace('TEMPER-110 and the other numbers like it', ''), /TEMPER-110/, file);
-  }
+test('no command, skill or the README says that temper does not build or test a project', () => {
+  for (const [file, text] of shippedDocs()) assert.doesNotMatch(text, OUTDATED, file);
 });
 
 test('the README tells how a project is built, by whom, and what the user does', () => {
@@ -1152,7 +1149,10 @@ test('the README tells how a project is built, by whom, and what the user does',
   const rows = [...section.matchAll(/\| ([^|]+) \| [^|]+ \|/g)].map(([, first]) => first).join('\n');
   for (const type of ['Initiative', 'Epic', 'Story', 'Improvement', 'Bug', 'Chore', '`type:qa`']) assert.ok(rows.includes(type), type);
   assert.match(section, /With the label `Paused` on the Initiative/);
-  assert.match(section, /temper doesn't read comments on it yet/);
+  assert.match(section, /It fails a third time\.\*\* The QA card goes to Blocked/);
+  for (const rule of ['Answer on the ticket, not on GitHub', 'people with write access', 'Comments left together are one ticket', "An edit isn't read", 'wait until temper has replied to each comment that its ticket is in the project', 'Nobody reads a comment after the last pull request is merged', 'When you moved that card to Done yourself, it stays there']) {
+    assert.ok(section.includes(rule), rule);
+  }
   assert.match(section, /temper never merges anything into main/);
   assert.match(all, /keep both "Allow squash merging" and "Allow merge commits" on/);
 });

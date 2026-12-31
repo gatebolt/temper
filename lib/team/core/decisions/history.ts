@@ -2,6 +2,7 @@ import type { Plan, PlanTask } from '../plan.ts';
 import { NOTHING_TO_FIX, OUTSIDE_DESIGN } from '../roles/engineer.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
+import { DIFFERENTLY } from '../roles/tech-lead.ts';
 import type {
   CardType,
   DoneHandoff,
@@ -62,8 +63,10 @@ export type PieceDropped = {
 export type BuiltAs = { type: Exclude<CardType, 'spike'>; docsOnly: boolean };
 // A card without this event is a Story.
 export type BuiltAsEvent = { kind: 'built-as'; type: Exclude<BuiltAs['type'], 'story'>; docsOnly: boolean };
+// What the card itself says, before anybody has worked on it. The second kind: it is the second try at a bug.
+export type StartEvent = BuiltAsEvent | { kind: 'fix-did-not-help' };
 export type CardEvent =
-  | BuiltAsEvent
+  | StartEvent
   | RoundEvent
   | GateInDoubt
   | LandingFailed
@@ -150,8 +153,12 @@ export function isDecision({ role, fields }: DoneHandoff): boolean {
   return (role === 'architect' || role === 'tech-lead') && fields.answer !== undefined;
 }
 
+// At the fix that did not help, before the card has a plan.
+export const isLookAtFix = ({ role, fields }: DoneHandoff): boolean =>
+  role === 'tech-lead' && fields[DIFFERENTLY.key] !== undefined;
+
 export function hasDoneCardStep(events: readonly CardEvent[], role: 'architect' | 'tech-lead'): boolean {
-  return roundsOf(events, role, 'card').some(({ round }) => !isDecision(round.handoff));
+  return roundsOf(events, role, 'card').some(({ round }) => !isDecision(round.handoff) && !isLookAtFix(round.handoff));
 }
 
 // A decision is about the failure right before it, so one that comes after another failure is not about this one.
@@ -185,8 +192,8 @@ export function lastExpertChange(
   return answers.findLast(({ handoff }) => handoff.fields[changed] !== undefined)?.endCommit ?? null;
 }
 
-// Those made during the round that began at that commit, by people or by a merge of main. Both happen only while no role
-// is at work, so a round that never paused has none.
+// Those made during the round that began at that commit, by people or by a merge of the base. Both happen only while no
+// role is at work, so a round that never paused has none.
 export function commitsOfOthers(events: readonly CardEvent[], startCommit: string): CommitRange[] {
   const pausedAt = events.findIndex((event) => pausedRound(event)?.startCommit === startCommit);
   if (pausedAt === -1) return [];
@@ -311,6 +318,11 @@ export function isBaseMergedAfter(events: readonly CardEvent[], at: number): boo
 // A wait for Claude, which temper ends by itself, is no stop of the card.
 export function lastStopAt(events: readonly CardEvent[]): number {
   return events.findLastIndex(({ kind }, at) => kind === 'stopped' && events[at + 1]?.kind !== 'claude-back');
+}
+
+export function hasStoppedSinceMerge(events: readonly CardEvent[]): boolean {
+  const stoppedAt = lastStopAt(events);
+  return stoppedAt !== -1 && !isBaseMergedAfter(events, stoppedAt);
 }
 
 // The Check itself runs after the clear-out, and landing takes its report out.

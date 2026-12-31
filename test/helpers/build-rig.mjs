@@ -91,6 +91,9 @@ const checkWith = (gate) => [
   bash(gate), report(0, ['gates:\n- pnpm typecheck — no errors\n- pnpm lint — clean\n- pnpm test — 42 pass', `gates:\n- ${gate} — it runs`]),
 ];
 
+// The commands that QA's example names. They are not there, so each ends at once, with an error.
+export const TRIES_EXPORT = [bash('bin/export-csv rows.json'), bash('bin/export-csv commas.json')];
+
 // Every role does its job, and its report is its example with the problem taken out.
 export const GOOD_WORK = {
   'architect card': architectOf(ONLY_TASK),
@@ -99,7 +102,8 @@ export const GOOD_WORK = {
   'reviewer 1': cleanReview,
   'tech-writer card': [report(1)],
   'qa card': [
-    report(0, ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none']),
+    ...TRIES_EXPORT,
+    report(0, ['result: fail', 'result: pass'], ['- C2 fail', '- C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none']),
   ],
   'check card': checkWith(GATE),
 };

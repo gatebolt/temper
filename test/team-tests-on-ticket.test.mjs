@@ -69,6 +69,14 @@ describe('the test runs of a session', () => {
     assert.deepEqual(commandsOf(runsIn(log, { report: written.replace('\ndone', '') })), []);
   });
 
+  test('hold what QA ran for each criterion or step, but not what it only looked at', () => {
+    const log = logOfCommands('make up', 'docker compose run --rm e2e', 'bin/links stats', 'ls shots');
+    const written = ['from: qa', 'to: watcher', 'about: the whole card, round 1', 'summary: Ran the test.', 'result: pass', 'criteria:',
+      '- J1.1 pass — ran `docker compose run --rm e2e`, `bin/links stats` — saw `3 passed`',
+      '- J1.2 pass — looked at `ls shots` — saw a list', 'done'].join('\n');
+    assert.deepEqual(commandsOf(runsIn(log, { report: written })), ['docker compose run --rm e2e', 'bin/links stats']);
+  });
+
   test('have every secret taken out before a command is cut or put on one line', () => {
     const one = runsIn(logOfCommands(`npm test -- ${TWO_LINES}`, `npm test -- ${'x'.repeat(290)}${SECRET}`));
     const [first, second] = testRunLines(one, STARTED);
@@ -141,6 +149,7 @@ describe('the ticket lists the test runs', { concurrency: 3 }, () => {
     assert.deepEqual(t.needsYou(), []);
     assert.deepEqual(listed(t), [
       [ENGINEER, failed(`node --test ${TEST} '***'`), failed(RUN_TEST), passed(RUN_TEST)],
+      ['QA', failed('bin/export-csv rows.json'), failed('bin/export-csv commas.json')],
       ['the Check', passed(GATE)],
     ]);
   });

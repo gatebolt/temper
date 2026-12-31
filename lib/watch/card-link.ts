@@ -22,6 +22,13 @@ export function redactedCardLink(o: Options, ctx: Ctx, card: Card): string {
   return cardLink({ ...card, title }, { ...ctx, url: o.kaneo.url });
 }
 
+export function linksOnBoard(o: Options, ctx: Ctx): (ticket: string) => string {
+  return (ticket) => {
+    const card = ctx.cards.find((one) => one.ticket === ticket);
+    return card === undefined ? `${ticket} (no longer on the board)` : redactedCardLink(o, ctx, card);
+  };
+}
+
 function shortened(title: string): string {
   const characters = [...title];
   return characters.length <= LONGEST_TITLE ? title : `${characters.slice(0, LONGEST_TITLE).join('')}…`;

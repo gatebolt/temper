@@ -145,6 +145,7 @@ test('a proof command or gate that starts nothing, or cannot be parsed, matches 
 const RESULTS: [LoggedExit, string][] = [
   ['passed', 'passed'],
   ['failed', 'failed'],
+  ['timed-out', 'timed-out'],
   ['background', 'no-result'],
   ['no-result', 'no-result'],
 ];

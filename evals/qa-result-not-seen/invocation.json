@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "qa",
+    "ticket": "EVAL-63",
+    "slug": "text-greeting",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-qa-result-not-seen",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/text.js", "src/cli.js", "test/text.test.js"]
+  }
+}

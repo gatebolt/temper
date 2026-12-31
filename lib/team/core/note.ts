@@ -14,14 +14,14 @@ type UnlistedNote = Exclude<
 export const NOTE_PREFIXES: Record<Note['reason'], string> = {
   'review-blocking': 'Review blocking on task <n>, round <r>:',
   'docs-blocking': 'Docs blocking:',
-  'qa-failed': 'QA level <n> failed:',
+  'qa-failed': 'QA failed:',
   'check-blocking': 'Check blocking:',
   'land-failed': 'Land failed:',
   'ci-failed': 'CI failed:',
   conflict: 'Conflict:',
-  'qa-level': 'QA level: <n>',
   'wip-saved': 'WIP saved:',
   'root-cause': 'Root cause:',
+  'fix-did-not-help': 'The first fix did not help:',
   investigate: 'Investigate:',
   'quiet-session': 'Quiet session:',
   question: 'Question:',
@@ -67,8 +67,7 @@ export function noteFileText(note: Note | null, retryNotes: readonly RetryNote[]
 
 function noteFirstLine(note: Note): string {
   const prefix = NOTE_PREFIXES[note.reason];
-  if ('round' in note) return prefix.replace('task <n>', taskText(note.task)).replace('<r>', String(note.round));
-  return 'level' in note ? prefix.replace('<n>', String(note.level)) : prefix;
+  return 'round' in note ? prefix.replace('task <n>', taskText(note.task)).replace('<r>', String(note.round)) : prefix;
 }
 
 function bodyLines(note: Note): string[] {
@@ -108,8 +107,8 @@ function namedValueLines(note: UnlistedNote): string[] {
       return fullMemoryLines(note);
     case 'plan-piece':
       return [`piece: ${pieceInWords(note)}`];
-    case 'qa-level':
     case 'root-cause':
+    case 'fix-did-not-help':
       return [];
   }
 }

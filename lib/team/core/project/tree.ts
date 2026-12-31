@@ -137,6 +137,6 @@ const isQaCard = ({ type }: Card): boolean => type === 'qa';
 const isTicket = (card: Card): boolean => card.type !== null && !isQaCard(card) && !holdsCards(card);
 const idsOf = (cards: Card[]): string[] => cards.map(({ id }) => id);
 const parentOf = ({ parentId }: Card, cards: Card[]) => cards.find(({ id }) => id === parentId);
-const childrenOf = (parent: Card, cards: Card[]) => cards.filter(({ parentId }) => parentId === parent.id);
+export const childrenOf = (parent: Card, cards: Card[]) => cards.filter(({ parentId }) => parentId === parent.id);
 const cardsBelow = (top: Card, cards: Card[]) => treeOf(top, cards).slice(1);
-const qaCardsOf = (parent: Card, cards: Card[]) => childrenOf(parent, cards).filter(isQaCard);
+export const qaCardsOf = (parent: Card, cards: Card[]) => childrenOf(parent, cards).filter(isQaCard);

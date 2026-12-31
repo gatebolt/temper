@@ -25,9 +25,8 @@ export const ROLE_NAMES: Record<Role, string> = {
 };
 export type TaskRef = number | 'card';
 export type DocsCriterion = { id: string; file: string; what: string };
-export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'project';
+export type CardType = 'story' | 'improvement' | 'bug' | 'chore' | 'spike' | 'project' | 'e2e' | 'comment';
 export type Model = 'Haiku' | 'Sonnet' | 'Opus';
-export type QaLevel = 1 | 2 | 3;
 export type HandoffName = { task: TaskRef; role: Role; round: number; sessionId: string };
 export type Fields = Record<string, string | string[]>;
 export type CommandProof = { key: string; command: string; mustExit: 'fail' | 'pass' | 'any' };
@@ -45,14 +44,15 @@ export type Note = NoteHeader &
     | { reason: 'review-blocking'; task: TaskRef; round: number; findings: [Finding, ...Finding[]] }
     | { reason: 'docs-blocking'; findings: [Finding, ...Finding[]] }
     // The findings are the reader's own from its last round, if it had any.
-    | { reason: 'qa-failed'; level: QaLevel; failures: [string, ...string[]]; findings: Finding[] }
+    | { reason: 'qa-failed'; failures: [string, ...string[]]; findings: Finding[] }
     | { reason: 'check-blocking'; findings: [Finding, ...Finding[]] }
     | { reason: 'land-failed'; detail: string }
     | { reason: 'ci-failed'; checks: [string, ...string[]]; log: string }
     | { reason: 'conflict'; files: [string, ...string[]] }
-    | { reason: 'qa-level'; level: QaLevel }
     | { reason: 'wip-saved'; commit: string }
     | { reason: 'root-cause' }
+    // The Tech lead finds out why, before the Investigator starts on the second try.
+    | { reason: 'fix-did-not-help' }
     | { reason: 'investigate'; problem: string }
     | {
         reason: 'quiet-session';
@@ -115,7 +115,7 @@ export type HandoffFacts = {
   // A Reviewer commits nothing, so theirs are the files of the range they reviewed.
   changedFiles: string[];
   committedFiles: string[];
-  changedByCardAndMain: string[];
+  changedByCardAndBase: string[];
   reviewRange: ReviewRange | null;
   gates: string[];
 };

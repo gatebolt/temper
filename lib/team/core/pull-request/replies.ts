@@ -20,7 +20,7 @@ const MOST_ON_GITHUB = 65_536;
 // For the sentences around what is cut to fit.
 const REST = 1_000;
 const SHORT_COMMIT = 7;
-const DONT_MERGE = "Don't merge yet.";
+export const DONT_MERGE = "Don't merge yet.";
 const BACKTICKS = /`/g;
 const RETURN = /\r\n?/g;
 // A character reference can stand for @ or #, and tildes can open a code block.
@@ -81,12 +81,16 @@ export function stoppedReply(comments: Comments, { at, ticket, happened, questio
   const stop = `${TEMPER_SPEAKS} the team has stopped:`;
   const next = `What is needed, on the card ${ticket}: ${sentence(needed)} ${DONT_MERGE}`;
   if (questions.length === 0) return marked(replyMark, [`${stop} ${sentence(happened)} ${next}`]);
-  const list = questions.map((question) => `- ${inert(LONGEST_QUESTION, question)}`).join('\n');
+  const list = listOfQuestions(questions);
   return marked(replyMark, [`${stop} ${inertWords(happened)}`, cutTo(roomFor(markText(replyMark)), list), next]);
 }
 
+export function listOfQuestions(questions: readonly string[]): string {
+  return questions.map((question) => `- ${inert(LONGEST_QUESTION, question)}`).join('\n');
+}
+
 // Only what is above gives way when the reply gets too long for GitHub.
-function marked(replyMark: ReplyMark, said: readonly string[], above: readonly string[] = []): PrReply {
+export function marked(replyMark: ReplyMark, said: readonly string[], above: readonly string[] = []): PrReply {
   const mark = markText(replyMark);
   const fitting = above.length === 0 ? [] : [cutTo(roomFor(mark), paragraphs(above))];
   return { mark, text: paragraphs([...fitting, ...said, mark]) };
@@ -114,7 +118,7 @@ function answerText({ kind, words }: CommentAnswer, reader: CommentReader): stri
   }
 }
 
-function quoted({ text, place }: PrComment): string {
+export function quoted({ text, place }: PrComment): string {
   return `> ${place === null ? '' : `${placeText(place)}: `}${inert(LONGEST_QUOTE, text)}`;
 }
 
@@ -123,7 +127,7 @@ function placeText({ file, line }: NonNullable<PrComment['place']>): string {
   return line === null ? name : `${name}:${line}`;
 }
 
-function sentence(words: string): string {
+export function sentence(words: string): string {
   return asSentence(inertWords(words));
 }
 

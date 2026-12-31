@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
 import { handoffPathFor, sourceCopiesDir } from '../lib/team/core/card-files.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
+import { qaLines } from '../lib/team/core/qa-lines.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { screenshotsOf } from '../lib/team/core/roles/qa.ts';
 import { repoFileOf, sourcesIn } from '../lib/team/core/sources.ts';
 import { ROLES } from '../lib/team/core/types.ts';
 import { roleSessionFiles } from '../lib/team/role-command.ts';
@@ -87,7 +89,7 @@ const commitToMain = (t, file, text) => commitFile({ worktree: join(t.worktree, 
 
 function roundOf(startCommit, facts = {}) {
   return {
-    startCommit, main: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
+    startCommit, base: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
     criteria: ['C1'], designFiles: null, testFiles: [TEST], mustChangeDocs: false, isAfterCodeFinding: false,
     ...facts,
   };
@@ -96,7 +98,7 @@ function roundOf(startCommit, facts = {}) {
 function reviewedIn({ invocation: { reviewRange } }) {
   if (reviewRange === null) return null;
   const [from, to] = reviewRange.split('..');
-  return { from, to, main: { atStart: from, now: from } };
+  return { from, to, base: { atStart: from, now: from } };
 }
 
 async function resultOf(t, order, actions, facts) {
@@ -503,7 +505,7 @@ describe('an Engineer who merged main', { concurrency: 4 }, () => {
     const atStart = startCommitOf(t);
     const now = commitToMain(t, 'lib/from-main.sh');
     const order = t.orderFor();
-    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST] });
+    return resultOf(t, order, engineerWork(order, work), { base: { atStart, now }, designFiles: [CODE, TEST] });
   }
 
   test('may do so before the test that must fail first', async () => {
@@ -537,17 +539,17 @@ describe('an Engineer who merged main, in a file that the card had changed befor
     printf '%s' '${shared('both', 'main')}' > ${SHARED} && git add ${SHARED} && git -c core.hooksPath=/dev/null commit -q --no-edit
   }`);
 
-  function resultWith({ byCard, byMain }, work) {
+  function resultWith({ byCard, byBase }, work) {
     const t = rig({ files: FILES });
     const atStart = commitToMain(t, SHARED, shared('old', 'old'));
     git(t, 'merge', '-q', '--ff-only', 'main');
     commitFile(t, SHARED, byCard);
-    const now = commitToMain(t, SHARED, byMain);
+    const now = commitToMain(t, SHARED, byBase);
     const order = t.orderFor();
-    return resultOf(t, order, engineerWork(order, work), { main: { atStart, now }, designFiles: [CODE, TEST, SHARED] });
+    return resultOf(t, order, engineerWork(order, work), { base: { atStart, now }, designFiles: [CODE, TEST, SHARED] });
   }
 
-  const clean = { byCard: shared('card', 'old'), byMain: shared('old', 'main') };
+  const clean = { byCard: shared('card', 'old'), byBase: shared('old', 'main') };
 
   test('is not told to undo that file', async () => {
     assertAccepted(await resultWith(clean, [MERGE_AND_SOLVE, ...TEST_FIRST]));
@@ -564,7 +566,7 @@ describe('an Engineer who merged main, in a file that the card had changed befor
   });
 
   test('is not told to undo it either when it solved a conflict in it', async () => {
-    const inConflict = { byCard: shared('card', 'old'), byMain: shared('main', 'main') };
+    const inConflict = { byCard: shared('card', 'old'), byBase: shared('main', 'main') };
     assertAccepted(await resultWith(inConflict, [MERGE_AND_SOLVE, ...TEST_FIRST]));
   });
 });
@@ -577,7 +579,7 @@ test("a Check that merges main and takes main's version of the card's code is re
   const order = t.orderFor({ role: 'check', gates: GATES });
   const takeMain = bash('git -c core.hooksPath=/dev/null merge -q --no-edit -X theirs main');
   const actions = [...loadSkills('check'), takeMain, ...GATES.map(bash), ...handOver(order, checkHandoff)];
-  const { kind, refused } = await resultOf(t, order, actions, { main: { atStart, now } });
+  const { kind, refused } = await resultOf(t, order, actions, { base: { atStart, now } });
   assert.equal(kind, 'refused');
   assert.match(refused, new RegExp(`the Check commits nothing outside \\.scratch/: undo your changes to ${CODE} `));
 });
@@ -818,6 +820,55 @@ describe("a Researcher's sources", { concurrency: 4 }, () => {
   });
 });
 
+describe("a screenshot that QA's report names", { concurrency: 3 }, () => {
+  const SHOT = '.scratch/kan-1-export/qa/c1-list.png';
+  const lookedAt = handoffText('qa', [
+    'result: pass', 'criteria:', `- C1 pass — looked at \`${SHOT}\` — saw the list`, 'docs: pass — they fit', 'screenshots: none',
+  ]).replace('task 1, round 1', 'the whole card, round 1');
+  const refused = `screenshots: ${SHOT} is not there, or is empty: take it again, or leave it out`;
+
+  async function qaResult(...work) {
+    const t = rig({ files: FILES });
+    const order = t.orderFor({ role: 'qa', task: 'card', slug: 'kan-1-export' });
+    return resultOf(t, order, [...work, ...handOver(order, lookedAt)]);
+  }
+
+  // The time of a file is in milliseconds, that of a commit in whole seconds.
+  async function resultOfFileWritten(msAfterStart) {
+    const t = rig({ files: FILES });
+    const file = join(t.worktree, SHOT);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'pixels');
+    const written = new Date(Number(git(t, 'log', '-1', '--format=%ct')) * 1000 + msAfterStart);
+    utimesSync(file, written, written);
+    const order = t.orderFor({ role: 'qa', task: 'card', slug: 'kan-1-export' });
+    return resultOf(t, order, handOver(order, lookedAt));
+  }
+
+  test('and that was written before the round started is refused', async () => {
+    assert.deepEqual(await resultOfFileWritten(-1), {
+      kind: 'refused',
+      refused: `screenshots: ${SHOT} is from an earlier round, so it does not show the product as it is now: take it again, or leave it out`,
+    });
+  });
+
+  test('and that was written in the second in which the round started, as by an earlier try, is accepted', async () => {
+    assertAccepted(await resultOfFileWritten(0), 'qa');
+  });
+
+  test('and that is there is accepted', async () => {
+    assertAccepted(await qaResult(edit(write(SHOT, 'pixels'))), 'qa');
+  });
+
+  test('and that is not there is refused', async () => {
+    assert.deepEqual(await qaResult(), { kind: 'refused', refused });
+  });
+
+  test('and that is empty is refused', async () => {
+    assert.deepEqual(await qaResult(edit(`mkdir -p "$(dirname ${SHOT})" && : > ${SHOT}`)), { kind: 'refused', refused });
+  });
+});
+
 describe("every role's example handoff is accepted, with a log that matches it", { concurrency: 4 }, () => {
   const EXAMPLE_TEST = 'test/export-csv.test.ts';
   const EXAMPLE_CODE = 'lib/export/csv.ts';
@@ -857,6 +908,12 @@ describe("every role's example handoff is accepted, with a log that matches it",
     ];
   }
 
+  function whatQaDid(example) {
+    if (example.role !== 'qa') return [];
+    const commands = qaLines(example.fields.criteria).flatMap(({ ran = [] }) => ran);
+    return [...commands.map(bash), ...screenshotsOf(example).map((file) => edit(write(file, 'pixels')))];
+  }
+
   function commitReviewedWork(t, { changedFiles }) {
     const from = startCommitOf(t);
     changedFiles.forEach((file) => commitFile(t, file));
@@ -875,7 +932,7 @@ describe("every role's example handoff is accepted, with a log that matches it",
         const { cardType, docsOnly, projectDesign, gates, note, retryNotes, criteria, designFiles } = facts;
         const order = t.orderFor({ slug, role, task, round, cardType, docsOnly, projectDesign, gates, note, retryNotes, reviewRange });
         const result = await resultOf(t, order, [
-          ...loadSkills(role), ...workFor(example, facts, sources),
+          ...loadSkills(role), ...workFor(example, facts, sources), ...whatQaDid(example),
           ...handOver(order, reviewRange === null ? text : text.replace(facts.reviewRange, reviewRange)),
         ], { criteria, designFiles, testFiles: [EXAMPLE_TEST] });
         assertAccepted(result, role);

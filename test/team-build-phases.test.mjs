@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MirrorRefusal } from '../lib/githost/mirror.ts';
 import { advance } from '../lib/team/build-phases.ts';
+import { askUser } from '../lib/team/closing.ts';
 import { turnInWords } from '../lib/team/core/ticket/story-changes.ts';
 import { NOTHING_SEEN } from '../lib/team/full-memory.ts';
 import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
@@ -29,15 +30,16 @@ const blocks = (text) =>
     previous: [{ id: 'R1', status: 'still', text }],
   });
 
-function buildWith(events) {
+function buildWith(events, description = '') {
   return {
+    card: { description },
     branch: BRANCH,
     phase: { kind: 'between', lastAtWork: 'the Reviewer (task 1)' },
     progress: { plan: PLAN, events },
     onTeam: { base: 'main' },
     seenMemory: NOTHING_SEEN,
     worktree: { isOnBranch: () => true, changedFiles: () => [] },
-    o: { secrets: () => [SECRET] },
+    o: { secrets: () => [SECRET], kaneo: { url: 'https://k.example' } },
   };
 }
 
@@ -82,6 +84,23 @@ test('a question that only the user can answer stops the card with who asked and
   assert.equal(turnInWords({ kind: 'ask-question', question: { handoff: asked.handoff, askedOf: 'user', whyUser: null } }),
     "temper asks you the Engineer's question");
 });
+
+for (const [what, failedTest, cards, card] of [
+  ['its QA card', 'J1', [['KAN-6', 'The app']],
+    '[KAN-6: The app](https://k.example/dashboard/workspace/w1/project/p1/task/id-KAN-6)'],
+  ['the card that the test is on', 'KAN-5.J1', [['KAN-6', 'The app'], ['KAN-5', 'Links']],
+    '[KAN-5: Links](https://k.example/dashboard/workspace/w1/project/p1/task/id-KAN-5)'],
+  ['a card that is gone', 'KAN-5.J1', [['KAN-6', 'The app']], 'KAN-5 (no longer on the board)'],
+])
+  test(`a question about a Bug card that a test led to names ${what}`, () => {
+    const description = `Found by: [KAN-6: The app](https://k.example/6) (run 1, ${failedTest})\n\nTry: 1 of 2`;
+    const handoff = { kind: 'question', role: 'investigator', task: 'card', to: 'user', questions: ['Is it a bug?'] };
+    const step = { kind: 'ask-question', question: { handoff, askedOf: 'user', whyUser: null } };
+    const onBoard = cards.map(([ticket, title]) => ({ id: `id-${ticket}`, ticket, title }));
+    const ctx = { workspaceId: 'w1', projectId: 'p1', cards: onBoard };
+    const { choices } = askUser(step, buildWith([], description), ctx);
+    assert.equal(choices[1].steps[0], `If the test is wrong, put it right on ${card}`);
+  });
 
 test('a secret that starts before the place where a long question is cut, and ends after it, is not shown in part', async () => {
   const handoff = { kind: 'question', role: 'engineer', task: 1, round: 1, sessionId: 's1', summary: 'Asked.', to: 'user' };
@@ -194,7 +213,7 @@ test('a mirror that must be repaired before main can be asked Blocks the card, w
     },
     isAtTheGates: () => false,
   };
-  const phase = { kind: 'asking-main', question, failed: 'pnpm test', lastAtWork: 'the Check' };
+  const phase = { kind: 'asking-base', question, failed: 'pnpm test', lastAtWork: 'the Check' };
   const ticket = { tryToWrite: async () => true };
   const { changes } = await advance({ ...buildWith([]), phase, ticket }, {});
   const text = shownFor(changes.ending.needs);

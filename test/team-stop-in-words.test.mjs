@@ -17,7 +17,7 @@ describe('what was stopped', () => {
     ['a look that had ended', running(STOPPED), { running: { session: ENDED_BEFORE } },
       ['Stopping the Engineer... stopped.', 'Stopping the Investigator that looked at it... it had ended already.']],
     ['an install', { kind: 'installing' }, NO_LOOK, ['Stopping the install... stopped.']],
-    ['the gates on main', { kind: 'asking-main' }, NO_LOOK, ['Stopping the gates on main... stopped.']],
+    ['the gates on main', { kind: 'asking-base' }, NO_LOOK, ['Stopping the gates on main... stopped.']],
     ['nothing', { kind: 'between' }, NO_LOOK, []],
   ]) {
     test(what, () => assert.deepEqual(stoppedInWords(phase, look), lines));

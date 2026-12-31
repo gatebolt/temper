@@ -256,7 +256,7 @@ test('a new writer leaves a comment that says the same as it is, and PROGRESS ke
 });
 
 describe('the comments of an older build that say that a role is at work', () => {
-  const MOVED = 'This part is from another computer. The newest is below.';
+  const MOVED = 'This part is from an earlier run. The newest is below.';
   const AT_WORK = ['card: KAN-1', '', 'now: temper, between two steps'];
   const WORKING = { now: 'the Engineer is at work', progress: AT_WORK };
   const NEW_BUILD = { startedAt: STARTED_AT + 60_000, progress: AT_WORK };

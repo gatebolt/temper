@@ -7,7 +7,7 @@ import { pullRequestEnded } from '../lib/team/core/ticket/pull-request-story.ts'
 import { atWork, temperStopped } from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory } from '../lib/team/core/ticket/story.ts';
 
-const MOVED = 'This part is from another computer. The newest is below.';
+const MOVED = 'This part is from an earlier run. The newest is below.';
 const OLDER = Date.UTC(2026, 11, 23, 10, 1);
 const NEWER = OLDER + 60_000;
 const ROOM = 9_000;

@@ -175,6 +175,13 @@ describe('a role session', { concurrency: 4 }, () => {
     });
   }
 
+  test('one Bash call of QA may take 3 hours, whatever the gates', async () => {
+    const t = rig();
+    const session = await t.start([RESULT], t.orderFor({ role: 'qa', gates: ['pnpm test'] }));
+    assert.equal((await t.callOf(session)).env.BASH_MAX_TIMEOUT_MS, '10800000');
+    await ended(session);
+  });
+
   test('a second try with no job note still has its reason on disk, at the path the message gives', async () => {
     const t = rig();
     const refused = {

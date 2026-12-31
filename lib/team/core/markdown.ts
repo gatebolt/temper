@@ -11,10 +11,12 @@ export const FENCE_PLACEHOLDER = CODE_FENCE;
 // A backtick later on the line makes it inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
 const STARTS_MARKUP = /[\\[\]`*<]/g;
+const ESCAPED_MARKUP = /\\([\\[\]`*<])/g;
+const STARTS_BLOCK = /^(?:\d+(?=[.)]\s)|(?=[#>~|+=-]))/;
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
-// Code spans are matched too, so that a comment opener written as code stays text.
-const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
+// Escapes and code spans are matched too, so that a comment opener in one of them stays text.
+const ESCAPE_CODE_SPAN_OR_COMMENT_OPEN = /\\.|`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; inBlocks: string[]; fence: Fence | null; inComment: boolean };
@@ -24,10 +26,22 @@ export function asPlainText(text: string): string {
   return oneLine(text).replace(STARTS_MARKUP, '\\$&');
 }
 
+export function fromPlainText(plain: string): string {
+  return plain.replace(ESCAPED_MARKUP, '$1');
+}
+
+// For a text that stands at the start of a line or a list item, where a heading, a list or a fence could begin.
+export function asPlainLine(text: string): string {
+  return asPlainText(text).replace(STARTS_BLOCK, '$&\\');
+}
+
 export function fencedText(body: string): string {
   const fence = fenceLongerThanAnyIn(body);
   return `${fence}text\n${body}\n${fence}`;
 }
+
+// Behind `> ` too, as some readers of a card go by the start of a line and don't know code blocks.
+export const quotedBlock = (text: string): string => fencedText(text).replace(/^/gm, '> ');
 
 export function fenceLongerThanAnyIn(body: string): string {
   const runs = body.match(/`+/g) ?? [];
@@ -112,7 +126,7 @@ function withoutLineComments(line: string, isClosedLater: () => boolean): { text
 }
 
 function commentStart(line: string): number {
-  const opener = [...line.matchAll(CODE_SPAN_OR_COMMENT_OPEN)].find(([found]) => found === COMMENT_OPEN);
+  const opener = [...line.matchAll(ESCAPE_CODE_SPAN_OR_COMMENT_OPEN)].find(([found]) => found === COMMENT_OPEN);
   return opener?.index ?? -1;
 }
 

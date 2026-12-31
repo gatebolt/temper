@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
-import { stoppedUntilMainIsRight } from '../lib/team/core/decisions/stops.ts';
+import { stoppedUntilBaseIsRight } from '../lib/team/core/decisions/stops.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { clearPause, writePause } from '../lib/vm/pause.ts';
 import { runCycle } from '../lib/watch/cycle.ts';
@@ -186,7 +186,7 @@ describe('a card that temper holds, whose pull request breaks', () => {
     await t.move('s', 'Blocked');
     fake.state.comments.push({
       id: 'needs-you', taskId: t.tasks.s.id, userId: 'u_bot', createdAt: new Date().toISOString(),
-      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilMainIsRight('The gates are red on main.', BRANCH, 'main'), ON_CARD)}`,
+      content: `🔀 temper: Moved to Blocked\n\n${needsYouText(stoppedUntilBaseIsRight('The gates are red on main.', BRANCH, 'main'), ON_CARD)}`,
     });
     await poll();
     assert.equal(t.needsYou('s').length, 1);

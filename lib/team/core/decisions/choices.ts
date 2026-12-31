@@ -1,12 +1,14 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
-import { ANSWER_STEP, type Choice, type Choices } from '../ticket/needs-you.ts';
+import { asPlainText } from '../markdown.ts';
+import { ANSWER_STEP, choiceLetter, cutTo, type Choice, type Choices } from '../ticket/needs-you.ts';
 import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
-export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project'>;
+export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project' | 'e2e' | 'comment'>;
 
 const READY = `Move the card to ${COLUMN.ready}`;
+const THIS_CARD_READY = `Move this card to ${COLUMN.ready}`;
 // The clone's hooks are off, as a role can write them.
 export const GIT_WITHOUT_HOOKS = 'git -c core.hooksPath=/dev/null';
 export const ROLES_CAN_WRITE_HOOKS = 'as a role can write git hooks there';
@@ -23,6 +25,15 @@ const STARTS_ON_CARD = 'temper starts on the card.';
 const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
 const GOES_ON_WITH_PROJECT = 'temper goes on with the project.';
+const RUNS_ALL_TESTS_AGAIN = 'temper runs all tests of this card again.';
+const READS_ANSWER = 'the Tech lead reads your answer, and the team builds it once it is clear.';
+const LONGEST_MEANING = 300;
+const SAY_WHAT_CHANGES: Choice = { want: 'Say what should change', steps: [ANSWER_STEP], then: READS_ANSWER };
+const CHANGE_NOTHING: Choice = {
+  want: 'Change nothing',
+  steps: [`Move this card to ${COLUMN.done}`],
+  then: GOES_ON_WITH_PROJECT,
+};
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
 export const FOR_LATER: Choice = {
@@ -78,17 +89,42 @@ export const SPIKE_CHOICES: Choices = [
   { ...waitUntil('TEMPER-154 is done'), want: 'Wait until temper can research it' },
 ];
 
-export const QA_CHOICES: Choices = [
-  {
-    want: 'Run its tests yourself',
-    steps: [
-      'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
-      `When they pass, move this card to ${COLUMN.done}`,
-    ],
-    then: GOES_ON_WITH_PROJECT,
-  },
-  { ...waitUntil('the second part of TEMPER-110 is done'), want: 'Wait until temper can run it' },
-];
+export function failedTestsChoices(projectBranch: string): Choices {
+  return [
+    {
+      want: 'Say what to do',
+      steps: [ANSWER_STEP],
+      then: `${RUNS_ALL_TESTS_AGAIN} A test that still fails gets a new Bug card with your answer on it.`,
+    },
+    {
+      want: 'Change the test, as the product is right',
+      steps: [
+        "Put the test right under `## Journeys` on this card. One with another card's number before it stands on that card",
+        THIS_CARD_READY,
+      ],
+      then: RUNS_ALL_TESTS_AGAIN,
+    },
+    {
+      want: 'Fix it on the project branch',
+      steps: [`Fix it on ${projectBranch}, and push it`, THIS_CARD_READY],
+      then: RUNS_ALL_TESTS_AGAIN,
+    },
+    {
+      want: 'Go on although it failed',
+      steps: [`Move this card to ${COLUMN.done}`],
+      then: GOES_ON_WITH_PROJECT,
+    },
+    FOR_LATER,
+  ];
+}
+
+export function putTestsRight(card: string): Choice {
+  return {
+    want: 'Put it right',
+    steps: [`On ${card}, put right what the lines above name`, THIS_CARD_READY],
+    then: 'temper runs its tests.',
+  };
+}
 
 const WITHOUT_DOCS_ONLY: Record<ClashingType, Pick<Choice, 'want' | 'then'>> = {
   bug: { want: 'Fix the code', then: 'the team finds the cause and fixes it.' },
@@ -133,16 +169,42 @@ export function answerChoices(who: string, withoutAnswer = 'tries again'): [Choi
   ];
 }
 
-export function rootCauseChoices(asker: string): [Choice, ...Choice[]] {
+const CLOSE_CARD: Choice = {
+  want: "Close the card, as it isn't a bug after all",
+  steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
+  then: BUILDS_NOTHING,
+};
+
+function closeCardOfTest(cardWithTest: string): Choice {
+  return {
+    ...afterSteps([`If the test is wrong, put it right on ${cardWithTest}`], CLOSE_CARD),
+    want: 'Close the card, as the test is wrong or it is no bug after all',
+    then: 'temper builds nothing on this card, and runs the tests again.',
+  };
+}
+
+// `cardWithTest`: null for a bug that no test led to.
+export function rootCauseChoices(asker: string, cardWithTest: string | null): [Choice, ...Choice[]] {
   return [
     { want: 'Help it find the bug', steps: [ANSWER_STEP], then: `${asker} tries again with your answer.` },
-    {
-      want: "Close the card, as it isn't a bug after all",
-      steps: [`Move this card to ${COLUMN.done}`, 'Close its draft pull request on GitHub, if there is one'],
-      then: BUILDS_NOTHING,
-    },
+    cardWithTest === null ? CLOSE_CARD : closeCardOfTest(cardWithTest),
     FOR_LATER,
   ];
+}
+
+// `meanings`: what a comment can mean, in the order of the letters that the user answers with.
+export function commentChoices(meanings: readonly string[]): Choices {
+  const [first, ...others] = meanings.map(meaningChoice);
+  if (first === undefined) return [SAY_WHAT_CHANGES, CHANGE_NOTHING];
+  return [first, ...others, SAY_WHAT_CHANGES, CHANGE_NOTHING];
+}
+
+function meaningChoice(meaning: string, index: number): Choice {
+  return {
+    want: asPlainText(cutTo(LONGEST_MEANING, meaning)),
+    steps: [`Comment \`Answer: ${choiceLetter(index)}\` on this card`],
+    then: READS_ANSWER,
+  };
 }
 
 export function readyChoices(who: string, first: readonly string[] = PUT_CAUSE_RIGHT): [Choice, ...Choice[]] {

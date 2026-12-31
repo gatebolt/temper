@@ -39,20 +39,19 @@ async function untilBetweenTries(t) {
   assert.deepEqual(rolesThatRan(t), ['architect card']);
 }
 
-test('refused, then good: the card is ready to land, and the second session had the refusal above its job', async () => {
-  const [qaReport] = GOOD_WORK['qa card'];
+test('refused, then good: the card is ready to land, and the second session had the refusal in its note', async () => {
+  const tries = GOOD_WORK['qa card'].slice(0, -1);
+  const qaReport = GOOD_WORK['qa card'].at(-1);
   const badReport = { ...qaReport, edits: [...qaReport.edits, ['docs: ', 'colour: red\ndocs: ']] };
-  const t = await claimed({ work: { 'qa card': [[...SKILLS, badReport, DONE], [...SKILLS, qaReport, DONE]] } });
+  const t = await claimed({ work: { 'qa card': [[...SKILLS, ...tries, badReport, DONE], [...SKILLS, qaReport, DONE]] } });
   await t.finish();
   assert.deepEqual(t.needsYou(), []);
   assert.deepEqual(await t.labels(), ['type:story', 'ready-to-land']);
   assert.deepEqual(rolesThatRan(t).slice(-3), ['qa card', 'qa card', 'check card']);
-  const [firstNote, secondNote] = sessionIds(t).slice(-3, -1).map((id) => noteFileOf(t, id));
-  assert.match(firstNote, /^QA level: 1\n/);
+  const secondNote = noteFileOf(t, sessionIds(t).at(-2));
   assert.match(secondNote, /^Handoff refused:\n[^]*\nattempt: 2 of 2\nwhy: qa handoff: .*colour/);
-  assert.ok(secondNote.endsWith(`\n\n${firstNote}`), secondNote);
   const notes = t.comment('NOTES');
-  assert.ok(notes.includes(`, to QA:\n\`\`\`text\n${firstNote}\n`), notes);
+  assert.match(notes, /, to QA: no note\n/);
   assert.ok(notes.includes(`, to QA (try 2 of 2):\n\`\`\`text\n${secondNote}\n`), notes);
 });
 

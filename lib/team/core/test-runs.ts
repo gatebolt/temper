@@ -12,7 +12,7 @@ import { testFilesIn } from './proof.ts';
 export type TestRun = {
   at: number | null;
   command: string;
-  result: 'passed' | 'failed' | 'no-result';
+  result: 'passed' | 'failed' | 'timed-out' | 'no-result';
   isHidden: boolean;
 };
 type Known = {

@@ -80,6 +80,7 @@ const BECAUSE = {
   ],
   'user-answered': [[{ kind: 'user-answered', answer: BY_A_ROLE, comments: ['c1'] }, 'you answered']],
   retried: [[{ kind: 'retried' }, 'you moved the card to Ready']],
+  'fix-did-not-help': [[{ kind: 'fix-did-not-help' }, 'the first fix did not help']],
   'claude-back': [[{ kind: 'claude-back' }, 'Claude answers again']],
   'others-committed': [[{ kind: 'others-committed', from: 'a', to: 'b' }, 'others committed to the branch']],
   'base-merged': [[{ kind: 'base-merged' }, 'temper merged the base branch']],

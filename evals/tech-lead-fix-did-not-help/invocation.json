@@ -1,0 +1,28 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-72",
+    "slug": "count-greetings",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-fix-did-not-help",
+    "base": "main",
+    "cardType": "bug",
+    "docsOnly": false,
+    "note": {
+      "from": "watcher",
+      "to": "tech-lead",
+      "about": { "role": null, "task": "card", "round": 1 },
+      "reason": "fix-did-not-help"
+    },
+    "retryNotes": [],
+    "notePath": ".scratch/count-greetings/notes/eval-tech-lead-fix-did-not-help.md",
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": ["C1"],
+    "designFiles": null
+  }
+}

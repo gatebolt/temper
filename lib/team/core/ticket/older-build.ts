@@ -3,7 +3,7 @@ import type { CardStory } from './story.ts';
 
 type NowLine = { start: string; stillTrue: readonly string[] };
 
-const NEWEST_IS_BELOW = 'This part is from another computer. The newest is below.';
+const NEWEST_IS_BELOW = 'This part is from an earlier run. The newest is below.';
 const IN_STATUS: NowLine = {
   start: '**Now:** ',
   stillTrue: ['**Now:** temper has stopped', '**Now:** the pull request is merged'],

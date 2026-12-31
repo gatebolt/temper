@@ -9,7 +9,7 @@ export type Ci = { runs: RunWithJobs[]; statuses: Status[] };
 
 const RUN_RED = ['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required'];
 // A cancelled job shows nothing, as GitHub cancels the jobs beside one that failed. A cancelled run shows nothing on
-// main only: on a pull request it is red.
+// the base only: on a pull request it is red.
 const RED_RESULT = RUN_RED.filter((conclusion) => conclusion !== 'cancelled');
 const WORST_FIRST: Bucket[] = ['fail', 'pending', 'pass', 'skipping'];
 const STATUS_BUCKET: Record<string, Bucket> = { success: 'pass', pending: 'pending', failure: 'fail', error: 'fail' };
@@ -57,23 +57,23 @@ export function failedChecksOf({ runs, statuses }: Ci, workflowName: (id: number
   return [...ofRuns, ...ofStatuses];
 }
 
-export type ComparedWithMain =
-  | { kind: 'fails-too' | 'main-goes-on'; check: FailedCheck }
+export type ComparedWithBase =
+  | { kind: 'fails-too' | 'base-goes-on'; check: FailedCheck }
   | { kind: 'card-only' }
   // GitHub's answer has changed since it said that CI is red.
   | { kind: 'none-failed' };
 
-// One check that is red on both is enough, whatever else failed. A check that main has no run of is the card's own.
-export function compareWithMain(failed: FailedCheck[], main: Ci): ComparedWithMain {
+// One check that is red on both is enough, whatever else failed. A check that the base has no run of is the card's own.
+export function compareWithBase(failed: FailedCheck[], base: Ci): ComparedWithBase {
   if (failed.length === 0) return { kind: 'none-failed' };
-  const failsToo = failed.find((check) => bucketOnMain(check, main) === 'fail');
+  const failsToo = failed.find((check) => bucketOnBase(check, base) === 'fail');
   if (failsToo !== undefined) return { kind: 'fails-too', check: failsToo };
-  const goesOn = failed.find((check) => bucketOnMain(check, main) === 'pending');
-  return goesOn === undefined ? { kind: 'card-only' } : { kind: 'main-goes-on', check: goesOn };
+  const goesOn = failed.find((check) => bucketOnBase(check, base) === 'pending');
+  return goesOn === undefined ? { kind: 'card-only' } : { kind: 'base-goes-on', check: goesOn };
 }
 
 // The newest result counts, whatever started its run. A run that is started again keeps its id.
-function bucketOnMain(check: FailedCheck, { runs, statuses }: Ci): Bucket {
+function bucketOnBase(check: FailedCheck, { runs, statuses }: Ci): Bucket {
   if (check.workflowId === null) {
     const status = statuses.find(({ context }) => context === check.name);
     return status === undefined ? 'skipping' : statusBucket(status);

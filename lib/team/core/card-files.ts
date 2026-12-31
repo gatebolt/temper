@@ -70,6 +70,10 @@ export function screenshotsDir(slug: string): string {
   return `${scratchDir(slug)}qa/`;
 }
 
+export function testsPath(slug: string): string {
+  return `${scratchDir(slug)}tests.md`;
+}
+
 export function researchNotePath(slug: string, shortName: string): string {
   return `${researchNotesDir(slug)}${shortName}.md`;
 }

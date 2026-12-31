@@ -115,6 +115,7 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
     testRun('docker compose run --rm e2e vitest run src/a.test.ts', { at: at(17, 26), result: 'failed' }),
     testRun('npm test | tail -5', { at: at(17, 58), isHidden: true }),
     testRun('npm test', { at: at(18, 2), result: 'no-result' }),
+    testRun('timeout 60 npm test', { at: at(18, 3), result: 'timed-out' }),
     testRun('make check-a', { at: null }),
     testRun('npm test', { at: at(0, 5, 24) }),
   ];
@@ -130,6 +131,7 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
       '17:26  failed     docker compose run --rm e2e vitest run src/a.test.ts',
       "17:58  passed     npm test | tail -5  (doesn't count: a pipe, ; or line break can hide its result)",
       '18:02  no result  npm test',
+      '18:03  timed out  timeout 60 npm test',
       '--:--  passed     make check-a',
       '2026-12-24 00:05  passed     npm test',
       '```',
@@ -261,7 +263,7 @@ test('an unknown cost is named, and the total becomes a least amount', () => {
     { at: at(10, 9), text: 'Tech lead stopped.', cost: 'unknown' },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
-  assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
+  assert.match(text, /^- 10:09 Tech lead stopped\. \(cost unknown\)$/m);
   assert.match(text, /^\*\*Cost so far:\*\* at least \$0\.36$/m);
 });
 
@@ -290,7 +292,7 @@ test('a time on a later day than the start carries its date', () => {
 test('NOTES gives each note in full, and says when a role got none', () => {
   const notes = [
     { at: at(10, 2), to: 'the Architect', text: null, links: [START_MESSAGE] },
-    { at: at(10, 14), to: 'QA', text: 'about: the whole card\nQA level: 1', links: [START_MESSAGE] },
+    { at: at(10, 14), to: 'QA', text: 'about: the whole card\nLanding failed:', links: [START_MESSAGE] },
   ];
   const text = onlyText('NOTES', storyWith({ notes }));
   assert.ok(
@@ -302,7 +304,7 @@ test('NOTES gives each note in full, and says when a role got none', () => {
         '10:14, to QA:',
         '```text',
         'about: the whole card',
-        'QA level: 1',
+        'Landing failed:',
         '```',
         'Attached: [start message](https://kaneo.test/start)',
       ].join('\n'),

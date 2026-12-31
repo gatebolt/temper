@@ -4,8 +4,8 @@ import { after, before, describe, test } from 'node:test';
 import { KaneoError } from '../lib/kaneo.ts';
 import { assertStopped, claimed, sessionIds, WHY } from './helpers/build-checks.mjs';
 import {
-  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
-  TEST, TWO_TASKS, workOnTwoTasks, writeFile,
+  bash, cleanReview, closeBuildRigs, CODE, commit, COST, DONE, GOOD_WORK, HANG, GATE, openBuildRigs, report, rolesThatRan, SECRET, SKILLS,
+  TEST, TRIES_EXPORT, TWO_TASKS, workOnTwoTasks, writeFile,
 } from './helpers/build-rig.mjs';
 import { git } from './helpers/card-repo.mjs';
 import { assertReadyToLand, codeOf, decides, fix, noteFileOf, RUN_TEST, session, sessionsBy, testOf } from './helpers/fix-sessions.mjs';
@@ -178,18 +178,18 @@ test('a QA that fails: Engineer, Reviewer and QA again, with its screenshot in R
     'reviewer card': [...SKILLS, ...cleanReview, DONE],
     'qa card': [
       session(
+        ...TRIES_EXPORT,
         { sh: `mkdir -p "$(dirname ${SHOT})" && echo pixels > ${SHOT}` },
         report(0, ['.scratch/export-csv/qa/c2-split-column.png', SHOT]),
       ),
-      session(report(0, ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'],
-        ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none'])),
+      session(...GOOD_WORK['qa card']),
     ],
   } });
   await assertReadyToLand(t);
   assert.deepEqual(rolesThatRan(t), [
     ...BUILT, 'tech-writer card', 'qa card', 'engineer card', 'reviewer card', 'qa card', 'check card',
   ]);
-  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /^QA level 1 failed:\n[^]*C2 fail/);
+  assert.match(noteFileOf(t, sessionsBy(t, 'engineer', 'card')[0]), /^QA failed:\n[^]*C2 fail/);
   assert.match(t.comment('REPORTS'), /\[c2-split-column\.png\]\(http/);
   assert.equal(git(t.worktree, 'log', '--all', '--format=%h', '--', '*.png'), '');
 });
