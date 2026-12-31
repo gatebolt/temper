@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { cardLink } from '../lib/watch/card-link.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
 import { ticketFor, type FailedTest } from '../lib/team/core/project/bug-card.ts';
 import type { Journey } from '../lib/team/core/project/journeys.ts';
@@ -140,6 +141,17 @@ describe('the marker', () => {
     const description = `${foundByLine(title, 2, 'J1')}\n\nTry: 2 of 2`;
     assert.deepEqual(bugCardIn(description), { qaCard: 'KAN-14', run: 2, test: 'J1', attempt: 2 });
     assert.equal(bugCardIn(`${foundByLine('KAN-14: Links', 2, 'J1')}\n\nTry: 1 of 2`)?.qaCard, 'KAN-14');
+  });
+
+  test('is found when the title of the QA card opens a comment that is never closed there', () => {
+    const address = { url: 'https://k.example', workspaceId: 'w', projectId: 'p' };
+    const titles = ['Links <!-- old', 'Links \\<!-- old', 'Links `<!--` old'];
+    for (const title of titles) {
+      const foundOn = cardLink({ id: 't', ticket: 'KAN-14', title }, address);
+      const { description } = ticketFor(failedWith({ foundOn, test: { ...J1, saw: 'a --> b' } }));
+      assert.equal(bugCardIn(description)?.qaCard, 'KAN-14', title);
+      assert.deepEqual(criteriaOf(description), ['C1'], title);
+    }
   });
 
   test('does not count in a code block, or when a line of it is missing', () => {

@@ -27,7 +27,7 @@ async function project() {
     const byId = (id) => cards.find((card) => card.id === id);
     return makeCardOnce(board, {
       isIt: ({ description }) => description.startsWith(MARKER), type: 'chore', title: 'Made',
-      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), ...over,
+      description: `${MARKER}\n\nThe text.`, parent: byId(ids.init), blocks: byId(ids.qa), reopensDone: true, ...over,
     });
   };
   t.made = async () => (await usersBoard.listCards()).filter(({ description }) => description.startsWith(MARKER));
@@ -59,6 +59,14 @@ test('it can block nothing, and have labels', async () => {
   const [{ labels }] = await t.made();
   assert.deepEqual(labels.sort(), ['docs-only', 'type:chore']);
   assert.equal(await t.columnOf(t.ids.qa), 'Done');
+});
+
+test('a card that is Done stays there when it is not to have its turn again', async () => {
+  const t = await project();
+  await t.make({ reopensDone: false });
+  const [{ id, column }] = await t.made();
+  const qaCard = await t.usersBoard.getCard(t.ids.qa);
+  assert.deepEqual([column, qaCard.blockedBy, qaCard.column], ['Ready', [id], 'Done']);
 });
 
 test('it can have no parent', async () => {

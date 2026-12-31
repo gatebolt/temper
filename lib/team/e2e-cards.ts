@@ -69,7 +69,9 @@ async function makeTicket({ o, ctx, qaCard, on, comments }: OnQaCard, { test, tr
     return from?.qaCard === ticket && from.run === run.n && from.test === test.id;
   };
   const parent = parentId === null ? null : { id: parentId };
-  return makeCardOnce(ctx.board, { isIt, type, labels, title, description, parent, blocks: qaCard });
+  const wanted = { isIt, type, labels, title, description, parent, blocks: qaCard };
+  // The run ends the QA card's turn itself, so one that is Done was put there by the user.
+  return makeCardOnce(ctx.board, { ...wanted, reopensDone: false });
 }
 
 function linksOnBoard(o: CycleOptions, ctx: Ctx): (ticket: string) => string {

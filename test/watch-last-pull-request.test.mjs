@@ -9,7 +9,7 @@ import {
   callsToGh, DESIGN, finishedProject, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, projectAtItsEnd, push,
   recordOf, restart, REVIEW_RECORD, setPullRequest,
 } from './helpers/finished-project.mjs';
-import { fails, passes, pollUntil, script } from './helpers/qa-card.mjs';
+import { fails, finishMadeCards, passes, pollUntil, script, untilWaiting } from './helpers/qa-card.mjs';
 import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 import { filesAt, pullRequests } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, git, leaveOut, MIN, ROOT } from './helpers/watch-setup.mjs';
@@ -88,8 +88,9 @@ describe('what the last pull request says about the tests of the last QA card', 
 
   test('they failed, and the user moved the card to Done', async () => {
     const t = await projectWithTests((one) => fails(one, { slug: 'kan-3-test-the-project' }));
-    await pollUntil(t, () => t.columnNow('lastQa') === 'Blocked', 'the failed run');
+    await untilWaiting(t, 1, 'lastQa');
     await t.move('lastQa', 'Done');
+    await finishMadeCards(t);
     assert.equal(await saysOf(t), `not by temper: ${lastQaCard(t)} was moved to Done by hand, after run 1: failed`);
   });
 

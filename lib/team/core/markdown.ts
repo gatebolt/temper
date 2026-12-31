@@ -13,8 +13,8 @@ const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/;
 const STARTS_MARKUP = /[\\[\]`*<]/g;
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
-// Code spans are matched too, so that a comment opener written as code stays text.
-const CODE_SPAN_OR_COMMENT_OPEN = /`[^`]*`|<!--/g;
+// Escapes and code spans are matched too, so that a comment opener in one of them stays text.
+const ESCAPE_CODE_SPAN_OR_COMMENT_OPEN = /\\.|`[^`]*`|<!--/g;
 
 type Fence = { marks: string; line: number; quoted: boolean };
 type Reading = { kept: string[]; fence: Fence | null; inComment: boolean };
@@ -99,7 +99,7 @@ function withoutLineComments(line: string, isClosedLater: () => boolean): { text
 }
 
 function commentStart(line: string): number {
-  const opener = [...line.matchAll(CODE_SPAN_OR_COMMENT_OPEN)].find(([found]) => found === COMMENT_OPEN);
+  const opener = [...line.matchAll(ESCAPE_CODE_SPAN_OR_COMMENT_OPEN)].find(([found]) => found === COMMENT_OPEN);
   return opener?.index ?? -1;
 }
 

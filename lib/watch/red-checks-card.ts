@@ -59,6 +59,6 @@ async function makeBug(
 ): Promise<Card> {
   const blocks = await lastQaCardOf(ctx, initiative);
   ctx.dirty = true;
-  const wanted = { title, description, isIt, type: 'bug', parent: initiative, blocks };
+  const wanted = { title, description, isIt, type: 'bug', parent: initiative, blocks, reopensDone: true };
   return makeCardOnce(ctx.board, wanted);
 }

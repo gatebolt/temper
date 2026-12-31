@@ -247,6 +247,55 @@ test('the user moves the QA card to Backlog while its cards are made: it stays t
   assert.deepEqual([t.columnNow('qa'), ticketsOf(madeCards(t)), t.needsYou('qa')], ['Backlog', ['KAN-7'], []]);
 });
 
+describe('the user moves the QA card to Done while its card is made', { concurrency: 1 }, () => {
+  const isLinkToQaCard = (url, init) => init?.method === 'POST' && String(url).endsWith('/task-relation')
+    && JSON.parse(init.body).relationType === 'blocks';
+
+  const moveToDoneAtLink = (t) => {
+    let isMoved = false;
+    t.fetch = async (url, init) => {
+      if (!isMoved && isLinkToQaCard(url, init)) {
+        isMoved = true;
+        await t.move('qa', 'Done');
+      }
+      return globalThis.fetch(url, init);
+    };
+    return () => isMoved;
+  };
+
+  async function assertStaysDone(t) {
+    await polls(t, 3);
+    assert.deepEqual([t.columnNow('qa'), headingsOf(t), qaSessions(t)], ['Done', ['Run 1: failed'], 1]);
+    assert.doesNotMatch(t.comments('qa').join('\n'), /Moved to Ready/);
+    const [{ blocks }, ...others] = madeCards(t);
+    assert.deepEqual([blocks, others], [[t.tasks.qa.id], []]);
+  }
+
+  test('it stays there', async () => {
+    const t = await projectToTest();
+    script(t, { 'KAN-5 qa card': fails(t) });
+    const isMoved = moveToDoneAtLink(t);
+    await pollUntil(t, () => isMoved() && isLetGo(t), 'the end of the run');
+    await assertStaysDone(t);
+  });
+
+  test('after temper was killed with the card half made: it stays there', async () => {
+    const t = await projectToTest();
+    script(t, { 'KAN-5 qa card': fails(t) });
+    let isRefused = false;
+    t.fetch = async (url, init) => {
+      if (!isLinkToQaCard(url, init)) return globalThis.fetch(url, init);
+      isRefused = true;
+      return noAnswer();
+    };
+    await pollThrough(t, () => isRefused, 'the link');
+    await kill(t);
+    const isMoved = moveToDoneAtLink(t);
+    await pollUntil(t, isMoved, 'the link after the restart');
+    await assertStaysDone(t);
+  });
+});
+
 describe('two tests fail, and something goes wrong at each write after the comment of the run', { concurrency: 1 }, () => {
   const WAYS = [
     ['Kaneo does nothing', noAnswer],
