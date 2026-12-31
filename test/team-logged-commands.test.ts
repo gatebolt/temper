@@ -141,8 +141,23 @@ test("a helper's command whose result has no details counts by the end in the he
     toolUseId: 'h',
     command: 'pnpm test',
     exit: 'passed',
+    startedAt: null,
     backgroundEndedAt: Date.parse(ENDED),
   });
+});
+
+test('a command started when the line that holds its call was written', () => {
+  const at = '2026-12-30T09:00:00.000Z';
+  const lines = [
+    { ...bash('a'), timestamp: at },
+    { ...succeeded('a'), timestamp: ENDED },
+    bash('b'),
+    { ...bash('c'), timestamp: 'soon' },
+  ];
+  assert.deepEqual(
+    read(text(...lines)).commands.map(({ startedAt }) => startedAt),
+    [Date.parse(at), null, null],
+  );
 });
 
 test('only Bash calls are commands', () => {
@@ -152,7 +167,7 @@ test('only Bash calls are commands', () => {
 test('a last line cut in half is left out', () => {
   const cut = `${text(bash('a'))}${JSON.stringify(succeeded('a')).slice(0, 40)}`;
   assert.deepEqual(read(cut).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'no-result', backgroundEndedAt: null },
+    { toolUseId: 'a', command: 'pnpm test', exit: 'no-result', startedAt: null, backgroundEndedAt: null },
   ]);
 });
 
@@ -174,7 +189,7 @@ test("a helper's commands count and its skills do not", () => {
 test("a call a helper's log repeats from the session counts once, as the session has it", () => {
   const replay = text(bash('a', 'pnpm lint'), errored('a', 'Exit code 1'));
   assert.deepEqual(read(text(bash('a'), succeeded('a')), [replay]).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'passed', backgroundEndedAt: null },
+    { toolUseId: 'a', command: 'pnpm test', exit: 'passed', startedAt: null, backgroundEndedAt: null },
   ]);
 });
 

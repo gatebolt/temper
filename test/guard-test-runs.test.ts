@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { decide, type Context } from '../lib/guard/index.ts';
-import { startsPackageTest, startsTest } from '../lib/guard/test-runs.ts';
+import { startsPackageTest, startsTest } from '../lib/test-commands.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const JOINED_TEST_REASON =

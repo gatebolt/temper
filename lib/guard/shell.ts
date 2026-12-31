@@ -214,7 +214,7 @@ function stripFlags(words: string[], head: string, unsets: string[] = []) {
 
 // The words of a simple command with its leading NAME=value assignments and wrappers (env, sudo, timeout, ...)
 // removed, and the assignments and unsets it found.
-export function unwrap(raw: string[]) {
+export function unwrap(raw: readonly string[]) {
   const words = [...raw];
   const assignments: string[][] = [];
   const unsets: string[] = [];
@@ -235,4 +235,26 @@ export function unwrap(raw: string[]) {
     if (head === 'timeout') { words.shift(); stripFlags(words, head); words.shift(); continue; }
     return { assignments, unsets, words };
   }
+}
+
+// Scans every leading option of a shell: a cluster holding c (-c, -lc, -ec) takes the script from the first operand;
+// -o/-O/+o/+O (alone or ending a cluster), --rcfile and --init-file take a value.
+export function shellOptions(args: string[]): { takesScript: boolean; readsStdin: boolean; operand: string | undefined } {
+  let i = 0;
+  let hasC = false;
+  let hasS = false;
+  while (i < args.length) {
+    const a = args[i];
+    if (a === '--') { i++; break; }
+    if (a === '--rcfile' || a === '--init-file') { i += 2; continue; }
+    if (a.startsWith('--')) { i++; continue; }
+    if (/^[-+][a-zA-Z]+$/.test(a)) {
+      if (a[0] === '-' && a.includes('c')) hasC = true;
+      if (a[0] === '-' && a.includes('s')) hasS = true;
+      i += /[oO]/.test(a) ? 2 : 1;
+      continue;
+    }
+    break;
+  }
+  return { takesScript: hasC, readsStdin: hasS || args[i] === '-', operand: args[i] };
 }
