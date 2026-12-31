@@ -22,14 +22,12 @@ const keysWith = (criterionLine: TextFormat): readonly KeyRule[] => [
 const KEYS = keysWith(QA_LINE);
 const KEYS_ON_QA_CARD = keysWith(STEP_LINE);
 
-export function screenshotPrefix(id: string): string {
+// How the file name of its screenshot may start. A step's number ends there, so step 30 does not show step 3.
+export function screenshotStarts(id: string): string[] {
   const place = placeOfStep(id);
-  return (place === null ? `${id}-` : `${place.test}-step-${place.step}`).toLowerCase();
-}
-
-function isScreenshotOf(id: string, name: string): boolean {
-  const prefix = screenshotPrefix(id);
-  return name.startsWith(prefix) && (placeOfStep(id) === null || /^[.-]/.test(name.slice(prefix.length)));
+  if (place === null) return [`${id}-`.toLowerCase()];
+  const step = `${place.test}-step-${place.step}`.toLowerCase();
+  return [`${step}-`, `${step}.`];
 }
 
 function idsProblem(lines: readonly QaLine[], ids: readonly string[]): string | null {
@@ -95,10 +93,12 @@ function screenshotsProblem(
     return `screenshots: ${elsewhere} is not in ${folder}: save every screenshot there, and name it by its path from the top of the worktree`;
   }
   const fileNames = paths.map((path) => fileName(path).toLowerCase());
-  const unshown = failedIds.find((id) => !fileNames.some((name) => isScreenshotOf(id, name)));
+  const unshown = failedIds.find(
+    (id) => !fileNames.some((name) => screenshotStarts(id).some((start) => name.startsWith(start))),
+  );
   return unshown === undefined
     ? null
-    : `screenshots: ${unshown} failed and no file name starts ${screenshotPrefix(unshown)}`;
+    : `screenshots: ${unshown} failed and no file name starts ${screenshotStarts(unshown).join(' or ')}`;
 }
 
 function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {

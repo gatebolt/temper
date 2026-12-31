@@ -7,6 +7,7 @@ import {
   failuresIn,
   headingOf,
   nextRunNumber,
+  ROOM_FOR_TICKET,
   runComments,
   runOf,
   runsIn,
@@ -124,6 +125,86 @@ test('a link to a ticket in each failed row leaves the parts as they are, and ev
   assert.deepEqual(new Set(read.tests.map(({ ticket }) => ticket)), new Set(['KAN-19']));
 });
 
+const rowsPerPart = (texts: readonly string[]) =>
+  texts.map((text) => text.split('\n').flatMap((line) => /^\| (\S+J\d+): /.exec(line)?.[1] ?? []));
+
+for (const count of [9, 20, 39])
+  test(`the rows of each part stay as they are whatever stands below the table, and once the tickets are there: ${count} tests`, () => {
+    const names = (length: number) => Array.from({ length }, (_, index) => `j${index}-step-1-${'x'.repeat(30)}.png`);
+    const run = { ...manyFailures(count), screenshots: names(100) };
+    const first = runComments(run, ROOM);
+    assert.ok(first.length > 1);
+    for (const changed of [['KAN-14.J1'], names(100)]) {
+      const texts = runComments(run, ROOM, changed);
+      assert.deepEqual(rowsPerPart(texts), rowsPerPart(first));
+      for (const text of texts) assert.ok(text.length <= ROOM, String(text.length));
+      assert.deepEqual(runsIn(commentsWith(texts), BOT), runsIn(commentsWith(first), BOT));
+    }
+    assert.deepEqual(rowsPerPart(runComments({ ...run, screenshots: [] }, ROOM)), rowsPerPart(first));
+    const [read] = runsIn(commentsWith(first), BOT);
+    const ticket = `[KAN-19: ${'t'.repeat(400)}](https://k.example/19)`;
+    const withTickets = { ...read, tests: read.tests.map((each) => ({ ...each, ticket })) };
+    assert.deepEqual(rowsPerPart(runComments(withTickets, ROOM)), rowsPerPart(first));
+  });
+
+const ticketCellIn = (text: string) =>
+  text
+    .split('\n')[5]
+    .split(/(?<!\\)\|/)[6]
+    .trim();
+
+for (const [what, title, end] of [
+  ['long', 't'.repeat(2_000), 't…](https://k.example/19)'],
+  ['full of pipes', '|'.repeat(590), '\\|…](https://k.example/19)'],
+])
+  test(`the link of a ticket with a title that is ${what} is cut in its title, and stays a link that fits`, () => {
+    const ticket = `[KAN-19: ${title}](https://k.example/19)`;
+    const texts = runComments(manyFailures(20, ticket), ROOM);
+    const cell = ticketCellIn(texts[0]);
+    assert.ok(cell.length <= ROOM_FOR_TICKET && cell.length > ROOM_FOR_TICKET - 3, String(cell.length));
+    assert.ok(cell.startsWith('[KAN-19: ') && cell.endsWith(end), cell.slice(-40));
+    for (const text of texts) assert.ok(text.length <= ROOM, String(text.length));
+    const [read] = runsIn(commentsWith(texts), BOT);
+    assert.ok(read.tests.every((each) => each.ticket === 'KAN-19'));
+  });
+
+test('a ticket cell that is no link, or whose address is too long, is cut to fit as well', () => {
+  for (const ticket of [`KAN-19 ${'|'.repeat(700)}`, `[KAN-19: a](https://k.example/${'9'.repeat(700)})`]) {
+    const texts = runComments({ ...RUN, tests: [{ ...CLICK, ticket }] }, ROOM);
+    assert.ok(ticketCellIn(texts[0]).length <= ROOM_FOR_TICKET);
+    assert.equal(runsIn(commentsWith(texts), BOT)[0].tests[0].ticket, 'KAN-19');
+  }
+});
+
+test('a run is refused when any of its parts was cut, or has no row', () => {
+  const texts = runComments(manyFailures(20), ROOM);
+  const cutAfterRow = (text: string, row: number) =>
+    `${text
+      .split('\n')
+      .slice(0, 5 + row)
+      .join('\n')}\n\n[… cut to fit]`;
+  for (const index of texts.keys()) {
+    const cut = texts.map((text, at) => (at === index ? cutAfterRow(text, 1) : text));
+    assert.deepEqual(runsIn(commentsWith(cut), BOT), [], `part ${index + 1}`);
+  }
+  const [whole] = runComments(RUN, ROOM, ['J1']);
+  assert.deepEqual(runsIn(commentsWith([`${whole.slice(0, -20)}\n\n[… cut to fit]`]), BOT), []);
+  const withoutRows = whole
+    .split('\n')
+    .filter((line) => !line.startsWith('| J'))
+    .join('\n');
+  assert.deepEqual(runsIn(commentsWith([withoutRows]), BOT), []);
+});
+
+for (const [name, lineEnd] of Object.entries({ CR: '\r', LS: '\u2028', PS: '\u2029' }))
+  test(`a line end of any kind in a text begins no line of its own: ${name}`, () => {
+    const forged = `a page${lineEnd}Tested: commit evil, never`;
+    const run = { ...RUN, tests: [{ ...CLICK, expected: forged }], screenshots: [`a${lineEnd}b.png`] };
+    const read = readBack(run);
+    assert.deepEqual([read.commit, read.at, read.screenshots], [RUN.commit, RUN.at, ['a b.png']]);
+    assert.equal(read.tests[0].expected, 'a page Tested: commit evil, never');
+  });
+
 test('a run that was quoted, that somebody else wrote or that lacks a part is not a run', () => {
   const texts = runComments(manyFailures(20), ROOM);
   const [whole] = runComments(RUN, ROOM);
@@ -212,7 +293,7 @@ test('failed docs alone make the run failed, with a row of their own that is rea
   const docs = { ...PASSED, id: DOCS_ROW, title: 'The docs', saw: 'README.md names no port' };
   assert.equal(run.result, 'failed');
   assert.deepEqual(failuresIn(run), [docs]);
-  assert.match(runComments(run, ROOM)[0], /\n\| The docs \| fail \|  \|  \| README\.md names no port \|  \|\n/);
+  assert.match(runComments(run, ROOM)[0], /\n\| The docs \| fail \| {2}\| {2}\| README\.md names no port \| {2}\|\n/);
   assert.deepEqual(readBack(run), placed(run, 'c1'));
 });
 

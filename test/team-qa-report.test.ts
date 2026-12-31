@@ -307,6 +307,13 @@ for (const [ids, file, isShown] of [
   });
 }
 
+test('the refusal for a failed step names both forms that its screenshot may have', () => {
+  const shots = [`${SHOTS}j1-step-20.png`];
+  assert.deepEqual(report({ result: 'fail', ids: ['J1.2'], criteria: [stepFails('J1.2')], screenshots: shots }), {
+    refused: 'qa handoff: screenshots: J1.2 failed and no file name starts j1-step-2- or j1-step-2.',
+  });
+});
+
 test('only on a QA card is QA told of not-run, in the shape, the example and the rules', () => {
   const rulesOn = (cardType: CardType) =>
     rulesBlock({
@@ -321,7 +328,7 @@ test('only on a QA card is QA told of not-run, in the shape, the example and the
   assert.match(onQaCard, /Its tests are in `\.scratch\/kan-14-links\/tests\.md`, as the cards had them/);
   assert.match(
     onQaCard,
-    /A failed step needs a screenshot whose file name starts `j1-step-2-` or is `j1-step-2\.png`, when `J1\.2` failed\./,
+    /A failed step needs a screenshot whose file name starts `j1-step-2-` or `j1-step-2\.`, when `J1\.2` failed\./,
   );
   assert.doesNotMatch(onQaCard, /starts with its id and a dash/);
   assert.doesNotMatch(rulesOn('story'), /not-run|tests\.md|end-to-end/);

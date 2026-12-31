@@ -1,6 +1,5 @@
 // The comment of one run of a QA card, which temper writes and reads back. Every text of a run is redacted already.
 import type { Comment } from '../../../board.ts';
-import { oneLine } from '../../../watch/text.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fileName } from '../paths.ts';
 import { qaLines } from '../qa-lines.ts';
@@ -8,7 +7,7 @@ import { screenshotsOf, whyDocsFailed } from '../roles/qa.ts';
 import { dayAndTime } from '../ticket/date-and-time.ts';
 import type { DoneHandoff } from '../types.ts';
 import type { Journey } from './journeys.ts';
-import { cellsOf, rowOf, tableStart } from './table.ts';
+import { cellsOf, escapedCell, onOneLine, rowOf, tableStart } from './table.ts';
 
 export type TestResult = {
   id: string;
@@ -29,6 +28,8 @@ export type Run = {
 export type PlacedRun = Run & { commentIds: string[]; writtenAt: number }; // the time of its last part
 type RunFacts = { n: number; commit: string; at: number };
 type Part = Pick<Run, 'n' | 'result'> & { part: number; parts: number; comment: Comment };
+type PartText = { tests: TestResult[]; end: string[] }; // `end`: the lines below the table
+type End = Pick<Run, 'commit' | 'at' | 'screenshots'>;
 
 // Stands in the table only when the docs failed.
 export const DOCS_ROW = 'docs';
@@ -37,8 +38,14 @@ const COLUMNS = ['Test', 'Result', 'Failed at', 'Expected', 'Saw', 'Bug card'];
 const TABLE_START = tableStart(COLUMNS);
 const LONGEST_CELL = 300;
 const LONGEST_LIST = 1_500;
-// Kept free in a part for each failed row, as the link to its ticket comes later.
-const ROOM_FOR_TICKET = 600;
+// Kept free in a part for each failed row, as the link to its ticket comes later. A `|` in it counts as two characters.
+export const ROOM_FOR_TICKET = 600;
+// Kept free in every part for what stands below the table: two lists and the words around them. What stands there can
+// differ each time that the run is written, and must not move a row to another part.
+const ROOM_FOR_END = 2 * LONGEST_LIST + 400;
+// Has room for the number of the ticket, which is read back.
+const SHORTEST_TITLE = 50;
+const ELLIPSIS = '…';
 const SHORT_COMMIT = 7;
 const NO_SCREENSHOTS = 'none';
 
@@ -46,8 +53,10 @@ const HEADING =
   /^\S+ temper:\s*## Run (?<n>\d+): (?<result>passed|failed)(?: \(part (?<part>\d+) of (?<parts>\d+)\))?[ \t]*(?:\n|$)/;
 const NAMED_TEST = /^(?<id>(?:\S+\.)?J\d+): (?<title>.+)$/;
 const TICKET = /^\[?([A-Z0-9-]+-\d+)\b/;
-const TESTED = /^Tested: commit (?<commit>\S+), (?<at>.+)$/m;
-const SCREENSHOTS = /^Screenshots: (?<names>.+)$/m;
+const LINK = /^\[(?<title>.*)\](?<address>\(\S+\))$/;
+const TESTED = /^Tested: commit (?<commit>\S+), (?<at>.+)$/;
+const SCREENSHOTS = /^Screenshots: (?<names>.+)$/;
+const CHANGED = /^Changed on the card since this run began: .+ as they are now$/;
 const AND_MORE = /^and \d+ more$/;
 
 export function runOf(report: DoneHandoff, tests: readonly Journey[], { n, commit, at }: RunFacts): Run {
@@ -95,19 +104,21 @@ export function nameOfTest({ id, title }: Pick<TestResult, 'id' | 'title'>): str
 }
 
 export function asCell(text: string): string {
-  const characters = [...oneLine(text)];
-  return characters.length <= LONGEST_CELL ? characters.join('') : `${characters.slice(0, LONGEST_CELL).join('')}…`;
+  const characters = [...onOneLine(text)];
+  return characters.length <= LONGEST_CELL
+    ? characters.join('')
+    : `${characters.slice(0, LONGEST_CELL).join('')}${ELLIPSIS}`;
 }
 
 // `room`: the characters that one comment has for the text. `changed`: the tests that the user edited since the run began.
 export function runComments(run: Run, room: number, changed: readonly string[] = []): string[] {
-  const end = ['', ...endOf(run, changed)];
   const most = run.tests.length;
-  const roomForRows = room - partText(headingOf(run, most, most), end).length;
+  const roomForRows = room - partText(headingOf(run, most, most), []).length - ROOM_FOR_END;
   const parts = inParts(run.tests, roomForRows);
   return parts.map((tests, index) => {
     const isLast = index === parts.length - 1;
-    return partText(headingOf(run, index + 1, parts.length), [...tests.map(rowOfTest), ...(isLast ? end : [])]);
+    const end = isLast ? ['', ...endOf(run, changed)] : [];
+    return partText(headingOf(run, index + 1, parts.length), [...tests.map(rowOfTest), ...end]);
   });
 }
 
@@ -145,7 +156,28 @@ function roomFor(test: TestResult): number {
 
 function rowOfTest(test: TestResult): string {
   const cells = [nameOfTest(test), didFail(test) ? 'fail' : 'pass', test.failedAt ?? '', test.expected, test.saw];
-  return rowOf([...cells.map(asCell), test.ticket ?? '']);
+  return rowOf([...cells.map(asCell), ticketCell(test.ticket ?? '')]);
+}
+
+// A link is cut in its title, so that it still leads to the ticket.
+function ticketCell(ticket: string): string {
+  const whole = onOneLine(ticket);
+  if (escapedCell(whole).length <= ROOM_FOR_TICKET) return whole;
+  const { title, address = '' } = LINK.exec(whole)?.groups ?? {};
+  const roomForTitle = ROOM_FOR_TICKET - escapedCell(`[]${address}`).length;
+  if (title === undefined || roomForTitle < SHORTEST_TITLE) return cutEscaped(whole, ROOM_FOR_TICKET);
+  return `[${cutEscaped(title, roomForTitle)}]${address}`;
+}
+
+function cutEscaped(text: string, longest: number): string {
+  let cut = '';
+  let length = ELLIPSIS.length;
+  for (const character of text) {
+    length += character === '|' ? '\\|'.length : character.length;
+    if (length > longest) return `${cut}${ELLIPSIS}`;
+    cut += character;
+  }
+  return cut;
 }
 
 function endOf({ commit, at, screenshots }: Run, changed: readonly string[]): string[] {
@@ -159,7 +191,7 @@ function endOf({ commit, at, screenshots }: Run, changed: readonly string[]): st
 function listed(names: readonly string[]): string {
   const shown: string[] = [];
   let length = 0;
-  for (const name of names.map(oneLine)) {
+  for (const name of names.map(onOneLine)) {
     length += name.length + ', '.length;
     if (length > LONGEST_LIST) return [...shown, `and ${names.length - shown.length} more`].join(', ');
     shown.push(name);
@@ -197,26 +229,42 @@ function partOf(comment: Comment): Part | null {
 // Null while a part is missing, or was cut.
 function wholeRun(found: readonly Part[]): PlacedRun | null {
   const [{ n, result, parts }] = found;
-  const comments = Array.from({ length: parts }, (_, index) => found.find(({ part }) => part === index + 1)).flatMap(
-    (part) => part?.comment ?? [],
-  );
-  const last = comments.at(-1);
-  if (last === undefined || comments.length < parts) return null;
-  const tests = comments.flatMap(({ content }) => testRowsIn(content).map(testIn));
-  const readTests = tests.filter((test) => test !== null);
-  const tested = TESTED.exec(last.content)?.groups;
-  const screenshots = SCREENSHOTS.exec(last.content)?.groups?.names;
-  if (readTests.length < tests.length || tested === undefined || screenshots === undefined) return null;
+  const ordered = Array.from({ length: parts }, (_, index) => found.find(({ part }) => part === index + 1));
+  const comments = ordered.flatMap((part) => part?.comment ?? []);
+  const texts = comments.flatMap(({ content }) => readPart(content) ?? []);
+  const last = texts.at(-1);
+  if (last === undefined || texts.length < parts) return null;
+  const end = readEnd(last.end);
+  if (end === null || texts.slice(0, -1).some((text) => text.end.length > 0)) return null;
   return {
-    ...{ n, result, tests: readTests, commit: tested.commit, at: tested.at, screenshots: namesIn(screenshots) },
+    n,
+    result,
+    tests: texts.flatMap(({ tests }) => tests),
+    ...end,
     commentIds: comments.map(({ id }) => id),
     writtenAt: Math.max(...comments.map(({ createdAt }) => Date.parse(createdAt ?? '') || 0)),
   };
 }
 
-function testRowsIn(content: string): string[] {
-  const rows = content.split('\n').filter((line) => line.startsWith('|'));
-  return rows.slice(TABLE_START.length);
+function readPart(content: string): PartText | null {
+  const lines = content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  const isRow = (line: string): boolean => line.startsWith('|');
+  const rows = lines.filter(isRow).slice(TABLE_START.length);
+  const tests = rows.map(testIn).filter((test) => test !== null);
+  if (rows.length === 0 || tests.length < rows.length) return null;
+  return { tests, end: lines.slice(lines.findLastIndex(isRow) + 1) };
+}
+
+// Null when a line is missing or is not as temper writes it, as in a comment that was cut.
+function readEnd([testedLine = '', screenshotsLine = '', ...others]: readonly string[]): End | null {
+  const tested = TESTED.exec(testedLine)?.groups;
+  const screenshots = SCREENSHOTS.exec(screenshotsLine)?.groups;
+  const isAsWritten = others.length === 0 || (others.length === 1 && CHANGED.test(others[0]));
+  if (tested === undefined || screenshots === undefined || !isAsWritten) return null;
+  return { commit: tested.commit, at: tested.at, screenshots: namesIn(screenshots.names) };
 }
 
 function testIn(row: string): TestResult | null {
