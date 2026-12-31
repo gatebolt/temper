@@ -12,13 +12,8 @@ import { hasCriteriaSection } from './core/criteria.ts';
 import { isCommentRun } from './core/decisions/built-as.ts';
 import { lastRound } from './core/decisions/history.ts';
 import { fileOfLocation, lineOfLocation } from './core/line-format.ts';
-import {
-  commentsIn,
-  firstTitleOf,
-  isQuoteOf,
-  withUnderstanding,
-  type Understanding,
-} from './core/project/comment-ticket.ts';
+import { commentsIn, firstTitleOf, withUnderstanding, type Understanding } from './core/project/comment-ticket.ts';
+import { isQuoteOf } from './core/project/user-quotes.ts';
 import { sourcesOf, understandingIn } from './core/roles/comment-understanding.ts';
 import type { DoneHandoff, Refusal } from './core/types.ts';
 import { placeOnCard } from './progress-on-card.ts';

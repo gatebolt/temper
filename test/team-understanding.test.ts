@@ -14,11 +14,11 @@ import {
   commentTicketText,
   firstTitleOf,
   forOneTicket,
-  isQuoteOf,
   understoodIn,
   withUnderstanding,
   type Understanding,
 } from '../lib/team/core/project/comment-ticket.ts';
+import { isQuoteOf } from '../lib/team/core/project/user-quotes.ts';
 import { understandingIn } from '../lib/team/core/roles/comment-understanding.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { needsYouText, questionIn, wayOnIn } from '../lib/team/core/ticket/needs-you.ts';
@@ -255,10 +255,38 @@ describe('the source of an answer', () => {
       assert.equal(isQuoteOf(comments, source), false, source);
   });
 
+  test('a quote of a comment with a code block in it counts, with the marks of the block and without them', () => {
+    const { description } = ticketOf(commentOf('Use this:\n```ts\nfoo(a)\n```\nplease'));
+    const comments = commentsIn(description);
+    for (const source of ['"Use this: ```ts foo(a) ``` please"', '"```ts foo(a) ```"', '"Use this: foo(a) please"'])
+      assert.equal(isQuoteOf(comments, source), true, source);
+    for (const source of ['"e"', '"please"', '"Use please"', '"this: please"', '"text Use this"', '"```ts"'])
+      assert.equal(isQuoteOf(comments, source), false, source);
+  });
+
+  test('a quote of an answer counts with its `Answer:` too', () => {
+    const answers = ['B', 'Make it blue', 'The answer: breaks'];
+    for (const source of ['"Answer: B"', '"answer: B"', '"Answer: Make it blue"', '"Make it"', '"answer: breaks"'])
+      assert.equal(isQuoteOf(answers, source), true, source);
+    for (const source of ['"Answer:"', '"Answer: C"', '"Answer: Make"', '"Answer: Make blue"'])
+      assert.equal(isQuoteOf(answers, source), false, source);
+  });
+
+  test('curly and straight quote signs are the same in a quote', () => {
+    const curly = 'Don’t do it, the “blue” one is wrong';
+    const straight = 'Don\'t do it, the "blue" one is wrong';
+    for (const [said, quote] of [
+      [curly, straight],
+      [straight, curly],
+    ])
+      assert.equal(isQuoteOf([said], `"${quote}"`), true, quote);
+    assert.equal(isQuoteOf([curly], '"Don\'t"'), false);
+  });
+
   test('only the comments on the card count, and neither what temper wrote there nor what the Tech lead did', () => {
     const second = commentOf('And here?', { id: 'line-3', place: { file: 'lib/errors.ts', line: 12 } });
     const { description } = ticketOf(commentOf(CLEAR), second);
-    const comments = [CLEAR, 'And here?'].map((text) => `> \`\`\`text\n> ${text}\n> \`\`\``);
+    const comments = [CLEAR, 'And here?'].map((text) => `> ${text}`);
     assert.deepEqual(commentsIn(withUnderstanding(description, NOTHING)), comments);
     for (const source of ['"You asked:"', '"On `lib/errors.ts`"', '"You only say thanks."', `"${PULL.url}"`])
       assert.equal(isQuoteOf(comments, source), false, source);
