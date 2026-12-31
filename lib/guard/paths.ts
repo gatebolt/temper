@@ -13,11 +13,12 @@ export type Context = {
   kaneoUrl?: unknown;
   protectedDirs?: string[];
   readOnlyDir?: string;
+  testsRunAlone?: boolean;
 };
 export type Env = {
   home: string; clone: string; worktrees: string; stateDir: string; safetyNetDir: string; mirrorsDir: string;
   trashDir: string | null; protectedDirs: string[]; readOnlyDir: string | null;
-  tmp: string[]; projectId: string; kaneoUrl: string; cwd: string;
+  tmp: string[]; projectId: string; kaneoUrl: string; testsRunAlone: boolean; cwd: string;
 };
 
 const WRITE_ALL_OPERANDS = new Set(['touch', 'mkdir', 'rmdir', 'tee', 'truncate', 'chmod', 'chown', 'ln',
@@ -45,6 +46,7 @@ export function environment(ctx: Context, cwd: unknown): Env {
     tmp: [...new Set([realish(os.tmpdir()), realish('/tmp')])],
     projectId: ctx.projectId,
     kaneoUrl: typeof ctx.kaneoUrl === 'string' ? ctx.kaneoUrl.replace(/\/+$/, '') : '',
+    testsRunAlone: ctx.testsRunAlone === true,
   };
   env.cwd = realish(typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : clone);
   return env as Env;

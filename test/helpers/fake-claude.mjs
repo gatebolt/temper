@@ -24,7 +24,10 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //                           when this one left it. A failed call moves nothing
 //   {bashes: [command]}     Bash calls sent in one message
 //   {withoutHook: command}  a Bash call whose snapshot hook did not run
+//   {edit: command}         an Edit call, after the settings' snapshot hook; the command makes the change
 //   {background: command}   a Bash call left running in the background
+//   {awaitBackground: true}  waits for every background command to end, and logs each end as claude does: a queue-operation
+//                           line, then a user line
 //   {running, started, until}  a Bash call of that command which does not end before the file `until` exists. The file
 //                           `started` says that the call is printed. Meanwhile it prints heartbeats, as claude does
 //   {skill: name}           a skill loaded
@@ -47,6 +50,7 @@ export function fakeClaude(dir) {
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -97,10 +101,12 @@ const callTool = (name, input, run, messageId) => {
   logCall(id, name, input, messageId);
   logResult(id, ended);
 };
-const runSnapshotHook = (toolUseId, toolInput) => {
+const runSnapshotHook = (toolUseId, toolName, toolInput) => {
   const { hooks } = JSON.parse(readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8'));
-  const hook = hooks.PreToolUse.flatMap((group) => group.hooks).find(({ command }) => command.includes('temper-worktree-snapshot'));
-  const input = { session_id: sessionId, transcript_path: transcript, cwd: shellFolder, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: toolInput, tool_use_id: toolUseId };
+  const hook = hooks.PreToolUse.filter(({ matcher }) => matcher.split('|').includes(toolName))
+    .flatMap((group) => group.hooks).find(({ command }) => command.includes('temper-worktree-snapshot'));
+  if (hook === undefined) return;
+  const input = { session_id: sessionId, transcript_path: transcript, cwd: shellFolder, hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId };
   spawnSync('/bin/sh', ['-c', hook.command], { cwd: shellFolder, input: JSON.stringify(input) });
 };
 const bashDetails = (stdout) => ({ stdout, stderr: '', interrupted: false, isImage: false, noOutputExpected: false });
@@ -117,15 +123,29 @@ const runInShell = (command) => {
   const reset = leftTheWorktree ? '\\nShell cwd was reset to ' + shellFolder : '';
   return { result: { content: (said || '(Bash completed with no output)') + reset, is_error: false }, toolUseResult: bashDetails(said) };
 };
-const runInBackground = (command) => {
-  spawn('/bin/sh', ['-c', command], { cwd: shellFolder, stdio: 'ignore' }).unref();
+const inBackground = [];
+const runInBackground = (command, toolUseId) => {
+  const child = spawn('/bin/sh', ['-c', command], { cwd: shellFolder, stdio: 'ignore' });
+  child.unref();
   const backgroundTaskId = randomUUID().slice(0, 9);
+  inBackground.push({ child, exited: once(child, 'exit'), command, toolUseId, backgroundTaskId });
   return { result: { content: 'Command running in background with ID: ' + backgroundTaskId + '.', is_error: false }, toolUseResult: { ...bashDetails(''), backgroundTaskId } };
+};
+const awaitBackground = async () => {
+  for (const { child, exited, command, toolUseId, backgroundTaskId } of inBackground.splice(0)) {
+    child.ref();
+    const [exitCode] = await exited;
+    const [status, ending] = exitCode === 0 ? ['completed', 'completed (exit code 0)'] : ['failed', 'failed with exit code ' + exitCode];
+    const content = ['<task-notification>', '<task-id>' + backgroundTaskId + '</task-id>', '<tool-use-id>' + toolUseId + '</tool-use-id>',
+      '<status>' + status + '</status>', '<summary>Background command "' + command + '" ' + ending + '</summary>', '</task-notification>'].join('\\n');
+    record({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId, content });
+    logTurn('user', { role: 'user', content }, { origin: { kind: 'task-notification' } });
+  }
 };
 const callUntil = async (command, { started, until }) => {
   const id = newCallId();
   loggedFolder = shellFolder;
-  runSnapshotHook(id, { command });
+  runSnapshotHook(id, 'Bash', { command });
   logCall(id, 'Bash', { command });
   writeFileSync(started, '');
   const heartbeat = { type: 'tool_progress', tool_use_id: id, tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
@@ -135,7 +155,12 @@ const callUntil = async (command, { started, until }) => {
   }
   logResult(id, { result: { content: 'it ended', is_error: false }, toolUseResult: bashDetails('it ended') });
 };
-const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, input); return run(input.command); }, messageId);
+const callBash = (input, run, messageId) => callTool('Bash', input, (id) => { runSnapshotHook(id, 'Bash', input); return run(input.command, id); }, messageId);
+const callEdit = (command) => callTool('Edit', { command }, (id) => {
+  runSnapshotHook(id, 'Edit', { command });
+  execFileSync('/bin/sh', ['-c', command], { cwd: process.cwd(), stdio: 'ignore' });
+  return { result: { content: 'The file has been updated.' }, toolUseResult: {} };
+});
 
 for (const a of actions) {
   if ('emit' in a) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: a.emit }] } });
@@ -172,6 +197,8 @@ for (const a of actions) {
   }
   else if ('withoutHook' in a) callTool('Bash', { command: a.withoutHook }, () => runInShell(a.withoutHook));
   else if ('background' in a) callBash({ command: a.background, run_in_background: true }, runInBackground);
+  else if ('awaitBackground' in a) await awaitBackground();
+  else if ('edit' in a) callEdit(a.edit);
   else if ('running' in a) await callUntil(a.running, a);
   else if ('report' in a) {
     const { exampleReport } = await import(pathToFileURL(${JSON.stringify(EXAMPLE_REPORT)}).href);

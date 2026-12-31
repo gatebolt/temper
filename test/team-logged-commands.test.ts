@@ -85,13 +85,75 @@ for (const details of [{ exitMeaning: 'no_match' }, { returnCodeInterpretation: 
   });
 }
 
+const ENDED = '2026-12-30T10:00:00.000Z';
+const started = (id: string) => succeeded(id, { backgroundTaskId: 'b1' });
+const ended = (id: string, ending: string) => ({
+  type: 'queue-operation',
+  operation: 'enqueue',
+  timestamp: ENDED,
+  content: `<task-notification>
+<tool-use-id>${id}</tool-use-id>
+<status>completed</status>
+<summary>Background command "Run the test" ${ending}</summary>
+</task-notification>`,
+});
+const outcomes = (...lines: object[]) =>
+  read(text(...lines)).commands.map(({ exit, backgroundEndedAt }) => [exit, backgroundEndedAt]);
+
+const ENDINGS: [string, string][] = [
+  ['completed (exit code 0)', 'passed'],
+  ['failed with exit code 1', 'failed'],
+  ['failed with exit code 129', 'no-result'],
+  ['failed with exit code 137', 'no-result'],
+  ['failed with exit code 143', 'no-result'],
+  ['failed with exit code 144', 'no-result'],
+  ['was stopped', 'no-result'],
+];
+for (const [ending, exit] of ENDINGS) {
+  test(`a background command that ${ending} is ${exit}, at the time it ended`, () => {
+    assert.deepEqual(outcomes(bash('a'), started('a'), ended('a', ending)), [[exit, Date.parse(ENDED)]]);
+  });
+}
+
+for (const [how, input] of [
+  ['the role asked for it', { run_in_background: true }],
+  ['Claude Code moved it there by itself', {}],
+] as const) {
+  test(`a command counts by its background end when ${how}`, () => {
+    const call = use('a', 'Bash', { command: 'pnpm test', ...input });
+    const lines = [call, started('a'), ended('a', 'failed with exit code 1')];
+    assert.deepEqual(outcomes(...lines), [['failed', Date.parse(ENDED)]]);
+  });
+}
+
+test('a command with no recorded end has no end time, in the background or not', () => {
+  const lines = [bash('a'), started('a'), bash('b'), succeeded('b')];
+  assert.deepEqual(outcomes(...lines), [
+    ['background', null],
+    ['passed', null],
+  ]);
+});
+
+test("a helper's command whose result has no details counts by the end in the helper's log", () => {
+  const helper = text(bash('h'), result('h', 'ok', undefined, false), ended('h', 'completed (exit code 0)'));
+  const { commands } = read(text(bash('a'), succeeded('a')), [helper]);
+  assert.deepEqual(commands.at(-1), {
+    toolUseId: 'h',
+    command: 'pnpm test',
+    exit: 'passed',
+    backgroundEndedAt: Date.parse(ENDED),
+  });
+});
+
 test('only Bash calls are commands', () => {
   assert.deepEqual(exits(use('a', 'Monitor', { command: 'ls' }), succeeded('a')), []);
 });
 
 test('a last line cut in half is left out', () => {
   const cut = `${text(bash('a'))}${JSON.stringify(succeeded('a')).slice(0, 40)}`;
-  assert.deepEqual(read(cut).commands, [{ toolUseId: 'a', command: 'pnpm test', exit: 'no-result' }]);
+  assert.deepEqual(read(cut).commands, [
+    { toolUseId: 'a', command: 'pnpm test', exit: 'no-result', backgroundEndedAt: null },
+  ]);
 });
 
 test('a result in a copy of a request is ignored', () => {
@@ -112,7 +174,7 @@ test("a helper's commands count and its skills do not", () => {
 test("a call a helper's log repeats from the session counts once, as the session has it", () => {
   const replay = text(bash('a', 'pnpm lint'), errored('a', 'Exit code 1'));
   assert.deepEqual(read(text(bash('a'), succeeded('a')), [replay]).commands, [
-    { toolUseId: 'a', command: 'pnpm test', exit: 'passed' },
+    { toolUseId: 'a', command: 'pnpm test', exit: 'passed', backgroundEndedAt: null },
   ]);
 });
 

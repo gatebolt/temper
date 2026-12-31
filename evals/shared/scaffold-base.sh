@@ -176,12 +176,13 @@ TEXT
 }
 
 plan_shout() {
+  local task_note=${1:-} docs_criterion=${2:-}
   {
 cat <<'TEXT'
 # Plan: greet --shout
 
 TEXT
-    if [ -n "${1:-}" ]; then printf '## For the Tech writer\n\n- %s\n\n' "$1"; fi
+    if [ -n "$docs_criterion" ]; then printf '## For the Tech writer\n\n- %s\n\n' "$docs_criterion"; fi
 cat <<'TEXT'
 ### Task 1: Shout the greeting
 - Model: Haiku — the change is small and spelled out here
@@ -192,6 +193,7 @@ cat <<'TEXT'
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
 --shout is given. Without --shout the greeting is as it was. Test both in test/greet.test.js.
 TEXT
+    if [ -n "$task_note" ]; then printf '%s\n' "$task_note"; fi
   } | commit_plan
 }
 

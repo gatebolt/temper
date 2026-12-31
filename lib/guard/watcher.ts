@@ -35,7 +35,7 @@ const SWITCHES = /^(--|-y|--yes|--no|--no-install|-q|--quiet|-s|--silent|--offli
 const PLACES = /^(--prefix|-C|--dir|--cwd|-F|--filter|--workspace|--cache|--userconfig|--registry)$/;
 const CALLS = /^(-c|--call)$/;
 // For pnpm it takes no value.
-const isPlace = (program: string, flag: string) =>
+export const isPlace = (program: string, flag: string) =>
   PLACES.test(flag) || (flag === '-w' && (program === 'npm' || program === 'npx'));
 // For bun, -r names a module to preload.
 const isSwitch = (program: string, flag: string) => SWITCHES.test(flag) && !(flag === '-r' && program === 'bun');

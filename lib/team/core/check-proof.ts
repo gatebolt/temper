@@ -19,9 +19,12 @@ export type Changes = {
   differsInCommit: readonly string[];
   leftUncommitted: readonly string[];
 };
+export type ChangesDuringRun = { changed: readonly string[] } | 'unknown';
 // folder is where the command started: the log often says where it ended.
-export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
-  ({ folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string });
+// duringRun is set only for a run the proof lists that ran in the background to a recorded end.
+export type Run = Pick<LoggedCommand, 'command' | 'exit'> & { duringRun: ChangesDuringRun | null } & (
+    { folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string }
+  );
 export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
@@ -39,6 +42,7 @@ export type ProofProblem = Refusal | { brokenTool: string };
 type Rule = (handoff: DoneHandoff, evidence: Evidence) => ProofProblem | null;
 type RunOfProof = Run & { proof: CommandProof };
 type RecordedRun = Extract<RunOfProof, { changes: Changes }>;
+type RunWithChanges = Run & { duringRun: ChangesDuringRun };
 type UnrecordedRun = Extract<RunOfProof, { problem: string }>;
 
 // Order matters: a later rule takes for granted that the earlier ones, in both lists, found no problem.
@@ -114,8 +118,20 @@ function everyCommandShowedItsOwnResult(handoff: DoneHandoff, evidence: Evidence
     if (unknown !== undefined) return nothingSaved(unknown);
     const last = runs.at(-1);
     if (last === undefined) return { refused: whyNotFound(proof, evidence) };
-    return { refused: last.exit === 'background' ? refusals.ranInBackground(proof) : refusals.gaveNoResult(proof) };
+    return { refused: whyWithoutResult(proof, last) };
   });
+}
+
+function whyWithoutResult(proof: CommandProof, run: Run): string {
+  if (run.exit === 'background') return refusals.endNotRecorded(proof);
+  if (run.exit === 'no-result' || !filesMayHaveChangedDuring(run)) return refusals.gaveNoResult(proof);
+  return refusals.noRunCounts(proof, whyChangesSpoil(proof, run));
+}
+
+function whyChangesSpoil(proof: CommandProof, { duringRun }: RunWithChanges): string {
+  return duringRun === 'unknown'
+    ? refusals.filesMayHaveChangedDuringRun(proof)
+    : refusals.filesChangedDuringRun(proof, duringRun.changed);
 }
 
 function whyNotFound(proof: CommandProof, evidence: Evidence): string {
@@ -129,24 +145,29 @@ function whyNotFound(proof: CommandProof, evidence: Evidence): string {
 
 function whyEndedWrong(proof: CommandProof, mustExit: 'fail' | 'pass', evidence: Evidence): string {
   const mayHaveEndedAsItMust = uncountedRuns(proof, evidence).filter(
-    (run) => endedAsItMust(proof, run) || !isSameApartFromFolder(proof.command, run.command),
+    (run) => exitedAsItMust(proof, run) || !isSameApartFromFolder(proof.command, run.command),
   );
   const closest = closestRun(proof, mayHaveEndedAsItMust);
   return refusals.endedWrong(proof, mustExit, closest === undefined ? null : whyNotCounted(proof, closest, evidence));
 }
 
 function uncountedRuns(proof: CommandProof, { runs, worktree }: Evidence): Run[] {
-  return runs.filter((run) => runsAsCommand(proof.command, run.command) && !mayShowResultOf(proof, run, worktree));
+  return runs.filter(
+    (run) =>
+      runsAsCommand(proof.command, run.command) &&
+      (!mayShowResultOf(proof, run, worktree) || filesMayHaveChangedDuring(run)),
+  );
 }
 
 function closestRun(proof: CommandProof, runs: readonly Run[]): Run | undefined {
-  return runs.findLast((run) => endedAsItMust(proof, run)) ?? runs.at(-1);
+  return runs.findLast((run) => exitedAsItMust(proof, run)) ?? runs.at(-1);
 }
 
 function whyNotCounted(proof: CommandProof, run: Run, { worktree, withoutSecrets }: Evidence): string {
   if (run.folder === null || !isSameApartFromFolder(proof.command, run.command)) {
     return refusals.resultHidden(proof, withoutSecrets(run.command));
   }
+  if (mayShowResultOf(proof, run, worktree) && filesMayHaveChangedDuring(run)) return whyChangesSpoil(proof, run);
   const given = commandInFolder(proof.command, worktree);
   const found = commandInFolder(run.command, run.folder);
   return refusals.ranInAnotherFolder(proof, found.folder, given.folder);
@@ -264,13 +285,23 @@ function provingRuns(proof: CommandProof, evidence: Evidence): RunOfProof[] {
   return possibleRuns(proof, evidence).filter((run) => endedAsItMust(proof, run));
 }
 
-function gaveResult({ exit }: Run): boolean {
-  return exit === 'passed' || exit === 'failed';
+function filesMayHaveChangedDuring(run: Run): run is RunWithChanges {
+  const { duringRun } = run;
+  return duringRun === 'unknown' || (duringRun !== null && duringRun.changed.length > 0);
 }
 
-function endedAsItMust({ mustExit }: CommandProof, { exit }: Run): boolean {
-  if (mustExit === 'any') return exit !== 'background';
-  return exit === (mustExit === 'fail' ? 'failed' : 'passed');
+function gaveResult(run: Run): boolean {
+  return (run.exit === 'passed' || run.exit === 'failed') && !filesMayHaveChangedDuring(run);
+}
+
+function endedAsItMust(proof: CommandProof, run: Run): boolean {
+  return exitedAsItMust(proof, run) && !filesMayHaveChangedDuring(run);
+}
+
+function exitedAsItMust({ mustExit }: CommandProof, { exit, duringRun }: Run): boolean {
+  if (mustExit !== 'any') return exit === (mustExit === 'fail' ? 'failed' : 'passed');
+  const wasStoppedInBackground = exit === 'no-result' && duringRun !== null;
+  return exit !== 'background' && !wasStoppedInBackground;
 }
 
 function isRecorded(run: RunOfProof): run is RecordedRun {

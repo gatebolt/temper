@@ -5,6 +5,7 @@ import {
   isRunOf,
   proofProblem,
   type Changes,
+  type ChangesDuringRun,
   type Evidence,
   type ProofProblem,
   type Run,
@@ -21,17 +22,21 @@ const PASSED_KEY = 'test-passed-after-code';
 const NO_CHANGES: Changes = { changedBeforeRun: [], differsInCommit: [], leftUncommitted: [] };
 
 function run(exit: LoggedExit, changes: Partial<Changes> = {}, command = TEST, folder = '/w'): Run {
-  return { command, exit, folder, changes: { ...NO_CHANGES, ...changes } };
+  return { command, exit, folder, changes: { ...NO_CHANGES, ...changes }, duringRun: null };
+}
+
+function inBackground(finished: Run, duringRun: ChangesDuringRun): Run {
+  return { ...finished, duringRun };
 }
 
 const PROBLEM = 'the snapshot hook failed or did not run';
 
 function withoutChanges(exit: LoggedExit, command = TEST): Run {
-  return { command, exit, folder: '/w', problem: PROBLEM };
+  return { command, exit, folder: '/w', problem: PROBLEM, duringRun: null };
 }
 
 function withoutFolder(exit: LoggedExit, command = TEST): Run {
-  return { command, exit, folder: null, problem: PROBLEM };
+  return { command, exit, folder: null, problem: PROBLEM, duringRun: null };
 }
 
 const FAILED_FIRST = run('failed', { changedBeforeRun: [TEST_FILE], differsInCommit: [CODE_FILE] });
@@ -138,8 +143,16 @@ refuses(
   },
 );
 refuses(
-  `${PASSED_KEY}: ${TEST} ran in the background, so its result was not recorded: run it in the foreground, with a timeout long enough for it to finish (at most 1200000)`,
-  { what: 'a background run', runs: [run('background')] },
+  `${PASSED_KEY}: ${TEST} ran in the background and its end was not recorded: run it again, and wait for it to end before you hand over`,
+  { what: 'a background run whose end was not recorded', runs: [run('background')] },
+);
+refuses(
+  `${FAILED_KEY}: ${TEST} ran in the background and its end was not recorded: run it again, with your code undone if you wrote any, and wait for it to end before you hand over`,
+  {
+    what: 'a background run that must fail, whose end was not recorded',
+    runs: [run('background')],
+    proof: [TEST_FAILED],
+  },
 );
 refuses(
   `${PASSED_KEY}: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
@@ -175,6 +188,90 @@ refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
 refuses(`${PASSED_KEY}: ${TEST} ${NEVER_PASSED}`, {
   what: 'a test that failed once and was stopped once',
   runs: [FAILED_FIRST, run('no-result')],
+});
+
+const NOTHING_CHANGED: ChangesDuringRun = { changed: [] };
+const TWO_FILES_CHANGED: ChangesDuringRun = { changed: ['lib/csv.ts', 'lib/b.ts'] };
+const FILES_CHANGED = `${TEST} does not count, as lib/csv.ts, lib/b.ts changed while it ran in the background: run it again and change no file until it ends. If the test itself writes them, delete them and run it in the foreground`;
+const MAY_HAVE_CHANGED = `${TEST} does not count, as temper cannot tell whether files changed while it ran in the background: run it again and change no file until it ends`;
+accepts({
+  what: 'background runs during which no file changed',
+  runs: [inBackground(FAILED_FIRST, NOTHING_CHANGED), inBackground(PASSED_LAST, NOTHING_CHANGED)],
+});
+accepts({
+  what: 'a background run during which files changed, then one that counts',
+  runs: [FAILED_FIRST, inBackground(PASSED_LAST, TWO_FILES_CHANGED), inBackground(PASSED_LAST, NOTHING_CHANGED)],
+});
+refuses(`${PASSED_KEY}: ${FILES_CHANGED}`, {
+  what: 'a passing run during which files changed',
+  runs: [inBackground(PASSED_LAST, TWO_FILES_CHANGED)],
+});
+refuses(`${PASSED_KEY}: ${MAY_HAVE_CHANGED}`, {
+  what: 'a passing run during which files may have changed',
+  runs: [inBackground(PASSED_LAST, 'unknown')],
+});
+refuses(`${PASSED_KEY}: ${MAY_HAVE_CHANGED}`, {
+  what: 'a passing run in the background whose own snapshot failed',
+  runs: [inBackground(withoutChanges('passed'), 'unknown')],
+});
+const FIVE_FILES = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'];
+for (const [changed, named] of [
+  [FIVE_FILES, 'a.ts, b.ts, c.ts, d.ts, e.ts'],
+  [[...FIVE_FILES, 'f.ts', 'g.ts'], 'a.ts, b.ts, c.ts, d.ts, e.ts and 2 more'],
+] as const) {
+  refuses(`${PASSED_KEY}: ${FILES_CHANGED.replace('lib/csv.ts, lib/b.ts', named)}`, {
+    what: `a passing run during which ${changed.length} files changed`,
+    runs: [inBackground(PASSED_LAST, { changed })],
+  });
+}
+for (const [duringRun, whyNot] of [
+  [TWO_FILES_CHANGED, FILES_CHANGED],
+  ['unknown', MAY_HAVE_CHANGED],
+] as const) {
+  refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}; ${whyNot}, with your code undone if you wrote any`, {
+    what: `a failing run with ${JSON.stringify(duringRun)} changed during it, then a pass in the foreground`,
+    runs: [inBackground(FAILED_FIRST, duringRun), PASSED_LAST],
+    proof: [TEST_FAILED],
+  });
+}
+refuses(`${FAILED_KEY}: ${TEST} ${NEVER_FAILED}`, {
+  what: 'a test that only passed, once while files changed',
+  runs: [inBackground(PASSED_LAST, TWO_FILES_CHANGED), PASSED_LAST],
+  proof: [TEST_FAILED],
+});
+refuses(
+  `${PASSED_KEY}: cd a && ${TEST} ${NEVER_PASSED}; cd a && ${TEST} ran in /w, not in /w/a: run it in /w/a, or, unless it is a gate, list it with the folder it ran in`,
+  {
+    what: 'a test that failed in its folder, and passed in another while files changed',
+    runs: [run('failed', {}, TEST, '/w/a'), inBackground(PASSED_LAST, TWO_FILES_CHANGED)],
+    proof: [proofOf(PASSED_KEY, 'pass', `cd a && ${TEST}`)],
+  },
+);
+const NO_RESULT =
+  'has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own';
+const GATE_THAT_MAY_FAIL = proofOf('gates', 'any');
+refuses(`gates: ${FILES_CHANGED}`, {
+  what: 'a gate that may fail, during whose only run files changed',
+  runs: [inBackground(run('failed'), TWO_FILES_CHANGED)],
+  proof: [GATE_THAT_MAY_FAIL],
+  role: 'check',
+});
+refuses(`${FAILED_KEY}: ${TEST} ${NO_RESULT}, with your code undone if you wrote any`, {
+  what: 'a test that must fail, whose only run was stopped in the background',
+  runs: [inBackground(run('no-result'), NOTHING_CHANGED)],
+  proof: [TEST_FAILED],
+});
+refuses(`gates: ${TEST} ${NO_RESULT}`, {
+  what: 'a gate that may fail, whose only run was stopped in the background',
+  runs: [inBackground(run('no-result'), NOTHING_CHANGED)],
+  proof: [GATE_THAT_MAY_FAIL],
+  role: 'check',
+});
+accepts({
+  what: 'a gate that may fail, whose only run was cut short in the foreground',
+  runs: [run('no-result')],
+  proof: [GATE_THAT_MAY_FAIL],
+  role: 'check',
 });
 
 const JOINED_TO_NPM_TEST = `npm test | tail -5; ${TEST}`;
@@ -270,15 +367,12 @@ refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   proof: [proofOf('reproduce', 'fail')],
   role: 'investigator',
 });
-refuses(
-  `reproduce: ${TEST} has no result in the log, as when it is stopped, blocked or run by a helper agent: run exactly that yourself, in a call of its own`,
-  {
-    what: 'a reproduce command that was killed',
-    runs: [withoutChanges('no-result')],
-    proof: [proofOf('reproduce', 'fail')],
-    role: 'investigator',
-  },
-);
+refuses(`reproduce: ${TEST} ${NO_RESULT}, with your code undone if you wrote any`, {
+  what: 'a reproduce command that was killed',
+  runs: [withoutChanges('no-result')],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
 
 refuses(
   `${FAILED_KEY}: npm test names none of the task's test files (${TEST_FILE}, test/b.test.ts): with the code undone, run one of them so that it fails, then put the code back`,
@@ -569,6 +663,11 @@ test('the gates that failed are read from the runs, by the last one that gave a 
 
 test('a gate that was only ever cut short, as by its timeout, counts as failed', () => {
   assert.deepEqual(failedIn([gateRun('no-result')], GATE_IN_REPORT), ['npm test']);
+});
+
+test('a gate that failed, then passed in the background while files changed, counts as failed', () => {
+  const passedWhileChanging = inBackground(gateRun('passed'), TWO_FILES_CHANGED);
+  assert.deepEqual(failedIn([gateRun('failed'), passedWhileChanging], GATE_IN_REPORT), ['npm test']);
 });
 
 test('a gate that must pass, as in a clean report, is not a failed one', () => {

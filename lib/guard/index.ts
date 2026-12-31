@@ -15,12 +15,16 @@ import {
 import type { Context, Env } from './paths.ts';
 import { SHELLS, parseShell, unwrap } from './shell.ts';
 import type { Command } from './shell.ts';
+import { refuseJoinedTest, startsPackageTest, startsTest } from './test-runs.ts';
 import { checkWatcher, isBoardCommand } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
 export type { Context } from './paths.ts';
 
 export type Decision = { decision: 'allow' } | { decision: 'deny'; reason: string };
+
+// A test inside sh -c or eval is judged by the outer call, which may join it to something.
+type CallEnv = Env & { wholeCall: string };
 
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell']);
@@ -43,7 +47,7 @@ export function decide(rawInput: unknown, rawCtx: unknown): Decision {
     const { tool_name: tool, tool_input: ti } = input;
     if (SHELL_TOOLS.has(tool)) {
       if (typeof ti.command !== 'string') deny(`malformed ${tool} input`);
-      checkBash(ti.command as string, env);
+      checkBash(ti.command as string, { ...env, wholeCall: ti.command as string });
     } else if (tool === 'Read') {
       checkFileRead(requirePath(ti.file_path), env);
     } else if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
@@ -61,7 +65,7 @@ function requirePath(p: unknown) {
   return p as string;
 }
 
-function checkBash(command: string, env: Env) {
+function checkBash(command: string, env: CallEnv) {
   let commands: Command[];
   try {
     commands = parseShell(command);
@@ -72,7 +76,7 @@ function checkBash(command: string, env: Env) {
   for (const cmd of commands) cwd = checkSimple(cmd, env, cwd);
 }
 
-function checkSimple({ words: raw, redirects, piped = false, stdinScript = false }: Command, env: Env, cwd: string): string {
+function checkSimple({ words: raw, redirects, piped = false, stdinScript = false }: Command, env: CallEnv, cwd: string): string {
   checkRedirects(redirects, env, cwd);
   const { assignments, unsets, words } = unwrap(raw);
   checkGitAssignments(assignments, env, cwd);
@@ -114,6 +118,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
       i = end;
     }
   }
+  if (env.testsRunAlone && (startsTest(words) || startsPackageTest(program, args))) refuseJoinedTest(env.wholeCall);
   checkWatcher(program, args, {
     script: (text) => checkBash(text, { ...env, cwd }),
     words: (words) => void checkSimple({ words, redirects: [] }, env, cwd),
@@ -133,7 +138,7 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
 // Scans every leading option: a cluster holding c (-c, -lc, -ec) takes the script from the first operand;
 // -o/-O/+o/+O (alone or ending a cluster), --rcfile and --init-file take a value.
 function checkShell(
-  program: string, args: string[], { piped, stdinScript }: { piped: boolean; stdinScript: boolean }, env: Env, cwd: string,
+  program: string, args: string[], { piped, stdinScript }: { piped: boolean; stdinScript: boolean }, env: CallEnv, cwd: string,
 ) {
   let i = 0;
   let hasC = false;
