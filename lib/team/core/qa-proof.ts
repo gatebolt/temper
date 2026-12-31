@@ -30,9 +30,12 @@ function withoutReportWriting(handoff: DoneHandoff, runs: readonly Run[]): Run[]
   return runs.filter((run) => !run.command.includes(startOfEveryTry));
 }
 
+const wasSeenToEnd = (run: Run): boolean =>
+  gaveResult(run) && run.exit !== 'timed-out' && !endsInBackground(run.command);
+
 function commandProblem({ id, result }: SeenLine, command: string, evidence: SeenEvidence): string | null {
   const { runs, withoutSecrets } = evidence;
-  const isShownBy = (run: Run) => result === 'fail' || (gaveResult(run) && !endsInBackground(run.command));
+  const isShownBy = (run: Run) => result === 'fail' || wasSeenToEnd(run);
   const ownRuns = runs.filter((run) => isSameApartFromFolder(command, run.command));
   if (ownRuns.length > 0) return ownRuns.some(isShownBy) ? null : refusals.notSeenToEnd(id, command);
   const longerCalls = runs.filter((run) => mentions(command, run.command));

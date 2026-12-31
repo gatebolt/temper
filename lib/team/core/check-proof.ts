@@ -249,7 +249,7 @@ function provingRuns(proof: CommandProof, evidence: Evidence): RunOfProof[] {
 
 function endedAsItMust({ mustExit }: CommandProof, { exit }: Run): boolean {
   if (mustExit === 'any') return exit !== 'background';
-  return exit === (mustExit === 'fail' ? 'failed' : 'passed');
+  return mustExit === 'pass' ? exit === 'passed' : exit === 'failed' || exit === 'timed-out';
 }
 
 function isRecorded(run: RunOfProof): run is RecordedRun {

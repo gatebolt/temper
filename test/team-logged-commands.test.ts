@@ -52,6 +52,10 @@ test('the ids of a captured log are the ids its snapshots were saved under', () 
   assert.deepEqual([...new Set([...snapshots.values()].map(({ folder }) => folder))], ['/work/repo']);
 });
 
+test('a command that GNU timeout stopped ran out of time', () => {
+  assert.deepEqual(exits(bash('a', 'timeout 60 pnpm test'), errored('a', 'Exit code 124')), ['timed-out']);
+});
+
 const WITHOUT_RESULT: [string, object[]][] = [
   ['a command killed with 137', [errored('a', 'Exit code 137')]],
   ['a command killed with 143', [errored('a', 'Exit code 143\nCommand timed out after 10m 0s')]],

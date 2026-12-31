@@ -259,6 +259,12 @@ for (const exit of ['passed', 'failed', 'no-result'] as const) {
     role: 'investigator',
   });
 }
+accepts({
+  what: 'a hang that timeout stopped, as the reproduce command',
+  runs: [withoutChanges('timed-out')],
+  proof: [proofOf('reproduce', 'fail')],
+  role: 'investigator',
+});
 refuses(`reproduce: ${TEST} ${NEVER_FAILED}`, {
   what: 'a reproduce command that only passed',
   runs: [withoutChanges('passed')],
@@ -558,6 +564,7 @@ test('the gates that failed are read from the runs, by the last one that gave a 
   assert.deepEqual(failedIn([gateRun('passed')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('failed'), gateRun('passed')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed')], GATE_IN_REPORT), ['npm test']);
+  assert.deepEqual(failedIn([gateRun('passed'), gateRun('timed-out')], GATE_IN_REPORT), ['npm test']);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('no-result')], GATE_IN_REPORT), []);
   assert.deepEqual(failedIn([gateRun('passed'), gateRun('failed', { differsInCommit: ['a.ts'] })], GATE_IN_REPORT), []);
 });

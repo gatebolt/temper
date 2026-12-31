@@ -186,7 +186,7 @@ test('QA is not told to name a longer call that would be refused too, as nobody 
   );
 });
 
-for (const exit of ['background', 'no-result'] as const) {
+for (const exit of ['background', 'no-result', 'timed-out'] as const) {
   const written = (result: 'pass' | 'fail') => ({
     result,
     criteria: [`C1 ${result} — ran \`./long.sh\` — saw no end`],
