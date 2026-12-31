@@ -163,7 +163,7 @@ test('an unknown cost is named, and the total becomes a least amount', () => {
     { at: at(10, 9), text: 'Tech lead stopped.', cost: 'unknown' },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
-  assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
+  assert.match(text, /^- 10:09 Tech lead stopped\. \(cost unknown\)$/m);
   assert.match(text, /^\*\*Cost so far:\*\* at least \$0\.36$/m);
 });
 

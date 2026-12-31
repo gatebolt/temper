@@ -169,7 +169,7 @@ function nowText({ now, next, prUrl, isTooEarlyToMerge }: CardStory): string {
 
 function stepCost(cost: StepCost): string[] {
   if (cost === 'none') return [];
-  return [cost === 'unknown' ? 'cost unknown' : dollars(cost)];
+  return [cost === 'unknown' ? '(cost unknown)' : dollars(cost)];
 }
 
 function totalCost(steps: CardStory['steps']): string {

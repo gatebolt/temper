@@ -464,7 +464,7 @@ describe('a stop with something unsaved', { concurrency: 3 }, () => {
     await t.build.stop(t.ctx, WHY);
     assert.equal(await t.column(), 'Blocked');
     assert.match(t.comment('REPORTS'), /exit: .*stopped by temper/);
-    assert.match(t.comment('STATUS'), /The Architect: was stopped by temper cost unknown/);
+    assert.match(t.comment('STATUS'), /The Architect: was stopped by temper \(cost unknown\)/);
     assert.equal(t.uploads().filter(isArchitectsLog).length, 1);
     // Nothing besides what happened: an `also` would be a paragraph of its own before what is built.
     assert.match(t.needsYou()[0], /[^\n]\n\*\*Built so far:\*\*/);
