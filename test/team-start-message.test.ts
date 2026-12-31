@@ -98,7 +98,8 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
 test('QA is told to name whole commands that ended, and how long one may take', () => {
   const block = rulesBlock(invocation('qa'));
   assert.match(block, /exactly as you gave it to Bash: the whole call, pipes included/);
-  assert.match(block, /each of them must have ended by itself, .* with a `timeout` that fits it \(at most 10800000\)/);
+  assert.match(block, /each of them must have ended by itself, /);
+  assert.match(block, /set the Bash tool's `timeout` to fit it \(at most 10800000 ms, which is 3 hours\)/);
   assert.match(
     block,
     /let it end, save what it printed to a file with the screenshots, and give `looked at` with that file/,

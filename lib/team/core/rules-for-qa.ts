@@ -2,14 +2,15 @@ import { screenshotsDir, testsPath } from './card-files.ts';
 import { screenshotStarts } from './roles/qa.ts';
 import type { Invocation } from './types.ts';
 
-export const LONGEST_QA_COMMAND_MS = 3 * 60 * 60_000;
+const LONGEST_QA_COMMAND_HOURS = 3;
+export const LONGEST_QA_COMMAND_MS = LONGEST_QA_COMMAND_HOURS * 60 * 60_000;
 
 const SHOWN_CRITERION = 'C2';
 const SHOWN_STEP = 'J1.2';
 
 const NAME_COMMANDS_RULE =
   "After `ran`, name each command that you judged by, between backticks, exactly as you gave it to Bash: the whole call, pipes included. temper looks each one up in the session's log.";
-const SEEN_TO_THE_END_RULE = `For a pass, each of them must have ended by itself, with any exit code. So run it in the foreground, with no \`&\` at its end and with a \`timeout\` that fits it (at most ${LONGEST_QA_COMMAND_MS}). A server may run in the background: name the command that showed what it did.`;
+const SEEN_TO_THE_END_RULE = `For a pass, each of them must have ended by itself, with any exit code. So run it in the foreground, with no \`&\` at its end, and set the Bash tool's \`timeout\` to fit it (at most ${LONGEST_QA_COMMAND_MS} ms, which is ${LONGEST_QA_COMMAND_HOURS} hours). A server may run in the background: name the command that showed what it did.`;
 const LOOKED_AT_RULE =
   "A command with a backtick or a line break doesn't fit in the line: let it end, save what it printed to a file with the screenshots, and give `looked at` with that file.";
 const SAW_RULE = 'After `saw`, write what was there, word for word when it is short, and never what you expected.';
