@@ -237,7 +237,7 @@ test('the Engineer may run the Docker test of its task as often as its proof nee
   assert.doesNotMatch(text, /at most once/);
   assert.match(
     text,
-    /In Docker, run only your task's tests: once before the code, once after your last edit, and again after a fix\. Never run the whole Docker suite\./,
+    /In Docker, run only your task's tests: once before the code, once after your last edit, and again after a fix\. Write them all first, so that one run shows each fail\. Never run the whole Docker suite\./,
   );
 });
 
@@ -458,9 +458,11 @@ test('the check tells a refused handoff by the first line of its note, and takes
 });
 
 test('the tech lead is told which tasks may have no tests', () => {
-  assert.match(brief('tech-lead'), /Write `- Tests: none` when no test can fail, as for setup\./);
-  assert.match(brief('tech-lead'), /On a chore, write it when no test there covers the task\./);
-  assert.match(brief('tech-lead'), /Except on a chore, another task has tests\./);
+  assert.match(
+    brief('tech-lead'),
+    /On any card but a chore, [^.]*\. There, write `- Tests: none` when no test can fail, as for setup, and another task has tests\./,
+  );
+  assert.match(brief('tech-lead'), /On a chore, write it when no existing test covers the task\./);
 });
 
 test("the tech lead is told that a test file is one of the task's files", () => {
@@ -468,7 +470,7 @@ test("the tech lead is told that a test file is one of the task's files", () => 
 });
 
 test('the tech lead is told how to write a task that only adds tests', () => {
-  assert.match(brief('tech-lead'), /Except on a chore, a task that only adds tests names them under both\./);
+  assert.match(brief('tech-lead'), /On any card but a chore, a task that only adds tests names them under both\./);
 });
 
 test("the tech lead plans no docs-only task: the docs are the Tech writer's", () => {

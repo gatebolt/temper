@@ -141,6 +141,16 @@ for (const { proof, isAccepted, failed } of [
     isAccepted: true,
     failed: [],
   },
+  {
+    proof: 'docker compose run --rm -T e2e node --test --test-reporter=spec ./tests/e2e/greet.test.js',
+    isAccepted: true,
+    failed: [],
+  },
+  {
+    proof: 'docker compose run --rm e2e tests/e2e/greet.test.js',
+    isAccepted: true,
+    failed: ['proof-names-test-file.md'],
+  },
   { proof: 'node --test tests/e2e/greet.test.js', isAccepted: true, failed: ['proof-names-test-file.md'] },
   { proof: 'docker compose run --rm e2e', isAccepted: false, failed: ['proof-names-test-file.md'] },
 ])

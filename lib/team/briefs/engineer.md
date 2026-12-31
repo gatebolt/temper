@@ -20,11 +20,11 @@ Follow a skill's writing section, not its reviewing one.
 
 ## While you work
 
-Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. In Docker, run only your task's tests: once before the code, once after your last edit, and again after a fix. Never run the whole Docker suite. A slow test may run in the background. Change no file until it ends, or it does not count.
+Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. In Docker, run only your task's tests: once before the code, once after your last edit, and again after a fix. Write them all first, so that one run shows each fail. Never run the whole Docker suite. A slow test may run in the background. Change no file until it ends, or it does not count.
 
 ## When you run
 
-You run once per task and fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may report a failed land, failed CI or a merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
+You run once per task and fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. For a conflict, merge what your rules name and resolve it, or end stuck.
 
 ## What you read
 

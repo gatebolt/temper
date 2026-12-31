@@ -13,8 +13,10 @@ const IN_BACKTICKS = /^`.*`$/;
 
 export const PROOF_LINE_RULE = [
   "The command on `- Proof:` runs one of the task's test files.",
-  "The file's path in the repo is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
-  `It is one command, written with ${NO_HIDING_SIGN}, and with no — or – between spaces.`,
+  "The file's path is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
+  "Write the path from the folder where the tests run, which can be a package's folder.",
+  'It is one command, and only `cd <folder> &&` may come before it.',
+  `The command itself is written with ${NO_HIDING_SIGN}, and with no — or – between spaces.`,
   'The Engineer runs it before the code, to see it fail, and again after.',
   'On a chore it passes both times, so it names a test file that is there already.',
   'When the chore only adds new ones, write `- Tests: none` and list them under `- Files:`.',

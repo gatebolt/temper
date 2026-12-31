@@ -456,8 +456,10 @@ test('the Tech lead is given the plan lines that code reads', () => {
 
 const PROOF_LINE_POINTS = [
   "The command on `- Proof:` runs one of the task's test files.",
-  "The file's path in the repo is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
-  'It is one command, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes, and with no — or – between spaces.',
+  "The file's path is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
+  "Write the path from the folder where the tests run, which can be a package's folder.",
+  'It is one command, and only `cd <folder> &&` may come before it.',
+  'The command itself is written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes, and with no — or – between spaces.',
   'The Engineer runs it before the code, to see it fail, and again after.',
   'On a chore it passes both times, so it names a test file that is there already.',
   'When the chore only adds new ones, write `- Tests: none` and list them under `- Files:`.',
@@ -489,14 +491,14 @@ test('a Tech lead asked by an Engineer is told how to put a wrong proof command 
 const FAILS_BEFORE_CODE =
   ' A test that runs and fails for the right reason before the code is what you want, so do not ask about that.';
 const RULES_WIN = 'When the plan and these rules differ, these rules win.';
-const proofRuleOf = (start: string, itsFiles: string, failsFirst: string) =>
-  `${start} When the command itself is wrong, such as a wrong folder or package name, correct it: the new one still names ${itsFiles}. When you can't, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.${failsFirst} ${RULES_WIN}`;
+const proofRuleOf = (start: string, stillNames: string, failsFirst: string) =>
+  `${start} When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}. When you can't, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.${failsFirst} ${RULES_WIN}`;
 const FROM_ITS_LINE = "Start from the command on your task's `- Proof:` line.";
 const FROM_ITS_LINE_IF_ANY = "Start from the command on your task's `- Proof:` line, unless that is `none`.";
 const FROM_ANY_TASK =
   'This round has no `- Proof:` line of its own: a command that names a test file of any task will do.';
-const OWN_FILES = 'one of your test files';
-const ANY_FILES = 'a test file of any task';
+const OWN_FILES = ': the new one still names one of your test files';
+const ANY_FILES = ': the new one still names a test file of any task';
 
 for (const { is, run, rule } of [
   { is: 'a task with tests', run: {}, rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE) },
@@ -505,12 +507,12 @@ for (const { is, run, rule } of [
     run: { note: { ...reviewNote, to: 'engineer' }, notePath: 'n.md', retryNotes: [] },
     rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE),
   },
-  { is: 'a chore', run: { cardType: 'chore' }, rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, OWN_FILES, '') },
+  { is: 'a chore', run: { cardType: 'chore' }, rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, '', '') },
   { is: 'the whole card', run: { task: 'card' }, rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES, FAILS_BEFORE_CODE) },
   {
     is: 'the whole of a chore',
     run: { task: 'card', cardType: 'chore' },
-    rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES, ''),
+    rule: proofRuleOf(FROM_ANY_TASK, '', ''),
   },
 ] satisfies { is: string; run: Changes; rule: string }[])
   test(`an Engineer on ${is} is told which proof command to start from, and what to do when it can't run`, () => {

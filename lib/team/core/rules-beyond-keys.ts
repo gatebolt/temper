@@ -226,8 +226,9 @@ const FAILS_BEFORE_CODE_RULE =
 function proofCommandRule(invocation: Invocation): string {
   const { task, cardType, retryNotes } = invocation;
   if (isWithoutTests(retryNotes)) return RULES_WIN;
+  const isChore = cardType === 'chore';
   // A chore's Engineer gets no note that its task has no tests.
-  const unlessNone = cardType === 'chore' ? ', unless that is `none`' : '';
+  const unlessNone = isChore ? ', unless that is `none`' : '';
   const [start, itsFiles] =
     task === 'card'
       ? [
@@ -235,9 +236,10 @@ function proofCommandRule(invocation: Invocation): string {
           'a test file of any task',
         ]
       : [`Start from the command on your task's \`- Proof:\` line${unlessNone}.`, 'one of your test files'];
+  const stillNames = isChore ? '' : `: the new one still names ${itsFiles}`;
   return [
     start,
-    `When the command itself is wrong, such as a wrong folder or package name, correct it: the new one still names ${itsFiles}.`,
+    `When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}.`,
     "When you can't, ask the Tech lead, and give the command, the error and what you tried.",
     'A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.',
     ...(hasKey(invocation, TEST_FAILED) ? [FAILS_BEFORE_CODE_RULE] : []),
