@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import type { Evidence, Run } from '../lib/team/core/evidence.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
+import { readLoggedCommands, type LoggedExit } from '../lib/team/core/logged-commands.ts';
 import { noteFileText } from '../lib/team/core/note.ts';
 import { qaLines } from '../lib/team/core/qa-lines.ts';
 import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
@@ -42,7 +42,7 @@ function readableReport(written: Written): DoneHandoff {
 }
 
 function ran(command: string, exit: LoggedExit = 'passed', folder = '/w'): Run {
-  return { command, exit, folder, problem: 'the handoff does not list it' };
+  return { command, exit, folder, duringRun: null, problem: 'the handoff does not list it' };
 }
 
 function judge(written: Written, runs: readonly Run[], found: Partial<Evidence> = {}): ReturnType<typeof proofProblem> {
@@ -106,7 +106,9 @@ test('a command that is in the log, and ended, proves a pass, whatever folder it
   assert.equal(judge({ criteria: [C1_PASSES] }, [ran(EXPORTS)]), null);
   assert.equal(judge({ criteria: [C1_PASSES] }, [ran(`cd /w/a && ${EXPORTS} 2>&1`, 'passed', '/w/b')]), null);
   assert.equal(
-    judge({ criteria: [C1_PASSES] }, [{ command: EXPORTS, exit: 'passed', folder: null, problem: 'none' }]),
+    judge({ criteria: [C1_PASSES] }, [
+      { command: EXPORTS, exit: 'passed', folder: null, duringRun: null, problem: 'none' },
+    ]),
     null,
   );
 });
@@ -196,7 +198,7 @@ for (const exit of ['background', 'no-result', 'timed-out'] as const) {
   test(`a pass by a command that nobody saw end (${exit}) is refused`, () => {
     assert.deepEqual(judge(written('pass'), [ran('./long.sh', exit)]), {
       refused:
-        'criteria: C1 pass: nobody saw `./long.sh` end, as it ran in the background or was cut off: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, C1 fails',
+        'criteria: C1 pass: nobody saw `./long.sh` end, as it was cut off, or it ran in the background and no end was recorded: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, C1 fails',
     });
   });
 
@@ -204,6 +206,28 @@ for (const exit of ['background', 'no-result', 'timed-out'] as const) {
     assert.equal(judge(written('fail'), [ran('./long.sh', exit)]), null);
   });
 }
+
+for (const [ending, isPass] of [
+  ['completed (exit code 0)', true],
+  ['failed with exit code 1', true],
+  ['failed with exit code 124', false],
+  ['failed with exit code 137', false],
+  [null, false],
+] as const)
+  test(`a run in the background ${isPass ? 'proves a pass' : 'proves none'} when the log says: ${ending}`, () => {
+    const call = { type: 'tool_use', id: 'a', name: 'Bash', input: { command: EXPORTS, run_in_background: true } };
+    const started = { type: 'tool_result', tool_use_id: 'a', content: 'started' };
+    const end = `<task-notification>\n<tool-use-id>a</tool-use-id>\n<status>done</status>\n<summary>Background command "Export" ${ending}</summary>\n</task-notification>`;
+    const lines = [
+      { type: 'assistant', message: { content: [call] } },
+      { type: 'user', message: { content: [started] }, toolUseResult: { backgroundTaskId: 'b1' } },
+      { type: 'queue-operation', operation: 'enqueue', content: end, timestamp: '2026-12-31T10:00:00Z' },
+    ].slice(0, ending === null ? 2 : 3);
+    const { commands } = readLoggedCommands({ session: lines.map((l) => JSON.stringify(l)).join('\n'), helpers: [] });
+    const run: Run = { ...ran(EXPORTS, commands[0].exit), duringRun: { changed: ['a.txt'] } };
+    const refusal = JSON.stringify(judge({ criteria: [C1_PASSES] }, [run]));
+    assert.match(refusal, isPass ? /^null$/ : /nobody saw `bin\/export-csv rows\.json` end/);
+  });
 
 test('a pass counts once a command that was cut off has run to its end', () => {
   assert.equal(judge({ criteria: [C1_PASSES] }, [ran(EXPORTS, 'no-result'), ran(EXPORTS)]), null);

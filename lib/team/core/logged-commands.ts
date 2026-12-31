@@ -1,5 +1,7 @@
+import { backgroundEnds, type BackgroundEnd } from './background-ends.ts';
+
 export type LoggedExit = 'passed' | 'failed' | 'timed-out' | 'background' | 'no-result';
-export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit };
+export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit; backgroundEndedAt: number | null };
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
 export class NothingLogged extends Error {}
 
@@ -21,9 +23,9 @@ const EXIT_CODE = /^Exit code (\d+)/;
 // 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
 const KILLED_CODES = new Set(['137', '143']);
 // What GNU timeout exits with when the time ran out. It can show a hang, and never that something passed.
-const TIMED_OUT_CODE = '124';
+const TIMED_OUT_CODE = 124;
 
-export function gaveResult({ exit }: Pick<LoggedCommand, 'exit'>): boolean {
+export function endedWithCode({ exit }: Pick<LoggedCommand, 'exit'>): boolean {
   return exit === 'passed' || exit === 'failed' || exit === 'timed-out';
 }
 
@@ -78,10 +80,17 @@ function callsIn(lines: Line[]): Calls {
 function exitOfError(content: unknown): LoggedExit {
   const code = typeof content === 'string' ? EXIT_CODE.exec(content)?.[1] : undefined;
   if (code === undefined || KILLED_CODES.has(code)) return 'no-result';
-  return code === TIMED_OUT_CODE ? 'timed-out' : 'failed';
+  return Number(code) === TIMED_OUT_CODE ? 'timed-out' : 'failed';
 }
 
-function exitOf(result: Result | undefined): LoggedExit {
+// A shell reports 128 plus the signal's number for a command that a signal stopped.
+function exitOfEnd({ exitCode }: BackgroundEnd): LoggedExit {
+  if (exitCode === null || exitCode > 128) return 'no-result';
+  if (exitCode === TIMED_OUT_CODE) return 'timed-out';
+  return exitCode === 0 ? 'passed' : 'failed';
+}
+
+function exitOfResult(result: Result | undefined): LoggedExit {
   if (!result) return 'no-result';
   const { isError, content, details } = result;
   if (isError) return exitOfError(content);
@@ -94,12 +103,14 @@ function exitOf(result: Result | undefined): LoggedExit {
   return typeof meaning === 'string' ? 'failed' : 'passed';
 }
 
-function commandsIn({ uses, results }: Calls): LoggedCommand[] {
-  return [...uses].flatMap(([toolUseId, { name, input }]) =>
-    name === 'Bash' && typeof input.command === 'string'
-      ? [{ toolUseId, command: input.command, exit: exitOf(results.get(toolUseId)) }]
-      : [],
-  );
+function commandsIn({ uses, results }: Calls, ends: ReadonlyMap<string, BackgroundEnd>): LoggedCommand[] {
+  return [...uses].flatMap(([toolUseId, { name, input }]) => {
+    if (name !== 'Bash' || typeof input.command !== 'string') return [];
+    const end = ends.get(toolUseId);
+    // The result of a background command's call only says that it started.
+    const exit = end ? exitOfEnd(end) : exitOfResult(results.get(toolUseId));
+    return [{ toolUseId, command: input.command, exit, backgroundEndedAt: end?.at ?? null }];
+  });
 }
 
 function skillsIn({ uses, results }: Calls): string[] {
@@ -113,8 +124,9 @@ export function readLoggedCommands(log: { session: string; helpers: readonly str
   const helpers = log.helpers.flatMap((helper) => linesOf(helper, "a helper's log"));
   if (!session.length) throw new NothingLogged("the session's log has no readable line");
   // The session's lines go first: a helper's log can repeat them, and the first line for an id wins.
+  const lines = [...session, ...helpers];
   return {
-    commands: commandsIn(callsIn([...session, ...helpers])),
+    commands: commandsIn(callsIn(lines), backgroundEnds(lines)),
     skills: skillsIn(callsIn(session)),
   };
 }

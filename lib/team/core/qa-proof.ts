@@ -1,7 +1,7 @@
 import type { Evidence, Run } from './evidence.ts';
 import { itemsOf } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
-import { gaveResult } from './logged-commands.ts';
+import { endedWithCode } from './logged-commands.ts';
 import { endsInBackground, isSameApartFromFolder, mentions } from './own-result.ts';
 import { piecesOf } from './plain-call.ts';
 import * as refusals from './proof-refusals.ts';
@@ -32,7 +32,7 @@ function withoutReportWriting(handoff: DoneHandoff, runs: readonly Run[]): Run[]
 }
 
 const wasSeenToEnd = (run: Run): boolean =>
-  gaveResult(run) && run.exit !== 'timed-out' && !endsInBackground(run.command);
+  endedWithCode(run) && run.exit !== 'timed-out' && !endsInBackground(run.command);
 
 function isShownByPiece(command: string, result: SeenLine['result'], run: Run): boolean {
   const pieces = piecesOf(command, run.command);

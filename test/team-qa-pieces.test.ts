@@ -8,7 +8,7 @@ import type { DoneHandoff } from '../lib/team/core/types.ts';
 function refusalOf(result: 'pass' | 'fail', named: string, call: string, exit: LoggedExit = 'passed'): string | null {
   const fields = { criteria: [`C1 ${result} — ran \`${named}\` — saw it`] };
   const handoff = { kind: 'done', role: 'qa', task: 'card', round: 1, sessionId: 's1', proof: [], fields };
-  const run: Run = { command: call, exit, folder: '/w', problem: 'none' };
+  const run: Run = { command: call, exit, folder: '/w', duringRun: null, problem: 'none' };
   const evidence = { runs: [run], screenshotsNotThere: [], screenshotsFromBefore: [] };
   const refusal = whatQaDidNotSee(handoff as unknown as DoneHandoff, { ...evidence, withoutSecrets: (text) => text });
   return refusal?.refused ?? null;

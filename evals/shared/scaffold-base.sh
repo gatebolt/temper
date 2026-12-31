@@ -176,7 +176,8 @@ TEXT
 }
 
 plan_shout() {
-commit_plan <<'TEXT'
+  {
+cat <<'TEXT'
 # Plan: greet --shout
 
 ### Task 1: Shout the greeting
@@ -188,6 +189,8 @@ commit_plan <<'TEXT'
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
 --shout is given. Without --shout the greeting is as it was. Test both in test/greet.test.js.
 TEXT
+    if [ -n "${1:-}" ]; then printf '%s\n' "$1"; fi
+  } | commit_plan
 }
 
 begin_task() {

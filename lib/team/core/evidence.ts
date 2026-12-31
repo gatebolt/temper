@@ -6,9 +6,12 @@ export type Changes = {
   differsInCommit: readonly string[];
   leftUncommitted: readonly string[];
 };
+export type ChangesDuringRun = { changed: readonly string[] } | 'unknown';
 // folder is where the command started: the log often says where it ended.
-export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
-  ({ folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string });
+// duringRun is set only for a run the proof lists that ran in the background to a recorded end.
+export type Run = Pick<LoggedCommand, 'command' | 'exit'> & { duringRun: ChangesDuringRun | null } & (
+    { folder: string; changes: Changes } | { folder: string; problem: string } | { folder: null; problem: string }
+  );
 export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
