@@ -149,6 +149,7 @@ test("the second-try case gives the reason that code gives for the first try's r
     ],
     skills: ROLE_SPECS.engineer.skills,
     screenshotsNotThere: [],
+    screenshotsFromBefore: [],
     testFiles: ['test/greet.test.js'],
     testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',

@@ -99,7 +99,12 @@ test('QA is told to name whole commands that ended, and how long one may take', 
   const block = rulesBlock(invocation('qa'));
   assert.match(block, /exactly as you gave it to Bash: the whole call, pipes included/);
   assert.match(block, /each of them must have ended by itself, .* with a `timeout` that fits it \(at most 10800000\)/);
-  assert.match(block, /save what it printed to a file with the screenshots, and give `looked at` with that file/);
+  assert.match(
+    block,
+    /let it end, save what it printed to a file with the screenshots, and give `looked at` with that file/,
+  );
+  assert.match(block, /A text file with what a terminal printed is a screenshot too\./);
+  assert.match(block, /A screenshot from an earlier round doesn't count: take it again\./);
 });
 
 test('the Researcher is told the shape of a source, how many options, and where its notes and copies go', () => {

@@ -107,7 +107,15 @@ export function neverRanByQa(id: string, command: string): string {
 
 // Like in resultHidden, `logged` must be redacted already.
 export function partOfAnotherCall(id: string, command: string, logged: string): string {
-  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is: when you judged by that, name it whole`;
+  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is: when you judged by that, name the whole call exactly as you gave it to Bash, or ${runAlone(command)}`;
+}
+
+export function partOfCallThatFitsNoLine(id: string, command: string, logged: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is, which has a line break or a backtick, so it can't stand in a line: ${runAlone(command)}`;
+}
+
+function runAlone(command: string): string {
+  return `run \`${command}\` now in a call of its own`;
 }
 
 export function notSeenToEnd(id: string, command: string): string {
@@ -116,4 +124,8 @@ export function notSeenToEnd(id: string, command: string): string {
 
 export function screenshotNotThere(file: string): string {
   return `screenshots: ${file} is not there, or is empty: take it again, or leave it out`;
+}
+
+export function screenshotFromBefore(file: string): string {
+  return `screenshots: ${file} is from an earlier round, so it does not show the product as it is now: take it again, or leave it out`;
 }

@@ -66,6 +66,7 @@ function evidence(runs: readonly Run[], changes: Partial<Evidence> = {}): Eviden
   return {
     ...found,
     screenshotsNotThere: [],
+    screenshotsFromBefore: [],
     testFiles: [TEST_FILE],
     cardType: 'story',
     mayHaveOldTests: false,

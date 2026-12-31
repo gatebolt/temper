@@ -34,8 +34,8 @@ import {
 } from './own-changes.ts';
 import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
+import { screenshotsThatDoNotCount } from './screenshots-on-disk.ts';
 import { readSessionLog } from './session-log.ts';
-import { readInside } from './worktree-safety.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
 
 type ReviewedWork = CommitRange & { base: BaseInBranch };
@@ -181,11 +181,12 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
 function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session): Evidence {
   const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
+  const screenshots = handoff.kind === 'done' ? screenshotsOf(handoff) : [];
   const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
   return {
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
-    screenshotsNotThere: handoff.kind === 'done' ? screenshotsNotThere(handoff, worktree) : [],
+    ...screenshotsThatDoNotCount(worktree, round.startCommit, screenshots),
     testFiles: round.testFiles,
     testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
@@ -195,18 +196,6 @@ function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session):
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
     withoutSecrets: (text) => redacted(text, options),
   };
-}
-
-function screenshotsNotThere(handoff: DoneHandoff, worktree: string): string[] {
-  return screenshotsOf(handoff).filter((file) => !hasContent(worktree, file));
-}
-
-function hasContent(worktree: string, file: string): boolean {
-  try {
-    return readInside(worktree, file).length > 0;
-  } catch {
-    return false;
-  }
 }
 
 function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {

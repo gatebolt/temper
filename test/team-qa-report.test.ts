@@ -53,6 +53,7 @@ function judge(written: Written, runs: readonly Run[], found: Partial<Evidence> 
     mayHaveOldTests: false,
     worktree: '/w',
     screenshotsNotThere: [],
+    screenshotsFromBefore: [],
     whyRunsWereLost: null,
     whySkillsWereLost: null,
     withoutSecrets: (text) => text,
@@ -124,8 +125,63 @@ test('a command that is only a part of what ran is refused with the whole call, 
   const withoutSecrets = (text: string) => text.replaceAll('hunter2', '[redacted]');
   assert.deepEqual(judge(written, [ran('KEY=hunter2 npm start | head')], { withoutSecrets }), {
     refused:
-      'criteria: C1 ran: `npm start` is not in the log, but "KEY=[redacted] npm start | head" is: when you judged by that, name it whole',
+      'criteria: C1 ran: `npm start` is not in the log, but "KEY=[redacted] npm start | head" is: when you judged by that, name the whole call exactly as you gave it to Bash, or run `npm start` now in a call of its own',
   });
+});
+
+const STARTS = { criteria: ['C1 pass — ran `npm start` — saw the page'] };
+
+for (const call of ['# check the page\nnpm start', 'PORT=`cat port` npm start'])
+  test(`a command in a call that fits in no line is to be run alone, not to be named whole: ${call}`, () => {
+    assert.deepEqual(judge(STARTS, [ran(call)]), {
+      refused: `criteria: C1 ran: \`npm start\` is not in the log, but "${call}" is, which has a line break or a backtick, so it can't stand in a line: run \`npm start\` now in a call of its own`,
+    });
+  });
+
+for (const session of ['s1', 'an-earlier-try'])
+  test(`the call in which QA wrote its report (${session}) never counts as the longer call`, () => {
+    const file = `.scratch/export-csv/handoffs/card.qa.r1.${session}.md`;
+    const writesReport = ran(`cat > ${file} <<'EOF'\n- ${STARTS.criteria[0]}\nEOF`);
+    assert.match(
+      JSON.stringify(judge(STARTS, [ran('npm start | head'), writesReport])),
+      /but \\"npm start \| head\\" is/,
+    );
+    assert.match(
+      JSON.stringify(judge(STARTS, [writesReport])),
+      /`npm start` is not in the log: name the whole command/,
+    );
+  });
+
+for (const ending of ['&', ' &', ' > out.log 2>&1 & ', ' &\n'])
+  test(`a pass by a command that was sent to the background is refused, and one that failed is not: ${JSON.stringify(ending)}`, () => {
+    const command = `./long.sh${ending.trimEnd()}`;
+    const criteria = (result: string) => [`C1 ${result} — ran \`${command}\` — saw it start`];
+    const runs = [ran(`./long.sh${ending}`)];
+    assert.match(
+      JSON.stringify(judge({ criteria: criteria('pass') }, runs)),
+      /C1 pass: nobody saw `\.\/long\.sh.*&` end/,
+    );
+    assert.equal(judge({ result: 'fail', criteria: criteria('fail'), screenshots: [C1_SHOT] }, runs), null);
+  });
+
+test('a & elsewhere in a command sends nothing to the background', () => {
+  for (const command of [
+    './long.sh && ./next.sh',
+    './long.sh 2>&1',
+    'echo a \\&',
+    './server & sleep 1; curl -s localhost',
+  ])
+    assert.equal(judge({ criteria: [`C1 pass — ran \`${command}\` — saw it`] }, [ran(command)]), null, command);
+});
+
+test('QA is not told to name a longer call that would be refused too, as nobody saw it end', () => {
+  const written = { criteria: ['C1 pass — ran `./long.sh` — saw it'] };
+  const inBackground = ran('./long.sh > out.log 2>&1 &');
+  assert.match(JSON.stringify(judge(written, [inBackground])), /C1 pass: nobody saw `\.\/long\.sh` end/);
+  assert.match(
+    JSON.stringify(judge(written, [ran('./long.sh | tail'), inBackground])),
+    /but \\"\.\/long\.sh \| tail\\" is/,
+  );
 });
 
 for (const exit of ['background', 'no-result'] as const) {
@@ -165,7 +221,10 @@ test('one refusal names every command and every screenshot that is wrong', () =>
       `C3 pass — looked at \`${SHOTS}c3.png\` — saw it`,
     ],
   };
-  const problem = judge(written, [ran('two')], { screenshotsNotThere: [`${SHOTS}c3.png`] });
+  const problem = judge(written, [ran('two')], {
+    screenshotsNotThere: [`${SHOTS}c3.png`],
+    screenshotsFromBefore: [`${SHOTS}c4.png`],
+  });
   assert.ok(problem !== null && 'refused' in problem);
   assert.deepEqual(
     problem.refused.split(' — and ').map((each) => each.split(':').slice(0, 3).join(':')),
@@ -173,6 +232,7 @@ test('one refusal names every command and every screenshot that is wrong', () =>
       'criteria: C1 ran: `one` is not in the log',
       'criteria: C2 ran: `three` is not in the log',
       `screenshots: ${SHOTS}c3.png is not there, or is empty: take it again, or leave it out`,
+      `screenshots: ${SHOTS}c4.png is from an earlier round, so it does not show the product as it is now: take it again, or leave it out`,
     ],
   );
 });

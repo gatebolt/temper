@@ -42,6 +42,10 @@ function readLine(item: string): QaLine | null {
   return { id, result, ran: ran.split('`').filter((_, index) => index % 2 === 1), screenshot, saw };
 }
 
+export function fitsInLine(command: string): boolean {
+  return !/[`\n]/.test(command);
+}
+
 export function isFailedLine(item: string): boolean {
   return FAILED_LINE.test(item);
 }

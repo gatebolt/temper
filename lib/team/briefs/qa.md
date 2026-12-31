@@ -10,7 +10,7 @@ Follow the docs to start the product and to use it. When a step in the docs does
 
 For each criterion, do what it describes and look at what happens. Write what you ran or looked at and what you saw, in one line.
 
-Run every step in full, however long it takes. A part of a run is not the run, so let each command go on to its own end: never cut one short with the `timeout` command, `head` or a kill.
+Run every step in full, however long it takes. A part of a run is not the run, so let each command go on to its own end. Never cut one short with the `timeout` command, `head` or a kill. Only a server is stopped, once you are done with it.
 
 A pass is a result that you saw yourself. A message that says it worked is not the result. When you did not see the result, the criterion fails, or you ask the user.
 

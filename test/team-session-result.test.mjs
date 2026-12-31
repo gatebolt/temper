@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { committedFile } from '../lib/team/card-branch.ts';
@@ -835,6 +835,29 @@ describe("a screenshot that QA's report names", { concurrency: 3 }, () => {
     const order = t.orderFor({ role: 'qa', task: 'card', slug: 'kan-1-export' });
     return resultOf(t, order, [...work, ...handOver(order, lookedAt)]);
   }
+
+  // The time of a file is in milliseconds, that of a commit in whole seconds.
+  async function resultOfFileWritten(msAfterStart) {
+    const t = rig({ files: FILES });
+    const file = join(t.worktree, SHOT);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'pixels');
+    const written = new Date(Number(git(t, 'log', '-1', '--format=%ct')) * 1000 + msAfterStart);
+    utimesSync(file, written, written);
+    const order = t.orderFor({ role: 'qa', task: 'card', slug: 'kan-1-export' });
+    return resultOf(t, order, handOver(order, lookedAt));
+  }
+
+  test('and that was written before the round started is refused', async () => {
+    assert.deepEqual(await resultOfFileWritten(-1), {
+      kind: 'refused',
+      refused: `screenshots: ${SHOT} is from an earlier round, so it does not show the product as it is now: take it again, or leave it out`,
+    });
+  });
+
+  test('and that was written in the second in which the round started, as by an earlier try, is accepted', async () => {
+    assertAccepted(await resultOfFileWritten(0), 'qa');
+  });
 
   test('and that is there is accepted', async () => {
     assertAccepted(await qaResult(edit(write(SHOT, 'pixels'))), 'qa');

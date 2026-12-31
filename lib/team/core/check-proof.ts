@@ -26,7 +26,8 @@ export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
 export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
-  screenshotsNotThere: readonly string[]; // those a QA report names
+  screenshotsNotThere: readonly string[]; // of those a QA report names
+  screenshotsFromBefore: readonly string[]; // of those too, written before the round started
   testFiles: readonly string[];
   testFilesAtStart: readonly string[];
   cardType: CardType;

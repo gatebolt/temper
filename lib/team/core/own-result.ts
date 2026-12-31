@@ -22,6 +22,7 @@ const ERRORS_WITH_OUTPUT = /[ \t]+2>&1$/;
 const LEADING_CD =
   /^cd +(?!["']?-)(?:(["'])(?<quoted>[^"'`$\\!]+)\1|(?<plain>[^\s"'`$\\!&|;<>()*?[\]{}~#]+)) *&&[ \t\n]*/;
 const HIDING_SIGN = /[`|;&\n\r]|[$<>]\(/;
+const ENDS_IN_BACKGROUND = /(?:^|[^&\\])&\s*$/;
 const NEGATED = /(?:^|&&|\()\s*!/;
 const WORD_BEFORE = /[^\s;&|()<>`"']$/;
 const QUOTED = /\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g;
@@ -77,6 +78,10 @@ export function runsAsCommand(written: string, logged: string): boolean {
 export function hidesItsResult(written: string): boolean {
   const plain = withoutRedirect(written);
   return NEGATED.test(plain) || HIDING_SIGN.test(plain.replaceAll('&&', ''));
+}
+
+export function endsInBackground(command: string): boolean {
+  return ENDS_IN_BACKGROUND.test(command);
 }
 
 export function joinsCommands(written: string): boolean {
