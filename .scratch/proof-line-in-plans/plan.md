@@ -238,7 +238,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
 
 **Files:**
 - Create: `lib/test-commands.ts`, `lib/team/core/test-runs.ts`
-- Modify: `lib/guard/test-runs.ts` (keeps only `refuseJoinedTest`), `lib/guard/index.ts`, `lib/team/core/logged-commands.ts`
+- Modify: `lib/guard/test-runs.ts` (keeps only `refuseJoinedTest`), `lib/guard/{index.ts,shell.ts}`, `lib/team/core/logged-commands.ts`
 - Test: `test/test-commands.test.ts` (new), `test/team-test-runs.test.ts` (new), `test/team-logged-commands.test.ts`; `test/guard-test-runs.test.ts` passes with only its imports changed
 
 **Interfaces:**
@@ -250,24 +250,29 @@ test('readPlan: a proof command that names none of the test files is refused', (
   - `testRunsIn(commands: readonly LoggedCommand[], known: { testFiles: readonly string[]; proofCommands: readonly string[]; gates: readonly string[]; worktree: string }): TestRun[]`, with `TestRun` as in Code design
 
 - [ ] **Step 1: Write the failing tests.** `runsATest` is true for:
-  `npm test` · `npm test | tail -5` · `cd web && pnpm test` · `CI=1 npx vitest run` · `pnpm exec vitest run a.test.ts` · `bash -c "npm test"` · `node --test test/a.test.ts` · `uv run pytest -q`
+  `npm test` · `npm test | tail -5` · `cd web && pnpm test` · `CI=1 npx vitest run` · `pnpm exec vitest run a.test.ts` · `bash -c "npm test"` · `node --test test/a.test.ts` · `uv run pytest -q` · `temper status; npm test`
 
   It is false for:
-  `grep -rn vitest .` · `echo "npm test"` · `cat test/a.test.ts` · `npm run build` · `vitest --help` · `docker compose run --rm e2e` · `echo "it is` (which can't be parsed)
+  `grep -rn vitest .` · `echo "npm test"` · `cat test/a.test.ts` · `npm run build` · `vitest --help` · `docker compose run --rm e2e` · `echo "it is` (which can't be parsed) · `npx temper` · `node bin/temper.js`
 
   `testRunsIn`, with test file `test/a.test.ts`, proof `make check-a`, gate `pnpm typecheck`:
   - lists `docker compose run --rm e2e vitest run test/a.test.ts`, `make check-a`, `pnpm typecheck` and `npm test`
   - leaves out `git status` and `sed -n 1,20p lib/a.ts`
-  - leaves out a command that reads or changes the test file and runs nothing, such as `cat test/a.test.ts` and `git add test/a.test.ts`
+  - lists the proof command and a gate behind a wrapper: `timeout 600 make check-a`, `time make check-a`, `env CI=1 make check-a`, `bash -c "make check-a"`, `if make check-a; then echo ok; fi`, and `make check-a | tail -5`
+  - leaves out `echo "make check-a"`
+  - leaves out a command that names the test file and runs no test: `cat test/a.test.ts`, `git add test/a.test.ts`, `git add test/a.test.ts && node build.js`, `npx eslint test/a.test.ts`, `prettier --write test/a.test.ts`, and a heredoc that writes a text with the file's name in it
   - gives `passed` and `failed` for those exits, and `no-result` for `background` and `no-result`
   - gives `isHidden: true` for `npm test | tail -5`, and false for `npm test 2>&1`
-  - keeps the order of the log
+  - gives the runs in the order they started, as a helper's commands stand after the session's in what `readLoggedCommands` gives. A run without a time stays after the one before it
 
   `readLoggedCommands` gives the time of each call, and null when its line has none.
 
 - [ ] **Step 2: Run them by name.** Expected: FAIL.
 
-- [ ] **Step 3: Implement.** `runsATest` parses the command, unwraps each simple command, and follows shells and package runners to the program that they start. Command words that only read, find, print or change files and git don't count for the rule about test files: keep that set small, beside the rule, and named for what it means.
+- [ ] **Step 3: Implement.** `lib/test-commands.ts` gives the simple commands that a shell command starts: it parses it, unwraps each one, and follows shells and package runners to the program that they start. `runsATest` and the rules for proof commands, gates and test files all judge those, each on its own, never the whole text.
+  - `checkWatcher` follows package runners through its `recheck`, but throws `Deny` for some commands. Catch that for each simple command, so one refused command hides no other. A text that can't be parsed starts nothing.
+  - It doesn't follow `bash -c`. `checkShell` in `lib/guard/index.ts` does: move its scan of the options to where both can use it, and don't copy it. The guard goes on to refuse exactly what it refuses today.
+  - Git, and programs that only read, print, change, lint or format files, don't count for the rule about test files. Keep that set small, beside the rule, and named for what it means.
 
 - [ ] **Step 4: Run each changed test file once,** with `test/guard-test-runs.test.ts` and `test/guard.test.mjs`. Expected: PASS.
 
@@ -277,7 +282,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
 
 **Files:**
 - Create: `lib/team/session-test-runs.ts`, `lib/team/core/ticket/test-runs.ts`
-- Modify: `lib/team/core/ticket/{story.ts,comments.ts,split-story.ts,story-changes.ts}`, `lib/team/role-steps.ts`, `lib/team/quiet-look.ts`, `lib/team/saved-looks.ts`, `lib/team/cut-off-card.ts`, `README.md` (the sections of a ticket)
+- Modify: `lib/team/core/ticket/{story.ts,comments.ts,split-story.ts,story-changes.ts}`, `lib/team/role-steps.ts`, `lib/team/quiet-look.ts`, `lib/team/saved-looks.ts`, `lib/team/cut-off-card.ts`, `lib/team/restored-card.ts`, `lib/team/card-ticket.ts`, `README.md` (the sections of a ticket)
 - Test: `test/team-tests-on-ticket.test.mjs` (new, whole cards), `test/team-ticket-comments.test.ts`, `test/team-split-story.test.ts`, `test/team-story-changes.test.ts`
 
 **Interfaces:**
@@ -295,7 +300,7 @@ test('readPlan: a proof command that names none of the test files is refused', (
 18:02  no result  npm test
 ```
 
-  Also: a command over several lines is one line; one with backticks breaks no fence; a run with no time shows `--:--`; a problem gives `The log of this session can't be read: <why>`; a long list goes on in a next part; `storyOnParent` and `whereRoleWorks` treat `testRuns` as the other details.
+  Also: a command over several lines is one line; one with backticks breaks no fence; a run with no time shows `--:--`; control and format characters, such as `\r`, U+2028 and right-to-left overrides, become spaces; a command over 300 characters is cut with `…`; a problem gives `The log of this session can't be read: <why>`; a long list goes on in a next part; `storyOnParent` and `whereRoleWorks` treat `testRuns` as the other details.
 
 - [ ] **Step 2: Write the failing tests of whole cards,** with the build rig:
   - a whole Story: the Engineer's failed run, then its passed run, and the Check's gate, each under its role
@@ -304,16 +309,21 @@ test('readPlan: a proof command that names none of the test files is refused', (
   - a secret in a test command shows as `***`
   - a damaged log: the section says that it can't be read, and the card goes on to its second try or its end as it does today
   - a write that Kaneo refuses once, then takes: each run is there once
-  - temper stopped while the Engineer runs a test, then restarted: that session is there once
+  - temper stopped while the Engineer runs a test, then restarted: that session is there once, with a proof command that only the plan makes known, such as `make check-a`
+  - the same with a plan or settings that can't be read: the runs that `runsATest` knows are there, and the card stops as it does today
+  - a saved story of a split card whose sub-tickets have no `testRuns`: the ticket is written, with none for them
+  - a proof command that a refused report gives with a pipe, `docker compose run --rm e2e | tail -5`: listed, and marked as not counting
   - a look by the Investigator that ran a test: listed under the Investigator
 
 - [ ] **Step 3: Run them by name.** Expected: FAIL.
 
 - [ ] **Step 4: Implement.**
   - The runs are read in `settleEndedRole`, `settle` of a quiet look and `attachLogOfCutOffRole`, before any local copy of a log is deleted. They reach the story in the same write as the role's report.
-  - Proof commands are those on the `- Proof:` lines of `tasks`, and those that the report gives under a key with a `proof` rule. A refused report counts too, so it is read with `readLines` and `readProofItem`, and gives none when it can't be read.
-  - A log that was never made, as for a role that could not start, is no problem and gives no entry.
-  - The whole entry goes through `redactedAll` before it is stored.
+  - Proof commands are those on the `- Proof:` lines of `tasks`, and those that the report gives under a key with a `proof` rule. A refused report counts too, so it is read with `readLines` and `readProofItem`. When `readProofItem` refuses an item because its command hides its result, its `item` is that command. A report that can't be read gives none.
+  - A session with no log and no snapshots file never ran a command, as in `readEarlierTry` of `session-result.ts`: it is no problem and gives no entry. Any other log that can't be read is a problem, an empty one too.
+  - The whole entry goes through `redactedAll` before it is stored, and so before a command is put on one line or cut. The reason that a log can't be read comes from `reasonOf`, which does that itself.
+  - `attachLogOfCutOffRole` runs before the settings and the plan are read. Its caller in `restored-card.ts` gives it the worktree, the gates and the tasks of the plan on the branch. What can't be read is an empty list, and it never throws.
+  - `savedStory` fills in missing parts of the story, but not of its sub-tickets. It must do both, as the tickets of finished cards are written again from the file.
 
 - [ ] **Step 5: Bring the README up to date.** Its list of ticket sections gains TEST RUNS: what is listed, and the known gap.
 
