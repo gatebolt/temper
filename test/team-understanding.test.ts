@@ -222,6 +222,39 @@ describe('the source of an answer', () => {
       assert.equal(isQuoteOf(said, source), false, source);
   });
 
+  test('a quote is at least two whole words, or all of a comment or an answer', () => {
+    const { description } = ticketOf(
+      commentOf("This doesn't feel right. Use `linkctl add`, not (add) – größer, имя ссылки!"),
+    );
+    const comments = [...commentsIn(description), 'Blue!', '👍 ok 👍'];
+    for (const source of [
+      '"feel right"',
+      '"This doesn\'t"',
+      '"feel right."',
+      '"`linkctl add`"',
+      '"linkctl add"',
+      '"`linkctl add`,"',
+      '"(add) – größer"',
+      '"имя ссылки"',
+      '"Blue"',
+      '"Blue!"',
+    ])
+      assert.equal(isQuoteOf(comments, source), true, source);
+    for (const source of [
+      '"s"',
+      '"right"',
+      '"doesn\'t"',
+      '"eel right"',
+      '"feel righ"',
+      '"мя ссылки"',
+      '"größer"',
+      '"."',
+      '"👍"',
+      '"text"',
+    ])
+      assert.equal(isQuoteOf(comments, source), false, source);
+  });
+
   test('only the comments on the card count, and neither what temper wrote there nor what the Tech lead did', () => {
     const second = commentOf('And here?', { id: 'line-3', place: { file: 'lib/errors.ts', line: 12 } });
     const { description } = ticketOf(commentOf(CLEAR), second);
@@ -236,9 +269,9 @@ describe('the source of an answer', () => {
     assert.equal(refusedFor({}), undefined);
     assert.equal(
       refusedFor({ 'after-from': '"make it blue"' }),
-      'after-from: nobody wrote "make it blue": quote the user word for word, or ask them what should be different',
+      'after-from: "make it blue" is no quote of the user: give at least two whole words of theirs, word for word, or all of a comment or an answer, or ask them what should be different',
     );
-    assert.match(refusedFor({ 'where-from': '"the footer"' })!, /^where-from: nobody wrote "the footer"/);
+    assert.match(refusedFor({ 'where-from': '"the footer"' })!, /^where-from: "the footer" is no quote of the user/);
     assert.equal(refusedFor({ 'now-from': 'lib/errors.ts:900' }), 'now-from: lib/errors.ts has no line 900');
     assert.equal(refusedFor({ 'test-from': '../other.ts:1' }), 'test-from: ../other.ts has no line 1');
   });

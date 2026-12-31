@@ -29,6 +29,10 @@ const NOTHING = 'nothing has to change. ';
 const MOST_COMMENTS = 20;
 const LONGEST_COMMENT = 10_000;
 const LONGEST_TOGETHER = 60_000;
+const FEWEST_QUOTED_WORDS = 2;
+const STARTS_WORD = /^[\p{L}\p{N}]/u;
+const WORD_OR_SIGN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’][\p{L}\p{N}\p{M}]+)*|\S/gu;
+const FENCE_LINE = /^[ \t]*`{3,}\w*[ \t]*$/gm;
 
 // Null for a card that was not made of a comment.
 export function askedOn(description: string): AskedOn | null {
@@ -146,14 +150,23 @@ const withSource = ({ text, source }: Sourced): string => `${asPlainText(text)} 
 // Kaneo's editor joins two lines that have no empty line between them.
 const inParagraphs = (paragraphs: readonly string[]): string => paragraphs.join('\n\n');
 
-// `said`: what the user wrote, where each line can stand behind `> `.
+// `said`: what the user wrote, where each line can stand behind `> ` and in a code block.
 export function isQuoteOf(said: readonly string[], source: string): boolean {
-  const quote = inOneRun(source.trim().replace(/^"|"$/g, ''));
-  return quote !== '' && said.some((text) => inOneRun(text).includes(quote));
+  const quote = wordsAndSigns(source.trim().replace(/^"|"$/g, ''));
+  return quote.length > 0 && said.some((text) => isEnoughOf(wordsAndSigns(text), quote));
 }
 
-const inOneRun = (text: string): string =>
+// One word shows nothing, as it can come from any sentence, unless the user wrote no more.
+function isEnoughOf(whole: readonly string[], quote: readonly string[]): boolean {
+  const words = countWords(quote);
+  const isInOneRun = ` ${whole.join(' ')} `.includes(` ${quote.join(' ')} `);
+  return isInOneRun && (words >= FEWEST_QUOTED_WORDS || words === countWords(whole));
+}
+
+const countWords = (parts: readonly string[]): number => parts.filter((part) => STARTS_WORD.test(part)).length;
+
+const wordsAndSigns = (text: string): string[] =>
   text
     .replace(/^(?:> ?)+/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(FENCE_LINE, '')
+    .match(WORD_OR_SIGN) ?? [];

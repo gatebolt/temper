@@ -114,7 +114,7 @@ describe('a clear comment', { concurrency: 1 }, () => {
 
   test('with a quote that nobody wrote is refused, and the Tech lead tries again', async () => {
     const t = await ticketFrom(WANTS, { lead: [quoting('make it blue'), understands()] });
-    const why = 'after-from: nobody wrote "make it blue": quote the user word for word';
+    const why = 'after-from: "make it blue" is no quote of the user: give at least two whole words of theirs, word for word';
     await pollUntil(t, () => t.comment('c', 'NOTES').includes(why), 'the reason for the second try');
     await untilTeamStarts(t);
     assert.deepEqual(rolesThatRan(t), [LEAD, LEAD, 'architect card']);
@@ -263,7 +263,7 @@ test('the words of the Tech lead are no words of the user', async () => {
   await pollUntil(t, () => t.columnNow('c') === 'Done' && memoOf(t.opts).build === null, 'the ticket to be Done');
   await t.move('c', 'Ready');
   await askedAgain(t, 1);
-  assert.match(t.needsYou('c')[0], /after-from: nobody wrote "You only say that the export works well\."/);
+  assert.match(t.needsYou('c')[0], /after-from: "You only say that the export works well\." is no quote of the user/);
   assert.deepEqual(rolesThatRan(t), [LEAD, LEAD, LEAD]);
 });
 

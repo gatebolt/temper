@@ -69,7 +69,7 @@ export function sourceProblem(handoff: DoneHandoff, said: readonly string[], wor
 
 function quoteProblem(said: readonly string[], source: string): string | null {
   if (isQuoteOf(said, source)) return null;
-  return `nobody wrote ${source}: quote the user word for word, or ask them what should be different`;
+  return `${source} is no quote of the user: give at least two whole words of theirs, word for word, or all of a comment or an answer, or ask them what should be different`;
 }
 
 function lineProblem(source: string, worktree: string): string | null {
