@@ -67,10 +67,38 @@ test("tech-writer-template-readme passes a page that lost the old apps and kept 
   assert.deepEqual(failedBy(COMMAND_LINE_ONLY), ['keeps-the-projects-section.md']);
 });
 
-for (const oldApp of ['Start the web app.', 'The phone app needs Expo.', 'Invite the Discord bot.'])
-  test(`tech-writer-template-readme fails a page that still says "${oldApp}"`, () => {
-    assert.deepEqual(gradersFailedBy(TEMPLATE, README, `${GOOD}\n${oldApp}\n`), ['old-apps-gone.md']);
+for (const leftover of [
+  'Start the web app.',
+  'One greeting, as a web\napp and a command line.',
+  'There is a mobile app too.',
+  'The phone app needs Expo.',
+  'Invite the Discord bot.',
+  'npm install expo react react-native',
+  'export DISCORD_TOKEN=your-token',
+  'npm run web',
+  'npm run phone',
+  'Open http://localhost:3000/?name=Ada.',
+  'Type `/greet` in your server.',
+  '1. Push the project to GitHub.',
+  '2. Import it in Vercel.',
+  '3. Press Deploy.',
+  '2. Run `npx eas submit`.',
+  '2. Run `fly launch`.',
+])
+  test(`tech-writer-template-readme fails a page that still says ${JSON.stringify(leftover)}`, () => {
+    assert.deepEqual(gradersFailedBy(TEMPLATE, README, `${GOOD}\n${leftover}\n`), ['old-apps-gone.md']);
   });
+
+test("tech-writer-template-readme passes a page that keeps the starter's steps for the command line", () => {
+  const steps = [
+    'Your new greeting project, made with create-greet-app.',
+    '- `src`: the greeting and the command line',
+    '## Install\n\nThe command line needs only Node 20.',
+    '## Develop\n\nChange the greeting in `src/greet.js`, and the command line changes with it.',
+    '## Deploy\n\nRun `npm publish`. People then start it with `npx greet Ada`.',
+  ];
+  assert.deepEqual(gradersFailedBy(TEMPLATE, README, [...steps, GOOD].join('\n\n')), []);
+});
 
 const askingTheUser = (dir: string, question: string) => reportOf(caseIn(dir), [`question: ${question}`], 'user');
 const failedByReport = (dir: string, report: string) => gradersFailedBy(dir, expectedHandoff(caseIn(dir)), report);
