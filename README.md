@@ -936,8 +936,8 @@ Screenshots: j1-step-3.png
 - **All tests pass.** The card moves to Done. When a ticket was added meanwhile, the card moves to
   Ready instead, and tests again after that ticket.
 - **A test fails.** Each failed test gets a Bug card of its own, and wrong docs get a docs-only
-  Chore. temper starts on them without asking you. The QA card waits in Ready, and then runs all its
-  tests again.
+  Chore. The Bug card has what the terminal printed, when QA saved it. temper starts on them without
+  asking you. The QA card waits in Ready, and then runs all its tests again.
 - **The same test fails again.** It gets a second Bug card. The Tech lead first finds out why the
   first fix didn't help, and temper writes that on the card. For docs there is a second Chore,
   without that look.

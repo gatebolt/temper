@@ -53,6 +53,7 @@ describe('the README shows, as temper writes it,', () => {
     tries: { runs: [], tickets: [], askedAt: null },
     linkTo: (ticket) => ticket,
     said: [],
+    printed: [],
   });
 
   test('a run of a QA card', () => {

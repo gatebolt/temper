@@ -2,7 +2,7 @@
 import { sectionText, withSection } from '../../../description.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { LABEL } from '../../../workflow.ts';
-import { asPlainLine, asPlainText, fencedText } from '../markdown.ts';
+import { asPlainLine, asPlainText, fencedText, quotedBlock } from '../markdown.ts';
 import { screenshotStarts } from '../roles/qa.ts';
 import { testText } from './e2e-tests.ts';
 import type { Journey } from './journeys.ts';
@@ -19,7 +19,9 @@ export type FailedTest = {
   tries: Tries;
   linkTo: (ticket: string) => string;
   said: readonly string[]; // the user's answers since temper asked
+  printed: readonly PrintedFile[]; // of `screenshotsOfStep`, those with text in them
 };
+export type PrintedFile = { name: string; text: string };
 export type TicketText = { type: 'bug' | 'chore'; labels: readonly string[]; title: string; description: string };
 
 export type LookAtFix = { why: string; differently: string };
@@ -29,6 +31,8 @@ const WHY_NO_HELP = '### Why the first fix did not help';
 const LONGEST_TITLE = 100;
 const LONGEST_SAW = 4_000;
 const LONGEST_ANSWER = 1_000;
+const LONGEST_PRINTED = 8_000;
+const MOST_PRINTED = 3;
 const MOST_EARLIER_RUNS = 6;
 
 export function ticketFor(failed: FailedTest): TicketText {
@@ -51,7 +55,8 @@ function bugOf(failed: FailedTest): TicketText {
       fencedText(shortened(test.saw, LONGEST_SAW)),
       '## Evidence',
       `Tested: commit ${run.commit}, ${run.at}`,
-      `Screenshots: ${screenshotsOfStep(failed)}`,
+      `Screenshots: ${screenshotsOfStep(failed).map(asCode).join(', ') || 'none'}`,
+      ...failed.printed.slice(0, MOST_PRINTED).flatMap(printedText),
       "QA's whole report of this run is in the REPORTS comment of the card above.",
       ...earlierTries(failed),
       '## Acceptance criteria',
@@ -88,11 +93,17 @@ function stepsOf({ journey, test }: FailedTest): string {
   return journey === null ? `${test.id} is no longer on that card as this run had it.` : testText(journey);
 }
 
-function screenshotsOfStep({ run, test }: FailedTest): string {
+export function screenshotsOfStep({ run, test }: Pick<FailedTest, 'run' | 'test'>): string[] {
   const step = /\d+$/.exec(test.failedAt ?? '')?.[0];
   const starts = screenshotStarts(`${test.id}.${step}`);
-  const names = run.screenshots.filter((name) => starts.some((start) => name.startsWith(start)));
-  return names.length === 0 ? 'none' : names.map(asCode).join(', ');
+  return run.screenshots.filter((name) => starts.some((start) => name.startsWith(start)));
+}
+
+// What went wrong mostly stands at the end.
+function printedText({ name, text }: PrintedFile): string[] {
+  const characters = [...text];
+  if (characters.length <= LONGEST_PRINTED) return [`${asCode(name)}:`, quotedBlock(text)];
+  return [`The end of ${asCode(name)}:`, quotedBlock(`…${characters.slice(-LONGEST_PRINTED).join('')}`)];
 }
 
 function earlierTries({ tries, linkTo, said }: FailedTest): string[] {

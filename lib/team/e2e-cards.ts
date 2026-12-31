@@ -4,7 +4,7 @@ import { redactedCardLink } from '../watch/card-link.ts';
 import { listAgain } from '../watch/sub-tickets.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import type { Asked } from './core/decisions/test-stops.ts';
-import { ticketFor } from './core/project/bug-card.ts';
+import { screenshotsOfStep, ticketFor } from './core/project/bug-card.ts';
 import type { Journey } from './core/project/journeys.ts';
 import { bugCardIn } from './core/project/made-cards.ts';
 import {
@@ -18,6 +18,7 @@ import {
 } from './core/project/run-table.ts';
 import { MOST_TRIES, triesOf, type Tries } from './core/project/tries.ts';
 import { makeCardOnce } from './made-cards.ts';
+import { printedFiles } from './printed-files.ts';
 import { redacted } from './session-result.ts';
 
 // `tests`: as the run had them, as far as they are known.
@@ -63,6 +64,7 @@ async function makeTicket({ o, ctx, qaCard, on, comments }: OnQaCard, { test, tr
     tries,
     linkTo: linksOnBoard(o, ctx),
     said: saidSince(o, comments, tries.askedAt),
+    printed: printedFiles(o, ctx, qaCard, screenshotsOfStep({ run, test })),
   });
   const isIt = (card: Card): boolean => {
     const from = bugCardIn(card.description);

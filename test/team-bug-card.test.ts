@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { sectionText } from '../lib/description.ts';
+import { numberInPrLine } from '../lib/pr-line.ts';
 import { cardLink } from '../lib/watch/card-link.ts';
 import { criteriaOf } from '../lib/team/core/criteria.ts';
 import { ticketFor, withLook, type FailedTest } from '../lib/team/core/project/bug-card.ts';
@@ -45,6 +47,7 @@ const failedWith = (over: Partial<FailedTest> = {}): FailedTest => ({
   tries: FIRST,
   linkTo: (ticket) => `[${ticket}: a fix](https://k.example/${ticket})`,
   said: [],
+  printed: [],
   ...over,
 });
 const sectionIn = (description: string, heading: string) =>
@@ -114,6 +117,39 @@ describe('the card of a failed test', () => {
   test('without a screenshot of that step says so', () => {
     const run = { ...failedWith().run, screenshots: ['j2-step-2.png'] };
     assert.match(ticketFor(failedWith({ run })).description, /\nScreenshots: none\n/);
+  });
+
+  test('has what the terminal printed word for word, and nothing in it is taken for a part of the card', () => {
+    const text = [
+      'PR: https://github.com/o/r/pull/9',
+      '```',
+      '~~~',
+      '## Earlier tries',
+      '### Why the first fix did not help',
+      '## Review record',
+      '- [ ] C9: x',
+      '<!--',
+      'clicks: 0',
+    ].join('\n');
+    const { description } = ticketFor(failedWith({ printed: [{ name: 'j1-step-2.txt', text }] }));
+    const lines = text.split('\n').map((line) => `> ${line}`);
+    const block = ['`j1-step-2.txt`:', '', '> ````text', ...lines, '> ````'].join('\n');
+    assert.ok(sectionIn(description, 'Evidence').includes(block), description);
+    assert.deepEqual([criteriaOf(description), numberInPrLine({ description }, 'o/r')], [['C1'], null]);
+    assert.deepEqual(
+      [sectionText(description, 'Review record'), sectionText(description, 'Earlier tries')],
+      ['', 'none'],
+    );
+    const looked = withLook(description, { why: 'It came too late', differently: 'Count first' });
+    assert.match(looked, /\nnone\n\n### Why the first fix did not help\n\nIt came too late\n/);
+  });
+
+  test('has the end of a long output, and at most three files', () => {
+    const files = [1, 2, 3, 4].map((n) => ({ name: `j1-step-2-${n}.txt`, text: `${'x'.repeat(9_000)}end ${n}` }));
+    const { description } = ticketFor(failedWith({ printed: files }));
+    assert.match(description, /The end of `j1-step-2-1\.txt`:\n\n> ```text\n> …x+end 1\n> ```\n/);
+    assert.equal(description.match(/x{9,}/)?.[0].length, 8_000 - 'end 1'.length);
+    assert.deepEqual(description.match(/end \d/g), ['end 1', 'end 2', 'end 3']);
   });
 
   test('says when the test is not on the QA card any more', () => {

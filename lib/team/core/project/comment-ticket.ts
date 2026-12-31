@@ -1,7 +1,7 @@
 // The ticket that temper makes of what the user wrote on a pull request of a project. Every text comes in redacted.
 import type { Card } from '../../../board.ts';
 import { hasCriteriaSection } from '../criteria.ts';
-import { asPlainText, fencedText, fromPlainText, QUOTE_MARKER } from '../markdown.ts';
+import { asPlainText, fromPlainText, QUOTE_MARKER, quotedBlock } from '../markdown.ts';
 import { cutTo } from '../ticket/needs-you.ts';
 import type { PrComment } from '../types.ts';
 import { asCode, linesOutsideCode } from './made-cards.ts';
@@ -85,7 +85,7 @@ export function commentTicketText(
     `Asked on: pull request ${number} (${ids.join(', ')})`,
     url,
     'You asked:',
-    ...comments.flatMap((comment) => [...placeOf(comment), quoted(shortened(comment))]),
+    ...comments.flatMap((comment) => [...placeOf(comment), quotedBlock(shortened(comment))]),
   ]);
   return { title: titleFor({ pullRequest: number, ids }), description };
 }
@@ -108,9 +108,6 @@ function placeOf({ place }: PrComment): string[] {
 
 const sizeOf = ({ text }: PrComment): number => Math.min(text.length, LONGEST_COMMENT);
 const shortened = ({ text }: PrComment): string => cutTo(LONGEST_COMMENT, text.replace(/\r\n?/g, '\n'));
-
-// Behind `> ` too, as some readers of a card go by the start of a line and don't know code blocks.
-const quoted = (text: string): string => fencedText(text).replace(/^/gm, '> ');
 
 // The user's own words alone: temper and the Tech lead never start a line with `> `.
 export function commentsIn(description: string): string[] {

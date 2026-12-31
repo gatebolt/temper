@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { atEachWrite, nameOfWrite } from './helpers/each-write.mjs';
@@ -7,7 +8,7 @@ import { HANG, report } from './helpers/build-rig.mjs';
 import { asksUser, FINDS_CAUSE, session } from './helpers/fix-sessions.mjs';
 import {
   fails, finishMadeCards, headingsOf, isBlocked, isComment, isDone, isLetGo, isMoveOf, killBeforeTheMove, madeCards, noAnswer,
-  passes, poll, polls, pollThrough, pollUntil, projectToTest, qaSessions, runsOn, script, testsTitled, untilWaiting,
+  passes, poll, polls, pollThrough, pollUntil, projectToTest, QA_SLUG, qaSessions, runsOn, script, testsTitled, untilWaiting,
 } from './helpers/qa-card.mjs';
 import { kill, rolesThatRan, stopWatchers } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, MIN, sessionTickets } from './helpers/watch-setup.mjs';
@@ -140,6 +141,54 @@ describe('a failed test', { concurrency: 1 }, () => {
     assert.match(description, /the password \*\*\*/);
     assert.equal(description.includes(BOT_PASSWORD), false, description);
   });
+});
+
+describe('what the terminal printed at the failed step', { concurrency: 1 }, () => {
+  const PRINTED = `clicks: 0\nfor ${BOT_PASSWORD}`;
+  const evidenceOf = ({ description }) => description.split('## Evidence\n\n')[1].split('\n\n## ')[0];
+  const hasOutput = (card) => evidenceOf(card).includes('`j1-step-2.txt`:\n\n> ```text\n> clicks: 0\n> for ***\n> ```');
+
+  async function failedWithOutput() {
+    const t = await projectToTest();
+    script(t, { 'KAN-5 qa card': fails(t, { printed: PRINTED }) });
+    return t;
+  }
+
+  test('stands on the Bug card without its secret', async () => {
+    const [card] = await untilWaiting(await failedWithOutput(), 1);
+    assert.ok(hasOutput(card), card.description);
+  });
+
+  test('is only named when it is a picture', async () => {
+    const t = await projectToTest();
+    script(t, { 'KAN-5 qa card': fails(t) });
+    const [card] = await untilWaiting(t, 1);
+    assert.match(evidenceOf(card), /\nScreenshots: `j1-step-2\.png`\n\nQA's whole report/);
+  });
+
+  for (const [what, change, isShown] of [
+    ['stands there after a restart too', () => {}, true],
+    ['is only named when its worktree is gone', (_file, folder) => rmSync(folder, { recursive: true }), false],
+    ['is only named when its file is gone', (file) => rmSync(file), false],
+    ['is only named when it is not UTF-8', (file) => writeFileSync(file, Buffer.from([0x63, 0xe9, 0x0a])), false],
+    ['is only named when a link leads out of the folder', (file, folder) => {
+      rmSync(file);
+      writeFileSync(`${folder}.txt`, 'not of QA');
+      symlinkSync(`${folder}.txt`, file);
+    }, false],
+  ]) {
+    test(what, async () => {
+      const t = await failedWithOutput();
+      await killAfterRun(t, 1);
+      const folder = join(t.clone(), '.claude/worktrees', QA_SLUG);
+      change(join(folder, `.scratch/${QA_SLUG}/qa/j1-step-2.txt`), folder);
+      t.fetch = globalThis.fetch;
+      const [card, ...others] = await untilWaiting(t, 1);
+      assert.deepEqual([hasOutput(card), others, t.needsYou('qa')], [isShown, [], []], card.description);
+      assert.match(evidenceOf(card), /\nScreenshots: `j1-step-2\.txt`\n/);
+      assert.equal(card.description.includes('not of QA'), false);
+    });
+  }
 });
 
 describe('a test that fails a third time', { concurrency: 1 }, () => {

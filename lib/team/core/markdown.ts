@@ -40,6 +40,9 @@ export function fencedText(body: string): string {
   return `${fence}text\n${body}\n${fence}`;
 }
 
+// Behind `> ` too, as some readers of a card go by the start of a line and don't know code blocks.
+export const quotedBlock = (text: string): string => fencedText(text).replace(/^/gm, '> ');
+
 export function fenceLongerThanAnyIn(body: string): string {
   const runs = body.match(/`+/g) ?? [];
   const longest = Math.max(0, ...runs.map((run) => run.length));

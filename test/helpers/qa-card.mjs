@@ -77,13 +77,13 @@ const qaReport = (lines, { result, docs = 'pass — README.md describes it', scr
 export const passes = (t, { ids = ['J1'], before = [], docs } = {}) => session(notes(t), ...before, bash(TRY),
   qaReport(stepsOf(ids).map((id) => `${id} pass — ran \`${TRY}\` — ${SAW}`), { result: docs === undefined ? 'pass' : 'fail', docs }));
 
-// Each of `failed` fails at its second step, and the others of `ids` pass.
-export function fails(t, { saw = '`clicks: 0`', slug = QA_SLUG, failed = ['J1'], ids = failed, docs } = {}) {
-  const shots = failed.map((id) => `.scratch/${slug}/qa/${id.toLowerCase()}-step-2.png`);
+// Each of `failed` fails at its second step, and the others of `ids` pass. `printed`: what the terminal showed then.
+export function fails(t, { saw = '`clicks: 0`', printed, slug = QA_SLUG, failed = ['J1'], ids = failed, docs } = {}) {
+  const shots = failed.map((id) => `.scratch/${slug}/qa/${id.toLowerCase()}-step-2.${printed === undefined ? 'png' : 'txt'}`);
   const linesOf = (id) => (failed.includes(id)
     ? [`${id}.1 pass — ran \`${TRY}\` — ${SAW}`, `${id}.2 fail — ran \`${TRY}\` — saw ${saw}`, `${id}.3 not-run — ${id}.2`]
     : stepsOf([id]).map((step) => `${step} pass — ran \`${TRY}\` — ${SAW}`));
-  return session(notes(t), bash(TRY), ...shots.map((shot) => writeFile(shot, 'a picture')),
+  return session(notes(t), bash(TRY), ...shots.map((shot) => (printed === undefined ? { sh: `mkdir -p "$(dirname '${shot}')" && printf '\\211PNG' > ${shot}` } : writeFile(shot, printed))),
     qaReport(ids.flatMap(linesOf), { result: 'fail', docs, screenshots: shots.map((shot) => `\n- ${shot}`).join('') }));
 }
 
