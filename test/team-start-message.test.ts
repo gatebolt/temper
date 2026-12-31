@@ -272,10 +272,14 @@ test('every engineer is told that a new file at the last pass must be committed'
 });
 
 test('only a chore engineer is told which commands can have passed before the first edit', () => {
-  const rule =
-    'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
-  assert.ok(rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(rule));
-  assert.ok(!rulesBlock(invocation('engineer')).includes(rule));
+  const ruleWhen = (isWithoutTests: string) =>
+    `List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test. A command such as type checking may come beside it, and stands alone only when ${isWithoutTests}.`;
+  const ofTask = ruleWhen('your task has `- Tests: none`');
+  const ofCard = ruleWhen('every task has `- Tests: none`');
+  assert.ok(rulesBlock(invocation('engineer', { cardType: 'chore' })).includes(ofTask));
+  assert.ok(rulesBlock(invocation('engineer', { ...withConflict, cardType: 'chore' })).includes(ofTask));
+  assert.ok(rulesBlock(invocation('engineer', { task: 'card', cardType: 'chore' })).includes(ofCard));
+  assert.doesNotMatch(rulesBlock(invocation('engineer')), /List only commands that also passed/);
 });
 
 test('a chore engineer is not told about a failing test', () => {
@@ -515,7 +519,9 @@ const FROM_ITS_LINE_IF_ANY = "Start from the command on your task's `- Proof:` l
 const FROM_ANY_TASK =
   'This round has no `- Proof:` line of its own: a command that names a test file of any task will do.';
 const OWN_FILES = ': the new one still names one of your test files';
+const OWN_FILES_IF_ANY = `${OWN_FILES}, unless the line is \`none\``;
 const ANY_FILES = ': the new one still names a test file of any task';
+const ANY_FILES_IF_ANY = `${ANY_FILES}, unless no task has one`;
 
 for (const { is, run, rule } of [
   { is: 'a task with tests', run: {}, rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE) },
@@ -524,12 +530,17 @@ for (const { is, run, rule } of [
     run: { note: { ...reviewNote, to: 'engineer' }, notePath: 'n.md', retryNotes: [] },
     rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE),
   },
-  { is: 'a chore', run: { cardType: 'chore' }, rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, '', '') },
+  { is: 'a chore', run: { cardType: 'chore' }, rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, OWN_FILES_IF_ANY, '') },
+  {
+    is: 'a fix round of a chore',
+    run: { cardType: 'chore', note: { ...reviewNote, to: 'engineer' }, notePath: 'n.md', retryNotes: [] },
+    rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, OWN_FILES_IF_ANY, ''),
+  },
   { is: 'the whole card', run: { task: 'card' }, rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES, FAILS_BEFORE_CODE) },
   {
     is: 'the whole of a chore',
     run: { task: 'card', cardType: 'chore' },
-    rule: proofRuleOf(FROM_ANY_TASK, '', ''),
+    rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES_IF_ANY, ''),
   },
 ] satisfies { is: string; run: Changes; rule: string }[])
   test(`an Engineer on ${is} is told which proof command to start from, and what to do when it can't run`, () => {

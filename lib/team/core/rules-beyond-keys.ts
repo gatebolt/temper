@@ -230,17 +230,22 @@ function proofCommandRule(invocation: Invocation): string {
   const isChore = cardType === 'chore';
   // A chore's Engineer gets no note that its task has no tests.
   const unlessNone = isChore ? ', unless that is `none`' : '';
-  const [start, itsFiles] =
+  const [start, itsFiles, withoutFiles] =
     task === 'card'
       ? [
           'This round has no `- Proof:` line of its own: a command that names a test file of any task will do.',
           'a test file of any task',
+          'no task has one',
         ]
-      : [`Start from the command on your task's \`- Proof:\` line${unlessNone}.`, 'one of your test files'];
-  const stillNames = isChore ? '' : `: the new one still names ${itsFiles}`;
+      : [
+          `Start from the command on your task's \`- Proof:\` line${unlessNone}.`,
+          'one of your test files',
+          'the line is `none`',
+        ];
+  const stillNames = `the new one still names ${itsFiles}${isChore ? `, unless ${withoutFiles}` : ''}`;
   return [
     start,
-    `When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}.`,
+    `When the command itself is wrong, such as a wrong folder or package name, correct it: ${stillNames}.`,
     'Run and report the right one, and leave the plan as it is: only the Tech lead changes it.',
     "When you can't correct it, ask the Tech lead, and give the command, the error and what you tried.",
     'A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.',
@@ -250,8 +255,11 @@ function proofCommandRule(invocation: Invocation): string {
 }
 
 const OLD_WORK_ON_CHORE_RULE = `This card is a Chore, so its work needs no failing test and no reason for that, whatever your brief says. ${TEST_FAILED.key} and ${WHY_NO_TEST.key} are no keys on this card, also when the example or your note shows them.`;
-const PASSED_BEFORE_RULE =
-  'List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test, or a command such as type checking.';
+
+function passedBeforeRule({ task }: Invocation): string {
+  const whose = task === 'card' ? 'every task' : 'your task';
+  return `List only commands that also passed before your first edit to any file, tests included. A test file you add cannot be one: list an existing test. A command such as type checking may come beside it, and stands alone only when ${whose} has \`- Tests: none\`.`;
+}
 
 function noTestsRule({ note }: Invocation): string {
   return `The plan gives your task \`- Tests: none\`, so it needs no failing test, whatever your brief says. Give a ${WHY_NO_TEST.key} line for ${toExplain(note)}. Under ${TEST_PASSED.key}, list a command that shows the repo still works, such as type checking. When a test could show what the task changes, ask the Tech lead for a test file before you write the code.`;
@@ -265,7 +273,8 @@ function testOrderRules(invocation: Invocation): string {
   const { note, task, retryNotes } = invocation;
   if (isWithoutTests(retryNotes)) return noTestsRule(invocation);
   if (!hasKey(invocation, TEST_FAILED)) {
-    return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${PASSED_BEFORE_RULE}` : PASSED_BEFORE_RULE;
+    const passedBefore = passedBeforeRule(invocation);
+    return mayHaveOldTests(invocation) ? `${OLD_WORK_ON_CHORE_RULE} ${passedBefore}` : passedBefore;
   }
   const whose = task === 'card' ? "any task's" : "your task's";
   const named = `Each ${TEST_FAILED.key} command names a file listed under ${whose} \`- Tests:\` in the plan`;
