@@ -4,20 +4,28 @@ import { COLUMN } from '../workflow.ts';
 import type { Build } from './build.ts';
 import { buildOfStopped } from './card-build.ts';
 import { savedStory } from './card-ticket.ts';
-import type { Restored } from './card-types.ts';
+import type { CardNames, CardWorktree, Restored } from './card-types.ts';
 import { close, leaveWorktree, needsWhenCutOff } from './closing.ts';
+import { planPath } from './core/card-files.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { nextStepIfKnown } from './core/decisions/next-step.ts';
 import { atLineStart, workerInWords } from './core/parties.ts';
+import { readAcceptedPlan, type Plan, type PlanTask } from './core/plan.ts';
 import type { Now } from './core/ticket/progress.ts';
 import { storyOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import { missingSteps, roleEnded, temperStopped, type RoleEnd } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory, type Link } from './core/ticket/story.ts';
+import type { TaskRef } from './core/types.ts';
 import { keepLog } from './local-files.ts';
+import type { OnBase } from './on-base.ts';
+import { readRepoSettings } from './repo-settings.ts';
 import { workerOf } from './round.ts';
 import { sessionFiles } from './session-files.ts';
 import { redactedAll } from './session-result.ts';
+import { sessionTestRuns, tasksOfRole } from './session-test-runs.ts';
 
+// What tells its test runs from its other commands.
+type KnownOfRole = { worktree: string; gates: readonly string[]; tasks: readonly PlanTask[] };
 type RoleAtWork = Extract<Now, { kind: 'role' }>;
 
 const CUT_OFF = 'was cut off, as temper stopped';
@@ -58,12 +66,43 @@ function workerOfLastStop(progress: Progress): string | null {
   return step?.kind === 'run' ? workerInWords(step) : null;
 }
 
+// What can't be read is left out: it stops the card later, when temper goes on from it.
+export function knownOfRole(
+  on: OnBase,
+  { slug }: CardNames,
+  worktree: CardWorktree | null,
+  task: TaskRef,
+): KnownOfRole {
+  const plan = worktree === null ? null : unlessUnread(() => planOnBranch(worktree, slug));
+  const settings = unlessUnread(() => readRepoSettings(on.host, on.base, { needsQa: false }));
+  return {
+    worktree: worktree?.path ?? on.clone,
+    gates: settings === null || 'refused' in settings ? [] : settings.gates,
+    tasks: tasksOfRole(plan, task),
+  };
+}
+
+function planOnBranch(worktree: CardWorktree, slug: string): Plan | null {
+  const text = worktree.lastText(planPath(slug), 'HEAD');
+  const plan = text === null ? null : readAcceptedPlan(text);
+  return plan === null || 'refused' in plan ? null : plan;
+}
+
+function unlessUnread<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
 // Gives what the card is told of it: nothing when it has the log already, or when this machine has none.
 export async function attachLogOfCutOffRole(
   o: CycleOptions,
   ctx: Ctx,
   card: Card,
   now: RoleAtWork,
+  known: KnownOfRole,
 ): Promise<Partial<CardStory>> {
   const sessionId = now.soFar.sessions.at(-1);
   const story = savedStory(o, card.ticket) ?? newStory(o.now());
@@ -73,7 +112,7 @@ export async function attachLogOfCutOffRole(
   if (keepLog(o, session) === null) return {};
   const { links, missing } = redactedAll(await sessionFiles(o, ctx.board, card).attachLog(session), o);
   const stops = temperStopped('and the card waits for you');
-  // Kaneo did not answer when the role ended, so its entry has no log.
+  // Kaneo did not answer when the role ended, so its entry has no log. It came with the test runs.
   if (reports.some((report) => report.sessionId === sessionId)) {
     const withLog = whereRoleWorks(story, (before) => ({
       ...withLinks(before, sessionId, links),
@@ -82,8 +121,9 @@ export async function attachLogOfCutOffRole(
     return { ...withLog, ...stops };
   }
   const worker = workerAtWork(now);
+  const at = o.now();
   const roleEnd: RoleEnd = {
-    at: o.now(),
+    at,
     worker,
     sessionId,
     end: `${atLineStart(worker)}: ${CUT_OFF}`,
@@ -92,6 +132,7 @@ export async function attachLogOfCutOffRole(
     ending: [CUT_OFF],
     links,
     missing,
+    testRuns: sessionTestRuns(o, { sessionId, from: worker, at, report: null, ...known }),
     next: null,
   };
   return { ...whereRoleWorks(story, (before) => roleEnded(before, roleEnd)), ...stops };

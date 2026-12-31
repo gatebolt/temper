@@ -1005,8 +1005,9 @@ parent says what the card was split into.
 **Watch the parent.** It has every question and NEEDS YOU, QA, the Check, the pull request, the
 total cost and a line for each sub-ticket. Write your answers and comments there: temper doesn't
 read comments on a sub-ticket. A sub-ticket has the details of its own part, for when you want to
-look something up: the steps and cost in its STATUS, the notes, the reports, the investigations
-and the full memory. Attached files are kept on the parent and linked from the sub-ticket.
+look something up: the steps and cost in its STATUS, the notes, the reports, the test runs, the
+investigations and the full memory. Attached files are kept on the parent and linked from the
+sub-ticket.
 While the parent waits in Blocked, its list of sub-tickets stays as it was, and follows your moves
 once the card goes on.
 
@@ -1122,7 +1123,7 @@ On a [docs-only Chore](#docs-only-chores) nobody senior decides, so you are aske
 
 #### What the card tells you
 
-temper keeps five comments on the card and edits them in place:
+temper keeps six comments on the card and edits them in place:
 
 - **PROGRESS** says where the card is: each step that is done with its commits, what
   happens now, why, and what comes next. temper goes on from it after a restart, so leave
@@ -1135,10 +1136,15 @@ temper keeps five comments on the card and edits them in place:
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
   One over `uploadLimitBytes` stays on the VM, and the card says where.
   A report that temper can't accept has the line `report not accepted: <why>`.
+- **TEST RUNS** is there from the first test on. It lists every test that a role ran, with its
+  time, result and command, from the log of its session: test tools and scripts, the task's test
+  files, the proof commands and the gates. A run whose result was hidden, as by a pipe, is marked.
+  A test inside another command, such as `docker compose exec` or a script that hides it, is
+  missed unless it names a test file, is a proof command or is a gate.
 - **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
   look, what the Investigator found, with its evidence, and what temper did.
 
-A sixth, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
+A seventh, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
 It has a numbered block for each time, always with the same lines: the time, the role and its
 task, the size and the limit, the commit with the saved work, what temper did, and the result.
 The result is `not known yet` until the role has finished, its task is split, or its memory is

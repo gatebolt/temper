@@ -209,12 +209,28 @@ describe('the story of a split card on its tickets', () => {
   });
 });
 
+test('a story from before its sub-tickets had test runs is written, with none for them', async () => {
+  const t = await rig();
+  await writeStep(t, 'built');
+  const file = storyFile(t.o, 'KAN-1');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  delete saved.testRuns;
+  for (const details of Object.values(saved.subTickets.details)) delete details.testRuns;
+  writeFileSync(file, JSON.stringify(saved));
+  await t.start();
+  await writeStep(t, 'reviewed');
+  assert.deepEqual([timesOn(t, t.first, ' built $'), timesOn(t, t.first, ' reviewed $')], [1, 1]);
+  assert.deepEqual([timesOn(t, t.first, 'TEST RUNS'), timesOn(t, parentOf(t), 'TEST RUNS')], [0, 0]);
+});
+
 describe('the log of a role on a sub-ticket that was cut off', () => {
   const SESSION = '0b7c6a52-6b1e-4f0e-9c55-1f0f3a1b2c3d';
   const AT_WORK = {
     kind: 'role', worker: { role: 'engineer', task: 1, round: 1 },
     soFar: { startCommit: 'a', sessions: [SESSION], failedTries: [], model: 'Sonnet', reason: 'it fits' },
   };
+
+  const NOTHING_KNOWN = { worktree: '/work/repo', gates: [], tasks: [] };
 
   async function withLog() {
     const t = await rig();
@@ -226,7 +242,7 @@ describe('the log of a role on a sub-ticket that was cut off', () => {
     return { ...t, o: { ...t.o, home, env: { HOME: home }, limits } };
   }
   async function attach({ o, ctx, build: { card } }) {
-    await writeStopped(o, ctx.board, card, await attachLogOfCutOffRole(o, ctx, card, AT_WORK));
+    await writeStopped(o, ctx.board, card, await attachLogOfCutOffRole(o, ctx, card, AT_WORK, NOTHING_KNOWN));
   }
   const timesAttached = (t) => timesOn(t, t.first, `Attached: [${SESSION}.jsonl.gz]`);
 

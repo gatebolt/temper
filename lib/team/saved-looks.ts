@@ -67,7 +67,7 @@ async function lookOnCard(build: Build, look: SettledLook, isLastChance: boolean
   const { session, ...settled } = look;
   const what = { ...settled, ticket: subTicketOfRole(build.ticket.story()) ?? card.ticket };
   if (session === null) return { ...what, session: null };
-  const { order, ended, report } = session;
+  const { order, ended, report, testRuns } = session;
   const { sessionId, note, retryNotes } = order.invocation;
   const { start, history } = redactedAll(await attachFiles(build, look.worker, session, isLastChance), o);
   return {
@@ -82,6 +82,7 @@ async function lookOnCard(build: Build, look: SettledLook, isLastChance: boolean
       ending: sessionEnding({ ...ended, temperVersion: m.version }),
       links: history.links,
       missing: [...start.missing, ...history.missing],
+      testRuns,
     },
   };
 }

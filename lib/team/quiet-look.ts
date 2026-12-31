@@ -21,6 +21,7 @@ import {
 import { minutesInWords } from './core/line-format.ts';
 import { noteFileText } from './core/note.ts';
 import type { Investigation, TemperDid } from './core/ticket/investigations.ts';
+import type { SessionTestRuns } from './core/ticket/test-runs.ts';
 import type { DoneHandoff, Handoff, Invocation, Note, SessionResult } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import { makeLookWorktree, type LookWorktree } from './look-worktree.ts';
@@ -28,6 +29,7 @@ import { startRole, type RoleSession, type SessionEnded } from './role-session.t
 import { workerOf } from './round.ts';
 import { accountFor, addSessionBeside } from './session-accounts.ts';
 import { brokenTool, readSessionResult, reasonOf, redacted, resultOfBadEnd } from './session-result.ts';
+import { sessionTestRuns, tasksOfRole } from './session-test-runs.ts';
 import { mayStartRole } from './waiting-for-claude.ts';
 
 type AtStart = Pick<Investigation, 'at' | 'about' | 'quietMinutes' | 'running'> & { worker: string };
@@ -38,6 +40,7 @@ type LookSession = {
   ended: SessionEnded;
   report: string | null;
   log: string | null; // its copy on the VM
+  testRuns: SessionTestRuns;
 };
 
 export type SettledLook = Investigation & {
@@ -275,7 +278,7 @@ function withSettled(look: Look, settled: SettledLook): Look {
 // What is done here is done once, however often the card has to be written again.
 function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnded, whyStopped: string): Outcome {
   const { o, m, card, branch, look } = build;
-  const { session, worktree, worker } = running;
+  const { session, worktree, about, worker } = running;
   const { order, startMessage } = session;
   // A token rotated while the session ran must be known before its log is redacted.
   readGithubTokens(o, m);
@@ -284,8 +287,18 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   const errorText = redacted(ended.errorText, o);
   const verdict = ended.stoppedByWatcher ? failed(build, whyStopped) : verdictIn(build, order, result, errorText);
   const log = attempt(build, 'its log is not kept', () => keepLog(o, order.invocation));
-  const outcome = `the Investigator, about ${worker}: ${verdict.result}, ${verdict.cause}`;
-  const { sessionId } = order.invocation;
+  const { sessionId, gates } = order.invocation;
+  const from = `the Investigator, about ${worker}`;
+  const testRuns = sessionTestRuns(o, {
+    sessionId,
+    worktree: worktree.path,
+    from,
+    at: ended.endedAt,
+    gates,
+    tasks: tasksOfRole(build.progress.plan, about.task),
+    report,
+  });
+  const outcome = `${from}: ${verdict.result}, ${verdict.cause}`;
   attempt(build, 'its cost is not counted', () =>
     accountFor(o, card, { sessionId, repo: ctx.host.repo, temper: m.version, outcome, ended }),
   );
@@ -294,7 +307,7 @@ function settle(build: Build, ctx: Ctx, running: RunningLook, ended: SessionEnde
   const at = { now: o.now(), triesSoFar: look.soFar.waitsInARow, errorText, branch };
   const trouble = result.kind === 'unavailable' ? troubleWith(result.why, at) : null;
   const hindrance = trouble === null ? null : { trouble, errorText };
-  return { verdict, hindrance, session: { order, startMessage, ended, report, log } };
+  return { verdict, hindrance, session: { order, startMessage, ended, report, log, testRuns } };
 }
 
 function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, ended: SessionEnded): SessionResult {

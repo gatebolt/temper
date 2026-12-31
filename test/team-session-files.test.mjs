@@ -480,7 +480,8 @@ async function saveRoleOf({ options, card, files, order }, result, { earlierSess
   const asked = result.handoff?.kind === 'question' ? { handoff: result.handoff, endCommit: 'b' } : null;
   const memory = { full: null, filled: null, savedAt: null, isWorkSaved: false };
   const verdict = { problem: null, tryAgain: null, wasStuck: false, trouble: null };
-  const role = { round, ended, result, accepted, asked, report: null, log: null, estimates: null, ...memory, ...verdict };
+  const testRuns = { at: 1, from: 'the role', sessionId: order.invocation.sessionId, runs: [], problem: null };
+  const role = { round, ended, result, accepted, asked, report: null, testRuns, log: null, estimates: null, ...memory, ...verdict };
   await saveRole(work, ctx, role, { next: null, place: {}, isLastChance: false });
 }
 

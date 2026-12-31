@@ -2,8 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { CardEvent, LandingFailure, RoundSoFar } from '../lib/team/core/decisions/history.ts';
 import { withInvestigation } from '../lib/team/core/ticket/investigations.ts';
-import { becauseOf, couldNotLookAt, lookEnded, type LookOnCard } from '../lib/team/core/ticket/story-changes.ts';
+import {
+  becauseOf,
+  couldNotLookAt,
+  lookEnded,
+  roleEnded,
+  type LookOnCard,
+} from '../lib/team/core/ticket/story-changes.ts';
 import { newStory, type CardStory, type StepCost } from '../lib/team/core/ticket/story.ts';
+import type { SessionTestRuns } from '../lib/team/core/ticket/test-runs.ts';
 import type { DoneHandoff, Finding, HandoffName, QuestionHandoff } from '../lib/team/core/types.ts';
 
 const BY_A_ROLE = 'Written by a role or a person.';
@@ -133,10 +140,18 @@ const LOOK: LookOnCard = {
   metOutage: false,
   session: null,
 };
+const testRunsOf = (sessionId: string, from: string): SessionTestRuns => ({
+  at: 2_000,
+  from,
+  sessionId,
+  runs: [{ at: 1_500, command: 'npm test', result: 'passed', isHidden: false }],
+  problem: null,
+});
 const LOOKED = 'The Investigator looked at the Engineer (task 2), quiet for 15 minutes';
 
 test('a look goes on the card with its cost, note and report, and leaves what is now and next to the role', () => {
   const story = { ...newStory(0), now: 'the Engineer (task 2) is at work', next: 'the Reviewer (task 2)' };
+  const to = 'the Investigator, about the Engineer (task 2)';
   const [note, log] = ['start-message.md', 'log.md'].map((name) => ({ name, url: `https://k/${name}` }));
   const session = {
     sessionId: 'a-session',
@@ -148,8 +163,8 @@ test('a look goes on the card with its cost, note and report, and leaves what is
     ending: ['exit: code 0'],
     links: [log],
     missing: [{ name: 'a.jsonl', reason: 'it is empty', keptAt: null }],
+    testRuns: testRunsOf('a-session', to),
   };
-  const to = 'the Investigator, about the Engineer (task 2)';
   const { investigations, ...others } = lookEnded(story, { ...LOOK, session });
   assert.deepEqual(investigations, withInvestigation('KAN-1', [], LOOK));
   assert.deepEqual(others, {
@@ -161,7 +176,28 @@ test('a look goes on the card with its cost, note and report, and leaves what is
     reports: [
       { at: 2_000, from: to, sessionId: 'a-session', text: 'look: working', ending: ['exit: code 0'], links: [log] },
     ],
+    testRuns: [session.testRuns],
   });
+});
+
+test('a role that ended brings its test runs in the same change as its report, once for each session', () => {
+  const testRuns = testRunsOf('a-session', 'the Engineer (task 2)');
+  const end = {
+    at: 2_000,
+    worker: 'the Engineer (task 2)',
+    sessionId: 'a-session',
+    end: 'The Engineer (task 2): done',
+    cost: 0.25,
+    report: 'done',
+    ending: [],
+    links: [],
+    missing: [],
+    next: null,
+    testRuns,
+  };
+  const story = { ...newStory(0), testRuns: [testRuns, testRunsOf('b', 'the Check')] };
+  const changed = roleEnded(story, end);
+  assert.deepEqual([changed.reports?.length, changed.testRuns], [1, story.testRuns]);
 });
 
 test('a look that could not start is one step without a cost, and a very long cause is cut', () => {
@@ -197,6 +233,7 @@ describe('looks that meet an outage', () => {
       ending: [],
       links: [],
       missing: [],
+      testRuns: { ...testRunsOf('a', 'the Investigator'), runs: [] },
     },
   });
   const first = meets(newStory(0), costing(0.25));

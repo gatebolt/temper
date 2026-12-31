@@ -3,13 +3,21 @@ import { asPlainText } from '../markdown.ts';
 import { withLooksOf } from './investigations.ts';
 import { newStory, type CardStory, type Details, type DetailsOfSubTicket, type StoryOfSubTickets } from './story.ts';
 
-const DETAILS = ['steps', 'notes', 'reports', 'investigations', 'fullMemory'] as const satisfies (keyof Details)[];
+const DETAILS = [
+  'steps',
+  'notes',
+  'reports',
+  'investigations',
+  'fullMemory',
+  'testRuns',
+] as const satisfies (keyof Details)[];
 const NO_DETAILS: DetailsOfSubTicket = {
   steps: [],
   notes: [],
   reports: [],
   investigations: [],
   fullMemory: [],
+  testRuns: [],
   isBehind: false,
   isOnParent: false,
 };
@@ -51,9 +59,10 @@ export function whereRoleWorks(
     reports = held.reports,
     investigations = held.investigations,
     fullMemory = held.fullMemory,
+    testRuns = held.testRuns,
     ...ofCard
   } = changes;
-  const details: Details = { steps, notes, reports, investigations, fullMemory };
+  const details: Details = { steps, notes, reports, investigations, fullMemory, testRuns };
   if (DETAILS.every((key) => details[key] === held[key])) return ofCard;
   const newest = { ...held, ...details, isBehind: true };
   return { ...ofCard, subTickets: { ...subTickets, details: { ...subTickets.details, [ticket]: newest } } };
@@ -75,6 +84,12 @@ export function withSubTicket(story: CardStory, ticket: string, now: Partial<Det
   if (subTickets === undefined) return story;
   const details = { ...subTickets.details, [ticket]: { ...subTickets.details[ticket], ...now } };
   return { ...story, subTickets: { ...subTickets, details } };
+}
+
+// A sub-ticket saved before temper had one of its details has nothing in that one.
+export function withEveryDetail({ roleOn, details }: StoryOfSubTickets): StoryOfSubTickets {
+  const complete = Object.entries(details).map(([ticket, saved]) => [ticket, { ...NO_DETAILS, ...saved }]);
+  return { roleOn, details: Object.fromEntries(complete) };
 }
 
 export function storyOnSubTicket(parent: string, { startedAt, subTickets }: CardStory, ticket: string): CardStory {
@@ -104,6 +119,7 @@ export function storyOnParent(parent: string, story: CardStory): CardStory {
     reports: inOrder([story.reports, ...moved.map(({ reports }) => reports)]),
     investigations: moved.reduce((looks, one) => withLooksOf(parent, looks, one.investigations), story.investigations),
     fullMemory: inOrder([story.fullMemory, ...moved.map(({ fullMemory }) => fullMemory)]),
+    testRuns: inOrder([story.testRuns, ...moved.map(({ testRuns }) => testRuns)]),
   };
 }
 
