@@ -31,7 +31,7 @@ test('the hidden mark is an HTML comment that names the moment and the comments'
   );
 });
 
-for (const moment of ['read', 'seen', 'changed-abc1234', 'ready', 'stopped-2'] as const) {
+for (const moment of ['read', 'seen', 'made', 'changed-abc1234', 'ready', 'stopped-2'] as const) {
   test(`the mark of ${moment} is read back as it was written`, () => {
     const mark = { moment, ids: ['comment-1', 'review-22', 'line-3'], unclear: [] };
     assert.deepEqual(markIn(`words\n\n${markText(mark)}`), mark);

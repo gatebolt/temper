@@ -128,3 +128,32 @@ export function didNotPassBeforeChange(proof: CommandProof, file: string): strin
 export function stuckCommandNeverRan(command: string): string {
   return `command: ${command} is not in the session's log: give the command that failed, exactly as you ran it`;
 }
+
+export function neverRanByQa(id: string, command: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log: name the whole command exactly as you gave it to Bash, or run it now`;
+}
+
+// Like in resultHidden, `logged` must be redacted already.
+export function partOfAnotherCall(id: string, command: string, logged: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is: when you judged by that, name the whole call exactly as you gave it to Bash, or ${runAlone(command)}`;
+}
+
+export function partOfCallThatFitsNoLine(id: string, command: string, logged: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is, which has a line break or a backtick, so it can't stand in a line: ${runAlone(command)}`;
+}
+
+function runAlone(command: string): string {
+  return `run \`${command}\` now in a call of its own`;
+}
+
+export function notSeenToEnd(id: string, command: string): string {
+  return `criteria: ${id} pass: nobody saw \`${command}\` end, as it was cut off, or it ran in the background and no end was recorded: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, ${id} fails`;
+}
+
+export function screenshotNotThere(file: string): string {
+  return `screenshots: ${file} is not there, or is empty: take it again, or leave it out`;
+}
+
+export function screenshotFromBefore(file: string): string {
+  return `screenshots: ${file} is from an earlier round, so it does not show the product as it is now: take it again, or leave it out`;
+}

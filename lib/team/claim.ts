@@ -9,17 +9,19 @@ import { COLUMN, LABEL, isUnderAnotherCard } from '../workflow.ts';
 import { cardBuild, fixBuild, heldBuild, type CardFacts } from './card-build.ts';
 import type { StoppedCard } from './card-types.ts';
 import { cardNames, existingBranch } from './card-worktree.ts';
+import { clearRun } from './clear-run.ts';
 import { criteriaOf } from './core/criteria.ts';
-import { builtAs, builtAsIn, isOneRoleCard } from './core/decisions/built-as.ts';
+import { builtAs, builtAsIn, isOneRoleCard, isOneRoleRun } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { leftToUser, notStarted, withDetails } from './core/decisions/stops.ts';
 import { whyNotBuildable } from './core/decisions/type-stops.ts';
+import { askedOn } from './core/project/comment-ticket.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { dropFix, type FinishedCard } from './finished-cards.ts';
 import { lostBranch } from './lost-work.ts';
 import { onBase, projectBranchIn } from './on-base.ts';
-import { factsOfRun } from './one-role-runs.ts';
+import { dropRunOfUser, factsOfRun } from './one-role-runs.ts';
 import { readRepoSettings } from './repo-settings.ts';
 import { endLastBuild, holdOrBlock, restoreCard } from './restored-card.ts';
 import { reasonOf } from './session-result.ts';
@@ -55,6 +57,10 @@ async function claimStopped(
   card: Card,
   stopped: StoppedCard,
 ): Promise<CardBuild | null> {
+  if (isOneRoleRun(stopped.progress.events) && !isOneRoleCard(card)) {
+    await dropRunOfUser(o, m, ctx, card);
+    return null;
+  }
   const { answersBefore } = stopped;
   const botId = o.keys.botUser()!.id;
   const answers = answersBefore === null ? [] : answersIn(await ctx.board.comments(card), botId, answersBefore);
@@ -102,10 +108,10 @@ async function factsOrLostBranch(o: CycleOptions, ctx: Ctx, card: Card): Promise
 
 async function factsOrProblem(o: CycleOptions, ctx: Ctx, card: Card): Promise<CardFacts | NeedsYou> {
   try {
-    const { type, labels, column } = card;
+    const { type, labels, description, column } = card;
     const isOneRole = isOneRoleCard(card);
     const place = { column, isUnderAnotherCard: !isOneRole && isUnderAnotherCard(card, ctx.cards, ctx.subTickets) };
-    const notBuildable = whyNotBuildable({ type, labels, ...place });
+    const notBuildable = whyNotBuildable({ type, labels, description, ...place });
     if (notBuildable !== null) return notBuildable;
     const criteria = isOneRole ? [] : criteriaOf(card.description);
     if ('refused' in criteria) return notStarted(withDetails('temper cannot read what to build', [criteria.refused]));
@@ -125,6 +131,7 @@ async function repoFactsOrProblem(
   ctx.host.fetch();
   if (isOneRoleCard(card)) return factsOfRun(o, ctx, card);
   const base = await baseOf(o, ctx, card);
+  if (askedOn(card.description) !== null) clearRun(o, ctx, card);
   const branch = existingBranch(ctx, card);
   if (branch !== null) {
     const happened = `This card already has the branch ${branch}, from earlier work.`;

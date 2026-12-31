@@ -39,6 +39,7 @@ type WorkEvent = Exclude<
   {
     kind:
       | 'built-as'
+      | 'fix-did-not-help'
       | 'asked'
       | 'answered'
       | 'memory-full'
@@ -49,7 +50,8 @@ type WorkEvent = Exclude<
       | 'piece-dropped';
   }
 >;
-// What a judge was told before main conflicted with the branch. It hears it when its turn comes again, after the fix.
+// What a judge was told before the base conflicted with the branch. It hears it when its turn comes again, after the
+// fix.
 type KeptAnswers = { judge: Role; answers: readonly Answer[] };
 type State = {
   waiting: readonly Waiting[];
@@ -179,6 +181,9 @@ function stateAfter(state: State, event: CardEvent): State {
     case 'built-as':
     case 'piece-dropped':
       return NOTHING_SAID;
+    // Stands before the first round.
+    case 'fix-did-not-help':
+      return state;
     default:
       return afterWork(state, event);
   }
@@ -208,8 +213,8 @@ function afterWork(state: State, event: WorkEvent): State {
   }
 }
 
-// Main is merged only right before QA or the Check. When nobody asked, the answer is taken for the Check, which has the
-// last word.
+// The base is merged only right before QA or the Check. When nobody asked, the answer is taken for the Check, which
+// has the last word.
 function keptThrough({ goingOn, kept }: State): KeptAnswers | null {
   const answers = answersIn(goingOn).filter(({ answer }) => answer !== null);
   if (answers.length === 0) return kept;

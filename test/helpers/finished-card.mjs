@@ -55,7 +55,7 @@ export async function heldCard({
     ...(inProject ? { kind: 'project-ticket', base, gatedHead: worktree.tip() } : { kind: 'ticket' }) });
   mkdirSync(join(t.state, 'cards'), { recursive: true });
   writeFileSync(join(t.state, 'cards', 'KAN-1.story.json'), JSON.stringify({ ...newStory(0), prUrl: pullRequest.url }));
-  const onTeam = { ticket: names.ticket, slug: names.slug, base, criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST], projectDesign: null };
+  const onTeam = { ticket: names.ticket, slug: names.slug, base, criteria: ['C1', 'C2'], gates: [GATE], designFiles: [CODE, TEST], projectDesign: null, said: [] };
   memoOf(t.opts).finishedCards.set(id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
     tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: true, isInstalled: true, installCommand: null });
   const poll = () => runCycle(t.opts);

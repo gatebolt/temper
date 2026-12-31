@@ -67,6 +67,7 @@ const LONGEST_ERROR = 500;
 const MINUTE = 60_000;
 const CLAIMED = 'temper has claimed the card';
 const WHY_AFTER: Record<EventInFixedWords, string> = {
+  'fix-did-not-help': 'the first fix did not help',
   'gate-in-doubt': 'a gate failed in the Check',
   'user-answered': 'you answered',
   retried: 'you moved the card to Ready',

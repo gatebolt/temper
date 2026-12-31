@@ -95,7 +95,7 @@ function planningFileProblem(
 
 export function readPlanning(
   card: CardOnTeam,
-  { step, mainAtStart }: Round,
+  { step, baseAtStart }: Round,
   handoff: DoneHandoff,
   progress: Progress,
   worktree: CardWorktree,
@@ -105,8 +105,8 @@ export function readPlanning(
   if (changed !== null) return { refused: changed };
   // An Architect whose answer leaves the design as it is writes no design.
   if (role === 'architect' && fields.design !== undefined) {
-    // Main has none of the card's own files, so a file that a task has made is still new.
-    const design = readCardDesign(card, worktree.filesAt(mainAtStart), progress, worktree);
+    // The base has none of the card's own files, so a file that a task has made is still new.
+    const design = readCardDesign(card, worktree.filesAt(baseAtStart), progress, worktree);
     return 'refused' in design ? design : { designFiles: design.map(({ path }) => path) };
   }
   // A Tech lead whose answer leaves the plan as it is, or whose piece is too big, writes no plan.
@@ -128,12 +128,12 @@ function changedProjectDesign({ projectDesign: file }: CardOnTeam, worktree: Car
 
 function readCardDesign(
   { slug }: CardOnTeam,
-  filesOnMain: ReadonlySet<string>,
+  filesOnBase: ReadonlySet<string>,
   progress: Progress,
   worktree: CardWorktree,
 ): DesignFile[] | Refusal {
   return readCommitted(worktree, designPath(slug), (text) => {
-    const design = readDesign(text, filesOnMain);
+    const design = readDesign(text, filesOnBase);
     if ('refused' in design) return design;
     const paths = design.map(({ path }) => path);
     return unlessProblem(design, finishedTaskOutsideDesign(finishedTasks(progress), paths));

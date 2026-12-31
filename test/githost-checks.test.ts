@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  compareWithMain,
+  compareWithBase,
   failedChecksOf,
   type Ci,
   type FailedCheck,
@@ -30,39 +30,39 @@ test('each failed job of a failed run is a failed check, and a job that GitHub c
 test('a run that failed with no failed job, as one that could not start, is a check itself', () => {
   const failed = failedIn(onlyRun(runOf({ conclusion: 'startup_failure' })));
   assert.deepEqual(failed, [{ name: 'Workflow 7', workflowId: 7, job: null, jobId: null }]);
-  assert.equal(compareWithMain(failed, onlyRun(runOf({ conclusion: 'startup_failure' }))).kind, 'fails-too');
-  assert.equal(compareWithMain(failed, onlyRun(runOf({}), ended('test', 'failure'))).kind, 'card-only');
+  assert.equal(compareWithBase(failed, onlyRun(runOf({ conclusion: 'startup_failure' }))).kind, 'fails-too');
+  assert.equal(compareWithBase(failed, onlyRun(runOf({}), ended('test', 'failure'))).kind, 'card-only');
 });
 
 test('a run that goes on has no failed check yet, though one of its jobs has failed', () => {
   assert.deepEqual(failedIn(onlyRun(runOf(GOING_ON), ended('test', 'failure'))), []);
-  assert.deepEqual(compareWithMain([], onlyRun(runOf({}))), { kind: 'none-failed' });
+  assert.deepEqual(compareWithBase([], onlyRun(runOf({}))), { kind: 'none-failed' });
 });
 
 test('one check that is red on main is enough, though main is still at the other one', () => {
   const failed = [TEST, ...failedIn({ runs: [], statuses: [EXTERNAL] })];
-  const main = onlyRun(runOf(GOING_ON));
-  assert.deepEqual(compareWithMain(failed, { ...main, statuses: [EXTERNAL] }), { kind: 'fails-too', check: failed[1] });
-  assert.deepEqual(compareWithMain(failed, main), { kind: 'main-goes-on', check: TEST });
+  const base = onlyRun(runOf(GOING_ON));
+  assert.deepEqual(compareWithBase(failed, { ...base, statuses: [EXTERNAL] }), { kind: 'fails-too', check: failed[1] });
+  assert.deepEqual(compareWithBase(failed, base), { kind: 'base-goes-on', check: TEST });
 });
 
 test('a job of the same name in another workflow is another check', () => {
-  assert.deepEqual(compareWithMain([TEST], onlyRun(runOf({ workflow_id: 8 }), ended('test', 'failure'))), {
+  assert.deepEqual(compareWithBase([TEST], onlyRun(runOf({ workflow_id: 8 }), ended('test', 'failure'))), {
     kind: 'card-only',
   });
 });
 
 test('a job that has failed counts on main though its run goes on', () => {
-  const main = onlyRun(runOf(GOING_ON), ended('test', 'failure'));
-  assert.deepEqual(compareWithMain([TEST], main), { kind: 'fails-too', check: TEST });
+  const base = onlyRun(runOf(GOING_ON), ended('test', 'failure'));
+  assert.deepEqual(compareWithBase([TEST], base), { kind: 'fails-too', check: TEST });
 });
 
 test("a run that was cancelled on main is no result: the one before it counts, or else the check is the card's own", () => {
   const cancelled = runOf({ conclusion: 'cancelled' });
   const failed = failedIn(onlyRun(cancelled));
   assert.equal(failed.length, 1, 'on the card it is red, as before');
-  assert.deepEqual(compareWithMain(failed, onlyRun(cancelled)), { kind: 'card-only' });
+  assert.deepEqual(compareWithBase(failed, onlyRun(cancelled)), { kind: 'card-only' });
   const earlier = runOf({ conclusion: 'startup_failure', run_started_at: '2026-12-24T09:00:00Z' });
-  const main = { runs: [cancelled, earlier].map((run) => ({ run, jobs: [] })), statuses: [] };
-  assert.deepEqual(compareWithMain(failed, main), { kind: 'fails-too', check: failed[0] });
+  const base = { runs: [cancelled, earlier].map((run) => ({ run, jobs: [] })), statuses: [] };
+  assert.deepEqual(compareWithBase(failed, base), { kind: 'fails-too', check: failed[0] });
 });

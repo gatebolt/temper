@@ -6,7 +6,7 @@ import type { DoneHandoff, HandoffName, QuestionHandoff, Refusal } from '../type
 import type { CardEvent, CommitRange, LandingFailure, Progress, Worker } from './history.ts';
 
 export type BranchReports = {
-  base: string; // the newest main commit in the branch
+  base: string; // the newest commit of the base in the branch
   tip: string;
   fullCommit(short: string): string | null; // null: not in the branch
   // These three give the text as it was when it was last in the branch, up to that commit.
@@ -14,7 +14,7 @@ export type BranchReports = {
   plan(at: string): string | null;
   design(at: string): string | null;
   all(): { name: HandoffName; commit: string }[]; // each once, where it was first added, oldest first
-  filesSince(commit: string): string[]; // changed on the card since then, without main's and .scratch/
+  filesSince(commit: string): string[]; // changed on the card since then, without the base's and .scratch/
 };
 export type FoundReport = { handoff: DoneHandoff | QuestionHandoff; startCommit: string; endCommit: string };
 type Events = readonly CardEvent[];

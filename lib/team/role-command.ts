@@ -4,6 +4,7 @@ import { GATE_TIMEOUT_MS } from '../temper-md.ts';
 import { sessionSpawn, type Spawn } from '../watch/session-environment.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
 import type { RoleOrder } from './card-types.ts';
+import { LONGEST_QA_COMMAND_MS } from './core/rules-for-qa.ts';
 import { startMessage } from './core/start-message.ts';
 import type { Invocation } from './core/types.ts';
 
@@ -60,13 +61,13 @@ export function roleCommand(
     env: {
       ...spawn.env,
       TMPDIR: temporaryFolder,
-      BASH_MAX_TIMEOUT_MS: String(timeForEveryGate(invocation.gates)),
+      BASH_MAX_TIMEOUT_MS: String(longestCommandMs(invocation)),
       ...(looksAt === undefined ? {} : WITHOUT_GIT_LOCKS),
     },
   };
 }
 
 // One Bash call may run every gate.
-function timeForEveryGate(gates: readonly string[]): number {
-  return GATE_TIMEOUT_MS * Math.max(gates.length, 1);
+function longestCommandMs({ role, gates }: Pick<Invocation, 'role' | 'gates'>): number {
+  return role === 'qa' ? LONGEST_QA_COMMAND_MS : GATE_TIMEOUT_MS * Math.max(gates.length, 1);
 }

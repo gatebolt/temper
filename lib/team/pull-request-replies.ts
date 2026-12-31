@@ -60,7 +60,8 @@ export function replyAfterBlock(on: OnCard, events: Events, { happened, question
   });
 }
 
-function publicWords(text: string, o: CycleOptions): string {
+// All that may stand on GitHub of what a role or a card says.
+export function publicWords(text: string, o: CycleOptions): string {
   return inPublicWords(redacted(text, o), { home: o.home, hostName: os.hostname() });
 }
 

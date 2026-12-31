@@ -1,4 +1,4 @@
-import type { ChangesDuringRun } from './core/check-proof.ts';
+import type { ChangesDuringRun } from './core/evidence.ts';
 import { changesBetween, type Snapshot } from './worktree-snapshots.ts';
 
 export function changesDuringRun(

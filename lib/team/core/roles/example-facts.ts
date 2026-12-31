@@ -13,7 +13,7 @@ export const STORY_FACTS: HandoffFacts = {
   projectDesign: null,
   changedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
   committedFiles: ['lib/export/csv.ts', 'test/export-csv.test.ts'],
-  changedByCardAndMain: [],
+  changedByCardAndBase: [],
   reviewRange: null,
   gates: ['pnpm typecheck', 'pnpm lint', 'pnpm test'],
 };

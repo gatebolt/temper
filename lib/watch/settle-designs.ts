@@ -5,7 +5,7 @@ import { stopped, withDetails } from '../team/core/decisions/stops.ts';
 import { DESIGN_DONE } from '../team/core/ticket/built-so-far.ts';
 import type { NeedsYou } from '../team/core/ticket/needs-you.ts';
 import { temperStopped } from '../team/core/ticket/story-changes.ts';
-import { clearRun } from '../team/one-role-runs.ts';
+import { clearRun } from '../team/clear-run.ts';
 import { hasDesign, markDesigned, projectIsDesigned } from '../team/project-design.ts';
 import { CANNOT_GO_ON } from '../team/proven-branch.ts';
 import { reasonOf } from '../team/session-result.ts';

@@ -32,7 +32,7 @@ export type Place = {
 };
 export type EventWithoutFacts = Extract<
   CardEvent,
-  { kind: 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
+  { kind: 'fix-did-not-help' | 'base-merged' | 'scratch-cleared' | 'ready-to-merge' | 'retried' | 'claude-back' }
 >;
 // What temper itself did or met, with its facts.
 type OwnEvent = Extract<
@@ -45,6 +45,7 @@ type OwnEvent = Extract<
 export const COMMIT_LENGTH = 12;
 export const BETWEEN_STEPS = 'temper, between two steps';
 export const LINES_WITHOUT_FACTS: Record<EventWithoutFacts['kind'], string> = {
+  'fix-did-not-help': 'temper: the first fix did not help',
   'base-merged': 'temper: merged the base branch',
   'scratch-cleared': 'temper: took .scratch/ out of the branch',
   'ready-to-merge': 'temper: the pull request is ready to merge',
@@ -57,6 +58,8 @@ export const BUILT_AS_IN_WORDS: Record<BuiltAsEvent['type'], string> = {
   bug: 'a bug',
   chore: 'a chore',
   project: 'the design of a project',
+  e2e: 'an e2e test',
+  comment: 'a comment to understand',
 };
 export const DOCS_ONLY_IN_WORDS = 'a docs-only chore';
 // What stands before and after the sub-ticket.

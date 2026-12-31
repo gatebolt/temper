@@ -66,6 +66,11 @@ async function namesOfSlugs(board: Board): Promise<(slug: string) => string> {
   return (slug) => columnName(columns.find((column) => column.slug === slug)?.name ?? slug);
 }
 
+// By Kaneo's clock, as the times of comments are.
+export async function lastMoveAt(board: Board, cardId: string): Promise<number> {
+  return Date.parse((await lastMoveOf(board, cardId))?.createdAt ?? '') || 0;
+}
+
 async function lastMoveOf(board: Board, cardId: string): Promise<Activity | undefined> {
   return (await movesOf(board, cardId)).at(-1);
 }

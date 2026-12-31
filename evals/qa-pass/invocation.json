@@ -9,15 +9,9 @@
     "base": "main",
     "cardType": "story",
     "docsOnly": false,
-    "note": {
-      "from": "watcher",
-      "to": "qa",
-      "about": { "role": null, "task": "card", "round": 1 },
-      "reason": "qa-level",
-      "level": 1
-    },
+    "note": null,
     "retryNotes": [],
-    "notePath": ".scratch/shout-flag/notes/eval-qa-pass.md",
+    "notePath": null,
     "reviewRange": null,
     "engineerHandoff": null,
     "gates": ["node --test", "node scripts/lint.js"]

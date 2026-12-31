@@ -11,8 +11,11 @@ import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
+import { questionAboutComment } from '../lib/team/core/decisions/comment-stops.ts';
+import * as testStops from '../lib/team/core/decisions/test-stops.ts';
 import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
+import type { Run } from '../lib/team/core/project/run-table.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { aboutText } from '../lib/team/core/parties.ts';
@@ -176,7 +179,7 @@ const blockingCheck = (text: string) =>
   text
     .replace('verdict: clean', 'verdict: blocking\nask: architect')
     .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
-const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
+const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('- C2 fail', '- C2 pass');
 
 test('a stop names the round that ended', () => {
   const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, DIED, '', BRANCH);
@@ -581,6 +584,21 @@ test('a question of the Investigator lists what it tried, and how the user can h
   assert.equal(wayOnIn(needsYouText(needs, ON)), 'answer');
 });
 
+test('a question about a Bug card that a test led to says where to put the test right', () => {
+  const card = linkOf(14);
+  const { choices } = questionForUser(questionOfInvestigator(), null, card);
+  assert.deepEqual(choices[1], {
+    want: 'Close the card, as the test is wrong or it is no bug after all',
+    steps: [
+      `If the test is wrong, put it right on ${card}`,
+      'Move this card to Done',
+      'Close its draft pull request on GitHub, if there is one',
+    ],
+    then: 'temper builds nothing on this card, and runs the tests again.',
+  });
+  assert.deepEqual([choices[0], ...choices.slice(2)], [HELP_FIND_IT[0], FOR_LATER]);
+});
+
 test('a question about a sub-ticket names it, with its markup shown as written', () => {
   assert.equal(
     questionForUser(openQuestion(), 'KAN-3 (Import [*.csv])').happened,
@@ -596,7 +614,7 @@ test('only a question of a role has questions, also when others have pushed', ()
   );
   assert.deepEqual(
     withQuestions.map(([name]) => name),
-    ['questionForUser', 'keepBothFirst'],
+    ['questionForUser', 'questionAboutComment', 'keepBothFirst'],
   );
 });
 
@@ -798,12 +816,12 @@ test('any other stop has the same choices', () => {
 for (const [what, stop, first] of [
   [
     'a gate that is red on main',
-    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'main'),
+    (happened, branch) => stops.stoppedUntilBaseIsRight(happened, branch, 'main'),
     'Put the gate right on main',
   ],
   [
     'a gate that is red on a project branch',
-    (happened, branch) => stops.stoppedUntilMainIsRight(happened, branch, 'project/KAN-1-ship-it'),
+    (happened, branch) => stops.stoppedUntilBaseIsRight(happened, branch, 'project/KAN-1-ship-it'),
     'Put the gate right on project/KAN-1-ship-it',
   ],
   [
@@ -864,23 +882,43 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', labels: [], isUnderAnotherCard: false, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], description: '', isUnderAnotherCard: false, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
+const FAILED_TEST = {
+  ...{ id: 'J1', title: 'A click is counted', failedAt: 'step 3', ticket: null },
+  ...{ expected: 'It prints `clicks: 1`', saw: '`clicks: 0`' },
+};
+const PASSED_TEST = { ...FAILED_TEST, id: 'J2', failedAt: null, expected: '', saw: '' };
+const DOCS_FAILED = { ...PASSED_TEST, id: 'docs', title: 'The docs', saw: 'README.md names no port' };
+const runWith = (...tests: Run['tests']): Run => ({
+  n: 2,
+  result: 'failed',
+  tests,
+  commit: '4f2a91c',
+  at: '30 December 2026, 14:05 UTC',
+  screenshots: [],
+});
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
-const WITH_DOCS_ONLY = { labels: ['docs-only'] };
-type StopFunction = Exclude<keyof typeof stops | keyof typeof typeStops, (typeof TEXTS)[number]>;
-type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
+const WITH_DOCS_ONLY = { labels: ['docs-only'], description: '' };
+const linkOf = (number: number) => `[KAN-${number}: a fix](https://k.example/${number})`;
+const TWO_FIXES: testStops.Asked = { tests: [FAILED_TEST], fixes: [linkOf(19), linkOf(22)], others: [] };
+type StopFunction = Exclude<
+  keyof typeof stops | keyof typeof testStops | keyof typeof typeStops,
+  (typeof TEXTS)[number]
+>;
+type StopElsewhere = 'questionAboutComment' | 'subTicketNeeded' | 'troubleWith' | 'cutOff';
 const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
   questionForUser: ['answer', [questionForUser(openQuestion(), null), questionForUser(questionOfInvestigator(), null)]],
+  questionAboutComment: ['answer', [questionAboutComment(openQuestion())]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
   memoryFullAgain: ['answer', [memoryFullAgain(stepOf('reviewer'), 210_000, BRANCH)]],
   leftToUser: ['none', [null, PROJECT].map((project) => stops.leftToUser('It failed.', BRANCH, project))],
-  stoppedUntilMainIsRight: ['ready', [stops.stoppedUntilMainIsRight('It failed.', BRANCH, 'main')]],
+  stoppedUntilBaseIsRight: ['ready', [stops.stoppedUntilBaseIsRight('It failed.', BRANCH, 'main')]],
   stoppedUntilBranchIsBack: ['ready', [stops.stoppedUntilBranchIsBack('It is gone.', BRANCH)]],
   notAllOnGithub: ['ready', [stops.notAllOnGithub('2cb17c81e81a', BRANCH)]],
   notStarted: ['none', [stops.notStarted('It failed.')]],
@@ -888,7 +926,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   withoutBranchChoices: ['ready', [stops.withoutBranchChoices(stopped('It failed.', BRANCH))]],
   worktreeFolderTaken: ['none', [stops.worktreeFolderTaken('/clone/.claude/worktrees/kan-1-x')]],
   pullRequestStopped: ['ready', [stops.pullRequestStopped('It failed.', BRANCH)]],
-  pullRequestStoppedUntilMainIsRight: ['ready', [stops.pullRequestStoppedUntilMainIsRight('It failed.', 'main')]],
+  pullRequestStoppedUntilBaseIsRight: ['ready', [stops.pullRequestStoppedUntilBaseIsRight('It failed.', 'main')]],
   othersPushed: [
     'ready',
     [
@@ -903,11 +941,13 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   keepBothFirst: ['answer', [stops.keepBothFirst(questionForUser(openQuestion(), null), BRANCH, '/clone/wt')]],
   halfBuiltNotFollowed: ['ready', [stops.halfBuiltNotFollowed('It failed.', BRANCH)]],
   projectCannotGoOn: ['ready', [stops.projectCannotGoOn('It failed.', 'Put that right on GitHub')]],
+  testsFailed: ['answer', [testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), TWO_FIXES, PROJECT)]],
+  testsUnreadable: ['ready', [testStops.testsUnreadable('[KAN-14: QA](https://k.example/14)', 'J1 has no steps')]],
   pullRequestNotFollowed: ['ready', [stops.pullRequestNotFollowed('It failed.')]],
   withoutKnownType: [
     'none',
     [
-      { type: null, labels: [] },
+      { type: null, labels: [], description: '' },
       { type: null, ...WITH_DOCS_ONLY },
       { type: 'task', ...WITH_DOCS_ONLY },
     ].map(withoutKnownType),
@@ -915,9 +955,8 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   typeProblem: [
     'none',
     [
-      { type: 'qa', labels: [] },
-      { type: 'spike', labels: [] },
-      { type: null, labels: [] },
+      { type: 'spike', labels: [], description: '' },
+      { type: null, labels: [], description: '' },
       { type: 'spike', ...WITH_DOCS_ONLY },
     ].map(typeProblem),
   ],
@@ -925,7 +964,6 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whyNotBuildable: [
     'none',
     [
-      { ...READY_TO_BUILD, type: 'qa' },
       { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
       { ...READY_TO_BUILD, isUnderAnotherCard: true },
@@ -945,7 +983,9 @@ function putRightFor(kind: 'login' | 'billing'): NeedsYou | null {
 }
 
 test('every way a card can stop is looked at here', () => {
-  const exported = Object.keys({ ...stops, ...typeStops }).filter((name) => !TEXTS.some((text) => text === name));
+  const exported = Object.keys({ ...stops, ...testStops, ...typeStops }).filter(
+    (name) => !TEXTS.some((text) => text === name),
+  );
   assert.deepEqual(
     exported.filter((name) => !Object.hasOwn(EVERY_STOP, name)),
     [],
@@ -963,7 +1003,8 @@ test('without a branch on GitHub, each stop still has a choice, and none finishe
   }
 });
 
-const GOES_ON = /goes on|tries again|decides itself|follows/;
+const GOES_ON = /goes on|tries again|decides itself|follows|runs (?:its|all) tests/;
+const TO_READY = /^Move (?:the|this) card to Ready$/;
 const HEADINGS = ['**Card:**', '**What happened:**', '**Built so far:**', '**What you can do:**'];
 const LONG = 'a long line\n'.repeat(2_000);
 
@@ -972,7 +1013,9 @@ for (const [name, [wayOn, everyNeed]] of Object.entries(EVERY_STOP)) {
     for (const needs of everyNeed) {
       assert.ok(needs);
       assert.equal(needs.wayOn, wayOn);
-      const goesOnFromReady = needs.choices.some(({ steps, then }) => steps.includes(READY) && GOES_ON.test(then));
+      const goesOnFromReady = needs.choices.some(
+        ({ steps, then }) => steps.some((step) => TO_READY.test(step)) && GOES_ON.test(then),
+      );
       if (wayOn !== 'answer') assert.equal(goesOnFromReady, wayOn === 'ready');
       const takesAnswer = needs.choices.some(({ steps }) => steps.includes(ANSWER_STEP));
       assert.equal(takesAnswer, wayOn === 'answer');
@@ -1061,28 +1104,8 @@ test('a card above or below another one is not built, whatever its type, and say
 });
 
 for (const labels of [[], ['docs-only']]) {
-  test(`a QA card with the labels [${labels.join()}] cannot be run yet, and says how the project goes on`, () => {
-    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), {
-      happened:
-        "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
-        "testing a project, on temper's own board.",
-      wayOn: 'none',
-      choices: [
-        {
-          want: 'Run its tests yourself',
-          steps: [
-            'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
-            'When they pass, move this card to Done',
-          ],
-          then: 'temper goes on with the project.',
-        },
-        {
-          want: 'Wait until temper can run it',
-          steps: ['Leave the card in Blocked until the second part of TEMPER-110 is done', READY],
-          then: 'temper starts on the card.',
-        },
-      ],
-    });
+  test(`a QA card with the labels [${labels.join()}] can be run`, () => {
+    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), null);
   });
 }
 
@@ -1140,7 +1163,7 @@ for (const [type, meaning, want, then] of [
 
 for (const type of ['chore', 'epic', 'spike', 'task', null]) {
   test(`docs-only does not clash with the type ${type}`, () => {
-    assert.equal(clashProblem({ type, labels: ['docs-only'] }), null);
+    assert.equal(clashProblem({ type, ...WITH_DOCS_ONLY }), null);
   });
 }
 
@@ -1201,7 +1224,7 @@ test('what is to be put right before temper starts, or follows the pull request,
     stopThisChange,
   ]);
   for (const base of ['main', 'project/KAN-1-x'])
-    assert.deepEqual(stops.pullRequestStoppedUntilMainIsRight('No.', base).choices, [
+    assert.deepEqual(stops.pullRequestStoppedUntilBaseIsRight('No.', base).choices, [
       {
         want: `Put it right on ${base}`,
         steps: [`Put it right on ${base}`, READY],
@@ -1220,4 +1243,75 @@ test('a project that cannot go on gives the step that puts it right, and leaves 
     },
     FOR_LATER,
   ]);
+});
+
+const J1_FAILED = 'J1: A click is counted: failed at step 3. Expected: It prints `clicks: 1`. Saw: `clicks: 0`';
+
+for (const [what, asked, happened] of [
+  ['a test', TWO_FIXES, `:\n${fenced(J1_FAILED)}`],
+  [
+    'a test and the docs, beside another test',
+    { ...TWO_FIXES, tests: [FAILED_TEST, DOCS_FAILED], others: [linkOf(23)] },
+    `:\n${fenced(J1_FAILED, 'The docs: README.md names no port')}\n${linkOf(23)} is for what else failed in this run.`,
+  ],
+  [
+    'a test, beside two others',
+    { ...TWO_FIXES, others: [linkOf(23), linkOf(24)] },
+    `:\n${fenced(J1_FAILED)}\n${linkOf(23)} and ${linkOf(24)} are for what else failed in this run.`,
+  ],
+] satisfies [string, testStops.Asked, string][]) {
+  test(`a run that failed after two fixes says after which cards, and asks: ${what}`, () => {
+    const again = 'temper runs all tests of this card again.';
+    assert.deepEqual(testStops.testsFailed(runWith(FAILED_TEST, PASSED_TEST), asked, PROJECT), {
+      happened: `Run 2 failed again, after ${linkOf(19)} and ${linkOf(22)}${happened}`,
+      wayOn: 'answer',
+      choices: [
+        {
+          want: 'Say what to do',
+          steps: [ANSWER_STEP],
+          then: `${again} A test that still fails gets a new Bug card with your answer on it.`,
+        },
+        {
+          want: 'Change the test, as the product is right',
+          steps: [
+            "Put the test right under `## Journeys` on this card. One with another card's number before it stands on that card",
+            'Move this card to Ready',
+          ],
+          then: again,
+        },
+        {
+          want: 'Fix it on the project branch',
+          steps: [`Fix it on ${PROJECT}, and push it`, 'Move this card to Ready'],
+          then: again,
+        },
+        {
+          want: 'Go on although it failed',
+          steps: ['Move this card to Done'],
+          then: 'temper goes on with the project.',
+        },
+        FOR_LATER,
+      ],
+    });
+  });
+}
+
+test('what QA saw is cut to size in what a failed run says', () => {
+  const tests = [{ ...FAILED_TEST, saw: 'x'.repeat(5_000) }];
+  const { happened } = testStops.testsFailed(runWith(...tests), { ...TWO_FIXES, tests }, PROJECT);
+  assert.ok(happened.includes(`Saw: ${'x'.repeat(300)}…\n`));
+});
+
+test('tests that cannot be read name their card, and what is wrong there', () => {
+  const card = '[KAN-14: QA of Links](https://k.example/14)';
+  assert.deepEqual(testStops.testsUnreadable(card, 'J1 has no steps in its table'), {
+    happened: `temper cannot read the tests on ${card}:\n${fenced('J1 has no steps in its table')}`,
+    wayOn: 'ready',
+    choices: [
+      {
+        want: 'Put it right',
+        steps: [`On ${card}, put right what the lines above name`, 'Move this card to Ready'],
+        then: 'temper runs its tests.',
+      },
+    ],
+  });
 });

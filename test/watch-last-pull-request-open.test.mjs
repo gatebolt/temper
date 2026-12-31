@@ -134,12 +134,14 @@ describe('a ticket is added while it is open', () => {
     }
   });
 
-  test('a draft that a new computer finds once all is Done is made ready', async () => {
+  test('a draft that a new computer finds once all is Done is made ready, after a poll for its comments', async () => {
     const t = await inReview();
     addTicket(t);
     await poll(t);
     await goToNewComputer(t);
     await t.move('late', 'Done');
+    await poll(t);
+    assert.deepEqual([lastOne(t).draft, phaseOf(t)], [true, 'building']);
     await poll(t);
     assert.deepEqual([states(t), lastOne(t).draft, phaseOf(t)], [[[1, 'OPEN']], false, 'ci']);
     assert.match(lastOne(t).body, /KAN-4: Count the clicks/);

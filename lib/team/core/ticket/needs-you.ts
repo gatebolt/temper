@@ -23,6 +23,8 @@ export const NEEDS_YOU = '✋ **NEEDS YOU**';
 // These two tell what brings a card on when its comment is read back, so the choices use them word for word.
 export const ANSWER_STEP = 'Comment `Answer: …` on this card, with your answer in place of the dots';
 export const GOES_ON_BY_ITSELF = 'temper goes on with this card by itself.';
+export const NOT_CLEAR = "temper can't tell yet what your comment asks for";
+const WHAT_HAPPENED = '**What happened:**';
 const WHAT_YOU_CAN_DO = '**What you can do:**';
 // Kaneo takes 10,000 characters, with the board's own first line.
 const LONGEST_TEXT = 9_900;
@@ -38,13 +40,22 @@ export function needsYouText({ happened, also = [], choices }: NeedsYou, { card,
     [
       `${NEEDS_YOU}\n`,
       `**Card:** ${card}`,
-      `**What happened:** ${text}${besides}`,
+      `${WHAT_HAPPENED} ${text}${besides}`,
       `**Built so far:** ${builtSoFar}\n`,
       `${WHAT_YOU_CAN_DO}\n`,
       choices.map(choiceText).join('\n\n'),
     ].join('\n');
   const room = LONGEST_TEXT - withHappened('').length;
   return withHappened(cutToFit(happened, Math.min(LONGEST_HAPPENED, room)));
+}
+
+// What a card made of a comment asks the user. Null for any other stop.
+export function questionIn(needsYou: string): string | null {
+  const lines = needsYou.split('\n');
+  const opens = lines.indexOf(`${WHAT_HAPPENED} ${NOT_CLEAR}:`) + 1;
+  const fence = opens === 0 ? undefined : FENCE_OPENS.exec(lines[opens])?.[1];
+  if (fence === undefined) return null;
+  return lines.slice(opens + 1, lines.indexOf(fence, opens + 1)).join('\n');
 }
 
 function choiceText({ want, steps, then }: Choice, index: number): string {
@@ -84,8 +95,10 @@ export function cutToEnd(longest: number, text: string): string {
   return text.length <= longest ? text : `${CUT_TO_FIT}\n${text.slice(-longest)}`;
 }
 
+export const choiceLetter = (index: number): string => String.fromCharCode(FIRST_LETTER + index);
+
 function choiceName(index: number): string {
-  const letter = String.fromCharCode(FIRST_LETTER + index);
+  const letter = choiceLetter(index);
   return index === 0 ? `${letter} (recommended)` : letter;
 }
 

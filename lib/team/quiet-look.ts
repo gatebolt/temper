@@ -307,7 +307,7 @@ function resultOfLook({ o }: Build, { session, worktree, tip }: RunningLook, end
   }
   return readSessionResult(o, session.order, ended, {
     startCommit: tip,
-    main: { atStart: tip, now: tip },
+    base: { atStart: tip, now: tip },
     byOthers: [],
     reviewed: null,
     earlierSessionIds: [],

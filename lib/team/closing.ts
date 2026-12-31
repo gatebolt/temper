@@ -2,12 +2,14 @@ import type { Board } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { answersNow, type Answers } from '../watch/answers.ts';
 import { block, leaveWithUser } from '../watch/block.ts';
+import { linksOnBoard } from '../watch/card-link.ts';
 import type { Ctx, CycleOptions } from '../watch/types.ts';
 import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
-import { isOneRoleRun } from './core/decisions/built-as.ts';
+import { isCommentRun, isOneRoleRun, isQaRun } from './core/decisions/built-as.ts';
+import { questionAboutComment } from './core/decisions/comment-stops.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
 import { pieceOfAsker } from './core/decisions/piece-of-work.ts';
@@ -23,11 +25,12 @@ import {
   whatWasTried,
 } from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
-import { builtSoFar } from './core/ticket/built-so-far.ts';
+import { cardWithTest } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
+import { builtOfCard } from './e2e-tests.ts';
 import { onBase, projectBranchIn } from './on-base.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
@@ -104,20 +107,28 @@ export function isWhereTemperPutIt({ phase, ending, column }: Build, columnNow: 
   return columnNow === COLUMN.blocked && phase.kind === 'closing' && ending?.kind === 'block';
 }
 
-export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'branch' | 'progress'>): NeedsYou {
-  const { o, branch, progress } = build;
+export function askUser(
+  step: StepForUser,
+  build: Pick<Build, 'o' | 'card' | 'branch' | 'progress'>,
+  ctx: Ctx,
+): NeedsYou {
+  const { o, card, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
+  if (isCommentRun(progress.events)) return questionAboutComment(redactedAll(step.question, o));
   const piece = pieceOfAsker(progress, step.question.handoff);
-  return questionForUser(redactedAll(step.question, o), piece === null ? null : redacted(pieceName(piece), o));
+  const pieceInWords = piece === null ? null : redacted(pieceName(piece), o);
+  const withTest = cardWithTest(card.description);
+  const linkToTest = withTest === null ? null : linksOnBoard(o, ctx)(withTest);
+  return questionForUser(redactedAll(step.question, o), pieceInWords, linkToTest);
 }
 
 // What the user still has to be asked goes first: a move to Ready would else count as the answer.
-export function needsWhenCutOff(build: Build, atWork: string | null, why: string | null): NeedsYou {
+export function needsWhenCutOff(build: Build, ctx: Ctx, atWork: string | null, why: string | null): NeedsYou {
   const { worktree, progress, branch } = build;
   if (worktree === null) return notStarted(whyStopped('temper stopped before the team started', why));
   const question = stepForUser(progress);
-  return question !== null ? askUser(question, build) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
+  return question !== null ? askUser(question, build, ctx) : cutOff({ atWork, ...stepsSoFar(progress), branch, why });
 }
 
 export const movedTo = (column: string): Ending => ({ kind: 'leave', column });
@@ -238,10 +249,11 @@ async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: 
   });
   sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
+  const built = await builtOfCard(build, ctx);
   build.isMoveTried = true;
   await block(o, ctx, card, {
     ...needs,
-    built: builtSoFar(build.progress),
+    built,
     also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)],
   });
   if (stop.toldOnceAsked !== undefined) {
@@ -289,8 +301,9 @@ function whatIsLeft(build: Build, lastPush: BackupResult, wayOn: WayOn): string[
 
 const textsIn = (texts: readonly (string | null)[]): string[] => texts.filter((text) => text !== null);
 
-function notCommittedInWords({ worktree, atStop }: Build, wayOn: WayOn): string | null {
-  if (worktree === null || atStop === null) return null;
+function notCommittedInWords({ worktree, atStop, progress }: Build, wayOn: WayOn): string | null {
+  // What the product leaves while QA tests it is nobody's work.
+  if (worktree === null || atStop === null || isQaRun(progress.events)) return null;
   const { notCommitted } = atStop;
   if ('unread' in notCommitted) return filesNotRead(notCommitted.unread, worktree.path, wayOn);
   return notCommitted.length === 0 ? null : filesNotCommitted(notCommitted, worktree.path, wayOn);

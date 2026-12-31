@@ -18,6 +18,14 @@ export async function refresh(ctx: Ctx): Promise<void> {
   Object.assign(ctx, await cardsOn(ctx.board));
 }
 
+// Two lists together: each comes in pages, and a card can fall between two of them.
+export async function listAgain(ctx: Ctx): Promise<void> {
+  const { cards } = ctx;
+  await refresh(ctx);
+  const listed = new Set(ctx.cards.map(({ id }) => id));
+  ctx.cards = [...ctx.cards, ...cards.filter(({ id }) => !listed.has(id))];
+}
+
 // One list can lack a card, and a new card that doesn't block the last QA card would leave its tests as they were.
 export async function lastQaCardOf(ctx: Ctx, initiative: Card): Promise<Card | null> {
   if (qaCardOf(initiative, ctx.cards) === null) await refresh(ctx);

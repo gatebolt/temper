@@ -1,15 +1,15 @@
 import type { Board, Card } from './board.ts';
 import { redact } from './events.ts';
-import { compareWithMain, type FailedCheck } from './githost/checks.ts';
+import { compareWithBase, type FailedCheck } from './githost/checks.ts';
 import type { GitHost } from './githost/github.ts';
 import { commitOf } from './githost/mirror.ts';
 import type { PrRecord, PrStore } from './prs.ts';
 import {
-  notGivenToTeam, pullRequestStopped, pullRequestStoppedUntilMainIsRight,
+  notGivenToTeam, pullRequestStopped, pullRequestStoppedUntilBaseIsRight,
 } from './team/core/decisions/stops.ts';
 import { fenceLongerThanAnyIn } from './team/core/markdown.ts';
 import { cutTo, type NeedsYou } from './team/core/ticket/needs-you.ts';
-import { waitsForMain } from './team/core/ticket/pull-request-story.ts';
+import { waitsForBase } from './team/core/ticket/pull-request-story.ts';
 import { withJsonForms } from './transcripts.ts';
 import type { UpkeepResult } from './upkeep.ts';
 import type { CardSpeaker } from './watch/card-speaker.ts';
@@ -47,12 +47,12 @@ export async function followRedCi({
   rec, card, base, head, board, host, prs, secrets, tell, sendToTeam, blockFor, say,
 }: RedCi): Promise<UpkeepResult> {
   const failed = host.failedChecks(head);
-  const compared = compareWithMain(failed, host.ciFor(failed, commitOf(host.mirror, base)));
+  const compared = compareWithBase(failed, host.ciFor(failed, commitOf(host.mirror, base)));
   if (compared.kind === 'none-failed') return 'waiting';
-  if (compared.kind === 'main-goes-on') {
+  if (compared.kind === 'base-goes-on') {
     // So that checks that pass by then make it ready to merge again.
     prs.update(rec.cardId, { phase: 'ci', noneSeen: 0 });
-    await tell(card, waitsForMain(compared.check.name, base));
+    await tell(card, waitsForBase(compared.check.name, base));
     return 'waiting';
   }
   const withoutSecrets = (text: string) => redact(text, withJsonForms(secrets()));
@@ -63,7 +63,7 @@ export async function followRedCi({
   if (compared.kind === 'fails-too') {
     const { check } = compared;
     await showFailure(endOf(logOf(host, check) ?? `(GitHub has no log of ${check.name})`));
-    await blockFor(pullRequestStoppedUntilMainIsRight(
+    await blockFor(pullRequestStoppedUntilBaseIsRight(
       `The check ${check.name} failed on the pull request ${rec.url}, and it fails on ${base} too, so temper starts no `
       + 'fix.\nThe end of its log is in the comment above.', base));
     say(`${check.name} is red on ${base} too — blocked`);

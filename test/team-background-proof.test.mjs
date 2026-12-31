@@ -53,7 +53,7 @@ async function engineerResult(work, tests = [RUN_TEST]) {
     RESULT,
   ], order));
   return readSessionResult(t.options, order, end, {
-    startCommit, main: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
+    startCommit, base: { atStart: startCommit, now: startCommit }, byOthers: [], reviewed: null, earlierSessionIds: [],
     criteria: ['C1'], designFiles: null, testFiles: [TEST, OTHER_TEST], mustChangeDocs: false, isAfterCodeFinding: false,
   });
 }

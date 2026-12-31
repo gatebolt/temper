@@ -11,9 +11,11 @@ import {
   routeStartedAt,
 } from '../lib/team/core/decisions/built-as.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
-import { A_BUG, DOCS_ONLY, follow, LEFT, oneTask } from './helpers/follow-card.ts';
+import { A_BUG, DOCS_ONLY, follow, LEFT, oneTask, SECOND_TRY } from './helpers/follow-card.ts';
 
-const labelled = (type: string | null, ...labels: string[]) => ({ type, labels });
+const labelled = (type: string | null, ...labels: string[]) => ({ type, labels, description: '' });
+const ASKED = 'Asked on: pull request 44 (comment-1)';
+const ofComment = (type: string | null, description = ASKED) => ({ ...labelled(type, 'docs-only'), description });
 
 for (const [what, card, expected] of [
   ['a Story', labelled('story'), { type: 'story', docsOnly: false }],
@@ -24,6 +26,11 @@ for (const [what, card, expected] of [
   ['a Chore with the label Docs-Only', labelled('chore', 'Docs-Only'), { type: 'chore', docsOnly: false }],
   ['an Improvement with docs-only', labelled('improvement', 'docs-only'), { type: 'improvement', docsOnly: false }],
   ['an Initiative', labelled('initiative'), { type: 'project', docsOnly: false }],
+  ['a QA card', labelled('qa'), { type: 'e2e', docsOnly: false }],
+  ['a card made of a comment', ofComment('improvement'), { type: 'comment', docsOnly: false }],
+  ['one with criteria', ofComment('bug', `${ASKED}\n\n## Acceptance criteria\n`), { type: 'bug', docsOnly: false }],
+  ['one without a type', ofComment(null), null],
+  ['a QA card with the line of such a card', ofComment('qa'), { type: 'e2e', docsOnly: false }],
   ['a Spike', labelled('spike'), null],
   ['an Epic', labelled('epic'), null],
   ['a card with an unknown type', labelled('task'), null],
@@ -37,6 +44,15 @@ for (const [what, card, expected] of [
 test('a Story starts with no event, and a Chore with one that says what it is', () => {
   assert.deepEqual(eventsAtStart(labelled('story')), []);
   assert.deepEqual(eventsAtStart(labelled('chore')), [{ kind: 'built-as', type: 'chore', docsOnly: false }]);
+});
+
+test('only a Bug card that is the second try at a failed test starts with the fix that did not help', () => {
+  const madeFor = (attempt: number) => `Found by: KAN-14: Test it (run ${attempt}, J1)\n\nTry: ${attempt} of 2`;
+  assert.deepEqual(eventsAtStart({ ...labelled('bug'), description: madeFor(2) }), SECOND_TRY);
+  assert.deepEqual(eventsAtStart({ ...labelled('bug'), description: madeFor(1) }), [A_BUG]);
+  assert.deepEqual(eventsAtStart({ ...labelled('bug'), description: 'Try: 2 of 2' }), [A_BUG]);
+  const docs = { ...labelled('chore', 'docs-only'), description: madeFor(2) };
+  assert.deepEqual(eventsAtStart(docs), [DOCS_ONLY]);
 });
 
 test('a card without the event is built as a Story', () => {

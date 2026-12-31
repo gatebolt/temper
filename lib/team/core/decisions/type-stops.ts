@@ -1,14 +1,8 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { builtAs, isOneRoleCard, type Labelled } from './built-as.ts';
-import {
-  BUILD_IT_YOURSELF,
-  buildFromReady,
-  clashChoices,
-  QA_CHOICES,
-  SPIKE_CHOICES,
-  type ClashingType,
-} from './choices.ts';
+import { BUILD_IT_YOURSELF, buildFromReady, clashChoices, SPIKE_CHOICES, type ClashingType } from './choices.ts';
+import type { BuiltAs } from './history.ts';
 import { WAY_ON } from './ways-on.ts';
 
 type BoardCard = Labelled & { isUnderAnotherCard: boolean; column: string };
@@ -27,13 +21,6 @@ const SPIKE: NeedsYou = {
   choices: SPIKE_CHOICES,
 };
 
-const QA_CARD: NeedsYou = {
-  happened:
-    "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
-    "testing a project, on temper's own board.",
-  wayOn: WAY_ON.notBuildable,
-  choices: QA_CHOICES,
-};
 const UNDER_ANOTHER_CARD: NeedsYou = {
   happened:
     'This card is above or below another card that is no Epic or Initiative, ' +
@@ -49,14 +36,13 @@ export function whyNotBuildable(card: BoardCard): NeedsYou | null {
 
 export function typeProblem(card: Labelled): NeedsYou | null {
   if (card.type === 'spike') return SPIKE;
-  if (card.type === 'qa') return QA_CARD;
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
 
-// Null too for a card that typeProblem stops.
+// Null too for a card that typeProblem stops, and for one whose labels change nothing.
 export function clashProblem(card: Labelled): NeedsYou | null {
   const type = builtAs(card)?.type;
-  if (type === undefined || type === 'chore' || type === 'project' || !hasDocsOnly(card)) return null;
+  if (type === undefined || !isClashingType(type) || !hasDocsOnly(card)) return null;
   return {
     happened: `This card has two labels that don't go together. ${MEANS[type]} docs-only means only text may change.`,
     wayOn: WAY_ON.notBuildable,
@@ -79,10 +65,15 @@ export function withoutKnownType(card: Labelled): NeedsYou {
   };
 }
 
+function isClashingType(type: BuiltAs['type']): type is ClashingType {
+  return Object.hasOwn(MEANS, type);
+}
+
 const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);
 
-function columnProblem({ type, column }: BoardCard): NeedsYou | null {
-  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard({ type }))) return null;
+function columnProblem(card: BoardCard): NeedsYou | null {
+  const { column } = card;
+  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard(card))) return null;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,

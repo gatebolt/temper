@@ -48,9 +48,9 @@ export function fillFromGithub(scratch: string, host: GitHost) {
 
 type FoundGates = { gates: string } | { problem: string };
 
-// The Gates: value from the default branch on the host, never the card branch's own: a card can't weaken its gates.
-export const gatesOnMain = (scratch: string, main: string | null): FoundGates =>
-  gatesAt(scratch, `refs/remotes/origin/${main}`, `${main}`);
+// The Gates: value from the base on the host, never the card branch's own: a card can't weaken its gates.
+export const gatesOnBase = (scratch: string, base: string | null): FoundGates =>
+  gatesAt(scratch, `refs/remotes/origin/${base}`, `${base}`);
 
 // `where`: the commit in words, for the problem.
 export function gatesAt(scratch: string, commit: string, where: string): FoundGates {

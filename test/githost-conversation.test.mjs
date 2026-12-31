@@ -161,3 +161,15 @@ test('conversation: a reply posted in the same second as the one before it is re
   });
   assert.equal(promisedComments(conversation.comments(7)), null);
 });
+
+test('conversation: of the pull requests into a branch, those that were merged come with the time of their last change', () => {
+  const into = (number, over) => ({ number, base: 'project/KAN-1-ship-it', state: 'MERGED', updatedAt: at(1), ...over });
+  const merged = Array.from({ length: 101 }, (_, i) => into(i + 1));
+  const { conversation, calls } = conversationWith({}, { prs: [
+    ...merged, into(102, { state: 'CLOSED' }), into(103, { state: 'OPEN' }), into(104, { base: 'main' }), into(105, { updatedAt: at(9) }),
+  ] });
+  const found = conversation.mergedInto('project/KAN-1-ship-it');
+  assert.deepEqual([...found.keys()], [...merged.map(({ number }) => number), 105]);
+  assert.deepEqual([found.get(101), found.get(105)], [at(1), at(9)]);
+  assert.equal(calls().length, 1);
+});

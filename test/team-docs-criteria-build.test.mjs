@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import {
-  commit, DESCRIPTION, engineerOf, FAILS, HANG, planOf, report, TWO_TASKS, writeFile,
+  bash, commit, DESCRIPTION, engineerOf, FAILS, HANG, planOf, report, TRIES_EXPORT, TWO_TASKS, writeFile,
 } from './helpers/build-rig.mjs';
 import { session } from './helpers/fix-sessions.mjs';
 import {
@@ -21,18 +21,19 @@ const plansWith = (text) => session(writeFile(planPath(SLUG), text), commit(plan
 const givesC3 = (what = 'explain the export') =>
   plansWith(`## For the Tech writer\n\n- C3 — README.md — ${what}\n\n${planOf(TASK)}`);
 const DOCS_WRITTEN = session(writeFile('README.md', '# a repo\n\n## Export\n\nPress Export.'), commit('README.md'), report(ANSWERS_C3));
-const qaPasses = (...more) => session(report(0,
-  ['result: fail', 'result: pass'], ['C2 fail', 'C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none'],
+const READS_README = 'cat README.md';
+const qaPasses = (...more) => session(...TRIES_EXPORT, bash(READS_README), report(0,
+  ['result: fail', 'result: pass'], ['- C2 fail', '- C2 pass'], ['screenshots:\n- .scratch/export-csv/qa/c2-split-column.png', 'screenshots: none'],
   ['criteria:\n', ['criteria:', ...more, ''].join('\n')]));
-const C3_FAILS = 'C3 fail — the readme does not say where Export is';
+const C3_FAILS = `C3 fail — ran \`${READS_README}\` — saw no word on where Export is`;
 const SHOT_OF_C3 = `.scratch/${SLUG}/qa/c3-readme.png`;
-const QA_FAILS_C3 = session(writeFile(SHOT_OF_C3, 'png'), report(0,
-  ['C2 fail', 'C2 pass'], ['criteria:\n', `criteria:\n- ${C3_FAILS}\n`], ['.scratch/export-csv/qa/c2-split-column.png', SHOT_OF_C3]));
+const QA_FAILS_C3 = session(...TRIES_EXPORT, bash(READS_README), writeFile(SHOT_OF_C3, 'png'), report(0,
+  ['- C2 fail', '- C2 pass'], ['criteria:\n', `criteria:\n- ${C3_FAILS}\n`], ['.scratch/export-csv/qa/c2-split-column.png', SHOT_OF_C3]));
 const DOCS_FIXED = session(
   writeFile('README.md', '# a repo\n\n## Export\n\nPress Export, above the table.'), commit('README.md'), report(ANSWERS_C3),
 );
 const WITH_DOCS_CRITERION = {
-  'tech-lead card': givesC3(), 'tech-writer card': DOCS_WRITTEN, 'qa card': qaPasses('- C3 pass — the readme explains it'),
+  'tech-lead card': givesC3(), 'tech-writer card': DOCS_WRITTEN, 'qa card': qaPasses(`- C3 pass — ran \`${READS_README}\` — saw how to export`),
 };
 const ENGINEER_FAILS_FIRST = { 'engineer 1': [[FAILS], session(...engineerOf(TASK))] };
 const TEAM_AFTER_FAILURE = TEAM.toSpliced(3, 0, 'engineer 1');

@@ -2,6 +2,7 @@ import type { Card } from './board.ts';
 import { buildQueue } from './build-queue.ts';
 import { criteriaOf } from './team/core/criteria.ts';
 import { clashProblem } from './team/core/decisions/type-stops.ts';
+import { awaitsUnderstanding } from './team/core/project/comment-ticket.ts';
 import { WHAT_YOU_GET, whatYouGetIn } from './team/core/project/last-pull-request.ts';
 import { epicRollUp } from './team/core/project/roll-up.ts';
 import { questionAbout } from './team/core/project/tree-questions.ts';
@@ -59,6 +60,7 @@ function mistakesInTree(cards: Card[]): Wrong[] {
 function ticketsNotReadable(initiative: Card, cards: Card[]): Wrong[] {
   return ticketsBelow(initiative, cards)
     .filter(({ type, column }) => type !== 'spike' && column === COLUMN.ready)
+    .filter((card) => !awaitsUnderstanding(card))
     .flatMap((card) => {
       const criteria = criteriaOf(card.description);
       const happened = clashProblem(card)?.happened ?? ('refused' in criteria ? criteria.refused : null);

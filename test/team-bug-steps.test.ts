@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { rootCauseIn } from '../lib/team/core/decisions/bug-steps.ts';
+import { describe, test } from 'node:test';
+import { lookToWrite, rootCauseIn } from '../lib/team/core/decisions/bug-steps.ts';
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { nextStep, type Step } from '../lib/team/core/decisions/next-step.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import { turnAfter } from '../lib/team/core/decisions/turn-after.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
+import { builtSoFar } from '../lib/team/core/ticket/built-so-far.ts';
 import { turnAfterInWords } from '../lib/team/core/ticket/story-changes.ts';
 import type { Fields } from '../lib/team/core/types.ts';
 import {
@@ -16,11 +17,14 @@ import {
   asksFor,
   commented,
   follow,
+  isPlanned,
+  LOOK,
   nameOf,
   NEEDS_NEW_STRUCTURE,
   NEEDS_README,
   oneTask,
   ROOT_CAUSE,
+  SECOND_TRY,
   stepNamed,
   STILL_R1,
   type Script,
@@ -36,8 +40,7 @@ const FROM_THE_PLAN = follow(oneTask).order.slice(1);
 const followBug = (script: Script = {}, plan: PlanTask[] = oneTask) => follow(plan, script, [A_BUG]);
 
 function stepAfter(events: readonly CardEvent[]): Step {
-  const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-  const progress = { plan: isPlanned ? planWith(oneTask) : null, events };
+  const progress = { plan: isPlanned(events) ? planWith(oneTask) : null, events };
   assertGoesOnTheSame(progress);
   return nextStep(progress);
 }
@@ -158,4 +161,63 @@ test('what comes after the Investigator is not known, as its report says it', ()
     turnAfterInWords({ plan: null, events: investigatorReported(ROOT_CAUSE) }, techLead),
     'the first task of the plan',
   );
+});
+
+describe('the second try at a bug', () => {
+  const ended = (events: readonly CardEvent[]): CardEvent => ({ kind: 'round', ...accepted(roleAfter(events)) });
+  const LOOKED: CardEvent[] = [...SECOND_TRY, ended(SECOND_TRY)];
+
+  test('starts with one look of the Tech lead, whose plan is then its second round', () => {
+    const { order, roleSteps } = follow(oneTask, {}, SECOND_TRY);
+    assert.deepEqual(order, [
+      'tech-lead card r1',
+      'investigator card r1',
+      'tech-lead card r2',
+      ...FROM_THE_PLAN.slice(1),
+    ]);
+    const [look, , plan] = roleSteps;
+    assert.deepEqual(look.note, {
+      from: 'watcher',
+      to: 'tech-lead',
+      about: { role: null, task: 'card', round: 1 },
+      reason: 'fix-did-not-help',
+    });
+    assert.deepEqual(
+      [look.model, look.reason],
+      ['Opus', 'the first fix did not help, so someone senior finds out why'],
+    );
+    assert.deepEqual([plan.note, plan.rootCause], [null, ROOT_CAUSE]);
+  });
+
+  test('goes on with the same look after the answer of the user, and not with a second one', () => {
+    const events: CardEvent[] = [...SECOND_TRY, asks(roleAfter(SECOND_TRY), 'user')];
+    assert.equal(stepAfter(events).kind, 'ask-question');
+    events.push({ kind: 'user-answered', answer: ANSWER, comments: ['m1'] });
+    const look = roleAfter(events);
+    assert.deepEqual([nameOf(look), look.note?.reason], ['tech-lead card r1', 'fix-did-not-help']);
+    assert.equal(answersTo(look).at(-1)?.answer, ANSWER);
+    assert.equal(nameOf(roleAfter([...events, ended(events)])), 'investigator card r1');
+  });
+
+  test('has a look to write from its report until the Investigator has reported', () => {
+    assert.equal(lookToWrite(SECOND_TRY), null);
+    assert.deepEqual(lookToWrite(LOOKED), LOOK);
+    assert.deepEqual(lookToWrite([...LOOKED, asks(roleAfter(LOOKED), 'user')]), LOOK);
+    assert.equal(lookToWrite([...LOOKED, ended(LOOKED)]), null);
+    assert.equal(lookToWrite(followBug().events), null);
+  });
+
+  test('has no plan yet after the look, and the Investigator comes next', () => {
+    assert.equal(turnAfterInWords({ plan: null, events: SECOND_TRY }, roleAfter(SECOND_TRY)), 'the Investigator');
+    assert.equal(builtSoFar({ plan: null, events: LOOKED }), 'Nothing yet.');
+  });
+});
+
+test('at a second try, only the Tech writer is given what docs alone can meet, and not the Tech lead who looks first', () => {
+  const docsCriteria = [{ id: 'C3', file: 'README.md', what: 'explain the export' }];
+  const { roleSteps } = follow(planWith(oneTask, docsCriteria), {}, SECOND_TRY);
+  assert.equal(nameOf(roleSteps[0]), 'tech-lead card r1');
+  const told = roleSteps.filter((step) => step.docsCriteria.length > 0);
+  assert.deepEqual(told.map(nameOf), ['tech-writer card r1']);
+  assert.deepEqual(told[0].docsCriteria, docsCriteria);
 });

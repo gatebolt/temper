@@ -21,6 +21,8 @@ import { onBoard } from './forbidden.ts';
 import { handBackLeftovers } from './assignment.ts';
 import { blockUntyped, openBoards } from './boards.ts';
 import { sendPiecesBack } from './pieces-back.ts';
+import { commentsToTickets } from './comments-to-tickets.ts';
+import { testLateTickets } from './late-tickets.ts';
 import { upkeepAll } from './pr-upkeep.ts';
 import { projectPrs } from './project-prs.ts';
 import { pullRequestsAgain } from './pull-requests-again.ts';
@@ -32,6 +34,7 @@ import { forgetWaysOn, resumeInitiatives } from './initiatives.ts';
 import { dropGoneBlockers } from './gone-blockers.ts';
 import { askAboutTrees } from './project-tree.ts';
 import { settleDesigns } from './settle-designs.ts';
+import { settleRuns } from './settle-runs.ts';
 import { stopIfUpdated } from './version-check.ts';
 import { pausedNow } from './pause.ts';
 import { safetyNetReady } from './safety-net-ready.ts';
@@ -76,7 +79,11 @@ async function settleBoard(o: PullRequestOptions, m: Memo, ctx: Ctx) {
   await followUps(o, ctx);
   await rollUps(o, ctx);
   await refreshIfDirty(ctx);
-  await projectPrs(o, m, ctx);
+  const dealtWith = await commentsToTickets(o, m, ctx);
+  await refreshIfDirty(ctx);
+  await testLateTickets(o, ctx);
+  await refreshIfDirty(ctx);
+  await projectPrs(o, m, ctx, dealtWith);
   await refreshIfDirty(ctx);
   await handBackLeftovers(o, ctx);
 }
@@ -94,6 +101,7 @@ async function getReadyToClaim(
   await eachBoard(async (ctx) => {
     await dropGoneBlockers(o, m, ctx);
     await settleDesigns(o, m, ctx, notToClaim);
+    await settleRuns(o, m, ctx, notToClaim);
     await blockCutOffCards(o, m, ctx, notToClaim);
   });
   if (o.signal?.aborted) return false;

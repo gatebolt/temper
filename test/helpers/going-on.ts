@@ -84,7 +84,7 @@ function doneLines({ role, fields, findings, previous }: DoneHandoff): string[] 
 // A real Architect and Tech lead say where the design and the plan are.
 function withPlanningKey(handoff: DoneHandoff): DoneHandoff {
   const { role, fields } = handoff;
-  if (isDecision(handoff) || fields.comments !== undefined) return handoff;
+  if (isDecision(handoff) || fields.comments !== undefined || fields.differently !== undefined) return handoff;
   if (role === 'architect') return { ...handoff, fields: { ...fields, design: 'design.md', files: '1' } };
   return role === 'tech-lead' ? { ...handoff, fields: { ...fields, plan: 'plan.md' } } : handoff;
 }

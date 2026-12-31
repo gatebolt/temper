@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { GitHost } from './githost/github.ts';
 import { HostError } from './githost/host-error.ts';
 import { MirrorRefusal } from './githost/mirror.ts';
-import { deleteBranch, removeWorktree } from './land.ts';
+import { deleteBranch, removeWorktree } from './clone-worktrees.ts';
 import type { PrRecord } from './prs.ts';
 import { distrustedConfig, safeGit } from './safe-git.ts';
 import { writeJson } from './watch/json-file.ts';

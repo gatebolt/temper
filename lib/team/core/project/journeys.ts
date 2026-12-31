@@ -1,6 +1,7 @@
 // The tests on a QA card, as the user writes them.
 import { FENCE_PLACEHOLDER, sectionsUnder } from '../markdown.ts';
 import type { Refusal } from '../types.ts';
+import { cellsOf, rowOf } from './table.ts';
 
 export type Step = { id: string; do: string; expect: string };
 export type Journey = { id: string; title: string; cards: string[]; start: string; steps: Step[] };
@@ -21,8 +22,8 @@ export const JOURNEYS_EXAMPLE = [
   '| 3    | Run `linkctl stats <code>`            | It prints `clicks: 1`  |',
 ].join('\n');
 
-const COLUMN_NAMES = ['Step', 'Do', 'Expect'];
-const HEADER_ROW = `| ${COLUMN_NAMES.join(' | ')} |`;
+export const JOURNEY_COLUMNS = ['Step', 'Do', 'Expect'];
+const HEADER_ROW = rowOf(JOURNEY_COLUMNS);
 const CARDS = 'Cards:';
 const START = 'Start:';
 const TITLE_LINE = /^###(?!#)/;
@@ -30,7 +31,6 @@ const NUMBERED_TITLE = /^### (J\d+): +(.+)$/;
 const TICKET = /^[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+$/;
 // Kaneo's editor can end a line with a `\`, to keep the next one below it.
 const LINE_END = /[\s\\]+$/;
-const CELL_END = /(?<!\\)\|/;
 const SEPARATOR_CELL = /^:?-+:?$/;
 
 export function journeysOf(description: string): Journey[] | Refusal {
@@ -104,7 +104,7 @@ function readCards(id: string, lines: readonly string[]): string[] | Refusal {
 }
 
 function readSteps(id: string, [header, ...rows]: readonly string[]): Step[] | Refusal {
-  if (header === undefined || cellsOf(header).join() !== COLUMN_NAMES.join()) {
+  if (header === undefined || cellsOf(header).join() !== JOURNEY_COLUMNS.join()) {
     return { refused: `${id} has no table that starts with "${HEADER_ROW}"` };
   }
   const hasSeparator = rows.length > 0 && cellsOf(rows[0]).every((cell) => SEPARATOR_CELL.test(cell));
@@ -121,7 +121,7 @@ function readSteps(id: string, [header, ...rows]: readonly string[]): Step[] | R
 
 function readStep(id: string, number: number, row: string): Step | Refusal {
   const cells = cellsOf(row);
-  if (cells.length !== COLUMN_NAMES.length) {
+  if (cells.length !== JOURNEY_COLUMNS.length) {
     return { refused: `a step has three cells, and a "|" inside a cell is written "\\|": got "${row}"` };
   }
   if (cells[0] !== String(number)) {
@@ -131,15 +131,7 @@ function readStep(id: string, number: number, row: string): Step | Refusal {
   }
   const empty = cells.indexOf('');
   if (empty !== -1) {
-    return { refused: `step ${number} under ${id} has nothing under "${COLUMN_NAMES[empty]}": "${row}"` };
+    return { refused: `step ${number} under ${id} has nothing under "${JOURNEY_COLUMNS[empty]}": "${row}"` };
   }
   return { id: `${id}.${number}`, do: cells[1], expect: cells[2] };
-}
-
-function cellsOf(row: string): string[] {
-  const cells = row
-    .slice(1)
-    .split(CELL_END)
-    .map((cell) => cell.trim().replaceAll('\\|', '|'));
-  return cells.at(-1) === '' ? cells.slice(0, -1) : cells;
 }

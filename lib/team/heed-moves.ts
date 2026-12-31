@@ -32,7 +32,7 @@ export async function heedMoves(build: Build, ctx: Ctx): Promise<void> {
   if (moves.length > 0) {
     const moved = { ...progress, events: [...progress.events, ...moves] };
     const step = nextStep(moved);
-    const stop = round === null ? null : endingFor(step, build, moved);
+    const stop = round === null ? null : endingFor(step, build, moved, ctx);
     // The events come once the role has stopped, as they are about what it did.
     if (stop !== null) build.ending = stop;
     else await tellMoves(build, moved, { moves, round, step });
@@ -40,9 +40,9 @@ export async function heedMoves(build: Build, ctx: Ctx): Promise<void> {
   if (round !== null) await startAfreshFromReady(build, ctx);
 }
 
-function endingFor(step: Step, build: Build, moved: Progress): Ending | null {
+function endingFor(step: Step, build: Build, moved: Progress, ctx: Ctx): Ending | null {
   if (step.kind === 'wait-for-sub-ticket') {
-    return { kind: 'block', needs: askUser(step, build), ...piecesOnCard(build.o, moved) };
+    return { kind: 'block', needs: askUser(step, build, ctx), ...piecesOnCard(build.o, moved) };
   }
   return step.kind === 'drop-piece' ? afresh(step.piece.ticket ?? step.piece.name) : null;
 }

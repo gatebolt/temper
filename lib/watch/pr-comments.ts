@@ -141,10 +141,13 @@ function sayReady({ o, m }: Following, card: Card, all: readonly PrComment[]): v
   queueReply(m, card.id, readyReply(promised, redactedComments(openQuestions(all), o), reader));
 }
 
-function conversationOf({ m, ctx }: Following, { cardId, number }: PrRecord): PolledConversation {
+// `updatedAt` must be from before the comments are read, so that one that comes in between is found at the next poll.
+export function conversationOf(
+  { m, ctx }: Pick<Following, 'm' | 'ctx'>,
+  { cardId, number }: Pick<PrRecord, 'cardId' | 'number'>,
+  updatedAt = ctx.host.conversation.updatedAt(number),
+): PolledConversation {
   const { conversation } = ctx.host;
-  // Before the comments, so that one that comes in between is found at the next poll.
-  const updatedAt = conversation.updatedAt(number);
   const before = m.conversationsRead.get(cardId);
   const isSame = before?.updatedAt === updatedAt;
   return {

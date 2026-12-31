@@ -112,7 +112,7 @@ describe('a card that was being built when temper was killed', { concurrency: 1 
     assert.equal(count(t.comment('s', 'STATUS'), ARCHITECT_FOUND), 1, t.comment('s', 'STATUS'));
     for (const title of ['STATUS', 'PROGRESS']) {
       const [older, newest] = t.comments('s').filter((text) => text.includes(`**${title}**`));
-      assert.match(older, /^This part is from another computer\. The newest is below\.$/m);
+      assert.match(older, /^This part is from an earlier run\. The newest is below\.$/m);
       assert.doesNotMatch(older, /at work since|is at work\./);
       assert.match(newest, /at work since|is at work\./);
     }

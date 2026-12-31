@@ -9,10 +9,12 @@ import type { RoleOrder } from './card-types.ts';
 import { changesDuringRun } from './changes-during-run.ts';
 import { handoffPathFor, sourceCopiesDir } from './core/card-files.ts';
 import type { CommitRange } from './core/decisions/history.ts';
-import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type Run } from './core/check-proof.ts';
+import { failedGates, isRunOf, proofProblem } from './core/check-proof.ts';
+import type { Changes, Evidence, Run } from './core/evidence.ts';
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { mayHaveOldTests } from './core/note.ts';
+import { screenshotsOf } from './core/roles/qa.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type {
   CommandProof,
@@ -26,23 +28,24 @@ import type {
   UnacceptedReport,
 } from './core/types.ts';
 import {
-  changedByCardAndMain,
+  changedByCardAndBase,
   changesOfRole,
-  mainChangesNotTaken,
+  baseChangesNotTaken,
   ownChanges,
-  type MainInBranch,
+  type BaseInBranch,
 } from './own-changes.ts';
 import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
+import { screenshotsThatDoNotCount } from './screenshots-on-disk.ts';
 import { readSessionLog } from './session-log.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
 
-type ReviewedWork = CommitRange & { main: MainInBranch };
+type ReviewedWork = CommitRange & { base: BaseInBranch };
 
 export type RoundFacts = {
   // The worktree held exactly this commit when the round started, apart from .scratch/ and ignored files.
   startCommit: string;
-  main: MainInBranch;
+  base: BaseInBranch;
   byOthers: readonly CommitRange[]; // while the round was paused, oldest first
   reviewed: ReviewedWork | null;
   earlierSessionIds: readonly string[]; // oldest first
@@ -55,7 +58,7 @@ export type RoundFacts = {
 
 export type ResultOptions = Pick<Options, 'paths' | 'home' | 'env' | 'secrets'>;
 type Session = { options: ResultOptions; invocation: Invocation; worktree: string; round: RoundFacts };
-type FilesOfRound = Pick<HandoffFacts, 'changedFiles' | 'committedFiles' | 'changedByCardAndMain'>;
+type FilesOfRound = Pick<HandoffFacts, 'changedFiles' | 'committedFiles' | 'changedByCardAndBase'>;
 type ProvenHandoff = DoneHandoff | StuckHandoff;
 type ProofOfTry = Pick<Evidence, 'runs' | 'skills' | 'whyRunsWereLost' | 'whySkillsWereLost'>;
 
@@ -151,18 +154,18 @@ function readCommittedHandoff(session: Session): Handoff | Refusal | null {
 }
 
 function filesOf({ worktree, round }: Session): FilesOfRound {
-  const { startCommit, main, byOthers, reviewed } = round;
-  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, main, byOthers));
+  const { startCommit, base, byOthers, reviewed } = round;
+  const committedFiles = namesOf(ownChanges(worktree, { from: startCommit, to: 'HEAD' }, base, byOthers));
   return {
     changedFiles: reviewed === null ? committedFiles : filesToReview(worktree, reviewed),
     committedFiles,
     // Only a merge made in this round leaves files to solve.
-    changedByCardAndMain: main.now === main.atStart ? [] : changedByCardAndMain(worktree, startCommit, main),
+    changedByCardAndBase: base.now === base.atStart ? [] : changedByCardAndBase(worktree, startCommit, base),
   };
 }
 
-function filesToReview(worktree: string, { main, ...range }: ReviewedWork): string[] {
-  return [...namesOf(ownChanges(worktree, range, main)), ...mainChangesNotTaken(worktree, range.to, main)];
+function filesToReview(worktree: string, { base, ...range }: ReviewedWork): string[] {
+  return [...namesOf(ownChanges(worktree, range, base)), ...baseChangesNotTaken(worktree, range.to, base)];
 }
 
 function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round }: Session): string | null {
@@ -180,10 +183,12 @@ function problemWithSources(handoff: DoneHandoff, { invocation, worktree, round 
 function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session): Evidence {
   const { options, invocation, worktree, round } = session;
   const ownRuns = runsIn(log, invocation.sessionId, handoff, session);
+  const screenshots = handoff.kind === 'done' ? screenshotsOf(handoff) : [];
   const earlierTries = round.earlierSessionIds.map((id) => readEarlierTry(id, handoff, session));
   return {
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
+    ...screenshotsThatDoNotCount(worktree, round.startCommit, screenshots),
     testFiles: round.testFiles,
     testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
@@ -252,10 +257,10 @@ function runOf(
 }
 
 function changesAround(tree: string, { invocation, worktree, round }: Session): Changes {
-  const { startCommit, main, byOthers } = round;
+  const { startCommit, base, byOthers } = round;
   // Sent to solve a conflict, a role is told that what it solves counts as changed code.
   const changesSince = invocation.note?.reason === 'conflict' ? ownChanges : changesOfRole;
-  const sinceStart = changesSince(worktree, { from: startCommit, to: tree }, main, byOthers);
+  const sinceStart = changesSince(worktree, { from: startCommit, to: tree }, base, byOthers);
   const untilCommit = changesBetween(worktree, tree, 'HEAD');
   const added = namesOf(sinceStart.filter(({ status }) => status === 'A'));
   const gone = namesOf(untilCommit.filter(({ status }) => status === 'D'));

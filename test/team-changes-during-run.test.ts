@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { before, test } from 'node:test';
 import { changesDuringRun } from '../lib/team/changes-during-run.ts';
-import type { ChangesDuringRun } from '../lib/team/core/check-proof.ts';
+import type { ChangesDuringRun } from '../lib/team/core/evidence.ts';
 import { readSnapshots, saveSnapshot, type Snapshot } from '../lib/team/worktree-snapshots.ts';
 // @ts-expect-error plain JavaScript
 import { makeRepo } from './helpers/git-fixture.mjs';

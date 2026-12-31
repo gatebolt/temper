@@ -163,7 +163,7 @@ test('an unknown cost is named, and the total becomes a least amount', () => {
     { at: at(10, 9), text: 'Tech lead stopped.', cost: 'unknown' },
   ];
   const text = onlyText('STATUS', storyWith({ steps }));
-  assert.match(text, /^- 10:09 Tech lead stopped\. cost unknown$/m);
+  assert.match(text, /^- 10:09 Tech lead stopped\. \(cost unknown\)$/m);
   assert.match(text, /^\*\*Cost so far:\*\* at least \$0\.36$/m);
 });
 
@@ -192,7 +192,7 @@ test('a time on a later day than the start carries its date', () => {
 test('NOTES gives each note in full, and says when a role got none', () => {
   const notes = [
     { at: at(10, 2), to: 'the Architect', text: null, links: [START_MESSAGE] },
-    { at: at(10, 14), to: 'QA', text: 'about: the whole card\nQA level: 1', links: [START_MESSAGE] },
+    { at: at(10, 14), to: 'QA', text: 'about: the whole card\nLanding failed:', links: [START_MESSAGE] },
   ];
   const text = onlyText('NOTES', storyWith({ notes }));
   assert.ok(
@@ -204,7 +204,7 @@ test('NOTES gives each note in full, and says when a role got none', () => {
         '10:14, to QA:',
         '```text',
         'about: the whole card',
-        'QA level: 1',
+        'Landing failed:',
         '```',
         'Attached: [start message](https://kaneo.test/start)',
       ].join('\n'),

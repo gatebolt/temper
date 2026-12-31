@@ -1,4 +1,4 @@
-import { asPlainText, FENCE_PLACEHOLDER, LIST_MARKER, sectionsUnder } from '../markdown.ts';
+import { asPlainLine, FENCE_PLACEHOLDER, LIST_MARKER, sectionsUnder } from '../markdown.ts';
 import { inertOnGithub } from '../ticket/review-record.ts';
 
 // `card`: its finished link.
@@ -14,7 +14,6 @@ export type ProjectFacts = {
 
 export const WHAT_YOU_GET = '## What you get';
 const NO_SECTION = 'The Initiative has no "What you get" section';
-const STARTS_A_BLOCK = /^[#>~|+=-]/;
 const LONGEST_REMARK = 500;
 // GitHub takes 65,536 characters for the whole text.
 const LONGEST_REMARKS = 40_000;
@@ -57,7 +56,7 @@ function ticketRow({ card, pullRequest, isTested }: ProjectTicket): string {
 }
 
 function listItem(text: string): string {
-  return `- ${inertOnGithub(asPlainText(text).replace(STARTS_A_BLOCK, '\\$&'))}`;
+  return `- ${inertOnGithub(asPlainLine(text))}`;
 }
 
 function remarkItems(remarks: readonly string[]): string[] {

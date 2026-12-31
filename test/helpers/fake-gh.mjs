@@ -109,7 +109,13 @@ else if (a === 'api') {
   };
   const numbered = () => state.prs.find((x) => x.number === Number(route[1]));
   // A pull request's comments, reviews and lineComments are as GitHub gives them.
-  if (route[0] === 'pulls' && route[2] === 'reviews') inBarePages(numbered().reviews ?? []);
+  if (route[0] === 'pulls' && route.length === 1) {
+    const query = new URLSearchParams(b.split('?')[1]);
+    const isWanted = (p) => (p.state === 'OPEN') === ((query.get('state') ?? 'open') === 'open')
+      && p.base === (query.get('base') ?? p.base);
+    inBarePages(state.prs.filter(isWanted).map((p) => ({ number: p.number, state: p.state === 'OPEN' ? 'open' : 'closed',
+      merged_at: p.state === 'MERGED' ? '2026-12-26T10:00:00Z' : null, updated_at: p.updatedAt ?? '2026-12-26T10:00:00Z' })));
+  } else if (route[0] === 'pulls' && route[2] === 'reviews') inBarePages(numbered().reviews ?? []);
   else if (route[0] === 'pulls' && route[2] === 'comments') {
     // GitHub says line 1 of a comment on a whole file.
     inBarePages((numbered().lineComments ?? []).map((c) => (

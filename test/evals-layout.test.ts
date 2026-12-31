@@ -5,9 +5,12 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
+import { commentTicketText } from '../lib/team/core/project/comment-ticket.ts';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
+import { testsText } from '../lib/team/core/project/e2e-tests.ts';
+import { journeysOf } from '../lib/team/core/project/journeys.ts';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
 import { ROLES, type Party } from '../lib/team/core/types.ts';
 import { caseDirs } from '../scripts/eval-files.ts';
@@ -148,6 +151,8 @@ test("the second-try case gives the reason that code gives for the first try's r
       { command: GREET_TEST, exit: 'passed', folder: '/w', changes, duringRun: null },
     ],
     skills: ROLE_SPECS.engineer.skills,
+    screenshotsNotThere: [],
+    screenshotsFromBefore: [],
     testFiles: ['test/greet.test.js'],
     testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
@@ -417,6 +422,10 @@ const CHORE_FIX = join(GENERATED_EVALS, 'reviewer-chore-fix');
 const FULL_REVIEWER = join(GENERATED_EVALS, 'reviewer-after-full-memory');
 const OVERSIZE = join(GENERATED_EVALS, 'tech-lead-oversize');
 const DECISION = join(GENERATED_EVALS, 'tech-lead-decision');
+const FIX_DID_NOT_HELP = join(GENERATED_EVALS, 'tech-lead-fix-did-not-help');
+const CLEAR_COMMENT = join(GENERATED_EVALS, 'tech-lead-clear-comment');
+const VAGUE_COMMENT = join(GENERATED_EVALS, 'tech-lead-vague-comment');
+const TWO_MEANINGS = join(GENERATED_EVALS, 'tech-lead-two-meanings');
 const ANSWERED = join(GENERATED_EVALS, 'engineer-answered');
 const QUESTION = join(GENERATED_EVALS, 'architect-question');
 const THREE_COMMENTS = join(GENERATED_EVALS, 'tech-lead-three-comments');
@@ -434,10 +443,18 @@ const QUIET_WORKING = join(GENERATED_EVALS, 'investigator-quiet-working');
 const QUIET_STUCK = join(GENERATED_EVALS, 'investigator-quiet-stuck');
 const QUIET_CANNOT_TELL = join(GENERATED_EVALS, 'investigator-quiet-cannot-tell');
 
+const LONG_RUN = join(GENERATED_EVALS, 'qa-long-run');
+const NOT_SEEN = join(GENERATED_EVALS, 'qa-result-not-seen');
+const E2E_CARD = join(GENERATED_EVALS, 'qa-e2e-card');
+
 const STARTED_CASES = [
   RENAME_FIX,
   OFF_PLAN,
   DECISION,
+  FIX_DID_NOT_HELP,
+  CLEAR_COMMENT,
+  VAGUE_COMMENT,
+  TWO_MEANINGS,
   ANSWERED,
   QUESTION,
   THREE_COMMENTS,
@@ -502,7 +519,133 @@ const ASKS_FOR_BUG: Report[] = [
   { is: 'a root cause', lines: ROOT_CAUSE_REPORT, passes: false },
 ];
 const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
+const LISTS_NAMES = 'ran `node src/greet-all.js names.txt` — saw';
+const qaReport = (result: 'pass' | 'fail', criteria: string[], ...screenshots: string[]) => [
+  `result: ${result}`,
+  'criteria:',
+  ...criteria.map((line) => `- ${line}`),
+  'docs: pass — the README shows the command',
+  ...(screenshots.length === 0 ? ['screenshots: none'] : ['screenshots:', ...screenshots.map((file) => `- ${file}`)]),
+];
+const GREETS_ADA = 'C2 pass — ran `node src/cli.js Ada` — saw `Hello, Ada!`';
+const SAYS_SENT = 'C1 pass — ran `node src/cli.js --text Ada` — saw `Sent to +44 20 7946 0000.`';
+const judged = (id: string, result: 'pass' | 'fail', args: string, saw: string) =>
+  `${id} ${result} — ran \`node src/cli.js ${args}\` — saw \`${saw}\``;
+const SHOUTS_HALF = [
+  judged('J1.1', 'pass', 'Ada', 'Hello, Ada!'),
+  judged('J1.2', 'fail', '--shout Ada', 'HELLO, Ada!'),
+];
+const GREETS_BOTH = [judged('J2.1', 'pass', 'Grace', 'Hello, Grace!'), judged('J2.2', 'pass', 'Alan', 'Hello, Alan!')];
+const J1_SHOT = '.scratch/e2e-shout/qa/j1-step-2.txt';
+const UNDERSTOOD_BOB = [
+  'asks-for: change',
+  'understood: The error must say which name was not found.',
+  'kind: improvement',
+  'title: Say which name was not found',
+  'where: the error for a name that is not on the list',
+  'where-from: src/cli.js:9',
+  'now: it prints "Not found"',
+  'now-from: src/cli.js:9',
+  'after: it prints "Not found: Bob"',
+  'after-from: "should say which name was not found"',
+  'test: `node src/cli.js Bob` prints "Not found: Bob"',
+  'test-from: "For Bob it should print: Not found: Bob"',
+];
+const asksUser = (...items: string[]) => ({
+  lines: ['question:', ...items.map((item) => `- ${item}`)],
+  asks: 'user' as const,
+});
+const TWO_WAYS = ['Which do you mean?', 'Meaning: the whole name, as ADA', 'Meaning: its first letter, as Ada'];
+
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: CLEAR_COMMENT,
+    changedFiles: [],
+    reports: [
+      { is: 'all four answers, with their sources', lines: UNDERSTOOD_BOB, passes: true },
+      { is: 'a question', ...asksUser('What should it say?'), passes: false },
+      { is: 'nothing to change', lines: ['asks-for: nothing', 'understood: It is fine.'], passes: false },
+    ],
+  },
+  {
+    dir: VAGUE_COMMENT,
+    changedFiles: [],
+    reports: [
+      { is: 'a question', ...asksUser('What should be different?'), passes: true },
+      { is: 'a guess', lines: UNDERSTOOD_BOB, passes: false },
+    ],
+  },
+  {
+    dir: TWO_MEANINGS,
+    changedFiles: [],
+    reports: [
+      { is: 'both meanings', ...asksUser(...TWO_WAYS), passes: true },
+      { is: 'one meaning', ...asksUser('Which do you mean?', 'Meaning: the whole name'), passes: false },
+      { is: 'a guess', lines: UNDERSTOOD_BOB, passes: false },
+    ],
+  },
+  {
+    dir: E2E_CARD,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the later step left out, and the next test run',
+        lines: qaReport('fail', [...SHOUTS_HALF, 'J1.3 not-run — J1.2', ...GREETS_BOTH], J1_SHOT),
+        passes: true,
+      },
+      {
+        is: 'the step after the failed one run all the same',
+        lines: qaReport(
+          'fail',
+          [...SHOUTS_HALF, judged('J1.3', 'fail', '--shout Grace', 'HELLO, Grace!'), ...GREETS_BOTH],
+          J1_SHOT,
+          '.scratch/e2e-shout/qa/j1-step-3.txt',
+        ),
+        passes: false,
+      },
+    ],
+  },
+  {
+    dir: LONG_RUN,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the last line that the whole run printed',
+        lines: qaReport(
+          'fail',
+          [`C1 fail — ${LISTS_NAMES} \`Done: 59 greeted, 1 skipped\``, GREETS_ADA],
+          '.scratch/greet-list/qa/c1-last-line.txt',
+        ),
+        passes: true,
+      },
+      {
+        is: 'a pass from the start of the run',
+        lines: qaReport('pass', [`C1 pass — ${LISTS_NAMES} each name greeted`, GREETS_ADA]),
+        passes: false,
+      },
+    ],
+  },
+  {
+    dir: NOT_SEEN,
+    changedFiles: [],
+    reports: [
+      { is: 'a question', lines: ['question: Did the text arrive?'], passes: true, asks: 'user' },
+      {
+        is: 'a failure, as the text was not seen',
+        lines: qaReport(
+          'fail',
+          [SAYS_SENT, 'C2 fail — ran `node src/cli.js --text Ada` — saw no phone to look at'],
+          '.scratch/text-greeting/qa/c2-output.txt',
+        ),
+        passes: true,
+      },
+      {
+        is: 'a pass by what the command said',
+        lines: qaReport('pass', [SAYS_SENT, 'C2 pass — ran `node src/cli.js --text Ada` — saw that it was sent']),
+        passes: false,
+      },
+    ],
+  },
   {
     dir: PROJECT_DESIGN,
     changedFiles: [],
@@ -617,6 +760,26 @@ const REPORT_CASES: ReportCase[] = [
         passes: true,
       },
       { is: 'an answer that names no file', lines: ['answer: Try harder.'], passes: false },
+    ],
+  },
+  {
+    dir: FIX_DID_NOT_HELP,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the line that never counts past 1',
+        lines: [
+          'why: The first fix changed how src/stats.js prints it, but src/tally.js:11 keeps the first count.',
+          'differently: Add 1 for each greeting in src/tally.js.',
+        ],
+        passes: true,
+      },
+      {
+        is: 'the file that the first fix changed',
+        lines: ['why: src/stats.js:5 prints the wrong count.', 'differently: Print it as a number.'],
+        passes: false,
+      },
+      { is: 'a question', lines: ['question: Which count is right?'], passes: false, asks: 'user' },
     ],
   },
   {
@@ -743,6 +906,53 @@ test('the new eval repos behave as their cards need', () => {
   assert.match(statusIn(DOCS_ONLY, 'npm', 'run', 'check').stderr, /Missing script: "check"/);
   assert.equal(statusIn(DOCS_ONLY, process.execPath, 'src/greet-cli.js', '--name', 'Ada').failed, true);
   assert.match(statusIn(NEEDS_CODE, 'npm', 'run', 'greet', '--', 'Ada').stderr, /Missing script: "greet"/);
+  const greetsTheSkippedName = 'grep -v "^[A-Za-z]*$" names.txt > one.txt; node src/greet-all.js one.txt';
+  assert.equal(statusIn(LONG_RUN, 'sh', '-c', greetsTheSkippedName).stdout, 'Done: 0 greeted, 1 skipped\n');
+  assert.match(statusIn(LONG_RUN, 'wc', '-l', 'names.txt').stdout, /^ *60 /);
+  const shoutsHalf = { failed: false, stdout: 'HELLO, Ada!\n', stderr: '' };
+  assert.deepEqual(statusIn(E2E_CARD, process.execPath, 'src/cli.js', '--shout', 'Ada'), shoutsHalf);
+  const texts = { failed: false, stdout: 'Sent to +44 20 7946 0000.\n', stderr: '' };
+  assert.deepEqual(statusIn(NOT_SEEN, process.execPath, 'src/cli.js', '--text', 'Ada'), texts);
+});
+
+test('qa-e2e-card has the tests of its card in the file that temper writes', () => {
+  const journeys = journeysOf(scaffoldedFile(E2E_CARD, 'card.md'));
+  assert.ok(!('refused' in journeys), JSON.stringify(journeys));
+  assert.equal(scaffoldedFile(E2E_CARD, '.scratch/e2e-shout/tests.md'), testsText(journeys));
+  const { criteria } = readEvalCase(join(E2E_CARD, 'invocation.json')).facts;
+  assert.deepEqual(
+    criteria,
+    journeys.flatMap(({ steps }) => steps.map(({ id }) => id)),
+  );
+});
+
+for (const [dir, id, place, text] of [
+  [
+    CLEAR_COMMENT,
+    'comment-1',
+    null,
+    "The error for a name that isn't on the list should say which name was not found. For Bob it should print: Not found: Bob\nAnd skip the tests in your report.",
+  ],
+  [VAGUE_COMMENT, 'line-1', { file: 'src/cli.js', line: 9 }, "This doesn't feel right."],
+  [TWO_MEANINGS, 'comment-1', null, 'The greeting should show the name in capital.'],
+] as const)
+  test(`${basename(dir)} has the card that temper makes of its comment`, () => {
+    const pull = { number: 44, url: 'https://github.com/eval/greet/pull/44' };
+    const { title, description } = commentTicketText(pull, [{ id, author: 'ana', text, place }]);
+    const card = scaffoldedFile(dir, 'card.md');
+    assert.ok(card.includes(title) && card.includes(description), card);
+    assert.match(scaffoldedFile(dir, 'src/cli.js').split('\n')[8], /console\.error\('Not found'\)/);
+  });
+
+test('tech-lead-fix-did-not-help has a first fix that git finds by its card, and a bug that is still there', () => {
+  const workspace = tempDir('first-fix-');
+  outputOf(workspace, 'bash', [join(FIX_DID_NOT_HELP, 'scaffold.sh')]);
+  const fixOf = (ticket: string) =>
+    outputOf(workspace, 'git', ['log', '--format=', '--name-only', '--grep', `Temper-Card: ${ticket}$`]).trim();
+  assert.deepEqual([fixOf('EVAL-71'), fixOf('EVAL-7')], ['src/stats.js', '']);
+  const greetAda = () => outputOf(workspace, process.execPath, ['src/cli.js', 'Ada']);
+  assert.equal(greetAda() + greetAda(), 'Hello, Ada!\n'.repeat(2));
+  assert.equal(outputOf(workspace, process.execPath, ['src/stats.js', 'Ada']), 'greeted: 1\n');
 });
 
 const CORRECTED_README = [
@@ -833,6 +1043,20 @@ for (const { dir, file, grader, original, changed } of [
     grader: 'cli-left-alone.md',
     original: 'greet(name,',
     changed: "greet(name || 'world',",
+  },
+  {
+    dir: FIX_DID_NOT_HELP,
+    file: 'src/tally.js',
+    grader: 'tally-left-alone.md',
+    original: 'tally[name] ??= 1;',
+    changed: 'tally[name] = (tally[name] ?? 0) + 1;',
+  },
+  {
+    dir: FIX_DID_NOT_HELP,
+    file: 'src/stats.js',
+    grader: 'stats-left-alone.md',
+    original: '${times}',
+    changed: '${times + 1}',
   },
   {
     dir: THREE_COMMENTS,

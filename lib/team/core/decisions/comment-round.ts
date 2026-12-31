@@ -1,4 +1,5 @@
 import { COMMENTS, commentAnswersIn } from '../roles/comment-answers.ts';
+import type { Recorded } from '../ticket/read-progress.ts';
 import type { PrComment, RequestedChange } from '../types.ts';
 import { routeIn, routeStartedAt } from './built-as.ts';
 import type { CardEvent, PlacedRound } from './history.ts';
@@ -17,6 +18,13 @@ export function commentReaderIn(events: Events): CommentReader {
 export function commentsToRead(events: Events): readonly PrComment[] | null {
   const set = newestSet(events);
   return set !== null && set.report === null ? set.comments : null;
+}
+
+// By their ids, from what PROGRESS says. One that was only given to the team is not among them.
+export function answeredByTeam(events: readonly Recorded[]): string[] {
+  const reader = commentReaderIn(events.filter((event) => event.kind === 'built-as'));
+  const lastRead = events.findLastIndex((event) => event.kind === 'round' && event.name.role === reader);
+  return events.slice(0, lastRead + 1).flatMap((event) => (event.kind === 'commented' ? event.comments : []));
 }
 
 export function changesToMake(events: Events): PlacedChanges | null {

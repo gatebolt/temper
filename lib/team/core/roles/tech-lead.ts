@@ -14,6 +14,7 @@ import type {
 } from '../types.ts';
 import { ANSWER, withAnswer } from './answer.ts';
 import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
+import { changeHandoff, COMMENT_FACTS, KEYS_ON_COMMENT, nothingHandoff } from './comment-understanding.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -37,6 +38,19 @@ export const SPLIT_INTO: KeyRule = {
   valueFormat: COUNT,
 };
 
+export const WHY_NO_HELP: KeyRule = {
+  key: 'why',
+  meaning: 'what the first fix changed, with a file and line, and why it did not help',
+  shape: 'value',
+  required: true,
+};
+export const DIFFERENTLY: KeyRule = {
+  key: 'differently',
+  meaning: 'what this fix does differently',
+  shape: 'value',
+  required: true,
+};
+
 const KEYS_ON_FULL_MEMORY: readonly KeyRule[] = [ANSWER, ...planKeys(true), SPLIT_INTO];
 
 function planKeys(required: KeyRule['required']): KeyRule[] {
@@ -46,8 +60,10 @@ function planKeys(required: KeyRule['required']): KeyRule[] {
   ];
 }
 
-function keys({ note, retryNotes }: RoleContext): readonly KeyRule[] {
+function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
+  if (cardType === 'comment') return KEYS_ON_COMMENT;
   if (note?.reason === 'changes-requested') return [COMMENTS];
+  if (note?.reason === 'fix-did-not-help') return [WHY_NO_HELP, DIFFERENTLY];
   if (note?.reason === 'memory-full') return KEYS_ON_FULL_MEMORY;
   return withAnswer(isOnSplitCard({ note, retryNotes }) ? KEYS_ON_SPLIT_CARD : KEYS, note);
 }
@@ -217,6 +233,24 @@ const pieceHandoff = [
   '',
 ].join('\n');
 
+const fixDidNotHelp: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'fix-did-not-help',
+};
+
+const lookHandoff = [
+  'from: tech-lead',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Found why a quote is still lost: the first fix came after the place that drops it.',
+  'why: The first fix doubles quotes at lib/export/rows.ts:8, but quoteField has dropped them before, at lib/export/csv.ts:12.',
+  'differently: Double each quote in quoteField in lib/export/csv.ts, before the field is wrapped.',
+  'done',
+  '',
+].join('\n');
+
 export const techLead: RoleSpec = {
   role: 'tech-lead',
   skills: [],
@@ -232,5 +266,13 @@ export const techLead: RoleSpec = {
     { text: commentsHandoff, facts: { ...planFacts, note: commentsNote }, task: 'card', round: 2 },
     { text: splitTaskHandoff, facts: { ...planFacts, note: fullMemory }, task: 'card', round: 2 },
     { text: pieceHandoff, facts: { ...planFacts, note: nextPiece }, task: 'card', round: 2 },
+    {
+      text: lookHandoff,
+      facts: { ...planFacts, cardType: 'bug', designFiles: null, note: fixDidNotHelp },
+      task: 'card',
+      round: 1,
+    },
+    { text: changeHandoff, facts: COMMENT_FACTS, task: 'card', round: 1 },
+    { text: nothingHandoff, facts: COMMENT_FACTS, task: 'card', round: 1 },
   ],
 };

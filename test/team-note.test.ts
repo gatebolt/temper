@@ -29,7 +29,7 @@ for (const note of [
   { ...header, reason: 'review-blocking', task: 2, round: 1, findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'check-blocking', findings: [finding, { ...finding, id: 'R4' }] },
   { ...header, reason: 'docs-blocking', findings: [finding, { ...finding, id: 'R4' }] },
-  { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail'], findings: [finding, { ...finding, id: 'R4' }] },
+  { ...header, reason: 'qa-failed', failures: ['docs: fail'], findings: [finding, { ...finding, id: 'R4' }] },
 ] satisfies Note[]) {
   test(`findingIdsOf: a ${note.reason} note gives its finding ids in order`, () => {
     assert.deepEqual(findingIdsOf(note), ['R1', 'R4']);
@@ -40,6 +40,7 @@ for (const note of [
   null,
   { ...header, reason: 'question', questions: ['which port?'] },
   { ...header, reason: 'root-cause' },
+  { ...header, reason: 'fix-did-not-help' },
   {
     ...header,
     reason: 'decision-needed',
@@ -85,16 +86,15 @@ const texts: readonly [string, Note, string][] = [
     {
       ...header,
       reason: 'qa-failed',
-      level: 2,
       failures: ['C1 fail — empty file', 'the docs name no flag'],
       findings: [],
     },
-    `QA level 2 failed:\n${headerText}\nfailures:\n- C1 fail — empty file\n- the docs name no flag`,
+    `QA failed:\n${headerText}\nfailures:\n- C1 fail — empty file\n- the docs name no flag`,
   ],
   [
     "a qa-failed note with its reader's own findings",
-    { ...header, reason: 'qa-failed', level: 2, failures: ['the docs name no flag'], findings: [blocking, minor] },
-    `QA level 2 failed:\n${headerText}\nfailures:\n- the docs name no flag\nfindings:\n${findingLines}`,
+    { ...header, reason: 'qa-failed', failures: ['the docs name no flag'], findings: [blocking, minor] },
+    `QA failed:\n${headerText}\nfailures:\n- the docs name no flag\nfindings:\n${findingLines}`,
   ],
   [
     'a check-blocking note',
@@ -178,7 +178,6 @@ const texts: readonly [string, Note, string][] = [
     },
     'Changes requested:\nfrom: tech-lead\nto: engineer\nabout: the whole card, round 1\ncomments:\n- P1 by junayed on lib/a.ts:12\n  comment: The button should say "Download"\n  Please.\n  decided: the button\'s text becomes "Download"',
   ],
-  ['a qa-level note', { ...header, reason: 'qa-level', level: 3 }, `QA level: 3\n${headerText}`],
   [
     'a wip-saved note',
     { ...header, reason: 'wip-saved', commit: '4f1c2ab' },
@@ -195,6 +194,11 @@ const texts: readonly [string, Note, string][] = [
     `Memory full:\n${headerText}\nsize: unknown\ncommits: none`,
   ],
   ['a root-cause note', { ...header, reason: 'root-cause' }, `Root cause:\n${headerText}`],
+  [
+    'a note about a fix that did not help',
+    { ...header, reason: 'fix-did-not-help' },
+    `The first fix did not help:\n${headerText}`,
+  ],
   [
     'an investigate note',
     { ...header, reason: 'investigate', problem: 'the typecheck gate fails on every card' },
@@ -585,7 +589,7 @@ test('a reason over many lines stays in its own line', () => {
 const replyFacts: HandoffFacts = {
   ...STORY_FACTS,
   committedFiles: [],
-  changedByCardAndMain: [],
+  changedByCardAndBase: [],
   note: reviewNote,
   reviewRange: '9b2e0d1..4f1c2ab',
 };

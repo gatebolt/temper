@@ -131,7 +131,7 @@ test('a Merge title is left alone but gets trailers, and no TEMPER_CARD leaves a
 });
 
 test('prTitle maps each card type', () => {
-  const t = (type, title, ...labels) => prTitle({ type, labels, ticket: 'KAN-2', title });
+  const t = (type, title, ...labels) => prTitle({ type, labels, description: '', ticket: 'KAN-2', title });
   assert.equal(t('story', 'Add Thing'), 'feat(KAN-2): add Thing');
   assert.equal(t('bug', 'Fix it'), 'fix(KAN-2): fix it');
   assert.equal(t('chore', 'Tidy'), 'refactor(KAN-2): tidy');
@@ -141,7 +141,7 @@ test('prTitle maps each card type', () => {
   assert.equal(t('spike', 'Look'), 'chore(KAN-2): look');
   assert.equal(t('epic', 'Big'), 'feat(KAN-2): big');
   assert.equal(t('initiative', 'API v2'), 'feat(KAN-2): API v2');
-  assert.equal(cardType({ type: 'bug', labels: [] }), 'fix');
+  assert.equal(cardType({ type: 'bug', labels: [], description: '' }), 'fix');
   assert.deepEqual(scopeTitle('nope', 'K-1').ok, false);
 });
 

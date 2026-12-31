@@ -18,11 +18,13 @@ export function branchesOnGithub(repo: ClonedRepo): string[] {
 // A run without a pull request has a branch only in the clone, and the project branch has the Initiative's number too.
 export function branchNamesOfCard(
   repo: ClonedRepo,
-  { ticket, type }: Pick<Card, 'ticket' | 'type'>,
+  card: Pick<Card, 'ticket' | 'type' | 'description'>,
 ): { inClone: string[]; onGithub: string[] } {
-  if (isOneRoleCard({ type })) return { inClone: ticketBranches(repo.clone, ticket).filter(isRunBranch), onGithub: [] };
+  const { ticket } = card;
+  const all = ticketBranches(repo.clone, ticket);
+  if (isOneRoleCard(card)) return { inClone: all.filter(isRunBranch), onGithub: [] };
   const onGithub = branchesOnGithub(repo).filter((branch) => isTicketBranch(branch, ticket));
-  return { inClone: ticketBranches(repo.clone, ticket), onGithub };
+  return { inClone: all.filter((branch) => !isRunBranch(branch)), onGithub };
 }
 
 export function fetchNewestBase(on: OnBase): string {

@@ -743,9 +743,10 @@ every round, also while a card is being built.
   card that goes on after your answer or a move to Ready. All of them wait for the card
   being built.
   A card found In Progress that temper neither builds nor holds, as after a restart or
-  when you drag a new card there, goes to Blocked first. Two go on by themselves: a stopped
-  card that was moved there, by you or by temper, and had not started again, and a card that
-  the team had finished. Move a card that went to Blocked to Ready, and temper
+  when you drag a new card there, goes to Blocked first. Some go on by themselves: a stopped
+  card that was moved there, by you or by temper, and had not started again, a card that
+  the team had finished, and a QA card or a ticket from a comment whose result was on
+  the card already. Move a card that went to Blocked to Ready, and temper
   [goes on where it stopped](#after-a-restart-or-a-crash), or builds a new card.
 - **Acting as AI Snr Dev.** The watcher won't start without a working bot login,
   and never falls back to your key. It skips any board where the bot doesn't have
@@ -792,8 +793,9 @@ into one pull request for all its cards. A card's type decides who works on it:
 | Card | Who works on it, in order |
 |---|---|
 | Story, Improvement or Chore | [the whole team](#the-team), starting with the Architect |
-| Bug | the Investigator, who finds the cause. Then the Tech lead and everyone after. The Architect works before the Tech lead only when the fix changes the structure |
+| Bug | the Investigator, who finds the cause. Then the Tech lead and everyone after. The Architect works before the Tech lead only when the fix changes the structure. When a first fix didn't help [a test of a project](#how-a-project-is-tested), the Tech lead starts, and finds out why |
 | Chore with the label `docs-only` | [the Tech writer, then the Check](#docs-only-chores) |
+| QA card | [QA, which runs the e2e tests on the card](#how-a-project-is-tested) |
 
 The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, and
 [splits a card that is too big](#when-a-card-is-too-big).
@@ -802,7 +804,8 @@ The team also [fixes what goes wrong](#when-something-goes-wrong) on the way, an
   from it, and the Engineer turns it into the first failing test. The Investigator asks you
   when it can't make the bug happen, or when the docs or the tests show that the behaviour is
   intended. The card then lists what it tried. Answer, and it tries again. When it isn't a bug
-  after all, move the card to Done, and close its draft pull request if there is one.
+  after all, move the card to Done, and close its draft pull request if there is one. When a test of a
+  QA card led to it, put that test right first.
 - **A Chore** changes no behaviour, so its tests pass before the first change and after the last.
 
 Once temper has started a card, it goes on as the type it was started as, also when you change
@@ -813,18 +816,15 @@ temper doesn't build these:
 
 - **A Spike** goes to Blocked until TEMPER-154, research cards. The card says what you can do
   until then.
-- **A QA card** goes to Blocked until the second part of TEMPER-110, testing a project. You run its
-  tests yourself until then.
 - **A card with no `type:` label** is never built. One in Ready goes to Blocked, and
   the card says to give it a label.
 - **An Epic that is not directly under an Initiative** goes to Blocked with its cards unbuilt. The
   card asks you to put it under one.
 
-TEMPER-110 and the other numbers like it in these docs are cards on temper's own board,
+TEMPER-154 and the other number like it in these docs are cards on temper's own board,
 which you can't open. Each is work on temper that isn't done yet:
 
 - TEMPER-1: a sandbox for the team's sessions
-- TEMPER-110: its second part, testing a project
 - TEMPER-154: research cards, so that a Spike gets its answer
 
 A card is built only when all of these are there:
@@ -854,8 +854,8 @@ You plan a project with [`/temper:project`](#an-initiative-tree). One "go" then 
  The last ticket of an Epic is Done ──► the Epic's QA card: its e2e tests
   ▼
  Everything else is Done ──► the last QA card: all e2e tests again
-  ▼
- One last pull request to main ──► you merge it
+  ▼                          a test fails: a Bug card, a fix, and the tests again
+ One last pull request to main ──► you merge it, or comment: a ticket, and the tests again
 ```
 
 | Card | What it does |
@@ -865,10 +865,6 @@ You plan a project with [`/temper:project`](#an-initiative-tree). One "go" then 
 | Story, Improvement, Bug, Chore | A ticket. The same people build it as [a single card](#what-temper-builds-today) |
 | QA card, `type:qa` | Tests the tickets of its Epic together. An Epic with one ticket has none |
 | The last QA card | Directly under the Initiative. Stands for the tests of every Epic, run once more at the end |
-
-**For now, you run the tests.** temper can't run a QA card until the second part of TEMPER-110,
-testing a project. The card goes to Blocked when its turn comes. Do its steps on the project
-branch, then move it to Done. On the last QA card, do the steps of every Epic's QA card again.
 
 **The project branch** is `project/<ticket>-<slug>`, made from main. Each ticket starts from it, so
 it has the work of the tickets before it. Where these docs say main, read the project branch for a
@@ -891,28 +887,190 @@ settles it. temper never merges anything into main.
 
 | Where | When |
 |---|---|
-| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
+| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open or be made ready, comments on it can't be read, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
 | Epic | It has no cards, or it is not directly under an Initiative |
-| QA card | temper can't read its tests, or it isn't linked to all that it tests. For now also when its turn has come |
-| Ticket | As on any card. Also when it can't follow the project's design |
+| QA card | temper can't read its tests, or it isn't linked to all that it tests. QA has a question. A test [fails for the third time](#how-a-project-is-tested) |
+| Ticket | As on any card. Also when it can't follow the project's design, or when [your comment](#comment-on-a-projects-pull-request) isn't clear |
 
 Two kinds of small pull requests wait in In Review instead, for you to merge into the project
 branch: one with a comment on it that is still open, and one that changes what Claude Code loads,
 in `.claude/` or `.mcp.json`. In a repo without a [QA file](#set-up-a-repo), the first ticket writes
 that file, so you merge one near the start. A change of `.claude/temper.md` doesn't wait for you.
 
-**The last pull request** opens when every card of the project is Done. It says what you get, and
-lists each ticket with its small pull request, the bugs fixed on the way and what the reviews left
-open.
+**The last pull request** opens when every card of the project is Done. It says what you get and
+whether all e2e tests passed, and lists each ticket with its small pull request, the bugs fixed on
+the way and what the reviews left open.
 
 - The Initiative moves to In Review once GitHub's checks are green, or once two looks have found
   none. Merge the pull request, and it moves to Done. Close it, and it moves to Backlog.
-- temper doesn't read comments on it yet. For a change, make a card in Ready under the Initiative.
+- For a change, [comment on it](#comment-on-a-projects-pull-request): temper makes a ticket of your
+  comment. Or make a card in Ready under the Initiative yourself.
 - While a card of the project is not Done, the pull request is a draft, where your GitHub plan has
-  drafts, and the Initiative is in In Progress. So it is after a new card of yours, when main
-  doesn't go together with the project, or after red checks. For red checks temper makes a Bug
-  card. After that card, or the Chore for main, the last QA card has its turn again. After a card
-  of yours it doesn't: to have the tests run again, move the last QA card back to Ready.
+  drafts, and the Initiative is in In Progress. So it is after a comment or a new card of yours,
+  when main doesn't go together with the project, or after red checks. For red checks temper makes
+  a Bug card. After each of these the last QA card runs all e2e tests again, but not after a comment
+  that asks for no change. When you moved that card to Done yourself, it stays there after your
+  comment or your card: move it to Ready to have the tests run.
+
+#### How a project is tested
+
+When the other cards of an Epic are Done, QA runs the tests on the Epic's QA card, on a fresh
+checkout of the project branch. It goes by the tests, your [QA file](#set-up-a-repo) and the docs,
+and not by the design or the plan. It does each step in full, however long that takes: one command
+may run for up to 3 hours. When a step fails, QA leaves out the later steps of that test. What it
+didn't see is never a pass. The last QA card runs the tests of every Epic again, and then its own.
+
+Each run is a new comment on the QA card. The screenshots are attached to the card's REPORTS comment:
+
+```markdown
+## Run 1: failed
+
+| Test | Result | Failed at | Expected | Saw | Bug card |
+|---|---|---|---|---|---|
+| J1: A click is counted | fail | step 3 | It prints `clicks: 1` | It printed `clicks: 0` | [KAN-19: Bug: A click is counted fails at step 3](https://kaneo.example.com/dashboard/workspace/w1/project/p1/task/t19) |
+| J2: A deleted link is gone | pass |  |  |  |  |
+
+Tested: commit 4f2a91c, 30 December 2026, 14:05 UTC
+Screenshots: j1-step-3.png
+```
+
+- **All tests pass.** The card moves to Done. When a ticket was added meanwhile, the card moves to
+  Ready instead, and tests again after that ticket.
+- **A test fails.** Each failed test gets a Bug card of its own, and wrong docs get a docs-only
+  Chore. The Bug card has what the terminal printed, when QA saved it. temper starts on them without
+  asking you. The QA card waits in Ready, and then runs all its tests again.
+- **The same test fails again.** It gets a second Bug card. The Tech lead first finds out why the
+  first fix didn't help, and temper writes that on the card. For docs there is a second Chore,
+  without that look.
+- **It fails a third time.** The QA card goes to Blocked and names both cards that were made
+  for it. Your `Answer:` stands on the next one. Or fix it on the project branch yourself, or change the
+  test when that is what is wrong, and move the QA card to Ready. Each of these gives the test two new
+  tries. Or move the card to Done, and temper goes on although the test failed.
+
+When you stop temper while QA tests, or it restarts, the QA card goes to Blocked. Move it to Ready, and
+it runs all its tests again.
+
+<details>
+<summary>A Bug card that temper makes</summary>
+
+~~~markdown
+Found by: [KAN-14: QA: e2e test of Short links](https://kaneo.example.com/dashboard/workspace/w1/project/p1/task/t14) (run 1, J1)
+
+Try: 1 of 2
+
+## Steps to reproduce
+
+### J1: A click is counted
+
+Start: the app is running, with no links in it
+
+| Step | Do | Expect |
+|---|---|---|
+| J1.1 | Run `linkctl add https://example.com` | It prints a short code |
+| J1.2 | Open the short link in a browser | example.com opens |
+| J1.3 | Run `linkctl stats <code>` | It prints `clicks: 1` |
+
+## Expected
+
+```text
+It prints `clicks: 1`
+```
+
+## What happened
+
+```text
+It printed `clicks: 0`
+```
+
+## Evidence
+
+Tested: commit 4f2a91c, 30 December 2026, 14:05 UTC
+
+Screenshots: `j1-step-3.png`
+
+QA's whole report of this run is in the REPORTS comment of the card above.
+
+## Earlier tries
+
+none
+
+## Acceptance criteria
+
+- [ ] C1: J1 passes from step 1 to the last step
+~~~
+
+</details>
+
+#### Comment on a project's pull request
+
+On the project's last pull request, and on a small one that is merged, temper makes a ticket of what
+you write. On a small one that is still open,
+[the team of that ticket](#comment-on-a-finished-pull-request) reads it.
+
+Say these three things in plain words, and temper seldom has to ask:
+
+1. **Where:** the page, the command or the message. A comment on a line of code says it already.
+2. **What happens now.** temper can often find this in the code.
+3. **What should happen after.** Only you can say this. temper takes it from your words and never
+   guesses it.
+
+Before anything is built, the Tech lead reads your comment and the code. The ticket then says what
+temper understood, where each part comes from, and how it will be tested. For example:
+
+```markdown
+Asked on: pull request 44 (comment-2101234567)
+
+https://github.com/acme/links/pull/44
+
+You asked:
+
+> ```text
+> The error for a wrong link should say which link was wrong.
+> ```
+
+We understood: The error must name the link that the user typed.
+
+Where: the error for a wrong link (src/errors.ts:12)
+
+Now: "Link not found" (src/errors.ts:12)
+
+After: "Link not found: abc123" ("should say which link was wrong")
+
+## Acceptance criteria
+
+- [ ] C1: opening the unknown link abc123 shows "Link not found: abc123"
+```
+
+The team then builds it like every other ticket, as an Improvement, a Bug or a docs-only Chore, and
+the last QA card runs all e2e tests again.
+
+When something is missing, or your comment can mean two things, nothing is built. The ticket goes to
+Blocked and asks you. **Answer on the ticket, not on GitHub:** write a comment there that starts with
+`Answer:`. A new comment on GitHub becomes a ticket of its own. When there are two to four meanings,
+you pick one by its letter, as in `Answer: B`.
+
+temper replies on the pull request, below a quote of your comment and with a link to the ticket:
+
+| The reply | When |
+|---|---|
+| `🔧 temper: I made KAN-21 of this. The Tech lead reads it first, and I say here what we understood. Don't merge yet.` | The ticket is made |
+| `🔧 temper: We understood: The error must name the link that the user typed. The team builds it on KAN-21. Is that wrong? Say so in a new comment. Don't merge yet.` | Your comment is clear |
+| `🔧 temper: before anything is built, I need an answer from you: What should be different in the error for a wrong link? Answer on KAN-21. A new comment here becomes a ticket of its own.` | It isn't clear |
+| `🔧 temper: KAN-21 is in the project now. All e2e tests run again before this is ready to merge.` | The change is made |
+| `🔧 temper: KAN-21 is Done, and nothing was changed for it. You only say thanks.` | Nothing had to change |
+
+There is a reply too when the ticket has stopped and needs you, and when the last QA card stays in
+Done because you moved it there.
+
+- **Whose comments count.** Those of people with write access to the repo, and not those of bots.
+- **Comments left together are one ticket,** up to 20. temper looks every 30 to 60 seconds. To leave
+  several at once, send them as one GitHub review.
+- **An edit isn't read** once temper has read the comment. Write a new one.
+- **Before you merge,** wait until temper has replied to each comment that its ticket is in the project,
+  or that nothing was changed, and the Initiative is back in In Review. Until then the change is
+  missing or not tested. Nobody reads a comment after the last pull request is merged. When you merge a small one before its team has made a change that it
+  promised, that change is lost: comment again.
+- **While the Initiative is `Paused`,** or in Blocked or Backlog, comments wait.
 
 #### Docs-only Chores
 
@@ -920,7 +1078,7 @@ Give a Chore the label `docs-only` when only text has to change. You add it by h
 before you move the card to Ready: once the whole team has started, the label comes too late. So
 when `/temper:project` asks whether to move the card to Ready, say no, add the label, and then move
 the card yourself. Only in an Initiative tree does `/temper:project` add it, on the cards that write
-docs. The watcher never puts the label on a card or takes it off. `/temper:setup` makes it when it
+docs. The watcher puts it only on the Chores that it makes itself in a project, and never takes it off. `/temper:setup` makes it when it
 links a board. If your workspace doesn't have it yet, make one with exactly that name.
 
 - **Who works on it.** The Tech writer makes the change. temper merges the newest main and takes
@@ -959,14 +1117,18 @@ Improvement or a Chore:
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs, and meets the criteria that the plan gives them.
 5. temper merges the newest main into the branch.
-6. QA tries the product against each criterion.
+6. QA tries the product against each criterion. For each one it names what it ran and what
+   it saw, and temper checks in the session's log that it ran.
 7. temper takes the run's `.scratch/` files out of the branch.
 8. Check judges the whole branch, gates included.
 9. temper lands the card: it runs the gates in a fresh clone, pushes the branch and
    marks the pull request ready.
 
 On a Bug, the Investigator works before all of these, and step 1 is there only when the fix
-changes the structure. A docs-only Chore has steps 4, 5, 7, 8 and 9.
+changes the structure. On the second Bug card for [a test of a project](#how-a-project-is-tested),
+the Tech lead looks before the Investigator. On a ticket made of
+[your comment](#comment-on-a-projects-pull-request), the Tech lead reads the comment first. A
+docs-only Chore has steps 4, 5, 7, 8 and 9.
 
 The roles hand over in files committed under `.scratch/`. New commits are pushed at the
 watcher's next round, 30 to 60 seconds later. The first push opens a draft pull request.
@@ -1082,6 +1244,8 @@ first time:
 | The Check blocks | the Engineer | the Reviewer, QA, the Check | the 2nd time in a row |
 | Landing, CI or a conflict with main | the Engineer | the Reviewer, QA, the Check, landing | the 2nd time in a row |
 
+A test that fails on a QA card gets [a card of its own](#how-a-project-is-tested) instead.
+
 On a [docs-only Chore](#docs-only-chores) nobody senior decides, so you are asked instead:
 
 | What went wrong | Who fixes it | Who then looks again | When you are asked |
@@ -1144,10 +1308,15 @@ task, the size and the limit, the commit with the saved work, what temper did, a
 The result is `not known yet` until the role has finished, its task is split, or its memory is
 full again.
 
+On a QA card, each run of the tests is [a comment of its own](#how-a-project-is-tested).
+
 A long comment goes on in further parts. Each time the card stops and waits for you,
 temper writes a new comment, [**NEEDS YOU**](#when-a-card-stops).
 
 #### Comment on a finished pull request
+
+This is about the pull request of a single card, and a project's small one while it is open. On the
+others of a project, your comment [becomes a ticket](#comment-on-a-projects-pull-request).
 
 Write what you want in plain words: a comment on the pull request, a comment on a line, or a
 review with a text. No fixed word is needed. temper brings the card back to In Progress at
@@ -1256,6 +1425,8 @@ These stop a card:
   5 points, or a fix still fails [after somebody senior decided](#when-something-goes-wrong). On a
   docs-only Chore: the Check, landing, CI or a merge with main fails for the 2nd time in a row, or a
   change in code is needed.
+- **A QA card:** a test [fails for the third time](#how-a-project-is-tested).
+- **A ticket from a comment:** temper [can't tell what you want](#comment-on-a-projects-pull-request).
 - **A sub-ticket:** you put the part that is being built on hold, only parts on hold are left, or
   you took out parts until no criterion is left to test.
 - **A push:** GitHub refuses it, as when somebody else pushed to the branch. This can
@@ -1838,7 +2009,7 @@ flowchart TD
     ready(["You answer Move it to Ready now?"]):::you
     pgrill["The grill, in numbered rounds<br/>draft cards appear in Backlog"]:::temper
     go(["You answer Go? once<br/>the tree moves to Ready"]):::you
-    watch["The watcher builds the card or the whole tree<br/>and blocks a Spike or a QA card for now"]:::temper
+    watch["The watcher builds the card or the whole tree<br/>and blocks a Spike for now"]:::temper
 
     pre --> init --> kind
     kind -- one card --> tgrill --> card --> ready --> watch
@@ -1900,7 +2071,7 @@ flowchart TD
 | Branch | `feat/[<ticket>-]<slug>` | `fix/[<ticket>-]<slug>` | `refactor/[<ticket>-]<slug>` | the one you're in | none of its own | `feat/<ticket>-<slug>` | `project/<ticket>-<slug>`, and `feat/<ticket>-<slug>` for each ticket |
 | You type a command | `/to-spec` | — | — | — | — | — | — |
 | Last question | okay the task list | end of the grill | end of the grill | the intent | what to remove | Move it to Ready now? | Go? |
-| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; no Spikes until TEMPER-154, research cards | the watcher's team, ticket by ticket; the QA cards by you until the second part of TEMPER-110, testing a project |
+| Built by | Superpowers' build loop | `systematic-debugging` | temper, inline | nothing | nothing | the watcher's team, unattended; no Spikes until TEMPER-154, research cards | the watcher's team, ticket by ticket, and QA for the QA cards |
 | Review seats | 5 | 6 | 6 | 6 | 0 | a Reviewer per task, then Check | as one card, for each ticket |
 | Fixes return to the gates | yes | yes | yes | no | no | yes | yes |
 | Ends in | a pull request | a pull request | a pull request | a verdict | removed worktrees and branches, local only | a pull request | one pull request for the whole project |
@@ -2113,7 +2284,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 58 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 65 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2122,7 +2293,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 174 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 195 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

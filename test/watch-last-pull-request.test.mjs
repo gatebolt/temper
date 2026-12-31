@@ -9,6 +9,7 @@ import {
   callsToGh, DESIGN, finishedProject, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, projectAtItsEnd, push,
   recordOf, restart, REVIEW_RECORD, setPullRequest,
 } from './helpers/finished-project.mjs';
+import { fails, finishMadeCards, passes, pollUntil, script, untilWaiting } from './helpers/qa-card.mjs';
 import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 import { filesAt, pullRequests } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, git, leaveOut, MIN, ROOT } from './helpers/watch-setup.mjs';
@@ -61,9 +62,52 @@ test('the last QA card is Done: one pull request into main, and In Review once i
   setPullRequest(t, 1, { checks: ['pass'] });
   await poll(t);
   assert.equal(t.columnNow('init'), 'In Review');
-  assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. temper does not read comments on this pull request yet: ` +
-    'for a change, make a card in Ready under this Initiative'));
+  assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. For a change, comment on it: ` +
+    'temper makes a ticket of your comment'));
   assert.deepEqual(t.calls(), []);
+});
+
+describe('what the last pull request says about the tests of the last QA card', () => {
+  const projectWithTests = async (qa) => {
+    const t = await projectAtItsEnd();
+    push(t, { 'clicks.txt': 'clicks: 1\n' }, PROJECT);
+    script(t, { 'KAN-3 qa card': qa(t) });
+    await t.move('lastQa', 'Ready');
+    return t;
+  };
+  const saysOf = async (t) => {
+    await pollUntil(t, () => pullRequests(t).length === 1, 'the pull request');
+    return /^Whole app tested: (.*)$/m.exec(pullRequests(t)[0].body)[1];
+  };
+  const lastQaCard = (t) => linkTo(t, 'lastQa', 'KAN-3', 'Test the project');
+
+  test('they passed', async () => {
+    const t = await projectWithTests(passes);
+    assert.equal(await saysOf(t), `passed, 1 of 1 tests (${lastQaCard(t)})`);
+  });
+
+  test('they failed, and the user moved the card to Done', async () => {
+    const t = await projectWithTests((one) => fails(one, { slug: 'kan-3-test-the-project' }));
+    await untilWaiting(t, 1, 'lastQa');
+    await t.move('lastQa', 'Done');
+    await finishMadeCards(t);
+    assert.equal(await saysOf(t), `not by temper: ${lastQaCard(t)} was moved to Done by hand, after run 1: failed`);
+  });
+
+  test('they passed, and the user moved the card away and to Done again', async () => {
+    const t = await projectAtItsEnd();
+    push(t, { 'clicks.txt': 'clicks: 1\n' }, PROJECT);
+    script(t, { 'KAN-3 qa card': passes(t) });
+    const host = t.hosts['o/app'];
+    const { openPr } = host;
+    host.openPr = () => { throw new HostError(new Error('not now')); };
+    await t.move('lastQa', 'Ready');
+    await pollUntil(t, () => t.columnNow('lastQa') === 'Done', 'the run');
+    await t.move('lastQa', 'Backlog');
+    await t.move('lastQa', 'Done');
+    host.openPr = openPr;
+    assert.equal(await saysOf(t), `not by temper: ${lastQaCard(t)} was moved to Done by hand, after run 1: passed`);
+  });
 });
 
 test('its tickets stand in the order of their numbers, whether in an Epic or directly under the Initiative', async () => {
@@ -75,6 +119,21 @@ test('its tickets stand in the order of their numbers, whether in an Epic or dir
   ] });
   const [{ body }] = pullRequests(t);
   assert.deepEqual([...body.matchAll(/^\| \[(KAN-\d+):/gm)].map(([, ticket]) => ticket), ['KAN-2', 'KAN-5', 'KAN-6']);
+});
+
+test('only a Bug card whose fix was merged counts as fixed', async () => {
+  const bug = (key, run, pullRequest, record = '') => ({
+    key, type: 'bug', parent: 'init', column: 'Done', title: `Bug ${key}`,
+    description: `${pullRequest === null ? '' : `PR: https://github.com/o/app/pull/${pullRequest}\n\n`}Found by: KAN-3: Test the project (run ${run}, J1)\n\nTry: 1 of 2\n\n${record}`,
+  });
+  const t = await finishedProject({ cards: [
+    bug('merged', 1, 51), bug('noFix', 2, null), bug('openDraft', 3, 52), bug('notMerged', 4, 53, REVIEW_RECORD), bug('closed', 5, 54, REVIEW_RECORD),
+  ] });
+  const small = (number, state, draft = false) => ({ number, state, draft, head: `fix/${number}`, base: PROJECT, checks: [], comments: [], url: `https://github.com/o/app/pull/${number}` });
+  t.setGh({ prs: [small(51, 'MERGED'), small(52, 'OPEN', true), small(53, 'OPEN'), small(54, 'CLOSED')] });
+  await poll(t);
+  const { body } = pullRequests(t).find(({ base }) => base === 'main');
+  assert.equal(/^Bugs found and fixed on the way: .*$/m.exec(body)[0], `Bugs found and fixed on the way: 1 (${linkTo(t, 'merged', 'KAN-4', 'Bug merged')})`);
 });
 
 test("secrets on the cards don't reach the pull request, and a docs-only ticket is not called tested", async () => {

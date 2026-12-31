@@ -162,6 +162,32 @@ for (const [what, lines, reason] of [
   });
 }
 
+const DID_NOT_HELP: Note = {
+  from: 'watcher',
+  to: 'tech-lead',
+  about: { role: null, task: 'card', round: 1 },
+  reason: 'fix-did-not-help',
+};
+
+test('Tech lead: a look at a fix that did not help gives why and what to do differently, and no plan', () => {
+  const look = (...lines: string[]) =>
+    readHandoff('card.tech-lead.r1.s1.md', handoff(...startLines('tech-lead'), ...lines), {
+      ...facts,
+      note: DID_NOT_HELP,
+    });
+  const WHY = 'why: lib/a.ts:3 counts one click';
+  const DIFFERENTLY = 'differently: count each click there';
+  const read = look(WHY, DIFFERENTLY);
+  assert.ok('fields' in read, JSON.stringify(read));
+  assert.deepEqual(read.fields, { why: 'lib/a.ts:3 counts one click', differently: 'count each click there' });
+  assert.deepEqual(look(WHY), {
+    refused: 'tech-lead handoff: differently is missing, expected "differently: <value>"',
+  });
+  assert.deepEqual(look(WHY, DIFFERENTLY, PLAN), {
+    refused: 'tech-lead handoff: unknown key plan; the keys are why, differently',
+  });
+});
+
 const aComment = (n: number) => ({ n, author: 'ana', text: `comment ${n}`, place: null, decided: null });
 const COMMENTS: Note = {
   from: 'user',

@@ -90,11 +90,11 @@ describe("the Architect of a ticket and the project's design", () => {
 
   function designedTicket(base = PROJECT, onProject = {}) {
     const t = ticketOn(base, { onProject: { ...withDesign.onProject, ...onProject } });
-    const mainAtStart = t.worktree.baseInBranch();
+    const baseAtStart = t.worktree.baseInBranch();
     commitFiles(t.worktree.path, { [OWN_DESIGN]: OWN_TEXT });
     const card = { slug: NAMES.slug, projectDesign: projectDesignFor(t.on, t.worktree) };
     const read = (fields = { design: OWN_DESIGN }, role = 'architect') =>
-      readPlanning(card, { step: { note: null }, mainAtStart }, { role, fields }, { plan: null, events: [] }, t.worktree);
+      readPlanning(card, { step: { note: null }, baseAtStart }, { role, fields }, { plan: null, events: [] }, t.worktree);
     return { ...t, read };
   }
 

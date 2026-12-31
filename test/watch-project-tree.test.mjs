@@ -440,11 +440,12 @@ describe('how a project goes on', () => {
     assert.deepEqual([t.columnNow('b'), isTakenUp(t, 'c'), t.columnNow('init')], ['Ready', true, 'In Progress']);
   });
 
-  test('a QA card is refused, and Done by hand it brings on its Epic and the next one in the same poll', async () => {
-    const t = await setup({ cards: projectWith({ a: DONE, b: DONE, lastQa: LAST }, secondEpic({ blockedBy: ['epic'] })) });
+  test('a QA card that is Done by hand brings on its Epic and the next one in the same poll', async () => {
+    const t = await setup({
+      cards: projectWith({ a: DONE, b: DONE, qa: { column: 'Backlog' }, lastQa: LAST }, secondEpic({ blockedBy: ['epic'] })),
+    });
     await polls(t, 2);
-    assert.deepEqual([t.columnNow('qa'), t.columnNow('epic'), t.columnNow('c')], ['Blocked', 'In Progress', 'Ready']);
-    assert.match(t.needsYou('qa')[0], /temper can't run a QA card yet/);
+    assert.deepEqual([t.columnNow('qa'), t.columnNow('epic'), t.columnNow('c')], ['Backlog', 'In Progress', 'Ready']);
     await t.move('qa', 'Done');
     await polls(t, 1);
     assert.deepEqual([t.columnNow('epic'), isTakenUp(t, 'c')], ['Done', true]);

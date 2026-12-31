@@ -18,7 +18,7 @@ for (const [phase, words] of [
   [{ kind: 'ended', role: ENDED }, 'temper is saving what the Engineer did'],
   [{ kind: 'saving', role: ENDED }, 'temper is saving what the Engineer did'],
   [{ kind: 'installing' }, 'temper is installing the packages'],
-  [{ kind: 'asking-main' }, 'temper is running the gates on main'],
+  [{ kind: 'asking-base' }, 'temper is running the gates on main'],
   [{ kind: 'making-card' }, 'temper is making a new card'],
   [{ kind: 'making-sub-tickets' }, 'temper is making the sub-tickets'],
   [{ kind: 'between' }, 'temper is between two steps'],

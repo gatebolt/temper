@@ -6,26 +6,26 @@ import type { CommitRange } from './core/decisions/history.ts';
 import { mergedTree } from './merged-tree.ts';
 import { changesBetween, type FileChange } from './worktree-snapshots.ts';
 
-// The newest main commit in the branch: at the start of the work, and at its end.
-export type MainInBranch = { atStart: string; now: string };
+// The newest commit of the base in the branch: at the start of the work, and at its end.
+export type BaseInBranch = { atStart: string; now: string };
 
 // `byOthers` are the commits that others made in between, oldest first. A file that both they and the role changed is the
 // role's own.
 export function ownChanges(
   worktree: string,
   { from, to }: CommitRange,
-  main: MainInBranch,
+  base: BaseInBranch,
   byOthers: readonly CommitRange[] = [],
 ): FileChange[] {
   const changes = changesBetween(worktree, from, to);
-  const unlikeMainAtStart = filesChanged(worktree, main.atStart, from);
-  const unlikeMainNow = filesChanged(worktree, main.now, to);
-  const notFromMain = changes.filter(({ file }) => unlikeMainAtStart.has(file) || unlikeMainNow.has(file));
-  if (byOthers.length === 0) return notFromMain;
+  const unlikeBaseAtStart = filesChanged(worktree, base.atStart, from);
+  const unlikeBaseNow = filesChanged(worktree, base.now, to);
+  const notFromBase = changes.filter(({ file }) => unlikeBaseAtStart.has(file) || unlikeBaseNow.has(file));
+  if (byOthers.length === 0) return notFromBase;
   const byRole = new Set(
     rangesBetween({ from, to }, byOthers).flatMap((range) => [...filesChanged(worktree, range.from, range.to)]),
   );
-  return notFromMain.filter(({ file }) => byRole.has(file));
+  return notFromBase.filter(({ file }) => byRole.has(file));
 }
 
 function rangesBetween({ from, to }: CommitRange, byOthers: readonly CommitRange[]): CommitRange[] {
@@ -35,30 +35,30 @@ function rangesBetween({ from, to }: CommitRange, byOthers: readonly CommitRange
 
 type OwnMerge = CommitRange & { merged: string };
 
-// `ownChanges` without what the role's own merges of main brought. A file that the card had changed before is like
+// `ownChanges` without what the role's own merges of the base brought. A file that the card had changed before is like
 // neither side after such a merge, so `ownChanges` alone takes it for the role's work.
 export function changesOfRole(
   worktree: string,
   { from, to }: CommitRange,
-  main: MainInBranch,
+  base: BaseInBranch,
   byOthers: readonly CommitRange[],
 ): FileChange[] {
   const ownMerges = rangesBetween({ from, to: 'HEAD' }, byOthers).map((range) =>
-    mergesOfMain(worktree, range, main.now),
+    mergesOfBase(worktree, range, base.now),
   );
   const notByRole = ownMerges.flatMap((merges, i) => [...merges, ...byOthers.slice(i, i + 1)]);
-  const besideMerges = ownChanges(worktree, { from, to }, main, notByRole).map(({ file }) => file);
+  const besideMerges = ownChanges(worktree, { from, to }, base, notByRole).map(({ file }) => file);
   const byRole = new Set([...besideMerges, ...ownMerges.flat().flatMap((merge) => addedToMerge(worktree, merge))]);
-  return ownChanges(worktree, { from, to }, main, byOthers).filter(({ file }) => byRole.has(file));
+  return ownChanges(worktree, { from, to }, base, byOthers).filter(({ file }) => byRole.has(file));
 }
 
-function mergesOfMain(worktree: string, { from, to }: CommitRange, main: string): OwnMerge[] {
+function mergesOfBase(worktree: string, { from, to }: CommitRange, base: string): OwnMerge[] {
   const args = ['--first-parent', '--merges', '--parents', '--reverse', to, `^${from}`];
   return runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split(' '))
-    .filter(([, , merged]) => isIn(worktree, merged, main))
+    .filter(([, , merged]) => isIn(worktree, merged, base))
     .map(([merge, before, merged]) => ({ from: before, to: merge, merged }));
 }
 
@@ -90,44 +90,45 @@ function inEmptyRepo<T>(worktree: string, look: (repo: string) => T): T {
 
 type ToUndo = { own: string[]; shared: string[] };
 
-// The files that changed in that range outside `toKeep`. `shared` are those that changed in `toKeep` or on main too, so
-// that putting them back would lose more than the unfinished work.
+// The files that changed in that range outside `toKeep`. `shared` are those that changed in `toKeep` or on the base
+// too, so that putting them back would lose more than the unfinished work.
 export function changesToUndo(
   worktree: string,
   range: CommitRange,
-  main: MainInBranch,
+  base: BaseInBranch,
   toKeep: readonly CommitRange[],
 ): ToUndo {
-  const files = ownChanges(worktree, range, main, toKeep).map(({ file }) => file);
-  const kept = [...toKeep, { from: main.atStart, to: main.now }];
+  const files = ownChanges(worktree, range, base, toKeep).map(({ file }) => file);
+  const kept = [...toKeep, { from: base.atStart, to: base.now }];
   const inKept = new Set(kept.flatMap(({ from, to }) => [...filesChanged(worktree, from, to)]));
   return { own: files.filter((file) => !inKept.has(file)), shared: files.filter((file) => inKept.has(file)) };
 }
 
-// A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what main changed.
-export function mainChangesNotTaken(worktree: string, upTo: string, main: MainInBranch): string[] {
-  const unlikeMainNow = filesChanged(worktree, main.now, upTo);
-  return [...filesChanged(worktree, main.atStart, main.now)].filter((file) => unlikeMainNow.has(file));
+// A merge that keeps the card's side of a file whole changes nothing on the card, yet it loses what the base changed.
+export function baseChangesNotTaken(worktree: string, upTo: string, base: BaseInBranch): string[] {
+  const unlikeBaseNow = filesChanged(worktree, base.now, upTo);
+  return [...filesChanged(worktree, base.atStart, base.now)].filter((file) => unlikeBaseNow.has(file));
 }
 
-export function changedByCardAndMain(worktree: string, beforeRound: string, main: MainInBranch): string[] {
-  const leftMainAt = whereCardLeftMain(worktree, beforeRound, main.atStart);
-  if (leftMainAt === null) return [];
-  const byMain = filesInCommits(worktree, leftMainAt, main.now);
-  return [...filesInCommits(worktree, main.atStart, beforeRound)].filter((file) => byMain.has(file));
+export function changedByCardAndBase(worktree: string, beforeRound: string, base: BaseInBranch): string[] {
+  const leftBaseAt = whereCardLeftBase(worktree, beforeRound, base.atStart);
+  if (leftBaseAt === null) return [];
+  const byBase = filesInCommits(worktree, leftBaseAt, base.now);
+  return [...filesInCommits(worktree, base.atStart, beforeRound)].filter((file) => byBase.has(file));
 }
 
-// Each merge of main moves the merge base. The main commits that the card's own commits stand on stay the same, and the
-// oldest of them, which the others all hold, is where the card began. Null when the card has no commit yet.
-function whereCardLeftMain(worktree: string, card: string, main: string): string | null {
-  const commits = runGit(['-C', worktree, 'rev-list', '--boundary', card, `^${main}`], { maxBuffer: Infinity });
+// Each merge of the base moves the merge base. The commits of the base that the card's own commits stand on stay the
+// same, and the oldest of them, which the others all hold, is where the card began. Null when the card has no
+// commit yet.
+function whereCardLeftBase(worktree: string, card: string, base: string): string | null {
+  const commits = runGit(['-C', worktree, 'rev-list', '--boundary', card, `^${base}`], { maxBuffer: Infinity });
   const stoodOn = [...commits.matchAll(/^-(\S+)$/gm)].map(([, commit]) => commit);
   if (stoodOn.length === 0) return null;
   return runGit(['-C', worktree, 'merge-base', '--octopus', ...stoodOn]).trim();
 }
 
-// Only merges of main count, back from the newest commit to the first that is none.
-export function broughtByMain(worktree: string, since: string, main: string): CommitRange | null {
+// Only merges of the base count, back from the newest commit to the first that is none.
+export function broughtByBase(worktree: string, since: string, base: string): CommitRange | null {
   const args = ['--first-parent', '--parents', 'HEAD', `^${since}`];
   const commits = runGit(['-C', worktree, 'rev-list', ...args], { maxBuffer: Infinity })
     .trim()
@@ -135,14 +136,14 @@ export function broughtByMain(worktree: string, since: string, main: string): Co
   const newest = commits[0].split(' ')[0];
   let from = newest;
   for (const [, before, merged] of commits.map((line) => line.split(' '))) {
-    if (merged === undefined || !isIn(worktree, merged, main)) break;
+    if (merged === undefined || !isIn(worktree, merged, base)) break;
     from = before;
   }
   return from === newest ? null : { from, to: newest };
 }
 
-function isIn(worktree: string, commit: string, main: string): boolean {
-  return runGit(['-C', worktree, 'rev-list', '--max-count=1', commit, `^${main}`]) === '';
+function isIn(worktree: string, commit: string, base: string): boolean {
+  return runGit(['-C', worktree, 'rev-list', '--max-count=1', commit, `^${base}`]) === '';
 }
 
 // By commit, so a file counts too when a later merge or commit put it back.

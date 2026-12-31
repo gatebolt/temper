@@ -18,7 +18,6 @@ import {
 import { builderIn, STARTED_DOCS_ONLY } from './built-as.ts';
 import {
   changedNothing,
-  type BuiltAsEvent,
   type CardEvent,
   type CommitRange,
   type LandingFailure,
@@ -46,7 +45,7 @@ export type Walk = {
 type Events = readonly CardEvent[];
 type RecordedRound = Extract<Recorded, { kind: 'round' | 'answered' | 'gate-in-doubt' }>;
 type RecordedQuestion = Extract<Recorded, { kind: 'asked' }>;
-type MergeOfMain = Extract<CardEvent, { kind: 'base-merged' }>;
+type MergeOfBase = Extract<CardEvent, { kind: 'base-merged' }>;
 type RecordedStop = Extract<Recorded, { kind: 'stopped' }>;
 type RecordedFailure = Extract<Recorded, { kind: 'landing-failed' }>['failure'];
 
@@ -60,7 +59,7 @@ export function walkTheChain({ events }: RecordedPlace, reports: BranchReports, 
   return walkFrom(walkEvents(events, reports, elsewhere), reports);
 }
 
-export function walkWithoutProgress(reports: BranchReports, start: readonly BuiltAsEvent[]): Walk | Refusal {
+export function walkWithoutProgress(reports: BranchReports, start: Events): Walk | Refusal {
   // No other route begins with the Tech writer, and the user can have taken the label off since.
   const wasDocsOnly = reports.all().at(0)?.name.role === 'tech-writer';
   const startedAs = wasDocsOnly ? [STARTED_DOCS_ONLY] : start;
@@ -73,7 +72,8 @@ export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports,
   const commentedLater = commentedIn(events, elsewhere);
   // Only the first: the reports show whether the user took `docs-only` off later.
   const builtAs = events.filter((event) => event.kind === 'built-as').slice(0, 1);
-  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, builtAs), commentedLater }, reports);
+  const start = [...builtAs, ...events.filter((event) => event.kind === 'fix-did-not-help')];
+  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, start), commentedLater }, reports);
 }
 
 function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {
@@ -216,7 +216,7 @@ function provenDrop(recorded: PieceDropped, { fullCommit }: BranchReports): Card
   return { refused: `What was taken out of ${ticket}: ${goneCommit(from === null ? undone.from : undone.to)}` };
 }
 
-function provenMerge({ intoRound }: MergeOfMain, { fullCommit }: BranchReports): MergeOfMain {
+function provenMerge({ intoRound }: MergeOfBase, { fullCommit }: BranchReports): MergeOfBase {
   const from = intoRound === undefined ? null : fullCommit(intoRound.from);
   const to = intoRound === undefined ? null : fullCommit(intoRound.to);
   return from === null || to === null ? { kind: 'base-merged' } : { kind: 'base-merged', intoRound: { from, to } };

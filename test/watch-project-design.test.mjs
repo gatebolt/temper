@@ -238,7 +238,7 @@ describe('temper ends in the middle of it', { concurrency: 1 }, () => {
     await pollUntil(t, () => isAsked(t), 'NEEDS YOU');
     const [needsYou] = t.needsYou('init');
     assert.match(needsYou, /\*\*What happened:\*\* temper stopped while the Architect was at work\./);
-    assert.ok(needsYou.includes(`What temper could save of it is on the branch ${RUN}.`), needsYou);
+    assert.ok(!needsYou.includes(RUN), needsYou);
     assert.ok(needsYou.endsWith([GOES_ON, LATER].join('\n\n')), needsYou);
     assert.equal(ticketStarted(t), false);
     await t.move('init', 'Ready');
