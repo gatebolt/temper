@@ -1,4 +1,3 @@
-// Why a QA card waits for the user.
 import { listInWords } from '../../../watch/text.ts';
 import { asCell, nameOfTest, type Run, type TestResult } from '../project/run-table.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';

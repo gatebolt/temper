@@ -1,4 +1,3 @@
-// What the Tech lead is told on a card that temper made of a comment.
 export const UNDERSTAND_COMMENT_RULE = [
   'This card is what the user wrote on a pull request. Nothing is built yet, and you write no plan and no code.',
   "Read the comment, the code it is about, and the comments on this card: one that starts with `Answer:` is the user's too.",

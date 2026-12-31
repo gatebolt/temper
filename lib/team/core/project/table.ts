@@ -1,4 +1,3 @@
-// One row of a Markdown table, in which a `|` inside a cell is written `\|`.
 import { oneLine } from '../../../watch/text.ts';
 
 const CELL_END = /(?<!\\)\|/;

@@ -1,5 +1,4 @@
-// What temper says on a project's pull request about the ticket that it made of the comments there. Every text comes in
-// redacted.
+// Every text comes in redacted.
 import type { PrComment } from '../types.ts';
 import { DONT_MERGE, listOfQuestions, marked, quoted, sentence } from './replies.ts';
 import { TEMPER_SPEAKS, type Moment, type PrReply } from './reply-mark.ts';

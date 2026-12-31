@@ -1,4 +1,4 @@
-// The comment of one run of a QA card, which temper writes and reads back. Every text of a run is redacted already.
+// temper reads these comments back. Every text of a run is redacted already.
 import type { Comment } from '../../../board.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { fileName } from '../paths.ts';

@@ -1,4 +1,3 @@
-// What temper says on a pull request of a project about a ticket that it made of the comments there.
 import type { Card } from '../board.ts';
 import type { GitHost } from '../githost/github.ts';
 import { numberInPrLine } from '../pr-line.ts';

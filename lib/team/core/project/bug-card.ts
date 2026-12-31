@@ -1,4 +1,4 @@
-// The card that temper makes for what failed in a run of a QA card. Every text comes in redacted.
+// Every text comes in redacted.
 import { sectionText, withSection } from '../../../description.ts';
 import { oneLine } from '../../../watch/text.ts';
 import { LABEL } from '../../../workflow.ts';

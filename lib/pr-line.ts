@@ -1,4 +1,3 @@
-// The line `PR: <url>` at the top of a card's description.
 import type { Board, Card } from './board.ts';
 import { versionText } from './version.ts';
 

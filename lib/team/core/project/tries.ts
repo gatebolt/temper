@@ -1,4 +1,3 @@
-// How often temper has tried to fix what a test on a QA card found.
 import { didFail, isSameTest, type PlacedRun, type TestResult } from './run-table.ts';
 
 export type TriedRun = { n: number; row: TestResult };

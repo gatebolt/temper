@@ -1,4 +1,3 @@
-// Runs the gates on a card's branch in the scratch clone, right before it is pushed.
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { askBase, withItsError } from './base-gates.ts';

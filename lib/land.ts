@@ -1,5 +1,4 @@
-// The runner's own code, never Claude: lands a card from the watcher's clone onto GitHub and tells the board. The gates
-// are in land-gates.ts, the push in push-ticket.ts, and why a land ends early in not-landed.ts.
+// The runner's own code, never Claude: lands a card from the watcher's clone onto GitHub and tells the board.
 import { trustedWorktreeOf } from './clone-worktrees.ts';
 import { redact } from './events.ts';
 import { movedAwayTo, newLand, removeScratches, type Land, type LandOptions } from './land-run.ts';
@@ -75,7 +74,6 @@ async function stopWithWatcher({ card, step, tell }: Land): Promise<LandResult> 
   return { ok: false, reason: 'stopped', aborted: true };
 }
 
-// To the team when it can fix it, or else to the user.
 async function giveBack(land: Land, refusal: Refusal, branch: string | null): Promise<LandResult> {
   const { failure } = refusal;
   const sent = failure === null ? null : await land.sendToTeam(land.card, { kind: 'landing-failed', failure });

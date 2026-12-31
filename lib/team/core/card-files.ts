@@ -70,7 +70,6 @@ export function screenshotsDir(slug: string): string {
   return `${scratchDir(slug)}qa/`;
 }
 
-// Where temper writes the tests of a QA card, for QA.
 export function testsPath(slug: string): string {
   return `${scratchDir(slug)}tests.md`;
 }

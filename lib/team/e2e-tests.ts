@@ -22,7 +22,6 @@ export async function testsOnCards(o: CycleOptions, ctx: Ctx, card: Card): Promi
   return redactedAll(journeysToRun(qaCard, ctx.cards), o);
 }
 
-// None for a run that is not of a QA card.
 export async function testsOfRun({ o, card, progress, worktree }: Build, ctx: Ctx): Promise<Journey[] | NeedsYou> {
   if (!isQaRun(progress.events)) return [];
   const tests = await testsOnCards(o, ctx, card);

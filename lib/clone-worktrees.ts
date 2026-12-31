@@ -1,4 +1,3 @@
-// The worktrees and branches that cards have in the watcher's clone.
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { GitHost } from './githost/github.ts';

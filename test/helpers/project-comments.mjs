@@ -103,7 +103,6 @@ export function ticketsOf(t) {
 }
 export const runsOfLastQa = (t) => headingsOf(t, 'lastQa');
 
-// The ticket has a small pull request.
 export async function doneByUser(t, ticket, number, state = 'MERGED') {
   ticketsOf(t);
   const head = `feat/${ticket}-by-user`;

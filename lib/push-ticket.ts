@@ -1,4 +1,3 @@
-// Pushes a ticket's branch once the gates have passed on it, and opens or updates its pull request.
 import type { Card } from './board.ts';
 import { prTitle, withTrailers } from './conventional.ts';
 import { sectionText } from './description.ts';

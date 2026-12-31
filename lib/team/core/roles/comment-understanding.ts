@@ -60,7 +60,7 @@ function kindIn({ kind }: Fields): 'improvement' | 'bug' | 'docs' {
   return kind === 'bug' || kind === 'docs' ? kind : 'improvement';
 }
 
-// Each source with its key. None when nothing has to change.
+// None when nothing has to change.
 export function sourcesOf({ fields }: DoneHandoff): { key: string; source: string }[] {
   return (['where', 'now', 'after', 'test'] as const)
     .map(sourceKey)

@@ -1,4 +1,4 @@
-// The ticket that temper makes of what the user wrote on a pull request of a project. Every text comes in redacted.
+// Every text comes in redacted.
 import type { Card } from '../../../board.ts';
 import { hasCriteriaSection } from '../criteria.ts';
 import { asPlainText, fromPlainText, QUOTE_MARKER, quotedBlock } from '../markdown.ts';

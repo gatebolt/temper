@@ -1,4 +1,3 @@
-// Why a card did not land, and whether that is for the next land, the team or the user.
 import type { GitHost } from './githost/github.ts';
 import { HostError } from './githost/host-error.ts';
 import { MirrorRefusal } from './githost/mirror.ts';

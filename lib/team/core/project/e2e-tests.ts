@@ -1,4 +1,3 @@
-// The tests that a QA card runs.
 import type { Card } from '../../../board.ts';
 import type { Refusal } from '../types.ts';
 import { JOURNEY_COLUMNS, journeysOf, mayHaveJourneys, type Journey } from './journeys.ts';

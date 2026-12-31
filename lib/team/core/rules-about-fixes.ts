@@ -1,4 +1,3 @@
-// What the Tech lead is told on the second Bug card for a test that still fails.
 export const LOOK_AT_FIX_RULE = [
   'This card is the second try at a bug. Under "Earlier tries", take the last run that names a card: that card was the fix that did not help.',
   'Find it with `git log --grep "Temper-Card: <that ticket>$"`, read its diff, and run the steps of this card as far as you need.',

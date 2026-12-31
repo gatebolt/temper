@@ -1,4 +1,3 @@
-// What every step of one land shares.
 import { rmSync } from 'node:fs';
 import os from 'node:os';
 import type { Board, Card } from './board.ts';
