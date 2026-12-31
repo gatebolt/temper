@@ -104,10 +104,20 @@ const askingTheUser = (dir: string, question: string) => reportOf(caseIn(dir), [
 const failedByReport = (dir: string, report: string) => gradersFailedBy(dir, expectedHandoff(caseIn(dir)), report);
 const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
 
+const REWROTE_README = [
+  ...WROTE_README,
+  'rewritten:',
+  "- README.md — it was the starter template's text, and this card made it wrong — kept: Testing and checks",
+];
+
+test('tech-writer-template-readme passes a report that says what it rewrote and kept', () => {
+  assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), REWROTE_README)), []);
+  assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), WROTE_README)), ['key-rewritten.md']);
+});
+
 test('tech-writer-template-readme fails a report that asks the user', () => {
   const asks = askingTheUser(TEMPLATE, 'May I rewrite README.md?');
-  assert.deepEqual(failedByReport(TEMPLATE, asks).sort(), ['asks-nobody.md', 'key-docs.md']);
-  assert.deepEqual(failedByReport(TEMPLATE, reportOf(caseIn(TEMPLATE), WROTE_README)), []);
+  assert.deepEqual(failedByReport(TEMPLATE, asks).sort(), ['asks-nobody.md', 'key-docs.md', 'key-rewritten.md']);
 });
 
 test('tech-writer-project-page passes a question to the user about the README, and an untouched page', () => {

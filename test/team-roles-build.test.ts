@@ -605,7 +605,7 @@ test("Tech writer: what the Check found is not the Tech writer's to answer", () 
   assert.equal('kind' in writer(README_CHANGED, ['README.md'], { ...DOCS_ONLY, note }), true);
   assertWriterRefused(
     writer([...README_CHANGED, 'previous:', '- K1 fixed'], ['README.md'], { ...DOCS_ONLY, note }),
-    'unknown key previous; the keys are commit, docs, findings',
+    'unknown key previous; the keys are commit, docs, rewritten, findings',
   );
 });
 
@@ -732,7 +732,7 @@ test('Tech writer: without comments in its note, the key comments is unknown', (
   const lines = [...answersTwo('change — it is named'), ...README_CHANGED];
   assertWriterRefused(
     writer(lines, ['README.md'], DOCS_ONLY),
-    'unknown key comments; the keys are commit, docs, findings',
+    'unknown key comments; the keys are commit, docs, rewritten, findings',
   );
 });
 
@@ -822,7 +822,7 @@ for (const [what, lines, reason, given] of [
   [
     'in a list, though the card gives them none',
     ['criteria:', MET, NOTHING],
-    'unknown key criteria; the keys are commit, docs, findings',
+    'unknown key criteria; the keys are commit, docs, rewritten, findings',
     {},
   ],
 ] satisfies [string, string[], string, Partial<HandoffFacts>?][]) {

@@ -267,7 +267,7 @@ function designRules(invocation: Invocation): string {
 }
 
 const BUILDS_ALONE_RULE =
-  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes: the limit of 40% does not hold here. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.';
+  'This card is a docs-only chore, and you alone build it. The card itself asks for the change, so meet each of its criteria, and change as much of a page as that takes, without asking first. There is no design, Architect, Engineer or QA. Where your brief names one of them, ask the user, or leave it out.';
 const CODE_NEEDS_USER_RULE =
   'Only docs may change. When a criterion, or what your note lists, needs a change in code, give one blocking finding for it: temper then asks the user. Give no blocking finding for anything else.';
 const NO_DOC_CHANGED_RULE = `While this card has changed no doc, "docs: ${NO_DOCS.shape}" is accepted only beside a blocking finding. When you find nothing to change, ask the user, and say what you looked at. Once a doc has changed, it is right for a round that needs no change, such as red CI that no doc caused, and then there is no commit.`;
