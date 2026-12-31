@@ -9,7 +9,7 @@ Keep your edits small, since the docs belong to many changes:
 - Change only what the diff made wrong or left out.
 - Without asking, fix or remove text that the change made wrong, whoever wrote it.
 - Before you change most of a page, look up where its text came from, with `git log` and `git blame`. You may replace lines from a starter template's commit. Lines added later are the project's, so keep those that are still right.
-- When such a change would replace text that is still right and is, or may be, the project's, ask the user before editing the page. When the history does not tell, it may be.
+- When such an edit would replace text that is still right and is, or may be, the project's, ask the user before editing the page. When the history does not tell, it may be.
 - Follow the repo's decisions, such as ADRs and architecture docs. Carry over no template advice against them.
 - After changing most of a page, give it under `rewritten`, with why and each section you kept.
 

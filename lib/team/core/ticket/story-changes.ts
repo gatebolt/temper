@@ -124,13 +124,20 @@ export function roundEndInWords(worker: string, note: Note | null, result: Sessi
   if (handoff?.kind === 'done' && note?.reason === 'question') {
     return `${who} answered ${askerInWords(note)}: ${asPlainText(answerIn(handoff).answer)}`;
   }
-  return `${who}: ${resultInWords(result, asPlainText)}`;
+  if (handoff?.kind === 'done') return `${who}: ${doneInWords(handoff)}`;
+  return `${who}: ${resultInWords(result)}`;
 }
 
-export function resultInWords(result: SessionResult, writePage = (words: string) => words): string {
+function doneInWords(handoff: DoneHandoff): string {
+  const pages = rewrittenPagesIn(handoff).map((page) => asPlainText(rewrittenInWords(page)));
+  if (pages.length === 0) return handoff.summary;
+  return [asSentence(handoff.summary), PAGES_REWRITTEN, ...pages].join(' ');
+}
+
+export function resultInWords(result: SessionResult): string {
   switch (result.kind) {
     case 'accepted':
-      return acceptedInWords(result.handoff, writePage);
+      return acceptedInWords(result.handoff);
     case 'refused':
       return 'its report was refused';
     case 'no-handoff':
@@ -144,19 +151,9 @@ export function resultInWords(result: SessionResult, writePage = (words: string)
   }
 }
 
-function acceptedInWords(
-  handoff: Extract<SessionResult, { kind: 'accepted' }>['handoff'],
-  writePage: (words: string) => string,
-): string {
-  const { kind, summary } = handoff;
-  if (kind === 'done') return doneInWords(handoff, writePage);
+function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'accepted' }>['handoff']): string {
+  if (kind === 'done') return summary;
   return kind === 'question' ? `asked a question: ${summary}` : `got stuck: ${summary}`;
-}
-
-function doneInWords(handoff: DoneHandoff, writePage: (words: string) => string): string {
-  const pages = rewrittenPagesIn(handoff).map((page) => writePage(rewrittenInWords(page)));
-  if (pages.length === 0) return handoff.summary;
-  return [asSentence(handoff.summary), PAGES_REWRITTEN, ...pages].join(' ');
 }
 
 export function atWork(worker: string): Pick<CardStory, 'now'> {

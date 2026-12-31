@@ -26,7 +26,8 @@ export function reviewRecord(progress: Progress): string {
   const tasksDone = handoffs
     .filter(({ role }) => role === builder)
     .map((handoff) => `- ${roleAtWork(handoff)}: ${handoff.summary}`);
-  const rewritten = lastOfEachPage(handoffs.flatMap(rewrittenPagesIn)).map((page) => `- ${rewrittenInWords(page)}`);
+  const pages = lastOfEachPage(handoffs.flatMap(rewrittenPagesIn));
+  const rewritten = pages.map((page) => `- ${rewrittenInWords(page)}`);
   const minorFindings = handoffs.flatMap((handoff, at) =>
     handoff.findings
       .filter((finding) => finding.severity === 'minor' && !isSettledLater(finding, handoff, handoffs.slice(at + 1)))

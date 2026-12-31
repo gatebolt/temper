@@ -555,7 +555,7 @@ for (const [what, worker, note, result, expected] of [
   });
 }
 
-test('a rewritten page keeps its markup outside STATUS, where a secret in it has still to be recognised', () => {
-  const done = acceptedDone('tech-writer', { rewritten: ['README.md — the key a*b[1] was in it — kept: nothing'] });
-  assert.equal(resultInWords(done), 'Did it. Pages rewritten: README.md: the key a*b[1] was in it. Kept: nothing.');
+test('the result of a report with a rewritten page is its bare summary', () => {
+  const done = acceptedDone('tech-writer', { rewritten: ['README.md — the template was wrong — kept: nothing'] });
+  assert.equal(resultInWords(done), 'Did it.');
 });
