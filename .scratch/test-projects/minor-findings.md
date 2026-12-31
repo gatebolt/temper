@@ -170,3 +170,9 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 93 | 10a | `lib/watch/cut-off-cards.ts` | After a kill the run goes on by itself, and PROGRESS says "you: moved the card to Ready", which the user didn't do. Replaced once the team starts | |
 | 94 | 10a | `lib/team/core/project/comment-ticket.ts` | The user's comment is a "Quote reply" to temper: the words of temper in it pass as the user's | |
 | 95 | 10a | `lib/team/understand-run.ts` | A kill between clearing the run and the move to Done can leave two "We understood" lines on the card, and costs one more session | |
+| 96 | 10a | `lib/team/role-phases.ts` | While Kaneo is away, a Tech lead with a full memory works on in a comment's run, and the log repeats its line at each poll | |
+| 97 | 10b | `lib/watch/comment-replies.ts:49` | The memo holds the stage and not which question: a ticket that is answered and Blocked again within one cycle isn't told of the second stop until a restart | |
+| 98 | 10b | `lib/watch/comments-to-tickets.ts:55-62,75-79` | The user reopens the ticket of a merged small pull request: replies owed there stop, and a half-made ticket from it stays in Backlog. A half-made one from the last pull request also stays when the user merges before the next poll | |
+| 99 | 10b | `lib/watch/comments-to-tickets.ts:77,92-101` | `?? NaN` as "matches nothing", and `const waits = {…}` only to be spread at once: say both plainly | |
+| 100 | 10b | `lib/watch/late-tickets.ts` | A ticket added and Done between two polls, or while temper is off, isn't seen as late: the last pull request still says "passed" | |
+| 101 | 10b | `lib/watch/comments-to-tickets.ts` | On a small pull request temper replied that a change will be made and not to merge yet, and the user merges by hand before it is built: the change is lost, as a `read` reply counts as dealt with. Also: when a pull request that is ready already can't be read, only the watch log says so | |
