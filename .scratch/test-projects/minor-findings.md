@@ -151,3 +151,10 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 74 | 8b | `lib/watch/settle-runs.ts` | Giving up on a run that Kaneo keeps refusing (5 failures, 15 minutes) is kept in memory only: after a restart, with the late ticket Done by then, the old run counts again | |
 | 75 | 8b | `lib/watch/settle-runs.ts` | After a kill in the window and 15 minutes of failures on that card, the QA card is Blocked for nothing even when no ticket waits beside it: one rerun. Count a failure in `unsettledRuns` only when `unfinishedBeside` isn't empty | |
 | 76 | 8b | `lib/watch/settle-runs.ts` | A QA card that falls between two pages of the board's list isn't settled in that poll | |
+| 77 | 9a | `lib/watch/block.ts`, live path | Kaneo moves the QA card to Blocked, fails on the comment, and temper is killed right there: the question is lost and `Answer:` is refused. Moving the card to Ready works. The design accepts it | |
+| 78 | 9a | `lib/team/core/project/bug-card.ts`, `stepsOf` | An unclosed `<!--` in a test's start with `-->` in what QA saw: the Bug card's criteria can't be read, so temper asks about it | |
+| 79 | 9a | `lib/team/core/project/tries.ts:21` | A run that was given up in an outage forgets an earlier fix, so the test gets one try more; the next card says "temper asked the user", which isn't so | |
+| 80 | 9a | `lib/team/core/decisions/test-stops.ts:15` | From about 15 tests asked about at once, the links push failed tests out of NEEDS YOU; at 20 none is named. The run's table has them. Name the first few and "and N more" | |
+| 81 | 9a | `lib/watch/settle-runs.ts:71,80` | No test names `clearRun` before the move, or `[]` for tests that can't be read. Also: NEEDS YOU twice when only its comment's reply is lost after a restart | |
+| 82 | 9a | `README.md:816,869` | Still says that a QA card goes to Blocked and that the user runs the tests: goes with task 11 | |
+| 83 | 9a | `lib/team/made-cards.ts` | temper is killed with a Bug card half made, and the user moves the QA card to Done before the restart gets to it: that card stays in Backlog and the project waits for it | |
