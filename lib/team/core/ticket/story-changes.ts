@@ -7,10 +7,11 @@ import type { Step } from '../decisions/next-step.ts';
 import { answerIn } from '../decisions/questions.ts';
 import type { RoleStep } from '../decisions/role-step.ts';
 import { looksForRootCause, turnAfter } from '../decisions/turn-after.ts';
-import { minutesInWords } from '../line-format.ts';
+import { asSentence, minutesInWords } from '../line-format.ts';
 import { asPlainText } from '../markdown.ts';
 import { askerInWords, atLineStart, partyInWords, workerInWords } from '../parties.ts';
 import { blockingIn } from '../roles/field-checks.ts';
+import { PAGES_REWRITTEN, rewrittenInWords, rewrittenPagesIn } from '../roles/rewritten-pages.ts';
 import type { DoneHandoff, Note, SessionResult } from '../types.ts';
 import { backInWords, whyBackToTeam } from './back-to-team.ts';
 import { keysLine } from './comments.ts';
@@ -143,9 +144,16 @@ export function resultInWords(result: SessionResult): string {
   }
 }
 
-function acceptedInWords({ kind, summary }: Extract<SessionResult, { kind: 'accepted' }>['handoff']): string {
-  if (kind === 'done') return summary;
+function acceptedInWords(handoff: Extract<SessionResult, { kind: 'accepted' }>['handoff']): string {
+  const { kind, summary } = handoff;
+  if (kind === 'done') return doneInWords(handoff);
   return kind === 'question' ? `asked a question: ${summary}` : `got stuck: ${summary}`;
+}
+
+function doneInWords(handoff: DoneHandoff): string {
+  const pages = rewrittenPagesIn(handoff).map(rewrittenInWords);
+  if (pages.length === 0) return handoff.summary;
+  return [asSentence(handoff.summary), PAGES_REWRITTEN, ...pages].join(' ');
 }
 
 export function atWork(worker: string): Pick<CardStory, 'now'> {

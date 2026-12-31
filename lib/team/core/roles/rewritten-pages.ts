@@ -4,6 +4,8 @@ import type { DoneHandoff, KeyRule } from '../types.ts';
 
 export type RewrittenPage = { page: string; why: string; kept: string };
 
+export const PAGES_REWRITTEN = 'Pages rewritten:';
+
 const REWRITTEN_ITEM = new RegExp(`^(\\S+) ${DASH} (.+?) ${DASH} kept: (.+)$`);
 
 export const REWRITTEN: KeyRule = {
@@ -18,7 +20,11 @@ export const REWRITTEN: KeyRule = {
 };
 
 export function rewrittenPagesIn({ fields }: DoneHandoff): RewrittenPage[] {
-  return itemsOf(fields[REWRITTEN.key]).flatMap(readPage);
+  return lastOfEachPage(itemsOf(fields[REWRITTEN.key]).flatMap(readPage));
+}
+
+export function lastOfEachPage(pages: readonly RewrittenPage[]): RewrittenPage[] {
+  return [...new Map(pages.map((entry) => [entry.page, entry])).values()];
 }
 
 export function rewrittenProblem(handoff: DoneHandoff): string | null {

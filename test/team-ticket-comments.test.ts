@@ -535,6 +535,13 @@ for (const [what, worker, note, result, expected] of [
     'The Architect: stopped, as Claude could not be used',
   ],
   ['any other round', 'the Architect', null, acceptedDone('architect', {}), 'The Architect: Did it.'],
+  [
+    'what the Tech writer rewrote',
+    'the Tech writer',
+    null,
+    acceptedDone('tech-writer', { rewritten: ['README.md — the template was wrong — kept: Testing and checks'] }),
+    'The Tech writer: Did it. Pages rewritten: README.md: the template was wrong. Kept: Testing and checks.',
+  ],
 ] satisfies [string, string, Note | null, SessionResult, string][]) {
   test(`STATUS tells ${what}`, () => {
     assert.equal(roundEndInWords(worker, note, result), expected);

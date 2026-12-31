@@ -88,3 +88,10 @@ test('a rewritten page is said in two sentences, with one full stop each', () =>
     words,
   );
 });
+
+test('a page that one report lists twice is there once, as listed last', () => {
+  const again = './README.md — the commands changed — kept: nothing';
+  assert.deepEqual(pagesOf([...README_CHANGED, 'rewritten:', `- ${ITEM}`, `- ${again}`]), [
+    { page: 'README.md', why: 'the commands changed', kept: 'nothing' },
+  ]);
+});
