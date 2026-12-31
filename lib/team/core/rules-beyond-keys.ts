@@ -1,4 +1,4 @@
-import { notePathFor, scratchDir, screenshotsDir, sourceCopiesDir } from './card-files.ts';
+import { notePathFor, scratchDir, sourceCopiesDir } from './card-files.ts';
 import { DESIGN_FILE_LINE, DESIGN_FILES_HEADING } from './design.ts';
 import { parseHandoffName } from './handoff-name.ts';
 import { fencedText } from './markdown.ts';
@@ -17,7 +17,6 @@ import {
   TEST_PASSED,
   WHY_NO_TEST,
 } from './roles/engineer.ts';
-import { noteLevel, screenshotPrefix } from './roles/qa.ts';
 import { FEWEST_OPTIONS } from './roles/researcher.ts';
 import { POINTS, SPLIT } from './roles/tech-lead.ts';
 import { NO_DOCS } from './roles/tech-writer.ts';
@@ -31,9 +30,9 @@ import {
   PUBLIC_SUMMARY_RULE,
   WHEN_UNCLEAR,
 } from './rules-about-comments.ts';
+import { qaRules } from './rules-for-qa.ts';
 import type { Invocation, KeyRule, Note, RetryNote, Role } from './types.ts';
 
-const SHOWN_CRITERION = 'C2';
 const ANSWERED_RULE =
   'Your note holds an answer for you. Go on with your own job, and use the answer. When you had files that were not committed, they are in the newest commit on the branch.';
 
@@ -349,17 +348,8 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
       `With nothing to change: "docs: ${NO_DOCS.shape}", and no commit.`,
     );
   },
-  qa: ({ note, retryNotes, slug, docsOnly }) => {
-    const level = noteLevel(note);
-    const shots = `Save each screenshot at \`${screenshotsDir(slug)}<file-name>\`, whatever folder the repo's own QA skill names. A failed criterion needs a screenshot whose file name starts with its id and a dash, such as \`${screenshotPrefix(SHOWN_CRITERION)}\`.`;
-    const levelAndShots = level === null ? shots : `Give "level: ${level}", the level the note asks for. ${shots}`;
-    return paragraphs(
-      criteriaRule(retryNotes),
-      changesAskedForRule({ slug, docsOnly }),
-      NOT_A_CRITERION_RULE,
-      levelAndShots,
-    );
-  },
+  qa: ({ retryNotes, slug, docsOnly }) =>
+    paragraphs(criteriaRule(retryNotes), changesAskedForRule({ slug, docsOnly }), NOT_A_CRITERION_RULE, qaRules(slug)),
   check: ({ gates, base, retryNotes, slug, docsOnly, projectDesign }) =>
     paragraphs(
       docsOnly ? CHECK_OF_DOCS_ONLY_RULE : '',

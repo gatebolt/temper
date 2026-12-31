@@ -26,12 +26,11 @@ test('the verifying roles load their skills', () => {
   assert.deepEqual(ROLE_SPECS.investigator.skills, ['superpowers:systematic-debugging']);
 });
 
-type Qa = { level?: string; result?: string; criteria?: string[]; docs?: string; screenshots?: string[] | string };
+type Qa = { result?: string; criteria?: string[]; docs?: string; screenshots?: string[] | string };
 
 function qaLines({
-  level = '1',
   result = 'pass',
-  criteria = ['C1 pass — ok', 'C2 pass — ok'],
+  criteria = [passed('C1'), passed('C2')],
   docs = 'pass — matches',
   screenshots = 'none',
 }: Qa): string[] {
@@ -39,24 +38,19 @@ function qaLines({
     typeof screenshots === 'string'
       ? [`screenshots: ${screenshots}`]
       : ['screenshots:', ...screenshots.map((path) => `- ${path}`)];
-  return [
-    `level: ${level}`,
-    `result: ${result}`,
-    'criteria:',
-    ...criteria.map((line) => `- ${line}`),
-    `docs: ${docs}`,
-    ...shots,
-  ];
+  return [`result: ${result}`, 'criteria:', ...criteria.map((line) => `- ${line}`), `docs: ${docs}`, ...shots];
 }
 
-const header = { from: 'watcher', to: 'qa', about: { role: null, task: 'card', round: 1 } } as const;
+function passed(id: string): string {
+  return `${id} pass — ran \`bin/export-csv\` — saw a file`;
+}
 
-function qa(changes: Qa, note: Note | null = null): Read {
-  return read('qa', qaLines(changes), { note });
+function qa(changes: Qa): Read {
+  return read('qa', qaLines(changes));
 }
 
 const SHOTS = '.scratch/export-csv/qa/';
-const C2_FAILED = ['C1 pass — ok', 'C2 fail — empty file'];
+const C2_FAILED = [passed('C1'), 'C2 fail — ran `bin/export-csv` — saw an empty file'];
 
 for (const fileName of ['C2-empty.png', 'c2-empty.png']) {
   test(`QA: the id in the screenshot name ${fileName} matches whatever its case`, () => {
@@ -70,22 +64,13 @@ test('QA: failed docs make the result fail with no screenshot', () => {
 });
 
 for (const [what, changes, reason] of [
-  ['a missing criterion', { criteria: ['C1 pass — ok'] }, 'criteria: C2 has no line'],
+  ['a missing criterion', { criteria: [passed('C1')] }, 'criteria: C2 has no line'],
   [
     'an extra criterion',
-    { criteria: ['C1 pass — ok', 'C2 pass — ok', 'C3 pass — ok'] },
+    { criteria: ['C1', 'C2', 'C3'].map(passed) },
     "criteria: C3 is not one of the card's criteria",
   ],
-  [
-    'a criterion listed twice',
-    { criteria: ['C1 pass — ok', 'C1 pass — ok', 'C2 pass — ok'] },
-    'criteria: C1 has two lines',
-  ],
-  [
-    'a criterion line with a hyphen',
-    { criteria: ['C1 pass - ok', 'C2 pass — ok'] },
-    'criteria: expected "criteria:" then "- <id> pass|fail — <what>" lines: C1 pass - ok',
-  ],
+  ['a criterion listed twice', { criteria: ['C1', 'C1', 'C2'].map(passed) }, 'criteria: C1 has two lines'],
   ['docs with no reason', { docs: 'pass' }, 'docs: expected "docs: pass|fail — <what>": pass'],
   [
     'result pass with a failed criterion',
@@ -121,19 +106,6 @@ for (const [what, changes, reason] of [
     assertRefused(qa(changes), 'qa', reason);
   });
 }
-
-for (const note of [
-  { ...header, reason: 'qa-level', level: 1 },
-  { ...header, reason: 'qa-failed', level: 1, failures: ['C1'], findings: [] },
-] satisfies Note[]) {
-  test(`QA: a level other than the ${note.reason} note's is refused`, () => {
-    assertRefused(qa({ level: '2' }, note), 'qa', 'level must be 1, as the note asked');
-  });
-}
-
-test('QA: with no note level, any level is accepted', () => {
-  assert.equal('kind' in qa({ level: '3' }, { ...header, reason: 'root-cause' }), true);
-});
 
 const GATES = facts.gates.map((gate) => `${gate} — clean`);
 
@@ -244,7 +216,11 @@ test('Check: on a docs-only Chore a blocking verdict names nobody to decide', ()
   assert.equal('fields' in blocked && blocked.fields.verdict, 'blocking');
 });
 
-const investigatorHeader = { ...header, to: 'investigator' } as const;
+const investigatorHeader = {
+  from: 'watcher',
+  to: 'investigator',
+  about: { role: null, task: 'card', round: 1 },
+} as const;
 const ROOT_CAUSE: Note = { ...investigatorHeader, reason: 'root-cause' };
 const INVESTIGATE: Note = { ...investigatorHeader, reason: 'investigate', problem: 'the watcher stops' };
 const EVIDENCE = ['evidence:', '- lib/csv.ts:3 — the comma is written raw', '- git log -1 -- lib/csv.ts – one commit'];

@@ -1,4 +1,4 @@
-import type { LoggedCommand } from './logged-commands.ts';
+import { gaveResult, type LoggedCommand } from './logged-commands.ts';
 import {
   commandInFolder,
   isSameApartFromFolder,
@@ -9,6 +9,7 @@ import {
 } from './own-result.ts';
 import * as refusals from './proof-refusals.ts';
 import { proofUnder, testFilesIn } from './proof.ts';
+import { whatQaDidNotSee } from './qa-proof.ts';
 import { ROLE_SPECS } from './role-table.ts';
 import { GATES } from './roles/check.ts';
 import { TEST_FAILED, TEST_PASSED } from './roles/engineer.ts';
@@ -25,6 +26,7 @@ export type Run = Pick<LoggedCommand, 'command' | 'exit'> &
 export type Evidence = {
   runs: readonly Run[];
   skills: readonly string[];
+  screenshotsNotThere: readonly string[]; // those a QA report names
   testFiles: readonly string[];
   testFilesAtStart: readonly string[];
   cardType: CardType;
@@ -55,6 +57,7 @@ const RULES_ABOUT_RUNS: readonly Rule[] = [
   nothingChangedAfterTheLastRun,
   nothingWasLeftUncommitted,
   everyChoreTestPassedBeforeTheFirstChange,
+  whatQaDidNotSee,
 ];
 
 export function proofProblem(handoff: DoneHandoff | StuckHandoff, evidence: Evidence): ProofProblem | null {
@@ -262,10 +265,6 @@ function mayShowResultOf({ command }: CommandProof, run: Run, worktree: string):
 
 function provingRuns(proof: CommandProof, evidence: Evidence): RunOfProof[] {
   return possibleRuns(proof, evidence).filter((run) => endedAsItMust(proof, run));
-}
-
-function gaveResult({ exit }: Run): boolean {
-  return exit === 'passed' || exit === 'failed';
 }
 
 function endedAsItMust({ mustExit }: CommandProof, { exit }: Run): boolean {

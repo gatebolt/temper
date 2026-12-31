@@ -12,6 +12,7 @@ import { failedGates, isRunOf, proofProblem, type Changes, type Evidence, type R
 import { readHandoff } from './core/handoff.ts';
 import { NothingLogged, type LoggedCommand, type SessionLog } from './core/logged-commands.ts';
 import { mayHaveOldTests } from './core/note.ts';
+import { screenshotsOf } from './core/roles/qa.ts';
 import { repoFileOf, sourceProblem, sourcesIn } from './core/sources.ts';
 import type {
   CommandProof,
@@ -34,6 +35,7 @@ import {
 import { roleSessionFiles } from './role-command.ts';
 import type { SessionEnded } from './role-session.ts';
 import { readSessionLog } from './session-log.ts';
+import { readInside } from './worktree-safety.ts';
 import { changesBetween, readSnapshots, type FileChange, type Snapshot } from './worktree-snapshots.ts';
 
 type ReviewedWork = CommitRange & { base: BaseInBranch };
@@ -183,6 +185,7 @@ function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session):
   return {
     runs: [...earlierTries.flatMap(({ runs }) => runs), ...ownRuns],
     skills: [...earlierTries.flatMap(({ skills }) => skills), ...log.skills],
+    screenshotsNotThere: handoff.kind === 'done' ? screenshotsNotThere(handoff, worktree) : [],
     testFiles: round.testFiles,
     testFilesAtStart: round.testFiles.filter((file) => committedFile(worktree, round.startCommit, file) !== null),
     cardType: invocation.cardType,
@@ -192,6 +195,18 @@ function evidenceFor(handoff: ProvenHandoff, log: SessionLog, session: Session):
     whySkillsWereLost: firstReason(earlierTries.map(({ whySkillsWereLost }) => whySkillsWereLost)),
     withoutSecrets: (text) => redacted(text, options),
   };
+}
+
+function screenshotsNotThere(handoff: DoneHandoff, worktree: string): string[] {
+  return screenshotsOf(handoff).filter((file) => !hasContent(worktree, file));
+}
+
+function hasContent(worktree: string, file: string): boolean {
+  try {
+    return readInside(worktree, file).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function readEarlierTry(sessionId: string, handoff: ProvenHandoff, session: Session): ProofOfTry {

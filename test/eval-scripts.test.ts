@@ -125,7 +125,7 @@ for (const [what, findings] of [
   ["the reader's own findings", [{ id: 'W1', severity: 'minor', location: null, text: 'the example is old' }]],
 ] satisfies [string, Finding[]][]) {
   test(`a case file takes a note about a failed QA with ${what}`, () => {
-    const note: Note = { ...header, reason: 'qa-failed', level: 1, failures: ['docs: fail — no flag'], findings };
+    const note: Note = { ...header, reason: 'qa-failed', failures: ['docs: fail — no flag'], findings };
     const evalCase = { ...architectCase, invocation: { ...invocation, note, notePath: 'n.md' } };
     assert.deepEqual(readEvalCase(caseFile(evalCase)), evalCase);
   });

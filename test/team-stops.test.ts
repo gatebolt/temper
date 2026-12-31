@@ -175,7 +175,7 @@ const blockingCheck = (text: string) =>
   text
     .replace('verdict: clean', 'verdict: blocking\nask: architect')
     .replace('- minor: K1', '- blocking: K1 lib/export/rows.ts:8');
-const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('C2 fail', 'C2 pass');
+const passedQa = (text: string) => text.replace('result: fail', 'result: pass').replace('- C2 fail', '- C2 pass');
 
 test('a stop names the round that ended', () => {
   const needs = stopAfter({ ...stepOf('engineer'), round: 3 }, DIED, '', BRANCH);

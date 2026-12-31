@@ -100,3 +100,20 @@ export function didNotPassBeforeChange(proof: CommandProof, file: string): strin
 export function stuckCommandNeverRan(command: string): string {
   return `command: ${command} is not in the session's log: give the command that failed, exactly as you ran it`;
 }
+
+export function neverRanByQa(id: string, command: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log: name the whole command exactly as you gave it to Bash, or run it now`;
+}
+
+// Like in resultHidden, `logged` must be redacted already.
+export function partOfAnotherCall(id: string, command: string, logged: string): string {
+  return `criteria: ${id} ran: \`${command}\` is not in the log, but "${startAndEnd(logged)}" is: when you judged by that, name it whole`;
+}
+
+export function notSeenToEnd(id: string, command: string): string {
+  return `criteria: ${id} pass: nobody saw \`${command}\` end, as it ran in the background or was cut off: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, ${id} fails`;
+}
+
+export function screenshotNotThere(file: string): string {
+  return `screenshots: ${file} is not there, or is empty: take it again, or leave it out`;
+}

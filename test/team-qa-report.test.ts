@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { proofProblem, type Evidence, type Run } from '../lib/team/core/check-proof.ts';
+import { readHandoff } from '../lib/team/core/handoff.ts';
+import type { LoggedExit } from '../lib/team/core/logged-commands.ts';
+import { noteFileText } from '../lib/team/core/note.ts';
+import { qaLines } from '../lib/team/core/qa-lines.ts';
+import { STORY_FACTS } from '../lib/team/core/roles/example-facts.ts';
+import { qaFailures } from '../lib/team/core/roles/qa.ts';
+import { startMessage } from '../lib/team/core/start-message.ts';
+import type { DoneHandoff, Handoff, Invocation, Refusal, RetryNote } from '../lib/team/core/types.ts';
+import { follow, oneTask, testedAs } from './helpers/follow-card.ts';
+import { startLines } from './helpers/handoff-text.ts';
+import { reviewInput } from './helpers/review-input.ts';
+import { followSplit } from './helpers/split-card.ts';
+
+const SHOTS = '.scratch/export-csv/qa/';
+const C1_SHOT = `${SHOTS}c1-output.txt`;
+const EXPORTS = 'bin/export-csv rows.json';
+const C1_PASSES = `C1 pass — ran \`${EXPORTS}\` — saw a header row`;
+
+type Written = { result?: 'pass' | 'fail'; criteria: string[]; screenshots?: string[]; ids?: string[] };
+
+function readReport(lines: readonly string[], ids = ['C1']): Handoff | Refusal {
+  const facts = { ...STORY_FACTS, criteria: ids, changedFiles: [], committedFiles: [] };
+  return readHandoff('card.qa.r1.s1.md', [...startLines('qa'), ...lines, 'done'].join('\n'), facts);
+}
+
+function report({ result = 'pass', criteria, screenshots, ids }: Written): Handoff | Refusal {
+  const listed = (key: string, items: readonly string[]) => [`${key}:`, ...items.map((item) => `- ${item}`)];
+  const shots = screenshots === undefined ? ['screenshots: none'] : listed('screenshots', screenshots);
+  return readReport([`result: ${result}`, ...listed('criteria', criteria), 'docs: pass — they fit', ...shots], ids);
+}
+
+function readableReport(written: Written): DoneHandoff {
+  const read = report(written);
+  assert.ok('kind' in read && read.kind === 'done', JSON.stringify(read));
+  return read;
+}
+
+function ran(command: string, exit: LoggedExit = 'passed', folder = '/w'): Run {
+  return { command, exit, folder, problem: 'the handoff does not list it' };
+}
+
+function judge(written: Written, runs: readonly Run[], found: Partial<Evidence> = {}): ReturnType<typeof proofProblem> {
+  return proofProblem(readableReport(written), {
+    runs,
+    skills: [],
+    testFiles: [],
+    testFilesAtStart: [],
+    cardType: 'story',
+    mayHaveOldTests: false,
+    worktree: '/w',
+    screenshotsNotThere: [],
+    whyRunsWereLost: null,
+    whySkillsWereLost: null,
+    withoutSecrets: (text) => text,
+    ...found,
+  });
+}
+
+const RIGHT_LINE =
+  '"- <id> pass|fail — ran `<command>`, `<command>` — saw <what>, or <id> pass|fail — looked at `<screenshot>` — saw <what>"';
+
+for (const line of [
+  'C1 pass — it exports',
+  'C1 pass — ran bin/export-csv — saw a header row',
+  `C1 pass — ran \`${EXPORTS}\``,
+  `C1 pass — ran \`${EXPORTS}\` — saw `,
+  `C1 pass — looked at \`${C1_SHOT}\``,
+  'C1 not-run',
+])
+  test(`a line without what was run or looked at, and what was seen, is refused with the right line: ${line}`, () => {
+    assert.deepEqual(report({ criteria: [line] }), {
+      refused: `qa handoff: criteria: expected "criteria:" then ${RIGHT_LINE} lines: ${line.trimEnd()}`,
+    });
+  });
+
+test('each line gives its commands or its screenshot, and what was seen, whatever signs a command has', () => {
+  const joined = 'cut -d, -f1 rows.csv | sort; echo " — saw "';
+  assert.deepEqual(
+    qaLines([
+      `C1 pass — ran \`${joined}\`, \`${EXPORTS}\` — saw \`a\`, \`b\` — in order`,
+      `C2 fail – looked at \`${SHOTS}c2-list.png\` – saw an empty list`,
+      'J1.3 not-run — J1.2',
+    ]),
+    [
+      { id: 'C1', result: 'pass', ran: [joined, EXPORTS], screenshot: null, saw: '`a`, `b` — in order' },
+      { id: 'C2', result: 'fail', ran: [], screenshot: `${SHOTS}c2-list.png`, saw: 'an empty list' },
+      { id: 'J1.3', result: 'not-run', failedStep: 'J1.2' },
+    ],
+  );
+});
+
+test('a line that is not in the format is refused by the reader of lines, and named', () => {
+  const read = qaLines([C1_PASSES, 'C2 pass — ok']);
+  assert.ok('refused' in read);
+  assert.match(read.refused, /^criteria: a line is "<id> pass\|fail — ran .*": C2 pass — ok$/);
+});
+
+test('a command that is in the log, and ended, proves a pass, whatever folder it ran in', () => {
+  assert.equal(judge({ criteria: [C1_PASSES] }, [ran(EXPORTS)]), null);
+  assert.equal(judge({ criteria: [C1_PASSES] }, [ran(`cd /w/a && ${EXPORTS} 2>&1`, 'passed', '/w/b')]), null);
+  assert.equal(
+    judge({ criteria: [C1_PASSES] }, [{ command: EXPORTS, exit: 'passed', folder: null, problem: 'none' }]),
+    null,
+  );
+});
+
+test('a command that failed proves a pass, as an error case must fail', () => {
+  assert.equal(judge({ criteria: [C1_PASSES] }, [ran(EXPORTS, 'failed')]), null);
+});
+
+test('a command that is not in the log is refused by name', () => {
+  assert.deepEqual(judge({ criteria: ['C1 pass — ran `npm start` — saw the page'] }, [ran(EXPORTS)]), {
+    refused:
+      'criteria: C1 ran: `npm start` is not in the log: name the whole command exactly as you gave it to Bash, or run it now',
+  });
+});
+
+test('a command that is only a part of what ran is refused with the whole call, without its secret', () => {
+  const written = { criteria: ['C1 pass — ran `npm start` — saw the page'] };
+  const withoutSecrets = (text: string) => text.replaceAll('hunter2', '[redacted]');
+  assert.deepEqual(judge(written, [ran('KEY=hunter2 npm start | head')], { withoutSecrets }), {
+    refused:
+      'criteria: C1 ran: `npm start` is not in the log, but "KEY=[redacted] npm start | head" is: when you judged by that, name it whole',
+  });
+});
+
+for (const exit of ['background', 'no-result'] as const) {
+  const written = (result: 'pass' | 'fail') => ({
+    result,
+    criteria: [`C1 ${result} — ran \`./long.sh\` — saw no end`],
+    ...(result === 'fail' ? { screenshots: [C1_SHOT] } : {}),
+  });
+
+  test(`a pass by a command that nobody saw end (${exit}) is refused`, () => {
+    assert.deepEqual(judge(written('pass'), [ran('./long.sh', exit)]), {
+      refused:
+        'criteria: C1 pass: nobody saw `./long.sh` end, as it ran in the background or was cut off: run it in the foreground, with a timeout that fits it. When it never ends by itself, name the command that showed what it did. When it should have ended, C1 fails',
+    });
+  });
+
+  test(`a failure may be shown by a command that nobody saw end (${exit}), as a product can hang`, () => {
+    assert.equal(judge(written('fail'), [ran('./long.sh', exit)]), null);
+  });
+}
+
+test('a pass counts once a command that was cut off has run to its end', () => {
+  assert.equal(judge({ criteria: [C1_PASSES] }, [ran(EXPORTS, 'no-result'), ran(EXPORTS)]), null);
+});
+
+test('a failure by a command that never ran is refused too', () => {
+  const written: Written = { result: 'fail', criteria: ['C1 fail — ran `npm start` — saw 1'], screenshots: [C1_SHOT] };
+  assert.match(JSON.stringify(judge(written, [])), /C1 ran: `npm start` is not in the log/);
+});
+
+test('one refusal names every command and every screenshot that is wrong', () => {
+  const written = {
+    ids: ['C1', 'C2', 'C3'],
+    criteria: [
+      'C1 pass — ran `one`, `two` — saw 1',
+      'C2 pass — ran `three` — saw 3',
+      `C3 pass — looked at \`${SHOTS}c3.png\` — saw it`,
+    ],
+  };
+  const problem = judge(written, [ran('two')], { screenshotsNotThere: [`${SHOTS}c3.png`] });
+  assert.ok(problem !== null && 'refused' in problem);
+  assert.deepEqual(
+    problem.refused.split(' — and ').map((each) => each.split(':').slice(0, 3).join(':')),
+    [
+      'criteria: C1 ran: `one` is not in the log',
+      'criteria: C2 ran: `three` is not in the log',
+      `screenshots: ${SHOTS}c3.png is not there, or is empty: take it again, or leave it out`,
+    ],
+  );
+});
+
+test('a command that may be in a lost log is the fault of temper, not of QA', () => {
+  const whyRunsWereLost = 'earlier session s0 may hold the proof';
+  assert.deepEqual(judge({ criteria: [C1_PASSES] }, [], { whyRunsWereLost }), { brokenTool: whyRunsWereLost });
+});
+
+test('a file that was looked at must be with the screenshots of the card, and shows a failure as they do', () => {
+  const lookedAt = (file: string): Written => ({
+    result: 'fail',
+    criteria: [`C1 fail — looked at \`${file}\` — saw nothing`],
+  });
+  assert.match(JSON.stringify(report(lookedAt('/tmp/c1-list.png'))), /screenshots: \/tmp\/c1-list\.png is not in /);
+  assert.ok('kind' in report(lookedAt(C1_SHOT)));
+});
+
+const stepPasses = (id: string) => `${id} pass — ran \`${EXPORTS}\` — saw it`;
+const stepFails = (id: string) => `${id} fail — ran \`${EXPORTS}\` — saw nothing`;
+const JOURNEYS = ['J1.1', 'J1.2', 'J1.3', 'J2.1'];
+
+test('a step may be not-run after a failed step of the same test', () => {
+  const criteria = [stepPasses('J1.1'), stepFails('J1.2'), 'J1.3 not-run — J1.2', stepPasses('J2.1')];
+  const read = report({ result: 'fail', ids: JOURNEYS, criteria, screenshots: [`${SHOTS}j1.2-list.png`] });
+  assert.ok('kind' in read, JSON.stringify(read));
+});
+
+for (const [what, ids, criteria, wrong] of [
+  [
+    'a step of another test failed',
+    JOURNEYS,
+    [stepPasses('J1.1'), stepFails('J1.2'), stepPasses('J1.3'), 'J2.1 not-run — J1.2'],
+    'J2.1',
+  ],
+  [
+    'only a later step failed',
+    JOURNEYS,
+    ['J1.1 not-run — J1.2', stepFails('J1.2'), stepPasses('J1.3'), stepPasses('J2.1')],
+    'J1.1',
+  ],
+  [
+    'the step it names passed',
+    JOURNEYS,
+    [stepPasses('J1.1'), stepFails('J1.2'), 'J1.3 not-run — J1.1', stepPasses('J2.1')],
+    'J1.3',
+  ],
+  ['it is no step of a test', ['C1', 'C2'], [stepFails('C1'), 'C2 not-run — C1'], 'C2'],
+] satisfies [string, string[], string[], string][])
+  test(`a not-run line is refused when ${what}`, () => {
+    assert.deepEqual(report({ result: 'fail', ids, criteria }), {
+      refused: `qa handoff: criteria: ${wrong} is not-run, but only a step after a failed step of the same test may be: run it, or ask`,
+    });
+  });
+
+const template = (name: string) => readFileSync(new URL(`../lib/team/briefs/${name}.md`, import.meta.url), 'utf8');
+const REFUSED: RetryNote = {
+  reason: 'handoff-refused',
+  to: 'qa',
+  about: { role: 'qa', task: 'card', round: 1 },
+  why: 'docs is missing',
+};
+
+test('no text that QA gets has the word "level"', () => {
+  const afterFix = follow(oneTask, { rounds: { 'qa card r1': testedAs('fail', 'fail') } }).roleSteps;
+  const steps = [...afterFix, ...followSplit().roleSteps].filter(({ role }) => role === 'qa');
+  assert.ok(steps.length > 2);
+  for (const { task, round, note } of steps) {
+    for (const retryNotes of [[], [REFUSED]] as const) {
+      const text = noteFileText(note, retryNotes);
+      const invocation = {
+        ...reviewInput('qa'),
+        ...{ note, retryNotes, notePath: text === null ? null : 'n.md' },
+        ...{ ticket: 'KAN-12', slug: 'export-csv', task, round, sessionId: 's1', base: 'main' },
+        ...{ cardType: 'story', docsOnly: false, projectDesign: null, gates: [] },
+      } as Invocation;
+      const told = `${startMessage({ shared: template('shared'), role: template('qa') }, invocation)}\n${text ?? ''}`;
+      assert.doesNotMatch(told, /\blevels?\b/i);
+    }
+  }
+});
+
+test('a stuck report and a question that judge a criterion are refused, so neither is a pass or a fail', () => {
+  const criteria = ['criteria:', `- ${C1_PASSES}`];
+  const question = [...startLines('qa', { to: 'user' }), ...criteria, 'question: Which phone?', 'done'].join('\n');
+  assert.match(
+    JSON.stringify(readReport([...criteria, 'command: npm start', 'stuck: it hangs'])),
+    /a stuck handoff has only command: and commit:, not criteria/,
+  );
+  assert.match(
+    JSON.stringify(readHandoff('card.qa.r1.s1.md', question, { ...STORY_FACTS, committedFiles: [] })),
+    /a handoff that asks a question has no other keys/,
+  );
+});
+
+test('a failed line is a failure to fix, however the rest of it is worded', () => {
+  const fields = { criteria: ['C1 pass — it did not fail', 'C2 fail — a comma', stepFails('C3')], docs: 'pass — ok' };
+  const read = { ...readableReport({ criteria: [C1_PASSES] }), fields };
+  assert.deepEqual(qaFailures(read), { product: ['C2 fail — a comma', stepFails('C3')], docs: [] });
+});

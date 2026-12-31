@@ -958,7 +958,8 @@ Improvement or a Chore:
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs.
 5. temper merges the newest main into the branch.
-6. QA tries the product against each criterion.
+6. QA tries the product against each criterion. For each one it names what it ran and what
+   it saw, and temper checks in the session's log that it ran.
 7. temper takes the run's `.scratch/` files out of the branch.
 8. Check judges the whole branch, gates included.
 9. temper lands the card: it runs the gates in a fresh clone, pushes the branch and
@@ -2110,7 +2111,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 55 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 57 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2119,7 +2120,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 165 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 171 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

@@ -53,7 +53,6 @@ import {
   fixNote,
   ownFindingsNote,
   planPieceNote,
-  qaLevelNote,
   whatFailedAgain,
   whatWasTriedIn,
   type AskUser,
@@ -284,7 +283,7 @@ function docsStep(events: Events): Step | null {
 function qaStep(events: Events): Step | null {
   const tested = lastRound(events, 'qa', 'card');
   if (tested === null || tested.at <= lastChangeAt(events)) {
-    return mergeStep(events) ?? cardStep(events, 'qa', qaLevelNote);
+    return mergeStep(events) ?? cardStep(events, 'qa', NO_NOTE);
   }
   if (isFailing(tested.round.handoff)) throw new Error('QA failed, but its report names nothing that failed');
   return null;

@@ -28,7 +28,7 @@ const EXAMPLE_REPORT = join(dirname(fileURLToPath(import.meta.url)), 'example-re
 //   {running, started, until}  a Bash call of that command which does not end before the file `until` exists. The file
 //                           `started` says that the call is printed. Meanwhile it prints heartbeats, as claude does
 //   {skill: name}           a skill loaded
-//   {report: n, edits}      the role's n-th example report, about this session's own work, commits and QA level, committed as
+//   {report: n, edits}      the role's n-th example report, about this session's own work and commits, committed as
 //                           its handoff. `edits` are [text, replacement] pairs made in the example first
 //   {sleep: ms}
 //   {daemon: file}          a detached (setsid) node child that runs for ever, its pid written to file

@@ -80,7 +80,12 @@ test('the Tech writer is told docs is paths or "none — <why>", and no other va
 
 test('QA is told the shape of each criterion, the docs and the screenshots', () => {
   const block = rulesBlock(invocation('qa'));
-  assert.match(block, /- criteria, required: "criteria:" then "- <id> pass\|fail — <what>" lines/);
+  assert.ok(
+    block.includes(
+      '- criteria, required: "criteria:" then "- <id> pass|fail — ran `<command>`, `<command>` — saw <what>, or <id> pass|fail — looked at `<screenshot>` — saw <what>" lines',
+    ),
+    block,
+  );
   assert.match(block, /- docs, required: "docs: pass\|fail — <what>"/);
   assert.match(block, /- screenshots, required: "screenshots: none" or "screenshots:" then "- <file>" lines/);
   assert.match(
@@ -90,12 +95,11 @@ test('QA is told the shape of each criterion, the docs and the screenshots', () 
   assert.match(block, /Save each screenshot at `\.scratch\/export-csv\/qa\/<file-name>`/);
 });
 
-test('QA is told the level its note asks for', () => {
-  const block = rulesBlock(
-    invocation('qa', { note: { ...noteTo('qa'), reason: 'qa-level', level: 3 }, notePath: 'n.md' }),
-  );
-  assert.match(block, /Give "level: 3", the level the note asks for\./);
-  assert.doesNotMatch(rulesBlock(invocation('qa')), /the level the note asks for/);
+test('QA is told to name whole commands that ended, and how long one may take', () => {
+  const block = rulesBlock(invocation('qa'));
+  assert.match(block, /exactly as you gave it to Bash: the whole call, pipes included/);
+  assert.match(block, /each of them must have ended by itself, .* with a `timeout` that fits it \(at most 10800000\)/);
+  assert.match(block, /save what it printed to a file with the screenshots, and give `looked at` with that file/);
 });
 
 test('the Researcher is told the shape of a source, how many options, and where its notes and copies go', () => {
@@ -402,7 +406,7 @@ test('each session sees exactly one example, the one that best matches it', () =
 test("a session that matches no example closely gets the role's first", () => {
   const block = rulesBlock(invocation('qa', { cardType: 'bug' }));
   assert.equal(examplesIn(block), 1);
-  assert.match(block, /^level: 1$/m);
+  assert.match(block, /^result: fail$/m);
 });
 
 test('the Architect is told where the design lists its files, and in what form', () => {

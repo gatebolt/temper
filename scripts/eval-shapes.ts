@@ -19,7 +19,6 @@ export const isTaskRef: Test = (value) => value === 'card' || isWholeAboveZero(v
 const isFilledTextList: Test = (value) => Array.isArray(value) && value.length > 0 && value.every(isText);
 const isTextOrNull: Test = (value) => value === null || isText(value);
 const isSizeOrNull: Test = (value) => value === null || isWholeAboveZero(value);
-const isQaLevel = isOneOf([1, 2, 3]);
 
 const isFinding: Test = (value) =>
   isObject(value) &&
@@ -64,12 +63,11 @@ type FieldsOf<Reason extends Note['reason']> = Exclude<keyof Extract<Note, { rea
 const NOTE_FIELDS: { [Reason in Note['reason']]: Record<FieldsOf<Reason>, Test> } = {
   'review-blocking': { task: isTaskRef, round: isWholeAboveZero, findings: isFilledFindingList },
   'docs-blocking': { findings: isFilledFindingList },
-  'qa-failed': { level: isQaLevel, failures: isFilledTextList, findings: isFindingList },
+  'qa-failed': { failures: isFilledTextList, findings: isFindingList },
   'check-blocking': { findings: isFilledFindingList },
   'land-failed': { detail: isText },
   'ci-failed': { checks: isFilledTextList, log: isText },
   conflict: { files: isFilledTextList },
-  'qa-level': { level: isQaLevel },
   'wip-saved': { commit: isText },
   'root-cause': {},
   investigate: { problem: isText },

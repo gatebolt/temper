@@ -21,6 +21,10 @@ const EXIT_CODE = /^Exit code (\d+)/;
 // 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
 const KILLED_CODES = new Set(['137', '143']);
 
+export function gaveResult({ exit }: Pick<LoggedCommand, 'exit'>): boolean {
+  return exit === 'passed' || exit === 'failed';
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

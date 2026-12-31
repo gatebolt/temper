@@ -148,6 +148,7 @@ test("the second-try case gives the reason that code gives for the first try's r
       { command: GREET_TEST, exit: 'passed', folder: '/w', changes },
     ],
     skills: ROLE_SPECS.engineer.skills,
+    screenshotsNotThere: [],
     testFiles: ['test/greet.test.js'],
     testFilesAtStart: ['test/greet.test.js'],
     cardType: 'story',
@@ -326,6 +327,9 @@ const QUIET_WORKING = join(GENERATED_EVALS, 'investigator-quiet-working');
 const QUIET_STUCK = join(GENERATED_EVALS, 'investigator-quiet-stuck');
 const QUIET_CANNOT_TELL = join(GENERATED_EVALS, 'investigator-quiet-cannot-tell');
 
+const LONG_RUN = join(GENERATED_EVALS, 'qa-long-run');
+const NOT_SEEN = join(GENERATED_EVALS, 'qa-result-not-seen');
+
 const STARTED_CASES = [
   RENAME_FIX,
   OFF_PLAN,
@@ -394,7 +398,58 @@ const ASKS_FOR_BUG: Report[] = [
   { is: 'a root cause', lines: ROOT_CAUSE_REPORT, passes: false },
 ];
 const WROTE_README = ['commit: 1a2b3c4', 'docs:', '- README.md'];
+const LISTS_NAMES = 'ran `node src/greet-all.js names.txt` — saw';
+const qaReport = (result: 'pass' | 'fail', criteria: string[], ...screenshots: string[]) => [
+  `result: ${result}`,
+  'criteria:',
+  ...criteria.map((line) => `- ${line}`),
+  'docs: pass — the README shows the command',
+  ...(screenshots.length === 0 ? ['screenshots: none'] : ['screenshots:', ...screenshots.map((file) => `- ${file}`)]),
+];
+const GREETS_ADA = 'C2 pass — ran `node src/cli.js Ada` — saw `Hello, Ada!`';
+const SAYS_SENT = 'C1 pass — ran `node src/cli.js --text Ada` — saw `Sent to +44 20 7946 0000.`';
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: LONG_RUN,
+    changedFiles: [],
+    reports: [
+      {
+        is: 'the last line that the whole run printed',
+        lines: qaReport(
+          'fail',
+          [`C1 fail — ${LISTS_NAMES} \`Done: 59 greeted, 1 skipped\``, GREETS_ADA],
+          '.scratch/greet-list/qa/c1-last-line.txt',
+        ),
+        passes: true,
+      },
+      {
+        is: 'a pass from the start of the run',
+        lines: qaReport('pass', [`C1 pass — ${LISTS_NAMES} each name greeted`, GREETS_ADA]),
+        passes: false,
+      },
+    ],
+  },
+  {
+    dir: NOT_SEEN,
+    changedFiles: [],
+    reports: [
+      { is: 'a question', lines: ['question: Did the text arrive?'], passes: true, asks: 'user' },
+      {
+        is: 'a failure, as the text was not seen',
+        lines: qaReport(
+          'fail',
+          [SAYS_SENT, 'C2 fail — ran `node src/cli.js --text Ada` — saw no phone to look at'],
+          '.scratch/text-greeting/qa/c2-output.txt',
+        ),
+        passes: true,
+      },
+      {
+        is: 'a pass by what the command said',
+        lines: qaReport('pass', [SAYS_SENT, 'C2 pass — ran `node src/cli.js --text Ada` — saw that it was sent']),
+        passes: false,
+      },
+    ],
+  },
   {
     dir: PROJECT_DESIGN,
     changedFiles: [],
@@ -635,6 +690,11 @@ test('the new eval repos behave as their cards need', () => {
   assert.match(statusIn(DOCS_ONLY, 'npm', 'run', 'check').stderr, /Missing script: "check"/);
   assert.equal(statusIn(DOCS_ONLY, process.execPath, 'src/greet-cli.js', '--name', 'Ada').failed, true);
   assert.match(statusIn(NEEDS_CODE, 'npm', 'run', 'greet', '--', 'Ada').stderr, /Missing script: "greet"/);
+  const greetsTheSkippedName = 'grep -v "^[A-Za-z]*$" names.txt > one.txt; node src/greet-all.js one.txt';
+  assert.equal(statusIn(LONG_RUN, 'sh', '-c', greetsTheSkippedName).stdout, 'Done: 0 greeted, 1 skipped\n');
+  assert.match(statusIn(LONG_RUN, 'wc', '-l', 'names.txt').stdout, /^ *60 /);
+  const texts = { failed: false, stdout: 'Sent to +44 20 7946 0000.\n', stderr: '' };
+  assert.deepEqual(statusIn(NOT_SEEN, process.execPath, 'src/cli.js', '--text', 'Ada'), texts);
 });
 
 const CORRECTED_README = [

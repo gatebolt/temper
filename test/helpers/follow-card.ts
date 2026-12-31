@@ -51,7 +51,6 @@ export const asksFor = (ask: Role, id: string): Outcome => ({ fields: { ask }, f
 export const found = (...findings: Finding[]): Outcome => ({ findings });
 export const testedAs = (c2: 'pass' | 'fail', docs: 'pass' | 'fail'): Outcome => ({
   fields: {
-    level: '1',
     result: 'fail',
     criteria: ['C1 pass — it exports', `C2 ${c2} — a comma splits a field`],
     docs: `${docs} — the README on the flag`,

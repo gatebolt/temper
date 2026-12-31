@@ -388,7 +388,7 @@ for (const [what, script, note] of [
   [
     'what failed in the product at QA, and not the docs',
     QA_FAILED_BOTH,
-    { from: 'qa', reason: 'qa-failed', level: 1, failures: ['C2 fail — a comma splits a field'], findings: [] },
+    { from: 'qa', reason: 'qa-failed', failures: ['C2 fail — a comma splits a field'], findings: [] },
   ],
   [
     "the Check's blocking findings",
@@ -465,7 +465,6 @@ test('the Tech writer gets only what failed in the docs at QA', () => {
     to: 'tech-writer',
     about: { role: null, task: 'card', round: 2 },
     reason: 'qa-failed',
-    level: 1,
     failures: ['docs: fail — the README on the flag'],
     findings: [],
   });
@@ -507,22 +506,14 @@ for (const [what, answer, findings, shown] of [
   });
 }
 
-test('QA gets the level to test at in every round', () => {
+test('QA gets no note in any round, as it always tests the whole card', () => {
   const walk = follow(twoTasks, QA_FAILED_BOTH);
-  for (const round of [1, 2]) {
-    assert.deepEqual(stepNamed(`qa card r${round}`, walk).note, {
-      from: 'watcher',
-      to: 'qa',
-      about: { role: null, task: 'card', round },
-      reason: 'qa-level',
-      level: 1,
-    });
-  }
+  for (const round of [1, 2]) assert.equal(stepNamed(`qa card r${round}`, walk).note, null);
 });
 
-test('a first round has no note, except for QA', () => {
+test('a first round has no note', () => {
   const withNote = follow(twoTasks).roleSteps.filter(({ note }) => note !== null);
-  assert.deepEqual(withNote.map(nameOf), ['qa card r1']);
+  assert.deepEqual(withNote.map(nameOf), []);
 });
 
 test('each round of a task is one model stronger, and so is its Reviewer', () => {

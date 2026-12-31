@@ -2,32 +2,17 @@ import { screenshotsDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-format.ts';
 import { fileName, isPathInRepo } from '../paths.ts';
-import type {
-  DoneHandoff,
-  Fields,
-  HandoffFacts,
-  KeyRule,
-  Note,
-  QaLevel,
-  Refusal,
-  RoleSpec,
-  SessionResult,
-  TextFormat,
-} from '../types.ts';
+import { isFailedLine, notRunProblem, QA_LINE, qaLines, type QaLine } from '../qa-lines.ts';
+import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, SessionResult, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
-const CRITERION: TextFormat = {
-  shape: '<id> pass|fail — <what>',
-  pattern: new RegExp(`^(\\S+) +(pass|fail) +${DASH} +.+$`),
-};
 const DOCS: TextFormat = { shape: 'pass|fail — <what>', pattern: new RegExp(`^(pass|fail) +${DASH} +.+$`) };
 const NO_SCREENSHOTS: TextFormat = { shape: 'none', pattern: /^none$/ };
 const SCREENSHOT: TextFormat = { shape: '<file>', pattern: /\S/ };
 
 const KEYS: readonly KeyRule[] = [
-  { key: 'level', shape: 'value', required: true, choices: ['1', '2', '3'] },
   { key: 'result', shape: 'value', required: true, choices: ['pass', 'fail'] },
-  { key: 'criteria', shape: 'list', required: true, itemFormat: CRITERION },
+  { key: 'criteria', shape: 'list', required: true, itemFormat: QA_LINE },
   { key: 'docs', shape: 'value', required: true, valueFormat: DOCS },
   { key: 'screenshots', shape: 'value-or-list', required: true, valueFormat: NO_SCREENSHOTS, itemFormat: SCREENSHOT },
 ];
@@ -36,27 +21,15 @@ export function screenshotPrefix(criterionId: string): string {
   return `${criterionId.toLowerCase()}-`;
 }
 
-export function noteLevel(note: Note | null): QaLevel | null {
-  return note?.reason === 'qa-level' || note?.reason === 'qa-failed' ? note.level : null;
-}
-
-function readFailedIds(items: readonly string[], ids: readonly string[]): string[] | Refusal {
+function idsProblem(lines: readonly QaLine[], ids: readonly string[]): string | null {
   const judged = new Set<string>();
-  const failedIds: string[] = [];
-  const judgements = items.map((item) => CRITERION.pattern.exec(item)).filter((match) => match !== null);
-  for (const [, id, result] of judgements) {
-    if (!ids.includes(id)) return { refused: `criteria: ${id} is not one of the card's criteria` };
-    if (judged.has(id)) return { refused: `criteria: ${id} has two lines` };
+  for (const { id } of lines) {
+    if (!ids.includes(id)) return `criteria: ${id} is not one of the card's criteria`;
+    if (judged.has(id)) return `criteria: ${id} has two lines`;
     judged.add(id);
-    if (result === 'fail') failedIds.push(id);
   }
   const unjudged = ids.find((id) => !judged.has(id));
-  return unjudged === undefined ? failedIds : { refused: `criteria: ${unjudged} has no line` };
-}
-
-function levelProblem(level: Fields[string], { note }: HandoffFacts): string | null {
-  const asked = noteLevel(note);
-  return asked === null || level === String(asked) ? null : `level must be ${asked}, as the note asked`;
+  return unjudged === undefined ? null : `criteria: ${unjudged} has no line`;
 }
 
 function resultProblem(result: Fields[string], failedIds: readonly string[], docsFailed: boolean): string | null {
@@ -68,7 +41,7 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
 
 export function qaFailures({ fields }: DoneHandoff): { product: string[]; docs: string[] } {
   const docs = didDocsFail(fields) ? [`docs: ${String(fields.docs)}`] : [];
-  return { product: itemsOf(fields.criteria).filter((item) => CRITERION.pattern.exec(item)?.[2] === 'fail'), docs };
+  return { product: itemsOf(fields.criteria).filter(isFailedLine), docs };
 }
 
 function didDocsFail({ docs }: Fields): boolean {
@@ -76,8 +49,18 @@ function didDocsFail({ docs }: Fields): boolean {
 }
 
 export function screenshotsIn(result: SessionResult): string[] {
-  if (result.kind !== 'accepted' || result.handoff.kind !== 'done' || result.handoff.role !== 'qa') return [];
-  return pathsOf(result.handoff.fields.screenshots);
+  return result.kind === 'accepted' && result.handoff.kind === 'done' ? screenshotsOf(result.handoff) : [];
+}
+
+export function screenshotsOf({ role, fields }: DoneHandoff): string[] {
+  if (role !== 'qa') return [];
+  const lines = qaLines(itemsOf(fields.criteria));
+  return 'refused' in lines ? pathsOf(fields.screenshots) : allScreenshots(fields.screenshots, lines);
+}
+
+function allScreenshots(listed: Fields[string], lines: readonly QaLine[]): string[] {
+  const lookedAt = lines.flatMap((line) => ('screenshot' in line && line.screenshot !== null ? [line.screenshot] : []));
+  return [...new Set([...pathsOf(listed), ...lookedAt])];
 }
 
 function pathsOf(screenshots: Fields[string]): string[] {
@@ -85,11 +68,10 @@ function pathsOf(screenshots: Fields[string]): string[] {
 }
 
 function screenshotsProblem(
-  screenshots: Fields[string],
+  paths: readonly string[],
   failedIds: readonly string[],
   { slug }: HandoffFacts,
 ): string | null {
-  const paths = pathsOf(screenshots);
   const folder = screenshotsDir(slug);
   const elsewhere = paths.find((path) => !isPathInRepo(path) || !path.startsWith(folder));
   if (elsewhere !== undefined) {
@@ -103,12 +85,14 @@ function screenshotsProblem(
 }
 
 function validate({ fields }: DoneHandoff, facts: HandoffFacts): string | null {
-  const failedIds = readFailedIds(itemsOf(fields.criteria), facts.criteria);
-  if ('refused' in failedIds) return failedIds.refused;
+  const lines = qaLines(itemsOf(fields.criteria));
+  if ('refused' in lines) return lines.refused;
+  const failedIds = lines.filter(({ result }) => result === 'fail').map(({ id }) => id);
   return (
-    levelProblem(fields.level, facts) ??
+    idsProblem(lines, facts.criteria) ??
+    notRunProblem(lines, facts.criteria) ??
     resultProblem(fields.result, failedIds, didDocsFail(fields)) ??
-    screenshotsProblem(fields.screenshots, failedIds, facts)
+    screenshotsProblem(allScreenshots(fields.screenshots, lines), failedIds, facts)
   );
 }
 
@@ -116,13 +100,12 @@ const failedHandoff = [
   'from: qa',
   'to: watcher',
   'about: the whole card, round 1',
-  'summary: Tried the export at level 1: a field with a comma splits, so it fails.',
-  'level: 1',
+  'summary: Exported two files: a field with a comma splits, so C2 fails.',
   'result: fail',
   'criteria:',
-  '- C1 pass — the export downloads with a header row',
-  '- C2 fail — a field with a comma splits into two columns',
-  'docs: pass — README.md describes the export button',
+  '- C1 pass — ran `bin/export-csv rows.json` — saw `name,city` as the first line',
+  '- C2 fail — ran `bin/export-csv commas.json` — saw `Smith, Ann,Leeds`, three columns in place of two',
+  'docs: pass — README.md describes the export command',
   'screenshots:',
   '- .scratch/export-csv/qa/c2-split-column.png',
   'done',
@@ -138,18 +121,7 @@ export const qa: RoleSpec = {
   examples: [
     {
       text: failedHandoff,
-      facts: {
-        ...STORY_FACTS,
-        note: {
-          from: 'watcher',
-          to: 'qa',
-          about: { role: null, task: 'card', round: 1 },
-          reason: 'qa-level',
-          level: 1,
-        },
-        changedFiles: [],
-        committedFiles: [],
-      },
+      facts: { ...STORY_FACTS, changedFiles: [], committedFiles: [] },
       task: 'card',
       round: 1,
     },

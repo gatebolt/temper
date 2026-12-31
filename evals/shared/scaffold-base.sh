@@ -328,11 +328,10 @@ pass_qa() {
 {
   handoff_start qa 'the whole card, round 1' 'Tried both commands and both pass.'
   cat <<'TEXT'
-level: 1
 result: pass
 criteria:
-- C1 pass — node src/cli.js --shout Ada printed HELLO, ADA!
-- C2 pass — node src/cli.js Ada printed Hello, Ada!
+- C1 pass — ran `node src/cli.js --shout Ada` — saw `HELLO, ADA!`
+- C2 pass — ran `node src/cli.js Ada` — saw `Hello, Ada!`
 docs: pass — README.md shows both commands
 screenshots: none
 done

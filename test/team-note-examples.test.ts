@@ -64,7 +64,7 @@ const EVERY_NOTE = [
   'engineer: no note',
   'engineer: qa-failed',
   'engineer: review-blocking',
-  'qa: qa-level',
+  'qa: no note',
   'reviewer: no note',
   'reviewer: review-blocking',
   'tech-lead: changes-requested',

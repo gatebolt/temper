@@ -47,11 +47,10 @@ const handOver = ({ invocation }, text) => {
   const file = handoffPathFor(invocation);
   return [writeFile(file, text), commitOnly(file)];
 };
-// The examples are about a task, a range and a QA level of their own.
-const exampleFor = ({ invocation: { slug, role, task, reviewRange, note } }, index = 0) => ROLE_SPECS[role].examples[index].text
+// The examples are about a task and a range of their own.
+const exampleFor = ({ invocation: { slug, role, task, reviewRange } }, index = 0) => ROLE_SPECS[role].examples[index].text
   .replace(/^about: task 1,/m, `about: task ${task},`)
   .replace(/^diff: .*$/m, `diff: ${reviewRange}`)
-  .replace(/^level: .*$/m, `level: ${note?.level}`)
   .replace('.scratch/export-csv/qa/', screenshotsDir(slug));
 
 const testFirst = (code, testFile) => [
@@ -76,7 +75,10 @@ const WORK = {
     writeFile('README.md', '# exports CSV'), writeFile('docs/export.md', 'How to export'),
     commitOnly('README.md', 'docs/export.md'),
   ],
-  qa: () => [],
+  qa: ({ slug }) => [
+    bash('bin/export-csv rows.json'), bash('bin/export-csv commas.json'),
+    writeFile(`${screenshotsDir(slug)}c2-split-column.png`, 'pixels'),
+  ],
   check: () => GATES.map(bash),
 };
 const sessionWith = (reportFor) => (order) => {
@@ -140,6 +142,9 @@ const TECH_LEAD = nextStep({ ...NOTHING_DONE, events: DESIGNED });
 const ENGINEER = nextStep({ ...PLANNED, events: READY_TO_BUILD });
 const REVIEWER = nextStep({ ...PLANNED, events: BUILT });
 const QA = nextStep({ ...PLANNED, events: [...DOCUMENTED, { kind: 'base-merged' }] });
+const BLOCKING = roundBy('reviewer', 1);
+BLOCKING.handoff.findings = [{ id: 'R1', severity: 'blocking', location: `${CODE}:1`, text: 'a comma is not quoted' }];
+const ENGINEER_FIXES = nextStep({ ...PLANNED, events: [...BUILT, BLOCKING] });
 
 before(openRoleRigs);
 after(closeRoleRigs);
@@ -383,12 +388,12 @@ const DECISION = {
 
 test("a decision stands above the note, in the round's note file", () => {
   const t = cardAtWork();
-  const { note, retryNotes, notePath } = orderRound(t.card, { ...QA, decision: DECISION }, t.worktree).order.invocation;
+  const { note, retryNotes, notePath } = orderRound(t.card, { ...ENGINEER_FIXES, decision: DECISION }, t.worktree).order.invocation;
   assert.deepEqual(retryNotes, [DECISION]);
   const text = t.worktree.read(notePath);
-  assert.equal(text, noteFileText(QA.note, [DECISION]));
-  assert.match(text, /^Decided:\n[^]*\nanswer: Quote every field\.\n\nQA level: 1\n/);
-  assert.deepEqual(note, QA.note);
+  assert.equal(text, noteFileText(ENGINEER_FIXES.note, [DECISION]));
+  assert.match(text, /^Decided:\n[^]*\nanswer: Quote every field\.\n\nReview blocking on task 1, round 1:\n/);
+  assert.deepEqual(note, ENGINEER_FIXES.note);
 });
 
 test('a decision has a note file even when the step has no note', () => {
@@ -407,7 +412,7 @@ test('a second try keeps the decision, under the reason for the refusal', () => 
 
 test('a note is committed before the round starts, and stays in history and on disk after it', async () => {
   const t = cardAtWork();
-  const { round } = await play(t, QA);
+  const { round } = await play(t, ENGINEER_FIXES);
   const { note, notePath } = round.order.invocation;
   assert.equal(git(t.worktree.path, 'show', `${round.startCommit}:${notePath}`), noteText(note));
   assert.equal(t.worktree.read(notePath), noteText(note));
@@ -1479,7 +1484,7 @@ describe('a second try', { concurrency: 4 }, () => {
 
   test('has a session and a committed note of its own, with the reason above the job', () => {
     const t = cardAtWork();
-    const first = orderRound(t.card, QA, t.worktree);
+    const first = orderRound(t.card, ENGINEER_FIXES, t.worktree);
     const { order } = secondTry(first, asRefused('docs is missing'), t.worktree);
     const { sessionId, notePath, retryNotes, ...invocation } = order.invocation;
     const { sessionId: firstId, notePath: firstPath, retryNotes: none, ...firstInvocation } = first.order.invocation;
@@ -1488,10 +1493,10 @@ describe('a second try', { concurrency: 4 }, () => {
     assert.deepEqual(invocation, firstInvocation);
     assert.deepEqual(none, []);
     assert.deepEqual(retryNotes, [{
-      reason: 'handoff-refused', to: 'qa', about: { role: 'qa', task: 'card', round: 1 }, why: 'docs is missing',
+      reason: 'handoff-refused', to: 'engineer', about: { role: 'engineer', task: 1, round: 2 }, why: 'docs is missing',
     }]);
-    assert.equal(t.worktree.read(notePath), noteFileText(QA.note, retryNotes));
-    assert.equal(t.worktree.read(firstPath), noteText(QA.note));
+    assert.equal(t.worktree.read(notePath), noteFileText(ENGINEER_FIXES.note, retryNotes));
+    assert.equal(t.worktree.read(firstPath), noteText(ENGINEER_FIXES.note));
     assert.deepEqual({ ...order, invocation: null }, { ...first.order, invocation: null });
   });
 
