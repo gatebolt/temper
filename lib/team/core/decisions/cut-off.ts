@@ -15,7 +15,9 @@ export type CutOff = {
 
 export function cutOff({ atWork, done, notDone, branch, why }: CutOff): NeedsYou {
   const when = `temper stopped ${atWork === null ? 'between two steps' : `while ${atWork} was at work`}`;
-  const whereItIs = atWork === null ? '' : ` What temper could save of it is on the branch ${branch}.`;
+  // A branch run/… is never pushed, so the user cannot find it.
+  const isFound = atWork !== null && !branch.startsWith('run/');
+  const whereItIs = isFound ? ` What temper could save of it is on the branch ${branch}.` : '';
   const happened = [
     whyStopped(when, why),
     `Done and safe: ${done.join(', ') || 'nothing yet'}.`,

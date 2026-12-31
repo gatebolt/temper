@@ -51,6 +51,12 @@ test('a card cut off while a role was at work says who, what is safe, what is no
   assert.equal(wayOnIn(needsYouText(needs, { card: 'KAN-1: Export', builtSoFar: 'the design.' })), 'other');
 });
 
+test('nothing is said of a branch run/…, which only the machine of temper has', () => {
+  const branch = 'run/TEMPER-7-qa';
+  const { happened } = cutOff({ atWork: 'QA', done: [], notDone: 'QA', branch, why: null });
+  assert.equal(happened, 'temper stopped while QA was at work.\nDone and safe: nothing yet.\nNot finished: QA.');
+});
+
 test('a card cut off between two steps with nothing done yet says so', () => {
   const needs = cutOff({
     atWork: null,
