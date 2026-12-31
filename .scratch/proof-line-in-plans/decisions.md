@@ -13,3 +13,4 @@ Confirmed by the user. The same decisions are in the comments on the card.
 9. Code comments follow the repo's style: short, plain, saying why and not what, and only where the code can't show it.
 10. A failing test that shows the bug comes first. A role eval covers a Tech lead whose card has a test that runs only through `docker compose run`.
 11. All of this is one pull request. What the card lists under "Not part of this" is out.
+12. The list of test runs covers every role, with the role's name beside each run. The slow gates are run by the Check, and the Reviewer runs tests too.
