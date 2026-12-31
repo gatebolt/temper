@@ -168,3 +168,5 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 91 | 10a | `lib/team/core/decisions/role-step.ts`, `MODEL_REASONS` | STATUS says "every task is built from the plan" for the look at a comment, which has no plan | |
 | 92 | 10a | `test/watch-comment-ticket-run.test.mjs` | A test's name promises a secret in the comment too, but only the report has one; "nothing" isn't tested with a lost reply | |
 | 93 | 10a | `lib/watch/cut-off-cards.ts` | After a kill the run goes on by itself, and PROGRESS says "you: moved the card to Ready", which the user didn't do. Replaced once the team starts | |
+| 94 | 10a | `lib/team/core/project/comment-ticket.ts` | The user's comment is a "Quote reply" to temper: the words of temper in it pass as the user's | |
+| 95 | 10a | `lib/team/understand-run.ts` | A kill between clearing the run and the move to Done can leave two "We understood" lines on the card, and costs one more session | |
