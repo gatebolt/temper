@@ -6,7 +6,7 @@ import { memoOf } from '../../lib/watch/options.ts';
 import { bash, report, writeFile } from './build-rig.mjs';
 import { push } from './finished-project.mjs';
 import { session } from './fix-sessions.mjs';
-import { pullRequests, rolesThatRan } from './team-watcher.mjs';
+import { kill, pullRequests, rolesThatRan } from './team-watcher.mjs';
 import { waitFor } from './wait-for.mjs';
 import { fake, git, project, sessionTickets, setup } from './watch-setup.mjs';
 
@@ -82,4 +82,19 @@ export function fails(t, { saw = '`clicks: 0`', slug = QA_SLUG } = {}) {
   const shot = `.scratch/${slug}/qa/j1-step-2.png`;
   const lines = [`J1.1 pass — ran \`${TRY}\` — ${SAW}`, `J1.2 fail — ran \`${TRY}\` — saw ${saw}`, 'J1.3 not-run — J1.2'];
   return session(notes(t), bash(TRY), writeFile(shot, 'a picture'), qaReport(lines, { result: 'fail', screenshots: `\n- ${shot}` }));
+}
+
+export const isComment = (init, text) => init?.method === 'POST' && String(init.body).includes(text);
+export const isMoveOf = (t, key, url, init) => init?.method === 'PUT' && String(url).endsWith(`/task/status/${t.tasks[key].id}`);
+export const noAnswer = () => { throw new TypeError('ECONNREFUSED'); };
+
+// Once the run is on the card, Kaneo does not take the move, until temper is killed.
+export async function killBeforeTheMove(t, key = 'qa') {
+  t.fetch = (url, init) =>
+    (isMoveOf(t, key, url, init) && runsOn(t, key).length > 0 ? noAnswer() : globalThis.fetch(url, init));
+  await pollThrough(t, () => runsOn(t, key).length > 0, 'the run on the card');
+  await polls(t, 1).catch(() => {});
+  await kill(t);
+  t.fetch = globalThis.fetch;
+  if (t.columnNow(key) !== 'In Progress') throw new Error(`the card is in ${t.columnNow(key)}`);
 }

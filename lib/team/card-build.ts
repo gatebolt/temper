@@ -172,6 +172,7 @@ function newBuild(
     waitsInARow: 0,
     tests: [],
     run: null,
+    runEnd: null,
     installCommand: settings.install,
     isInstalled: false,
     newCard: null,

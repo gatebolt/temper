@@ -34,7 +34,10 @@ export async function endE2eRun(build: Build, ctx: Ctx): Promise<Advance | null>
   }
   build.run ??= await runToWrite(build, ctx);
   await writeRun(build, ctx, build.run);
-  const end = await endOfRun(o, ctx, card, build.run);
+  // Kept, as a ticket that the run did not test can be Done at the next try. A ticket can also come until the card is in
+  // Done, so that end alone is worked out again.
+  if (build.runEnd === null || isMoveToDone(build.runEnd)) build.runEnd = await endOfRun(o, ctx, card, build.run);
+  const end = build.runEnd;
   if (end.kind === 'ask') return blocked(end.needs);
   const said = sayRunPassed(build.run, end);
   await ticket.write({ ...said, ...placeOnCard(build, { progress, now: { kind: 'temper' }, next: said.next }) });
@@ -43,6 +46,8 @@ export async function endE2eRun(build: Build, ctx: Ctx): Promise<Advance | null>
   await moveAfterRun(o, ctx, card, end);
   return null;
 }
+
+const isMoveToDone = (end: RunEnd): boolean => end.kind === 'move' && end.to === COLUMN.done;
 
 // Its number and its time stay the same, however often temper tries to write it.
 async function runToWrite(build: Build, ctx: Ctx): Promise<Run> {

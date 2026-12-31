@@ -13,6 +13,7 @@ import type { Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { PieceOnCard } from './core/ticket/story.ts';
 import type { TryAgain } from './core/types.ts';
+import type { RunEnd } from './e2e-run.ts';
 import type { FullSession, SeenMemory } from './full-memory.ts';
 import type { Install } from './install.ts';
 import type { Look } from './quiet-look.ts';
@@ -86,9 +87,10 @@ type Changing = {
   isWorkSaved: boolean;
   // How often Claude could not be used since a session last ended for another reason.
   waitsInARow: number;
-  // Of a QA card: what QA tests, and the run once QA is done.
+  // Of a QA card: what QA tests, and once QA is done the run and where it sends the card.
   tests: readonly Journey[];
   run: Run | null;
+  runEnd: RunEnd | null;
   installCommand: string | null;
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.

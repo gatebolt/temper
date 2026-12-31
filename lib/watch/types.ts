@@ -145,6 +145,8 @@ export type Memo = {
   treeMistakes: Map<string, { mistakes: string; since: number; isAsked: boolean }>;
   // By card id of an Initiative: the failure of its last looks, which keeps it from its pull request into main.
   projectFailures: Map<string, Failure>;
+  // By card id of a QA card: how long temper has failed to end its run, which holds up the cards that it waits for.
+  unsettledRuns: Map<string, Failure>;
   // By card id of an Initiative: why main does not go into its branch, as long as the two commits stay the same.
   mainNotIn: Map<string, { commits: string; why: CannotGoOn | KeptApart }>;
   // The ids of blockers that were deleted or archived, so that Kaneo is asked once.

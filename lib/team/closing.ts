@@ -238,10 +238,11 @@ async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: 
   });
   sayProgress(build, isAllWritten);
   const notSaved = textsIn([isAllWritten ? null : unsaved]);
+  const built = await builtOfCard(build, ctx);
   build.isMoveTried = true;
   await block(o, ctx, card, {
     ...needs,
-    built: await builtOfCard(build, ctx),
+    built,
     also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)],
   });
   if (stop.toldOnceAsked !== undefined) {

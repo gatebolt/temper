@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
+import { readStopSteps } from '../lib/watch/stop-steps.ts';
 import { HANG, writeFile } from './helpers/build-rig.mjs';
 import { asksUser, session } from './helpers/fix-sessions.mjs';
 import { goToNewComputer } from './helpers/new-computer.mjs';
 import {
-  commitOfProject, fails, headingsOf, isBlocked, isDone, leftInClone, noted, NOTHING_LEFT, passes, poll, polls,
+  commitOfProject, fails, headingsOf, isBlocked, isComment, isDone, killBeforeTheMove, leftInClone, noAnswer, noted, NOTHING_LEFT, passes, poll, polls,
   pollThrough, pollUntil, projectToTest, pushProduct, qaSessions, runsOn, script, taskOf, testedCommit, untilQaWorks,
 } from './helpers/qa-card.mjs';
+import { watchUntilStopped } from './helpers/stopped-watcher.mjs';
 import { kill, stopWatchers, watch } from './helpers/team-watcher.mjs';
 import { waitFor } from './helpers/wait-for.mjs';
 import { sessionTickets, testsNaming } from './helpers/watch-setup.mjs';
@@ -17,9 +19,6 @@ const LEAVES_FILE = writeFile('links.db', 'made by the product');
 
 afterEach(stopWatchers);
 
-const isComment = (init, text) => init?.method === 'POST' && String(init.body).includes(text);
-const isMoveOf = (t, key) => (url, init) => init?.method === 'PUT' && String(url).endsWith(`/task/status/${t.tasks[key].id}`);
-const noAnswer = () => { throw new TypeError('ECONNREFUSED'); };
 
 // Kaneo takes the first request that `isIt`, and its answer is lost.
 function loseAnswerTo(t, isIt) {
@@ -33,17 +32,10 @@ function loseAnswerTo(t, isIt) {
   return () => isLost;
 }
 
-// The run is on the card, and Kaneo does not take the move, until temper is killed.
-async function killedBeforeTheMove(qa) {
+async function runKilledBeforeTheMove(qa) {
   const t = await projectToTest();
   script(t, { 'KAN-5 qa card': [qa(t), HANG] });
-  t.fetch = (url, init) =>
-    (isMoveOf(t, 'qa')(url, init) && runsOn(t).length > 0 ? noAnswer() : globalThis.fetch(url, init));
-  await pollThrough(t, () => runsOn(t).length > 0, 'the run on the card');
-  await polls(t, 1).catch(() => {});
-  await kill(t);
-  t.fetch = globalThis.fetch;
-  assert.equal(t.columnNow('qa'), 'In Progress');
+  await killBeforeTheMove(t);
   return t;
 }
 
@@ -62,7 +54,7 @@ describe('temper is killed', { concurrency: 1 }, () => {
   });
 
   test('after the comment of a passed run and before the move: Done with no second QA', async () => {
-    const t = await killedBeforeTheMove(passes);
+    const t = await runKilledBeforeTheMove(passes);
     await pollUntil(t, () => t.columnNow('qa') === 'Done', 'the move');
     assert.deepEqual([headingsOf(t), qaSessions(t), t.needsYou('qa')], [['Run 1: passed'], 1, []]);
     assert.match(t.comment('qa', 'STATUS'), /the e2e tests passed: run 1/);
@@ -70,7 +62,7 @@ describe('temper is killed', { concurrency: 1 }, () => {
   });
 
   test('after the comment of a failed run and before the move: Blocked with its tests, and Ready tests again', async () => {
-    const t = await killedBeforeTheMove(fails);
+    const t = await runKilledBeforeTheMove(fails);
     script(t, { 'KAN-5 qa card': [HANG, passes(t)].map((actions) => [actions].flat()) });
     await pollUntil(t, () => t.columnNow('qa') === 'Blocked', 'the move');
     assert.deepEqual([headingsOf(t), qaSessions(t), t.needsYou('qa').length], [['Run 1: failed'], 1, 1]);
@@ -193,4 +185,15 @@ test('temper stop while QA runs says how much of the project is Done', async () 
   assert.match(t.needsYou('qa')[0], /\*\*Built so far:\*\* 2 of 2 tickets of this project are Done\./);
   await poll({ ...t, opts: { ...t.opts } });
   assert.equal(t.needsYou('qa').length, 1);
+});
+
+test('temper stop, and Kaneo lists no cards then: no move to Blocked was tried', async () => {
+  const t = await projectToTest();
+  script(t, { 'KAN-5 qa card': [HANG] });
+  const { net, stop } = watchUntilStopped(t);
+  await waitFor(() => qaSessions(t) === 1, 'QA to start');
+  await stop(() => { net.answer = (url) => (String(url).includes('/task/tasks/') ? noAnswer() : undefined); });
+  const left = readStopSteps(t.home).filter(({ kind }) => kind === 'card-left').map(({ how }) => how);
+  assert.deepEqual(left, [{ kind: 'not-told', isBegun: true, isMoveTried: false, lastSeenIn: null }]);
+  assert.equal(t.columnNow('qa'), 'In Progress');
 });
