@@ -886,7 +886,7 @@ settles it. temper never merges anything into main.
 
 | Where | When |
 |---|---|
-| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open or be made ready, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
+| Initiative | A QA card is missing. The Architect has a question about the design. The last pull request can't open or be made ready, comments on it can't be read, or its checks stay red after two fixes. main still doesn't go in after its Chore. main itself is broken |
 | Epic | It has no cards, or it is not directly under an Initiative |
 | QA card | temper can't read its tests, or it isn't linked to all that it tests. QA has a question. A test [fails for the third time](#how-a-project-is-tested) |
 | Ticket | As on any card. Also when it can't follow the project's design, or when [your comment](#comment-on-a-projects-pull-request) isn't clear |
@@ -942,10 +942,12 @@ Screenshots: j1-step-3.png
   first fix didn't help, and temper writes that on the card. For docs there is a second Chore,
   without that look.
 - **It fails a third time.** The QA card goes to Blocked and names the fixes that were tried. Your
-  `Answer:` starts two new tries, and stands on the next Bug card. Or fix it on the project branch
-  yourself and move the QA card to Ready. Or move it to Done, and temper goes on although it failed.
+  `Answer:` stands on the next Bug card. Or fix it on the project branch yourself and move the QA
+  card to Ready. Both give the test two new tries. Or move the card to Done, and temper goes on
+  although the test failed.
 
-After a stop or a restart, the QA card runs all its tests again.
+When you stop temper while QA tests, or it restarts, the QA card goes to Blocked. Move it to Ready, and
+it runs all its tests again.
 
 <details>
 <summary>A Bug card that temper makes</summary>
@@ -1056,12 +1058,16 @@ temper replies on the pull request, below a quote of your comment and with a lin
 | `🔧 temper: KAN-21 is in the project now. All e2e tests run again before this is ready to merge.` | The change is made |
 | `🔧 temper: KAN-21 is Done, and nothing was changed for it. You only say thanks.` | Nothing had to change |
 
+There is a reply too when the ticket has stopped and needs you, and when the last QA card stays in
+Done because you moved it there.
+
 - **Whose comments count.** Those of people with write access to the repo, and not those of bots.
 - **Comments left together are one ticket,** up to 20. temper looks every 30 to 60 seconds. To leave
   several at once, send them as one GitHub review.
 - **An edit isn't read** once temper has read the comment. Write a new one.
-- **Before you merge,** wait for the reply to your last comment. Nobody reads a comment after the
-  last pull request is merged. When you merge a small one before its team has made a change that it
+- **Before you merge,** wait until temper has replied to each comment that its ticket is in the project,
+  or that nothing was changed, and the Initiative is back in In Review. Until then the change is
+  missing or not tested. Nobody reads a comment after the last pull request is merged. When you merge a small one before its team has made a change that it
   promised, that change is lost: comment again.
 - **While the Initiative is `Paused`,** or in Blocked or Backlog, comments wait.
 
@@ -1071,7 +1077,7 @@ Give a Chore the label `docs-only` when only text has to change. You add it by h
 before you move the card to Ready: once the whole team has started, the label comes too late. So
 when `/temper:project` asks whether to move the card to Ready, say no, add the label, and then move
 the card yourself. Only in an Initiative tree does `/temper:project` add it, on the cards that write
-docs. The watcher never puts the label on a card or takes it off. `/temper:setup` makes it when it
+docs. The watcher puts it only on the Chores that it makes itself in a project, and never takes it off. `/temper:setup` makes it when it
 links a board. If your workspace doesn't have it yet, make one with exactly that name.
 
 - **Who works on it.** The Tech writer makes the change. temper merges the newest main and takes

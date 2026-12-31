@@ -1140,7 +1140,7 @@ test('the README tells how a project is built, by whom, and what the user does',
   for (const type of ['Initiative', 'Epic', 'Story', 'Improvement', 'Bug', 'Chore', '`type:qa`']) assert.ok(rows.includes(type), type);
   assert.match(section, /With the label `Paused` on the Initiative/);
   assert.match(section, /It fails a third time\.\*\* The QA card goes to Blocked/);
-  for (const rule of ['Answer on the ticket, not on GitHub', 'people with write access', 'one ticket', "An edit isn't read", 'Nobody reads a comment after the last pull request is merged', 'When you moved that card to Done yourself, it stays there']) {
+  for (const rule of ['Answer on the ticket, not on GitHub', 'people with write access', 'Comments left together are one ticket', "An edit isn't read", 'wait until temper has replied to each comment that its ticket is in the project', 'Nobody reads a comment after the last pull request is merged', 'When you moved that card to Done yourself, it stays there']) {
     assert.ok(section.includes(rule), rule);
   }
   assert.match(section, /temper never merges anything into main/);
