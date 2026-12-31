@@ -3,6 +3,8 @@ import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { ROLE_SPECS } from '../lib/team/core/role-table.ts';
+import { stopBuild } from '../lib/watch/building.ts';
+import { memoOf, resolveOptions } from '../lib/watch/options.ts';
 import { atEachWrite, nameOfWrite } from './helpers/each-write.mjs';
 import { HANG, report } from './helpers/build-rig.mjs';
 import { asksUser, FINDS_CAUSE, session } from './helpers/fix-sessions.mjs';
@@ -20,8 +22,8 @@ const ticketsOf = (cards) => cards.map(({ ticket }) => ticket);
 
 afterEach(stopWatchers);
 
-const linkOf = (t, { ticket, title }) =>
-  `[${ticket}: ${title}](${fake.url}/dashboard/workspace/ws1/project/${t.kan.project.id}/task/${t.tasks[ticket].id})`;
+const linkOf = (t, { ticket, title, key = ticket }) =>
+  `[${ticket}: ${title}](${fake.url}/dashboard/workspace/ws1/project/${t.kan.project.id}/task/${t.tasks[key].id})`;
 const isNumbered = (t, runs) => runsOn(t).length === runs;
 
 // J1 fails in each run, and somebody finishes the card of each run before the next one.
@@ -474,4 +476,18 @@ describe('two tests fail, and something goes wrong at each write after the comme
       assertTwoCards(await failAtEachWrite(instead, kill));
     });
   }
+});
+
+test('temper stops right after the question about a Bug card: NEEDS YOU links to the card with the test', async () => {
+  const t = await projectToTest();
+  script(t, { 'KAN-5 qa card': [fails(t)], 'KAN-7 investigator card': session(asksUser('investigator')) });
+  await untilWaiting(t, 1);
+  await pollUntil(t, () => /asks you/.test(t.comment('KAN-7', 'PROGRESS')), 'the question');
+  assert.equal(t.columnNow('KAN-7'), 'In Progress');
+  const memo = memoOf(t.opts);
+  await stopBuild(resolveOptions(t.opts, memo), memo, null);
+  assert.equal(t.columnNow('KAN-7'), 'Blocked');
+  const link = linkOf(t, { ticket: 'KAN-5', title: 'Test the Epic', key: 'qa' });
+  const needsYou = t.needsYou('KAN-7').at(-1);
+  assert.ok(needsYou.includes(`If the test is wrong, put it right on ${link}`), needsYou);
 });

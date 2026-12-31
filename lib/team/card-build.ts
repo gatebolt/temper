@@ -136,8 +136,14 @@ function runBuild(claimedOn: Ctx, build: Build): CardBuild {
     backUp: () => backUpWhileBuilding(build, claimedOn),
     tick: (newest) => tick(build, newest),
     moveSubTickets: (newest) => moveSubTickets(build, newest),
+    // A stop is given no cards, and a question can link to another card.
     stop: (newest, why, steps) =>
-      stopNow(build, newest, { kind: 'block', needs: needsWhenCutOff(build, newest, whoIsAtWork(build), why) }, steps),
+      stopNow(
+        build,
+        newest,
+        { kind: 'block', needs: needsWhenCutOff(build, claimedOn, whoIsAtWork(build), why) },
+        steps,
+      ),
     letGo: (newest, why) => stopNow(build, newest, { kind: 'pull-request-ended', why }),
   };
 }
