@@ -18,7 +18,7 @@ const SAW_RULE = 'After `saw`, write what was there, word for word when it is sh
 const FAILED_CRITERION_SHOT = `A failed criterion needs a screenshot whose file name starts with its id and a dash, such as ${startsInWords(SHOWN_CRITERION)}.`;
 const FAILED_STEP_SHOT = `A failed step needs a screenshot whose file name starts ${startsInWords(SHOWN_STEP)}, when \`${SHOWN_STEP}\` failed.`;
 const TESTS_IN_ORDER_RULE =
-  'Before each test, bring the product to what its `Start:` line says. Do its steps in order, exactly as `Do` says, and compare what you see with `Expect`. When a step fails, leave out the later steps of that test, and give each of them the line `<id> not-run — <id of the failed step>`. Then go on with the next test.';
+  'Before each test, bring the product to what its `Start:` line says. Do its steps in order, exactly as `Do` says, and compare what you see with `Expect`. When a step fails only because the docs are wrong, do it the way that works, judge the step by that, and give the docs `fail`. When a step fails, leave out the later steps of that test, and give each of them the line `<id> not-run — <id of the failed step>`. Then go on with the next test.';
 const TWO_READINGS_RULE =
   'Leave the designs under `.scratch/` alone. When a step can be read in two ways, ask the user.';
 

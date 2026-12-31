@@ -122,6 +122,13 @@ test('the Researcher is told the shape of a source, how many options, and where 
   );
 });
 
+test('QA on a QA card is told that wrong docs fail the docs, and not the step', () => {
+  const block = rulesBlock(invocation('qa', { task: 'card', cardType: 'e2e' }));
+  const rule =
+    'When a step fails only because the docs are wrong, do it the way that works, judge the step by that, and give the docs `fail`.';
+  assert.ok(block.includes(rule), block);
+});
+
 test('the Architect and the Tech lead are told the file they write', () => {
   assert.match(
     rulesBlock(invocation('architect')),
