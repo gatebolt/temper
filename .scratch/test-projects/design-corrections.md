@@ -2837,3 +2837,375 @@ To change: the five files named in section 1, and `team-stops` (the two texts).
 | **Total** | **about 675, net about 625** |
 
 Against the plan's 240 or so for its two new files. Build it in two parts: 8a about 340, 8b about 335.
+
+
+## Task 9: a failed test becomes a Bug card
+
+Read against HEAD 624dce20, after tasks 7 and 8. No test was run. One probe was run: rewriting the last cell of a run's rows (in 1).
+Where this differs from the plan's text of task 9, this holds.
+
+### 1. Facts the builder needs
+
+**The end of a run**
+- `endE2eRun` (`lib/team/e2e-run.ts:28`) writes the run's comment, keeps `build.run` and `build.runEnd`, then asks or moves. When it throws, it is called again: a Kaneo that doesn't answer is waited for, and a refusal for good Blocks the card (`waitOrEnd`, `card-build.ts`).
+- `settleRun` (`lib/watch/settle-runs.ts:64`) does the same after a restart, from the comment alone: no build, no worktree, **no session can start there**. While it fails, the cards of `unfinishedBeside` aren't claimed. After 15 minutes the run no longer counts, and the card is Blocked as cut off.
+- After any stop of a QA card, QA tests everything again (`e2eStep`, `one-role-steps.ts:12`).
+- `build.run` has QA's words whole. A run that was read back has them cut at 300 characters. `asCell` twice gives the same as once.
+- `runComments` drops the line "Changed on the card since this run began" when it isn't told `changed` again, and a restarted temper doesn't know it.
+- Probe: taking a part's text, changing only the last cell of a row with `cellsOf` and `rowOf`, and reading it back with `runsIn` gives the same run plus the tickets, and the "Changed" line stays.
+- `board.editComment(id, markdown)` puts the marker before the text by itself, so the caller takes it off first. `createdAt` stays, and `writtenAt` goes by that. Editing twice gives the same.
+
+**Making a card**
+- `makeCardOnce` (`lib/team/made-cards.ts:27`): description first, then the other labels, `type:` last, parent, `blocks`, the move last. It returns at once when its maker has moved it. It uses only `parent.id`. Every caller gives `column: Ready`.
+- `blocks` is moved to Ready only from Done. A QA card at the end of its run is in In Progress, so it isn't touched.
+- Tickets are always upper case (`board.ts:276`), as the readers of a run expect.
+
+**Who holds the QA card in Ready.** Two things, each enough by itself: the `blocks` link (`tiersOf`, `build-queue.ts:52`), and `unfinishedBeside` (`build-queue.ts:33`) for every card beside it that isn't Done. A deleted Bug card holds nothing (`dropGoneBlockers`). A held card in In Progress is held by the same two. No new code.
+
+**A Bug card's own run**
+- `eventsAtStart` (`built-as.ts:24`) gives the first events. It is called in `card-build.ts:59` and `restored-card.ts:119,265`. `bugStep` (`bug-steps.ts:26`) gives the Investigator, then the Architect or nobody. `nextStep` sees events only, never the card.
+- `hasDoneCardStep(events, 'tech-lead')` takes every Tech lead's round on the whole card without `answer` for the plan.
+- An event kind in `LINES_WITHOUT_FACTS` (`progress.ts:47`) is written to PROGRESS and read back with no more code. `WHY_AFTER` (`story-changes.ts:69`), `afterWork` (`questions.ts:195`) and `NOTE_FIELDS` (`scripts/eval-shapes.ts:63`) have a case for each kind.
+- `walkOfRebased` keeps only the `built-as` event of the first events. `walkWithoutProgress` and `walkReports` take `BuiltAsEvent[]` as the start.
+- `turnAfter` gives null for a Tech lead without a plan, which STATUS shows as "the first task of the plan".
+- temper's squashed commits end with `Temper-Card: KAN-19`, so `git log --grep` finds the first fix.
+- Roles read the card themselves with `temper-board card-get`, so what stands on it reaches all of them.
+- `needsYouText` cuts "What happened" at its end. `inOneLine` shows its first line in the log.
+
+**Lengths**: `rules-beyond-keys.ts` 379, `stops.ts` 370, `questions.ts` 347, `restored-card.ts` 344, `build-phases.ts` 332, `history.ts` 321, `run-table.ts` 294. None goes over 400 with this design.
+
+### 2. Serious findings
+
+**S1. The Tech lead's look inside the QA card's run can't be made safe.** The plan has QA, then the Tech lead, then the card, all in one run. (a) temper is restarted after the run's comment: `settleRuns` has no session to look with, and the run is over by its comment. (b) The Tech lead is stuck or asks: the QA card is Blocked, and after the answer QA tests everything again and writes run 3, a third failure with one fix made. (c) Two tests fail for the second time: one look for both, or two rounds in one run.
+*Correction:* **temper makes the second Bug card at once, and the Tech lead's look is that card's first step**, before its Investigator. temper then writes the look under "Earlier tries". The end of a run stays board work only, which can be repeated anywhere. A look that stops or asks is a stop of an ordinary Bug card, with its branch, its answer and its restart, and the QA card waits as for any card. Task 10 needs the same: a Tech lead as the first step of a card.
+
+**S2. Counting failed runs counts runs without a fix.** Kaneo fails for 15 minutes after run 1 is written: the card is Blocked as cut off, Ready tests again, and run 2 is "the second failure" though nothing was fixed.
+*Correction:* a try is a failed row **that names its ticket**. That also covers a deleted Bug card and one that was closed without a fix.
+
+**S3. "Since the user's last `Answer:`" starts the count at the wrong moments.** QA asks in run 2 which button is meant, and the user answers: J1's first try is forgotten, and the Tech lead never looks. And a user who moves the card to Ready after the third failure without an answer is asked again after the next run, with no fix in between.
+*Correction:* no clock. After the third failure the row stays without a ticket, and that row starts the count again for that test, whether the user answered or moved the card.
+
+**S4. The user's answer reaches nobody who fixes.** After the third failure the user writes what to do. Only QA gets it, and QA fixes nothing. The next Bug card says "Earlier tries: none".
+*Correction:* the next Bug cards of that test have the user's words and the earlier runs.
+
+**S5. After a restart, the answer to the question is ignored without a word.** `settleRun` asks through `block`, and PROGRESS on the card still says that temper is between two steps. `waitsFor` (`restored-card.ts:323`) then says "waits for Ready", and `lookAtNotHeld` (`user-moves.ts:150`) returns. The card says "Comment `Answer: …`" and nothing happens, for ever. Today's text asks for Ready, so it doesn't show yet.
+*Correction:* in `waitsFor`, a standing NEEDS YOU that asks for an answer and is newer than PROGRESS counts, also when PROGRESS doesn't say so.
+
+**S6. Writing the run's comment again loses a line.** With `textsOfRun` after a restart, "Changed on the card since this run began: J1" is gone.
+*Correction:* only the last cell of the rows is changed, in the text that is on the card.
+
+**S7. Fixes that break each other can go on for ever.** J1 is fixed and breaks J3, whose fix breaks J1, and so on. If a pass starts a test's count again, nobody is ever asked.
+*Correction:* a pass of the test alone doesn't. Only a run that passed as a whole does, as the card is Done then.
+
+### 3. Minor findings
+
+- **Finding 49:** `column` goes from `WantedCard`: it is always Ready, so a move is always logged. The lost note of a Done QA card stays as it is: the link says what it waits for, and on this path that card is never Done.
+- **Finding 68:** a failed run now mostly ends with a move to Ready, where a lost reply loses only the move's comment. For the question, `settleRun` asks a second time when Kaneo has moved the card all the same (below). If temper is killed right there, the card says "temper stopped between two steps", with the run's table above it.
+- **Finding 72:** STATUS says "the e2e tests failed: run 1" from the run's result.
+- `settleRun` clears the run's branch after the move. When it dies in between, the card is taken for a stopped one and waits in In Progress. Clear it before the move: the comment is the proof.
+- Making the cards takes time, and the user can move the QA card meanwhile: `endE2eRun` reads the column again before its own move.
+- The last QA card's runs are comments on that card, so its tries never mix with those of the Epic's card, whatever the ids. Its Bug cards name `KAN-18` and `KAN-14.J1`.
+- The Bug card goes to the parent of the QA card. That is the Epic, or the Initiative for the last one, so no rule is needed.
+- A QA card without a parent: the Bug card gets no parent, lands on main by its own pull request, and the link holds the QA card.
+- The user edits or renumbers tests between runs: tries go by id **and** title, so another test under an old id starts at its first try.
+- A test that is gone from the card when the Bug card is made: the card says so in place of the steps.
+- A test and the docs fail in one run: two cards. The docs have tries of their own.
+- "Bugs found and fixed on the way" counts these Bug cards, not the docs Chores. One that didn't help is counted too.
+- A half-made card of a run that no longer counts stays in Backlog, with its first line saying what it is.
+- The user copies the second Bug card to start again: the marker comes along, and the Tech lead looks once more. Harmless.
+- `sectionOf` and the readers of a card know no fences or comments inside a line, so QA's words in a list are written with `asPlainText`, and in a block with `fencedText`.
+- **Open, for the user:** two tests fail from one cause, which is likely when the product doesn't start. The first Bug card fixes both. The Investigator of the second can't make the bug happen, and its rule is to ask. The project then waits for the user to move that card to Done, which the question offers. Decision 4 wants one card for each test, and closing a card by itself would be new, so it is left. The live test should have two such tests.
+
+### 4. The corrected design
+
+#### How it goes
+
+| After a failed run | What temper does |
+|---|---|
+| 1 | The run's comment (as built) |
+| 2 | For each failed test with fewer than two tries: its card, links and Ready, one test after the other |
+| 3 | The links of those cards go into the run's comment |
+| 4a | No test had two tries: the QA card goes to Ready and waits for the cards |
+| 4b | A test had two tries already: the QA card goes to Blocked with the question. Cards of other tests are built meanwhile |
+
+What happens when it stops after a step: after 1, step 2 finds each card by its first line. After 2, the cards are found, and nothing is made. After 3, the edit gives the same text. In 4 the move is temper's own (`build.column`), or `settleRuns` does it.
+The count uses only the runs before this one, so a repeat comes to the same result.
+
+#### Pure files
+
+**`lib/team/core/project/made-cards.ts`** (add; it must not import `run-table.ts`, as `built-as.ts` will import it)
+```ts
+export type FoundBy = { qaCard: string; run: number; test: string; attempt: 1 | 2 };
+export function foundByLine(qaCardLink: string, run: number, test: string): string; // `Found by: <link> (run 1, J1)`
+export function bugCardIn(description: string): FoundBy | null;
+```
+- `/^Found by: \[?([A-Z0-9-]+-\d+):.* \(run (\d+), (\S+)\)$/` and `/^Try: ([12]) of 2$/`, each on a line of its own, read with `linesOutsideCode`. Null when one is missing.
+- `isBugMadeByTemper`: also when `bugCardIn(description)` has a test that ends in `J<number>`.
+
+**`lib/team/core/project/tries.ts`** (new)
+```ts
+export type TriedRun = { n: number; row: TestResult };
+export type Tries = {
+  runs: readonly TriedRun[];    // that had this test, since the last run that passed as a whole, oldest first
+  tickets: readonly string[];   // of its failed rows, since temper last asked about it
+  askedAt: number | null;       // `writtenAt` of the run after which it asked. Null: not since that pass
+};
+export const MOST_TRIES = 2;
+export function triesOf(test: TestResult, before: readonly PlacedRun[]): Tries;
+```
+- The same test: `asCell(nameOfTest(row))` is equal.
+- "Asked": its row failed and has no ticket. `tickets` are those after the newest such row. Rows that passed are in `runs` and change no count.
+
+**`lib/team/core/project/bug-card.ts`** (new)
+```ts
+export type FailedTest = {
+  foundOn: string;            // the finished link of the QA card
+  ticketOfQaCard: string;
+  run: Pick<Run, 'n' | 'commit' | 'at' | 'screenshots'>;
+  test: TestResult;
+  journey: Journey | null;    // null: no longer on the card
+  tries: Tries;
+  linkTo: (ticket: string) => string;
+  said: readonly string[];    // the user's answers since temper asked
+};
+export type TicketText = { type: 'bug' | 'chore'; labels: readonly string[]; title: string; description: string };
+export function ticketFor(failed: FailedTest): TicketText;
+export type LookAtFix = { why: string; differently: string };
+export function withLook(description: string, look: LookAtFix): string;
+```
+Everything comes in redacted. The Bug card, `type: 'bug'`, title `Bug: <test's title, cut at 100> fails at step 3`:
+```
+Found by: [KAN-14: QA: e2e test of Short links](…) (run 1, J1)
+Try: 1 of 2
+
+## Steps to reproduce
+### J1: A click is counted
+Start: …
+(the table of `testText`, which `e2e-tests.ts` exports)
+
+## Expected
+(fenced: the step's Expect)
+
+## What happened
+(fenced: QA's words, cut at 4,000)
+
+## Evidence
+Tested: commit 4f2a91c, 30 December 2026, 14:05 UTC
+Screenshots: `j1-step-3.png`        (those of this step, by `screenshotStarts`; `none`)
+QA's whole report of this run is in the REPORTS comment of the card above.
+
+## Earlier tries
+none
+
+## Acceptance criteria
+- [ ] C1: J1 passes from step 1 to the last step
+```
+- An empty line between all of these, and between the first two lines too, so that Kaneo's editor keeps each on its own line.
+- `journey` null: "J1 is no longer on that card as this run had it."
+- Earlier tries, one item for each of `tries.runs`, at most the newest 6, then one for each of `said` (each cut at 1,000):
+  `- Run 1: failed at step 3, and QA saw: <saw>. [KAN-19: …](…) was to fix it.` / `- Run 2: passed.` / `- Run 3: failed at step 3, and QA saw: <saw>. temper asked the user.` / `- The user said: <text>`
+- `Try:` is `tries.tickets.length + 1`.
+- The docs (`test.id === DOCS_ROW`): `type: 'chore'`, `labels: [LABEL.docsOnly]`, title `Put the docs right that QA found wrong on KAN-14`, the same first two lines, `## What is wrong` (fenced), `## Earlier tries`, and `- [ ] C1: the docs say what is true about what stands above`.
+- `withLook`: the section "Earlier tries" as it is, and below it `### Why the first fix did not help`, the text, `### What to do differently`, the text. A description that has the first of these headings stays as it is. Uses `sectionText` and `withSection` of `lib/description.ts`.
+
+**`lib/team/core/project/run-table.ts`** (add)
+```ts
+// Only the last cell of these tests' rows changes.
+export function withTickets(text: string, links: ReadonlyMap<string, string>): string;
+```
+For each line that `testIn` reads: `rowOf([...cellsOf(line).slice(0, -1), ticketCell(link)])`.
+
+**`core/decisions/`**
+- `stops.ts`: `testsFailed(run: Run, asked: Asked, projectBranch: string)`, `type Asked = { tests: readonly TestResult[]; fixes: readonly string[]; others: readonly string[] }`, both lists finished links. `wayOn: WAY_ON.fixFailedAfterDecision`.
+- `choices.ts`: the first choice of `failedTestsChoices` changes (texts below).
+
+#### The second Bug card: the Tech lead looks first
+
+- `history.ts`: `CardEvent` gains `{ kind: 'fix-did-not-help' }`, "the card is the second try". `hasDoneCardStep` also leaves out `isLookAtFix(handoff)`:
+```ts
+export const isLookAtFix = ({ role, fields }: DoneHandoff): boolean => role === 'tech-lead' && fields.differently !== undefined;
+```
+- `built-as.ts`: `eventsAtStart(card: Labelled & { description?: string }): CardEvent[]`. For a bug whose `bugCardIn(description)?.attempt` is 2: `built-as`, then `fix-did-not-help`.
+- `bug-steps.ts`:
+```ts
+if (awaitsLookAtFix(events)) return { ...cardStep(events, 'tech-lead', fixDidNotHelpNote), reason: WHY_LOOK };
+export function lookToWrite(events: readonly CardEvent[]): LookAtFix | null; // the newest event with a report is the look's round
+```
+  `awaitsLookAtFix`: the event is there, and no round is a look. `WHY_LOOK`: 'the first fix did not help, so someone senior finds out why'.
+- `build-phases.ts`, `takeNextStep`, before `takeStep`:
+```ts
+const look = lookToWrite(progress.events);
+if (look !== null) await ctx.board.rewriteDescription(card, (text) => withLook(text, redactedAll(look, o)));
+```
+  It needs no event or phase of its own: until the Investigator has reported, each step looks and finds it written. So the Investigator never starts before the advice is on the card.
+- `types.ts`: `Note` gains `{ reason: 'fix-did-not-help' }`, without fields, as the card has all of it. `note.ts`: prefix `'The first fix did not help:'`, no body, and it is not one of `FIX_ROUND_REASONS`.
+- `progress.ts`: `'fix-did-not-help': 'temper: the first fix did not help'`, and the kind in `EventWithoutFacts`. `story-changes.ts`: the same words in `WHY_AFTER`. `questions.ts`: in `afterWork`, with the events that end no round. `eval-shapes.ts`: `'fix-did-not-help': {}`.
+- `walk-the-chain.ts`, `walk-the-reports.ts`: the start is `readonly CardEvent[]`. `walkOfRebased` keeps the `fix-did-not-help` event after the first `built-as`.
+- `turn-after.ts`: for this note `passedFields` gives `{ differently: '' }`, and `isPlanUnwritten` is false.
+- `roles/tech-lead.ts`: for this note the keys are only
+```ts
+export const WHY_NO_HELP: KeyRule = { key: 'why', meaning: 'why the first fix did not help', shape: 'value', required: true };
+export const DIFFERENTLY: KeyRule = { key: 'differently', meaning: 'what this fix does differently', shape: 'value', required: true };
+```
+  and one more example, `cardType: 'bug'`, `designFiles: null`.
+- **`lib/team/core/rules-about-fixes.ts`** (new), used in the Tech lead's rules in place of `PLAN_LINES_RULE`:
+> This card is the second try at a bug. Its "Earlier tries" names the card of the first fix. Find that fix with `git log --grep "Temper-Card: <that ticket>"`, read its diff, and run the steps of this card as far as you need. Say under why, with a file and line, why the test still fails, and under differently what the next fix must do that the first one didn't. temper writes both on the card, and the Investigator starts from them. When that card has no commit, say that nothing was changed. Write no plan and change no code. When only the user can decide what is right, ask them.
+- `briefs/tech-lead.md`: a short section "When your note says that the first fix did not help": find out why, change nothing, plan nothing.
+
+#### Running
+
+**`lib/team/made-cards.ts`**: `WantedCard` loses `column` (always Ready), and `parent` becomes `Pick<Card, 'id'> | null`. With null, no link to a parent is made. The two callers and the test's helper drop `column`.
+
+**`lib/team/e2e-cards.ts`** (new)
+```ts
+export type RunOnCard = { run: Run; tests: readonly Journey[] }; // `tests`: as the run had them, as far as they are known
+export type Settled = { made: readonly string[]; asked: Asked | null }; // finished links
+export async function settleFailures(o: CycleOptions, ctx: Ctx, card: Card, on: RunOnCard): Promise<Settled>;
+```
+1. `ctx.dirty = true`, `listAgain(ctx)`, and the QA card as the list has it now, for its parent and title.
+2. `comments`, `runs = runsIn(comments, botId)`, `before = runs.filter(({ n }) => n < run.n)`.
+3. For each of `failuresIn(run)`: `triesOf`. With `MOST_TRIES` tickets it is asked about. Else `makeCardOnce` with `isIt: ({ description }) => ` the same `qaCard`, `run` and `test` in `bugCardIn(description)`, `parent: parentId === null ? null : { id: parentId }`, `blocks: card`. One after the other, never side by side.
+   `said`: `answersIn` of the comments that are newer than `tries.askedAt`, against an empty map, redacted. None when that is null.
+   `linkTo`: `redactedCardLink` of the card in `ctx.cards`, or `KAN-19 (no longer on the board)`.
+4. The placed run with this number. For each of its `commentIds`: the comment's text without `` `${MARKER} ` ``, `withTickets`, and `editComment` only when it differs. A run that isn't there (the user deleted a part): throw, and the next poll writes the part again.
+5. `asked`: the tests, the links of their earlier tickets, and those of the cards just made.
+
+**`lib/team/e2e-run.ts`**
+```ts
+export async function endOfRun(o: CycleOptions, ctx: Ctx, card: Card, on: RunOnCard): Promise<RunEnd>;
+export function sayRunEnded(run: Pick<Run, 'n' | 'result'>, end: MoveOfRun): Pick<CardStory, 'now'> & { next: string };
+```
+- `afterFailedRun`: `settleFailures`, then `asked` → `ask`, else a move to Ready.
+  why: `Run 1 failed: KAN-19 and KAN-20 are to fix it. All tests run again after them`. next: `the tests run again once KAN-19 and KAN-20 are Done`. With links, and "is" and "it" for one. The words for one or more, and the joined links, are shared with the passed run's text.
+- `endE2eRun` passes `build.tests`. Before `ticket.write`, it reads the column again. Not where temper put it → `closing` with `movedTo`, by the same few lines as at its start (a helper `movedAway(build, ctx)`).
+- `sayRunPassed` becomes `sayRunEnded`: `the e2e tests ${result}: run ${n}`. `textsOfRun` stays for `writeRun`.
+
+**`lib/watch/settle-runs.ts`**
+- `settleRun` reads `testsOnCards`, and gives `[]` when they can't be read.
+- A move: `clearRun` before `moveAfterRun`.
+- A question: `askAbout(o, ctx, card, needs)`:
+```ts
+try {
+  await block(o, ctx, card, needs);
+} catch (err) {
+  // Kaneo may have moved the card without an answer.
+  if ((await ctx.board.columnOf(card.id)) !== COLUMN.blocked) throw err;
+  await block(o, ctx, card, needs);
+}
+```
+**`lib/team/restored-card.ts`**, `waitsFor`: the answers that PROGRESS names come first, as today. Without them: `wayOn === 'answer' && (place === null || isToldOfStop(o, comments))` gives `{ wayOn, answersBefore: answersBeforeNeedsYou(comments, botId(o)) }`. Everything else as today. `isToldOfStop` matters: an older question, already answered, must not bring a cut-off card on.
+
+#### NEEDS YOU after the third failure
+
+> **What happened:** Run 3 failed, and the fixes on [KAN-19: …](…) and [KAN-22: …](…) did not help:
+> ```
+> J1: A click is counted: failed at step 3. Expected: It prints `clicks: 1`. Saw: `clicks: 0`
+> ```
+> [KAN-23: …](…) is for what else failed in this run.
+> **A (recommended): Say what to do** 1. Comment `Answer: …` on this card, with your answer in place of the dots. Then: temper runs all tests of this card again. A test that still fails gets a new Bug card with your answer on it.
+> **B: Fix it on the project branch**, **C: Go on although it failed**, **D: Leave it for later**: as today.
+
+The third line only when there are such cards.
+
+#### Rulings the user could overrule
+- `Ruling:` the second Bug card is made first, and the Tech lead's look is its first step. Decision 5 names the look first and the card after it. The card ends up the same, no fix starts before the look, and you see on the board that it is going on.
+- `Ruling:` a move to Ready after the third failure starts the count again, like an answer.
+- `Ruling:` a test's pass doesn't start its count again. A run that passed as a whole does.
+- `Ruling:` the docs have two tries too. Their second Chore says what was tried, without a look by the Tech lead, who has no part in a docs-only Chore.
+- `Ruling:` other failed tests get their cards also when one test is asked about.
+- `Ruling:` `Found by:` has the test beside the run, `(run 1, J1)`, which decision 6 leaves out. temper finds the card by it.
+- `Ruling:` a first Bug card after your answer lists the older runs too, and not "none".
+- `Ruling:` two failures with one cause are two cards, and the second one may ask you (section 3).
+
+#### What task 10 can count on
+- `makeCardOnce` always ends in Ready, takes `parent: { id }`, and moves a Done QA card in `blocks` back to Ready. The marker is any line of its own, read with `linesOutsideCode` in `core/project/made-cards.ts`.
+- A Tech lead before everything else on a card is: one event without facts from `eventsAtStart`, by the marker on the card; a note with that name; keys of its own; a predicate that keeps the round from being taken for the plan (`hasDoneCardStep`); and a write to the card in `takeNextStep` by the newest report, which can be repeated. Copy that. It isn't made general here. The step sits in `bugStep` for a Bug: task 10 needs it for every type, so it goes before `planningStep` and the docs-only steps.
+- Task 10 must also let a card without acceptance criteria be claimed (`factsOrProblem`, `claim.ts`), and read `onTeam.criteria` again after its write.
+- With `waitsFor` corrected, a question that is asked outside a build is answered after a restart too.
+- A last QA card that passed starts its counts again, so a comment's ticket that breaks a test gets two tries.
+
+#### Order
+**9a**: `made-cards`, `tries`, `bug-card`, `withTickets`, `e2e-cards`, `e2e-run`, `settle-runs`, `waitsFor`, the texts. A second Bug card is then built without a look.
+**9b**: the look: event, step, note, keys, rule, brief, `withLook`, the eval.
+Commits: `feat(TEMPER-110): make a bug card for each e2e test that fails`, `feat(TEMPER-110): let the tech lead look at a fix that did not help`.
+
+#### Tests
+
+9a, `test/team-bug-card.test.ts`
+1. it writes the card of decision 6, `bugCardIn` reads where it came from, and `criteriaOf` reads C1; also for `KAN-14.J1`
+2. a title with `(run 9, J9)` in it, and a marker inside a code block, are not taken for the marker
+3. QA's words with a fence, `<!--` and a `|`: the criteria are still read
+4. the docs: a docs-only Chore, which is no "bug found on the way"
+5. earlier runs, a card that is gone, and the user's words stand under "Earlier tries"
+6. a test that is no longer on the card
+
+9a, `test/team-tries.test.ts`
+1. a test that fails for the first time in run 2 is on its first try
+2. a deleted or closed Bug card counts, as the run names it
+3. a failed row without a ticket starts the count again, for that test only
+4. a pass of the test alone doesn't (S7), a run that passed as a whole does
+5. another title under the same id is another test
+
+9a, `test/team-run-table.test.ts` (add): `withTickets` changes nothing but the cell, keeps the "Changed" line, gives the same when done twice, and the run is read back with its tickets, in two parts too.
+
+9a, `test/team-made-cards-once.test.mjs` (change): no `column`; (add) no parent.
+
+9a, `test/watch-failed-test.test.mjs`
+1. two of three tests fail: two Bug cards under the Epic, in Ready, both blocking the QA card, which waits in Ready; the run names both; STATUS says "failed: run 1"
+2. both are Done: all three tests run again, and pass
+3. a Bug card starts with the Investigator
+4. it fails again: the second card says `Try: 2 of 2` and names the first
+5. it fails a third time: Blocked with both cards named; the answer: run 4, then a card with the answer on it and `Try: 1 of 2`
+6. the same question asked after a restart: the answer brings the card on (S5)
+7. a third failure beside a first one: the other test gets its card, and the QA card is Blocked
+8. only the docs are wrong: a docs-only Chore
+9. the last QA card: the Bug card is under the Initiative and names `KAN-5.J1`, the Epic stays Done, and a failed run on the Epic's own card doesn't count
+10. Kaneo fails at each write between the run's comment and the move, once without doing it and once with a lost answer (`atEachWrite`): two cards, one comment, Ready
+11. the same with temper killed at each of these writes
+12. the user closed a Bug card without a fix: the test runs again, and that try counts
+13. the user deleted it: the same, and the QA card doesn't wait for ever
+14. a run whose end was given up, with no card made: the next failure is the first try (S2)
+15. QA's own question between two runs doesn't start the count again (S3)
+16. the user moves the QA card to Backlog while the cards are made: it stays there
+17. Kaneo moves the card to Blocked after a restart and loses the reply: NEEDS YOU names the failed test (finding 68)
+18. a secret in the test, in what QA saw or in the answer is not on the Bug card
+
+To change: in `watch-qa-card`, `watch-qa-card-stops` and `watch-qa-card-late-ticket`, each test in which a failed run Blocks the card; `team-stops` and `team-one-role-steps` (`testsFailed`); `watch-last-pull-request` when it counts bugs.
+
+9b, `test/team-bug-steps.test.ts`, or where `bugStep` is tested now
+1. the second try: Tech lead, Investigator, then the plan as the Tech lead's round 2, and a first try without a look
+2. the look asks the user, and after the answer the same round goes on
+3. PROGRESS writes and reads the event; the walk without PROGRESS and the walk of a rebased branch come to the same step
+4. "Built so far" says no plan after the look, and STATUS names the Investigator as next
+
+9b, `test/team-bug-card.test.ts` (add): `withLook` keeps the user's words in the section, and does nothing the second time; with the section deleted by hand it adds one.
+
+9b, `test/watch-failed-test.test.mjs` (add)
+1. the second Bug card: the Tech lead looks once, and the advice is on the card before the Investigator starts
+2. Kaneo takes the advice and loses the reply, and temper is killed right after the look: it is there once
+3. the look asks: that Bug card is Blocked, the QA card waits in Ready, and no second look follows the answer's
+
+9b: the example of the Tech lead (contract), `team-briefs`, and the README's count of evals.
+
+#### Eval
+`evals/tech-lead-fix-did-not-help/`: a repo whose first fix, with the trailer `Temper-Card: EVAL-…`, changed the place that prints and not the one that counts. Graders: the report has only `why` and `differently`; `why` names the right file; no plan and no code is changed.
+
+### 5. Estimate, added lines without tests
+
+| File | 9a | 9b |
+|---|---|---|
+| `core/project/bug-card.ts` (new) | 95 | 15 |
+| `core/project/tries.ts` (new) | 35 | |
+| `team/e2e-cards.ts` (new) | 95 | |
+| `core/project/made-cards.ts`, `team/made-cards.ts` | 32 | |
+| `core/project/run-table.ts`, `e2e-tests.ts` | 13 | |
+| `team/e2e-run.ts` | 28 | |
+| `watch/settle-runs.ts`, `team/restored-card.ts` | 22 | |
+| `core/decisions/stops.ts`, `choices.ts` | 18 | |
+| `core/decisions/`: `history`, `built-as`, `bug-steps`, `turn-after`, `questions`, `walk-*` | | 50 |
+| `core/types.ts`, `note.ts`, `ticket/progress.ts`, `ticket/story-changes.ts` | | 8 |
+| `core/roles/tech-lead.ts`, `rules-about-fixes.ts` (new), `rules-beyond-keys.ts` | | 50 |
+| `team/build-phases.ts`, `briefs/tech-lead.md`, `scripts/eval-shapes.ts` | | 12 |
+| **Total** | **about 340** | **about 135** |
+
+About 475 together. Earlier tasks came out at up to twice their estimate, so build it in the two parts above.
