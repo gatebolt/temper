@@ -3,7 +3,7 @@ import type { PlanTask } from '../plan.ts';
 import { ANSWER } from '../roles/answer.ts';
 import { SPLIT } from '../roles/tech-lead.ts';
 import { readSplit, type SplitPiece } from '../split.ts';
-import type { CardSplitNote, DoneHandoff, Role, TaskRef } from '../types.ts';
+import type { CardSplitNote, DocsCriterion, DoneHandoff, Role, TaskRef } from '../types.ts';
 import {
   droppedTasks,
   finishedTasks,
@@ -21,6 +21,8 @@ export type PieceState = 'waiting' | 'being-built' | 'done' | 'held' | 'left-out
 // `session` is that of the report with the split, and `points` are the card's.
 export type SplitToMake = { session: string; points: string; pieces: readonly SplitPiece[] };
 export type ToldOfSplit = Pick<CardSplitNote, 'pieces' | 'criteria' | 'droppedTasks'>;
+// The pieces that a plan has tasks for by now.
+export type PlannedPieces = { split: CardSplit; planned: readonly SplitPiece[]; progress: Progress };
 export type PieceToDrop = { piece: Piece; tasks: readonly number[] };
 // How far a piece is. `plannedAt`: the place of its newest plan in the events. A piece that was dropped is planned again
 // when the user brings it back.
@@ -130,14 +132,53 @@ export function plannedPieces(events: Events, split: CardSplit, { withNext }: { 
 
 // Without those of the pieces that the user took out. QA and the Check go by these.
 export function criteriaThatCount(progress: Progress, onCard: readonly string[]): string[] {
+  const leftOut = criteriaLeftOut(progress);
+  return criteriaOfPlan(progress, onCard).filter((id) => !leftOut.includes(id));
+}
+
+// Those that the Tech writer owns. An older plan can have text that only looks like the section for them, so a task that
+// is still built keeps what it names.
+export function docsCriteriaThatCount(progress: Progress): readonly DocsCriterion[] {
+  const ofTasks = owningTasks(progress).flatMap(({ criteria }) => criteria);
+  const elsewhere = [...ofTasks, ...criteriaLeftOut(progress)];
+  return (progress.plan?.docsCriteria ?? []).filter(({ id }) => !elsewhere.includes(id));
+}
+
+export function owningTasks(progress: Progress): PlanTask[] {
+  const { plan, events } = progress;
+  const split = splitIn(events);
+  const pieces = split && { split, planned: plannedPieces(events, split, { withNext: false }), progress };
+  return tasksThatOwn(plan?.tasks ?? [], pieces);
+}
+
+// What a piece still had open at the split is not owned by a task that was finished before it.
+export function tasksThatOwn(tasks: readonly PlanTask[], pieces: PlannedPieces | null): PlanTask[] {
+  if (pieces === null) return [...tasks];
+  const { split, planned, progress } = pieces;
+  const dropped = droppedTasks(progress.events);
+  const before = finishedBefore(split, progress);
+  const isOpen = (id: string) => planned.some(({ criteria }) => criteria.includes(id));
+  return tasks
+    .filter(({ n }) => !dropped.has(n))
+    .map((task) => (before.has(task.n) ? { ...task, criteria: task.criteria.filter((id) => !isOpen(id)) } : task));
+}
+
+function finishedBefore({ at }: CardSplit, { plan, events }: Progress): ReadonlySet<number> {
+  return new Set(finishedTasks({ plan, events: events.slice(0, at) }).map(({ n }) => n));
+}
+
+function criteriaLeftOut(progress: Progress): string[] {
   const leftOut = (piecesOf(progress) ?? []).filter(({ state }) => state === 'left-out');
-  return criteriaOfPlan(progress, onCard).filter((id) => !leftOut.some(({ criteria }) => criteria.includes(id)));
+  return leftOut.flatMap(({ criteria }) => criteria);
 }
 
 // Those that a task may name: of the split and of the work before it, or those on the card when it is not split.
-export function criteriaOfPlan({ plan, events }: Progress, onCard: readonly string[]): string[] {
-  const split = splitIn(events);
-  if (split === null) return [...onCard];
+export function criteriaOfPlan(progress: Progress, onCard: readonly string[]): string[] {
+  const split = splitIn(progress.events);
+  return split === null ? [...onCard] : criteriaOfSplit(progress, split);
+}
+
+export function criteriaOfSplit({ plan, events }: Progress, split: CardSplit): string[] {
   const before = startedTasks({ plan, events: events.slice(0, split.at) });
   const all = [...before, ...split.pieces].flatMap(({ criteria }) => criteria);
   return [...new Set(all)].sort((one, other) => numberOf(one) - numberOf(other));
@@ -165,6 +206,10 @@ export function hasWholeCardWorkStarted(events: Events, { at }: CardSplit): bool
 
 export function isWithin(criteria: readonly string[], piece: SplitPiece): boolean {
   return criteria.every((id) => piece.criteria.includes(id));
+}
+
+export function isInPiece(id: string, pieces: readonly SplitPiece[]): boolean {
+  return pieces.some(({ criteria }) => criteria.includes(id));
 }
 
 const numberOf = (criterion: string): number => Number(criterion.slice(1));
@@ -215,8 +260,8 @@ function settledTasks(progress: Progress): ReadonlySet<number> {
 function tasksOf({ plan, events }: Progress, split: CardSplit, index: number, { plannedAt }: Track): PlanTask[] {
   if (plannedAt === null) return [];
   const end = endOf(events, plannedAt);
-  const tasks = end === null ? (plan ?? []) : startedTasks({ plan, events: events.slice(0, end) });
-  const before = new Set(finishedTasks({ plan, events: events.slice(0, split.at) }).map(({ n }) => n));
+  const tasks = end === null ? (plan?.tasks ?? []) : startedTasks({ plan, events: events.slice(0, end) });
+  const before = finishedBefore(split, { plan, events });
   return tasks.filter(({ n, criteria }) => !before.has(n) && isWithin(criteria, split.pieces[index]));
 }
 

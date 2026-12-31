@@ -1,4 +1,14 @@
-import type { Answered, Decision, MemoryFullNote, Model, Note, Role, RootCause, TaskRef } from '../types.ts';
+import type {
+  Answered,
+  Decision,
+  DocsCriterion,
+  MemoryFullNote,
+  Model,
+  Note,
+  Role,
+  RootCause,
+  TaskRef,
+} from '../types.ts';
 import { AS_STORY } from './built-as.ts';
 import {
   hasDoneCardStep,
@@ -24,6 +34,7 @@ export type RoleStep = {
   answers: readonly (Answered | MemoryFullNote)[]; // oldest first
   isFromSplit: boolean; // of a task that was split as a memory was full
   isWithoutTests: boolean; // of a task that the plan gives no tests
+  docsCriteria: readonly DocsCriterion[]; // that the Tech writer owns; none for every other role
   cardSplit: ToldOfSplit | null; // null: the card is not split
   builtAs: BuiltAs;
   rootCause: RootCause | null; // null: not a bug, or not found yet
@@ -50,6 +61,7 @@ export const FIRST_SESSION = {
   answers: [],
   isFromSplit: false,
   isWithoutTests: false,
+  docsCriteria: [],
   cardSplit: null,
   builtAs: AS_STORY,
   rootCause: null,

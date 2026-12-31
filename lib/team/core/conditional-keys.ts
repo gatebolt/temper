@@ -24,7 +24,10 @@ export function isRequired(required: KeyRule['required'], fields: Fields): boole
 }
 
 export function requiredWhenText(required: KeyCondition | KeyAbsence): string {
-  return 'unlessGiven' in required ? `unless you give ${eitherOf(required.unlessGiven)}` : whenText(required);
+  if (!('unlessGiven' in required)) return whenText(required);
+  const { unlessGiven, items } = required;
+  const unless = `unless you give ${eitherOf(unlessGiven)}`;
+  return items === undefined ? unless : `for ${items.join(' and ')}, ${unless}`;
 }
 
 export function choicesText(choices: readonly string[]): string {

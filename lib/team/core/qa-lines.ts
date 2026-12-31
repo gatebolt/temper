@@ -16,7 +16,7 @@ const RAN = `ran +(?<ran>${IN_BACKTICKS}(?:, *${IN_BACKTICKS})*)`;
 const LOOKED_AT = 'looked at +`(?<screenshot>[^`]+)`';
 const SEEN = `(?<result>pass|fail) +${DASH} +(?:${RAN}|${LOOKED_AT}) +${DASH} +saw +(?<saw>\\S.*)`;
 const NOT_RUN = `not-run +${DASH} +(?<failedStep>\\S+)`;
-const FAILED_LINE = /^\S+ +fail\b/;
+const FAILED_LINE = /^(?<id>\S+) +fail\b/;
 
 export const QA_LINE: TextFormat = {
   shape:
@@ -51,8 +51,9 @@ export function fitsInLine(command: string): boolean {
   return !/[`\n]/.test(command);
 }
 
-export function isFailedLine(item: string): boolean {
-  return FAILED_LINE.test(item);
+// Null for a line that did not fail.
+export function failedIdIn(item: string): string | null {
+  return FAILED_LINE.exec(item)?.groups?.id ?? null;
 }
 
 export function notRunProblem(lines: readonly QaLine[], ids: readonly string[]): string | null {

@@ -22,6 +22,8 @@ You run once per card, after every task is built and reviewed, and before QA. On
 
 Read the card, the design, the branch's full diff and the repo's docs. Read the diff for what a user or a developer now sees or does differently. A change no reader would notice needs no docs.
 
+Your note can list criteria that are yours, each with a file and what to write. Meet every one as the card words it: where the two differ, the card wins.
+
 ## What you write
 
 You edit doc files only: Markdown files, and files under the docs and examples folders. Code refuses a commit that touches any other file. When nothing needs a docs change, say so with the reason, and commit nothing but your handoff.

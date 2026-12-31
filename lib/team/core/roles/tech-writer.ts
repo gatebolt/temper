@@ -2,6 +2,7 @@ import { missingProblem } from '../conditional-keys.ts';
 import { findingLine, FINDINGS_KEY } from '../findings.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH, repoPath } from '../line-format.ts';
+import { docsCriteriaIn } from '../retry-note.ts';
 import type {
   BlockingFinding,
   DoneHandoff,
@@ -14,6 +15,7 @@ import type {
   TextFormat,
 } from '../types.ts';
 import { COMMENTS, commentAnswersIn, commentAnswersProblem } from './comment-answers.ts';
+import { docsAnswersKey, docsAnswersProblem } from './docs-answers.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { blockingIn, COMMIT } from './field-checks.ts';
 
@@ -32,7 +34,9 @@ const KEYS: readonly KeyRule[] = [
 const ANSWERS_UNLESS_CODE: KeyRule = { ...COMMENTS, required: { unlessGiven: [FINDINGS_KEY] } };
 const ANSWERS_WAIT = `${COMMENTS.key}: leave it out beside a blocking finding: temper asks the user first, and gives you the comments again`;
 
-function keysFor({ docsOnly, note }: RoleContext): readonly KeyRule[] {
+function keysFor({ docsOnly, note, retryNotes }: RoleContext): readonly KeyRule[] {
+  const docsCriteria = docsCriteriaIn(retryNotes);
+  if (docsCriteria.length > 0) return [docsAnswersKey(docsCriteria), ...KEYS];
   return docsOnly && isAboutComments(note) ? [ANSWERS_UNLESS_CODE, ...KEYS] : KEYS;
 }
 
@@ -79,7 +83,12 @@ function writtenDocsProblem(fields: Fields, changedFiles: readonly string[]): st
 }
 
 function validate(handoff: DoneHandoff, facts: HandoffFacts): string | null {
-  return commentsProblem(handoff, facts.note) ?? docsProblem(handoff, facts) ?? unsaidChangeProblem(handoff, facts);
+  return (
+    commentsProblem(handoff, facts.note) ??
+    docsAnswersProblem(handoff, docsCriteriaIn(facts.retryNotes)) ??
+    docsProblem(handoff, facts) ??
+    unsaidChangeProblem(handoff, facts)
+  );
 }
 
 function docsProblem(
@@ -215,6 +224,35 @@ const commentsFacts: HandoffFacts = {
   },
 };
 
+const docsCriteriaHandoff = [
+  'from: tech-writer',
+  'to: watcher',
+  'about: the whole card, round 1',
+  'summary: Explained the export in the README, with an example.',
+  'criteria:',
+  '- C3 — README.md — the Export section shows where the button is, with an example',
+  'commit: 7a1d4f0',
+  'docs:',
+  '- README.md',
+  'done',
+  '',
+].join('\n');
+
+const docsCriteriaFacts: HandoffFacts = {
+  ...STORY_FACTS,
+  criteria: ['C1', 'C2', 'C3'],
+  changedFiles: ['README.md'],
+  committedFiles: ['README.md'],
+  retryNotes: [
+    {
+      reason: 'docs-criteria',
+      to: 'tech-writer',
+      about: { role: 'tech-writer', task: 'card', round: 1 },
+      criteria: [{ id: 'C3', file: 'README.md', what: 'explain how to export to CSV, with an example' }],
+    },
+  ],
+};
+
 export const techWriter: RoleSpec = {
   role: 'tech-writer',
   skills: ['plain-english-content:plain-english-content', 'avoid-ai-writing:avoid-ai-writing'],
@@ -232,5 +270,6 @@ export const techWriter: RoleSpec = {
     { text: fixRoundHandoff, facts: fixRoundFacts, task: 'card', round: 2 },
     { text: docsOnlyHandoff, facts: docsOnlyFacts, task: 'card', round: 1 },
     { text: commentsHandoff, facts: commentsFacts, task: 'card', round: 2 },
+    { text: docsCriteriaHandoff, facts: docsCriteriaFacts, task: 'card', round: 1 },
   ],
 };

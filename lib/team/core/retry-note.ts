@@ -1,10 +1,13 @@
 import { oneLine } from '../../watch/text.ts';
+import { docsCriterionLine } from './docs-criteria.ts';
 import { QUESTION } from './handoff-lines.ts';
 import { listLines, valueOrListLines } from './line-format.ts';
 import { headerLines } from './parties.ts';
 import type {
   Answered,
   CardSplitNote,
+  DocsCriteriaNote,
+  DocsCriterion,
   FailedTryNote,
   LeftDocsOnlyNote,
   MemoryFullNote,
@@ -27,6 +30,7 @@ const MAY_BE_THERE_FROM_BEFORE =
   "what to know: a session's memory was full before on this task, or on the task it was split from, so its test or its code can be on the branch already. In the Engineer's round, code from an earlier session counts as changed before the first edit. A reason under no-failing-test for the whole round then takes the place of a new failing test.";
 const NO_TEST_CAN_FAIL =
   'what to know: the plan gives this task `- Tests: none`, as no test can fail for it. Your rules say what takes the place of a failing test.';
+const MEET_EACH_CRITERION = 'what to do: make the docs meet each of these. This comes on top of your usual job.';
 const DO_THE_SAME_JOB = 'what to do: your job as it was. The last session never ran, so it left no work.';
 const FAILED_TRY: Record<FailedTryNote['reason'], { title: string; whatToDo: readonly string[] }> = {
   'handoff-refused': { title: 'Handoff refused:', whatToDo: [] },
@@ -56,6 +60,10 @@ export function isWithoutTests(retryNotes: readonly RetryNote[]): boolean {
   return retryNotes.some(({ reason }) => reason === 'no-tests-planned');
 }
 
+export function docsCriteriaIn(retryNotes: readonly RetryNote[]): readonly DocsCriterion[] {
+  return retryNotes.find((note) => note.reason === 'docs-criteria')?.criteria ?? [];
+}
+
 // For the Architect and the Engineer, who are always told the root cause once it is found.
 export function hasNoDesign({ cardType, retryNotes }: Pick<RoleContext, 'cardType' | 'retryNotes'>): boolean {
   const isDesigned = retryNotes.some((note) => note.reason === 'root-cause-found' && note.structure === 'yes');
@@ -83,13 +91,15 @@ export function retryNoteText(note: RetryNote): string {
         ...(note.newCard === null ? [] : [`${NEW_CARD}: ${oneLine(note.newCard)}`]),
       ].join('\n');
     case 'answered':
-      return isCutOff(note) ? cutOffText(note) : answeredText(note);
+      return answeredText(note);
     case 'memory-full':
       return memoryFullText(note);
     case 'task-split':
       return taskSplitText(note);
     case 'no-tests-planned':
       return noTestsPlannedText(note);
+    case 'docs-criteria':
+      return docsCriteriaText(note);
     case 'card-split':
       return cardSplitText(note);
     case 'root-cause-found':
@@ -119,6 +129,15 @@ function taskSplitText(note: TaskSplitNote): string {
 
 function noTestsPlannedText(note: NoTestsPlannedNote): string {
   return ['No tests planned:', ...headerLines({ ...note, from: 'watcher' }), NO_TEST_CAN_FAIL].join('\n');
+}
+
+function docsCriteriaText(note: DocsCriteriaNote): string {
+  return [
+    'Criteria for you:',
+    ...headerLines({ ...note, from: 'tech-lead' }),
+    ...listLines('criteria', note.criteria.map(docsCriterionLine)),
+    MEET_EACH_CRITERION,
+  ].join('\n');
 }
 
 export function pieceInWords({ name, criteria, ticket }: PieceOfCard): string {
@@ -186,6 +205,7 @@ function cutOffText(note: Answered): string {
 }
 
 function answeredText(note: Answered): string {
+  if (isCutOff(note)) return cutOffText(note);
   const { questions, answer, notes } = note;
   return [
     'Answered:',

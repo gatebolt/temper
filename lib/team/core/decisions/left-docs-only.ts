@@ -44,7 +44,7 @@ function named(party: Party): string {
 }
 
 function failureIn(events: Events): string[] {
-  const failure = lastFailureToFix(events, 'card');
+  const failure = lastFailureToFix(events, 'card', () => []);
   if (failure === null || isLater(lastRound(events, 'tech-writer', 'card'), failure)) return [];
   return [failedTry(failure.event).text];
 }

@@ -7,6 +7,7 @@ import { isFixRound } from './core/note.ts';
 import { secondTryInWords, workerInWords } from './core/parties.ts';
 import type {
   CardSplitNote,
+  DocsCriteriaNote,
   FailedHow,
   FailedTryNote,
   Invocation,
@@ -43,7 +44,7 @@ const TOLD_OF_CARD_SPLIT: readonly Role[] = ['tech-lead', 'tech-writer', 'qa', '
 const TOLD_OF_ROOT_CAUSE: readonly Role[] = ['architect', 'tech-lead', 'engineer', 'reviewer'];
 const TOLD_OF_LEFT_DOCS_ONLY: readonly Role[] = ['architect', 'tech-lead'];
 
-// The step's note, decision, answers and pieces are committed as they are, so they must be redacted already.
+// The step's note, decision, answers, pieces and docs criteria are committed as they are, so they must be redacted already.
 export function orderRound(card: CardOnTeam, step: RoleStep, worktree: CardWorktree): Round {
   const { soFar } = step;
   const failedTries = soFar?.failedTries ?? [];
@@ -141,7 +142,7 @@ function noteFileFor(step: RoleStep, failedTries: readonly PlacedTry[], notePath
 }
 
 // In the order they happened, as the note file shows the newest on top. The root cause, what docs-only left
-// open and the card's split stand on every round, so they come first.
+// open, the card's split and the docs criteria stand on every round, so they come first.
 function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): RetryNote[] {
   const { role, task, round, decision, answers } = step;
   const about = { role, task, round };
@@ -154,6 +155,7 @@ function retryNotesFor(step: RoleStep, failedTries: readonly PlacedTry[]): Retry
     ...rootCauseNotes(step),
     ...leftDocsOnlyNotes(step),
     ...cardSplitNotes(step),
+    ...docsCriteriaNotes(step),
     ...(decision === null ? [] : [decision]),
     ...taskSplitNotes(step),
     ...noTestsPlannedNotes(step),
@@ -175,6 +177,11 @@ function leftDocsOnlyNotes({ role, task, round, leftOpen }: RoleStep): LeftDocsO
 function cardSplitNotes({ role, task, round, cardSplit }: RoleStep): CardSplitNote[] {
   if (cardSplit === null || !TOLD_OF_CARD_SPLIT.includes(role)) return [];
   return [{ reason: 'card-split', to: role, about: { role, task, round }, ...cardSplit }];
+}
+
+export function docsCriteriaNotes({ role, task, round, docsCriteria }: RoleStep): DocsCriteriaNote[] {
+  if (docsCriteria.length === 0) return [];
+  return [{ reason: 'docs-criteria', to: role, about: { role, task, round }, criteria: docsCriteria }];
 }
 
 // An Engineer in a fix round gives a reason for each finding, and not one for the whole round as this note says.

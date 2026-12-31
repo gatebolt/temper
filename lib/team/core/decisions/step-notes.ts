@@ -3,11 +3,13 @@ import { itemsOf } from '../handoff-lines.ts';
 import { atLineStart, roleAtWork, taskText, workerInWords } from '../parties.ts';
 import { OUTSIDE_DESIGN, SENT_UP_LINE_START } from '../roles/engineer.ts';
 import { NEW_CARD } from '../retry-note.ts';
+import { unansweredIn } from '../roles/docs-answers.ts';
 import { blockingIn } from '../roles/field-checks.ts';
 import { qaFailures } from '../roles/qa.ts';
 import type {
   About,
   Decision,
+  DocsCriterion,
   DoneHandoff,
   Finding,
   HandoffName,
@@ -36,10 +38,15 @@ export type AskUser = {
 };
 type RedCi = Extract<LandingFailure, { reason: 'ci-failed' }>;
 
-export function fixNote(failed: FailedWork, to: 'engineer' | 'tech-writer', round: number): Note {
+export function fixNote(
+  failed: FailedWork,
+  to: 'engineer' | 'tech-writer',
+  round: number,
+  ofTechWriter: readonly string[],
+): Note {
   if (failed.kind === 'landing-failed') return landingNote(failed.failure, to, round);
   const { handoff } = failed;
-  if (handoff.role === 'qa') return qaFailedNote(to, qaFailures(handoff).product, [], round);
+  if (handoff.role === 'qa') return qaFailedNote(to, qaFailures(handoff, ofTechWriter).product, [], round);
   return findingsNote(handoff, to, blockingIn(handoff.findings), round);
 }
 
@@ -67,17 +74,29 @@ export function planPieceNote({ name, criteria, ticket }: PieceOfCard, round: nu
   return { ...header, reason: 'plan-piece', name, criteria: atLeastOne(criteria), ticket };
 }
 
-export function decisionNeededNote(streak: Streak, decider: Role, fixer: Fixer): Note {
+export function decisionNeededNote(
+  streak: Streak,
+  decider: Role,
+  fixer: Fixer,
+  docsCriteria: readonly DocsCriterion[],
+): Note {
   const newestSentUp = streak.sentUp.at(-1);
   const sentUp = newestSentUp === undefined ? [] : sentUpLines(newestSentUp.round);
   const header: NoteHeader = { from: 'watcher', to: decider, about: fixOf(fixer) };
   return {
     ...header,
     reason: 'decision-needed',
-    mayMakeCard: waitsForArchitect(streak) && FINDS_MOVABLE_WORK.includes(streak.judge),
+    mayMakeCard: waitsForArchitect(streak) && isMovable(streak, docsCriteria),
     why: whyDecide(streak),
     open: atLeastOne([...sentUp, ...openLines(streak.last.event)]),
   };
+}
+
+// What keeps the Tech writer from a criterion of theirs is part of this card, so it cannot move to a new one.
+function isMovable({ judge, last }: Streak, docsCriteria: readonly DocsCriterion[]): boolean {
+  if (!FINDS_MOVABLE_WORK.includes(judge)) return false;
+  if (judge !== 'tech-writer' || last.event.kind !== 'round') return true;
+  return unansweredIn(last.event.handoff, docsCriteria).length === 0;
 }
 
 export function decisionFor(streak: Streak, fixer: Fixer): Decision | null {
@@ -163,7 +182,7 @@ function openLines(failed: FailedWork): string[] {
   if (failed.kind === 'landing-failed') return landingLines(failed.failure);
   const { handoff } = failed;
   if (handoff.role !== 'qa') return blockingIn(handoff.findings).map(findingLine);
-  const { product, docs } = qaFailures(handoff);
+  const { product, docs } = qaFailures(handoff, []);
   return [...product, ...docs];
 }
 

@@ -9,6 +9,7 @@ import {
   type MemoryFull,
   type RoundSoFar,
   type Worker,
+  type Progress,
 } from '../lib/team/core/decisions/history.ts';
 import { commentsToRead } from '../lib/team/core/decisions/comment-round.ts';
 import { whatNow } from '../lib/team/core/decisions/loops.ts';
@@ -46,6 +47,7 @@ import {
   testedAs,
   twoTasks,
   type Walk,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 
@@ -91,14 +93,15 @@ function answers(expert: RoleStep, answer = REPLY): CardEvent {
 
 const MAIN_MERGED: CardEvent = { kind: 'base-merged' };
 
-function stepAfter(events: readonly CardEvent[], plan = twoTasks): Step {
-  const step = nextStep({ plan, events });
-  assertGoesOnTheSame({ plan, events });
+function stepAfter(events: readonly CardEvent[], tasks = twoTasks): Step {
+  const progress = { plan: planWith(tasks), events };
+  const step = nextStep(progress);
+  assertGoesOnTheSame(progress);
   return step;
 }
 
-function roleAfter(events: readonly CardEvent[], plan = twoTasks): RoleStep {
-  const step = stepAfter(events, plan);
+function roleAfter(events: readonly CardEvent[], tasks = twoTasks): RoleStep {
+  const step = stepAfter(events, tasks);
   assert.ok(step.kind === 'run', step.kind);
   return step;
 }
@@ -454,16 +457,16 @@ test("an expert's answer takes a round number, so its next round has another", (
 });
 
 test('a task whose Engineer has asked is started', () => {
-  const started = (events: CardEvent[]) => startedTasks({ plan: twoTasks, events }).map(({ n }) => n);
+  const started = (events: CardEvent[]) => startedTasks({ plan: planWith(twoTasks), events }).map(({ n }) => n);
   assert.deepEqual(started(BEFORE_TASK_2), [1]);
   assert.deepEqual(started(ENGINEER_ASKED), [1, 2]);
 });
 
 test('what follows an answer is the role that asked, and what follows a question for the user is not known', () => {
-  const progress = { plan: twoTasks, events: ENGINEER_ASKED };
+  const progress = { plan: planWith(twoTasks), events: ENGINEER_ASKED };
   const after = turnAfter(progress, nextStep(progress));
   assert.equal(after !== null && nameOf(after), 'engineer 2 r1');
-  const forUser = { plan: twoTasks, events: [...BEFORE_TASK_2, asks(ENGINEER, 'user')] };
+  const forUser = { plan: planWith(twoTasks), events: [...BEFORE_TASK_2, asks(ENGINEER, 'user')] };
   assert.equal(turnAfter(forUser, nextStep(forUser)), null);
 });
 
@@ -862,14 +865,14 @@ test('after the split the Engineer goes on in the same round, from its start, wi
 });
 
 test('what follows the split is the Engineer', () => {
-  const progress = { plan: twoTasks, events: ENGINEER_FULL };
+  const progress = { plan: planWith(twoTasks), events: ENGINEER_FULL };
   const after = turnAfter(progress, nextStep(progress));
   assert.equal(after !== null && nameOf(after), 'engineer 2 r1');
 });
 
 test('a task whose Engineer is full is started', () => {
   assert.deepEqual(
-    startedTasks({ plan: twoTasks, events: ENGINEER_FULL }).map(({ n }) => n),
+    startedTasks({ plan: planWith(twoTasks), events: ENGINEER_FULL }).map(({ n }) => n),
     [1, 2],
   );
 });
@@ -1094,7 +1097,7 @@ function randomEvent(step: Step, chance: Chance, canAsk: boolean): CardEvent | n
 }
 
 // The role that stopped goes on with the same job, whatever the user says.
-function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: PlanTask[] | null, chance: Chance): void {
+function stopAndGoOn(step: RoleStep, events: CardEvent[], plan: Progress['plan'], chance: Chance): void {
   const soFar = chance.happens(0.5) ? soFarOf(step) : null;
   events.push({ kind: 'stopped', soFar }, saidByUser(chance));
   const isInRound = (soFar ?? step.soFar) !== null;
@@ -1155,7 +1158,7 @@ function playHistory(seed: number): Step['kind'] {
   let newestPlan = twoTasks;
   while (events.length - events.findLastIndex(isByUser) <= MOST_STEPS_ALONE) {
     const isPlanned = events.some((event) => event.kind === 'round' && event.handoff.role === 'tech-lead');
-    const plan = isPlanned ? newestPlan : null;
+    const plan = isPlanned ? planWith(newestPlan) : null;
     const step = nextStep({ plan, events });
     if (seed <= HISTORIES_FROM_THE_CARD) assertGoesOnTheSame({ plan, events });
     const isEarly = events.length < STOPS_AND_QUESTIONS_UNTIL;

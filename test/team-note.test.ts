@@ -362,6 +362,24 @@ test('a role on a task that the plan gives no tests is told so', () => {
   ]);
 });
 
+test('the Tech writer is told which criteria are theirs, with the file and what to write', () => {
+  const docsCriteria: RetryNote = {
+    reason: 'docs-criteria',
+    to: 'tech-writer',
+    about: { role: 'tech-writer', task: 'card', round: 1 },
+    criteria: [{ id: 'C3', file: 'README.md', what: 'explain how to export to CSV, with an example' }],
+  };
+  assert.deepEqual(retryNoteText(docsCriteria).split('\n'), [
+    'Criteria for you:',
+    'from: tech-lead',
+    'to: tech-writer',
+    'about: tech-writer, the whole card, round 1',
+    'criteria:',
+    '- C3 — README.md — explain how to export to CSV, with an example',
+    'what to do: make the docs meet each of these. This comes on top of your usual job.',
+  ]);
+});
+
 test('a role on a split task is told that its test or code can be there from before', () => {
   assert.deepEqual(retryNoteText(taskSplit).split('\n'), [
     'Split task:',

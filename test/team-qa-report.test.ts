@@ -403,5 +403,17 @@ test('a stuck report and a question that judge a criterion are refused, so neith
 test('a failed line is a failure to fix, however the rest of it is worded', () => {
   const fields = { criteria: ['C1 pass — it did not fail', 'C2 fail — a comma', stepFails('C3')], docs: 'pass — ok' };
   const read = { ...readableReport({ criteria: [C1_PASSES] }), fields };
-  assert.deepEqual(qaFailures(read), { product: ['C2 fail — a comma', stepFails('C3')], docs: [] });
+  assert.deepEqual(qaFailures(read, []), { product: ['C2 fail — a comma', stepFails('C3')], docs: [] });
+});
+
+test('a failed line goes to the Tech writer by its id alone, whatever the line says', () => {
+  const ofTask = 'C1 fail — ran `cat C3.md` — saw nothing on C3';
+  const ofTechWriter = 'C3 fail — looked at `.scratch/export-csv/qa/c3-readme.png` — saw no example';
+  const passed = 'C4 pass — ran `cat README.md` — saw C4 fail';
+  const fields = { criteria: [ofTask, ofTechWriter, passed], docs: 'fail — no flag' };
+  const read = { ...readableReport({ criteria: [C1_PASSES] }), fields };
+  assert.deepEqual(qaFailures(read, ['C3', 'C4']), {
+    product: [ofTask],
+    docs: [ofTechWriter, 'docs: fail — no flag'],
+  });
 });

@@ -9,13 +9,14 @@ import { NOTHING_YET } from '../lib/team/core/ticket/built-so-far.ts';
 import { needsYouText } from '../lib/team/core/ticket/needs-you.ts';
 import { nextStep } from '../lib/team/core/decisions/next-step.ts';
 import { IMPORT_PLANNED, IN_THREE, moved, stoppedAtWork, upTo } from './helpers/moved-pieces.ts';
+import { planWith } from './helpers/follow-card.ts';
 
 const ON_CARD = { card: 'KAN-1: Export csv', builtSoFar: NOTHING_YET };
 const shownFor = (needs) => needsYouText(needs, ON_CARD);
 
 const SECRET = 'hunter-2-secret';
 const BRANCH = 'feat/KAN-1-export-csv';
-const PLAN = [{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: [] }];
+const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: ['lib/a.ts'], tests: [], criteria: [] }]);
 
 function roundBy(role, task = 'card', outcome = {}) {
   const report = { sessionId: 's1', summary: 'Did the job.', fields: {}, proof: [], findings: [], previous: [] };

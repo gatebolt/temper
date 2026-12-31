@@ -9,6 +9,7 @@ import { advance } from '../lib/team/build-phases.ts';
 import { cardTicket, savedStory } from '../lib/team/card-ticket.ts';
 import { cardNames, makeWorktree } from '../lib/team/card-worktree.ts';
 import { planPath } from '../lib/team/core/card-files.ts';
+import { FIRST_SESSION } from '../lib/team/core/decisions/role-step.ts';
 import { stopped, withDetails } from '../lib/team/core/decisions/stops.ts';
 import { newStory } from '../lib/team/core/ticket/story.ts';
 import { whatFailed } from '../lib/team/phase-in-words.ts';
@@ -78,7 +79,7 @@ async function rig({ progress = AT_TASK_2, files = FILES } = {}) {
     round(role, task, changed) {
       const startCommit = t.head();
       const endCommit = t.commit(changed);
-      add({ kind: 'round', ...accepted({ role, task, round: 1 }), startCommit, endCommit });
+      add({ kind: 'round', ...accepted({ ...FIRST_SESSION, role, task, round: 1 }), startCommit, endCommit });
     },
     stopped(changed) {
       const startCommit = t.head();

@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planPath } from '../../lib/team/core/card-files.ts';
 import { runCycle } from '../../lib/watch/cycle.ts';
@@ -7,7 +8,7 @@ import { commit, engineerOf, GATE, HANG, planOf, report, teamScript, TEST, write
 import { session } from './fix-sessions.mjs';
 import { kill, rolesThatRan } from './team-watcher.mjs';
 import { waitFor } from './wait-for.mjs';
-import { count, git, setup, story } from './watch-setup.mjs';
+import { count, fake, git, sessionIdOf, setup, story } from './watch-setup.mjs';
 
 export const SLUG = 'kan-1-export-csv';
 const SIZE = 210_000;
@@ -41,12 +42,34 @@ export const untilFull = (t, times) => pollUntil(t, () => whatTemperDid(t).lengt
 export const inRepo = (t, ...args) => git(['-C', worktreeOf(t), ...args]);
 const setScript = (t, work) => writeFileSync(t.env.FAKE_CLAUDE_SCRIPT, JSON.stringify(teamScript('KAN-1', { work })));
 
-export async function building(work) {
-  const t = await setup({ cards: [story()], gates: GATE });
+export async function building(work, { card = {} } = {}) {
+  const t = await setup({ cards: [story(card)], gates: GATE });
   t.fetch = globalThis.fetch;
   t.opts.fetch = (...request) => t.fetch(...request);
   setScript(t, typeof work === 'function' ? work(t) : work);
   return t;
+}
+
+// Every role runs within this one wait, so on a busy computer it needs far longer than a wait for one role.
+const WHOLE_CARD = { tries: 4 * TRIES.tries };
+export const inReview = (t) =>
+  waitFor(async () => (await poll(t), t.columnNow('s') === 'In Review'), 'the card to be in review', WHOLE_CARD);
+export const promptOf = (t, worker) => t.prompts()[rolesThatRan(t).lastIndexOf(worker)];
+export const temperStartsAgain = (t) => { t.opts = { ...t.opts }; };
+
+export function notesOf(t, worker) {
+  const folder = worktreeOf(t);
+  return t.calls().filter((_, i) => rolesThatRan(t)[i] === worker).map((call) => {
+    const [file] = globSync(`.scratch/${SLUG}/notes/*.${sessionIdOf(call)}.md`, { cwd: folder });
+    return file === undefined ? null : readFileSync(join(folder, file), 'utf8');
+  });
+}
+
+export function changeCriteria(t, edit) {
+  const card = fake.state.tasks.find(({ id }) => id === t.tasks.s.id);
+  const changed = edit(card.description);
+  assert.notEqual(changed, card.description);
+  card.description = changed;
 }
 
 export const splitsInto = (into, ...tasks) => session(

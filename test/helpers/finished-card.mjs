@@ -9,6 +9,7 @@ import { BRANCH, CODE, GATE, HANG, teamScript, TEST } from './build-rig.mjs';
 import { commitFiles } from './card-repo.mjs';
 import { pullRequests, TEAM } from './team-watcher.mjs';
 import { waitFor } from './wait-for.mjs';
+import { planWith } from './follow-card.ts';
 import { lastQaCard, setup, story } from './watch-setup.mjs';
 
 // The project of a finished card that is held `inProject`.
@@ -17,7 +18,7 @@ const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', tit
 
 export const setPullRequest = (t, changes) => t.setGh({ prs: pullRequests(t).map((pr) => ({ ...pr, ...changes })) });
 
-const PLAN = [{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }];
+const PLAN = planWith([{ n: 1, name: 'Export', model: 'Sonnet', reason: 'ordinary', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }]);
 const EVENTS = TEAM.map((worker) => {
   const [role, task] = worker.split(' ');
   const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,

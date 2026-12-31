@@ -2,7 +2,7 @@ import { screenshotsDir } from '../card-files.ts';
 import { itemsOf } from '../handoff-lines.ts';
 import { DASH } from '../line-format.ts';
 import { fileName, isPathInRepo } from '../paths.ts';
-import { isFailedLine, notRunProblem, placeOfStep, QA_LINE, qaLines, STEP_LINE, type QaLine } from '../qa-lines.ts';
+import { failedIdIn, notRunProblem, placeOfStep, QA_LINE, qaLines, STEP_LINE, type QaLine } from '../qa-lines.ts';
 import type { DoneHandoff, Fields, HandoffFacts, KeyRule, RoleSpec, SessionResult, TextFormat } from '../types.ts';
 import { STORY_FACTS } from './example-facts.ts';
 
@@ -48,9 +48,18 @@ function resultProblem(result: Fields[string], failedIds: readonly string[], doc
   return `result: pass, but ${failedIds.length > 0 ? failedIds[0] : 'the docs'} failed`;
 }
 
-export function qaFailures({ fields }: DoneHandoff): { product: string[]; docs: string[] } {
+export function qaFailures(
+  { fields }: DoneHandoff,
+  ofTechWriter: readonly string[],
+): { product: string[]; docs: string[] } {
+  const failed = itemsOf(fields.criteria).flatMap((line) => {
+    const id = failedIdIn(line);
+    return id === null ? [] : [{ line, isOfTechWriter: ofTechWriter.includes(id) }];
+  });
+  const linesOf = (techWriter: boolean) =>
+    failed.filter(({ isOfTechWriter }) => isOfTechWriter === techWriter).map(({ line }) => line);
   const docs = didDocsFail(fields) ? [`docs: ${String(fields.docs)}`] : [];
-  return { product: itemsOf(fields.criteria).filter(isFailedLine), docs };
+  return { product: linesOf(false), docs: [...linesOf(true), ...docs] };
 }
 
 function didDocsFail(fields: Fields): boolean {

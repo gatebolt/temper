@@ -28,6 +28,7 @@ import {
   stepNamed,
   STILL_R1,
   type Script,
+  planWith,
 } from './helpers/follow-card.ts';
 import { assertGoesOnTheSame } from './helpers/going-on.ts';
 import { answers, asks, BOTH_PIECES, FIRST_PIECE, SPLIT_IN_TWO } from './helpers/split-card.ts';
@@ -39,7 +40,7 @@ const FROM_THE_PLAN = follow(oneTask).order.slice(1);
 const followBug = (script: Script = {}, plan: PlanTask[] = oneTask) => follow(plan, script, [A_BUG]);
 
 function stepAfter(events: readonly CardEvent[]): Step {
-  const progress = { plan: isPlanned(events) ? oneTask : null, events };
+  const progress = { plan: isPlanned(events) ? planWith(oneTask) : null, events };
   assertGoesOnTheSame(progress);
   return nextStep(progress);
 }
@@ -210,4 +211,13 @@ describe('the second try at a bug', () => {
     assert.equal(turnAfterInWords({ plan: null, events: SECOND_TRY }, roleAfter(SECOND_TRY)), 'the Investigator');
     assert.equal(builtSoFar({ plan: null, events: LOOKED }), 'Nothing yet.');
   });
+});
+
+test('at a second try, only the Tech writer is given what docs alone can meet, and not the Tech lead who looks first', () => {
+  const docsCriteria = [{ id: 'C3', file: 'README.md', what: 'explain the export' }];
+  const { roleSteps } = follow(planWith(oneTask, docsCriteria), {}, SECOND_TRY);
+  assert.equal(nameOf(roleSteps[0]), 'tech-lead card r1');
+  const told = roleSteps.filter((step) => step.docsCriteria.length > 0);
+  assert.deepEqual(told.map(nameOf), ['tech-writer card r1']);
+  assert.deepEqual(told[0].docsCriteria, docsCriteria);
 });

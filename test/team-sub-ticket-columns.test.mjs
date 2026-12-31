@@ -5,11 +5,12 @@ import { moveSubTickets } from '../lib/team/sub-ticket-columns.ts';
 import { moved } from './helpers/moved-pieces.ts';
 import { BOTH_PIECES, eventsBefore, FIRST_PIECE, followSplit } from './helpers/split-card.ts';
 import { isMoveOf, splitCardOnBoard } from './helpers/split-card-on-board.mjs';
+import { planWith } from './helpers/follow-card.ts';
 
 const [READY, IN_PROGRESS, DONE, BACKLOG] = ['Ready', 'In Progress', 'Done', 'Backlog'];
 const GONE = 'KAN-3 is no longer on the board. temper still builds its part';
 
-const progressBefore = (role, plan) => ({ plan, events: withSplitMade(eventsBefore(role, followSplit()), ['KAN-2', 'KAN-3']) });
+const progressBefore = (role, tasks) => ({ plan: planWith(tasks), events: withSplitMade(eventsBefore(role, followSplit()), ['KAN-2', 'KAN-3']) });
 const FIRST_IS_BUILT = progressBefore('engineer 1 r1', FIRST_PIECE);
 const FIRST_IS_DONE = progressBefore('tech-lead card r2', FIRST_PIECE);
 const SECOND_IS_BUILT = progressBefore('engineer 3 r1', BOTH_PIECES);
@@ -77,7 +78,7 @@ test('asks Kaneo nothing for a build that has ended or has no sub-tickets', asyn
     ['has an ending', { build: { ending: { kind: 'leave', column: BACKLOG } } }],
     ['is finished', { build: { phase: { kind: 'finished' } } }],
     ['is not split', { progress: { plan: null, events: [] } }],
-    ['has no sub-tickets yet', { progress: { plan: FIRST_PIECE, events: split } }],
+    ['has no sub-tickets yet', { progress: { plan: planWith(FIRST_PIECE), events: split } }],
   ]) {
     const t = await rig(options);
     await move(t);

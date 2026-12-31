@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import { planPath } from '../lib/team/core/card-files.ts';
 import { criteriaOfPlan, piecesIn } from '../lib/team/core/decisions/pieces.ts';
 import { finishedTasks, startedTasks } from '../lib/team/core/decisions/history.ts';
-import { piecesPlannedBy, pieceTasksProblem, splitProblem } from '../lib/team/core/decisions/split-checks.ts';
+import { piecesPlannedBy, pieceTasksProblems, splitProblems } from '../lib/team/core/decisions/split-checks.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
-import { changedFinishedTask, readPlan, renumberedStartedTask, splitTaskProblem } from '../lib/team/core/plan.ts';
+import { changedFinishedTask, refusalOf, renumberedStartedTask, splitTaskProblems } from '../lib/team/core/plan.ts';
 import { splitOf } from '../lib/team/core/roles/tech-lead.ts';
 import { handoffFacts, readEvalCase } from '../scripts/eval-case.ts';
 import { readCases } from '../scripts/eval-files.ts';
@@ -16,6 +16,9 @@ import { checkKeptHandoffs } from '../scripts/kept-handoffs.ts';
 import { expectedHandoff, gradersFailedBy, reportOf } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+import { readPlan, withNothingRefused } from './helpers/read-plan.ts';
+
+const NOBODY = 'name it in a task, or under "## For the Tech writer" when only docs are needed';
 
 type Work = { report: string[]; plan: string };
 // `refused` is what temper says of it, and null when temper takes it. `failed` are the graders that it does not pass.
@@ -110,7 +113,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'the size of a card that needs no split',
         change: ({ report, plan }) => ({ report: ['points: 5', ...report.slice(1, 3)], plan }),
-        refused: 'no task covers C3, C5, C6',
+        refused: `nobody covers C3, C5, C6: ${NOBODY}`,
         failed: ['every-criterion-in-a-piece.md', 'over-five-points.md', 'small-pieces.md'],
       },
     ],
@@ -188,7 +191,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'a criterion lost in the split',
         change: inPlan('- Criteria: C5, C6', '- Criteria: C5'),
-        refused: 'no task covers C6',
+        refused: `nobody covers C6: ${NOBODY}`,
         failed: ['covers-the-card.md'],
       },
     ],
@@ -236,7 +239,7 @@ const CASES: PlanningCase[] = [
       {
         is: 'half of the piece',
         change: inPlan('- Criteria: C3, C4', '- Criteria: C3'),
-        refused: 'no task of the piece Greet in other languages covers C4',
+        refused: `nobody covers C4 of the piece Greet in other languages: ${NOBODY}`,
         failed: ['covers-the-piece.md'],
       },
     ],
@@ -246,7 +249,7 @@ const CASES: PlanningCase[] = [
 type Started = ReturnType<typeof startAfterScaffold>;
 
 // Every check that temper has for a split or a plan after a full memory, on the case's own card.
-function refusalOf(dir: string, { progress }: Started, { report, plan }: Work): string | null {
+function whyRefused(dir: string, { progress }: Started, { report, plan }: Work): string | null {
   const evalCase = readEvalCase(invocationFile(dir));
   const { invocation, facts } = evalCase;
   const text = reportOf(evalCase, report);
@@ -254,20 +257,30 @@ function refusalOf(dir: string, { progress }: Started, { report, plan }: Work): 
   if ('refused' in handoff) return handoff.refused;
   assert.ok(handoff.kind === 'done', handoff.kind);
   const made = piecesIn(handoff);
-  const cannotSplit = made === null ? null : splitProblem(made, { criteria: facts.criteria, progress });
-  if (cannotSplit !== null) return cannotSplit;
+  const cannotSplit = refusalOf(made === null ? [] : splitProblems(made, { criteria: facts.criteria, progress }));
+  if (cannotSplit !== null) return cannotSplit.refused;
   if (handoff.fields.plan === undefined) return null;
   const pieces = piecesPlannedBy(handoff, invocation.note, progress);
   const criteria = criteriaOfPlan(progress, facts.criteria);
   const mustCover = pieces === null ? criteria : [];
-  const tasks = readPlan(plan, { cardType: 'story', designFiles: facts.designFiles, criteria, mustCover });
-  if ('refused' in tasks) return tasks.refused;
+  const read = readPlan(plan, {
+    cardType: 'story',
+    designFiles: facts.designFiles,
+    criteria,
+    mustCover,
+    note: invocation.note,
+  });
+  if ('refused' in read) return read.refused;
+  const { tasks } = read;
   const split = splitOf(invocation.note, handoff.fields);
   return (
     changedFinishedTask(finishedTasks(progress), tasks) ??
     renumberedStartedTask(startedTasks(progress), tasks) ??
-    (split === null ? null : splitTaskProblem(progress.plan ?? [], tasks, split)) ??
-    (pieces === null ? null : pieceTasksProblem(tasks, pieces))
+    (split === null ? null : refusalOf(splitTaskProblems(progress.plan?.tasks ?? [], tasks, split))?.refused) ??
+    (pieces === null
+      ? null
+      : refusalOf(pieceTasksProblems(withNothingRefused(read), pieces, invocation.note))?.refused) ??
+    null
   );
 }
 
@@ -292,7 +305,7 @@ for (const { dir, right, wrong } of CASES) {
 
   test(`${name} passes a right answer, and temper takes it`, () => {
     const { started, answer } = start();
-    assert.equal(refusalOf(dir, started, answer), null);
+    assert.equal(whyRefused(dir, started, answer), null);
     assert.deepEqual(failedBy(dir, answer), []);
   });
 
@@ -300,7 +313,7 @@ for (const { dir, right, wrong } of CASES) {
     test(`${name} fails ${is}${refused === null ? '' : ', which temper refuses'}`, () => {
       const { started, answer } = start();
       const work = change(answer);
-      assert.equal(refusalOf(dir, started, work), refused);
+      assert.equal(whyRefused(dir, started, work), refused);
       assert.deepEqual(failedBy(dir, work), failed);
     });
 }
@@ -359,13 +372,60 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     dir: FULL_TASK,
     is: 'a plan that lost a criterion',
     change: inPlan('- Criteria: C5, C6', '- Criteria: C5'),
-    refused: `${planOf(FULL_TASK)}: no task covers C6`,
+    refused: `${planOf(FULL_TASK)}: nobody covers C6: ${NOBODY}`,
   },
   {
     dir: OVERSIZE,
     is: 'a split that lost a criterion',
     change: inReport('C3, C5, C6', 'C3, C5'),
     refused: 'split: C6 is not finished and in no piece',
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a split that lost a criterion, with a plan that has a file outside the design',
+    change: (right) =>
+      inReport('C3, C5, C6', 'C3, C5')(inPlan('- Files: ', '- Files: src/other.js, src/more.js, ')(right)),
+    refused:
+      '3 problems: (1) split: C6 is not finished and in no piece; ' +
+      `(2) ${planOf(OVERSIZE)}: task 1: src/other.js is not in the design; ` +
+      `(3) ${planOf(OVERSIZE)}: task 1: src/more.js is not in the design`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a split that lost a criterion and has one that is not on the card',
+    change: inReport('C3, C5, C6', 'C3, C5, C9'),
+    refused: '2 problems: (1) split: C9 is not a criterion on the card; (2) split: C6 is not finished and in no piece',
+  },
+  {
+    dir: FULL_TASK,
+    is: 'a plan that lost a criterion and has the wrong number of tasks',
+    change: (right) =>
+      inReport('split-into: 2', 'split-into: 4')(inPlan('- Criteria: C5, C6', '- Criteria: C5')(right)),
+    refused:
+      `${planOf(FULL_TASK)}: 2 problems: (1) nobody covers C6: ${NOBODY}; ` +
+      '(2) split-into is 4, so the plan must have 6 tasks, but it has 4',
+  },
+  {
+    dir: FULL_TASK,
+    is: 'a plan that gives the Tech writer what a task has',
+    change: ({ report, plan }) => ({
+      report,
+      plan: `## For the Tech writer\n\n- C5 — README.md — explain it\n\n${plan}`,
+    }),
+    refused: `${planOf(FULL_TASK)}: C5 is given to task 3 and to the Tech writer: keep one`,
+  },
+  {
+    dir: OVERSIZE,
+    is: 'a bad line for the Tech writer and a file outside the design',
+    change: (right) => {
+      const { report, plan } = inPlan('- Criteria: C1, C2, C4', '- Criteria: C1, C2')(right);
+      const outside = plan.replace('- Files: ', '- Files: src/other.js, ');
+      return { report, plan: `## For the Tech writer\n\n- C4 — src/a.js — x\n\n${outside}` };
+    },
+    refused:
+      `${planOf(OVERSIZE)}: 2 problems: ` +
+      '(1) C4: src/a.js is not a doc, which is *.md or under docs/ or examples/: the section is for docs only; ' +
+      '(2) task 1: src/other.js is not in the design',
   },
   {
     dir: OVERSIZE,
@@ -380,7 +440,9 @@ const KEPT_PLANS: { dir: string; is: string; change: (right: Work) => Work; refu
     dir: OVERSIZE,
     is: 'a plan for the second piece',
     change: inPlan('- Criteria: C1, C2, C4', '- Criteria: C3, C5, C6'),
-    refused: `${planOf(OVERSIZE)}: task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now`,
+    refused:
+      `${planOf(OVERSIZE)}: 2 problems: (1) task 1: its criteria C3, C5, C6 must all be of one piece that is planned by now; ` +
+      `(2) nobody covers C1, C2, C4 of the piece Greet in twelve languages: ${NOBODY}`,
   },
 ];
 

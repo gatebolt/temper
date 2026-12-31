@@ -45,7 +45,7 @@ function tasksAndPieces(progress: Progress): string[] {
 
 function tasksToBuild({ plan, events }: Progress): number {
   const dropped = droppedTasks(events);
-  return (plan ?? []).filter(({ n }) => !dropped.has(n)).length;
+  return (plan?.tasks ?? []).filter(({ n }) => !dropped.has(n)).length;
 }
 
 function piecesInWords(pieces: readonly Piece[]): string[] {
