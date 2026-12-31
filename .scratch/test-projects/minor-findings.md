@@ -180,3 +180,5 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 103 | 10b | `askIfItLasts` | A failure whose text changes at each poll never reaches the user (older code, probed) | |
 | 104 | 10b | `lib/watch/comment-replies.ts` | A last reply that GitHub takes only after the QA run says that the tests don't run again | |
 | 105 | 10b | `lib/watch/comments-to-tickets.ts`, `answeredByTeam` | It also counts a round that answers no comment | |
+| 106 | 11 | `lib/team/`, `endOfRun` | "Thanks!" left while the last QA card runs: all e2e tests run once more, as a ticket that isn't understood yet counts as not Done. It goes against ruling 8 of session 6, and against the README's "not after a comment that asks for no change". From reading, not probed. Costs one run, nothing is lost | |
+| 107 | 11 | `lib/team/made-cards.ts`, `reopenIfDone` | When the user moved the last QA card to Done, a comment or a late card leaves it there, but a Bug card for red checks and the Chore for main bring it back. The README says so; decide whether it is wanted | |
