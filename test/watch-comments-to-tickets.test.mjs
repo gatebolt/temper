@@ -14,7 +14,7 @@ import { killBeforeTheMove, passes, poll, polls, pollUntil, script } from './hel
 import { gate } from './helpers/role-rig.mjs';
 import { pullRequests, stopWatchers } from './helpers/team-watcher.mjs';
 import { NO_CHANGE, PLANS, recordOf as recordOfTicket } from './helpers/team-built-card.mjs';
-import { fake, lastQaCard, setup, story } from './helpers/watch-setup.mjs';
+import { BOT_PASSWORD, fake, lastQaCard, setup, story } from './helpers/watch-setup.mjs';
 
 const INITIATIVE = { key: 'init', type: 'initiative', column: 'In Progress', title: 'Ship it', labels: ['designed'] };
 const ONE_RUN = ['Run 1: passed'];
@@ -100,6 +100,16 @@ describe('a comment that comes while the last QA card runs', { concurrency: 1 },
       assert.deepEqual(runsOfLastQa(t), [...TWO_RUNS, 'Run 3: passed']);
     });
   }
+});
+
+test('a secret in a comment is neither on its ticket nor in the reply', async () => {
+  const t = await readyByHand({ [`${TICKET} ${LEAD}`]: [[HANG]] });
+  writes(t, 7, `${WANTS} The password is ${BOT_PASSWORD}.`);
+  await untilSaid(t, 'made');
+  assert.match(ticketsOf(t)[0].description, /The password is \*\*\*/);
+  assert.match(replyAt(t, 'made'), /The password is /);
+  const written = JSON.stringify([fake.state.tasks, fake.state.comments, repliesOn(t)]);
+  assert.ok(!written.includes(BOT_PASSWORD), written);
 });
 
 test('a comment by somebody without write access makes no ticket', async () => {
