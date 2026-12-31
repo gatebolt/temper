@@ -128,6 +128,7 @@ describe('small pull requests', { concurrency: 1 }, () => {
     const [made] = ticketsOf(t);
     assert.deepEqual([askedIn(made), made.parents, momentsOn(t, SMALL)], [[String(SMALL), 'comment-7'], [t.tasks.init.id], ['made', 'read']]);
     assert.deepEqual(criteriaOf(made.description), ['C1']);
+    for (const moment of ['made', 'read']) assert.doesNotMatch(replyAt(t, moment, SMALL), /merge yet/);
   });
 
   test('a comment on an open one goes to its own ticket', async () => {

@@ -97,7 +97,7 @@ describe('the README shows, as temper writes it,', () => {
     assert.ok(README.includes('as in `Answer: B`'));
   });
 
-  const ticket = { card: 'KAN-21', ids: [comment.id], comments: [comment] };
+  const ticket = { card: 'KAN-21', ids: [comment.id], comments: [comment], isMerged: false };
   const question = 'What should be different in the error for a wrong link?';
   const replies: [string, PrReply][] = [
     ['made', madeReply(ticket)],

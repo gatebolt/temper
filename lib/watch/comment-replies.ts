@@ -26,13 +26,14 @@ import type { Ctx, CycleOptions, Memo } from './types.ts';
 
 export type Stage = 'made' | 'asks' | 'understood' | 'done';
 // The comments on one pull request, read once in a poll, and with what temper has said since.
-export type Thread = { comments(): readonly PrComment[]; post(reply: PrReply): void };
+export type Thread = { isMerged: boolean; comments(): readonly PrComment[]; post(reply: PrReply): void };
 type Speaking = { o: CycleOptions; m: Memo; ctx: Ctx; initiative: Card; thread: Thread };
 
-export function threadOn({ conversation }: GitHost, number: number): Thread {
+export function threadOn({ conversation }: GitHost, number: number, isMerged: boolean): Thread {
   let read: PrComment[] | null = null;
   const comments = () => (read ??= conversation.comments(number));
   return {
+    isMerged,
     comments,
     post(reply) {
       conversation.post(number, reply.text);
@@ -54,7 +55,8 @@ export async function sayStage({ o, m, ctx, initiative, thread }: Speaking, tick
   const ids = askedOn(ticket.description)?.ids ?? [];
   const asked = () => {
     const comments = thread.comments().filter(({ id }) => ids.includes(id));
-    return { ids, card: redactedCardLink(o, ctx, ticket), comments: redactedComments(comments, o) };
+    const card = redactedCardLink(o, ctx, ticket);
+    return { ids, card, comments: redactedComments(comments, o), isMerged: thread.isMerged };
   };
   const replies = await repliesAt(stage, { o, ctx, initiative, ticket, ids, asked });
   if (replies === null) return;

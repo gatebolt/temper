@@ -4,13 +4,16 @@ import { DONT_MERGE, listOfQuestions, marked, quoted, sentence } from './replies
 import { TEMPER_SPEAKS, type Moment, type PrReply } from './reply-mark.ts';
 
 // `card`: the finished link. `comments`: those of `ids` that are still on GitHub.
-export type AskedTicket = { card: string; ids: readonly string[]; comments: readonly PrComment[] };
+// `isMerged`: the pull request that they are on.
+export type AskedTicket = { card: string; ids: readonly string[]; comments: readonly PrComment[]; isMerged: boolean };
 // The last QA card, when it is in Done and so doesn't run again. `card`: the finished link.
 export type QaCardInDone = { card: string; isByUser: boolean };
 
+const dontMerge = ({ isMerged }: AskedTicket): string => (isMerged ? '' : ` ${DONT_MERGE}`);
+
 export function madeReply(ticket: AskedTicket): PrReply {
   const next = 'The Tech lead reads it first, and I say here what we understood.';
-  return replyAbout(ticket, 'made', [`I made ${ticket.card} of this. ${next} ${DONT_MERGE}`]);
+  return replyAbout(ticket, 'made', [`I made ${ticket.card} of this. ${next}${dontMerge(ticket)}`]);
 }
 
 // `questions`: one on each line. Null when the ticket has stopped for another reason, which only the card may show.
@@ -29,7 +32,7 @@ export function needsUserReply(ticket: AskedTicket, at: number, questions: strin
 }
 
 export function understoodReply(ticket: AskedTicket, understood: string): PrReply {
-  const next = `The team builds it on ${ticket.card}. Is that wrong? Say so in a new comment. ${DONT_MERGE}`;
+  const next = `The team builds it on ${ticket.card}. Is that wrong? Say so in a new comment.${dontMerge(ticket)}`;
   return replyAbout(ticket, 'read', [`We understood: ${sentence(understood)} ${next}`]);
 }
 

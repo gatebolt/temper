@@ -16,7 +16,8 @@ const COMMENTS = [
   { id: 'comment-1', author: 'ana', text: 'Which link was wrong?', place: null },
   { id: 'line-3', author: 'ana', text: 'Say it here', place: { file: 'lib/errors.ts', line: 12 } },
 ];
-const TOLD = { card: CARD, ids: IDS, comments: COMMENTS };
+const TOLD = { card: CARD, ids: IDS, comments: COMMENTS, isMerged: false };
+const ON_MERGED = { ...TOLD, isMerged: true };
 const QUOTES = '> Which link was wrong?\n\n> lib/errors.ts:12: Say it here';
 const UNDERSTOOD = 'The error must name the link.';
 const replyOf = (words: string, moment: string) =>
@@ -29,6 +30,18 @@ describe('what temper says on a pull request about the ticket of a comment', () 
       madeReply(TOLD),
       `I made ${CARD} of this. The Tech lead reads it first, and I say here what we understood. Don't merge yet.`,
       'made',
+    ],
+    [
+      'it was made, below a merged pull request',
+      madeReply(ON_MERGED),
+      `I made ${CARD} of this. The Tech lead reads it first, and I say here what we understood.`,
+      'made',
+    ],
+    [
+      'it is understood, below a merged pull request',
+      understoodReply(ON_MERGED, UNDERSTOOD),
+      `We understood: ${UNDERSTOOD} The team builds it on ${CARD}. Is that wrong? Say so in a new comment.`,
+      'read',
     ],
     [
       'it asks something',

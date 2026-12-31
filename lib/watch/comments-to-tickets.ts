@@ -135,8 +135,9 @@ async function makeWhole(
 
 async function readPull(on: OnProject, pull: PullToRead): Promise<void> {
   const { o, ctx, initiative } = on;
+  const isMerged = pull.cardId !== initiative.id; // a small one that is open is not read here
   const conversation = conversationOf(on, pull, pull.updatedAt);
-  const thread = threadOn(ctx.host, pull.number);
+  const thread = threadOn(ctx.host, pull.number, isMerged);
   if (!conversation.isReadAlready) {
     const comments = forOneTicket(redactedComments(await withoutTicket(on, pull, thread.comments()), o));
     // Not noted as read after a ticket, as there can be more comments than fit on one.
