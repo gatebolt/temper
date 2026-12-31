@@ -209,6 +209,11 @@ export function nextRunNumber(comments: readonly Comment[], botId: string): numb
   return Math.max(0, ...partsIn(comments, botId).map(({ n }) => n)) + 1;
 }
 
+// Which parts of that run have a comment, counted from 1.
+export function partsWritten(comments: readonly Comment[], botId: string, run: number): number[] {
+  return partsIn(comments, botId).flatMap(({ n, part }) => (n === run ? [part] : []));
+}
+
 function partsIn(comments: readonly Comment[], botId: string): Part[] {
   return comments.flatMap((comment) => (comment.userId === botId ? (partOf(comment) ?? []) : []));
 }

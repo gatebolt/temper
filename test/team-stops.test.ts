@@ -931,7 +931,6 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   typeProblem: [
     'none',
     [
-      { type: 'qa', labels: [] },
       { type: 'spike', labels: [] },
       { type: null, labels: [] },
       { type: 'spike', ...WITH_DOCS_ONLY },
@@ -941,7 +940,6 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   whyNotBuildable: [
     'none',
     [
-      { ...READY_TO_BUILD, type: 'qa' },
       { ...READY_TO_BUILD, type: 'spike' },
       { ...READY_TO_BUILD, type: null },
       { ...READY_TO_BUILD, isUnderAnotherCard: true },
@@ -1080,28 +1078,8 @@ test('a card above or below another one is not built, whatever its type, and say
 });
 
 for (const labels of [[], ['docs-only']]) {
-  test(`a QA card with the labels [${labels.join()}] cannot be run yet, and says how the project goes on`, () => {
-    assert.deepEqual(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), {
-      happened:
-        "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
-        "testing a project, on temper's own board.",
-      wayOn: 'none',
-      choices: [
-        {
-          want: 'Run its tests yourself',
-          steps: [
-            'Do the steps under `## Journeys` on the project branch. The last QA card stands for the tests of every Epic',
-            'When they pass, move this card to Done',
-          ],
-          then: 'temper goes on with the project.',
-        },
-        {
-          want: 'Wait until temper can run it',
-          steps: ['Leave the card in Blocked until the second part of TEMPER-110 is done', READY],
-          then: 'temper starts on the card.',
-        },
-      ],
-    });
+  test(`a QA card with the labels [${labels.join()}] can be run`, () => {
+    assert.equal(whyNotBuildable({ ...READY_TO_BUILD, type: 'qa', labels }), null);
   });
 }
 

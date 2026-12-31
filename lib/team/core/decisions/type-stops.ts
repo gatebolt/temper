@@ -1,14 +1,7 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
 import type { NeedsYou } from '../ticket/needs-you.ts';
 import { builtAs, isOneRoleCard, type Labelled } from './built-as.ts';
-import {
-  BUILD_IT_YOURSELF,
-  buildFromReady,
-  clashChoices,
-  QA_CHOICES,
-  SPIKE_CHOICES,
-  type ClashingType,
-} from './choices.ts';
+import { BUILD_IT_YOURSELF, buildFromReady, clashChoices, SPIKE_CHOICES, type ClashingType } from './choices.ts';
 import type { BuiltAs } from './history.ts';
 import { WAY_ON } from './ways-on.ts';
 
@@ -28,13 +21,6 @@ const SPIKE: NeedsYou = {
   choices: SPIKE_CHOICES,
 };
 
-const QA_CARD: NeedsYou = {
-  happened:
-    "This is a QA card, and temper can't run a QA card yet. That comes with the second part of TEMPER-110, " +
-    "testing a project, on temper's own board.",
-  wayOn: WAY_ON.notBuildable,
-  choices: QA_CHOICES,
-};
 const UNDER_ANOTHER_CARD: NeedsYou = {
   happened:
     'This card is above or below another card that is no Epic or Initiative, ' +
@@ -50,7 +36,6 @@ export function whyNotBuildable(card: BoardCard): NeedsYou | null {
 
 export function typeProblem(card: Labelled): NeedsYou | null {
   if (card.type === 'spike') return SPIKE;
-  if (card.type === 'qa') return QA_CARD;
   return builtAs(card) === null ? withoutKnownType(card) : null;
 }
 

@@ -8,6 +8,8 @@ import type { BranchTip, CardNames, CardOnTeam, CardWorktree } from './card-type
 import type { Wait } from './core/decisions/claude-trouble.ts';
 import type { Progress } from './core/decisions/history.ts';
 import type { NewCard } from './core/roles/architect.ts';
+import type { Journey } from './core/project/journeys.ts';
+import type { Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import type { PieceOnCard } from './core/ticket/story.ts';
 import type { TryAgain } from './core/types.ts';
@@ -84,6 +86,9 @@ type Changing = {
   isWorkSaved: boolean;
   // How often Claude could not be used since a session last ended for another reason.
   waitsInARow: number;
+  // Of a QA card: what QA tests, and the run once QA is done.
+  tests: readonly Journey[];
+  run: Run | null;
   installCommand: string | null;
   isInstalled: boolean;
   // Asked for by the Architect, and not made yet.

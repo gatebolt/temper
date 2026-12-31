@@ -252,7 +252,7 @@ async function openOrMarkReady(
   const { host, main } = ctx;
   // So that it is looked for again when its reply is lost, also when a card is added before the next poll.
   if (rec === null && !isEndKnown(on)) m.lookedForPullRequest.delete(initiative.id);
-  const text = lastPullRequest(on.o, ctx, initiative);
+  const text = await lastPullRequest(on.o, ctx, initiative);
   try {
     if (rec === null) return host.openPr({ head: branch, base: main, ...text });
     host.describePr(rec.number, text);

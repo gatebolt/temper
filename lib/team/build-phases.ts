@@ -8,7 +8,7 @@ import type { CardWorktree } from './card-types.ts';
 import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { stopForBase, type BaseAnswer } from './core/decisions/base-gates.ts';
-import { isOneRoleCard, needsQaFile } from './core/decisions/built-as.ts';
+import { isOneRoleCard, isQaRun, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
@@ -19,6 +19,7 @@ import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtBase } from './core/ticket/pull-request-story.ts';
 import { turnInWords } from './core/ticket/story-changes.ts';
 import { dropPiece } from './drop-piece.ts';
+import { keepTests, testsOfRun } from './e2e-tests.ts';
 import { failureForTheWatcher } from './failures.ts';
 import { startInstall } from './install.ts';
 import { mainMergedIn } from './mirror-git.ts';
@@ -124,7 +125,7 @@ async function advanceRole(build: Build, ctx: Ctx, phase: RolePhase, isLastChanc
 async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> {
   // An Initiative goes there when the user says go, and not at its claim.
   if (!isOneRoleCard(card) || card.column !== COLUMN.inProgress) {
-    await ctx.board.moveCard(card.id, COLUMN.inProgress, 'Claimed: the team is building it');
+    await ctx.board.moveCard(card.id, COLUMN.inProgress, claimedInWords(card));
   }
   // The cards already read would say Ready until the next read.
   ctx.cards = ctx.cards.map((other) => (other.id === card.id ? { ...other, column: COLUMN.inProgress } : other));
@@ -132,9 +133,14 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
   return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress, lastKnownColumn: COLUMN.inProgress } };
 }
 
+const claimedInWords = ({ type }: Card): string =>
+  `Claimed: ${type === 'qa' ? 'QA runs its tests' : 'the team is building it'}`;
+
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
   if (taken !== null) return blocked(worktreeFolderTaken(taken));
+  const tests = await testsOfRun(build, ctx);
+  if ('happened' in tests) return blocked(tests);
   const on = onBase(ctx, build.onTeam.base);
   const { o, card, names } = build;
   const inMessage = { main: ctx.main, ticket: card.ticket, redacted: (text: string) => redacted(text, o) };
@@ -143,7 +149,7 @@ async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
     : makeWorktree(on, names);
   return {
     phase: { kind: 'checked-out', isBaseNewer: false },
-    changes: { worktree, backup: build.startBackup(worktree, false) },
+    changes: { ...keepTests(build, worktree, tests), worktree, backup: build.startBackup(worktree, false) },
   };
 }
 
@@ -216,7 +222,10 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
     return { phase: { kind: 'making-sub-tickets', made: [], then: phase } };
   }
   const worktree = worktreeOf(build);
-  const problem = mayHaveFiles ? branchProblem(worktree, lastAtWork) : worktreeProblem(worktree, lastAtWork);
+  const problem =
+    mayHaveFiles || isQaRun(progress.events)
+      ? branchProblem(worktree, lastAtWork)
+      : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
   return takeStep(build, ctx, worktree, nextStep(progress));
 }

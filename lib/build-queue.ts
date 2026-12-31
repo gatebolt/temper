@@ -17,7 +17,7 @@ function holdsUp(cards: Card[], awaiting: ReadonlySet<string>): (card: Card) => 
     const above = cardsAbove(card, cards);
     const withAbove = [card, ...above];
     if (withAbove.some(isPaused) || above.some(stopsAllBelow)) return true;
-    if (card.type === 'qa' && hasUnfinishedBeside(card, cards)) return true;
+    if (card.type === 'qa' && unfinishedBeside(card, cards).length > 0) return true;
     if (card.column !== COLUMN.ready) return false;
     return withAbove.some(({ id }) => heldByMistake.has(id)) || above.some(({ id }) => awaiting.has(id));
   };
@@ -26,12 +26,12 @@ function holdsUp(cards: Card[], awaiting: ReadonlySet<string>): (card: Card) => 
 const stopsAllBelow = ({ type, column }: Card): boolean =>
   column === COLUMN.blocked || (type === 'initiative' && ON_HOLD.has(column));
 
-// Linked or not, as a ticket can be added after the QA card, also to an Epic that is Done.
-function hasUnfinishedBeside({ parentId }: Card, cards: Card[]): boolean {
+// What a QA card waits for. Linked or not, as a ticket can be added after the QA card, also to an Epic that is Done.
+export function unfinishedBeside({ parentId }: Card, cards: Card[]): Card[] {
   const parent = cards.find(({ id }) => id === parentId);
-  if (parent === undefined) return false;
+  if (parent === undefined) return [];
   const [, ...below] = treeOf(parent, cards);
-  return below.some(({ type, column }) => type !== 'qa' && column !== COLUMN.done);
+  return below.filter(({ type, column }) => type !== 'qa' && column !== COLUMN.done);
 }
 
 // The cards that may be built, per tier, each in column order: lowest position (the top of the column), then number.

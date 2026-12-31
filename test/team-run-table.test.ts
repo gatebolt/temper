@@ -7,6 +7,7 @@ import {
   failuresIn,
   headingOf,
   nextRunNumber,
+  partsWritten,
   ROOM_FOR_TICKET,
   runComments,
   runOf,
@@ -232,6 +233,17 @@ test('the next number is one more than the highest of temper, also of a run that
   );
   assert.equal(nextRunNumber(comments, BOT), 3);
   assert.equal(nextRunNumber(commentsWith(runComments(RUN, ROOM), { userId: 'user-1' }), BOT), 1);
+});
+
+test('the parts of a run that have a comment are known by their number, and only those of temper count', () => {
+  const texts = runComments(manyFailures(20), ROOM);
+  assert.ok(texts.length > 2);
+  const comments = commentsWith([texts[1], ...runComments({ ...RUN, n: 2 }, ROOM)]);
+  assert.deepEqual(
+    [1, 2, 3].map((n) => partsWritten(comments, BOT, n)),
+    [[2], [1], []],
+  );
+  assert.deepEqual(partsWritten(commentsWith(texts, { userId: 'user-1' }), BOT, 1), []);
 });
 
 test('runs are read oldest first', () => {

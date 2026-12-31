@@ -9,6 +9,7 @@ import {
   callsToGh, DESIGN, finishedProject, inRemote, movesOf, openedPullRequest, poll, polls, PROJECT, projectAtItsEnd, push,
   recordOf, restart, REVIEW_RECORD, setPullRequest,
 } from './helpers/finished-project.mjs';
+import { fails, passes, pollUntil, script } from './helpers/qa-card.mjs';
 import { choiceText, MOVE_TO_READY } from './helpers/needs-you-choices.mjs';
 import { filesAt, pullRequests } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, git, leaveOut, MIN, ROOT } from './helpers/watch-setup.mjs';
@@ -64,6 +65,48 @@ test('the last QA card is Done: one pull request into main, and In Review once i
   assert.match(movesOf(t), new RegExp(`PR: ${URL} — CI green\\. temper does not read comments on this pull request yet: ` +
     'for a change, make a card in Ready under this Initiative'));
   assert.deepEqual(t.calls(), []);
+});
+
+describe('what the last pull request says about the tests of the last QA card', () => {
+  const projectWithTests = async (qa) => {
+    const t = await projectAtItsEnd();
+    push(t, { 'clicks.txt': 'clicks: 1\n' }, PROJECT);
+    script(t, { 'KAN-3 qa card': qa(t) });
+    await t.move('lastQa', 'Ready');
+    return t;
+  };
+  const saysOf = async (t) => {
+    await pollUntil(t, () => pullRequests(t).length === 1, 'the pull request');
+    return /^Whole app tested: (.*)$/m.exec(pullRequests(t)[0].body)[1];
+  };
+  const lastQaCard = (t) => linkTo(t, 'lastQa', 'KAN-3', 'Test the project');
+
+  test('they passed', async () => {
+    const t = await projectWithTests(passes);
+    assert.equal(await saysOf(t), `passed, 1 of 1 tests (${lastQaCard(t)})`);
+  });
+
+  test('they failed, and the user moved the card to Done', async () => {
+    const t = await projectWithTests((one) => fails(one, { slug: 'kan-3-test-the-project' }));
+    await pollUntil(t, () => t.columnNow('lastQa') === 'Blocked', 'the failed run');
+    await t.move('lastQa', 'Done');
+    assert.equal(await saysOf(t), `not by temper: ${lastQaCard(t)} was moved to Done by hand, after run 1: failed`);
+  });
+
+  test('they passed, and the user moved the card away and to Done again', async () => {
+    const t = await projectAtItsEnd();
+    push(t, { 'clicks.txt': 'clicks: 1\n' }, PROJECT);
+    script(t, { 'KAN-3 qa card': passes(t) });
+    const host = t.hosts['o/app'];
+    const { openPr } = host;
+    host.openPr = () => { throw new HostError(new Error('not now')); };
+    await t.move('lastQa', 'Ready');
+    await pollUntil(t, () => t.columnNow('lastQa') === 'Done', 'the run');
+    await t.move('lastQa', 'Backlog');
+    await t.move('lastQa', 'Done');
+    host.openPr = openPr;
+    assert.equal(await saysOf(t), `not by temper: ${lastQaCard(t)} was moved to Done by hand, after run 1: passed`);
+  });
 });
 
 test('its tickets stand in the order of their numbers, whether in an Epic or directly under the Initiative', async () => {

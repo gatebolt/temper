@@ -170,6 +170,8 @@ function newBuild(
     openRound: null,
     isWorkSaved: false,
     waitsInARow: 0,
+    tests: [],
+    run: null,
     installCommand: settings.install,
     isInstalled: false,
     newCard: null,

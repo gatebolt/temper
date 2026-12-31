@@ -7,7 +7,7 @@ import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
-import { isOneRoleRun } from './core/decisions/built-as.ts';
+import { isOneRoleRun, isQaRun } from './core/decisions/built-as.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
 import { pieceOfAsker } from './core/decisions/piece-of-work.ts';
@@ -23,11 +23,11 @@ import {
   whatWasTried,
 } from './core/decisions/stops.ts';
 import type { WayOn } from './core/decisions/ways-on.ts';
-import { builtSoFar } from './core/ticket/built-so-far.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { alsoTold, temperStopped } from './core/ticket/story-changes.ts';
 import { AS_NEEDS_YOU_SAYS } from './core/ticket/progress.ts';
 import type { CardStory } from './core/ticket/story.ts';
+import { builtOfCard } from './e2e-tests.ts';
 import { onBase, projectBranchIn } from './on-base.ts';
 import { placeOnCard } from './progress-on-card.ts';
 import { replyAfterBlock, replyAfterMove } from './pull-request-replies.ts';
@@ -241,7 +241,7 @@ async function blockAndHold(ending: Blocking, build: Build, ctx: Ctx, lastPush: 
   build.isMoveTried = true;
   await block(o, ctx, card, {
     ...needs,
-    built: builtSoFar(build.progress),
+    built: await builtOfCard(build, ctx),
     also: [...notSaved, ...whatIsLeft(build, lastPush, needs.wayOn)],
   });
   if (stop.toldOnceAsked !== undefined) {
@@ -289,8 +289,9 @@ function whatIsLeft(build: Build, lastPush: BackupResult, wayOn: WayOn): string[
 
 const textsIn = (texts: readonly (string | null)[]): string[] => texts.filter((text) => text !== null);
 
-function notCommittedInWords({ worktree, atStop }: Build, wayOn: WayOn): string | null {
-  if (worktree === null || atStop === null) return null;
+function notCommittedInWords({ worktree, atStop, progress }: Build, wayOn: WayOn): string | null {
+  // What the product leaves while QA tests it is nobody's work.
+  if (worktree === null || atStop === null || isQaRun(progress.events)) return null;
   const { notCommitted } = atStop;
   if ('unread' in notCommitted) return filesNotRead(notCommitted.unread, worktree.path, wayOn);
   return notCommitted.length === 0 ? null : filesNotCommitted(notCommitted, worktree.path, wayOn);
