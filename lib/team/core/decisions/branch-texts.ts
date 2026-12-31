@@ -37,21 +37,25 @@ export function reportAt(
   return 'refused' in design ? design : handoff;
 }
 
+const notInBranch = (what: string): Refusal => ({ refused: `its ${what} is not in the branch` });
 // Never says what the text held, as that is a role's.
+const unreadable = (what: string): Refusal => ({ refused: `its ${what} can't be read` });
+
 function readFrom<T extends object>(
   text: string | null,
   what: string,
   read: (text: string) => T | Refusal,
 ): T | Refusal {
-  if (text === null) return { refused: `its ${what} is not in the branch` };
+  if (text === null) return notInBranch(what);
   const parsed = read(text);
-  return 'refused' in parsed ? { refused: `its ${what} can't be read` } : parsed;
+  return 'refused' in parsed ? unreadable(what) : parsed;
 }
 
 function planAt(at: string, reports: BranchReports): Plan | PlanWithoutProof | Refusal {
   const text = reports.plan(at);
-  const plan = text === null ? null : readAcceptedPlan(text);
-  return plan !== null && 'tasksWithoutProof' in plan ? plan : readFrom(text, 'plan', readAcceptedPlan);
+  if (text === null) return notInBranch('plan');
+  const plan = readAcceptedPlan(text);
+  return 'refused' in plan && !('tasksWithoutProof' in plan) ? unreadable('plan') : plan;
 }
 
 export const designAt = (at: string, reports: BranchReports) => readFrom(reports.design(at), 'design', designFilesIn);

@@ -39,8 +39,8 @@ const HANDLES_FILES_WITHOUT_RUNNING_THEM = new Set(
 
 export function testRunsIn(commands: readonly LoggedCommand[], known: KnownTests): FoundTestRuns {
   const { proofCommands, gates, reportCommands } = known;
-  const planned = followEach([...proofCommands, ...gates], withoutFolders);
-  const reported = followEach(reportCommands, (command) => (mayBeATest(command) ? withoutFolders(command) : []));
+  const planned = followEach([...proofCommands, ...gates], commandsToMatch);
+  const reported = followEach(reportCommands, (command) => (mayBeATest(command) ? commandsToMatch(command) : []));
   const written = [...planned.found, ...reported.found];
   const logged = followEach(commands, (one) => (isTestRun(one.command, written, known) ? [asTestRun(one)] : []));
   return {
@@ -76,7 +76,7 @@ function mayBeATest(command: string): boolean {
 }
 
 // The folder doesn't count: a call starts in the folder an earlier `cd` went to, which its text does not name.
-function withoutFolders(written: string): Parts {
+function commandsToMatch(written: string): Parts {
   return simpleCommandsIn(written)
     .filter(([program]) => program !== 'cd')
     .map(inOneSpelling);

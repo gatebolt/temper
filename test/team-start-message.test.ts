@@ -509,7 +509,7 @@ const FAILS_BEFORE_CODE =
   ' A test that runs and fails for the right reason before the code is what you want, so do not ask about that.';
 const RULES_WIN = 'When the plan and these rules differ, these rules win.';
 const proofRuleOf = (start: string, stillNames: string, failsFirst: string) =>
-  `${start} When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}. When you can't, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.${failsFirst} ${RULES_WIN}`;
+  `${start} When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}. Run and report the right one, and leave the plan as it is: only the Tech lead changes it. When you can't correct it, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.${failsFirst} ${RULES_WIN}`;
 const FROM_ITS_LINE = "Start from the command on your task's `- Proof:` line.";
 const FROM_ITS_LINE_IF_ANY = "Start from the command on your task's `- Proof:` line, unless that is `none`.";
 const FROM_ANY_TASK =

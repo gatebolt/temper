@@ -241,7 +241,8 @@ function proofCommandRule(invocation: Invocation): string {
   return [
     start,
     `When the command itself is wrong, such as a wrong folder or package name, correct it${stillNames}.`,
-    "When you can't, ask the Tech lead, and give the command, the error and what you tried.",
+    'Run and report the right one, and leave the plan as it is: only the Tech lead changes it.',
+    "When you can't correct it, ask the Tech lead, and give the command, the error and what you tried.",
     'A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.',
     ...(hasKey(invocation, TEST_FAILED) ? [FAILS_BEFORE_CODE_RULE] : []),
     RULES_WIN,

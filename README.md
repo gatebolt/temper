@@ -711,6 +711,12 @@ A version with a new first number (1.0.0) is left for you to install with `tempe
 (`auto-update:` lines). `temper auto-update off` stops it, and `temper auto-update on`
 starts it again.
 
+Some versions change what a plan must hold, such as the `- Proof:` line that each task now
+needs. A card whose plan is older then stops with a message, also one that is Blocked or on
+hold, and a finished one with an open pull request that gets a comment. Before such an update,
+finish the cards and merge their pull requests, and run `temper auto-update off` on each VM so
+that it doesn't update at night until then.
+
 If you install temper again under another Node (as with nvm or fnm) or in another
 global npm folder, run `temper install` after it. The service runs the old copy until
 then, and `temper update` changes nothing and says so.
@@ -1112,7 +1118,10 @@ Improvement or a Chore:
 
 1. The Architect designs the change and names every file it touches.
 2. The Tech lead splits it into tasks and sizes the card. One above 5 points
-   [becomes a parent with sub-tickets](#when-a-card-is-too-big). Each acceptance criterion
+   [becomes a parent with sub-tickets](#when-a-card-is-too-big). Each task has a `- Proof:`
+   line with the command that runs one of its test files, or `none` when it has no tests: when
+   the line is missing or wrong, temper doesn't accept the plan, REPORTS says why, and the
+   Tech lead tries once more. Each acceptance criterion
    goes to a task, or to the Tech writer when only docs can meet it.
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs, and meets the criteria that the plan gives them.
@@ -1306,8 +1315,9 @@ temper keeps six comments on the card and edits them in place:
   read or handle files. A run whose result can be hidden is marked
   `(a pipe, ; or line break can hide its result)`. When a log or some of its commands can't be
   read, the list says so. It has three known gaps:
-  - A test inside another command, such as `docker compose exec` or a script that hides it, is
-    missed unless it names a test file or is one of the commands above.
+  - A test inside another command, such as `docker compose exec` or a script that hides it, or
+    with a tool that temper doesn't know, such as `make test`, is missed unless it names a test
+    file or is one of the commands above.
   - A QA that is cut off when temper stops has no report, so a wrapped command such as
     `docker compose run` isn't listed for it, unless it names a test file.
   - A look of the Investigator that was running when temper was killed has no entry.
@@ -1383,12 +1393,12 @@ addresses in full.
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. The team reads it again with your next comment, whatever that one is about.
 
-**After a restart**, such as an update, comments go on as before on the same machine. temper
-reads what you wrote while it was off, a question stays open, and an answer that it still
-owed you comes once it runs again. If you deleted one of its replies, that one can come once
-more. When there is a new comment and temper can't go on with the card, the card goes to
-Blocked, and its NEEDS YOU says why. Put that right and move the card to Ready: temper then
-reads the comment.
+**After a restart**, such as an update, comments go on as before on the same machine, unless the
+update [changes what a plan must hold](#update-it). temper reads what you wrote while it was
+off, a question stays open, and an answer that it still owed you comes once it runs again. If
+you deleted one of its replies, that one can come once more. When there is a new comment and
+temper can't go on with the card, the card goes to Blocked, and its NEEDS YOU says why. Put
+that right and move the card to Ready: temper then reads the comment.
 
 #### When a card stops
 

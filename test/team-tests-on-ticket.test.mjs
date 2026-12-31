@@ -10,11 +10,11 @@ import { sessionTestRuns, tasksOfRole } from '../lib/team/session-test-runs.ts';
 import { assertStopped, claimed, count } from './helpers/build-checks.mjs';
 import {
   bash, closeBuildRigs, CODE, DONE, GATE, GOOD_WORK, HANG, openBuildRigs, planOf, report, rolesThatRan, SECRET, SKILLS,
-  TEST,
+  teamScript, TEST,
 } from './helpers/build-rig.mjs';
 import { commitFiles } from './helpers/card-repo.mjs';
 import { RUN_TEST, session } from './helpers/fix-sessions.mjs';
-import { pass, quietArchitect, SAYS_WORKING, untilLookOnCard } from './helpers/quiet-role.mjs';
+import { longCall, pass, SAYS_WORKING, untilLookOnCard, untilQuietIn } from './helpers/quiet-role.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
 before(openBuildRigs);
@@ -196,11 +196,19 @@ describe('the ticket lists the test runs', { concurrency: 3 }, () => {
     assert.deepEqual(listed(t), [[ENGINEER, unread], [SECOND_TRY, unread]]);
   });
 
-  test('of a look by the Investigator, with a gate and without its evidence', async () => {
-    const { t } = await quietArchitect([bash(RUN_TEST), bash(GATE), ...SAYS_WORKING]);
+  test('of a look by the Investigator, with a gate and one that only the plan makes a test, but not its evidence', async () => {
+    const onlyByPlan = `make check-a ${TEST}`;
+    const t = await claimed();
+    const call = longCall(t);
+    t.script(teamScript('KAN-1', { work: {
+      'engineer 1': [call.action, HANG],
+      'investigator 1': [bash(RUN_TEST), bash(onlyByPlan), bash(GATE), ...SAYS_WORKING],
+    } }));
+    await untilQuietIn(t, call);
     pass(t, 15);
     await untilLookOnCard(t);
-    assert.deepEqual(listed(t), [['the Investigator, about the Architect', failed(RUN_TEST), passed(GATE)]]);
+    const from = `the Investigator, about ${ENGINEER}`;
+    assert.deepEqual(listed(t), [[from, failed(RUN_TEST), failed(onlyByPlan), passed(GATE)]]);
   });
 });
 

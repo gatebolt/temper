@@ -162,8 +162,8 @@ class Parser {
     this.i = j + 1;
   }
 
-  // `$((a); b)` is a subshell in a substitution: arithmetic closes both parentheses together. When in doubt it is null,
-  // so that the text is checked as commands.
+  // `$((a); b)` is a subshell in a substitution: arithmetic closes both parentheses together. Null also when it
+  // can't tell, so that the text is then checked as commands.
   arithmeticEnd(open: number): number | null {
     let depth = 0;
     for (let j = open; j < this.src.length; j++) {
