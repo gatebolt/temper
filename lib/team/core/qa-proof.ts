@@ -3,6 +3,7 @@ import { itemsOf } from './handoff-lines.ts';
 import { handoffName } from './handoff-name.ts';
 import { gaveResult } from './logged-commands.ts';
 import { endsInBackground, isSameApartFromFolder, mentions } from './own-result.ts';
+import { piecesOf } from './plain-call.ts';
 import * as refusals from './proof-refusals.ts';
 import { fitsInLine, qaLines, type SeenLine } from './qa-lines.ts';
 import type { DoneHandoff, Refusal } from './types.ts';
@@ -33,11 +34,21 @@ function withoutReportWriting(handoff: DoneHandoff, runs: readonly Run[]): Run[]
 const wasSeenToEnd = (run: Run): boolean =>
   gaveResult(run) && run.exit !== 'timed-out' && !endsInBackground(run.command);
 
+function isShownByPiece(command: string, result: SeenLine['result'], run: Run): boolean {
+  const pieces = piecesOf(command, run.command);
+  if (result === 'fail') return pieces.length > 0;
+  const ran = pieces.some(({ isReached, isInLastChain, mayBeCutOff }) =>
+    run.exit === 'passed' ? isReached || isInLastChain : isReached && !mayBeCutOff,
+  );
+  return ran && wasSeenToEnd(run);
+}
+
 function commandProblem({ id, result }: SeenLine, command: string, evidence: SeenEvidence): string | null {
   const { runs, withoutSecrets } = evidence;
   const isShownBy = (run: Run) => result === 'fail' || wasSeenToEnd(run);
   const ownRuns = runs.filter((run) => isSameApartFromFolder(command, run.command));
-  if (ownRuns.length > 0) return ownRuns.some(isShownBy) ? null : refusals.notSeenToEnd(id, command);
+  if (ownRuns.some(isShownBy) || runs.some((run) => isShownByPiece(command, result, run))) return null;
+  if (ownRuns.length > 0) return refusals.notSeenToEnd(id, command);
   const longerCalls = runs.filter((run) => mentions(command, run.command));
   if (longerCalls.length === 0) return refusals.neverRanByQa(id, command);
   const longerCall = longerCalls.findLast(isShownBy)?.command;

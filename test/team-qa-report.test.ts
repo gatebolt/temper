@@ -331,6 +331,7 @@ test('only on a QA card is QA told of not-run, in the shape, the example and the
     onQaCard,
     /A failed step needs a screenshot whose file name starts `j1-step-2-` or `j1-step-2\.`, when `J1\.2` failed\./,
   );
+  assert.ok(onQaCard.includes('Naming the whole call is the safe way.'), onQaCard);
   assert.doesNotMatch(onQaCard, /starts with its id and a dash/);
   assert.doesNotMatch(rulesOn('story'), /not-run|tests\.md|end-to-end/);
 });

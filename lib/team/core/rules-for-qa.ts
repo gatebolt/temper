@@ -9,7 +9,7 @@ const SHOWN_CRITERION = 'C2';
 const SHOWN_STEP = 'J1.2';
 
 const NAME_COMMANDS_RULE =
-  "After `ran`, name each command that you judged by, between backticks, exactly as you gave it to Bash: the whole call, pipes included. temper looks each one up in the session's log.";
+  "After `ran`, name each command that you judged by, between backticks, exactly as you gave it to Bash: the whole call, pipes included. Naming the whole call is the safe way. One whole command of it, between two `;`, may count too. temper looks each one up in the session's log.";
 const SEEN_TO_THE_END_RULE = `For a pass, each of them must have ended by itself, with any exit code. So run it in the foreground, with no \`&\` at its end, and set the Bash tool's \`timeout\` to fit it (at most ${LONGEST_QA_COMMAND_MS} ms, which is ${LONGEST_QA_COMMAND_HOURS} hours). A server may run in the background: name the command that showed what it did.`;
 const LOOKED_AT_RULE =
   "A command with a backtick or a line break doesn't fit in the line: let it end, save what it printed to a file with the screenshots, and give `looked at` with that file.";
