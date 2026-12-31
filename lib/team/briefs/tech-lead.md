@@ -20,7 +20,7 @@ Read the card, the design, any research notes, and on a bug the root cause with 
 
 Write the plan at the path your rules give, and commit it. Code reads the task lines your rules show, so keep each one to its shape.
 
-Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. A task that only adds tests names them under both. Write `- Tests: none` when no test can fail, as for setup. Except on a chore, another task has tests.
+Code goes under `- Files:`, tests under `- Tests:`; both are the task's files. Except on a chore, a task that only adds tests names them under both. Write `- Tests: none` when no test can fail, as for setup. On a chore, write it when no test there covers the task. Except on a chore, another task has tests.
 
 Every task's files come from the design. Every acceptance criterion you plan for goes to tasks or to the Tech writer, never to both. Your rules say which. Order the tasks so each one builds on work already done, and the tests pass after each.
 

@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-63",
+    "slug": "shout-flag",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-docker-test",
+    "base": "main",
+    "cardType": "story",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node scripts/lint.js", "docker compose run --rm e2e"]
+  },
+  "facts": {
+    "criteria": ["C1", "C2"],
+    "designFiles": ["src/greet.js", "src/cli.js", "tests/e2e/greet.test.js"]
+  }
+}

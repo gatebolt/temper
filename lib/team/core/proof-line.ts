@@ -11,6 +11,17 @@ export type PlanWithoutProof = Refusal & { tasksWithoutProof: readonly number[] 
 const ANY_WORKTREE = '/worktree';
 const IN_BACKTICKS = /^`.*`$/;
 
+export const PROOF_LINE_RULE = [
+  "The command on `- Proof:` runs one of the task's test files.",
+  "The file's path in the repo is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
+  `It is one command, written with ${NO_HIDING_SIGN}, and with no — or – between spaces.`,
+  'The Engineer runs it before the code, to see it fail, and again after.',
+  'On a chore it passes both times, so it names a test file that is there already.',
+  'When the chore only adds new ones, write `- Tests: none` and list them under `- Files:`.',
+  'With `- Tests: none`, write `- Proof: none`.',
+  'Name a command that must fail first on this line only. Whole suites and gates may stand under what shows that the task is done.',
+].join(' ');
+
 export function planWithoutProof(tasks: readonly number[]): PlanWithoutProof {
   const which = tasks.length === 1 ? `task ${tasks[0]} has none` : `tasks ${tasks.join(', ')} have none`;
   const refused = `the plan was written before plans had a "- Proof:" line, and temper can't go on with it: ${which}`;

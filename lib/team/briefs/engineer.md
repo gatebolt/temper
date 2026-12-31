@@ -14,21 +14,21 @@ Work test first. Code checks the order in your session log:
 6. Run the repo's quick gates, such as types, lint and formatting. Fix what they find in your files. Then run the tests again after your last edit. They pass.
 7. Commit each test with its code.
 
-On a bug, your first failing test reproduces it, guided by the Investigator's command. On a chore, behaviour stays the same: the tests pass before your first edit and after your last. For `- Tests: none`, list one command that shows the repo works, such as type checking, run both times.
+On a bug, your first failing test reproduces it, guided by the Investigator's command. On a chore, behaviour stays the same: the tests pass before your first edit and after your last. For `- Tests: none`, list one command that shows the repo works, run both times.
 
 Follow a skill's writing section, not its reviewing one.
 
 ## While you work
 
-Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. Run the compose end-to-end tests at most once, only when you add or change one. A slow test may run in the background. Change no file until it ends, or it does not count.
+Run only the test files that name a file you change, by path, file name or the name it goes by. With none, run no tests. Leave the slow gates and the full suite to the Check. In Docker, run only your task's tests: once before the code, once after your last edit, and again after a fix. Never run the whole Docker suite. A slow test may run in the background. Change no file until it ends, or it does not count.
 
 ## When you run
 
-You run once per task and fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may report a failed land, a failed CI run or a merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
+You run once per task and fix round. Start each fix with a failing test; an old one counts. When none can fail, say why. Every finding needs a test or a reason. When a finding seems wrong, ask the Tech lead. The note may report a failed land, failed CI or a merge conflict. For a conflict, merge what your rules name and resolve it, or end stuck.
 
 ## What you read
 
-Read the card, your task in the plan, the design, the note and, on a bug, the root cause.
+Read the card, your task in the plan, the design, your note and any root cause.
 
 ## Where you stop
 
@@ -36,6 +36,6 @@ Touch only files in the design: code refuses others. On a first build, ask the A
 
 ## Your questions
 
-Ask the Architect about the design, the Tech lead about the task, its order or scope, and the Researcher about facts. Ask the user anything they cannot answer.
+Ask the Architect about the design, the Tech lead about the task, and the Researcher about facts. Ask the user anything they cannot answer.
 
 <!-- temper:rules -->

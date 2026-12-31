@@ -454,6 +454,76 @@ test('the Tech lead is given the plan lines that code reads', () => {
   assert.doesNotMatch(rulesBlock(invocation('engineer')), /### Task N/);
 });
 
+const PROOF_LINE_POINTS = [
+  "The command on `- Proof:` runs one of the task's test files.",
+  "The file's path in the repo is a word of its own in it, also inside a longer command such as `docker compose run`, and never inside a quoted command.",
+  'It is one command, written with no backtick, pipe, ;, ||, &, !, $(, <(, >( or line break, even inside quotes, and with no — or – between spaces.',
+  'The Engineer runs it before the code, to see it fail, and again after.',
+  'On a chore it passes both times, so it names a test file that is there already.',
+  'When the chore only adds new ones, write `- Tests: none` and list them under `- Files:`.',
+  'With `- Tests: none`, write `- Proof: none`.',
+  'Name a command that must fail first on this line only. Whole suites and gates may stand under what shows that the task is done.',
+];
+
+test('a Tech lead that writes a plan is told what a proof command must be', () => {
+  const block = rulesBlock(invocation('tech-lead'));
+  for (const point of PROOF_LINE_POINTS) assert.ok(block.includes(point), point);
+  assert.doesNotMatch(rulesBlock(invocation('tech-lead', withComments('tech-lead'))), /- Proof:/);
+});
+
+const WRONG_COMMAND_RULE =
+  "When you are asked about a command that can't run the test, find the cause and correct the `- Proof:` line in the plan. For a finished task, or in a round about the whole card, give the right command in your answer and leave the plan as it is, as a finished task may not change. Ask the user when only they can put it right.";
+
+test('a Tech lead asked by an Engineer is told how to put a wrong proof command right, and to leave a finished task as it is', () => {
+  const { note: comments } = withComments('tech-lead');
+  const isTold = (note: Note | null) =>
+    rulesBlock({ ...invocation('tech-lead'), note, notePath: 'n.md' } as Invocation)
+      .split('\n')
+      .includes(WRONG_COMMAND_RULE);
+  const onTask = questionNote('tech-lead');
+  assert.ok(isTold(onTask));
+  assert.ok(isTold({ ...onTask, about: { role: 'engineer', task: 'card', round: 1 } }));
+  for (const note of [null, comments, FULL_TASK, PLAN_PIECE]) assert.ok(!isTold(note), note?.reason);
+});
+
+const FAILS_BEFORE_CODE =
+  ' A test that runs and fails for the right reason before the code is what you want, so do not ask about that.';
+const RULES_WIN = 'When the plan and these rules differ, these rules win.';
+const proofRuleOf = (start: string, itsFiles: string, failsFirst: string) =>
+  `${start} When the command itself is wrong, such as a wrong folder or package name, correct it: the new one still names ${itsFiles}. When you can't, ask the Tech lead, and give the command, the error and what you tried. A tool that fails, such as Docker or a missing key, is not a wrong command: end stuck, as your brief says.${failsFirst} ${RULES_WIN}`;
+const FROM_ITS_LINE = "Start from the command on your task's `- Proof:` line.";
+const FROM_ITS_LINE_IF_ANY = "Start from the command on your task's `- Proof:` line, unless that is `none`.";
+const FROM_ANY_TASK =
+  'This round has no `- Proof:` line of its own: a command that names a test file of any task will do.';
+const OWN_FILES = 'one of your test files';
+const ANY_FILES = 'a test file of any task';
+
+for (const { is, run, rule } of [
+  { is: 'a task with tests', run: {}, rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE) },
+  {
+    is: 'a fix round of a task',
+    run: { note: { ...reviewNote, to: 'engineer' }, notePath: 'n.md', retryNotes: [] },
+    rule: proofRuleOf(FROM_ITS_LINE, OWN_FILES, FAILS_BEFORE_CODE),
+  },
+  { is: 'a chore', run: { cardType: 'chore' }, rule: proofRuleOf(FROM_ITS_LINE_IF_ANY, OWN_FILES, '') },
+  { is: 'the whole card', run: { task: 'card' }, rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES, FAILS_BEFORE_CODE) },
+  {
+    is: 'the whole of a chore',
+    run: { task: 'card', cardType: 'chore' },
+    rule: proofRuleOf(FROM_ANY_TASK, ANY_FILES, ''),
+  },
+] satisfies { is: string; run: Changes; rule: string }[])
+  test(`an Engineer on ${is} is told which proof command to start from, and what to do when it can't run`, () => {
+    const block = rulesBlock(invocation('engineer', run));
+    assert.ok(block.split('\n').includes(rule), block);
+  });
+
+test('an Engineer on a task without tests is told of no proof command, only that the rules win over the plan', () => {
+  const block = rulesBlock(onTaskWithoutTests('engineer'));
+  assert.ok(block.split('\n').includes(RULES_WIN), block);
+  assert.doesNotMatch(block, /- Proof:|before the code is what you want/);
+});
+
 const DOCS_RULE = [
   'When only docs can meet a criterion, give it to the Tech writer: put it above the first task, under this heading, with one line for each file. Write it without the fence, and nothing else in the section:',
   '',
