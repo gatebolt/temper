@@ -10,7 +10,7 @@ import {
   readyByHand, readyToMerge, repliesOn, replyAt, rolesOn, runsOfLastQa, said, SMALL, smallOnesMerged, TICKET,
   ticketsOf, understands, UNDERSTOOD, untilReady, untilSaid, WANTS, writes,
 } from './helpers/project-comments.mjs';
-import { passes, poll, polls, pollUntil, script } from './helpers/qa-card.mjs';
+import { killBeforeTheMove, passes, poll, polls, pollUntil, script } from './helpers/qa-card.mjs';
 import { gate } from './helpers/role-rig.mjs';
 import { pullRequests, stopWatchers } from './helpers/team-watcher.mjs';
 import { NO_CHANGE, PLANS, recordOf as recordOfTicket } from './helpers/team-built-card.mjs';
@@ -66,19 +66,40 @@ test('three comments left together are one ticket, and one left while it is buil
   assert.deepEqual(momentsOn(t), ['made', 'made']);
 });
 
-test('a comment that comes while the last QA card runs: that run ends in Ready, and the tests run again after the ticket', async () => {
-  const t = await readyToMerge({ [`${TICKET} ${LEAD}`]: understands(), 'KAN-5 tech-lead card': asksForNothing });
+// `restarts`: temper is killed once the run is on the card, before it moves the card.
+async function commentedDuringRun({ text, techLead }, { restarts = false } = {}) {
+  const t = await readyToMerge({ [`${TICKET} ${LEAD}`]: understands() });
   writes(t, 7, WANTS);
   await untilSaid(t, 'read');
   const { closed, open } = gate(t);
-  script(t, { 'KAN-3 qa card': [[], passes(t, { before: [closed] }), passes(t)], [`${TICKET} architect card`]: [HANG], [`KAN-5 ${LEAD}`]: asksForNothing });
+  script(t, { 'KAN-3 qa card': [[], passes(t, { before: [closed] }), passes(t)], [`${TICKET} architect card`]: [HANG], [`KAN-5 ${LEAD}`]: techLead, 'KAN-5 architect card': [HANG] });
   await doneByUser(t, TICKET, 43);
   await pollUntil(t, () => rolesOn(t, 'KAN-3').length === 2, 'QA to start again');
-  writes(t, 8, 'Thanks!');
+  writes(t, 8, text);
   await untilSaid(t, 'made', { times: 2 });
   open();
-  await untilReady(t);
-  assert.deepEqual([runsOfLastQa(t), ticketsOf(t).map(({ column }) => column)], [[...TWO_RUNS, 'Run 3: passed'], ['Done', 'Done']]);
+  if (restarts) await killBeforeTheMove(t, 'lastQa', TWO_RUNS.length);
+  return t;
+}
+
+describe('a comment that comes while the last QA card runs', { concurrency: 1 }, () => {
+  for (const [when, restarts] of [['', false], [', also when temper is killed before the card moves', true]]) {
+    test(`it asks for nothing: the tests do not run again${when}`, async () => {
+      const t = await commentedDuringRun({ text: 'Thanks!', techLead: asksForNothing }, { restarts });
+      await untilReady(t);
+      assert.deepEqual([runsOfLastQa(t), ticketsOf(t).map(({ column }) => column)], [TWO_RUNS, ['Done', 'Done']]);
+    });
+
+    test(`it asks for a change: the tests run again after its ticket${when}`, async () => {
+      const t = await commentedDuringRun({ text: WANTS, techLead: understands() }, { restarts });
+      await untilSaid(t, 'read', { times: 2 });
+      await pollUntil(t, () => t.columnNow('lastQa') === 'Ready', 'the last QA card to wait for the ticket');
+      assert.deepEqual([isDraft(t), runsOfLastQa(t)], [true, TWO_RUNS]);
+      await doneByUser(t, 'KAN-5', 44);
+      await untilReady(t);
+      assert.deepEqual(runsOfLastQa(t), [...TWO_RUNS, 'Run 3: passed']);
+    });
+  }
 });
 
 test('a comment by somebody without write access makes no ticket', async () => {

@@ -11,6 +11,7 @@ import { blocked, worktreeOf, type Advance, type Build } from './build.ts';
 import { isWhereTemperPutIt, movedTo, readColumn } from './closing.ts';
 import { lastRound } from './core/decisions/history.ts';
 import { testsFailed } from './core/decisions/test-stops.ts';
+import { awaitsUnderstanding } from './core/project/comment-ticket.ts';
 import { changedTests } from './core/project/e2e-tests.ts';
 import { nextRunNumber, partsWritten, runComments, runOf, type Run } from './core/project/run-table.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
@@ -91,7 +92,9 @@ export async function endOfRun(o: CycleOptions, ctx: Ctx, card: Card, on: RunOnC
   if (run.result === 'failed') return afterFailedRun(o, ctx, card, on);
   await listAgain(ctx);
   const unfinished = unfinishedBeside(card, ctx.cards);
-  if (unfinished.length === 0) {
+  // The Tech lead can find that a comment asks for nothing. When it asks for a change, `testLateTickets` brings the card
+  // back.
+  if (unfinished.every(awaitsUnderstanding)) {
     return { kind: 'move', to: COLUMN.done, why: `Run ${run.n} passed`, next: 'nothing: this card is done' };
   }
   const links = unfinished.map((other) => redactedCardLink(o, ctx, other));
