@@ -3,6 +3,7 @@
 // a deny rule's pattern misses. Commands built at run time (eval "$x", sh -c "$x", interpreter one-liners,
 // scripts) aren't seen.
 import path from 'node:path';
+import { startsPackageTest, startsTest } from '../test-commands.ts';
 import { HTTP_CLIENTS, checkBoard, checkHttp, checkTokenWords } from './board.ts';
 import { checkCloud } from './cloud.ts';
 import { Deny, deny } from './deny.ts';
@@ -13,9 +14,9 @@ import {
   checkFileRead, checkFileWrite, checkReadWords, checkRedirects, checkWriteCommand, environment, resolveWord,
 } from './paths.ts';
 import type { Context, Env } from './paths.ts';
-import { SHELLS, parseShell, unwrap } from './shell.ts';
+import { SHELLS, parseShell, shellOptions, unwrap } from './shell.ts';
 import type { Command } from './shell.ts';
-import { refuseJoinedTest, startsPackageTest, startsTest } from './test-runs.ts';
+import { refuseJoinedTest } from './test-runs.ts';
 import { checkWatcher, isBoardCommand } from './watcher.ts';
 
 export { parseShell } from './shell.ts';
@@ -135,31 +136,13 @@ function checkSimple({ words: raw, redirects, piped = false, stdinScript = false
   return cwd;
 }
 
-// Scans every leading option: a cluster holding c (-c, -lc, -ec) takes the script from the first operand;
-// -o/-O/+o/+O (alone or ending a cluster), --rcfile and --init-file take a value.
 function checkShell(
   program: string, args: string[], { piped, stdinScript }: { piped: boolean; stdinScript: boolean }, env: CallEnv, cwd: string,
 ) {
-  let i = 0;
-  let hasC = false;
-  let hasS = false;
-  while (i < args.length) {
-    const a = args[i];
-    if (a === '--') { i++; break; }
-    if (a === '--rcfile' || a === '--init-file') { i += 2; continue; }
-    if (a.startsWith('--')) { i++; continue; }
-    if (/^[-+][a-zA-Z]+$/.test(a)) {
-      if (a[0] === '-' && a.includes('c')) hasC = true;
-      if (a[0] === '-' && a.includes('s')) hasS = true;
-      i += /[oO]/.test(a) ? 2 : 1;
-      continue;
-    }
-    break;
-  }
-  if (hasC) {
-    const script = args[i];
-    if (script !== undefined) checkBash(script, { ...env, cwd });
-  } else if (piped || stdinScript || hasS || args[i] === '-') {
+  const { takesScript, readsStdin, operand } = shellOptions(args);
+  if (takesScript) {
+    if (operand !== undefined) checkBash(operand, { ...env, cwd });
+  } else if (piped || stdinScript || readsStdin) {
     deny(`${program} reading its script from stdin can't be checked`);
   }
 }

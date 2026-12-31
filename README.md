@@ -711,6 +711,12 @@ A version with a new first number (1.0.0) is left for you to install with `tempe
 (`auto-update:` lines). `temper auto-update off` stops it, and `temper auto-update on`
 starts it again.
 
+Some versions change what a plan must hold, such as the `- Proof:` line that each task now
+needs. A card whose plan is older then stops with a message, also one that is Blocked or on
+hold, and a finished one with an open pull request that gets a comment. Before such an update,
+finish the cards and merge their pull requests, and run `temper auto-update off` on each VM so
+that it doesn't update at night until then.
+
 If you install temper again under another Node (as with nvm or fnm) or in another
 global npm folder, run `temper install` after it. The service runs the old copy until
 then, and `temper update` changes nothing and says so.
@@ -1112,7 +1118,10 @@ Improvement or a Chore:
 
 1. The Architect designs the change and names every file it touches.
 2. The Tech lead splits it into tasks and sizes the card. One above 5 points
-   [becomes a parent with sub-tickets](#when-a-card-is-too-big). Each acceptance criterion
+   [becomes a parent with sub-tickets](#when-a-card-is-too-big). Each task has a `- Proof:`
+   line with the command that runs one of its test files, or `none` when it has no tests: when
+   the line is missing or wrong, temper doesn't accept the plan, REPORTS says why, and the
+   Tech lead tries once more. Each acceptance criterion
    goes to a task, or to the Tech writer when only docs can meet it.
 3. For each task, an Engineer builds it, then a Reviewer reviews it.
 4. The Tech writer updates the docs, and meets the criteria that the plan gives them.
@@ -1167,8 +1176,9 @@ parent says what the card was split into.
 **Watch the parent.** It has every question and NEEDS YOU, QA, the Check, the pull request, the
 total cost and a line for each sub-ticket. Write your answers and comments there: temper doesn't
 read comments on a sub-ticket. A sub-ticket has the details of its own part, for when you want to
-look something up: the steps and cost in its STATUS, the notes, the reports, the investigations
-and the full memory. Attached files are kept on the parent and linked from the sub-ticket.
+look something up: the steps and cost in its STATUS, the notes, the reports, the test runs, the
+investigations and the full memory. Attached files are kept on the parent and linked from the
+sub-ticket.
 While the parent waits in Blocked, its list of sub-tickets stays as it was, and follows your moves
 once the card goes on.
 
@@ -1286,7 +1296,7 @@ On a [docs-only Chore](#docs-only-chores) nobody senior decides, so you are aske
 
 #### What the card tells you
 
-temper keeps five comments on the card and edits them in place:
+temper keeps six comments on the card and edits them in place:
 
 - **PROGRESS** says where the card is: each step that is done with its commits, what
   happens now, why, and what comes next. temper goes on from it after a restart, so leave
@@ -1299,10 +1309,23 @@ temper keeps five comments on the card and edits them in place:
   tokens, cost, versions and keys, with its transcript attached, and QA's screenshots.
   One over `uploadLimitBytes` stays on the VM, and the card says where.
   A report that temper can't accept has the line `report not accepted: <why>`.
+- **TEST RUNS** is there from the first test on. It lists every test and gate that a role ran,
+  with its time, result and command, from the log of its session: test tools and scripts, the
+  task's test files, the proof commands, the gates and what QA's report says it ran, except
+  commands that only read or handle files. A command refused before it started isn't listed.
+  In a command, `⏎` is a line break and `.` can stand for the card's worktree. A run whose result
+  can be hidden is marked `(a pipe, ; or line break can hide its result)`. When a log or some of
+  its commands can't be read, the list says so. It has three known gaps:
+  - A test inside another command, such as `docker compose exec` or a script that hides it, or
+    with a tool that temper doesn't know, such as `make test`, is missed unless it names a test
+    file or is one of the commands above.
+  - A QA that is cut off when temper stops has no report, so a wrapped command such as
+    `docker compose run` isn't listed for it, unless it names a test file.
+  - A look of the Investigator that was running when temper was killed has no entry.
 - **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
   look, what the Investigator found, with its evidence, and what temper did.
 
-A sixth, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
+A seventh, **FULL MEMORY**, is there from the first [full memory](#when-a-roles-memory-is-full) on.
 It has a numbered block for each time, always with the same lines: the time, the role and its
 task, the size and the limit, the commit with the saved work, what temper did, and the result.
 The result is `not known yet` until the role has finished, its task is split, or its memory is
@@ -1371,12 +1394,12 @@ addresses in full.
 A question that nobody answers doesn't hold the pull request back: you can merge without an
 answer. The team reads it again with your next comment, whatever that one is about.
 
-**After a restart**, such as an update, comments go on as before on the same machine. temper
-reads what you wrote while it was off, a question stays open, and an answer that it still
-owed you comes once it runs again. If you deleted one of its replies, that one can come once
-more. When there is a new comment and temper can't go on with the card, the card goes to
-Blocked, and its NEEDS YOU says why. Put that right and move the card to Ready: temper then
-reads the comment.
+**After a restart**, such as an update, comments go on as before on the same machine, unless the
+update [changes what a plan must hold](#update-it). temper reads what you wrote while it was
+off, a question stays open, and an answer that it still owed you comes once it runs again. If
+you deleted one of its replies, that one can come once more. When there is a new comment and
+temper can't go on with the card, the card goes to Blocked, and its NEEDS YOU says why. Put
+that right and move the card to Ready: temper then reads the comment.
 
 #### When a card stops
 
@@ -2284,7 +2307,7 @@ pulled. `KANEO_IMAGE` picks another Kaneo release than the pinned one.
 
 ### The role evals
 
-`evals/` holds 65 evals, at least three for each of the team's nine roles. They run on
+`evals/` holds 66 evals, at least three for each of the team's nine roles. They run on
 your own machine, when you ask for them, and never in CI:
 
 ```
@@ -2293,7 +2316,7 @@ pnpm evals 'engineer-*'     # the evals whose names match
 pnpm evals engineer-build   # one eval
 ```
 
-Each eval runs 3 times, so a full run is 195 Claude sessions. Options after the pattern
+Each eval runs 3 times, so a full run is 198 Claude sessions. Options after the pattern
 go to `claude plugin eval`, such as `--runs 1`, or `--keep-temp` to keep each session's
 log. Each session then prints a `kept temp: <folder>` line, and its log is
 `out/trace.jsonl` in that folder.

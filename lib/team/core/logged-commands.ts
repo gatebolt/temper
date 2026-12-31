@@ -1,7 +1,14 @@
 import { backgroundEnds, type BackgroundEnd } from './background-ends.ts';
 
 export type LoggedExit = 'passed' | 'failed' | 'timed-out' | 'background' | 'no-result';
-export type LoggedCommand = { toolUseId: string; command: string; exit: LoggedExit; backgroundEndedAt: number | null };
+export type LoggedCommand = {
+  toolUseId: string;
+  command: string;
+  exit: LoggedExit;
+  startedAt: number | null;
+  backgroundEndedAt: number | null;
+  wasRefused: boolean; // by a hook, before it started
+};
 export type SessionLog = { commands: LoggedCommand[]; skills: string[] };
 export class NothingLogged extends Error {}
 
@@ -14,11 +21,12 @@ type Block = {
   is_error?: unknown;
   content?: unknown;
 };
-type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown };
-type Call = { name: unknown; input: Record<string, unknown> };
+type Line = { type?: unknown; message?: { content?: unknown }; toolUseResult?: unknown; timestamp?: unknown };
+type Call = { startedAt: number | null; name: unknown; input: Record<string, unknown> };
 type Result = { isError: boolean; content: unknown; details: Record<string, unknown> | null };
 type Calls = { uses: Map<string, Call>; results: Map<string, Result> };
 
+const HOOK_REFUSAL = 'PreToolUse:Bash hook error:';
 const EXIT_CODE = /^Exit code (\d+)/;
 // 128 + SIGKILL and 128 + SIGTERM: a command killed part way, as a timeout kills it, neither passed nor failed.
 const KILLED_CODES = new Set(['137', '143']);
@@ -53,10 +61,16 @@ function linesOf(text: string, log: string): Line[] {
   });
 }
 
-function addBlock({ uses, results }: Calls, block: Block, { toolUseResult: details }: Line): void {
+function timeOf({ timestamp }: Line): number | null {
+  const time = Date.parse(String(timestamp));
+  return Number.isNaN(time) ? null : time;
+}
+
+function addBlock({ uses, results }: Calls, block: Block, line: Line): void {
   const { type, id, tool_use_id: answered } = block;
+  const { toolUseResult: details } = line;
   if (type === 'tool_use' && typeof id === 'string' && !uses.has(id)) {
-    uses.set(id, { name: block.name, input: isObject(block.input) ? block.input : {} });
+    uses.set(id, { startedAt: timeOf(line), name: block.name, input: isObject(block.input) ? block.input : {} });
   } else if (type === 'tool_result' && typeof answered === 'string' && !results.has(answered)) {
     results.set(answered, {
       isError: block.is_error === true,
@@ -103,13 +117,19 @@ function exitOfResult(result: Result | undefined): LoggedExit {
   return typeof meaning === 'string' ? 'failed' : 'passed';
 }
 
+function isHookRefusal({ isError, content }: Result): boolean {
+  return isError && typeof content === 'string' && content.startsWith(HOOK_REFUSAL);
+}
+
 function commandsIn({ uses, results }: Calls, ends: ReadonlyMap<string, BackgroundEnd>): LoggedCommand[] {
-  return [...uses].flatMap(([toolUseId, { name, input }]) => {
+  return [...uses].flatMap(([toolUseId, { startedAt, name, input }]) => {
     if (name !== 'Bash' || typeof input.command !== 'string') return [];
     const end = ends.get(toolUseId);
+    const result = results.get(toolUseId);
     // The result of a background command's call only says that it started.
-    const exit = end ? exitOfEnd(end) : exitOfResult(results.get(toolUseId));
-    return [{ toolUseId, command: input.command, exit, backgroundEndedAt: end?.at ?? null }];
+    const exit = end ? exitOfEnd(end) : exitOfResult(result);
+    const wasRefused = result !== undefined && isHookRefusal(result);
+    return [{ toolUseId, command: input.command, exit, startedAt, backgroundEndedAt: end?.at ?? null, wasRefused }];
   });
 }
 

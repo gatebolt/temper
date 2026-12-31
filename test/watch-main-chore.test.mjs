@@ -218,6 +218,7 @@ const PLAN_OF_CHORE = [
 - Model: Sonnet — an ordinary change
 - Files: ${FILE_IN_CONFLICT}, ${CODE}
 - Tests: none
+- Proof: none
 - Criteria: C1, C2`),
   commit(`.scratch/${SLUG}/plan.md`), report(),
 ];

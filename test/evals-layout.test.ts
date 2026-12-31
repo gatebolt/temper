@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
+import { planPath } from '../lib/team/core/card-files.ts';
 import { commentTicketText } from '../lib/team/core/project/comment-ticket.ts';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -25,6 +26,7 @@ import {
 } from './helpers/eval-graders.ts';
 import { outputOf, startAfterScaffold } from './helpers/eval-history.ts';
 import { GENERATED_EVALS } from './helpers/generated-evals.ts';
+import { readPlan } from './helpers/read-plan.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const yaml = createRequire(import.meta.url)('js-yaml');
@@ -133,6 +135,45 @@ test('the engineer may test the empty name through greet or through the command 
   for (const tested of ["greet('')", 'greet("")', "runGreet('')"]) assert.match(tested, new RegExp(grader.pattern!));
   assert.doesNotMatch("greet('Ada')", new RegExp(grader.pattern!));
 });
+
+const DOCKER_TEST = join(GENERATED_EVALS, 'tech-lead-docker-test');
+
+for (const { proof, isAccepted, failed } of [
+  {
+    proof: 'docker compose run --rm e2e node --test tests/e2e/greet.test.js',
+    isAccepted: true,
+    failed: [],
+  },
+  {
+    proof: 'docker compose run --rm -T e2e node --test --test-reporter=spec ./tests/e2e/greet.test.js',
+    isAccepted: true,
+    failed: [],
+  },
+  {
+    proof: 'docker compose run --rm e2e tests/e2e/greet.test.js',
+    isAccepted: true,
+    failed: ['proof-names-test-file.md'],
+  },
+  { proof: 'node --test tests/e2e/greet.test.js', isAccepted: true, failed: ['proof-names-test-file.md'] },
+  { proof: 'docker compose run --rm e2e', isAccepted: false, failed: ['proof-names-test-file.md'] },
+])
+  test(`tech-lead-docker-test ${failed.length === 0 ? 'passes' : 'fails'} a plan with the proof command ${proof}`, () => {
+    const { invocation, facts } = readEvalCase(join(DOCKER_TEST, 'invocation.json'));
+    const plan = [
+      '### Task 1: Shout the greeting',
+      '- Model: Haiku — it is spelled out',
+      `- Files: ${facts.designFiles!.join(', ')}`,
+      '- Tests: tests/e2e/greet.test.js',
+      `- Proof: ${proof}`,
+      `- Criteria: ${facts.criteria.join(', ')}`,
+      '',
+      'Done when `docker compose run --rm e2e` passes, tests/e2e/greet.test.js included.',
+    ].join('\n');
+    const { cardType, note } = invocation;
+    const read = readPlan(plan, { cardType, ...facts, mustCover: facts.criteria, note });
+    assert.equal(!('refused' in read), isAccepted, JSON.stringify(read));
+    assert.deepEqual(gradersFailedBy(DOCKER_TEST, planPath(invocation.slug), plan), failed);
+  });
 
 const SECOND_TRY = join(GENERATED_EVALS, 'engineer-second-try');
 const GREET_TEST = 'node --test test/greet.test.js';

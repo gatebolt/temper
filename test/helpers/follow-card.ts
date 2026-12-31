@@ -31,7 +31,8 @@ export type Walk = { order: string[]; roleSteps: RoleStep[]; events: CardEvent[]
 
 export function planned(n: number, model: Model): PlanTask {
   const file = `lib/part-${n}.ts`;
-  return { n, name: `Part ${n}`, model, reason: `why task ${n} gets ${model}`, files: [file], tests: [], criteria: [] };
+  const reason = `why task ${n} gets ${model}`;
+  return { n, name: `Part ${n}`, model, reason, files: [file], tests: [], proof: null, criteria: [] };
 }
 
 export function planWith(tasks: readonly PlanTask[], docsCriteria: readonly DocsCriterion[] = []): Plan {

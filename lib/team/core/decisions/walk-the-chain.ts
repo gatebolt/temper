@@ -1,4 +1,5 @@
 import { roleAtWork } from '../parties.ts';
+import type { PlanWithoutProof } from '../proof-line.ts';
 import { strayCommitProblem } from '../roles/field-checks.ts';
 import type { Recorded, RecordedPlace } from '../ticket/read-progress.ts';
 import type { HandoffName, PrComment, Refusal, Role } from '../types.ts';
@@ -54,8 +55,12 @@ const STEPS_NOT_PROVEN = 'the branch does not prove the steps that PROGRESS name
 const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourself';
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
 
-// Refused: the branch has code, and no step proves any of it.
-export function walkTheChain({ events }: RecordedPlace, reports: BranchReports, elsewhere: Elsewhere): Walk | Refusal {
+// Refused: the branch has code, and no step proves any of it, or a task of an accepted plan has no proof line.
+export function walkTheChain(
+  { events }: RecordedPlace,
+  reports: BranchReports,
+  elsewhere: Elsewhere,
+): Walk | PlanWithoutProof | Refusal {
   return walkFrom(walkEvents(events, reports, elsewhere), reports);
 }
 
@@ -73,10 +78,12 @@ export function walkOfRebased({ events }: RecordedPlace, reports: BranchReports,
   // Only the first: the reports show whether the user took `docs-only` off later.
   const builtAs = events.filter((event) => event.kind === 'built-as').slice(0, 1);
   const start = [...builtAs, ...events.filter((event) => event.kind === 'fix-did-not-help')];
-  return walkFrom({ ...walkReports(reports, STEPS_NOT_PROVEN, start), commentedLater }, reports);
+  const walked = walkReports(reports, STEPS_NOT_PROVEN, start);
+  return 'refused' in walked ? walked : walkFrom({ ...walked, commentedLater }, reports);
 }
 
-function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {
+function walkFrom(walked: Proven | PlanWithoutProof, reports: BranchReports): Walk | PlanWithoutProof | Refusal {
+  if ('refused' in walked) return walked;
   const proven = walked.unclear === null ? walked : withAllCodeReviewed(walked, reports);
   if ('refused' in proven) return proven;
   const { events, provenUpTo, unclear } = proven;
@@ -95,10 +102,15 @@ function walkFrom(walked: Proven, reports: BranchReports): Walk | Refusal {
   };
 }
 
-function walkEvents(recorded: readonly Recorded[], reports: BranchReports, elsewhere: Elsewhere): Proven {
+function walkEvents(
+  recorded: readonly Recorded[],
+  reports: BranchReports,
+  elsewhere: Elsewhere,
+): Proven | PlanWithoutProof {
   const events: CardEvent[] = [];
   for (const one of recorded) {
     const event = provenEvent(one, events, reports, elsewhere);
+    if ('tasksWithoutProof' in event) return event;
     if ('refused' in event) {
       const kept = withoutOpenLook(events);
       const commentedLater = commentedIn(recorded.slice(kept.length), elsewhere);
@@ -114,7 +126,7 @@ function provenEvent(
   before: Events,
   reports: BranchReports,
   elsewhere: Elsewhere,
-): CardEvent | Refusal {
+): CardEvent | PlanWithoutProof | Refusal {
   switch (recorded.kind) {
     case 'round':
     case 'answered':
@@ -175,7 +187,7 @@ function commentedWith(ids: readonly string[], { prComments }: Elsewhere): Comme
 function provenRound(
   { kind, name, startCommit, endCommit }: RecordedRound,
   reports: BranchReports,
-): CardEvent | Refusal {
+): CardEvent | PlanWithoutProof | Refusal {
   const found = reportBetween(startCommit, endCommit, name, reports);
   if ('refused' in found) return found;
   const { handoff, ...commits } = found;
@@ -232,11 +244,17 @@ function failureOf(failure: RecordedFailure, reports: BranchReports): LandingFai
   return { ...failure, commit: reports.fullCommit(failure.commit) ?? failure.commit, log: NO_CI_LOG };
 }
 
-function reportBetween(start: string, end: string, name: HandoffName, reports: BranchReports): FoundReport | Refusal {
+function reportBetween(
+  start: string,
+  end: string,
+  name: HandoffName,
+  reports: BranchReports,
+): FoundReport | PlanWithoutProof | Refusal {
   const [startCommit, endCommit] = [reports.fullCommit(start), reports.fullCommit(end)];
   if (startCommit === null) return aboutStep(name, { refused: goneCommit(start) });
   if (endCommit === null) return aboutStep(name, { refused: goneCommit(end) });
   const handoff = reportAt(name, endCommit, reports);
+  if ('tasksWithoutProof' in handoff) return handoff;
   return 'refused' in handoff ? aboutStep(name, handoff) : { handoff, startCommit, endCommit };
 }
 

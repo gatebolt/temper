@@ -21,7 +21,8 @@ import {
 } from '../lib/team/core/decisions/walk-the-chain.ts';
 import type { PlanTask } from '../lib/team/core/plan.ts';
 import { readProgress } from '../lib/team/core/ticket/read-progress.ts';
-import type { Fields, Party, PrComment, Role, TaskRef } from '../lib/team/core/types.ts';
+import type { Fields, Party, PrComment, Refusal, Role, TaskRef } from '../lib/team/core/types.ts';
+import { walkOfFinished } from '../lib/team/finished-again.ts';
 import { placeOfFinished } from '../lib/team/finished-cards.ts';
 import type { Options } from '../lib/watch/types.ts';
 import {
@@ -729,6 +730,55 @@ test('each pull request comment that was taken before a rebase is kept, once', (
     note.comments.map(({ text }) => text),
     ['Rename it', 'And move it'],
   );
+});
+
+const ONLY_TASK_1_HAS_PROOF = planText(twoTasks).replace(/(?<=### Task 2:[^]*)- Proof: .*\n/, '');
+const NO_TASK_HAS_PROOF = planText(twoTasks).replaceAll(/- Proof: .*\n/g, '');
+const OLD_PLAN = 'the plan was written before plans had a "- Proof:" line, and temper can\'t go on with it';
+const reasonOf = (walk: Walk | Refusal) => ('refused' in walk ? walk.refused : 'it goes on');
+
+for (const [what, text, tasks] of [
+  ['one task', ONLY_TASK_1_HAS_PROOF, 'task 2 has none'],
+  ['every task', NO_TASK_HAS_PROOF, 'tasks 1, 2 have none'],
+]) {
+  test(`an accepted plan without the proof line of ${what} ends the walk, with or without code`, () => {
+    const old: Partial<BranchReports> = { plan: () => text };
+    for (const [card, changed] of [
+      [cardBefore('engineer 1 r1'), old],
+      [ON_REVIEWED, { ...old, ...CODE }],
+    ] as const) {
+      const { recorded, reports, elsewhere } = card;
+      assert.equal(reasonOf(walkTheChain(recorded, { ...reports, ...changed }, elsewhere)), `${OLD_PLAN}: ${tasks}`);
+    }
+    const reports = { ...ON_REVIEWED.reports, ...old, ...CODE };
+    assert.equal(reasonOf(walkWithoutProgress(reports, [])), `${OLD_PLAN}: ${tasks}`);
+  });
+}
+
+test('a finished card with an old plan is told so, also after a rebase and when its reports alone prove no code', () => {
+  const { recorded, reports, elsewhere } = cardWith(COMMENTED);
+  const old = { ...reports, ...CODE, plan: () => NO_TASK_HAS_PROOF };
+  const rebased = { ...old, fullCommit: () => null };
+  const [designed, ...later] = reports.all();
+  const lookedAt = { name: { ...designed.name, round: 2, sessionId: sessionOf('the look') }, commit: designed.commit };
+  const withLook = { ...old, all: () => [designed, lookedAt, ...later] };
+  for (const branch of [old, rebased, withLook]) {
+    assert.equal(reasonOf(walkOfFinished(recorded, branch, elsewhere)), `${OLD_PLAN}: tasks 1, 2 have none`);
+  }
+});
+
+test('without PROGRESS: a plan without proof lines that temper never accepted is written again', () => {
+  const planned = cardBefore('engineer 1 r1');
+  const all = planned.reports.all();
+  const look = {
+    name: { role: 'architect' as const, task: 'card' as const, round: 2, sessionId: sessionOf('the look') },
+    commit: commitOf('tip'),
+  };
+  for (const written of [all, [...all, look]]) {
+    const walk = walkedWithoutProgress(planned, { plan: () => NO_TASK_HAS_PROOF, all: () => written });
+    assert.equal(nameOf(nextAfter(walk)), 'tech-lead card r1');
+    assert.match(walk.unclear ?? '', /The Tech lead .*: nothing shows that its report was accepted$/);
+  }
 });
 
 const NO_REPORT = 'PROGRESS was not there, and the branch has no report';

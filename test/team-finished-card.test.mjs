@@ -57,7 +57,7 @@ async function finished({ work, ...options } = {}) {
   return t;
 }
 
-const PLAN = planWith([{ n: 1, name: 'One', model: 'Sonnet', reason: 'an ordinary change', files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'] }]);
+const PLAN = planWith([{ n: 1, name: 'One', model: 'Sonnet', reason: 'an ordinary change', files: [CODE, TEST], tests: [TEST], proof: `node --test ${TEST}`, criteria: ['C1', 'C2'] }]);
 const EVENTS = TEAM.map((worker) => {
   const [role, task] = worker.split(' ');
   const handoff = { kind: 'done', role, task: task === 'card' ? task : Number(task), round: 1, sessionId: worker,

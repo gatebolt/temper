@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Board, Card } from '../board.ts';
 import { readJson, writeJson } from '../watch/json-file.ts';
 import type { CycleOptions, Options } from '../watch/types.ts';
-import { subTicketsBehind } from './core/ticket/split-story.ts';
+import { subTicketsBehind, withEveryDetail } from './core/ticket/split-story.ts';
 import { runsTheGates } from './core/ticket/pull-request-story.ts';
 import { newStory, type CardStory } from './core/ticket/story.ts';
 import { cardTickets } from './card-tickets.ts';
@@ -90,7 +90,10 @@ async function whyRefused(options: CycleOptions, card: Card, write: () => Promis
 // A story from before temper had one of its parts has nothing in that part.
 export function savedStory(options: Options, ticket: string): CardStory | null {
   const saved = readJson<Partial<CardStory> | null>(options, storyFile(options, ticket), null);
-  return saved === null ? null : { ...newStory(options.now()), ...saved };
+  if (saved === null) return null;
+  const { subTickets } = saved;
+  const ofSubTickets = subTickets === undefined ? {} : { subTickets: withEveryDetail(subTickets) };
+  return { ...newStory(options.now()), ...saved, ...ofSubTickets };
 }
 
 // Redacted as on the ticket: the watcher that reads the file after a restart may not know the same secrets.

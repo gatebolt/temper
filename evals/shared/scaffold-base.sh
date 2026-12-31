@@ -188,6 +188,7 @@ cat <<'TEXT'
 - Model: Haiku — the change is small and spelled out here
 - Files: src/greet.js, src/cli.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C1, C2
 
 greet(name, { shout: true }) returns the greeting in capitals, and the command line passes shout when
@@ -408,6 +409,7 @@ commit_plan <<'TEXT'
 - Model: Haiku — one small change
 - Files: src/greet.js, test/greet.test.js
 - Tests: test/greet.test.js
+- Proof: node --test test/greet.test.js
 - Criteria: C1
 
 A name longer than 20 characters is cut to its first 20 before greet uses it.

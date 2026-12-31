@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { afterEach, describe, test } from 'node:test';
-import { HANG } from './helpers/build-rig.mjs';
+import { bash, HANG } from './helpers/build-rig.mjs';
 import { alive } from './helpers/alive.mjs';
 import { choiceText } from './helpers/needs-you-choices.mjs';
 import {
@@ -11,6 +11,7 @@ import {
 } from './helpers/qa-card.mjs';
 import { longCall, MINUTE, SAYS_WORKING } from './helpers/quiet-role.mjs';
 import { gate } from './helpers/role-rig.mjs';
+import { push } from './helpers/finished-project.mjs';
 import { stopWatchers } from './helpers/team-watcher.mjs';
 import { BOT_PASSWORD, fake, sessionTickets, testsNaming } from './helpers/watch-setup.mjs';
 
@@ -174,6 +175,14 @@ test('a card whose tests cannot be read names the card and the line, and runs on
   await pollUntil(t, () => isDone(t, 'lastQa'), 'the run');
   assert.match(noted(t)[0], /### KAN-5\.J1: /);
   assert.equal(t.prompts()[0].includes(`.scratch/${LAST_SLUG}/tests.md`), true);
+});
+
+test('the command of an e2e test that QA ran is on the TEST RUNS of its card, which has no plan', async () => {
+  const t = await projectToTest();
+  push(t, { 'e2e.sh': 'cat clicks.txt\n' }, PROJECT);
+  script(t, { 'KAN-5 qa card': passes(t, { before: [bash('ls')], ran: 'sh e2e.sh' }) });
+  await pollUntil(t, () => isDone(t), 'the run');
+  assert.match(t.comment('qa', 'TEST RUNS'), /\n\d\d:\d\d, QA:\n```text\n\d\d:\d\d {2}passed {5}sh e2e\.sh\n```$/);
 });
 
 test('a quiet QA is looked at like any role', async () => {

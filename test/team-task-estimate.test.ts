@@ -6,7 +6,16 @@ import { estimatedTokens, estimateInWords, estimatesInWords } from '../lib/team/
 const LIMIT = 200_000;
 
 function task(n: number, ...files: string[]): PlanTask {
-  return { n, name: `Write ${files[0]}`, model: 'Sonnet', reason: 'ordinary', files, tests: [], criteria: ['C1'] };
+  return {
+    n,
+    name: `Write ${files[0]}`,
+    model: 'Sonnet',
+    reason: 'ordinary',
+    files,
+    tests: [],
+    proof: null,
+    criteria: ['C1'],
+  };
 }
 
 test('a task without a file to read is what the smallest sessions used', () => {

@@ -147,7 +147,7 @@ describe('a stopped card', { concurrency: 3 }, () => {
 
   test('makes the new card that could not be made before', async () => {
     const PLAN = '.scratch/kan-1-export-csv/plan.md';
-    const plan = `### Task 1: Write ${CODE}\n- Model: Sonnet — an ordinary change\n- Files: ${CODE}, ${TEST}\n- Tests: ${TEST}\n- Criteria: C1, C2`;
+    const plan = `### Task 1: Write ${CODE}\n- Model: Sonnet — an ordinary change\n- Files: ${CODE}, ${TEST}\n- Tests: ${TEST}\n- Proof: node --test ${TEST}\n- Criteria: C1, C2`;
     const t = await claimed({ work: {
       'architect card': [session(...GOOD_WORK['architect card']), session(report(4))],
       'tech-lead card': session(writeFile(PLAN, plan), commit(PLAN), report()),

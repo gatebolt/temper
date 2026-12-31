@@ -2,6 +2,7 @@ import { fileOutsideDesign } from './design.ts';
 import { acceptedDocsCriteria, DOCS_SECTION, idsOf, readDocsSection, type DocsSection } from './docs-criteria.ts';
 import { DASH, repoPath } from './line-format.ts';
 import { withoutFencedBlocksOrComments } from './markdown.ts';
+import { planWithoutProof, proofLineProblems, type PlanWithoutProof } from './proof-line.ts';
 import { isQuestionAboutCard } from './roles/answer.ts';
 import { isMeantAsTaskHeading, TASK_HEADING } from './task-heading.ts';
 import type { CardType, DocsCriterion, Model, Note, Refusal, TaskRef } from './types.ts';
@@ -13,6 +14,7 @@ export type PlanTask = {
   reason: string;
   files: string[];
   tests: string[];
+  proof: string | null; // null: the task has no tests
   criteria: string[];
 };
 
@@ -31,7 +33,7 @@ export type PlanAgainst = {
 };
 type Section = { n: number; name: string; lines: string[] };
 type ListKey = 'Files' | 'Tests' | 'Criteria';
-type FixedKey = 'Model' | ListKey;
+type FixedKey = 'Model' | 'Proof' | ListKey;
 type Unreadable = { unreadable: readonly string[] };
 type ReadTasks = { tasks: readonly PlanTask[] } & Unreadable;
 
@@ -43,13 +45,14 @@ export const PLAN_TASK_LINES: readonly string[] = [
   MODEL_LINE,
   '- Files: <code file>, <code file>',
   '- Tests: <test file>, <test file>',
+  '- Proof: <command that runs one of those test files>',
   '- Criteria: C1, C2',
 ];
 const HEADING_SHAPE = `a task heading is "${TASK_HEADING_LINE}"`;
 const MODEL_VALUE = new RegExp(`^(\\S+) +${DASH} +(\\S.*)$`);
 const MARKUP = /[`*]/g;
-const NO_TESTS = 'none';
-const NO_TESTS_LINE = `- Tests: ${NO_TESTS}`;
+const NONE = 'none';
+const NO_TESTS_LINE = `- Tests: ${NONE}`;
 
 export function readPlan(
   markdown: string,
@@ -64,9 +67,11 @@ export function readPlan(
 }
 
 // The card can have changed since a plan was accepted, so it is not held against the card again.
-export function readAcceptedPlan(markdown: string): Plan | Refusal {
+export function readAcceptedPlan(markdown: string): Plan | PlanWithoutProof | Refusal {
   const lines = linesOf(markdown);
   if ('unreadable' in lines) return refusedFor(lines.unreadable);
+  const withoutProof = tasksWithoutProof(lines);
+  if (withoutProof.length > 0) return planWithoutProof(withoutProof);
   const { tasks, unreadable } = readTasks(lines);
   return refusalOf(unreadable) ?? { tasks, docsCriteria: acceptedDocsCriteria(lines) };
 }
@@ -86,6 +91,7 @@ function planProblems({ tasks, docsCriteria, section }: WrittenPlan, against: Pl
   return [
     ...section.problems,
     ...noTestsProblems(tasks, against.cardType),
+    ...proofLineProblems(tasks),
     ...designProblems(tasks, against.designFiles),
     ...unknownCriterionProblems(tasks, against.criteria),
     ...unknownDocsCriterionProblems(docsCriteria, against.criteria),
@@ -201,6 +207,12 @@ function readTasks(lines: readonly string[]): ReadTasks {
   };
 }
 
+function tasksWithoutProof(lines: readonly string[]): number[] {
+  const sections = readSections(lines);
+  if ('unreadable' in sections) return [];
+  return sections.filter((section) => linesWith('Proof', section.lines).length === 0).map(({ n }) => n);
+}
+
 function readSections(lines: readonly string[]): Section[] | Unreadable {
   const sections: Section[] = [];
   const badHeadings: string[] = [];
@@ -225,12 +237,19 @@ function readTask({ n, name, lines }: Section): PlanTask | Unreadable {
   const model = readModel(n, lines);
   const files = readList(n, lines, 'Files');
   const tests = readTests(n, lines);
+  const proof = readProof(n, lines);
   const criteria = readList(n, lines, 'Criteria');
-  if ('unreadable' in model || 'unreadable' in files || 'unreadable' in tests || 'unreadable' in criteria) {
-    return { unreadable: [model, files, tests, criteria].flatMap(unreadableIn) };
+  if (
+    'unreadable' in model ||
+    'unreadable' in files ||
+    'unreadable' in tests ||
+    'unreadable' in proof ||
+    'unreadable' in criteria
+  ) {
+    return { unreadable: [model, files, tests, proof, criteria].flatMap(unreadableIn) };
   }
   const taskFiles = [...new Set([...files.entries, ...tests.entries])];
-  return { n, name, ...model, files: taskFiles, tests: tests.entries, criteria: criteria.entries };
+  return { n, name, ...model, files: taskFiles, tests: tests.entries, ...proof, criteria: criteria.entries };
 }
 
 function unreadableIn(read: object | Unreadable): readonly string[] {
@@ -254,8 +273,15 @@ function isModel(name: string | undefined): name is Model {
 function readTests(n: number, lines: readonly string[]): { entries: string[] } | Unreadable {
   const tests = readList(n, lines, 'Tests');
   if ('unreadable' in tests) return tests;
-  const saysNone = tests.entries.length === 1 && tests.entries[0] === NO_TESTS;
+  const saysNone = tests.entries.length === 1 && tests.entries[0] === NONE;
   return saysNone ? { entries: [] } : tests;
+}
+
+function readProof(n: number, lines: readonly string[]): { proof: string | null } | Unreadable {
+  const line = readFixedLine(n, lines, 'Proof');
+  if ('unreadable' in line) return line;
+  if (line.value === '') return { unreadable: [`task ${n}: "- Proof:" is empty`] };
+  return { proof: line.value === NONE ? null : line.value };
 }
 
 function readList(n: number, lines: readonly string[], key: ListKey): { entries: string[] } | Unreadable {
@@ -284,11 +310,17 @@ function repeatProblems(entries: readonly string[]): string[] {
 }
 
 function readFixedLine(n: number, lines: readonly string[], key: FixedKey): { value: string } | Unreadable {
-  const start = `- ${key}:`;
-  const [found, second] = lines.filter((line) => line.startsWith(start));
+  const start = startOf(key);
+  const [found, second] = linesWith(key, lines);
   if (found === undefined) return { unreadable: [`task ${n} has no "${start}" line`] };
   if (second !== undefined) return { unreadable: [`task ${n} has two "${start}" lines`] };
   return { value: found.slice(start.length).trim() };
+}
+
+const startOf = (key: FixedKey): string => `- ${key}:`;
+
+function linesWith(key: FixedKey, lines: readonly string[]): string[] {
+  return lines.filter((line) => line.startsWith(startOf(key)));
 }
 
 function noTestsProblems(tasks: readonly PlanTask[], cardType: CardType): string[] {

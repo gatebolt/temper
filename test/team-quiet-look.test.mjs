@@ -324,7 +324,8 @@ describe('what the role did during a look', () => {
     const worktree = { path: t.clone, refuseUnsafe() {}, read: () => null, remove() {} };
     const about = { role: 'architect', task: 'card' };
     const running = { at, about, quietMinutes: 15, running: null, worker: 'the Architect', session, worktree, tip: 'a' };
-    const build = { o: t.o, m: t.m, card, branch: BRANCH, look: { ...NO_LOOK, running }, seenMemory: NOTHING_SEEN };
+    const progress = { plan: null, events: [] };
+    const build = { o: t.o, m: t.m, card, branch: BRANCH, progress, look: { ...NO_LOOK, running }, seenMemory: NOTHING_SEEN };
     const said = polls.map((poll) => ({ ...poll, lastActivityAt: at + poll.after }));
     const phase = { kind: 'running', full: null, session: { poll: () => (said.length > 1 ? said.shift() : said[0]) } };
     return { t, build, phase };

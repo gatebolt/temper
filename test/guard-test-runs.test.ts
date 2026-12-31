@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { decide, type Context } from '../lib/guard/index.ts';
-import { startsPackageTest, startsTest } from '../lib/guard/test-runs.ts';
+import { startsPackageTest, startsTest } from '../lib/test-commands.ts';
 import { tempDir } from './helpers/temp-dir.ts';
 
 const JOINED_TEST_REASON =
@@ -56,6 +56,9 @@ const REFUSED = [
   'npx vitest run a.test.ts -t "adds | subtracts"',
   'sh -c "npm test; date"',
   "sed -i '' s/a/b/ src/a.ts && npx vitest run a.test.ts | grep fail",
+  'CI=1 \\\n npm test | tail',
+  'npm \\\n test | tail',
+  'npm te\\\nst | tail',
 ];
 
 const ALLOWED = [

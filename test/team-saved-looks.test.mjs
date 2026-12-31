@@ -102,10 +102,12 @@ test('a look at a role that works on a sub-ticket is on that one, and only its c
     context: { peakTokens: 0, windowTokens: null, compactions: [] },
   };
   const invocation = { sessionId: 'a-look', note: null, retryNotes: [] };
+  const run = { at: 0, command: 'npm test', result: 'passed', isHidden: false };
+  const testRuns = { at: 1, from: 'the Investigator, about the Engineer (task 1)', sessionId: 'a-look', runs: [run], problem: null };
   const look = {
     at: 0, worker: 'the Engineer (task 1)', about: { role: 'engineer', task: 1 }, quietMinutes: 15, running: null,
     verdict: { result: 'working', cause: 'a slow test', evidence: [] }, stopBecause: null, temperDid: 'left-alone',
-    metOutage: false, session: { order: { invocation }, startMessage: 'look', ended, report: 'it works', log: null },
+    metOutage: false, session: { order: { invocation }, startMessage: 'look', ended, report: 'it works', log: null, testRuns },
   };
   const noFiles = async () => ({ links: [], missing: [] });
   const build = {
@@ -117,6 +119,7 @@ test('a look at a role that works on a sub-ticket is on that one, and only its c
   const onSubTicket = storyOnSubTicket('KAN-1', story, 'KAN-2');
   assert.equal(onSubTicket.investigations[0], 'card: KAN-2');
   assert.deepEqual([onSubTicket.investigations.length, onSubTicket.notes.length, onSubTicket.reports.length], [2, 1, 1]);
+  assert.deepEqual(onSubTicket.testRuns, [testRuns]);
   const { steps, notes, reports, investigations } = storyOnParent('KAN-1', story);
   assert.deepEqual([steps.map(({ cost }) => cost), notes, reports, investigations], [[COST], [], [], []]);
   assert.match(steps[0].text, /^KAN-2: The Investigator looked at the Engineer \(task 1\)/);

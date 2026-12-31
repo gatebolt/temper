@@ -11,9 +11,16 @@ import {
   subTicketOfRole,
   subTicketsBehind,
   whereRoleWorks,
+  withEveryDetail,
   withSubTicket,
 } from '../lib/team/core/ticket/split-story.ts';
-import { newStory, type CardStory, type StepCost } from '../lib/team/core/ticket/story.ts';
+import {
+  newStory,
+  type CardStory,
+  type DetailsOfSubTicket,
+  type StepCost,
+  type StoryOfSubTickets,
+} from '../lib/team/core/ticket/story.ts';
 
 const STARTED_AT = Date.UTC(2026, 11, 29, 9, 0);
 const ROOM = 9_900;
@@ -40,6 +47,13 @@ const FULL: FullMemory = {
 const step = (at: number, text: string, cost: StepCost = 'none') => ({ at, text, cost });
 const note = (at: number, to: string) => ({ at, to, text: 'do it', links: [] });
 const report = (at: number, from: string) => ({ at, from, text: 'done', ending: [], links: [] });
+const testRuns = (at: number, from: string) => ({
+  at,
+  from,
+  sessionId: `${from}-${at}`,
+  runs: [],
+  problem: 'it is empty',
+});
 const textsOf = ({ steps }: Pick<CardStory, 'steps'>) => steps.map(({ text }) => text);
 const looksAt = (ticket: string, ...causes: string[]) =>
   causes.reduce<string[]>(
@@ -121,13 +135,36 @@ test('a sub-ticket has its own details, and says that its parent has the rest', 
   assert.equal(texts.length, 3, 'no PROGRESS, as temper goes on from its parent');
 });
 
+test('the test runs of a role go to its sub-ticket only, and bring it behind', () => {
+  const story = changed(SPLIT, { testRuns: [testRuns(2, 'E')] });
+  assert.deepEqual([story.testRuns, storyOfRole(story).testRuns], [[], [testRuns(2, 'E')]]);
+  assert.deepEqual(subTicketsBehind(story), ['KAN-2']);
+  assert.deepEqual(storyOnSubTicket('KAN-1', story, 'KAN-2').testRuns, [testRuns(2, 'E')]);
+  assert.deepEqual(storyOnParent('KAN-1', story).testRuns, []);
+});
+
+test('a sub-ticket that was saved without one of its details has nothing in it, and keeps the others', () => {
+  const { roleOn, details } = changed(SPLIT, { steps: [step(2, 'built')] }).subTickets!;
+  const older: Partial<DetailsOfSubTicket> = { ...details['KAN-2'] };
+  delete older.testRuns;
+  const saved = { roleOn, details: { 'KAN-2': older } } as StoryOfSubTickets;
+  assert.deepEqual(withEveryDetail(saved), { roleOn, details });
+});
+
 test('all details of a sub-ticket that is gone are on its parent, also those that come later', () => {
-  const card = { ...SPLIT, notes: [note(1, 'T')], reports: [report(3, 'T')], fullMemory: [{ ...FULL, at: 3 }] };
+  const card = {
+    ...SPLIT,
+    notes: [note(1, 'T')],
+    reports: [report(3, 'T')],
+    fullMemory: [{ ...FULL, at: 3 }],
+    testRuns: [testRuns(3, 'T')],
+  };
   const before = changed(card, {
     steps: [step(2, 'starts')],
     notes: [note(2, 'E')],
     reports: [report(2, 'E')],
     fullMemory: [{ ...FULL, at: 2 }],
+    testRuns: [testRuns(2, 'E')],
   });
   const gone = withSubTicket(before, 'KAN-2', { isOnParent: true });
   assert.deepEqual([subTicketOfRole(gone), subTicketsBehind(gone)], [null, []]);
@@ -149,6 +186,7 @@ test('all details of a sub-ticket that is gone are on its parent, also those tha
     onParent.fullMemory.map(({ at }) => at),
     [2, 3],
   );
+  assert.deepEqual(onParent.testRuns, [testRuns(2, 'E'), testRuns(3, 'T')]);
   assert.deepEqual(subTicketsBehind(later), []);
 });
 

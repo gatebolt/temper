@@ -47,6 +47,11 @@ function readLine(item: string): QaLine | null {
   return { id, result, ran: ran.split('`').filter((_, index) => index % 2 === 1), screenshot, saw };
 }
 
+export function commandsRunFor(item: string): string[] {
+  const line = readLine(item);
+  return line === null || line.result === 'not-run' ? [] : line.ran;
+}
+
 export function fitsInLine(command: string): boolean {
   return !/[`\n]/.test(command);
 }

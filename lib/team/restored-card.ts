@@ -17,7 +17,7 @@ import { continueStory, savedStory, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, type BranchOfCard } from './card-worktree.ts';
 import { saveWorkLeft } from './closing.ts';
-import { attachLogOfCutOffRole } from './cut-off-card.ts';
+import { attachLogOfCutOffRole, knownOfRole } from './cut-off-card.ts';
 import { scratchDir } from './core/card-files.ts';
 import type { BranchReports } from './core/decisions/branch-texts.ts';
 import { eventsAtStart, isOneRoleCard } from './core/decisions/built-as.ts';
@@ -55,7 +55,7 @@ type Found = {
   wasOnGithub: boolean;
 };
 // What the last temper left in the clone. `teamsTip`: before anything is taken from GitHub.
-type Left = { teamsTip: string | null; whyFilesNotCommitted: string | null };
+type Left = { teamsTip: string | null; whyFilesNotCommitted: string | null; worktree: CardWorktree | null };
 type ToLookAt = { on: OnBase; branches: BranchOfCard[] };
 type PullRequest = { number: number; isOpen: boolean };
 
@@ -121,11 +121,12 @@ function placeAtStart(card: Card, { names, isUnused }: BranchOfCard): RecordedPl
 
 function saveWhatIsLeft(o: CycleOptions, { on, names, place, isInClone }: Found): Left | Cannot {
   // Of a card that has stopped, the card has the tip, and what is in its worktree now is the user's.
-  if (!isInClone || (place !== null && !isAtWork(place.now))) return { teamsTip: null, whyFilesNotCommitted: null };
+  if (!isInClone || (place !== null && !isAtWork(place.now)))
+    return { teamsTip: null, whyFilesNotCommitted: null, worktree: null };
   const worktree = opened(on, names);
   if ('cannot' in worktree) return worktree;
   const whyFilesNotCommitted = place?.now.kind === 'role' ? saveWorkOf(o, place.now, names, worktree) : null;
-  return { teamsTip: worktree.tip(), whyFilesNotCommitted };
+  return { teamsTip: worktree.tip(), whyFilesNotCommitted, worktree };
 }
 
 const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper';
@@ -134,14 +135,17 @@ const isAtWork = ({ kind }: Now): boolean => kind === 'role' || kind === 'temper
 // Gives what Kaneo refused for good, or null.
 async function sayItStopped(
   { o, ctx, card }: OnCard,
-  { place, progress }: Found,
-  { teamsTip }: Left,
+  { on, names, place, progress }: Found,
+  { teamsTip, worktree }: Left,
 ): Promise<string | null> {
   if (progress === null || place === null || !isAtWork(place.now)) return null;
   const { now } = place;
   const soFar = now.kind === 'role' ? now.soFar : null;
   // Before PROGRESS says `stopped`, as nothing names the role any more after it.
-  const ofLog = now.kind === 'role' ? await attachLogOfCutOffRole(o, ctx, card, now) : {};
+  const ofLog =
+    now.kind === 'role'
+      ? await attachLogOfCutOffRole(o, ctx, card, now, knownOfRole(on, names, worktree, now.worker.task))
+      : {};
   const stops = temperStopped('and the card waits for you');
   const changes = { ...stops, ...ofLog, progress: stoppedLines(progress, soFar, teamsTip) };
   const refused = await writeStopped(o, ctx.board, card, changes);

@@ -18,6 +18,7 @@ import { dateAndTime } from './date-and-time.ts';
 import { withInvestigation, type Investigation } from './investigations.ts';
 import { cutTo } from './needs-you.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
+import { withTestRuns, type SessionTestRuns } from './test-runs.ts';
 
 const AFTER_ROOT_CAUSE = 'the Tech lead, or the Architect first when the structure must change';
 
@@ -38,6 +39,7 @@ export type RoleEnd = Attachments & {
   cost: StepCost;
   report: string | null;
   ending: string[];
+  testRuns: SessionTestRuns;
   next: string | null;
 };
 
@@ -54,6 +56,7 @@ export type LookOnCard = Investigation & {
         noteLinks: Link[];
         report: string | null;
         ending: string[];
+        testRuns: SessionTestRuns;
       })
     | null; // null: not started
 };
@@ -275,27 +278,28 @@ export function roleNotStarted(
 }
 
 export function roleEnded(
-  { steps, reports }: CardStory,
-  { at, worker, sessionId, end, cost, report, ending, links, missing, next }: RoleEnd,
+  { steps, reports, testRuns: before }: CardStory,
+  { at, worker, sessionId, end, cost, report, ending, links, missing, testRuns, next }: RoleEnd,
 ): Partial<CardStory> {
   return {
     ...waitingFor(next),
     steps: [...steps, { at, text: end, cost }, ...missingSteps(at, missing)],
     reports: [...reports, { at, from: worker, sessionId, text: report, ending, links }],
+    testRuns: withTestRuns(before, testRuns),
   };
 }
 
 // The role that was looked at is still at work, so what is next stays. `verdict` must be redacted already: escaping its
 // markup can hide a secret.
 export function lookEnded(
-  { steps, notes, reports, investigations: before }: CardStory,
+  { steps, notes, reports, testRuns, investigations: before }: CardStory,
   look: LookOnCard,
-): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations'> {
+): Pick<CardStory, 'steps' | 'notes' | 'reports' | 'testRuns' | 'investigations'> {
   const { ticket, at, worker, quietMinutes, verdict, metOutage, session } = look;
   const investigations = withInvestigation(ticket, before, look);
   const cause = asPlainText(cutTo(LONGEST_ERROR, verdict.cause));
   const text = `The Investigator looked at ${worker}, quiet for ${minutesInWords(quietMinutes)}: ${verdict.result}, ${cause}`;
-  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, investigations };
+  if (session === null) return { steps: [...steps, plainStep(at, text)], notes, reports, testRuns, investigations };
   const { sessionId, endedAt, cost, note, noteLinks, report, ending, links, missing } = session;
   const investigator = `the Investigator, about ${worker}`;
   const step = { at: endedAt, text, cost };
@@ -306,6 +310,7 @@ export function lookEnded(
     steps: [...lookSteps, ...missingSteps(endedAt, missing)],
     notes: [...notes, { at, to: investigator, text: note, links: noteLinks }],
     reports: [...reports, { at: endedAt, from: investigator, sessionId, text: report, ending, links }],
+    testRuns: withTestRuns(testRuns, session.testRuns),
     investigations,
   };
 }

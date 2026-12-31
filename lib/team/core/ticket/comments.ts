@@ -4,11 +4,12 @@ import { sessionFigures } from '../../../time-cost.ts';
 import { oneLine } from '../../../watch/text.ts';
 import type { ContextSize } from '../context-size.ts';
 import { asPlainText } from '../markdown.ts';
-import { dateAndTime } from './date-and-time.ts';
+import { dateAndTime, timeOf } from './date-and-time.ts';
 import { fullMemoryText } from './full-memory.ts';
 import { partsThatFit, type Entry, type Passage } from './parts.ts';
 import { pieceLines } from './split-story.ts';
 import type { CardStory, Link, StepCost } from './story.ts';
+import { testRunLines } from './test-runs.ts';
 
 export type TicketComment = { heading: string; text: string };
 export type EndedFacts = {
@@ -41,10 +42,11 @@ const TIMES = 'Times are UTC; a time without a date is on the day the build star
 
 export function ticketComments(story: CardStory, room: number): TicketComment[] {
   const progress = story.progress.length === 0 ? [] : [progressSection(story)];
+  const testRuns = story.testRuns.length === 0 ? [] : [testRunsSection(story)];
   const investigations = story.investigations.length === 0 ? [] : [investigationsSection(story)];
   const fullMemory = story.fullMemory.length === 0 ? [] : [fullMemorySection(story)];
   const always = [statusSection(story), notesSection(story), reportsSection(story)];
-  return [...progress, ...always, ...investigations, ...fullMemory].flatMap((section) =>
+  return [...progress, ...always, ...testRuns, ...investigations, ...fullMemory].flatMap((section) =>
     sectionComments(section, story.startedAt, room),
   );
 }
@@ -204,6 +206,17 @@ function reportsSection({ startedAt, reports }: CardStory): Section {
   };
 }
 
+function testRunsSection({ startedAt, testRuns }: CardStory): Section {
+  return {
+    title: '🧪 **TEST RUNS**',
+    explanation: `Every test and gate that a role ran, from the log of its session. ${TIMES}`,
+    entries: testRuns.map((one) => {
+      const name = `${timeOf(one.at, startedAt)}, ${one.from}`;
+      return { ...blockEntry(name, testRunLines(one, startedAt).join('\n')), lead: `${name}:` };
+    }),
+  };
+}
+
 function investigationsSection({ investigations: [cardLine, ...looks] }: CardStory): Section {
   return {
     title: '🔎 **INVESTIGATIONS**',
@@ -267,10 +280,4 @@ function sectionComments({ title, explanation, entries }: Section, startedAt: nu
   const roomForBody = room - commentOf('', HIGHEST_PART_NUMBER).text.length;
   const bodies = entries.length === 0 ? ['None yet.'] : partsThatFit(entries, roomForBody);
   return bodies.map((body, index) => commentOf(body, index + 1));
-}
-
-function timeOf(at: number, startedAt: number): string {
-  const [startDay] = dateAndTime(startedAt).split(' ');
-  const [day, time] = dateAndTime(at).split(' ');
-  return day === startDay ? time : `${day} ${time}`;
 }

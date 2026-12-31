@@ -14,7 +14,12 @@ const AGAINST = {
   mustCover: ['C1', 'C2'],
   note: null,
 } as const satisfies Parameters<typeof readPlan>[1];
-const TASK_LINES = ['- Model: Sonnet — a new module', '- Files: lib/csv.ts', '- Tests: test/csv.test.ts'];
+const TASK_LINES = [
+  '- Model: Sonnet — a new module',
+  '- Files: lib/csv.ts',
+  '- Tests: test/csv.test.ts',
+  '- Proof: node --test test/csv.test.ts',
+];
 const TASK_1 = ['### Task 1: write it', ...TASK_LINES, '- Criteria: C1'].join('\n');
 const COVERS_BOTH = TASK_1.replace('C1', 'C1, C2');
 const HEADING = '## For the Tech writer';

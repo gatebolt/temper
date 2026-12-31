@@ -21,6 +21,7 @@ commit_plan <<'TEXT'
 - Model: Haiku — one small flag
 - Files: src/text.js, src/cli.js, test/text.test.js
 - Tests: test/text.test.js
+- Proof: node --test test/text.test.js
 - Criteria: C1, C2
 
 With --text the command texts the greeting to the front desk, and prints the number it was sent to.

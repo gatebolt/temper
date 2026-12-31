@@ -1,5 +1,6 @@
 import type { Piece } from '../decisions/pieces.ts';
 import type { FullMemory } from './full-memory.ts';
+import type { SessionTestRuns } from './test-runs.ts';
 
 export type Link = { name: string; url: string };
 export type StepCost = number | 'unknown' | 'none';
@@ -28,11 +29,13 @@ export type CardStory = {
   investigations: string[];
   // Oldest first. Empty until a memory was full.
   fullMemory: FullMemory[];
+  // One for each session that ran a test, or whose log can't be read. Empty until the first of them.
+  testRuns: SessionTestRuns[];
   // Of a split card only.
   pieces?: PieceOnCard[];
   subTickets?: StoryOfSubTickets;
 };
-export type Details = Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations' | 'fullMemory'>;
+export type Details = Pick<CardStory, 'steps' | 'notes' | 'reports' | 'investigations' | 'fullMemory' | 'testRuns'>;
 export type PieceOnCard = Pick<Piece, 'name' | 'state'> & { ticket: string };
 // By ticket. `roleOn`: the one that the last role to start works on, or null for the card itself.
 export type StoryOfSubTickets = { roleOn: string | null; details: Record<string, DetailsOfSubTicket> };
@@ -52,5 +55,6 @@ export function newStory(startedAt: number): CardStory {
     reports: [],
     investigations: [],
     fullMemory: [],
+    testRuns: [],
   };
 }

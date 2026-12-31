@@ -28,16 +28,18 @@ const NOBODY = 'name it in a task, or under "## For the Tech writer" when only d
 const DOCS_FOR_C2 = '## For the Tech writer\n\n- C2 — README.md — explain the export\n';
 
 const DESIGN = `## Files\n\n- ${CODE} — new — turns rows into CSV\n- ${TEST} — new — tests it`;
+const proofOf = (test) => test === 'none' ? null : `node --test ${test}`;
 const planText = ({ files = `${CODE}, ${TEST}`, tests = TEST, criteria = 'C1, C2' } = {}) => [
   '### Task 1: Export the rows',
   '- Model: Sonnet — an ordinary change',
   `- Files: ${files}`,
   `- Tests: ${tests}`,
+  `- Proof: ${proofOf(tests) ?? 'none'}`,
   `- Criteria: ${criteria}`,
 ].join('\n');
 const TASK = {
   n: 1, name: 'Export the rows', model: 'Sonnet', reason: 'an ordinary change',
-  files: [CODE, TEST], tests: [TEST], criteria: ['C1', 'C2'],
+  files: [CODE, TEST], tests: [TEST], proof: proofOf(TEST), criteria: ['C1', 'C2'],
 };
 
 const bash = (command) => ({ bash: command });
@@ -544,7 +546,7 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
   test('may have a task without tests on a Chore', async () => {
     const { result, plan } = await playPlan(cardAtWork(), planText({ tests: 'none' }), [A_CHORE]);
     assert.equal(result.kind, 'accepted', JSON.stringify(result));
-    assert.deepEqual(plan, planWith([{ ...TASK, tests: [] }]));
+    assert.deepEqual(plan, planWith([{ ...TASK, tests: [], proof: null }]));
   });
 
   test('may not leave every task without tests on an Improvement', async () => {
@@ -556,7 +558,7 @@ describe("the Tech lead's plan", { concurrency: 4 }, () => {
 
 test("the Engineer's failed test must be one that the plan names", async () => {
   const t = cardAtWork();
-  const plan = [{ ...TASK, tests: ['test/rows.test.ts'] }];
+  const plan = [{ ...TASK, tests: ['test/rows.test.ts'], proof: proofOf('test/rows.test.ts') }];
   const { result } = await play(t, ENGINEER, { plan });
   assert.equal(result.kind, 'refused');
   assert.match(result.refused, /test\/rows\.test\.ts/);
@@ -565,7 +567,7 @@ test("the Engineer's failed test must be one that the plan names", async () => {
 describe('the Engineer of the second task', { concurrency: 4 }, () => {
   const SECOND_CODE = 'lib/export/rows.ts';
   const SECOND_TEST = 'test/rows.test.ts';
-  const plan = [TASK, { ...TASK, n: 2, files: [SECOND_CODE, SECOND_TEST], tests: [SECOND_TEST] }];
+  const plan = [TASK, { ...TASK, n: 2, files: [SECOND_CODE, SECOND_TEST], tests: [SECOND_TEST], proof: proofOf(SECOND_TEST) }];
   const step = nextStep({ ...PLANNED, plan: planWith(plan), events: [...BUILT, roundBy('reviewer', 1)] });
   const engineerWith = (code, testFile) => (order) => [
     ...loadSkills('engineer'), ...testFirst(code, testFile),
@@ -589,7 +591,7 @@ describe('the Engineer of the second task', { concurrency: 4 }, () => {
 
 describe('the Engineer of a fix for the whole card', { concurrency: 2 }, () => {
   const SECOND_TEST = 'test/rows.test.ts';
-  const twoTasks = [TASK, { ...TASK, n: 2, tests: [SECOND_TEST] }];
+  const twoTasks = [TASK, { ...TASK, n: 2, tests: [SECOND_TEST], proof: proofOf(SECOND_TEST) }];
   const step = { ...ENGINEER, task: 'card' };
   const engineerWith = (testFile) => (order) => [
     ...loadSkills('engineer'), ...testFirst(CODE, testFile),
@@ -636,11 +638,11 @@ const neededFrom = (role) => ({
 const ROWS = 'lib/rows.ts';
 const ROWS_TEST = 'test/rows.test.ts';
 const SECOND_TASK = {
-  ...TASK, n: 2, name: 'Write the rows', files: [ROWS, ROWS_TEST], tests: [ROWS_TEST], criteria: ['C2'],
+  ...TASK, n: 2, name: 'Write the rows', files: [ROWS, ROWS_TEST], tests: [ROWS_TEST], proof: proofOf(ROWS_TEST), criteria: ['C2'],
 };
-const planOf = (...tasks) => tasks.map(({ n, name, model, reason, files, tests, criteria }) => [
+const planOf = (...tasks) => tasks.map(({ n, name, model, reason, files, tests, proof, criteria }) => [
   `### Task ${n}: ${name}`, `- Model: ${model} — ${reason}`, `- Files: ${files.join(', ')}`,
-  `- Tests: ${tests.join(', ')}`, `- Criteria: ${criteria.join(', ')}`,
+  `- Tests: ${tests.join(', ')}`, `- Proof: ${proof}`, `- Criteria: ${criteria.join(', ')}`,
 ].join('\n')).join('\n\n');
 const review = (task, ...findings) => {
   const round = roundBy('reviewer', task);
@@ -782,7 +784,7 @@ describe('a report that splits a full task', { concurrency: 3 }, () => {
 });
 
 describe('a round on a task that the plan gives no tests', { concurrency: 2 }, () => {
-  const WITHOUT_TESTS = [{ ...TASK, files: [CODE], tests: [] }];
+  const WITHOUT_TESTS = [{ ...TASK, files: [CODE], tests: [], proof: null }];
   const stepOn = (plan, events) => nextStep({ plan: planWith(plan), events });
   const reasonsOf = ({ order }) => order.invocation.retryNotes.map(({ reason }) => reason);
   const REASON = 'no-failing-test:\n- the whole round — it only changes the setup';
