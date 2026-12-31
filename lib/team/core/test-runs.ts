@@ -15,12 +15,17 @@ export type TestRun = {
   result: 'passed' | 'failed' | 'timed-out' | 'no-result';
   isHidden: boolean;
 };
-type Known = {
+export type KnownTests = {
   testFiles: readonly string[];
   proofCommands: readonly string[];
   gates: readonly string[];
+  reportCommands: readonly string[];
   worktree: string;
 };
+// `isComplete`: every command could be followed, so no test run is missing for that reason.
+export type FoundTestRuns = { runs: TestRun[]; isComplete: boolean };
+type Parts = readonly (readonly string[])[];
+type Followed<T> = { found: T[]; isComplete: boolean };
 
 // Naming a test file proves no test run for these, nor for a package script of the same name.
 const HANDLES_FILES_WITHOUT_RUNNING_THEM = new Set(
@@ -32,31 +37,52 @@ const HANDLES_FILES_WITHOUT_RUNNING_THEM = new Set(
   ].flatMap((programs) => programs.split(' ')),
 );
 
-export function testRunsIn(commands: readonly LoggedCommand[], known: Known): TestRun[] {
-  const isTestRun = testRunRule(known);
-  return inStartOrder(commands.filter(({ command }) => isTestRun(command)).map(asTestRun));
-}
-
-function testRunRule({ testFiles, proofCommands, gates, worktree }: Known): (command: string) => boolean {
-  const written = [...proofCommands, ...gates].map(withoutFolders);
-  return (command) => {
-    const started = startedCommands(command);
-    return (
-      runsATest(command) ||
-      written.some((parts) => startsAllInOrder(started, parts)) ||
-      started.some((one) => mayRunItsFiles(one) && testFilesIn(one.words.join(' '), testFiles, worktree).length > 0)
-    );
+export function testRunsIn(commands: readonly LoggedCommand[], known: KnownTests): FoundTestRuns {
+  const { proofCommands, gates, reportCommands } = known;
+  const planned = followEach([...proofCommands, ...gates], withoutFolders);
+  const reported = followEach(reportCommands, (command) => (mayBeATest(command) ? withoutFolders(command) : []));
+  const written = [...planned.found, ...reported.found];
+  const logged = followEach(commands, (one) => (isTestRun(one.command, written, known) ? [asTestRun(one)] : []));
+  return {
+    runs: inStartOrder(logged.found.flat()),
+    isComplete: [planned, reported, logged].every(({ isComplete }) => isComplete),
   };
 }
 
+// A command can be nested too deeply to follow, and must not hide the others.
+function followEach<From, To>(all: readonly From[], follow: (one: From) => To): Followed<To> {
+  const found = all.flatMap((one): { result: To }[] => {
+    try {
+      return [{ result: follow(one) }];
+    } catch {
+      return [];
+    }
+  });
+  return { found: found.map(({ result }) => result), isComplete: found.length === all.length };
+}
+
+function isTestRun(command: string, written: readonly Parts[], { testFiles, worktree }: KnownTests): boolean {
+  const started = startedCommands(command);
+  return (
+    runsATest(command) ||
+    written.some((parts) => startsAllInOrder(started, parts)) ||
+    started.some((one) => mayRunItsFiles(one) && testFilesIn(one.words.join(' '), testFiles, worktree).length > 0)
+  );
+}
+
+// A report also names commands that only show something.
+function mayBeATest(command: string): boolean {
+  return startedCommands(command).some((one) => one.program !== 'cd' && mayRunItsFiles(one));
+}
+
 // The folder doesn't count: a call starts in the folder an earlier `cd` went to, which its text does not name.
-function withoutFolders(written: string): (readonly string[])[] {
+function withoutFolders(written: string): Parts {
   return simpleCommandsIn(written)
     .filter(([program]) => program !== 'cd')
     .map(inOneSpelling);
 }
 
-function startsAllInOrder(started: readonly StartedCommand[], parts: readonly (readonly string[])[]): boolean {
+function startsAllInOrder(started: readonly StartedCommand[], parts: Parts): boolean {
   const missing = [...parts];
   for (const { words } of started) {
     if (missing.length && beginsWith(inOneSpelling(words), missing[0])) missing.shift();

@@ -7,7 +7,7 @@ export type SessionTestRuns = {
   from: string;
   sessionId: string;
   runs: TestRun[];
-  problem: string | null; // why its log can't be read
+  problem: string | null; // what of it can't be read, in full sentences
 };
 
 const LONGEST_COMMAND = 300;
@@ -20,7 +20,7 @@ const RESULT_IN_WORDS: Record<TestRun['result'], string> = {
 };
 const RESULT_WIDTH = Math.max(...Object.values(RESULT_IN_WORDS).map((words) => words.length));
 const GAP = '  ';
-const HIDDEN = `${GAP}(doesn't count: a pipe, ; or line break can hide its result)`;
+const HIDDEN = `${GAP}(a pipe, ; or line break can hide its result)`;
 // They can break a line, or show its words in another order.
 const CONTROL_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
@@ -32,12 +32,12 @@ export function withTestRuns(before: readonly SessionTestRuns[], one: SessionTes
 
 // The commands must be redacted already: a secret that is cut, or put on one line, is no longer recognised.
 export function testRunLines({ runs, problem }: SessionTestRuns, startedAt: number): string[] {
-  if (problem !== null) return [`The log of this session can't be read: ${problem}`];
-  return runs.map(({ at, command, result, isHidden }) => {
+  const lines = runs.map(({ at, command, result, isHidden }) => {
     const time = at === null ? NO_TIME : timeOf(at, startedAt);
     const columns = [time, RESULT_IN_WORDS[result].padEnd(RESULT_WIDTH), commandInWords(command)];
     return `${columns.join(GAP)}${isHidden ? HIDDEN : ''}`;
   });
+  return problem === null ? lines : [...lines, problem];
 }
 
 function commandInWords(command: string): string {

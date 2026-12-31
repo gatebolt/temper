@@ -5,7 +5,7 @@ import type { Plan, PlanTask } from './core/plan.ts';
 import { readProofItem } from './core/proof.ts';
 import { commandsRunFor } from './core/qa-lines.ts';
 import { ROLE_SPECS } from './core/role-table.ts';
-import { testRunsIn } from './core/test-runs.ts';
+import { testRunsIn, type KnownTests } from './core/test-runs.ts';
 import type { SessionTestRuns } from './core/ticket/test-runs.ts';
 import type { TaskRef } from './core/types.ts';
 import { roleSessionFiles } from './role-command.ts';
@@ -23,11 +23,13 @@ type EndedSession = {
 };
 type Outcome = Pick<SessionTestRuns, 'runs' | 'problem'>;
 
-// The keys that a role gets depend on its card and note, and its examples have all of them.
+const SOME_UNREAD = "Some commands can't be read, so a test run may be missing.";
+// The keys that a role gets depend on its card and note, and its examples have all of them. A key that also takes
+// locations holds evidence, which is no test.
 const PROOF_KEYS = new Set(
   Object.values(ROLE_SPECS)
     .flatMap(({ keys, examples }) => examples.flatMap(({ facts }) => keys(facts)))
-    .filter(({ proof }) => proof !== undefined)
+    .filter(({ proof, allowsLocations = false }) => proof !== undefined && !allowsLocations)
     .map(({ key }) => key),
 );
 
@@ -43,17 +45,13 @@ export function tasksOfRole(plan: Plan | null, task: TaskRef): readonly PlanTask
 }
 
 function outcomeOf(options: ResultOptions, session: EndedSession): Outcome {
-  let commands: Parameters<typeof testRunsIn>[0];
   try {
     if (ranNoCommand(options, session.sessionId)) return { runs: [], problem: null };
-    commands = readSessionLog(homeOf(options), session.sessionId, options.env).commands;
+    const { commands } = readSessionLog(homeOf(options), session.sessionId, options.env);
+    const { runs, isComplete } = testRunsIn(commands, knownOf(session));
+    return { runs, problem: isComplete ? null : SOME_UNREAD };
   } catch (err) {
-    return { runs: [], problem: reasonOf(err, options) };
-  }
-  try {
-    return { runs: testRunsIn(commands, knownOf(session)), problem: null };
-  } catch (err) {
-    return { runs: [], problem: `its test runs can't be read: ${reasonOf(err, options)}` };
+    return { runs: [], problem: `The log of this session can't be read: ${reasonOf(err, options)}.` };
   }
 }
 
@@ -65,18 +63,18 @@ function ranNoCommand(options: ResultOptions, sessionId: string): boolean {
   return !hasLog && !existsSync(roleSessionFiles(options, sessionId).snapshots);
 }
 
-function knownOf({ worktree, gates, tasks, report }: EndedSession): Parameters<typeof testRunsIn>[1] {
-  const planned = tasks.map(({ proof }) => proof).filter((proof) => proof !== null);
+function knownOf({ worktree, gates, tasks, report }: EndedSession): KnownTests {
   return {
     testFiles: tasks.flatMap(({ tests }) => tests),
-    proofCommands: [...planned, ...(report === null ? [] : proofCommandsIn(report))],
+    proofCommands: tasks.map(({ proof }) => proof).filter((proof) => proof !== null),
     gates,
+    reportCommands: report === null ? [] : commandsInReport(report),
     worktree,
   };
 }
 
 // Of a refused report too, so nothing in it is taken to be right.
-function proofCommandsIn(report: string): string[] {
+function commandsInReport(report: string): string[] {
   const lines = readLines(report);
   if ('refused' in lines) return [];
   const proof = Object.entries(lines.fields).filter(([key]) => PROOF_KEYS.has(key));

@@ -1302,9 +1302,15 @@ temper keeps six comments on the card and edits them in place:
   A report that temper can't accept has the line `report not accepted: <why>`.
 - **TEST RUNS** is there from the first test on. It lists every test that a role ran, with its
   time, result and command, from the log of its session: test tools and scripts, the task's test
-  files, the proof commands, the gates and what QA's report says it ran. A run whose result was
-  hidden, as by a pipe, is marked. A test inside another command, such as `docker compose exec` or
-  a script that hides it, is missed unless it names a test file or is one of those commands.
+  files, the proof commands, the gates and what QA's report says it ran, except commands that only
+  read or handle files. A run whose result can be hidden is marked
+  `(a pipe, ; or line break can hide its result)`. When a log or some of its commands can't be
+  read, the list says so. It has three known gaps:
+  - A test inside another command, such as `docker compose exec` or a script that hides it, is
+    missed unless it names a test file or is one of the commands above.
+  - A QA that is cut off when temper stops has no report, so a wrapped command such as
+    `docker compose run` isn't listed for it, unless it names a test file.
+  - A look of the Investigator that was running when temper was killed has no entry.
 - **INVESTIGATIONS** is there from the first [look at a quiet role](#budgets) on: for each
   look, what the Investigator found, with its evidence, and what temper did.
 

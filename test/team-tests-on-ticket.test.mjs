@@ -23,7 +23,7 @@ after(closeBuildRigs);
 const SESSION = '0b7c6a52-6b1e-4f0e-9c55-1f0f3a1b2c3d';
 const STARTED = Date.UTC(2026, 11, 29, 9, 0);
 const TWO_LINES = 'first-half\nsecond-half';
-const DOES_NOT_COUNT = "  (doesn't count: a pipe, ; or line break can hide its result)";
+const MAY_HIDE = '  (a pipe, ; or line break can hide its result)';
 
 const call = (command, n) => [
   { type: 'assistant', timestamp: '2026-12-29T09:05:00.000Z',
@@ -70,17 +70,24 @@ describe('the test runs of a session', () => {
   });
 
   test('hold what QA ran for each criterion or step, but not what it only looked at', () => {
-    const log = logOfCommands('make up', 'docker compose run --rm e2e', 'bin/links stats', 'ls shots');
+    const log = logOfCommands('make up', 'docker compose run --rm e2e', 'bin/links stats', 'cat clicks.txt', 'ls shots');
     const written = ['from: qa', 'to: watcher', 'about: the whole card, round 1', 'summary: Ran the test.', 'result: pass', 'criteria:',
-      '- J1.1 pass — ran `docker compose run --rm e2e`, `bin/links stats` — saw `3 passed`',
+      '- J1.1 pass — ran `docker compose run --rm e2e`, `bin/links stats`, `cat clicks.txt` — saw `3 passed`',
       '- J1.2 pass — looked at `ls shots` — saw a list', 'done'].join('\n');
     assert.deepEqual(commandsOf(runsIn(log, { report: written })), ['docker compose run --rm e2e', 'bin/links stats']);
+  });
+
+  test('do not hold what a report gives as evidence, unless it is a test anyway', () => {
+    const log = logOfCommands('git log --oneline -1', 'make evidence', 'make red', 'npm test');
+    const written = reportWith('reproduce: make red — it fails', 'evidence:', '- git log --oneline -1 — one commit',
+      '- make evidence — it is there', '- npm test — 1 fail', '- README.md:1 — the title');
+    assert.deepEqual(commandsOf(runsIn(log, { report: written })), ['make red', 'npm test']);
   });
 
   test('have every secret taken out before a command is cut or put on one line', () => {
     const one = runsIn(logOfCommands(`npm test -- ${TWO_LINES}`, `npm test -- ${'x'.repeat(290)}${SECRET}`));
     const [first, second] = testRunLines(one, STARTED);
-    assert.equal(first, `09:05  passed     npm test -- ***${DOES_NOT_COUNT}`);
+    assert.equal(first, `09:05  passed     npm test -- ***${MAY_HIDE}`);
     assert.doesNotMatch(JSON.stringify(one) + second, /half|hunter/);
   });
 
@@ -89,9 +96,9 @@ describe('the test runs of a session', () => {
   });
 
   for (const [what, log, options, problem] of [
-    ['is gone, though it ran a command', null, { hasSnapshots: true }, /^no log for session/],
-    ['is empty', '', {}, /has no readable line/],
-    ['is damaged', 'not json\n{}\n', {}, /is not a JSON object/],
+    ['is gone, though it ran a command', null, { hasSnapshots: true }, /^The log of this session can't be read: no log for session .*\.$/],
+    ['is empty', '', {}, /^The log of this session can't be read: .* has no readable line\.$/],
+    ['is damaged', 'not json\n{}\n', {}, /^The log of this session can't be read: .* is not a JSON object\.$/],
   ]) {
     test(`say why its log can't be read when it ${what}`, () => {
       const one = runsIn(log, options);
@@ -100,10 +107,10 @@ describe('the test runs of a session', () => {
     });
   }
 
-  test("say that they can't be read when a command is too deeply nested to follow", () => {
+  test('are listed beside one command that is too deeply nested to follow, and say so', () => {
     const one = runsIn(logOfCommands(RUN_TEST, `${'npx '.repeat(20_000)}npm test`));
-    assert.deepEqual(one.runs, []);
-    assert.match(one.problem, /^its test runs can't be read: /);
+    assert.deepEqual(one.runs.map(({ command }) => command), [RUN_TEST]);
+    assert.equal(one.problem, "Some commands can't be read, so a test run may be missing.");
   });
 
   test('are looked for by the one task of a role, or by all of them for the whole card', () => {
@@ -128,6 +135,12 @@ function listed(t) {
 const failed = (command) => `failed     ${command}`;
 const passed = (command) => `passed     ${command}`;
 const secondTryStarts = (t) => t.pollUntil(() => rolesThatRan(t).filter((who) => who === 'engineer 1').length === 2, 'the second try');
+
+// An action that a session does after its runs, so that a test can wait until they are in its log.
+function markerOfRuns() {
+  const file = join(tempDir('temper-ran-all-'), 'ran-all');
+  return { ranAll: { sh: `touch '${file}'` }, untilRanAll: (t) => t.pollUntil(() => existsSync(file), 'the role to run them all') };
+}
 
 describe('the ticket lists the test runs', { concurrency: 3 }, () => {
   test('of every role of a whole Story, each once though Kaneo refuses a write, and without secrets', async () => {
@@ -157,36 +170,37 @@ describe('the ticket lists the test runs', { concurrency: 3 }, () => {
   test('of a try whose report was refused for its proof command, and of the second try', async () => {
     const [writeTest, runTest, writeCode, , commitIt] = GOOD_WORK['engineer 1'];
     const refused = report(0, [TEST, TEST], [`node --test ${TEST} — 3 pass`, `${COMPOSE} — 1 pass`]);
+    const { ranAll, untilRanAll } = markerOfRuns();
     const t = await claimed({ work: { 'engineer 1': [
       session(writeTest, runTest, writeCode, bash(COMPOSE), commitIt, refused),
-      session(bash(RUN_TEST), HANG),
+      [...SKILLS, bash(RUN_TEST), ranAll, HANG],
     ] } });
-    await secondTryStarts(t);
+    await untilRanAll(t);
     assert.match(t.comment('REPORTS'), /^report not accepted: .*a proof command must show its own result/m);
-    assert.deepEqual(listed(t), [[ENGINEER, failed(RUN_TEST), `${passed(COMPOSE)}${DOES_NOT_COUNT}`]]);
+    assert.deepEqual(listed(t), [[ENGINEER, failed(RUN_TEST), `${passed(COMPOSE)}${MAY_HIDE}`]]);
     await t.build.stop(t.ctx, 'The watcher was told to stop.');
-    assert.deepEqual(listed(t).map(([who]) => who), [ENGINEER, SECOND_TRY]);
+    assert.deepEqual(listed(t).slice(1), [[SECOND_TRY, passed(RUN_TEST)]]);
   });
 
-  test('of a role that crashes', async () => {
-    const t = await claimed({ work: { 'engineer 1': [[...SKILLS, bash(RUN_TEST), CRASHES], [HANG]] } });
+  test('of a role that crashes, also one that is a test only because the plan names its file', async () => {
+    const onlyByPlan = `make check-a ${TEST}`;
+    const t = await claimed({ work: { 'engineer 1': [[...SKILLS, bash(RUN_TEST), bash(onlyByPlan), CRASHES], [HANG]] } });
     await secondTryStarts(t);
-    assert.deepEqual(listed(t), [[ENGINEER, failed(RUN_TEST)]]);
+    assert.deepEqual(listed(t), [[ENGINEER, failed(RUN_TEST), failed(onlyByPlan)]]);
   });
 
   test("or says that a log can't be read, and the card goes on to its second try and its end", async () => {
     const t = await claimed({ work: { 'engineer 1': [[DAMAGED, CRASHES], [DAMAGED, DONE]] } });
     await assertStopped(t, /could not check its report/);
-    const unread = "The log of this session can't be read: the session's log has a line that is not a JSON object";
+    const unread = "The log of this session can't be read: the session's log has a line that is not a JSON object.";
     assert.deepEqual(listed(t), [[ENGINEER, unread], [SECOND_TRY, unread]]);
   });
 
-  test('of a look by the Investigator', async () => {
-    const { t } = await quietArchitect([bash(RUN_TEST), ...SAYS_WORKING]);
+  test('of a look by the Investigator, with a gate and without its evidence', async () => {
+    const { t } = await quietArchitect([bash(RUN_TEST), bash(GATE), ...SAYS_WORKING]);
     pass(t, 15);
     await untilLookOnCard(t);
-    const [[who, first], ...others] = listed(t);
-    assert.deepEqual([who, first, others], ['the Investigator, about the Architect', failed(RUN_TEST), []]);
+    assert.deepEqual(listed(t), [['the Investigator, about the Architect', failed(RUN_TEST), passed(GATE)]]);
   });
 });
 
@@ -196,10 +210,10 @@ describe('an Engineer that was cut off when temper stopped has its test runs lis
 
   // As when temper alone is killed, once the Engineer has run a test, the proof command and a gate.
   async function restarted(change) {
-    const reached = join(tempDir('temper-cut-off-'), 'ran-all');
+    const { ranAll, untilRanAll } = markerOfRuns();
     const runs = [RUN_TEST, ONLY_IN_PLAN, GATE].map(bash);
-    const t = await claimed({ work: { 'engineer 1': [...runs, { sh: `touch '${reached}'` }, HANG] } });
-    await t.pollUntil(() => existsSync(reached), 'the Engineer to run them');
+    const t = await claimed({ work: { 'engineer 1': [...runs, ranAll, HANG] } });
+    await untilRanAll(t);
     change(t);
     t.ctx.host.fetch();
     const { build } = t;

@@ -15,6 +15,7 @@ import type { Now } from './core/ticket/progress.ts';
 import { storyOfRole, whereRoleWorks } from './core/ticket/split-story.ts';
 import { missingSteps, roleEnded, temperStopped, type RoleEnd } from './core/ticket/story-changes.ts';
 import { newStory, type CardStory, type Link } from './core/ticket/story.ts';
+import { withTestRuns, type SessionTestRuns } from './core/ticket/test-runs.ts';
 import type { TaskRef } from './core/types.ts';
 import { keepLog } from './local-files.ts';
 import type { OnBase } from './on-base.ts';
@@ -96,7 +97,7 @@ function unlessUnread<T>(read: () => T): T | null {
   }
 }
 
-// Gives what the card is told of it: nothing when it has the log already, or when this machine has none.
+// Gives what the card is told of it: nothing when it has the log already, or when this machine knows nothing of the session.
 export async function attachLogOfCutOffRole(
   o: CycleOptions,
   ctx: Ctx,
@@ -109,19 +110,21 @@ export async function attachLogOfCutOffRole(
   const { reports } = storyOfRole(story);
   if (sessionId === undefined || hasLogOf(reports, sessionId)) return {};
   const session = { ticket: card.ticket, sessionId };
-  if (keepLog(o, session) === null) return {};
+  // The test runs of a role that ended came with its report. Kaneo did not answer then, so its log is missing.
+  const isReported = reports.some((report) => report.sessionId === sessionId);
+  const worker = workerAtWork(now);
+  const at = o.now();
+  const readTestRuns = () => sessionTestRuns(o, { sessionId, from: worker, at, report: null, ...known });
+  if (keepLog(o, session) === null) return isReported ? {} : withUnreadTestRuns(story, readTestRuns());
   const { links, missing } = redactedAll(await sessionFiles(o, ctx.board, card).attachLog(session), o);
   const stops = temperStopped('and the card waits for you');
-  // Kaneo did not answer when the role ended, so its entry has no log. It came with the test runs.
-  if (reports.some((report) => report.sessionId === sessionId)) {
+  if (isReported) {
     const withLog = whereRoleWorks(story, (before) => ({
       ...withLinks(before, sessionId, links),
       steps: [...before.steps, ...missingSteps(o.now(), missing)],
     }));
     return { ...withLog, ...stops };
   }
-  const worker = workerAtWork(now);
-  const at = o.now();
   const roleEnd: RoleEnd = {
     at,
     worker,
@@ -132,10 +135,16 @@ export async function attachLogOfCutOffRole(
     ending: [CUT_OFF],
     links,
     missing,
-    testRuns: sessionTestRuns(o, { sessionId, from: worker, at, report: null, ...known }),
+    testRuns: readTestRuns(),
     next: null,
   };
   return { ...whereRoleWorks(story, (before) => roleEnded(before, roleEnd)), ...stops };
+}
+
+// Nothing when this machine has no trace of a command of the session.
+function withUnreadTestRuns(story: CardStory, unread: SessionTestRuns): Partial<CardStory> {
+  if (unread.problem === null) return {};
+  return whereRoleWorks(story, ({ testRuns }) => ({ testRuns: withTestRuns(testRuns, unread) }));
 }
 
 function withLinks({ reports }: CardStory, sessionId: string, links: readonly Link[]): Pick<CardStory, 'reports'> {

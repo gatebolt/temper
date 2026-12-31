@@ -119,7 +119,12 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
     testRun('make check-a', { at: null }),
     testRun('npm test', { at: at(0, 5, 24) }),
   ];
-  const check = sessionRuns([], { at: at(0, 9, 24), from: 'the Check', sessionId: 'b', problem: 'it is empty' });
+  const check = sessionRuns([], {
+    at: at(0, 9, 24),
+    from: 'the Check',
+    sessionId: 'b',
+    problem: "The log of this session can't be read: it is empty.",
+  });
   assert.equal(
     onlyText('TEST RUNS', storyWith({ testRuns: [sessionRuns(runs, { at: at(18, 5) }), check] })),
     [
@@ -129,7 +134,7 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
       '18:05, the Engineer (task 1):',
       '```text',
       '17:26  failed     docker compose run --rm e2e vitest run src/a.test.ts',
-      "17:58  passed     npm test | tail -5  (doesn't count: a pipe, ; or line break can hide its result)",
+      '17:58  passed     npm test | tail -5  (a pipe, ; or line break can hide its result)',
       '18:02  no result  npm test',
       '18:03  timed out  timeout 60 npm test',
       '--:--  passed     make check-a',
@@ -138,10 +143,15 @@ test('TEST RUNS gives each run of each session, with its time, result and comman
       '',
       '2026-12-24 00:09, the Check:',
       '```text',
-      "The log of this session can't be read: it is empty",
+      "The log of this session can't be read: it is empty.",
       '```',
     ].join('\n'),
   );
+});
+
+test('the problem of a session stands under the runs that could be read', () => {
+  const one = sessionRuns([testRun('npm test')], { problem: 'Some commands could not be read.' });
+  assert.deepEqual(testRunLines(one, STARTED_AT), ['10:05  passed     npm test', 'Some commands could not be read.']);
 });
 
 test('a test command is one line, whatever is in it', () => {

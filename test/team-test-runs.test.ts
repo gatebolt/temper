@@ -7,6 +7,7 @@ const KNOWN = {
   testFiles: ['test/a.test.ts'],
   proofCommands: ['make check-a'],
   gates: ['pnpm typecheck'],
+  reportCommands: [] as string[],
   worktree: '/work/repo',
 };
 
@@ -18,7 +19,7 @@ const logged = (command: string, startedAt: number | null = null, exit: LoggedEx
   backgroundEndedAt: null,
 });
 const runsOf = (command: string, known: Partial<typeof KNOWN> = {}) =>
-  testRunsIn([logged(command)], { ...KNOWN, ...known });
+  testRunsIn([logged(command)], { ...KNOWN, ...known }).runs;
 
 const LISTED = [
   'npm test',
@@ -142,6 +143,45 @@ test('a proof command or gate that starts nothing, or cannot be parsed, matches 
   assert.deepEqual(runsOf('ls', { proofCommands: ['', 'cd web'], gates: ['echo "it is'] }), []);
 });
 
+for (const command of ['sh e2e.sh', 'docker compose run --rm e2e', 'cat clicks.txt | sh check.sh']) {
+  test(`a command that a report names is a test run: ${command}`, () => {
+    assert.equal(runsOf(command, { reportCommands: [command] }).length, 1);
+    assert.deepEqual(runsOf(command), []);
+  });
+}
+
+for (const command of [
+  'cat clicks.txt',
+  'cd out && ls -l | head -3',
+  'bash -c "cat clicks.txt"',
+  'node --check a.js',
+]) {
+  test(`a command that only reads or handles files is no test run because a report names it: ${command}`, () => {
+    assert.deepEqual(runsOf(command, { reportCommands: [command] }), []);
+    assert.equal(runsOf(command, { gates: [command] }).length, 1);
+  });
+}
+
+const TOO_DEEP = ['$('.repeat(20_000) + 'npm test' + ')'.repeat(20_000), 'npx '.repeat(20_000) + 'npm test'];
+for (const command of TOO_DEEP) {
+  test(`a command that can't be followed hides no other run, and is told: ${command.slice(0, 8)}`, () => {
+    const { runs, isComplete } = testRunsIn([logged(command), logged('npm test')], KNOWN);
+    assert.deepEqual([runs.map((run) => run.command), isComplete], [['npm test'], false]);
+  });
+}
+
+for (const key of ['proofCommands', 'gates', 'reportCommands'] as const) {
+  test(`one of the ${key} that can't be followed hides no other, and is told`, () => {
+    const known = { ...KNOWN, [key]: [TOO_DEEP[0], 'make last'] };
+    const { runs, isComplete } = testRunsIn([logged('make last'), logged('npm test')], known);
+    assert.deepEqual([runs.map((run) => run.command), isComplete], [['make last', 'npm test'], false]);
+  });
+}
+
+test('nothing is told when every command could be followed', () => {
+  assert.equal(testRunsIn([logged('git status'), logged('npm test')], KNOWN).isComplete, true);
+});
+
 const RESULTS: [LoggedExit, string][] = [
   ['passed', 'passed'],
   ['failed', 'failed'],
@@ -151,7 +191,7 @@ const RESULTS: [LoggedExit, string][] = [
 ];
 for (const [exit, result] of RESULTS) {
   test(`a run whose command is ${exit} has the result ${result}`, () => {
-    assert.deepEqual(testRunsIn([logged('npm test', 5, exit)], KNOWN), [
+    assert.deepEqual(testRunsIn([logged('npm test', 5, exit)], KNOWN).runs, [
       { at: 5, command: 'npm test', result, isHidden: false },
     ]);
   });
@@ -162,7 +202,7 @@ test('a run is hidden when its command hides the result', () => {
   assert.equal(runsOf('npm test 2>&1')[0].isHidden, false);
 });
 
-const order = (...commands: LoggedCommand[]) => testRunsIn(commands, KNOWN).map(({ command }) => command);
+const order = (...commands: LoggedCommand[]) => testRunsIn(commands, KNOWN).runs.map(({ command }) => command);
 
 test("a helper's runs stand among the session's by when they started", () => {
   assert.deepEqual(order(logged('npm test a', 10), logged('npm test b', 30), logged('npm test helper', 20)), [
