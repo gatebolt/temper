@@ -208,6 +208,23 @@ Worktree `.claude/worktrees/test-projects`, branch `feat/TEMPER-110-test-project
 
 ## Where it stands
 
+**2026-12-31, after session 6:** tasks 7 to 10 of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 7** (task 11: the README and the commands' texts, `live-test-2.md` and its scripts).
+
+- **Task 9** was built as 9a (Bug cards, tries, the end of a run) and 9b (the Tech lead's look). The corrected design is in `design-corrections.md`, "Task 9". temper makes the second Bug card at once, and the look is that card's first step.
+- **Task 10** was built as 10a (the Tech lead's look at a comment, a run of its own) and 10b (comments, replies, late tickets). See `design-corrections.md`, "Task 10".
+- **Differences from those designs** are in the ledger, and in the reports `task-9a`, `9b`, `10a` and `10b` in `.superpowers/sdd/plan/`. The main ones: only the user's own words count as a quote (lines behind `> ` and answers); a comment that the team had only seen or taken before a small pull request was merged becomes a ticket; the last pull request is made ready only when the poll dealt with all comments; the first reply has the mark `made`.
+- **For task 11:**
+  - "What task 11 can count on" at the end of the design of task 10 names the functions whose texts the README must show.
+  - Wrong in the README now: minor findings 82 and 86 (a QA card that goes to Blocked for the user to test, and "the Investigator works before all of these"), "temper doesn't read comments on it yet", and "After a card of yours it doesn't". `commands/project.md` still says that temper can't run a QA card.
+- **For the live test:**
+  - How Kaneo shows a run's table in a comment, and the quoted code block of a comment's ticket. **After the user has edited that card in Kaneo's editor, the `> ` must still be there:** without it a true quote is refused.
+  - Two tests that fail from one cause: the second Bug card may ask the user.
+  - A clear comment, a vague one with an answer, "Thanks!", and one on a merged small pull request. The order in which Kaneo gives two `type:` labels.
+  - Checked already on the real GitHub: the list of closed pull requests filters by the base, and gives `merged_at` and `updated_at`.
+- **Evals for the final session, none run with Claude yet:** QA's six (`qa-pass`, `qa-fail`, `qa-broken-docs`, `qa-long-run`, `qa-result-not-seen`, `qa-e2e-card`); the Tech lead's four new ones (`tech-lead-fix-did-not-help`, `tech-lead-clear-comment`, `tech-lead-vague-comment`, `tech-lead-two-meanings`) **and all its older ones**, as its brief was shortened twice.
+- **Minor findings:** 58 to 105 wait for the whole-branch review; 102 comes first.
+- **CI:** 109 test jobs, fitted over two runs with `fit/two-runs.mjs`. CI's build stops at the first type error, so run `pnpm typecheck` before each push.
+
 **2026-12-31, after session 5:** tasks 7 and 8 of pull request 2 are built and reviewed (draft pull request https://github.com/gatebolt/temper/pull/84). **Next: session 6** (tasks 9 and 10, each starting with the attack on its design).
 
 - **Before task 7:** `lib/land.ts` is split (130 lines; `clone-worktrees`, `pr-line`, `push-ticket`, `land-gates`, `land-run`, `not-landed` beside it), and names that said main for any base say base (`gatesOnBase` and so on).
@@ -579,7 +596,7 @@ test('the user edits a test while QA runs: the run counts for the text it starte
   - `triesOf(test: string, qaCard: Card, cards: Card[]): 0 | 1 | 2`, counted from the run comments since the user's last `Answer:`, by the time of the comments
   - `{ reason: 'fix-did-not-help'; test: Journey; runs: [Run, Run]; firstFix: CardLink }` as a note to the Tech lead, answered with the keys `why` and `differently`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('it writes the card of decision 6 and reads back where it came from')
@@ -599,10 +616,10 @@ test('Kaneo made the first card and failed on the second: after a restart there 
 test('the user closed a Bug card without a fix: the test runs again, and that try counts')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Order, each step found again before it is repeated: the run's comment, the cards, the links, the ticket numbers into that comment (temper's own, so it may edit it), the move to Ready.
-- [ ] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): make a bug card for each e2e test that fails`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** Order, each step found again before it is repeated: the run's comment, the cards, the links, the ticket numbers into that comment (temper's own, so it may edit it), the move to Ready.
+- [x] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): make a bug card for each e2e test that fails`. Push.
 
 ### Task 10: The user's comments become tickets
 
@@ -620,7 +637,7 @@ test('the user closed a Bug card without a fix: the test runs again, and that tr
 
 **From the review of pull request 1 (spec seat, S1):** a ticket that the user adds after the last QA card is Done must bring that card back to Ready, like the cards that temper makes (`makeCardOnce`), so that the last pull request never says "tested" for work that no test has seen. Then the README's line "After a card of yours it doesn't" goes. In pull request 1 the user moves the QA card back by hand.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test('it writes the ticket of decision 9')
@@ -641,10 +658,10 @@ test('a comment on a small pull request that is merged makes a ticket; on an ope
 test('GitHub or Kaneo loses a reply: no second ticket and no second reply')
 ```
 
-- [ ] **Step 2: Run them by name.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The Tech lead's rule: answer all four from the comment and the code. When one has no answer, when there are two meanings, or when in doubt, ask the user and guess nothing. When the comment asks for nothing, say so: the ticket goes to Done and the reply says that nothing was changed.
-- [ ] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(TEMPER-110): turn a comment on the last pull request into a ticket`. Push.
+- [x] **Step 2: Run them by name.** Expected: FAIL.
+- [x] **Step 3: Implement.** The Tech lead's rule: answer all four from the comment and the code. When one has no answer, when there are two meanings, or when in doubt, ask the user and guess nothing. When the comment asks for nothing, say so: the ticket goes to Done and the reply says that nothing was changed.
+- [x] **Step 4: Run the changed test files once, and `node scripts/eval-prompts.ts`.** Expected: PASS.
+- [x] **Step 5: Commit:** `feat(TEMPER-110): turn a comment on the last pull request into a ticket`. Push.
 
 ### Task 11: Docs for pull request 2, and its live test
 

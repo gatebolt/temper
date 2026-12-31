@@ -176,3 +176,7 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 99 | 10b | `lib/watch/comments-to-tickets.ts:77,92-101` | `?? NaN` as "matches nothing", and `const waits = {…}` only to be spread at once: say both plainly | |
 | 100 | 10b | `lib/watch/late-tickets.ts` | A ticket added and Done between two polls, or while temper is off, isn't seen as late: the last pull request still says "passed" | |
 | 101 | 10b | `lib/watch/comments-to-tickets.ts` | On a small pull request temper replied that a change will be made and not to merge yet, and the user merges by hand before it is built: the change is lost, as a `read` reply counts as dealt with. Also: when a pull request that is ready already can't be read, only the watch log says so | |
+| 102 | 10b | `lib/watch/comments-to-tickets.ts`, the question after 15 minutes | **First to fix (N1).** It says only "failed 6 times in a row: HTTP 502 … Put that right", and names neither the comments nor the pull request. Put "the comments on <url> could not be read or made into a ticket" before the failure | |
+| 103 | 10b | `askIfItLasts` | A failure whose text changes at each poll never reaches the user (older code, probed) | |
+| 104 | 10b | `lib/watch/comment-replies.ts` | A last reply that GitHub takes only after the QA run says that the tests don't run again | |
+| 105 | 10b | `lib/watch/comments-to-tickets.ts`, `answeredByTeam` | It also counts a round that answers no comment | |
