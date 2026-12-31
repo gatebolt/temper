@@ -59,6 +59,7 @@ export const BUILT_AS_IN_WORDS: Record<BuiltAsEvent['type'], string> = {
   chore: 'a chore',
   project: 'the design of a project',
   e2e: 'an e2e test',
+  comment: 'a comment to understand',
 };
 export const DOCS_ONLY_IN_WORDS = 'a docs-only chore';
 // What stands before and after the sub-ticket.

@@ -3,7 +3,7 @@ import { isAfterCodeFinding, mustChangeDocs } from './core/decisions/docs-only-s
 import { commitsOfOthers, type AcceptedRound, type Progress } from './core/decisions/history.ts';
 import { criteriaThatCount } from './core/decisions/pieces.ts';
 import type { PlanTask } from './core/plan.ts';
-import type { SessionResult, TaskRef } from './core/types.ts';
+import type { DoneHandoff, Refusal, SessionResult, TaskRef } from './core/types.ts';
 import { planningFilesProblem, readPlanning, type PlanningRead } from './planning-files.ts';
 import type { SessionEnded } from './role-session.ts';
 import type { Round } from './round.ts';
@@ -11,10 +11,12 @@ import {
   brokenTool,
   readSessionResult,
   redacted,
+  redactedAll,
   resultOfBadEnd,
   type ResultOptions,
   type RoundFacts,
 } from './session-result.ts';
+import { sourceProblem } from './understand-run.ts';
 
 type RoundResult = { result: SessionResult } & PlanningRead;
 
@@ -33,14 +35,26 @@ export function resultOfRound(
     const facts = factsOf(card, round, progress, worktree);
     const result = readSessionResult(options, round.order, ended, facts);
     if (result.kind !== 'accepted' || result.handoff.kind !== 'done') return { result };
-    const planning =
-      planningFilesProblem(card, round, result.handoff, progress, worktree) ??
-      readPlanning(card, round, result.handoff, progress, worktree);
+    const problem =
+      problemWithComment(options, card, round, result.handoff, worktree) ??
+      planningFilesProblem(card, round, result.handoff, progress, worktree);
+    const planning = problem ?? readPlanning(card, round, result.handoff, progress, worktree);
     if ('refused' in planning) return { result: { kind: 'refused', refused: redacted(planning.refused, options) } };
     return { result, ...planning };
   } catch (err) {
     return { result: brokenTool(err, options) };
   }
+}
+
+// The Tech lead can say of a comment only what the user or the code says.
+function problemWithComment(
+  options: ResultOptions,
+  { said }: CardOnTeam,
+  { step }: Round,
+  handoff: DoneHandoff,
+  { path }: CardWorktree,
+): Refusal | null {
+  return step.builtAs.type === 'comment' ? sourceProblem(redactedAll(handoff, options), said, path) : null;
 }
 
 function factsOf(

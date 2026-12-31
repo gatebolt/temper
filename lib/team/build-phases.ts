@@ -9,13 +9,14 @@ import { folderInTheWay, makeWorktree } from './card-worktree.ts';
 import { askUser, close, pushUnlessDone, whatIsNotOnGithub } from './closing.ts';
 import { stopForBase, type BaseAnswer } from './core/decisions/base-gates.ts';
 import { lookToWrite } from './core/decisions/bug-steps.ts';
-import { isOneRoleCard, isQaRun, needsQaFile } from './core/decisions/built-as.ts';
+import { isCommentRun, isOneRoleCard, isQaRun, needsQaFile } from './core/decisions/built-as.ts';
 import { blamedOnCard, commitsOfOthers, type CardEvent, type Progress } from './core/decisions/history.ts';
 import { nextStep, type Step } from './core/decisions/next-step.ts';
 import { splitToMake, type PieceToDrop } from './core/decisions/pieces.ts';
 import { talkIn } from './core/decisions/questions.ts';
 import { stopped, withDetails, worktreeFolderTaken } from './core/decisions/stops.ts';
 import { withLook } from './core/project/bug-card.ts';
+import { awaitsUnderstanding } from './core/project/comment-ticket.ts';
 import { isMainCardOf } from './core/project/made-cards.ts';
 import type { NeedsYou } from './core/ticket/needs-you.ts';
 import { looksAtBase } from './core/ticket/pull-request-story.ts';
@@ -38,6 +39,7 @@ import { reasonOf, redacted, redactedAll } from './session-result.ts';
 import { makeSubTickets } from './sub-tickets.ts';
 import { takeUp } from './take-up.ts';
 import { branchProblem, handToLanding, worktreeProblem } from './temper-steps.ts';
+import { saidOnCard } from './understand-run.ts';
 import { waitForClaude } from './waiting-for-claude.ts';
 
 // Does the work of the build's phase. Gives the next phase, or the same one while something still runs, and what
@@ -135,8 +137,10 @@ async function moveToInProgress({ o, card }: Build, ctx: Ctx): Promise<Advance> 
   return { phase: { kind: 'claimed' }, changes: { column: COLUMN.inProgress, lastKnownColumn: COLUMN.inProgress } };
 }
 
-const claimedInWords = ({ type }: Card): string =>
-  `Claimed: ${type === 'qa' ? 'QA runs its tests' : 'the team is building it'}`;
+function claimedInWords(card: Card): string {
+  if (card.type === 'qa') return 'Claimed: QA runs its tests';
+  return awaitsUnderstanding(card) ? 'Claimed: the Tech lead reads the comment' : 'Claimed: the team is building it';
+}
 
 async function checkOut(build: Build, ctx: Ctx): Promise<Advance> {
   const taken = folderInTheWay(ctx, build.names);
@@ -230,6 +234,10 @@ async function takeNextStep(build: Build, ctx: Ctx, phase: PhaseOf<'between'>): 
       : worktreeProblem(worktree, lastAtWork);
   if (problem !== null) return blocked(stopped(problem, branch));
   await writeLook(build, ctx);
+  // Read again for each session, as the user can have answered.
+  if (isCommentRun(progress.events)) {
+    build.onTeam = { ...build.onTeam, said: await saidOnCard(build.o, ctx, build.card) };
+  }
   return takeStep(build, ctx, worktree, nextStep(progress));
 }
 

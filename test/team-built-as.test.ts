@@ -13,7 +13,9 @@ import {
 import type { CardEvent } from '../lib/team/core/decisions/history.ts';
 import { A_BUG, DOCS_ONLY, follow, LEFT, oneTask, SECOND_TRY } from './helpers/follow-card.ts';
 
-const labelled = (type: string | null, ...labels: string[]) => ({ type, labels });
+const labelled = (type: string | null, ...labels: string[]) => ({ type, labels, description: '' });
+const ASKED = 'Asked on: pull request 44 (comment-1)';
+const ofComment = (type: string | null, description = ASKED) => ({ ...labelled(type, 'docs-only'), description });
 
 for (const [what, card, expected] of [
   ['a Story', labelled('story'), { type: 'story', docsOnly: false }],
@@ -25,6 +27,10 @@ for (const [what, card, expected] of [
   ['an Improvement with docs-only', labelled('improvement', 'docs-only'), { type: 'improvement', docsOnly: false }],
   ['an Initiative', labelled('initiative'), { type: 'project', docsOnly: false }],
   ['a QA card', labelled('qa'), { type: 'e2e', docsOnly: false }],
+  ['a card made of a comment', ofComment('improvement'), { type: 'comment', docsOnly: false }],
+  ['one with criteria', ofComment('bug', `${ASKED}\n\n## Acceptance criteria\n`), { type: 'bug', docsOnly: false }],
+  ['one without a type', ofComment(null), null],
+  ['a QA card with the line of such a card', ofComment('qa'), { type: 'e2e', docsOnly: false }],
   ['a Spike', labelled('spike'), null],
   ['an Epic', labelled('epic'), null],
   ['a card with an unknown type', labelled('task'), null],

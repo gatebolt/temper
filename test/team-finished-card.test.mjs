@@ -75,7 +75,7 @@ async function finishedWithNoSessions({ work, files, gate = GATE, isPushed = tru
   commitFiles(t.worktree, { [CODE]: 'export const done = 1;\n' }, 'feat: work');
   const prUrl = isPushed ? backup(ctx, card, worktree, prStore(o.paths.prs), o.secrets).run().prUrl : null;
   await cardTicket(o, ctx.board, card, newStory(o.now())).write({ prUrl });
-  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST], projectDesign: null };
+  const onTeam = { ticket: names.ticket, slug: names.slug, base: 'main', criteria: ['C1', 'C2'], gates: [gate], designFiles: [CODE, TEST], projectDesign: null, said: [] };
   m.finishedCards.set(task.id, { onTeam, names, worktree, progress: { plan: PLAN, events: EVENTS }, isToFix: false,
     tipAtHandOver: { commit: worktree.tip() }, wasOnGithub: isPushed, isInstalled: true, installCommand: null });
   if (isPushed) noLongerDraft(t);

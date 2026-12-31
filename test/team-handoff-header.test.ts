@@ -238,6 +238,10 @@ for (const role of ROLES) {
   });
 }
 
+test('on a card made of a comment, the Tech lead may ask only the user', () => {
+  assert.deepEqual(mayAsk('tech-lead', { ...nothingCommitted, cardType: 'comment' }), ['user']);
+});
+
 const toInvestigator = { from: 'watcher', to: 'investigator', about: { role: null, task: 'card', round: 1 } } as const;
 const ROOT_CAUSE: Note = { ...toInvestigator, reason: 'root-cause' };
 const INVESTIGATE: Note = { ...toInvestigator, reason: 'investigate', problem: 'the gate is red' };
@@ -257,14 +261,18 @@ function investigatorAsks(to: Party, note: Note) {
 }
 
 test('an Investigator who looks for a root cause may ask the user too', () => {
-  assert.deepEqual(mayAsk('investigator', { note: ROOT_CAUSE, docsOnly: false }), ['architect', 'researcher', 'user']);
+  assert.deepEqual(mayAsk('investigator', { note: ROOT_CAUSE, docsOnly: false, cardType: 'bug' }), [
+    'architect',
+    'researcher',
+    'user',
+  ]);
   const read = investigatorAsks('user', ROOT_CAUSE);
   assert.equal('to' in read ? read.to : read, 'user');
 });
 
 for (const note of [QUIET, INVESTIGATE]) {
   test(`an Investigator with the note ${note.reason} may not ask the user`, () => {
-    assert.deepEqual(mayAsk('investigator', { note, docsOnly: false }), ['architect', 'researcher']);
+    assert.deepEqual(mayAsk('investigator', { note, docsOnly: false, cardType: 'story' }), ['architect', 'researcher']);
     assert.deepEqual(investigatorAsks('user', note), {
       refused: 'investigator handoff: to: investigator may ask one of architect, researcher, not "user"',
     });

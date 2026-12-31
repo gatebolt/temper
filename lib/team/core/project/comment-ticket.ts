@@ -1,0 +1,137 @@
+// The ticket that temper makes of what the user wrote on a pull request of a project. Every text comes in redacted.
+import type { Card } from '../../../board.ts';
+import { hasCriteriaSection } from '../criteria.ts';
+import { asPlainText, fencedText } from '../markdown.ts';
+import { cutTo } from '../ticket/needs-you.ts';
+import type { PrComment } from '../types.ts';
+import { asCode, linesOutsideCode } from './made-cards.ts';
+
+export type AskedOn = { pullRequest: number; ids: readonly string[] };
+type Pull = { number: number; url: string };
+// `source`: `<file>:<line>`, or the user's words in quotes.
+export type Sourced = { text: string; source: string };
+export type Understanding =
+  | { asksFor: 'nothing'; understood: string }
+  | {
+      asksFor: 'change';
+      kind: 'improvement' | 'bug' | 'docs';
+      title: string;
+      understood: string;
+      where: Sourced;
+      now: Sourced;
+      after: Sourced;
+      test: Sourced;
+    };
+
+const ASKED_ON = /^Asked on: pull request (\d+) \(((?:comment|review|line)-\d+(?:, (?:comment|review|line)-\d+)*)\)$/;
+const UNDERSTOOD = 'We understood: ';
+const MOST_COMMENTS = 20;
+const LONGEST_COMMENT = 10_000;
+const LONGEST_TOGETHER = 60_000;
+
+// Null for a card that was not made of a comment.
+export function askedOn(description: string): AskedOn | null {
+  for (const line of linesOutsideCode(description)) {
+    const [, pullRequest, ids] = ASKED_ON.exec(line.trim()) ?? [];
+    if (ids !== undefined) return { pullRequest: Number(pullRequest), ids: ids.split(', ') };
+  }
+  return null;
+}
+
+// The Tech lead has not said yet what the comment asks for, and the user has written no criteria either.
+export function awaitsUnderstanding({ description }: Pick<Card, 'description'>): boolean {
+  return askedOn(description) !== null && !hasCriteriaSection(description);
+}
+
+// The newest one, as a ticket that asked for nothing can get its turn again.
+export function understoodIn(description: string): string | null {
+  const line = linesOutsideCode(description).findLast((one) => one.startsWith(UNDERSTOOD));
+  return line === undefined ? null : line.slice(UNDERSTOOD.length).trim();
+}
+
+// As many as fit on one ticket, oldest first. The rest is for the next one.
+export function forOneTicket(fresh: readonly PrComment[]): readonly [PrComment, ...PrComment[]] | null {
+  const [first, ...others] = fresh.slice(0, MOST_COMMENTS);
+  if (first === undefined) return null;
+  const taken: [PrComment, ...PrComment[]] = [first];
+  let together = sizeOf(first);
+  for (const comment of others) {
+    together += sizeOf(comment);
+    if (together > LONGEST_TOGETHER) break;
+    taken.push(comment);
+  }
+  return taken;
+}
+
+export function commentTicketText(
+  { number, url }: Pull,
+  comments: readonly PrComment[],
+): { title: string; description: string } {
+  const ids = comments.map(({ id }) => id);
+  const description = inParagraphs([
+    `Asked on: pull request ${number} (${ids.join(', ')})`,
+    url,
+    'You asked:',
+    ...comments.flatMap((comment) => [...placeOf(comment), quoted(shortened(comment))]),
+  ]);
+  return { title: titleFor({ pullRequest: number, ids }), description };
+}
+
+// The title that temper gave the ticket when it made it.
+export function firstTitleOf(description: string): string | null {
+  const asked = askedOn(description);
+  return asked === null ? null : titleFor(asked);
+}
+
+function titleFor({ pullRequest, ids }: AskedOn): string {
+  const comments = ids.length === 1 ? 'comment' : `${ids.length} comments`;
+  return `Your ${comments} on pull request #${pullRequest}`;
+}
+
+function placeOf({ place }: PrComment): string[] {
+  if (place === null) return [];
+  return [`On ${asCode(place.file)}${place.line === null ? '' : `, line ${place.line}`}:`];
+}
+
+const sizeOf = ({ text }: PrComment): number => Math.min(text.length, LONGEST_COMMENT);
+const shortened = ({ text }: PrComment): string => cutTo(LONGEST_COMMENT, text.replace(/\r\n?/g, '\n'));
+
+// Behind `> ` too, as some readers of a card go by the start of a line and don't know code blocks.
+const quoted = (text: string): string => fencedText(text).replace(/^/gm, '> ');
+
+// Can be written again without a change. What the user wrote as criteria stays.
+export function withUnderstanding(description: string, it: Understanding): string {
+  if (hasCriteriaSection(description)) return description;
+  if (it.asksFor === 'nothing') {
+    const understood = `nothing has to change. ${asPlainText(it.understood)}`;
+    return understoodIn(description) === understood
+      ? description
+      : inParagraphs([description.trimEnd(), `${UNDERSTOOD}${understood}`]);
+  }
+  return inParagraphs([
+    description.trimEnd(),
+    `${UNDERSTOOD}${asPlainText(it.understood)}`,
+    `Where: ${withSource(it.where)}`,
+    `Now: ${withSource(it.now)}`,
+    `After: ${withSource(it.after)}`,
+    '## Acceptance criteria',
+    `- [ ] C1: ${asPlainText(it.test.text)}`,
+  ]);
+}
+
+const withSource = ({ text, source }: Sourced): string => `${asPlainText(text)} (${asPlainText(source)})`;
+
+// Kaneo's editor joins two lines that have no empty line between them.
+const inParagraphs = (paragraphs: readonly string[]): string => paragraphs.join('\n\n');
+
+// `said`: what the user wrote, where each line can stand behind `> `.
+export function isQuoteOf(said: readonly string[], source: string): boolean {
+  const quote = inOneRun(source.trim().replace(/^"|"$/g, ''));
+  return quote !== '' && said.some((text) => inOneRun(text).includes(quote));
+}
+
+const inOneRun = (text: string): string =>
+  text
+    .replace(/^(?:> ?)+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();

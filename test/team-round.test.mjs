@@ -105,7 +105,7 @@ function cardAtWork(repo = {}) {
   fakeBin(bin, 'pnpm', '#!/bin/sh\necho passed\n');
   t.options.env.PATH = `${bin}:${t.options.env.PATH}`;
   const card = {
-    ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null, projectDesign: null,
+    ticket: names.ticket, slug: names.slug, base: ctx.main, criteria: ['C1', 'C2'], gates: GATES, designFiles: null, projectDesign: null, said: [],
   };
   const pushToMain = (files) => {
     pushFiles(files);

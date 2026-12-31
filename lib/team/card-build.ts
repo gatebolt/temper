@@ -2,7 +2,7 @@ import type { Card } from '../board.ts';
 import { prStore } from '../prs.ts';
 import { NO_STEPS } from '../watch/stop-steps.ts';
 import type { CardBuild, Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN } from '../workflow.ts';
+import { COLUMN, isRunBranch } from '../workflow.ts';
 import { backup, comparison } from './backup.ts';
 import { advance } from './build-phases.ts';
 import type { Advance, Build, Ending, Phase, PhaseOf } from './build.ts';
@@ -17,7 +17,7 @@ import {
   pushCommits,
   readColumn,
 } from './closing.ts';
-import { eventsAtStart, isOneRoleCard } from './core/decisions/built-as.ts';
+import { eventsAtStart } from './core/decisions/built-as.ts';
 import type { Progress } from './core/decisions/history.ts';
 import { notStarted, stopped, withDetails } from './core/decisions/stops.ts';
 import { atLineStart } from './core/parties.ts';
@@ -104,7 +104,7 @@ function buildAgain(o: CycleOptions, m: Memo, ctx: Ctx, card: Card, left: LeftBy
     progress,
     isInstalled,
     worktree,
-    backup: isOneRoleCard(card)
+    backup: isRunBranch(names.branch)
       ? null
       : comparison(onBase(ctx, base), card, worktree, prStore(o.paths.prs), wasOnGithub),
     prUrl: story.prUrl,
@@ -161,11 +161,11 @@ function newBuild(
     ticket: cardTicket(o, ctx.board, card, newStory(o.now())),
     files: sessionFiles(o, ctx.board, card),
     startBackup: (worktree, wasOnGithub) =>
-      isOneRoleCard(card)
+      isRunBranch(branch)
         ? null
         : backup(onBase(ctx, base), card, worktree, prStore(o.paths.prs), o.secrets, wasOnGithub),
     phase: { kind: 'claiming' },
-    onTeam: { ticket, slug, base, criteria, gates: settings.gates, designFiles: null, projectDesign: null },
+    onTeam: { ticket, slug, base, criteria, gates: settings.gates, designFiles: null, projectDesign: null, said: [] },
     progress: { plan: null, events: [] },
     openRound: null,
     isWorkSaved: false,

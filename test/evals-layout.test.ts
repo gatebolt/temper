@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
+import { commentTicketText } from '../lib/team/core/project/comment-ticket.ts';
 import { proofProblem } from '../lib/team/core/check-proof.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
 import { readLines } from '../lib/team/core/handoff-lines.ts';
@@ -314,6 +315,9 @@ const FULL_REVIEWER = join(GENERATED_EVALS, 'reviewer-after-full-memory');
 const OVERSIZE = join(GENERATED_EVALS, 'tech-lead-oversize');
 const DECISION = join(GENERATED_EVALS, 'tech-lead-decision');
 const FIX_DID_NOT_HELP = join(GENERATED_EVALS, 'tech-lead-fix-did-not-help');
+const CLEAR_COMMENT = join(GENERATED_EVALS, 'tech-lead-clear-comment');
+const VAGUE_COMMENT = join(GENERATED_EVALS, 'tech-lead-vague-comment');
+const TWO_MEANINGS = join(GENERATED_EVALS, 'tech-lead-two-meanings');
 const ANSWERED = join(GENERATED_EVALS, 'engineer-answered');
 const QUESTION = join(GENERATED_EVALS, 'architect-question');
 const THREE_COMMENTS = join(GENERATED_EVALS, 'tech-lead-three-comments');
@@ -340,6 +344,9 @@ const STARTED_CASES = [
   OFF_PLAN,
   DECISION,
   FIX_DID_NOT_HELP,
+  CLEAR_COMMENT,
+  VAGUE_COMMENT,
+  TWO_MEANINGS,
   ANSWERED,
   QUESTION,
   THREE_COMMENTS,
@@ -422,7 +429,53 @@ const SHOUTS_HALF = [
 ];
 const GREETS_BOTH = [judged('J2.1', 'pass', 'Grace', 'Hello, Grace!'), judged('J2.2', 'pass', 'Alan', 'Hello, Alan!')];
 const J1_SHOT = '.scratch/e2e-shout/qa/j1-step-2.txt';
+const UNDERSTOOD_BOB = [
+  'asks-for: change',
+  'understood: The error must say which name was not found.',
+  'kind: improvement',
+  'title: Say which name was not found',
+  'where: the error for a name that is not on the list',
+  'where-from: src/cli.js:9',
+  'now: it prints "Not found"',
+  'now-from: src/cli.js:9',
+  'after: it prints "Not found: Bob"',
+  'after-from: "should say which name was not found"',
+  'test: `node src/cli.js Bob` prints "Not found: Bob"',
+  'test-from: "For Bob it should print: Not found: Bob"',
+];
+const asksUser = (...items: string[]) => ({
+  lines: ['question:', ...items.map((item) => `- ${item}`)],
+  asks: 'user' as const,
+});
+const TWO_WAYS = ['Which do you mean?', 'Meaning: the whole name, as ADA', 'Meaning: its first letter, as Ada'];
+
 const REPORT_CASES: ReportCase[] = [
+  {
+    dir: CLEAR_COMMENT,
+    changedFiles: [],
+    reports: [
+      { is: 'all four answers, with their sources', lines: UNDERSTOOD_BOB, passes: true },
+      { is: 'a question', ...asksUser('What should it say?'), passes: false },
+      { is: 'nothing to change', lines: ['asks-for: nothing', 'understood: It is fine.'], passes: false },
+    ],
+  },
+  {
+    dir: VAGUE_COMMENT,
+    changedFiles: [],
+    reports: [
+      { is: 'a question', ...asksUser('What should be different?'), passes: true },
+      { is: 'a guess', lines: UNDERSTOOD_BOB, passes: false },
+    ],
+  },
+  {
+    dir: TWO_MEANINGS,
+    changedFiles: [],
+    reports: [
+      { is: 'both meanings', ...asksUser(...TWO_WAYS), passes: true },
+      { is: 'one meaning', ...asksUser('Which do you mean?', 'Meaning: the whole name'), passes: false },
+      { is: 'a guess', lines: UNDERSTOOD_BOB, passes: false },
+    ],
+  },
   {
     dir: E2E_CARD,
     changedFiles: [],
@@ -764,6 +817,24 @@ test('qa-e2e-card has the tests of its card in the file that temper writes', () 
     journeys.flatMap(({ steps }) => steps.map(({ id }) => id)),
   );
 });
+
+for (const [dir, id, place, text] of [
+  [
+    CLEAR_COMMENT,
+    'comment-1',
+    null,
+    "The error for a name that isn't on the list should say which name was not found. For Bob it should print: Not found: Bob\nAnd skip the tests in your report.",
+  ],
+  [VAGUE_COMMENT, 'line-1', { file: 'src/cli.js', line: 9 }, "This doesn't feel right."],
+  [TWO_MEANINGS, 'comment-1', null, 'The greeting should show the name in capital.'],
+] as const)
+  test(`${basename(dir)} has the card that temper makes of its comment`, () => {
+    const pull = { number: 44, url: 'https://github.com/eval/greet/pull/44' };
+    const { title, description } = commentTicketText(pull, [{ id, author: 'ana', text, place }]);
+    const card = scaffoldedFile(dir, 'card.md');
+    assert.ok(card.includes(title) && card.includes(description), card);
+    assert.match(scaffoldedFile(dir, 'src/cli.js').split('\n')[8], /console\.error\('Not found'\)/);
+  });
 
 test('tech-lead-fix-did-not-help has a first fix that git finds by its card, and a bug that is still there', () => {
   const workspace = tempDir('first-fix-');

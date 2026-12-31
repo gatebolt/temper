@@ -7,7 +7,8 @@ import { COLUMN } from '../workflow.ts';
 import { comparison, type BackupResult } from './backup.ts';
 import type { Advance, Build, Ending, WorktreeAtStop } from './build.ts';
 import type { BranchTip, CardWorktree } from './card-types.ts';
-import { isOneRoleRun, isQaRun } from './core/decisions/built-as.ts';
+import { isCommentRun, isOneRoleRun, isQaRun } from './core/decisions/built-as.ts';
+import { questionAboutComment } from './core/decisions/comment-stops.ts';
 import { cutOff, stepsSoFar, whyStopped } from './core/decisions/cut-off.ts';
 import { stepForUser, type StepForUser } from './core/decisions/next-step.ts';
 import { pieceOfAsker } from './core/decisions/piece-of-work.ts';
@@ -108,6 +109,7 @@ export function askUser(step: StepForUser, build: Pick<Build, 'o' | 'branch' | '
   const { o, branch, progress } = build;
   if (step.kind === 'wait-for-sub-ticket') return subTicketNeeded(redactedAll(step, o).held);
   if (step.kind === 'ask-user') return whatWasTried(redactedAll(step, o), branch);
+  if (isCommentRun(progress.events)) return questionAboutComment(redactedAll(step.question, o));
   const piece = pieceOfAsker(progress, step.question.handoff);
   return questionForUser(redactedAll(step.question, o), piece === null ? null : redacted(pieceName(piece), o));
 }

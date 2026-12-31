@@ -16,6 +16,8 @@ export type CardOnTeam = {
   designFiles: string[] | null;
   // The path of its project's design, once that is in its branch.
   projectDesign: string | null;
+  // What the user wrote on a card made of a comment, redacted. Empty on every other card.
+  said: readonly string[];
 };
 export type CardNames = { ticket: string; slug: string; branch: string };
 export type NotTaken = { cannot: string; isBranchGone: boolean };

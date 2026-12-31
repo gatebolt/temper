@@ -174,8 +174,9 @@ async function isFreeWithItsParents(o: CycleOptions, m: Memo, ctx: Ctx, card: Ca
 }
 
 // The queue has an Initiative all the same, as a run of it that was cut off is found there.
-function isHeldByMistake(m: Memo, cards: Card[], { id, type }: Card): boolean {
-  const isToStart = isOneRoleCard({ type }) && !m.stoppedCards.has(id);
+function isHeldByMistake(m: Memo, cards: Card[], card: Card): boolean {
+  const { id } = card;
+  const isToStart = isOneRoleCard(card) && !m.stoppedCards.has(id);
   return isToStart && treeProblems(cards).some(({ holdsId }) => holdsId === id);
 }
 

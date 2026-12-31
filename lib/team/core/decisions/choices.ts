@@ -1,10 +1,11 @@
 import { COLUMN, LABEL } from '../../../workflow.ts';
-import { ANSWER_STEP, type Choice, type Choices } from '../ticket/needs-you.ts';
+import { asPlainText } from '../markdown.ts';
+import { ANSWER_STEP, choiceLetter, cutTo, type Choice, type Choices } from '../ticket/needs-you.ts';
 import type { BuiltAs } from './history.ts';
 
 type Steps = readonly [string, ...string[]];
 // The types that docs-only does not go with.
-export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project' | 'e2e'>;
+export type ClashingType = Exclude<BuiltAs['type'], 'chore' | 'project' | 'e2e' | 'comment'>;
 
 const READY = `Move the card to ${COLUMN.ready}`;
 const THIS_CARD_READY = `Move this card to ${COLUMN.ready}`;
@@ -25,6 +26,14 @@ const BUILDS_NOTHING = 'temper builds nothing on this card.';
 const FOLLOWED_AGAIN = 'temper follows the pull request again.';
 const GOES_ON_WITH_PROJECT = 'temper goes on with the project.';
 const RUNS_ALL_TESTS_AGAIN = 'temper runs all tests of this card again.';
+const READS_ANSWER = 'the Tech lead reads your answer, and the team builds it once it is clear.';
+const LONGEST_MEANING = 300;
+const SAY_WHAT_CHANGES: Choice = { want: 'Say what should change', steps: [ANSWER_STEP], then: READS_ANSWER };
+const CHANGE_NOTHING: Choice = {
+  want: 'Change nothing',
+  steps: [`Move this card to ${COLUMN.done}`],
+  then: GOES_ON_WITH_PROJECT,
+};
 const PUT_CAUSE_RIGHT = ['Put the cause right, if there is something to put right'];
 
 export const FOR_LATER: Choice = {
@@ -162,6 +171,21 @@ export function rootCauseChoices(asker: string): [Choice, ...Choice[]] {
     },
     FOR_LATER,
   ];
+}
+
+// `meanings`: what a comment can mean, in the order of the letters that the user answers with.
+export function commentChoices(meanings: readonly string[]): Choices {
+  const [first, ...others] = meanings.map(meaningChoice);
+  if (first === undefined) return [SAY_WHAT_CHANGES, CHANGE_NOTHING];
+  return [first, ...others, SAY_WHAT_CHANGES, CHANGE_NOTHING];
+}
+
+function meaningChoice(meaning: string, index: number): Choice {
+  return {
+    want: asPlainText(cutTo(LONGEST_MEANING, meaning)),
+    steps: [`Comment \`Answer: ${choiceLetter(index)}\` on this card`],
+    then: READS_ANSWER,
+  };
 }
 
 export function readyChoices(who: string, first: readonly string[] = PUT_CAUSE_RIGHT): [Choice, ...Choice[]] {

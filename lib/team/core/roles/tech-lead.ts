@@ -14,6 +14,7 @@ import type {
 } from '../types.ts';
 import { ANSWER, withAnswer } from './answer.ts';
 import { COMMENTS, commentAnswersProblem } from './comment-answers.ts';
+import { changeHandoff, COMMENT_FACTS, KEYS_ON_COMMENT, nothingHandoff } from './comment-understanding.ts';
 import { STORY_FACTS } from './example-facts.ts';
 import { COUNT } from './field-checks.ts';
 
@@ -59,7 +60,8 @@ function planKeys(required: KeyRule['required']): KeyRule[] {
   ];
 }
 
-function keys({ note, retryNotes }: RoleContext): readonly KeyRule[] {
+function keys({ cardType, note, retryNotes }: RoleContext): readonly KeyRule[] {
+  if (cardType === 'comment') return KEYS_ON_COMMENT;
   if (note?.reason === 'changes-requested') return [COMMENTS];
   if (note?.reason === 'fix-did-not-help') return [WHY_NO_HELP, DIFFERENTLY];
   if (note?.reason === 'memory-full') return KEYS_ON_FULL_MEMORY;
@@ -270,5 +272,7 @@ export const techLead: RoleSpec = {
       task: 'card',
       round: 1,
     },
+    { text: changeHandoff, facts: COMMENT_FACTS, task: 'card', round: 1 },
+    { text: nothingHandoff, facts: COMMENT_FACTS, task: 'card', round: 1 },
   ],
 };

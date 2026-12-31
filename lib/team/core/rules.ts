@@ -30,7 +30,7 @@ export function rulesBlock(invocation: Invocation): string {
   const sections = [
     sessionSection(invocation),
     noteSection(invocation),
-    isAboutPlace(invocation.note) ? '' : cardFilesSection(invocation),
+    needsNoCardFiles(invocation) ? '' : cardFilesSection(invocation),
     keysSection(invocation, rules),
     findingsSection(spec, invocation, rules),
     rulesBeyondKeys(invocation),
@@ -40,6 +40,8 @@ export function rulesBlock(invocation: Invocation): string {
   ];
   return sections.filter((section) => section !== '').join('\n\n');
 }
+
+const needsNoCardFiles = ({ note, cardType }: Invocation): boolean => isAboutPlace(note) || cardType === 'comment';
 
 function sessionSection({ role, ticket, task, round, base }: Invocation): string {
   return [

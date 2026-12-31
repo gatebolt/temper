@@ -12,7 +12,7 @@ import {
 import { block } from '../watch/block.ts';
 import { baseOf } from '../watch/project-branch.ts';
 import type { Ctx, CycleOptions, Memo } from '../watch/types.ts';
-import { COLUMN, ROLE_LABEL } from '../workflow.ts';
+import { COLUMN, isRunBranch, ROLE_LABEL } from '../workflow.ts';
 import { continueStory, savedStory, writeStopped } from './card-ticket.ts';
 import type { CardNames, CardWorktree, Restored, StoppedCard } from './card-types.ts';
 import { branchesOfCard, type BranchOfCard } from './card-worktree.ts';
@@ -190,11 +190,13 @@ export function placeInStory(o: CycleOptions, card: Card): RecordedPlace | null 
   return placeIn(progressInStory(o, card), card);
 }
 
-function placeIn(lines: string[] | null, { ticket }: Card): RecordedPlace | null {
+// Null too for the branch of a run that is over: the card is an ordinary one since then.
+function placeIn(lines: string[] | null, card: Card): RecordedPlace | null {
   if (lines === null) return null;
+  const { ticket } = card;
   const place = readProgress(lines);
   if ('refused' in place || place.ticket !== ticket || !isTicketBranch(place.branch, ticket)) return null;
-  return place;
+  return isRunBranch(place.branch) === isOneRoleCard(card) ? place : null;
 }
 
 // A stop writes PROGRESS first and its NEEDS YOU last.

@@ -11,6 +11,7 @@ import { subTicketNeeded } from '../lib/team/core/decisions/piece-steps.ts';
 import type { OpenQuestion } from '../lib/team/core/decisions/questions.ts';
 import type { RoleStep } from '../lib/team/core/decisions/role-step.ts';
 import * as stops from '../lib/team/core/decisions/stops.ts';
+import { questionAboutComment } from '../lib/team/core/decisions/comment-stops.ts';
 import * as testStops from '../lib/team/core/decisions/test-stops.ts';
 import * as typeStops from '../lib/team/core/decisions/type-stops.ts';
 import type { WayOn } from '../lib/team/core/decisions/ways-on.ts';
@@ -597,7 +598,7 @@ test('only a question of a role has questions, also when others have pushed', ()
   );
   assert.deepEqual(
     withQuestions.map(([name]) => name),
-    ['questionForUser', 'keepBothFirst'],
+    ['questionForUser', 'questionAboutComment', 'keepBothFirst'],
   );
 });
 
@@ -865,7 +866,7 @@ test('what broke is told alone, or with why temper could not give it to the team
 });
 
 const TEXTS = ['withDetails', 'filesNotCommitted', 'filesNotRead', 'notGivenToTeam'] as const;
-const READY_TO_BUILD = { type: 'story', labels: [], isUnderAnotherCard: false, column: 'Ready' };
+const READY_TO_BUILD = { type: 'story', labels: [], description: '', isUnderAnotherCard: false, column: 'Ready' };
 const HELD: Parameters<typeof subTicketNeeded>[0] = [
   { points: 3, name: 'Import [*.csv]', criteria: ['C2'], ticket: 'KAN-3', state: 'held' },
 ];
@@ -884,17 +885,18 @@ const runWith = (...tests: Run['tests']): Run => ({
   screenshots: [],
 });
 const CUT_OFF = { atWork: null, done: [], notDone: null, branch: BRANCH };
-const WITH_DOCS_ONLY = { labels: ['docs-only'] };
+const WITH_DOCS_ONLY = { labels: ['docs-only'], description: '' };
 const linkOf = (number: number) => `[KAN-${number}: a fix](https://k.example/${number})`;
 const TWO_FIXES: testStops.Asked = { tests: [FAILED_TEST], fixes: [linkOf(19), linkOf(22)], others: [] };
 type StopFunction = Exclude<
   keyof typeof stops | keyof typeof testStops | keyof typeof typeStops,
   (typeof TEXTS)[number]
 >;
-type StopElsewhere = 'subTicketNeeded' | 'troubleWith' | 'cutOff';
+type StopElsewhere = 'questionAboutComment' | 'subTicketNeeded' | 'troubleWith' | 'cutOff';
 const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)[]]> = {
   stopAfter: ['ready', [stopFor('architect', DIED)]],
   questionForUser: ['answer', [questionForUser(openQuestion(), null), questionForUser(questionOfInvestigator(), null)]],
+  questionAboutComment: ['answer', [questionAboutComment(openQuestion())]],
   failedTwice: ['answer', [failedTwice(stepOf('architect'), [tryOf('s1', 'No.'), tryOf('s2', 'No.')], BRANCH)]],
   whatWasTried: ['answer', [whatWasTried(ASKED, BRANCH), whatWasTried(CODE_NEEDED, BRANCH)]],
   stopped: ['ready', [stopped('It failed.', BRANCH)]],
@@ -929,7 +931,7 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   withoutKnownType: [
     'none',
     [
-      { type: null, labels: [] },
+      { type: null, labels: [], description: '' },
       { type: null, ...WITH_DOCS_ONLY },
       { type: 'task', ...WITH_DOCS_ONLY },
     ].map(withoutKnownType),
@@ -937,8 +939,8 @@ const EVERY_STOP: Record<StopFunction | StopElsewhere, [WayOn, (NeedsYou | null)
   typeProblem: [
     'none',
     [
-      { type: 'spike', labels: [] },
-      { type: null, labels: [] },
+      { type: 'spike', labels: [], description: '' },
+      { type: null, labels: [], description: '' },
       { type: 'spike', ...WITH_DOCS_ONLY },
     ].map(typeProblem),
   ],
@@ -1145,7 +1147,7 @@ for (const [type, meaning, want, then] of [
 
 for (const type of ['chore', 'epic', 'spike', 'task', null]) {
   test(`docs-only does not clash with the type ${type}`, () => {
-    assert.equal(clashProblem({ type, labels: ['docs-only'] }), null);
+    assert.equal(clashProblem({ type, ...WITH_DOCS_ONLY }), null);
   });
 }
 

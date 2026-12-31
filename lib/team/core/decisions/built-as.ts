@@ -1,31 +1,36 @@
 import { LABEL } from '../../../workflow.ts';
+import { awaitsUnderstanding } from '../project/comment-ticket.ts';
 import { bugCardIn } from '../project/made-cards.ts';
 import type { BuiltAs, BuiltAsEvent, CardEvent, StartEvent } from './history.ts';
 
-type Route = 'team' | 'bug' | 'docs-only' | 'project-design' | 'e2e';
-export type Labelled = { type: string | null; labels: readonly string[] };
+type Route = 'team' | 'bug' | 'docs-only' | 'project-design' | 'e2e' | 'comment';
+export type Labelled = { type: string | null; labels: readonly string[]; description: string };
 
+const WITHOUT_QA_FILE: readonly Route[] = ['docs-only', 'project-design', 'comment'];
 const TYPES: readonly BuiltAs['type'][] = ['story', 'improvement', 'bug', 'chore'];
 export const AS_STORY: BuiltAs = { type: 'story', docsOnly: false };
 export const STARTED_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: true };
 export const LEFT_DOCS_ONLY: BuiltAsEvent = { kind: 'built-as', type: 'chore', docsOnly: false };
 
 // Has its own run, of one role and without a pull request.
-export const isOneRoleCard = ({ type }: Pick<Labelled, 'type'>): boolean => type === 'initiative' || type === 'qa';
+export const isOneRoleCard = (card: Pick<Labelled, 'type' | 'description'>): boolean =>
+  card.type === 'initiative' || card.type === 'qa' || awaitsUnderstanding(card);
 
 // Null: a type that temper doesn't build.
 export function builtAs(card: Labelled): BuiltAs | null {
+  if (card.type === null) return null;
   if (card.type === 'initiative') return { type: 'project', docsOnly: false };
   if (card.type === 'qa') return { type: 'e2e', docsOnly: false };
+  if (awaitsUnderstanding(card)) return { type: 'comment', docsOnly: false };
   const type = TYPES.find((known) => known === card.type);
   if (type === undefined) return null;
   return { type, docsOnly: type === 'chore' && card.labels.includes(LABEL.docsOnly) };
 }
 
-export function eventsAtStart(card: Labelled & { description?: string }): StartEvent[] {
+export function eventsAtStart(card: Labelled): StartEvent[] {
   const { type, docsOnly } = builtAs(card) ?? AS_STORY;
   if (type === 'story') return [];
-  const isSecondTry = type === 'bug' && bugCardIn(card.description ?? '')?.attempt === 2;
+  const isSecondTry = type === 'bug' && bugCardIn(card.description)?.attempt === 2;
   return [{ kind: 'built-as', type, docsOnly }, ...(isSecondTry ? [{ kind: 'fix-did-not-help' } as const] : [])];
 }
 
@@ -38,21 +43,23 @@ export function routeIn(events: readonly CardEvent[]): Route {
   const { type, docsOnly } = builtAsIn(events);
   if (docsOnly) return 'docs-only';
   if (type === 'project') return 'project-design';
-  if (type === 'e2e') return 'e2e';
+  if (type === 'e2e' || type === 'comment') return type;
   return type === 'bug' ? 'bug' : 'team';
 }
 
 export const isQaRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'e2e';
 
-export const isOneRoleRun = (events: readonly CardEvent[]): boolean =>
-  isQaRun(events) || routeIn(events) === 'project-design';
+// The Tech lead says what a comment asks for.
+export const isCommentRun = (events: readonly CardEvent[]): boolean => routeIn(events) === 'comment';
 
-export const isRunOver = ({ type, labels }: Labelled): boolean =>
+export const isOneRoleRun = (events: readonly CardEvent[]): boolean =>
+  isQaRun(events) || isCommentRun(events) || routeIn(events) === 'project-design';
+
+export const isRunOver = ({ type, labels }: Pick<Labelled, 'type' | 'labels'>): boolean =>
   type === 'initiative' && labels.includes(LABEL.designed);
 
 export function needsQaFile(events: readonly CardEvent[]): boolean {
-  const route = routeIn(events);
-  return route !== 'docs-only' && route !== 'project-design';
+  return !WITHOUT_QA_FILE.includes(routeIn(events));
 }
 
 // Whose work the pull request shows.

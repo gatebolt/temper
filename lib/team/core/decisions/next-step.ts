@@ -32,7 +32,7 @@ import {
 import { leftOpenIn } from './left-docs-only.ts';
 import { judgeOf, LOOPS, streakOf, waitsForArchitect, whatNow, type Judge, type Streak } from './loops.ts';
 import { cardEngineer, reviewerModel, strongerThan, taskEngineer, type ModelChoice } from './models.ts';
-import { e2eStep, oneRoleStep, type EndRun } from './one-role-steps.ts';
+import { e2eStep, oneRoleStep, understandStep, type EndRun } from './one-role-steps.ts';
 import { pieceStepFirst, type PieceStep } from './piece-steps.ts';
 import { cardSplitIn, isPiecePlannedAfter, pieceToPlan } from './pieces.ts';
 import {
@@ -143,6 +143,8 @@ function stepWithoutPlan(events: Events): Step | null {
       return oneRoleStep(events);
     case 'e2e':
       return e2eStep(events);
+    case 'comment':
+      return understandStep(events);
     case 'docs-only':
       return stepOfDocsOnly(events);
     default:

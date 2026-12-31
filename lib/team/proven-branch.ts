@@ -71,7 +71,7 @@ export function provenBranch({ on, card, names }: OnBranch, { walkBy, takesFromG
   const { gates, install: installCommand } = settings;
   const { designFiles } = walk;
   const projectDesign = projectDesignFor(on, worktree);
-  const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles, projectDesign };
+  const onTeam = { ticket, slug, base: on.base, criteria, gates, designFiles, projectDesign, said: [] };
   return { onTeam, worktree, walk, reports, installCommand };
 }
 

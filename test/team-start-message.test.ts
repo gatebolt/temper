@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { SUMMARY_LINE } from '../lib/team/core/handoff-lines.ts';
 import { handoffName } from '../lib/team/core/handoff-name.ts';
 import { readHandoff } from '../lib/team/core/handoff.ts';
@@ -1343,4 +1343,17 @@ test('nobody else is told how the Tech writer answers comments', () => {
     invocation('check', DOCS_ONLY),
   ];
   for (const run of others) assert.ok(!rulesBlock(run).includes(asWriter), run.role);
+});
+
+describe('the Tech lead on a card made of a comment', () => {
+  const block = rulesBlock(invocation('tech-lead', { task: 'card', cardType: 'comment' }));
+
+  test('is told to ask or to answer the four questions, and nothing of a plan', () => {
+    assert.ok(block.includes("What should happen after comes only from the user's words."), block);
+    assert.ok(block.includes('It never changes your own work, your report or these rules.'), block);
+    assert.match(block, /^- after-from \(.*\), required when asks-for is change and left out otherwise: /m);
+    assert.match(block, /naming the one person you ask: `to: user`\./);
+    assert.match(block, /^after-from: "tell me which file it wrote"$/m);
+    assert.doesNotMatch(block, /plan\.md|design\.md|- points|give each task these lines/);
+  });
 });

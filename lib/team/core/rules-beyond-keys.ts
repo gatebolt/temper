@@ -30,6 +30,7 @@ import {
   PUBLIC_SUMMARY_RULE,
   WHEN_UNCLEAR,
 } from './rules-about-comments.ts';
+import { UNDERSTAND_COMMENT_RULE } from './rules-about-comment-tickets.ts';
 import { LOOK_AT_FIX_RULE } from './rules-about-fixes.ts';
 import { qaRules } from './rules-for-qa.ts';
 import type { Invocation, KeyRule, Note, RetryNote, Role } from './types.ts';
@@ -315,6 +316,7 @@ const RULES_BEYOND_KEYS: Partial<Record<Exclude<Role, 'reviewer'>, (invocation: 
     );
   },
   'tech-lead': (invocation) => {
+    if (invocation.cardType === 'comment') return UNDERSTAND_COMMENT_RULE;
     if (invocation.note?.reason === 'fix-did-not-help') return LOOK_AT_FIX_RULE;
     return paragraphs(
       isAboutComments(invocation) ? paragraphs(ANSWER_COMMENTS_RULE, earlierAnswersRule(invocation)) : PLAN_LINES_RULE,

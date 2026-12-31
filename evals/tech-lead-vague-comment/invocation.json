@@ -1,0 +1,23 @@
+{
+  "invocation": {
+    "role": "tech-lead",
+    "ticket": "EVAL-82",
+    "slug": "your-comment-on-pull-request-44",
+    "task": "card",
+    "round": 1,
+    "sessionId": "eval-tech-lead-vague-comment",
+    "base": "main",
+    "cardType": "comment",
+    "docsOnly": false,
+    "note": null,
+    "retryNotes": [],
+    "notePath": null,
+    "reviewRange": null,
+    "engineerHandoff": null,
+    "gates": ["node --test", "node scripts/lint.js"]
+  },
+  "facts": {
+    "criteria": [],
+    "designFiles": null
+  }
+}

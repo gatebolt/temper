@@ -18,7 +18,8 @@ export function looksForRootCause({ note }: RoleStep): boolean {
   return note?.reason === 'root-cause';
 }
 
-function isPlanUnwritten(plan: Progress['plan'], { role, note }: RoleStep): boolean {
+function isPlanUnwritten(plan: Progress['plan'], { role, note, builtAs }: RoleStep): boolean {
+  if (builtAs.type === 'comment') return false;
   return role === 'tech-lead' && !looksAtFix(note) && (plan === null || note?.reason === 'plan-piece');
 }
 

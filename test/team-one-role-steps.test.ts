@@ -42,7 +42,7 @@ import type { DoneHandoff, Fields, Invocation, QuestionHandoff } from '../lib/te
 import { commitOf, sessionOf } from './helpers/going-on.ts';
 
 const RUN = 'run/KAN-1-ship-it';
-const INITIATIVE = { type: 'initiative', labels: [] };
+const INITIATIVE = { type: 'initiative', labels: [], description: '' };
 const START = eventsAtStart(INITIATIVE);
 const SO_FAR: RoundSoFar = {
   startCommit: commitOf('start'),
@@ -54,6 +54,7 @@ const SO_FAR: RoundSoFar = {
 const FIELDS = {
   architect: { design: 'design.md', files: '2' },
   researcher: { answer: 'Yes.', recommendation: 'One file.', research: 'notes.md' },
+  'tech-lead': { 'asks-for': 'nothing', understood: 'You say thanks.' },
   qa: { result: 'fail', criteria: ['J1.1 fail — ran `x` — saw y'], docs: 'pass — ok', screenshots: 'none' },
 };
 const DESIGNED: CardEvent = { kind: 'round', ...roundOf('architect', 1) };
@@ -125,7 +126,7 @@ describe('the steps of a run without a pull request', () => {
 });
 
 describe('the steps of a QA card', () => {
-  const E2E = eventsAtStart({ type: 'qa', labels: [] });
+  const E2E = eventsAtStart({ type: 'qa', labels: [], description: '' });
   const TESTED: CardEvent = { kind: 'round', ...roundOf('qa', 1) };
   const STOPPED: CardEvent = { kind: 'stopped', soFar: null };
   const MERGED: CardEvent = { kind: 'base-merged' };
@@ -170,13 +171,16 @@ describe('the steps of a QA card', () => {
 
   test('a QA card is built as an e2e test, whatever its labels, and needs the QA file', () => {
     for (const labels of [[], ['docs-only'], ['designed']]) {
-      const qaCard = { type: 'qa', labels };
+      const qaCard = { type: 'qa', labels, description: '' };
       assert.deepEqual(builtAs(qaCard), { type: 'e2e', docsOnly: false });
       assert.equal(clashProblem(qaCard), null);
       assert.equal(isRunOver(qaCard), false);
     }
     assert.equal(routeIn(E2E), 'e2e');
-    assert.deepEqual([isOneRoleCard({ type: 'qa' }), isOneRoleRun(E2E), needsQaFile(E2E)], [true, true, true]);
+    assert.deepEqual(
+      [isOneRoleCard({ type: 'qa', description: '' }), isOneRoleRun(E2E), needsQaFile(E2E)],
+      [true, true, true],
+    );
     assert.deepEqual([isQaRun(E2E), isQaRun(START), isQaRun([])], [true, false, false]);
   });
 
@@ -197,6 +201,34 @@ describe('the steps of a QA card', () => {
   });
 });
 
+describe('the steps of a card made of a comment', () => {
+  const ASKED = { type: 'improvement', labels: [], description: 'Asked on: pull request 44 (comment-1)' };
+  const COMMENT = eventsAtStart(ASKED);
+  const LOOK = { kind: 'round', ...roundOf('tech-lead', 1) } as const;
+
+  test('the Tech lead reads it, and then the run ends', () => {
+    const step = nextStep({ plan: null, events: COMMENT });
+    assert.ok(step.kind === 'run');
+    assert.deepEqual([step.role, step.task, step.builtAs.type, step.note], ['tech-lead', 'card', 'comment', null]);
+    assert.deepEqual(turnAfter({ plan: null, events: COMMENT }, step), { kind: 'end-run' });
+    for (const after of [[LOOK], [LOOK, { kind: 'stopped', soFar: null } as const]])
+      assert.deepEqual(nextStep({ plan: null, events: [...COMMENT, ...after] }), { kind: 'end-run' });
+  });
+
+  test('it is a run of one role, which needs no QA file', () => {
+    assert.deepEqual([isOneRoleCard(ASKED), isOneRoleRun(COMMENT), needsQaFile(COMMENT)], [true, true, false]);
+    assert.equal(whyNotBuildable({ ...ASKED, isUnderAnotherCard: false, column: 'In Progress' }), null);
+  });
+
+  test('PROGRESS says so, and is read back', () => {
+    const now = { kind: 'temper' } as const;
+    const lines = progressLines({ ticket: 'KAN-7', branch: RUN, events: COMMENT, now, because: 'x', next: 'y' });
+    assert.ok(lines.includes('- temper: builds it as a comment to understand'), lines.join('\n'));
+    const read = readProgress(lines);
+    assert.deepEqual('refused' in read ? read : read.events, COMMENT);
+  });
+});
+
 describe('what an Initiative is built as', () => {
   test('the design of a project, whatever its labels', () => {
     assert.deepEqual(builtAs(INITIATIVE), { type: 'project', docsOnly: false });
@@ -206,12 +238,12 @@ describe('what an Initiative is built as', () => {
   });
 
   test('only its run has one role, and needs no QA file', () => {
-    const story = eventsAtStart({ type: 'story', labels: [] });
-    const docsOnly = eventsAtStart({ type: 'chore', labels: ['docs-only'] });
+    const story = eventsAtStart({ type: 'story', labels: [], description: '' });
+    const docsOnly = eventsAtStart({ type: 'chore', labels: ['docs-only'], description: '' });
     assert.deepEqual([START, story, docsOnly].map(isOneRoleRun), [true, false, false]);
     assert.deepEqual([START, story, docsOnly].map(needsQaFile), [false, true, false]);
     assert.deepEqual(
-      ['initiative', 'epic', 'story'].map((type) => isOneRoleCard({ type })),
+      ['initiative', 'epic', 'story'].map((type) => isOneRoleCard({ type, description: '' })),
       [true, false, false],
     );
   });
@@ -239,7 +271,7 @@ describe('what an Initiative is built as', () => {
   });
 
   test('it is built from In Progress too, where no other card is', () => {
-    const place = { labels: [], isUnderAnotherCard: false, column: 'In Progress' };
+    const place = { labels: [], description: '', isUnderAnotherCard: false, column: 'In Progress' };
     assert.equal(whyNotBuildable({ type: 'initiative', ...place }), null);
     assert.match(whyNotBuildable({ type: 'story', ...place })?.happened ?? '', /builds only cards in Ready/);
     assert.match(whyNotBuildable({ type: 'initiative', ...place, column: 'Testing' })?.happened ?? '', /is in Testing/);

@@ -39,7 +39,7 @@ function markerIn(description: string, form: RegExp): Marker | null {
 }
 
 // A code block that the user never closed ends with the text.
-function linesOutsideCode(description: string): string[] {
+export function linesOutsideCode(description: string): string[] {
   const lines = description.split('\n');
   const closers = ['`', '~'].map((mark) => mark.repeat(description.length + 3));
   for (const end of [[], ...closers.map((closer) => [closer])]) {

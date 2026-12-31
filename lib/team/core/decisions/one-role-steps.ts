@@ -1,10 +1,14 @@
-import { hasStoppedSinceMerge, lastRound, lastStopAt, type CardEvent } from './history.ts';
+import { hasDoneCardStep, hasStoppedSinceMerge, lastRound, lastStopAt, type CardEvent } from './history.ts';
 import { cardStep, designStep, NO_NOTE, type RoleStep } from './role-step.ts';
 
 export type EndRun = { kind: 'end-run' };
 
 export function oneRoleStep(events: readonly CardEvent[]): RoleStep | EndRun {
   return designStep(events) ?? { kind: 'end-run' };
+}
+
+export function understandStep(events: readonly CardEvent[]): RoleStep | EndRun {
+  return hasDoneCardStep(events, 'tech-lead') ? { kind: 'end-run' } : cardStep(events, 'tech-lead', NO_NOTE);
 }
 
 // The product or the tests may have changed while the card was stopped, so QA tests again after every stop.

@@ -74,7 +74,7 @@ export function namesOfBranch(ticket: string, branch: string): CardNames {
   return { ticket, slug: branch.slice(branch.indexOf('/') + 1).toLowerCase(), branch };
 }
 
-export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type'>): BranchOfCard[] {
+export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type' | 'description'>): BranchOfCard[] {
   const { inClone, onGithub } = branchNamesOfCard(on, card);
   return [...new Set([...inClone, ...onGithub])].map((branch) => {
     const isInClone = inClone.includes(branch);
@@ -93,7 +93,7 @@ export function branchesOfCard(on: OnBase, card: Pick<Card, 'ticket' | 'type'>):
   });
 }
 
-export function existingBranch(repo: ClonedRepo, card: Pick<Card, 'ticket' | 'type'>): string | null {
+export function existingBranch(repo: ClonedRepo, card: Pick<Card, 'ticket' | 'type' | 'description'>): string | null {
   refuseUnsafeClone(repo);
   const { inClone, onGithub } = branchNamesOfCard(repo, card);
   return inClone[0] ?? onGithub[0] ?? null;

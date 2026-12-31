@@ -71,8 +71,9 @@ function isClashingType(type: BuiltAs['type']): type is ClashingType {
 
 const hasDocsOnly = ({ labels }: Labelled): boolean => labels.includes(LABEL.docsOnly);
 
-function columnProblem({ type, column }: BoardCard): NeedsYou | null {
-  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard({ type }))) return null;
+function columnProblem(card: BoardCard): NeedsYou | null {
+  const { column } = card;
+  if (column === COLUMN.ready || (column === COLUMN.inProgress && isOneRoleCard(card))) return null;
   return {
     happened: `This card is in ${column}, and temper builds only cards in ${COLUMN.ready}.`,
     wayOn: WAY_ON.notBuildable,
