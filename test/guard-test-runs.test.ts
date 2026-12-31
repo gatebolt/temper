@@ -56,6 +56,9 @@ const REFUSED = [
   'npx vitest run a.test.ts -t "adds | subtracts"',
   'sh -c "npm test; date"',
   "sed -i '' s/a/b/ src/a.ts && npx vitest run a.test.ts | grep fail",
+  'CI=1 \\\n npm test | tail',
+  'npm \\\n test | tail',
+  'npm te\\\nst | tail',
 ];
 
 const ALLOWED = [

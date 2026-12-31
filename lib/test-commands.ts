@@ -81,16 +81,11 @@ export function startsPackageTest(program: string, args: readonly string[]): boo
 // `startsAnother` is true of a wrapper such as npx or `bash -c`, whose own command follows it in the list.
 export type StartedCommand = { program: string; words: string[]; startsAnother: boolean };
 
-// The parser keeps the line break of a line that goes on (`\` at its end) as part of a word, or as a word of its own.
-function withoutContinuations(words: readonly string[]): string[] {
-  return words.filter((word) => !/^\n+$/.test(word)).map((word) => word.replace(/^\n+|\n+$/g, ''));
-}
-
 // A text that can't be parsed starts nothing. One nested too deeply may be a good command, so that is thrown.
 export function simpleCommandsIn(command: string): string[][] {
   try {
     return parseShell(command)
-      .map(({ words }) => unwrap(withoutContinuations(words)).words)
+      .map(({ words }) => unwrap(words).words)
       .filter((words) => words.length > 0);
   } catch (err) {
     if (err instanceof RangeError) throw err;

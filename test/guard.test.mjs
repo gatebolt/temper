@@ -5,6 +5,7 @@ import { mkdir, writeFile, symlink, cp } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseShell } from '../lib/guard/index.ts';
 import { hermeticEnv, hermeticGit } from './helpers/hermetic.mjs';
 import { tempDir } from './helpers/temp-dir.ts';
 
@@ -582,6 +583,92 @@ test('denies the watcher to a card session, however it is started', async () => 
   ]) await assertDenied(bash(cmd, worktree), cmd);
   const { reason } = await bash('npx @gatebolt/temper stop', worktree);
   assert.equal(reason, "temper guard: temper is the watcher's, never a card session's");
+});
+
+// In bash a backslash with a line break after it is nothing: the two lines are one.
+const onOneLine = (command) => command.replaceAll('\\\n', '');
+
+test('a refused command is refused for the same reason when it is split over lines', async () => {
+  for (const cmd of [
+    'cd web && \\\n  temper stop',
+    'cd web && \\\ntemper stop',
+    'tem\\\nper stop',
+    'temper \\\n stop',
+    '"tem\\\nper" stop',
+    'cd web && \\\n git push origin main',
+    'git \\\n push origin main',
+    'cd web && \\\n gh pr create',
+    'gh \\\n pr create',
+    'cd web && \\\n docker run --privileged alpine true',
+    'docker \\\n run --privileged alpine true',
+    `cd web && \\\n temper-board card-move --project ${PROJECT}`,
+    `temper-board \\\n card-move --project ${PROJECT}`,
+    `cd web && \\\n touch ${loop}/README.md`,
+    `touch \\\n ${loop}/README.md`,
+    `echo x > \\\n ${loop}/README.md`,
+    'bash -c "cd web && \\\n temper stop"',
+    "bash -c 'tem\\\nper stop'",
+    'echo $(cd web && \\\n temper stop)',
+    'echo "$(tem\\\nper stop)"',
+    'echo `tem\\\nper stop`',
+    'bash <<EOF\ntem\\\nper stop\nEOF',
+  ]) {
+    const oneLine = await bash(onOneLine(cmd), worktree);
+    assert.equal(oneLine.decision, 'deny', cmd);
+    assert.deepEqual(await bash(cmd, worktree), oneLine, cmd);
+  }
+});
+
+test('a command is refused when the split is inside an operator', async () => {
+  for (const cmd of [
+    `echo x 2\\\n>\\\n> ${loop}/README.md`,
+    'echo $\\\n(temper stop)',
+    'echo "$\\\n(temper stop)"',
+    'cat <\\\n(temper stop)',
+    'cat <\\\n<EOF\ntext\nEOF\ntemper stop',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+});
+
+test('a heredoc ends where bash ends it when its lines are split', async () => {
+  for (const cmd of [
+    'cat <<EOF\ntext\nEO\\\nF\ntemper stop',
+    'cat <<EO\\\nF\ntext\nEOF\ntemper stop',
+    'cat <<-EOF\n\ttext\n\\\n\tEOF\ntemper stop',
+    'cat <<EOF\ntext\\\\\nEOF\ntemper stop',
+    "cat <<'EOF'\ntext\\\nEOF\ntemper stop",
+    'cat <<E\\OF\ntext\\\nEOF\ntemper stop',
+  ]) await assertDenied(bash(cmd, worktree), cmd);
+  await assertAllowed(bash('cat <<EOF\ntext\\\nEOF\ntemper stop\nEOF', worktree), 'the first EOF is text');
+});
+
+test('a harmless command split over lines is allowed', async () => {
+  for (const cmd of [
+    'cd web && \\\n npm run build',
+    "git commit -m 'one \\\n two'",
+    "echo 'tem\\\nper' stop",
+    "'tem\\\nper' stop",
+  ]) await assertAllowed(bash(cmd, worktree), cmd);
+});
+
+test('a line break after an escaped backslash, a carriage return or a comment starts a new command', async () => {
+  for (const cmd of ['echo a\\\\\ntemper stop', 'echo a \\\r\ntemper stop', 'echo a # note \\\ntemper stop']) {
+    await assertDenied(bash(cmd, worktree), cmd);
+  }
+});
+
+test('the parser joins split lines as bash does', () => {
+  for (const [command, ...expected] of [
+    ['echo a \\\n  b', ['echo', 'a', 'b']],
+    ['echo a\\\nb', ['echo', 'ab']],
+    ['echo "a\\\nb"', ['echo', 'ab']],
+    ["echo 'a\\\nb'", ['echo', 'a\\\nb']],
+    ["echo $'a\\\nb'", ['echo', 'a\\\nb']],
+    ['echo a \\\n', ['echo', 'a']],
+    ['echo a &\\\n& echo b', ['echo', 'a'], ['echo', 'b']],
+    ['echo a |\\\n tail', ['echo', 'a'], ['tail']],
+    ['echo a \\\n# note', ['echo', 'a']],
+    ['echo $(echo a\\\nb) c', ['echo', 'ab'], ['echo', '$(…)', 'c']],
+  ]) assert.deepEqual(parseShell(command).map(({ words }) => words), expected, command);
 });
 
 test("allows temper's helpers, and names that only hold the word", async () => {
