@@ -9,3 +9,5 @@
 | 5 | 3 | `lib/test-commands.ts:149-151` | `OWN_COMMANDS` lacks some commands of the package managers, so `pnpm run setup` equals `pnpm setup`, `npm run rebuild` equals `npm rebuild`, and `yarn run check` equals `yarn check`. Check the names against the docs. | |
 | 6 | 3 | `lib/team/core/test-runs.ts:55-59` | `withoutFolders` also puts the words in one spelling, so its name says less than it does. | |
 | 7 | 3 | `lib/team/core/test-runs.ts:78` | `node -r ./setup.js --check <test file>` is listed, as the flag's value is taken for the script. Rare. | |
+| 8 | 4 | `lib/team/core/test-runs.ts:57` | the bare `catch {}` in `followEach` also takes a real fault of temper for a command that can't be read, and its reason is lost. Rethrow what isn't a `RangeError`, and word the outer catch in `session-test-runs.ts` for it. | |
+| 9 | 4 | `lib/team/quiet-look.ts` | no test covers the `tasks:` argument of a look. | |
