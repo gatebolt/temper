@@ -161,3 +161,10 @@ The whole-branch review in session 8 decides each line. "Done in …" needs no d
 | 84 | 9b | `evals/tech-lead-fix-did-not-help/` | No grader checks that `src/cli.js` is unchanged, or that no `plan.md` was written (M5 of the review of 9b) | |
 | 85 | 9b | `test/watch-failed-test.test.mjs` | No test for a kill before the advice is written on the card; a probe showed that it works (M6) | |
 | 86 | 9b | `README.md:795,968` | Goes with task 11 (M7) | |
+| 87 | 10a | `lib/team/core/project/comment-ticket.ts`, `isQuoteOf` | A quote of one letter passes. Whole words, and at least two unless it is the whole answer | |
+| 88 | 10a | `lib/team/understand-run.ts`, `sourceProblem` | A file named as a source may be the Tech lead's own file in `.scratch/`, or `.git`. Only tracked files outside `.scratch/` should count | |
+| 89 | 10a | `lib/watch/cut-off-cards.ts` | The user writes criteria during the look, then temper is killed: the card is Blocked with "temper builds only cards in Ready", though the user did nothing wrong. The choice it gives works | |
+| 90 | 10a | `lib/team/one-role-runs.ts`, `dropRunOfUser` | It moves to Ready without reading the column first: a move of the user between the poll's list and this step is overwritten | |
+| 91 | 10a | `lib/team/core/decisions/role-step.ts`, `MODEL_REASONS` | STATUS says "every task is built from the plan" for the look at a comment, which has no plan | |
+| 92 | 10a | `test/watch-comment-ticket-run.test.mjs` | A test's name promises a secret in the comment too, but only the report has one; "nothing" isn't tested with a lost reply | |
+| 93 | 10a | `lib/watch/cut-off-cards.ts` | After a kill the run goes on by itself, and PROGRESS says "you: moved the card to Ready", which the user didn't do. Replaced once the team starts | |
