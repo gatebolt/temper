@@ -6,3 +6,6 @@
 | 2 | 1 | `lib/team/core/decisions/branch-texts.ts:51-55` | `planAt` reads the plan twice. Read it once, and share the wording with `readFrom`. | |
 | 3 | 1 | `test/team-restored-card.test.mjs:396` | Four new tests took 11 to 45 seconds each on a busy Mac. Look at their time in CI. | |
 | 4 | 2 | `lib/team/briefs/engineer.md:25` | "so that one run shows each fail" doesn't fit a chore, whose tests pass before the first edit. The chore's own rules say it plainly. | |
+| 5 | 3 | `lib/test-commands.ts:149-151` | `OWN_COMMANDS` lacks some commands of the package managers, so `pnpm run setup` equals `pnpm setup`, `npm run rebuild` equals `npm rebuild`, and `yarn run check` equals `yarn check`. Check the names against the docs. | |
+| 6 | 3 | `lib/team/core/test-runs.ts:55-59` | `withoutFolders` also puts the words in one spelling, so its name says less than it does. | |
+| 7 | 3 | `lib/team/core/test-runs.ts:78` | `node -r ./setup.js --check <test file>` is listed, as the flag's value is taken for the script. Rare. | |
