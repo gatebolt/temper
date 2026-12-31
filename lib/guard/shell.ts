@@ -1,4 +1,4 @@
-// Shell parsing for the guard: a command line into simple commands, and a simple command's wrappers stripped.
+// Shell parsing: a command line into simple commands, and a simple command's wrappers stripped.
 import path from 'node:path';
 
 const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'sudo', 'nice', 'env', 'cross-env', 'xargs',
@@ -162,8 +162,8 @@ class Parser {
     this.i = j + 1;
   }
 
-  // `$((a); b)` is a subshell in a substitution: arithmetic closes both parentheses together. Null also when it
-  // can't tell, so that the text is then checked as commands.
+  // Arithmetic closes both parentheses together, so `$((a); b)` is not arithmetic. Null when unsure, so the text is
+  // checked as commands.
   arithmeticEnd(open: number): number | null {
     let depth = 0;
     for (let j = open; j < this.src.length; j++) {

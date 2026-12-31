@@ -1,4 +1,3 @@
-// Which commands a shell command starts, and which of them are tests.
 import path from 'node:path';
 import { Deny } from './guard/deny.ts';
 import { parseShell, SHELLS, shellOptions, unwrap } from './guard/shell.ts';

@@ -47,7 +47,6 @@ function readLine(item: string): QaLine | null {
   return { id, result, ran: ran.split('`').filter((_, index) => index % 2 === 1), screenshot, saw };
 }
 
-// None for an item that is no line of QA, as in a refused report.
 export function commandsRunFor(item: string): string[] {
   const line = readLine(item);
   return line === null || line.result === 'not-run' ? [] : line.ran;

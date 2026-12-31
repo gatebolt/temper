@@ -382,7 +382,7 @@ test('a plan that an unproven round of the Tech lead changed is put back to the 
 
 const OLD_PLAN = /the plan was written before plans had a "- Proof:" line, and temper can't go on with it: task 1 has none\./;
 
-// As when the Tech lead was accepted with it before the update of temper.
+// A plan without the line, accepted by an older temper.
 function planWasWrittenBefore(t) {
   const plan = `${SCRATCH}/plan.md`;
   const [file] = t.fake.state.comments.filter(({ content }) => content.includes('**PROGRESS**'));

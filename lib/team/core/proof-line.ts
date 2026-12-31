@@ -1,9 +1,8 @@
 import { hidesItsResult, joinsCommands, NO_HIDING_SIGN } from './own-result.ts';
-import type { PlanTask } from './plan.ts';
 import { readProofItem, testFilesIn } from './proof.ts';
 import type { Refusal } from './types.ts';
 
-type ProvenTask = Pick<PlanTask, 'n' | 'tests' | 'proof'>;
+type ProvenTask = { n: number; tests: readonly string[]; proof: string | null };
 // An accepted plan is read at the commit where it was accepted, so nobody can add the line to it.
 export type PlanWithoutProof = Refusal & { tasksWithoutProof: readonly number[] };
 

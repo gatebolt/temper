@@ -65,7 +65,7 @@ function foundStep(
   const { ownSteps, step } = next;
   const endCommit = later.firstCommit;
   const handoff = reportAt(name, endCommit, reports);
-  // Only the plan tells what comes next, so here any report of the Architect counts as that of a look.
+  // Without the plan temper can't tell what comes next, so any later Architect report counts as a look's.
   if ('tasksWithoutProof' in handoff && isOfArchitectOnCard(later.name)) return { refused: NOT_ACCEPTED };
   if ('refused' in handoff) return handoff;
   const startCommit = step.soFar?.startCommit ?? provenUpTo;

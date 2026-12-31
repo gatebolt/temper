@@ -55,7 +55,7 @@ const STEPS_NOT_PROVEN = 'the branch does not prove the steps that PROGRESS name
 const NO_CI_LOG = 'temper no longer has the log, so run the failed checks yourself';
 const DELETED_COMMENT = { author: 'unknown', text: 'this comment was deleted', place: null };
 
-// Refused: the branch has code, and no step proves any of it, or an accepted plan has no proof lines.
+// Refused: the branch has code, and no step proves any of it, or a task of an accepted plan has no proof line.
 export function walkTheChain(
   { events }: RecordedPlace,
   reports: BranchReports,
