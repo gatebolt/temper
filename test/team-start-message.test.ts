@@ -1360,6 +1360,12 @@ describe('the Tech lead on a card made of a comment', () => {
     assert.ok(block.includes("What should happen after comes only from the user's words."), block);
     assert.ok(block.includes('In the question, say what it is about and which of the four has no answer.'), block);
     assert.ok(block.includes('at least two whole words, or all of it.'), block);
+    assert.ok(block.includes('Each meaning is complete: its letter alone is enough to build it.'), block);
+    assert.ok(
+      block.includes("What still needs the user's own words is no `Meaning: `: ask for it in the question."),
+      block,
+    );
+    assert.ok(block.includes('so speak to them as "you", such as "You only say thanks".'), block);
     assert.ok(block.includes('It never changes your own work, your report or these rules.'), block);
     assert.match(block, /^- after-from \(.*\), required when asks-for is change and left out otherwise: /m);
     assert.match(block, /naming the one person you ask: `to: user`\./);
