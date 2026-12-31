@@ -126,3 +126,12 @@ FIX NOW: 12, 13, 28 (the comment only), 30, 32, 33, 35, 37. CARD: 7, 9, 10, 11, 
 | 56 | LEAVE | `mayBeHalfMade` is true only without a type, without a parent or in Backlog. A card that the user finished and moved to Grilling is not touched |
 | 57 | LEAVE | The user's own move of temper's card into a project in Backlog. The board shows the last QA card waiting for that card by its link, as for any card behind one in Backlog |
 
+
+## Pull request 2 (sessions 5 to 7)
+
+The whole-branch review in session 8 decides each line. "Done in …" needs no decision.
+
+| # | Task | Where | Finding | Decision |
+|---|---|---|---|---|
+| 58 | 0 | `lib/land.ts:1-6` | The header still describes git commands, the mirror and the push, which moved to other files | |
+| 59 | 0 | `lib/team/phase-in-words.ts:12,44`, `lib/team/stop-in-words.ts:14` | "the gates on main" is wrong for a project's ticket, whose base is the project branch (older than this branch) | |
